@@ -1,50 +1,38 @@
-import { create } from '@bufbuild/protobuf';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { ImportPart } from '@lgtm/api/checkouts';
-import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
+import { ImportExtraChoice_Timing as Timing, ProjectService, type ImportExtrasSchema } from '@lgtm/api/projects';
+import { RequestOutcome, RequestService, RequestState } from '@lgtm/api/requests';
 import { TestRunState } from '@lgtm/api/tests';
-import { ImportProgressPart_TestingStage as TestingStage, ImportProgressPartSchema } from '@lgtm/api/work';
+import { ImportProgressPart_TestingStage as TestingStage, ImportProgressPartSchema, SprintLane, WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { checkImportLayout } from './support/import-layout';
-import { serveWebsite, test } from './support/repository-server';
+import { goTo, openStudio, studioTest, type StudioSite } from './support/studio/server';
+import { importWorkspace } from './support/studio/import-projects';
 
-// The Import step of the Import center, in sample mode, on the sample import project of this repository.
+// The Import step of the Import center, on the import project of this repository after its lead has left Define.
 const PROJECT = 'importlgtm';
+const test = studioTest(importWorkspace);
+test.use({ ignoreHTTPSErrors: true });
 
 test.beforeEach(({}, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is designed for a laptop.');
 });
 
-// The shared sample starts at Extras. These cases reopen an import whose lead has left Define.
-async function openDiscovery(page: Page, origin: string) {
-  await page.goto(origin + '/#/setup');
-  await page.getByRole('button', { name: 'Use sample data', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Choose your agents', exact: true })).toBeVisible();
-  await page.evaluate(id => {
-    const { projects, agents, requests } = window.lgtm.store.state;
-    const project = projects.find(p => p.id === id)!;
-    project.phase = 'import';
-    project.stage = 'Plan';
-    const now = Date.now(), minute = 60_000;
-    const previews = requests.find(r => r.project === id && r.importChoice === 'previews')!;
-    previews.status = 'answered';
-    previews.answer = 'Web app preview';
-    previews.answeredAt = now - 10 * minute;
-    const lead = agents.find(a => a.id === project.lead)!;
-    lead.activity = 'Waiting on 2 requests';
-    const question = { kind: 'question', agent: lead.id, project: id, status: 'open' };
-    requests.push(
-      { id: 'q-import-database', ...question, title: 'The server tests need a database.', body: 'The test runner has no database yet.', createdAt: now - 7 * minute,
-        options: [{ id: 'temporary', label: 'A disposable database', primary: true }, { id: 'later', label: 'The tests can wait' }] },
-      { id: 'q-import-font', ...question, title: 'The preview needs a font licence.', body: 'The original font is unavailable on this machine.', createdAt: now - 5 * minute,
-        options: [{ id: 'fallback', label: 'A substitute font', primary: true }, { id: 'later', label: 'The preview can wait' }] },
-    );
-    window.lgtm.store.state.threads[lead.id].push({
-      id: 'import-questions', type: 'agent', ts: now - 5 * minute,
-      text: 'The server tests need a database and the preview needs a font. The other work can continue.',
-      requests: ['q-import-database', 'q-import-font'],
-    });
-    location.hash = '#/p/' + id + '/center/discover';
-  }, PROJECT);
+const question = (id: string, text: string, options: string[]) => ({
+  id, agentId: PROJECT + '-lead', projectId: PROJECT, runnerId: 'studio', state: RequestState.OPEN, askedAt: timestampFromMs(Date.now() - 5 * 60_000),
+  body: { case: 'question' as const, value: { message: text, questions: [{ header: 'Choice', text, ownText: true, options: options.map((label) => ({ label })) }] } },
+});
+
+async function openDiscovery(page: Page, studio: StudioSite) {
+  studio.server.save(WorkService.method.watchProjectStages, { id: PROJECT, phaseId: 'import' } as { id: string });
+  for (const request of [
+    question('q-import-database', 'The server tests need a database.', ['A disposable database', 'The tests can wait']),
+    question('q-import-font', 'The preview needs a font licence.', ['A substitute font', 'The preview can wait']),
+  ]) studio.server.save(RequestService.method.watchRequests, request);
+  await openStudio(page, studio);
+  await page.evaluate(() => { window.lgtm.store.state.expanded['repo:lgtm'] = true; });
+  await goTo(page, `/p/${PROJECT}/center/discover`);
   const stepper = page.getByRole('list', { name: 'Import steps', exact: true });
   await expect(stepper.getByRole('button', { name: /Discover$/ })).toHaveAttribute('aria-current', 'step');
   const open = stepper.getByRole('button', { name: /Import$/ });
@@ -52,10 +40,17 @@ async function openDiscovery(page: Page, origin: string) {
   return open;
 }
 
-test('the Import step lists questions and discovery without inventing measurements', async ({ page, website }, info) => {
-  const web = await serveWebsite(website);
-  try {
-    const open = await openDiscovery(page, web.origin);
+/** Saves the Extras choice on the project and answers the progress counts of the server. */
+function measure(studio: StudioSite, extras: MessageInitShape<typeof ImportExtrasSchema>, parts: MessageInitShape<typeof ImportProgressPartSchema>[]) {
+  studio.server.change(ProjectService.method.watchProjects, PROJECT, { settings: { importExtras: extras } });
+  studio.server.answer(WorkService.method.getImportProgress, () => ({ parts: parts.map((part) => create(ImportProgressPartSchema, part)) }));
+}
+
+const sprint = (id: string, name: string, phaseId: string, lane: SprintLane) => ({ id, projectId: PROJECT, number: 1, name, goal: name, phaseId, lane,
+  label: 'LS-A04-1', projectCode: 'A04', repositoryLetters: 'LS', taskCounts: {} });
+
+test('the Import step lists questions and discovery without inventing measurements', async ({ page, studio }, info) => {
+    const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step).toBeVisible();
@@ -83,39 +78,24 @@ test('the Import step lists questions and discovery without inventing measuremen
     await needs.locator('[data-item="request:q-import-database"]').getByRole('link').click();
     await expect(page.locator('.mc-dock').getByText('A disposable database', { exact: true })).toBeVisible();
     await expect(step).toBeVisible();
-  } finally {
-    await web.stop();
-  }
 });
 
-test('the desktop stepper opens a measured import with saved Extras and a deferred component', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    const open = await openDiscovery(page, web.origin);
-    await page.evaluate(({ project, extras, parts }) => {
-      const sample = window.lgtm.store.state.projects.find(p => p.id === project)!;
-      sample.importExtras = extras;
-      sample.sampleImportParts = parts;
-    }, {
-      project: PROJECT,
-      extras: { suites: ['web'], cells: [
-        { component: 'apps/frontend', part: ImportPart.TESTS, timing: Timing.NOW },
-        { component: 'client', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO },
-      ] },
-      parts: [create(ImportProgressPartSchema, {
-        capability: ImportPart.TESTS, component: 'apps/frontend', suite: 'web', directory: 'apps/frontend/tests',
-        testingStage: TestingStage.BASELINE, runState: TestRunState.RUNNING,
-        testsMapped: { count: 20 }, testsRun: { count: 12, total: 20, totalKnown: true },
-      })],
-    });
+test('the desktop stepper opens a measured import with saved Extras and a deferred component', async ({ page, studio }) => {
+    measure(studio, { suites: ['web'], cells: [
+      { component: 'apps/frontend', part: ImportPart.TESTS, timing: Timing.NOW },
+      { component: 'client', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO },
+    ] }, [{
+      capability: ImportPart.TESTS, component: 'apps/frontend', suite: 'web', directory: 'apps/frontend/tests',
+      testingStage: TestingStage.BASELINE, runState: TestRunState.RUNNING,
+      testsMapped: { count: 20 }, testsRun: { count: 12, total: 20, totalKnown: true },
+    }]);
+    const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
     await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('60%');
     await expect(step.locator('.ip-row')).toContainText('0 of 1 extra done');
     const running = step.getByRole('list', { name: 'Running', exact: true });
-    await page.locator('.mc-dock-head').click();
-    await page.locator('.mc-dock').getByText('The server tests need a database.', { exact: true }).click();
     await expect(page.locator('.mc-dock').getByText('A disposable database')).toBeVisible();
     await checkImportLayout(page, test.info(), 'import');
     await expect(running).toContainText('Test suites · Frontend');
@@ -124,35 +104,17 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     await expect(running.getByRole('progressbar', { name: /Tests run on at least one platform/ })).toHaveAttribute('aria-valuenow', '60');
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Test suites · Client');
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Included as work reaches it.');
-  } finally {
-    await web.stop();
-  }
 });
 
-test('a pending inventory withholds the percentage in the Import step and project tree', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    const open = await openDiscovery(page, web.origin);
+test('a pending inventory withholds the percentage in the Import step and project tree', async ({ page, studio }) => {
     const done = { count: 1, total: 1, totalKnown: true };
-    await page.evaluate(({ project, extras, parts }) => {
-      const state = window.lgtm.store.state;
-      const sample = state.projects.find(p => p.id === project)!;
-      sample.importExtras = extras;
-      sample.sampleImportParts = parts;
-      state.sprints.push({ id: 'login', project, name: 'Sign-in', phaseId: 'inventory', phase: 'Inventory',
-        label: 'Login', goal: 'Sign-in', team: null, epic: '', priority: 'low', start: 0, end: 0, column: 'todo', dependsOn: [] });
-    }, {
-      project: PROJECT,
-      extras: { suites: [], cells: [{ component: 'web', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
-      parts: [
-        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, component: 'web', componentId: 'button',
-          componentsRecorded: done, componentsVerified: done }),
-        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, sprintId: 'login', inventoryPending: true,
-          screensRecorded: {}, screensVerified: {} }),
-        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, screenId: 'outside',
-          screensRecorded: done, screensVerified: done }),
-      ],
-    });
+    studio.server.save(WorkService.method.watchSprints, sprint('login', 'Sign-in', 'inventory', SprintLane.PLANNED));
+    measure(studio, { suites: [], cells: [{ component: 'web', part: ImportPart.INTERFACE, timing: Timing.NOW }] }, [
+      { capability: ImportPart.INTERFACE, component: 'web', componentId: 'button', componentsRecorded: done, componentsVerified: done },
+      { capability: ImportPart.INTERFACE, sprintId: 'login', inventoryPending: true, screensRecorded: {}, screensVerified: {} },
+      { capability: ImportPart.INTERFACE, screenId: 'outside', screensRecorded: done, screensVerified: done },
+    ]);
+    const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     const overall = step.getByRole('group', { name: 'Import progress' });
@@ -161,30 +123,16 @@ test('a pending inventory withholds the percentage in the Import step and projec
     await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Import in progress');
     await expect(step.getByRole('listitem').filter({ hasText: 'Sign-in' })).toContainText('The assignment is waiting for a confirmed count.');
     await expect(step.getByRole('listitem').filter({ hasText: 'outside' })).toContainText('Unmapped');
-  } finally {
-    await web.stop();
-  }
 });
 
-test('the completed library counts 46 verified components with no screens', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    const open = await openDiscovery(page, web.origin);
-    await page.evaluate(({ project, extras, parts }) => {
-      const state = window.lgtm.store.state;
-      const sample = state.projects.find(p => p.id === project)!;
-      sample.importExtras = extras;
-      sample.sampleImportParts = parts;
-      state.sprints.push({ id: 'kit', project, name: 'User interface · Kit', phaseId: 'done', phase: 'Verified',
-        label: 'Kit', goal: 'Library', team: null, epic: '', priority: 'low', start: 0, end: 0, column: 'done', dependsOn: [] });
-    }, {
-      project: PROJECT,
-      extras: { suites: [], cells: [{ component: 'kit', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
-      parts: Array.from({ length: 46 }, (_, i) => create(ImportProgressPartSchema, {
+test('the completed library counts 46 verified components with no screens', async ({ page, studio }) => {
+    studio.server.save(WorkService.method.watchSprints, sprint('kit', 'User interface · Kit', 'done', SprintLane.DONE));
+    measure(studio, { suites: [], cells: [{ component: 'kit', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
+      Array.from({ length: 46 }, (_, i) => ({
         capability: ImportPart.INTERFACE, sprintId: 'kit', component: 'kit', componentId: 'control-' + i, directory: 'kit/src',
         componentsRecorded: { count: 1, total: 1, totalKnown: true }, componentsVerified: { count: 1, total: 1, totalKnown: true },
-      })),
-    });
+      })));
+    const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     const done = step.getByRole('list', { name: 'Done', exact: true });
@@ -192,29 +140,15 @@ test('the completed library counts 46 verified components with no screens', asyn
     await expect(done.locator('[data-measure="components_verified"]')).toContainText('46 of 46 (100%)');
     await expect(step.locator('[data-measure^="screens_"]')).toHaveCount(0);
     await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
-  } finally {
-    await web.stop();
-  }
 });
 
-test('a shared baseline shows both packages as done and the execution count only once', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    const open = await openDiscovery(page, web.origin);
+test('a shared baseline shows both packages as done and the execution count only once', async ({ page, studio }) => {
     const paths = ['apps/web', 'apps/server'];
-    await page.evaluate(({ project, extras, parts }) => {
-      const sample = window.lgtm.store.state.projects.find(p => p.id === project)!;
-      sample.importExtras = extras;
-      sample.sampleImportParts = parts;
-    }, {
-      project: PROJECT,
-      extras: { suites: ['unit'],
-        cells: paths.map(component => ({ component, part: ImportPart.TESTS, timing: Timing.NOW })) },
-      parts: [create(ImportProgressPartSchema, {
-        capability: ImportPart.TESTS, sharedComponents: paths, suite: 'unit',
-        testingStage: TestingStage.BASELINE, runState: TestRunState.PASSED, testsMapped: {}, testsRun: { count: 2 },
-      })],
-    });
+    measure(studio, { suites: ['unit'], cells: paths.map(component => ({ component, part: ImportPart.TESTS, timing: Timing.NOW })) }, [{
+      capability: ImportPart.TESTS, sharedComponents: paths, suite: 'unit',
+      testingStage: TestingStage.BASELINE, runState: TestRunState.PASSED, testsMapped: {}, testsRun: { count: 2 },
+    }]);
+    const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     const done = step.getByRole('list', { name: 'Done', exact: true });
@@ -226,7 +160,4 @@ test('a shared baseline shows both packages as done and the execution count only
     await expect(step.locator('[data-measure="tests_run"]')).toHaveCount(1);
     await expect(step.locator('[data-measure="tests_run"]')).toContainText('Tests run on at least one platform 2');
     await expect(step.getByRole('progressbar')).toHaveCount(0);
-  } finally {
-    await web.stop();
-  }
 });

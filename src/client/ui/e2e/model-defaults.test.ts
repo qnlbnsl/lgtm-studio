@@ -65,7 +65,7 @@ test('ladder equality ignores evidence metadata but includes order and effort', 
 });
 
 test('the sample projection keeps all work keys and separates Guide from saved choices', async () => {
-  const { sampleModels } = await import('../../../mock-server/src/models');
+  const { sampleModels } = await import('./support/studio/models');
   const models = sampleModels();
   const request = create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'serviceId', value: 'service' } } });
   const view = models.view(request);

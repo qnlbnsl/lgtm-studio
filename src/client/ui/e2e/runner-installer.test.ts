@@ -238,7 +238,6 @@ test('every address and scheme gets the line when the server serves the installe
       expect(await runnerInstallCommand(url), url).toBe(installCommand(url));
     }
     expect(fetched).toContain('http://studio.example.net/install/lgtm-runner.sh');
-    expect(await runnerInstallCommand('sample')).toBeNull();
   } finally {
     globalThis.fetch = real;
   }

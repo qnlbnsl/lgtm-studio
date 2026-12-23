@@ -275,8 +275,3 @@ export function StartColumn({ repoId, greeting, real, busy, status, goal, canSta
     </form>
   </>;
 }
-
-// ---- the sample ------------------------------------------------------------------------
-
-
-

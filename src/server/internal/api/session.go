@@ -48,7 +48,6 @@ func (s *sessionService) GetServer(ctx context.Context, req *connect.Request[web
 		Product:  Product,
 		Version:  Version,
 		Contract: ContractRevision,
-		Sample:   false,
 		SignedIn: signedIn,
 		Services: services,
 	}), nil

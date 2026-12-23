@@ -9,7 +9,7 @@ import { ProjectKind, ProjectService, type CreateProjectRequest } from '@lgtm/ap
 import { SessionService } from '@lgtm/api/session';
 import { TerminalService } from '@lgtm/api/terminals';
 import { expect, type Page } from '@playwright/test';
-import { interactiveSample } from '../../../mock-server/src/interactive';
+import { interactiveSample } from './support/studio/interactive';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';

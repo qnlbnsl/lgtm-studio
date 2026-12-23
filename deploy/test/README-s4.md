@@ -12,7 +12,7 @@ plain port.
 Use Bash 4.4 or newer, curl, and jq to read JavaScript Object Notation (JSON).
 The machine fixtures use Git, Go, and the Linux `timeout` command. R11 also uses
 `tar`. R12 and R13 use the repository's installed Playwright and Chromium. Use
-the repository's Node.js version for the R13 website build and mock server.
+the repository's Node.js version for the build of the interface.
 Set `LGTM_REV1_COMMIT` to a local commit that contains a buildable revision 1
 runner before running R11.
 
@@ -39,14 +39,13 @@ R11 is the revision 1 protocol refusal. It extracts the selected commit with
 `git archive` and builds the old runner in scratch storage. The server refuses
 that archived runner with `link_revision_mismatch`. A revision 2 runner with
 older saved history is admitted and recovers, which the paired Go tests H1 to
-H8 and H13 prove. R12 opens the deployed website before removal and reads
+H8 and H13 prove. R12 opens the interface before removal and reads
 its repository store on the same page afterwards. A conflicting request with
 the original operation's request key proves the original call reached the
-server and is still waiting before removal. R13 serves the same unpinned
-website build in three fresh Chromium contexts. It uses an interceptor in the
-test build for in-page calls and observes network requests directly for the
-mock and real servers. The mock runs on a temporary loopback port. Build
-output, cookies, and program logs stay in private scratch storage.
+server and is still waiting before removal. R13 signs in and observes both
+watches on the network. The server answers calls only, so R12 and R13 build the
+interface and give it the server's origin inside Chromium. Build output,
+cookies, and program logs stay in private scratch storage.
 
 ## Run the deployed check for R14
 
@@ -77,7 +76,6 @@ used as written.
 | Folder request keys | The checks send `s4-inspect`, `s4-add`, `s4-plain`, `s4-original`, `s4-second`, `s4-other-origin`, `s4-orphan`, `s4-shared`, `s4-retained`, and `s4-remove-open`. Each check gets a fresh shell session. | Chosen. |
 | Scratch names and signals | `TMPDIR` defaults to `/tmp`. Each check makes `lgtm-s4-check.XXXXXXXX` and uses `session.cookies`, `state-<label>/lgtm-runner`, `revision-1`, `build.log`, `join.log`, `runner-<label>.log`, `browser.log`, and `browser-stage.log`. R12 uses `page-ready` and `operation-failed` to coordinate the page and the pending call. | The `TMPDIR` convention and stored runner folder are existing. The other scratch names are chosen. |
 | Stream framing and refusals | The script sends the five-byte Connect stream header with `application/connect+json` and reads uncompressed response frames. Connect maps `failed_precondition`, `not_found`, and `already_exists` to HTTP statuses 400, 404, and 409. | Connect wire protocol. |
-| Browser helper | `deploy/test/checks-s4-browser.mjs` uses the modes `removal` and `modes`. For R13 it places the copied Vite configuration under `build`, the Vite cache under `vite-cache`, and the single static build under `website`. | Chosen. |
-| Website selectors and store | The browser uses `Server address`, `Connect`, `Use sample data`, `Password`, and `Sign in`. It reads `window.lgtm.store.state`, including `server.synced`, `server.sample`, `session.status`, `machines`, `repos`, and `projects`. It looks for `console` as a sample project and reads repository `folders` by machine identifier. | Existing website. |
-| In-page procedure trace | The test build's `sprint-four-sample-router` plugin wraps `createRouterTransport` in `src/client/ui/src/server/api.ts`. Its interceptor records procedure names and the discovery flags in `window.sprintFourSample`. The test places `out` in the existing `lgtm-mock:session` storage entry to exercise sign-in. | The plugin and trace are chosen. The transport and storage entry are existing. |
-| Website and mock settings | `VITE_LGTM_SERVER` is empty in the R13 build so the website asks for the server address. The test uses `/` for the same origin. The mock uses `src/mock-server/src/serve.ts`, `LGTM_MOCK_HOST`, and `LGTM_MOCK_PORT`, with an isolated fixture password. | Existing website and mock settings. The mock port and fixture password are chosen. |
+| Browser helper | `deploy/test/checks-s4-browser.mjs` uses the modes `removal` and `repositories`. It places the copied Vite configuration under `build`, the Vite cache under `vite-cache`, and the built interface under `website`. | Chosen. |
+| Interface selectors and store | The browser uses `Studio server`, `Server address`, `Connect`, `Password`, and `Sign in`. It reads `window.lgtm.store.state`, including `server.synced`, `session.status`, `machines`, `repos`, and `projects`. It reads repository `folders` by machine identifier. | Existing interface. |
+| Interface settings | `VITE_LGTM_SERVER` is empty in the build, so the interface asks for the server address. The test uses `/` for the same origin. | Existing setting. |

@@ -967,7 +967,7 @@ function UsageByProject({ s, r, project }: { s: State; r: Repo; project?: Projec
   </Widget>;
 }
 
-// The real command center adds the agents, the project's own widgets, the health, the pull requests and the projects merged to the sample's.
+// The real command center adds the agents, the project's own widgets, the health, the pull requests and the projects merged.
 const REAL_REPO_WIDGETS: Named[] = [
   ...REPO_WIDGETS.slice(0, 2), { id: 'working', name: t('center.figures.active_agents') }, { id: 'workers', name: t('center.workers.workers') },
   { id: 'progress', name: t('center.figures.progress') }, { id: 'acceptance', name: t('acceptance.title') }, { id: 'sprints', name: t('center.figures.active_sprints') },

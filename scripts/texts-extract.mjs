@@ -47,7 +47,6 @@ const CATALOG = join(TEXTS, 'en.json');
 /** Files and folders under src/ whose strings are not screen texts, with the reason. */
 const EXCLUDED = [
   ['data.ts', 'sample data'],
-  ['actions-data.ts', 'sample data'],
   ['files-data.ts', 'sample data'],
   ['icons.ts', 'icon drawings'],
   ['types.ts', 'types'],
@@ -56,27 +55,10 @@ const EXCLUDED = [
 ];
 
 /**
- * Top-level declarations inside screen files that hold sample content of the mock, such as a seeded
- * workflow or the lines of a sample file. Their strings are not screen texts. A person confirms this list.
- */
-const SAMPLE_DECLARATIONS = [
-  { file: 'actions.ts', names: ['ACTIVITY'] },
-  { file: 'define.ts', names: ['EFFECTS'] },
-  { file: 'screens/auth.tsx', names: ['CODES'] },
-  { file: 'screens/design.tsx', names: ['Demo'] },
-  { file: 'screens/git.tsx', names: ['DIFFS', 'POOL', 'synth'] },
-  { file: 'screens/mocks.tsx', names: ['seedMocks'] },
-  { file: 'screens/service.tsx', names: ['seedService'] },
-  { file: 'screens/terminal.tsx', names: ['promptLine', 'testSteps', 'HELP', 'LOG', 'gitCmd', 'exec', 'vimKey', 'ensure', 'VimScreen'] },
-  { file: 'screens/workflow.tsx', names: ['seedWorkflow'] },
-];
-
-/**
  * Names whose strings the server sends, or the website compares with what the server sends.
  * They stay in the code until the contract carries a code for each sentence.
  */
 const PROTOCOL = [
-  { file: 'live/terminal.tsx', names: ['OUTPUT_ELSEWHERE'] },
   { file: 'server/agent-copy.ts', names: ['agentRefusals', 'notTaken', 'levelNotOffered'] },
   { file: 'server/attachments.ts', names: ['attachmentRefusals'] },
   { file: 'server/checkouts.ts', names: ['SENTENCES'] },
@@ -97,12 +79,9 @@ const DECISIONS = [
   { file: 'harnesses.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^(?:'unzip |'tar -xf |'curl --fail |'echo ")/ },
   { file: 'screens/harness-catalog.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^`(?:npm install |curl --fail |echo "|unzip |tar --extract )/ },
   { file: 'server/runner-installer.ts', within: 'installCommand', decision: 'keep', why: 'shell commands and flags for the client installer' },
-  { file: 'server/runner-installer.ts', within: 'joinCommand', decision: 'keep', why: 'the shell command that pairs a machine' },
   { file: 'signins.tsx', decision: 'keep', why: 'shell commands that start a harness sign-in', match: /^(?:claude setup-token|codex login --device-auth|agy acp --login --disable-telemetry|agent login)$/ },
-  { file: 'screens/auth.tsx', text: 'K4TZ-9PLW', decision: 'keep', why: 'a sample device code' },
   { file: 'screens/auth.tsx', text: "harness + '\\n' + id", decision: 'keep', why: 'a compound identifier for a model choice' },
   { file: 'screens/service.tsx', text: "harness + '\\n' + model", decision: 'keep', why: 'a compound identifier for a model choice' },
-  { file: 'live/chat.ts', decision: 'keep', why: 'event identifiers from the engine', match: /^(?:PermissionRequested|QuestionAsked|TurnEnded|SessionOpened)$/ },
   { file: 'server/agent-actions.ts', text: 'Lgtm-Request-Key', decision: 'keep', why: 'the request key header' },
   { file: 'server/agent-thread.ts', text: 'AbortError', decision: 'keep', why: 'the DOM exception name' },
   { file: 'server/work-records.ts', text: 'CreatePost', decision: 'keep', why: 'the procedure name stored with a replay' },
@@ -112,7 +91,6 @@ const DECISIONS = [
   { file: 'screens/service.tsx', decision: 'keep', why: 'example Uniform Resource Locators for address inputs', match: /^https:\/\/(?:ntfy\.example\.com|lgtm\.home\.example)$/ },
   { file: 'lib.tsx', text: '.tabrow, .sidebar, .crumbs, .wf-nav, .view-tabs', decision: 'keep', why: 'a selector for rows that scroll sideways' },
   { file: 'ui.tsx', text: '.tabrow [data-tip]', decision: 'keep', why: 'a selector for tab tooltips' },
-  { file: 'screens/design.tsx', text: ':root {', decision: 'keep', why: 'the syntax of a stylesheet exported by the design page' },
   { file: 'screens/git.tsx', decision: 'keep', why: 'the hunk header format of a unified diff', match: /^`@@ / },
   { file: 'screens/workflow.tsx', decision: 'keep', why: 'example test commands in the workflow fixture', match: /^(?:pnpm check|pnpm test --related|> pnpm build|`> \$\{cmd\}`)$/ },
   { file: 'screens/workflow.tsx', decision: 'keep', why: 'a stable end-result statement identifier', match: /^`E\$\{statement\.number\}`$/ },
@@ -120,13 +98,8 @@ const DECISIONS = [
   { file: 'dialogs.tsx', decision: 'keep', why: 'stop words the switcher ignores when ranking search results', match: /^a an the of on in at / },
   { file: 'dialogs.tsx', within: 'KIND_WORDS', decision: 'keep', why: 'search categories used to rank results' },
   { file: 'editor.tsx', within: 'look', decision: 'keep', why: 'CodeMirror stylesheet values' },
-  { file: 'screens/project.tsx', text: '4px 20px 48px', decision: 'keep', why: 'stylesheet padding' },
   { file: 'actions.ts', decision: 'keep', why: 'sample sprint and stage identifiers stored in state', match: /^(?:Done|Define|Design)$/ },
   { file: 'define.ts', decision: 'keep', why: 'sample stage identifiers stored in state', match: /^(?:Design|Build|Plan)$/ },
-  { file: 'screens/chat.tsx', text: 'In progress', decision: 'keep', why: 'the sprint lane used to select active work' },
-  { file: 'screens/center.tsx', text: 'In progress', decision: 'keep', why: 'the sprint lane used to select active work' },
-  { file: 'screens/workflow.tsx', text: 'In progress', decision: 'keep', why: 'the sprint lane used to select active work' },
-  { file: 'screens/project.tsx', text: 'In progress', decision: 'keep', why: 'the selected sprint lane identifier' },
   { file: 'screens/mission.tsx', decision: 'keep', why: 'sample stages used to choose the next view', match: /^(?:Design|Plan)$/ },
   { file: 'screens/mocks.tsx', text: 'Plan', decision: 'keep', why: 'the stage used when advancing the sample project' },
   { file: 'server/agent-records.ts', text: 'Define', decision: 'keep', why: 'the sample stage identifier used for a newly watched project' },
@@ -136,13 +109,11 @@ const DECISIONS = [
   { file: 'server/work-records.ts', text: 'Medium', decision: 'keep', why: 'the default priority identifier for a sprint' },
   { file: 'screens/service.tsx', decision: 'keep', why: 'effort and permission values stored in the sample configuration', match: /^(?:Medium|High|Full access)$/ },
   { file: 'screens/terminal.tsx', within: 'KEYS', decision: 'keep', why: 'the keyboard event keys sent to the terminal' },
-  { file: 'screens/terminal.tsx', text: 'tc-bl tc-b', decision: 'keep', why: 'terminal output stylesheet classes' },
   { file: 'screens/terminal.tsx', text: 'btn primary', decision: 'keep', why: 'button stylesheet classes' },
   { file: 'live/terminal.tsx', decision: 'keep', why: 'button stylesheet classes', match: /^btn (?:primary|sm)$/ },
   { file: 'terminal-launch.tsx', text: 'btn sm', decision: 'keep', why: 'the default button stylesheet classes' },
   { file: 'ui.tsx', name: 'sample', decision: 'keep', why: 'example output of the mock review tool' },
   { file: 'screens/start-import.tsx', within: 'LANGUAGE_OF', decision: 'keep', why: 'programming language names, the same in every language' },
-  { file: 'screens/import-center/discover-map.tsx', within: 'sampleMap', decision: 'keep', why: 'sample-mode architecture data: component names, folders and tool names' },
   { file: 'screens/import-center/discover-map.tsx', text: 'Unexpected architecture graph', decision: 'keep', why: 'an internal error that discards a stale board; never shown' },
 ];
 
@@ -1074,14 +1045,7 @@ function planFile(tg) {
   }
   function calleeName(n) { const e = strip(n.expression); return e.kind === K.Identifier ? e.text : e.kind === K.PropertyAccessExpression ? e.name.text : ''; }
 
-  const sample = new Set(SAMPLE_DECLARATIONS.filter((d) => d.file === tg.rel).flatMap((d) => d.names));
-  for (let i = first; i <= last; i++) {
-    if (declaredNames(statements[i]).some((name) => sample.has(name))) {
-      (function count(x) { if (isStr(x) && x.text) keep(x, x.text, 'sample content'); else if (x.kind === K.JsxText && cook(text.slice(x.pos, x.end))) keep(x, cook(text.slice(x.pos, x.end)), 'sample content'); else x.forEachChild(count); })(statements[i]);
-      continue;
-    }
-    visit(statements[i]);
-  }
+  for (let i = first; i <= last; i++) visit(statements[i]);
   statOf(tg.rel);
   return { tg, sf, text, edits, moves, callName, hasImport: Boolean(helperImport) };
 }

@@ -21,6 +21,7 @@ import { homeTab } from '../define';
 import * as act from '../actions';
 import * as server from '../server/sync';
 import { AddRunner, offeredName } from './add-runner';
+import { ComputerRequests } from './computers';
 export { offeredName } from './add-runner';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { RequestAction, type PermissionRule } from '@lgtm/api/requests';
@@ -352,6 +353,7 @@ export function Machines({ s }: ScreenProps) {
         </button>
       </div>
       {s.joining.length > 0 && <WaitingMachines s={s} />}
+      <ComputerRequests s={s} />
       <div class="table-wrap svc-machine-list" data-main aria-busy={false}>
         <table class="table svc-machines">
           <thead>
@@ -387,7 +389,7 @@ export function Machines({ s }: ScreenProps) {
                 </button>
                 <Icon name="server" size={14} class="faint" />
                 <b class="truncate" title={m.name}>{m.name}</b>
-                {m.here && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
+                {(m.here || m.id === s.computer?.runnerId) && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
               </span>
               <RunnerFacts m={m} />
             </td>
@@ -2289,7 +2291,6 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   const want = route.query.get('section');
   useEffect(() => { if (want === 'notifications') go('/notifications'); }, [want]);
   if (want === 'addons') return <SettingsShell s={s} current="addons"><AddonsPage s={s} Switch={Switch} /></SettingsShell>;
-  // The GitHub section is drawn on sample data only. The service has no GitHub connection yet.
   const sections = SECTIONS.filter(([id]) => sectionAvailable(id));
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
   // The sections that only read and write the service's settings need nothing else from the server.

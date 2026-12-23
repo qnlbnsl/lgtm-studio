@@ -1,8 +1,7 @@
 // The website's side of the contract in src/contracts.
 //
 // This file is the only one that knows how a call reaches the server. Every screen calls a
-// typed client from here, and the server may be the real one, the mock server on a port, or
-// the sample engine inside this page.
+// typed client from here.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { createClient, type Client, type Transport } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';

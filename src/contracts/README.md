@@ -76,12 +76,10 @@ The server waits for GitHub to confirm the merge and leaves the original working
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
 
-The website contract is at revision 3. A real server enables repository mode by listing
-`lgtm.v1.ProjectService` in `GetServerResponse.services`. The website enables real-agent mode only
-when a non-sample reply lists `lgtm.v1.ProjectService` and `lgtm.v1.AgentService`. Entries are
-case-sensitive, fully qualified Protocol Buffers service names without slashes or method suffixes.
-An empty or omitted list enables no opt-in service. The website ignores unknown entries and selects
-sample behavior when `sample` is true. Both sample transports omit the service list.
+The website contract is at revision 3. A server lists what it answers in
+`GetServerResponse.services`, and the interface offers only that. Entries are case-sensitive, fully
+qualified Protocol Buffers service names without slashes or method suffixes. The interface ignores
+unknown entries. Revision 3 ended the sample server and its `sample` field.
 
 ### The server and runner contract in `lgtm.link.v1`
 
@@ -122,7 +120,7 @@ and the frame `EndNow` keep their numbers in every version.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
 - The link `lgtm.link.v1` is frozen at revision 7. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
 - The contract between the server and the runner defines link revision 7. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
-- On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal, self-hosted and sample installations use the same contracts.
+- On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal and self-hosted installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
 - For revision 3, set `LGTM_LINK_BASE` to the full Git commit identifier of amended revision 2 in every checkout that checks the candidate. Check that the amended commit is an ancestor of the candidate and that the record adds exactly one line. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 3 commit only after the reviewed freeze lands and that check passes. Rerun the gate with the new baseline.
@@ -265,7 +263,7 @@ Only the desktop holds the tab selection.
 On 2026-12-13, click and fill began requiring an opaque reference from the latest read on the approved page.
 An old positional selector is refused because a different control can occupy the same position.
 Update the runner with the server to use these actions.
-A browser-only website and the sample transports do not offer sharing.
+A page outside the desktop does not offer sharing.
 
 On 2026-12-14, the development amendment to link revision 4 added the `submit_session_report` tool.
 In all deployment modes, agents with Studio tools can submit a structured lesson when the owner enables session reports.

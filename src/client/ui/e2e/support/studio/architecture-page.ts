@@ -1,5 +1,5 @@
 // Writes an exported Architecture page with the shell, the style and the viewer of the real server, so
-// that the page of the mock server behaves as the page of the Go server. The three files live in
+// that the page of the test server behaves as the page of the Go server. The three files live in
 // src/server/internal/architecture/graph/offline, and this module reads them once.
 //
 // The data goes into a script element of the type application/json with <, > and & written as escapes,
@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { PageData } from './architecture-page-data.ts';
 
-const folder = new URL('../../server/internal/architecture/graph/offline/', import.meta.url);
+const folder = new URL('../../../../../server/internal/architecture/graph/offline/', import.meta.url);
 let files: { shell: string; style: string; script: string } | undefined;
 const load = () => files ??= {
   shell: readFileSync(new URL('page.html', folder), 'utf8'),

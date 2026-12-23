@@ -1,5 +1,5 @@
-// The add-on step of the guided first run (docs/specs/2026-12-14-addons-home-and-fonts-ui.md, "The first-run step") on the
-// sample, which answers the add-on calls in the page. Each case runs at the desk and on a phone, in light and in dark.
+// The add-on step of the guided first run (docs/specs/2026-12-14-addons-home-and-fonts-ui.md, "The first-run step") on a
+// server with a catalog of add-ons. Each case runs at the desk and on a phone, in light and in dark.
 //
 // - The step is the fourth of five and opens with nothing on. Recommended shows six cards, and each kind has a count.
 // - Adding ChatGPT Live voice opens the key field under its row, and saving the key turns it on.
@@ -10,25 +10,25 @@
 import { expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { serveWebsite, test } from './support/repository-server';
+import { SettingsService } from '@lgtm/api/settings';
+import { studioTest, type StudioSite } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
+import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
 // Pictures are written only when LGTM_ADDONS_SCREENSHOTS names a folder, so an ordinary run leaves tracked files alone.
 const shots = process.env.LGTM_ADDONS_SCREENSHOTS;
 
-const guided = test.extend<{ web: string }>({
-  web: async ({ website }, use) => {
-    const served = await serveWebsite(website);
-    try { await use(served.origin); } finally { await served.stop(); }
-  },
-});
+const guided = studioTest(() => workspace({ freshAddons: true })
+  .set(SettingsService.method.watchServiceSettings, [{ settings: { revision: 1n, firstRunDone: false } }]));
+guided.use({ ignoreHTTPSErrors: true });
 
-/** Opens the sample first run and walks to the add-on step. */
-async function addonStep(page: Page, web: string) {
-  await page.goto(web + '/#/setup');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+/** Walks the first run of a new server to the add-on step. */
+async function addonStep(page: Page, studio: StudioSite) {
+  await page.goto(studio.origin + '/#/setup');
+  await startSetup(page);
+  // The workspace has a signed-in agent, so the agent step offers Continue instead of a skip.
+  await page.getByRole('button', { name: 'Continue', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
   await expect(page.getByRole('alert').or(page.getByRole('table', { name: 'What runs for each kind of work', ...exact })).first()).toBeVisible();
   await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
@@ -46,8 +46,8 @@ for (const scheme of ['light', 'dark'] as const) {
   guided.describe(scheme, () => {
     guided.use({ colorScheme: scheme });
 
-    guided('the step opens with nothing on, and Recommended shows six cards with counts', async ({ page, web }, info) => {
-      await addonStep(page, web);
+    guided('the step opens with nothing on, and Recommended shows six cards with counts', async ({ page, studio }, info) => {
+      await addonStep(page, studio);
       await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
       if (info.project.name === 'desktop') await expect(page.getByRole('list', { name: /steps|progress/i }).or(page.locator('.gs-rail')).first()).toContainText('Add-ons');
       else await expect(page.locator('.gs-mstep')).toContainText('4 of 5');
@@ -69,8 +69,8 @@ for (const scheme of ['light', 'dark'] as const) {
       }
     });
 
-    guided('an add-on that wants a key opens the key field, and saving the key turns it on', async ({ page, web }) => {
-      await addonStep(page, web);
+    guided('an add-on that wants a key opens the key field, and saving the key turns it on', async ({ page, studio }) => {
+      await addonStep(page, studio);
       const voice = row(page, 'ChatGPT Live voice');
       await page.getByRole('button', { name: 'Add ChatGPT Live voice', ...exact }).click();
       const sheet = page.getByRole('dialog', { name: 'Turn on ChatGPT Live voice', ...exact });
@@ -81,7 +81,7 @@ for (const scheme of ['light', 'dark'] as const) {
       const key = voice.getByLabel('OpenAI API key', exact);
       await expect(key).toBeVisible();
       await expect(voice.getByRole('button', { name: 'Save key', ...exact })).toBeDisabled();
-      await key.fill('sk-sample');
+      await key.fill('sk-test');
       await voice.getByRole('button', { name: 'Save key', ...exact }).click();
       await expect(voice).toContainText('On');
       await expect(key).toHaveCount(0);
@@ -90,8 +90,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(voice).toContainText('Off');
     });
 
-    guided('adding an add-on that needs another shows what turns on and turns both on', async ({ page, web }) => {
-      await addonStep(page, web);
+    guided('adding an add-on that needs another shows what turns on and turns both on', async ({ page, studio }) => {
+      await addonStep(page, studio);
       const card = cards(page).filter({ hasText: 'Grok bot' });
       await expect(card).toContainText('needs Studio MCP server');
       await expect(card.locator('.addons-needs-mark')).toBeVisible();
@@ -109,8 +109,8 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-guided('search reaches the whole list, filters and Show more change it, and an empty search says so', async ({ page, web }) => {
-  await addonStep(page, web);
+guided('search reaches the whole list, filters and Show more change it, and an empty search says so', async ({ page, studio }) => {
+  await addonStep(page, studio);
   const search = page.getByRole('searchbox', { name: 'Search add-ons', ...exact });
   await search.fill('built in');
   await expect(cards(page)).toHaveCount(3);
@@ -133,8 +133,8 @@ guided('search reaches the whole list, filters and Show more change it, and an e
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-guided('Continue and Skip for now both go to Done without an add-on, and Back returns', async ({ page, web }) => {
-  await addonStep(page, web);
+guided('Continue and Skip for now both go to Done without an add-on, and Back returns', async ({ page, studio }) => {
+  await addonStep(page, studio);
   await page.getByRole('button', { name: 'Continue', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your add-ons', ...exact })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open Home', ...exact })).toBeVisible();
@@ -144,8 +144,8 @@ guided('Continue and Skip for now both go to Done without an add-on, and Back re
   await expect(page.getByRole('button', { name: 'Open Home', ...exact })).toBeVisible();
 });
 
-guided('the step can be used with the keyboard', async ({ page, web }) => {
-  await addonStep(page, web);
+guided('the step can be used with the keyboard', async ({ page, studio }) => {
+  await addonStep(page, studio);
   const turnOn = row(page, 'Studio MCP server').getByRole('button', { name: 'Turn on Studio MCP server', ...exact });
   await turnOn.focus();
   await page.keyboard.press('Enter');

@@ -9,7 +9,7 @@ import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
   controlledWatch, observeRepositorySession, observeWebsite, serveRepositorySession, serveWebsite,
-  procedure, sessionProcedure, sessionRegistry, startStandaloneMock, test,
+  procedure, sessionProcedure, sessionRegistry, test,
 } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
@@ -106,7 +106,7 @@ async function startSession(page: Page, rig: Rig, clients: Runner[], index = 0) 
 }
 
 async function ordinaryRequests(page: Page, count = 1) {
-  // A controlled repository session starts empty. Use the sample's project and request shape.
+  // A controlled repository session starts empty, so the test puts a project and its questions into the store.
   await page.evaluate(({ title, count }) => {
     const { act, store } = window.lgtm;
     const project = 'bell-project';
@@ -465,98 +465,4 @@ bellTest('failed requests do not use the six ordinary menu slots', async ({ page
   await expect(menu(page).getByRole('menuitem', { name: /Fixture question 6/ })).toBeVisible();
   await expect(menu(page).getByRole('menuitem', { name: /Fixture question 7/ })).toHaveCount(0);
   await expect(menu(page).getByRole('menuitem', { name: 'View all 7', ...exact })).toBeVisible();
-});
-
-async function openSample(page: Page, web: string, origin?: string) {
-  const trace = await observeWebsite(page, origin ? [web, origin] : [web]);
-  await page.addInitScript(() => localStorage.setItem('lgtm-mock:session', JSON.stringify('out')));
-  await page.goto(web + '/#/machines');
-  if (origin) await connect(page, origin);
-  else await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await signIn(page);
-  await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
-  return trace;
-}
-
-async function seeLongSampleEntry(page: Page) {
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => { location.hash = '/machines'; });
-  await page.getByRole('button', { name: 'Actions for Buildbox', ...exact }).click();
-  await menu(page).getByRole('menuitem', { name: 'Rename', ...exact }).click();
-  const rename = page.getByRole('dialog', { name: 'Rename Buildbox', ...exact });
-  await rename.getByRole('textbox').fill(longName);
-  await rename.getByRole('button', { name: 'Rename', ...exact }).click();
-  await expect(rename).toHaveCount(0);
-  await expect(page.getByRole('button', { name: `Actions for ${longName}`, ...exact })).toBeVisible();
-  await page.clock.runFor(3600);
-  await openBell(page);
-  const label = scanLabel(longName);
-  const entry = item(page, label);
-  await expect(entry).toBeVisible();
-  await expect(menu(page).getByText('Open requests, longest wait first', exact)).toBeVisible();
-  await expectContained(page, label);
-  return entry;
-}
-
-test('the mock Buildbox offers one failed scan', async ({ page, browser, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    const server = await startStandaloneMock(web.origin);
-    try {
-      const trace = await openSample(page, web.origin, server.origin);
-      await openBell(page);
-      const entry = item(page, scanLabel('Buildbox'));
-      await expect(entry).toBeVisible();
-      await expect(retryRows(page)).toHaveCount(1);
-      const renamed = await seeLongSampleEntry(page);
-      const replied = page.waitForResponse(server.origin + sessionProcedure.scan);
-      await renamed.click();
-      expect((await replied).ok()).toBe(true);
-      await expect(errorCount(page)).toHaveCount(0);
-      await openBell(page);
-      await expect(retryRows(page)).toHaveCount(0);
-      expect(trace.calls.filter((call) => call === sessionProcedure.scan)).toHaveLength(1);
-    } finally {
-      await server.stop();
-    }
-
-    const context = await browser.newContext({ viewport: page.viewportSize(), serviceWorkers: 'block' });
-    try {
-      const sample = await context.newPage();
-      await openSample(sample, web.origin);
-      await openBell(sample);
-      await expect(item(sample, scanLabel('Buildbox'))).toBeVisible();
-      await expect(retryRows(sample)).toHaveCount(1);
-      await seeLongSampleEntry(sample);
-    } finally {
-      await context.close();
-    }
-  } finally {
-    await web.stop();
-  }
-});
-
-test('the in-page sample expires a failed scan', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    await openSample(page, web.origin);
-    await openBell(page);
-    const entry = item(page, scanLabel('Buildbox'));
-    await expect(entry).toBeVisible();
-    await page.clock.fastForward(lifetime - 1);
-    await expect(entry).toBeVisible();
-    await page.clock.runFor(1);
-    await expect(entry).toHaveCount(0);
-    await expect(errorCount(page)).toHaveCount(0);
-    await expect(menu(page)).toBeVisible();
-    await signOut(page);
-    await signIn(page);
-    await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
-    await expect(errorCount(page)).toHaveCount(0);
-    await openBell(page);
-    await expect(retryRows(page)).toHaveCount(0);
-    expect(await page.evaluate((scan) => window.discoveryProbe.calls.filter((call) => call === scan), sessionProcedure.scan)).toHaveLength(0);
-  } finally {
-    await web.stop();
-  }
 });

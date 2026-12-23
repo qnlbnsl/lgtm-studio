@@ -213,7 +213,7 @@ function ChooseServer({ s, d, scope }: SessionProps) {
   </Dialog>;
 }
 
-function Invite({ s, d, scope, invite, retry }: SessionProps & { invite?: Invitation; retry?: () => void }) {
+function Invite({ s, d, scope, invite, retry }: SessionProps & { invite: Invitation; retry: () => void }) {
   const [token, setToken] = useState<Pick<server.RunnerToken, 'id' | 'expiresAt'>>();
   const secret = useRef('');
   const [failed, setFailed] = useState('');
@@ -223,15 +223,15 @@ function Invite({ s, d, scope, invite, retry }: SessionProps & { invite?: Invita
   useLayoutEffect(() => {
     let closed = false;
     let id = '';
-    void server.createRunnerToken(scope, invite?.address ?? '', invite?.sameHost).then((reply) => {
+    void server.createRunnerToken(scope, invite.address, invite.sameHost).then((reply) => {
       if (!scope.isCurrent()) return;
-      if (closed || !current() || !reply.id || !reply.secret || (invite && invite.address !== reply.address)) {
+      if (closed || !current() || !reply.id || !reply.secret || invite.address !== reply.address) {
         if (reply.id) void server.revokeRunnerToken(scope, reply.id);
         if (!closed && current()) setFailed(t('service.add_runner.changed'));
         return;
       }
       id = reply.id;
-      if (invite && reply.expiresAt > Date.now()) secret.current = reply.secret;
+      if (reply.expiresAt > Date.now()) secret.current = reply.secret;
       setToken({ id, expiresAt: reply.expiresAt });
     }, () => { if (!closed && current()) setFailed(t('service.add_runner.create_failed')); });
     return () => {
@@ -250,24 +250,23 @@ function Invite({ s, d, scope, invite, retry }: SessionProps & { invite?: Invita
     if (!current() || !text || !token || token.expiresAt <= Date.now()) return;
     try {
       await copyText(text);
-      setNotice(text === invite?.command ? t('service.add_runner.command_copied') : t('service.add_runner.invitation_copied'));
+      setNotice(text === invite.command ? t('service.add_runner.command_copied') : t('service.add_runner.invitation_copied'));
     } catch { setNotice(t('service.add_runner.copy_failed')); }
   };
-  const ended = token && (!left || (invite && !secret.current));
+  const ended = token && (!left || !secret.current);
   return <Dialog title={t('service.pair_machine.add_a_machine')} onClose={act.closeDialog} closeOnNavigation foot={<>
     {token && !ended && <span class="why">{t('service.pair_machine.the_code_works_once_and_expires', {
       mm: Math.floor(left / MIN), pad_start: String(Math.floor((left % MIN) / 1000)).padStart(2, '0'),
     })}</span>}
     <Cancel />
   </>}>
-    {invite?.sameHost && <p class="warn-text">{t('service.add_runner.host_only')}</p>}
-    {invite?.local && <p class="muted" style="overflow-wrap:anywhere">{t('service.add_runner.remains', { address: invite.address })}</p>}
+    {invite.sameHost && <p class="warn-text">{t('service.add_runner.host_only')}</p>}
+    {invite.local && <p class="muted" style="overflow-wrap:anywhere">{t('service.add_runner.remains', { address: invite.address })}</p>}
     {failed || ended ? <>
       <p role="alert">{failed || t('service.add_runner.ended')}</p>
-      {retry && <button type="button" class="btn" onClick={retry}>{t('service.add_runner.refresh')}</button>}
+      <button type="button" class="btn" onClick={retry}>{t('service.add_runner.refresh')}</button>
     </> : !token ? <p role="status">{t('service.add_runner.creating')}</p>
-      : !invite ? <p role="status">{t('service.add_runner.sample')}</p>
-        : <ol class="svc-steps" style="min-width:0">
+      : <ol class="svc-steps" style="min-width:0">
           <li class="now">
             <span class="n">1</span>
             <div>

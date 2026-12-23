@@ -6,9 +6,11 @@ import { AgentService, AgentRole, AgentState } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SettingsService } from '@lgtm/api/settings';
+import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { SessionService } from '@lgtm/api/session';
 import { ModelDefaultsScopeSchema, WatchModelDefaultsRequestSchema, ModelComplexity as C, ModelWorkKind as K, ModelWorkArea as A } from '@lgtm/api/model_defaults';
-import { sampleModels } from '../../../mock-server/src/models';
+import { sampleModels } from './support/studio/models';
+import { startSetup } from './support/welcome';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 import { untilAborted } from './support/final-gaps-pages';
@@ -18,19 +20,24 @@ const exact = { exact: true as const };
 const matrixName = 'What runs for each kind of work';
 const headers = ['Kind of work', 'Low complexity', 'Medium complexity', 'High complexity'];
 const work = { kind: K.BUILDER, area: A.BACKEND, complexity: C.MEDIUM };
-const modelTest = test.extend<{ noFolder: boolean; limitedEffort: boolean; rig: { origin: string; models: ReturnType<typeof sampleModels>; keys: string[]; fail: (error: ConnectError) => void } }>({
+const modelTest = test.extend<{ noFolder: boolean; limitedEffort: boolean; firstRun: boolean; rig: { origin: string; models: ReturnType<typeof sampleModels>; keys: string[]; fail: (error: ConnectError) => void; signIn: () => void } }>({
   noFolder: [false, { option: true }],
   limitedEffort: [false, { option: true }],
-  rig: async ({ page, website, noFolder, limitedEffort }, use) => {
+  firstRun: [false, { option: true }],
+  rig: async ({ page, website, noFolder, limitedEffort, firstRun }, use) => {
     const web = await serveWebsite(website);
-    const models = sampleModels();
+    // On its first run the server has no signed-in agent, until the test signs Claude Code in.
+    const models = sampleModels(firstRun ? [] : undefined);
+    let signIn = () => {};
+    const signedIn = new Promise<void>((resolve) => { signIn = () => { models.setHarnesses(['claude']); resolve(); }; });
     const keys: string[] = [];
     let failure: ConnectError | undefined;
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
       router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
-        services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName] }));
+        services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, ...(firstRun ? [SignInService.typeName] : [])] }));
       router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { runners: [{ id: 'workstation', name: 'Workstation', state: RunnerState.ONLINE }] } } }; await untilAborted(signal);
+        yield { change: { case: 'all', value: { runners: [{ id: 'workstation', name: 'Workstation', state: RunnerState.ONLINE,
+          ...(firstRun && { hostsServer: true, runsAgents: true, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] }) }] } } }; await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [{ id: 'lgtm', name: 'Studio repository', tracked: true, folders: noFolder ? [] : [{ id: 'folder', runnerId: 'workstation', resolvedPath: '/fixture/studio' }] }] } } }; await untilAborted(signal);
@@ -39,9 +46,18 @@ const modelTest = test.extend<{ noFolder: boolean; limitedEffort: boolean; rig: 
         yield { change: { case: 'all', value: { projects: [{ id: 'console', name: 'Console project', repositoryId: 'lgtm', runnerId: 'workstation', folderId: 'folder', leadAgentId: 'lead' }] } } }; await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) { yield { change: { case: 'all', value: { agents: [{ id: 'lead', name: 'Project lead', projectId: 'console', runnerId: 'workstation', role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude' }] } } }; await untilAborted(signal); });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) { yield { change: { case: 'all', value: { choices: [] } } }; await untilAborted(signal); });
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
+      });
+      if (firstRun) router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [] } } };
+        await signedIn;
+        yield { change: { case: 'saved', value: { id: 'claude-work', harness: 'claude', name: 'Work', enabled: true, machines: [{ runnerId: 'workstation', state: SignInMachineState.WORKS }] } } };
+        await untilAborted(signal);
+      });
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: true } }] } } }; await untilAborted(signal);
+        yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: !firstRun } }] } } }; await untilAborted(signal);
       });
       models.register(limitedEffort ? withGpt61MediumOnly(router) : router, (ctx) => {
         const key = ctx.requestHeader.get('Lgtm-Request-Key');
@@ -52,12 +68,13 @@ const modelTest = test.extend<{ noFolder: boolean; limitedEffort: boolean; rig: 
     } });
     try {
       await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); sessionStorage.setItem('lgtm:welcome', 'server'); }, peer.origin);
-      await use({ origin: web.origin, models, keys, fail: (error) => { failure = error; } });
+      await use({ origin: web.origin, models, keys, fail: (error) => { failure = error; }, signIn });
     } finally { await peer.stop(); await web.stop(); }
   },
 });
 modelTest.use({ ignoreHTTPSErrors: true });
 const noFolderTest = modelTest.extend({ noFolder: true });
+const firstRunTest = modelTest.extend({ firstRun: true });
 const openModels = async (page: Page, path = '/#/settings?section=models') => {
   await page.goto('/' + path.replace(/^\//, ''));
   await expect(page.getByRole('heading', { name: 'Models', ...exact })).toBeVisible();
@@ -338,28 +355,26 @@ modelTest('unknown save outcome retries the same request, compares suggestions, 
   await page.getByRole('button', { name: 'Acknowledge list version', ...exact }).click();
 });
 
-modelTest('the guided first run keeps defaults, saves a draft, and offers its empty state without sign-in', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    await page.goto(web.origin + '/#/setup');
-    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-    await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-    await expect(page.getByRole('table', { name: matrixName, ...exact })).toBeVisible();
-    await expect(page.getByText('Sign in to an agent to choose models.', exact)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Keep defaults and continue', ...exact })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Continue without changing models', ...exact })).toBeVisible();
-    await page.getByRole('button', { name: 'Back', ...exact }).click();
-    const claude = page.getByRole('list', { name: 'Agents', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
-    await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
-    await expect(claude).toContainText('Ready');
-    await page.getByRole('button', { name: 'Continue', ...exact }).click();
-    await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
-    await panel(page, /kinds of work/).getByRole('button', { name: 'Add a fallback', ...exact }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
-    if ((page.viewportSize()?.width ?? 1440) < 1024) await panel(page, /kinds of work/).getByRole('button', { name: 'Done', ...exact }).click();
-    await page.getByRole('button', { name: 'Save and continue', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
-  } finally { await web.stop(); }
+firstRunTest('the guided first run keeps defaults, saves a draft, and offers its empty state without sign-in', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/setup');
+  await startSetup(page);
+  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await expect(page.getByRole('table', { name: matrixName, ...exact })).toBeVisible();
+  await expect(page.getByText('Sign in to an agent to choose models.', exact)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep defaults and continue', ...exact })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Continue without changing models', ...exact })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', ...exact }).click();
+  const claude = page.getByRole('list', { name: 'Agents', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
+  await expect(claude).toContainText('Needs sign-in');
+  rig.signIn();
+  await expect(claude).toContainText('Ready');
+  await page.getByRole('button', { name: 'Continue', ...exact }).click();
+  await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
+  await panel(page, /kinds of work/).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
+  if ((page.viewportSize()?.width ?? 1440) < 1024) await panel(page, /kinds of work/).getByRole('button', { name: 'Done', ...exact }).click();
+  await page.getByRole('button', { name: 'Save and continue', ...exact }).click();
+  await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
 });
 
 modelTest('a permission-denied save turns the viewer read only', async ({ page, rig }) => {

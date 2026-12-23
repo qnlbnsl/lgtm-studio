@@ -429,7 +429,7 @@ workspaceTest('machine slots count unreleased leads', async ({ page, rig }) => {
 });
 
 const empty = {
-  projects: [], agents: [], repos: [], machines: [], drafts: [], threads: [], pending: [],
+  projects: [], agents: [], repos: [], machines: [], drafts: [], threads: [],
   lead: null, machine: null, choices: null, sync: false, leadInitialized: false, ready: false,
   retired: [false, false, false, false],
 };
@@ -446,7 +446,7 @@ async function seeded(page: Page, marker = '') {
     window.agentRecordsProbe.rememberScope();
   });
   await expect.poll(() => summary(page)).toMatchObject({
-    drafts: ['fixture-draft'], threads: ['fixture-thread'], pending: ['fixture-pending'],
+    drafts: ['fixture-draft'], threads: ['fixture-thread'],
     retired: [true, true, true, true],
   });
 }
@@ -546,7 +546,7 @@ workspaceTest.describe('workspace drops old sessions and late collection frames'
     data(second, ' from the replacement site');
     await expect.poll(() => summary(page)).toMatchObject({
       ready: true, projects: [project.name + ' from the replacement site'], lead: lead.name + ' from the replacement site',
-      retired: [false, false, false, false], drafts: [], threads: [], pending: [],
+      retired: [false, false, false, false], drafts: [], threads: [],
     });
     await page.evaluate(() => window.agentRecordsProbe.seedSessionData('-replacement'));
     await show(page, '/projects');
@@ -559,7 +559,7 @@ workspaceTest.describe('workspace drops old sessions and late collection frames'
     await expect(page).toHaveURL(/#\/projects$/);
     expect(await summary(page)).toMatchObject({
       status: 'in', projects: [project.name + ' from the replacement site'], lead: lead.name + ' from the replacement site',
-      drafts: ['fixture-draft-replacement'], threads: ['fixture-thread-replacement'], pending: ['fixture-pending-replacement'],
+      drafts: ['fixture-draft-replacement'], threads: ['fixture-thread-replacement'],
     });
 
     await page.evaluate(() => window.agentRecordsProbe.rememberScope());

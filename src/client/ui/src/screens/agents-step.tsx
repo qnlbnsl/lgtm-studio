@@ -23,6 +23,7 @@ import { WaitingMachines, offeredName } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
 import type { JoiningRunner, Machine, State } from '../types';
 import { t } from '../texts';
+import { ComputerRequests } from './computers';
 import { welcomePath } from '../welcome';
 
 /** One agent on the machine. `line` says how it runs, and the state decides the end of the row. */
@@ -340,6 +341,7 @@ export function ServerAgents({ s }: { s: State }) {
     {approving && <p class="gs-hint" role="status"><Spinner />{t('setup.agents.approving', { host: host.host })}</p>}
     {host && error && <p class="gs-hint err" role="alert">{t('setup.agents.approve_failed', { host: host.host, reason: error })}</p>}
     {others.length > 0 && <WaitingMachines s={s} joining={others} />}
+    <ComputerRequests s={s} openOnly />
   </>;
   const empty = scanning || approving ? <span class="gs-state off"><Spinner />{t('setup.agents.looking')}</span>
     : s.joining.length ? t('setup.agents.after_approval') : t('auth.first_run.no_harness_detected');

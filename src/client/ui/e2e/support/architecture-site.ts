@@ -1,6 +1,6 @@
-// The Architecture page against the sample workspace of the mock server.
+// The Architecture page against the sample workspace of the test server.
 //
-// The website is the real build. The server is `architectureWorkspace` of src/mock-server, which answers every method
+// The website is the real build. The server is `architectureWorkspace` of support/studio, which answers every method
 // of ArchitectureService in memory together with the runners, the repositories, the checkouts, the source files, the
 // accounts and the dedicated conversation. It runs inside the test process, so a spec steers it directly through
 // `site.control`: it moves a job by one step, fails the next job, takes the runner offline and reports changed files.
@@ -11,7 +11,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { architectureSample, architectureWorkspace, type ArchitectureWorkspace } from '../../../../mock-server/src/architecture-workspace';
+import { architectureSample, architectureWorkspace, type ArchitectureWorkspace } from './studio/architecture-workspace';
 import { serveAgentServer } from './agent-server';
 import { serveWebsite, test } from './repository-server';
 
@@ -20,7 +20,7 @@ export { architectureSample };
 export interface ArchitectureSite {
   /** The address of the website. */
   origin: string;
-  /** The address of the sample server. */
+  /** The address of the test server. */
   server: string;
   workspace: ArchitectureWorkspace;
   control: ArchitectureWorkspace['control'];
@@ -40,7 +40,7 @@ const ARCHITECTURE = '/lgtm.v1.ArchitectureService/';
 export const architectureTest = test.extend<{ site: ArchitectureSite; sample: { combined?: boolean } }>({
   // A spec sets `sample` with `architectureTest.use` to add the repositories of a combined view with deployable parts.
   sample: [{}, { option: true }],
-  // The sample server signs its own certificate. The option is set here and not with `use`, because `use` in a shared
+  // The test server signs its own certificate. The option is set here and not with `use`, because `use` in a shared
   // file reaches only the first spec that a worker loads.
   ignoreHTTPSErrors: true,
   site: async ({ page, website, sample }, use) => {

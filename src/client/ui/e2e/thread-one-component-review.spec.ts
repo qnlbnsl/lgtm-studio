@@ -1,195 +1,112 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
-import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import {
-  AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind,
+  AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolKind, ToolStatus,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
+import { RequestOutcome, RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { Request, ThreadItem } from '../src/types';
-import { controlledAgentWatch, serveAgentProbe, serveAgentServer } from './support/agent-server';
-import { serveWebsite, test } from './support/repository-server';
+import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { serveWebsite } from './support/repository-server';
+import { goTo, openStudio, studioTest, type StudioSite } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
 
-// The tests of the repair of the review of web-one-thread group 2 (findings rv-web-g2 1 to 6).
-// The sample screens, the embedded Chat screen and the real lead are opened as in
-// `thread-one-component.spec.ts` and `agent-transcript.spec.ts`, whose helpers are not exported.
+// The tests of the repair of the review of web-one-thread group 2 (findings rv-web-g2 1 to 3 and 6).
 
+type Agent = MessageInitShape<typeof AgentSchema>;
+type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const sampleLead = 'console-lead';
-const samplePeer = 'shell-lead';
-const chat = '/p/console/conversation/' + sampleLead;
-const sampleColumn = '/p/console/center';
-const sampleSide = '/p/console/conversation/' + samplePeer;
+const leadId = 'console-lead';
+const peerId = 'threads-lead';
+const chat = '/p/console/conversation/' + leadId;
+const leadColumn = '/p/console/center';
+const side = '/p/console/conversation/' + peerId;
 const toggle = (page: Page) => page.getByRole('button', { name: /^(Show|Hide) the conversation with/i });
+
+const test = studioTest(() => workspace());
+test.use({ ignoreHTTPSErrors: true });
 
 async function allowOrigins(page: Page, origins: string[]) {
   await page.route('**/*', (route) => origins.includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
 }
 
-declare global {
-  interface Window {
-    threadTestInput: { items: ThreadItem[]; requests: Request[] };
-    appendThreadTestItem: (item: ThreadItem) => void;
-  }
+const textItem = (number: number, value: string): Item => ({
+  id: String(number), number: BigInt(number), turn: BigInt(number), threadRevision: BigInt(number), beganAt: timestampFromMs(Date.now()),
+  kind: number % 2 === 1 ? ThreadItemKind.USER : ThreadItemKind.AGENT, content: { case: 'text', value },
+}) as Item;
+
+function messages(from = 1, count = 44): Item[] {
+  return Array.from({ length: count }, (_, index) =>
+    textItem(from + index, 'Conversation message ' + (from + index) + '. This message gives the conversation enough height to scroll.'));
 }
 
-const reviewTest = test.extend<{ sampleSite: string }, { embeddedSite: string }>({
-  sampleSite: async ({ page, website }, use) => {
-    const web = await serveWebsite(website);
-    try {
-      await allowOrigins(page, [web.origin]);
-      await use(web.origin);
-    } finally {
-      await web.stop();
-    }
-  },
-  embeddedSite: [async ({}, use) => {
-    // The Chat screen of the embedded website, fed the sample records through its public connection.
-    const source = (name: string) => JSON.stringify(fileURLToPath(new URL('../src/' + name, import.meta.url)));
-    const site = await serveAgentProbe('thread-review-embed', [{
-      name: 'thread-review-embed',
-      enforce: 'pre',
-      resolveId(id) { if (id === '/probe-entry.ts') return '\0thread-review-embed'; },
-      load(id) {
-        if (id !== '\0thread-review-embed') return;
-        return `
-          import { mount, unmount } from ${source('app.tsx')};
-          import { seed } from ${source('data.ts')};
-          const viewport = document.createElement('meta');
-          viewport.name = 'viewport';
-          viewport.content = 'width=device-width, initial-scale=1';
-          document.head.append(viewport);
-          const container = document.createElement('div');
-          container.id = 'app';
-          document.body.append(container);
-          await import(${source('main.ts')});
-          unmount(container);
-          const input = window.threadTestInput;
-          const agent = ${JSON.stringify(sampleLead)};
-          const sample = seed();
-          let items = input.items;
-          const threads = () => ({ ...sample.threads, [agent]: items });
-          window.lgtm = mount(container, { mode: 'live', connection: {
-            call() {},
-            push() {},
-            open(write) {
-              const { agents, projects, repos, sprints, subscriptions, tasks, teams } = sample;
-              const machines = [['studio', 'Workstation'], ['buildbox', 'Buildbox']].map(([id, name]) => ({
-                id, name, role: 'worker', status: 'online', slots: { used: 0, limit: 1 },
-                address: '', workspace: '', lastSeen: Date.now(),
-              }));
-              write({ agents, machines, projects, repos, sprints, subscriptions, tasks, teams,
-                session: { status: 'in', firstRun: false }, requests: input.requests, threads: threads() });
-              window.appendThreadTestItem = (item) => {
-                items = [...items, item];
-                write({ threads: threads() });
-              };
-            },
-          } });
-        `;
-      },
-    }]);
-    try { await use(site.origin); } finally { await site.stop(); }
-  }, { scope: 'worker' }],
-});
+const textOf = (item: Item) => item.content!.value as string;
 
-function messages(from = 1, count = 44, type?: 'user' | 'agent'): ThreadItem[] {
-  const ts = Date.now();
-  return Array.from({ length: count }, (_, index) => ({
-    id: 'message-' + (from + index), ts, type: type ?? (index % 2 === 0 ? 'user' : 'agent'),
-    text: 'Conversation message ' + (from + index) + '. This message gives the conversation enough height to scroll.',
-  }));
-}
-
-async function openSample(page: Page, origin: string, path: string, agent?: string, items: ThreadItem[] = []) {
-  await page.goto(origin + '/?sample=1#/home');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
-  await page.evaluate(({ agent, items }) => {
-    const { act, store } = window.lgtm;
-    act.stopSimulation();
-    if (agent) store.state.threads[agent] = items;
-    act.setPref('panelOpen', true);
-  }, { agent, items });
-  await page.evaluate((path) => { location.hash = path; }, path);
-  const show = page.getByRole('button', { name: /^Show the conversation with/i });
+/** Opens a page whose thread watch holds these items. The agents start at revision zero, so any window is current. */
+async function openThread(page: Page, studio: StudioSite, path: string, items: Item[]) {
+  for (const id of [leadId, peerId]) studio.server.change(AgentService.method.watchAgents, id, { threadRevision: 0n });
+  studio.server.set(AgentService.method.watchThread, items);
+  await openStudio(page, studio, path);
+  if (path === chat) return;
   await expect(toggle(page)).toBeVisible();
+  const show = page.getByRole('button', { name: /^Show the conversation with/i });
   if (await show.isVisible()) await show.click();
-}
-
-async function openChat(page: Page, origin: string, items: ThreadItem[], requests: Request[] = []) {
-  await allowOrigins(page, [origin]);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.addInitScript((input) => { window.threadTestInput = input; }, { items, requests });
-  await page.goto(origin + '/#' + chat + (requests[0] ? '?req=' + requests[0].id : ''));
-  await expect.poll(async () => ({
-    errors,
-    ready: await page.evaluate(() => typeof window.appendThreadTestItem === 'function'),
-  }), { message: 'The embedded connection publishes the sample thread.' }).toEqual({ errors: [], ready: true });
 }
 
 const gap = (thread: Locator) => thread.evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop);
 
-// ---- finding 1: a failed call counts as errored in every sample fold -----------------------
+// ---- finding 1: a failed call counts as errored in every fold ------------------------------
 
-function failedToolItems(): ThreadItem[] {
-  const ts = Date.now();
-  return [
-    { id: 'read-tool', type: 'tools', ts, summary: 'Read the fixture', status: 'failed', raw: 'cat fixture.txt',
-      details: [{ label: 'Output', text: 'Fixture contents from the tool' }] },
-    { id: 'search-tool', type: 'tools', ts, summary: 'Search the fixture', status: '2 matches' },
-  ];
+function failedToolItems(): Item[] {
+  const tool = (number: number, title: string, status: ToolStatus): Item => ({
+    id: String(number), number: BigInt(number), turn: 1n, threadRevision: BigInt(number), kind: ThreadItemKind.TOOLS,
+    content: { case: 'tool', value: { title, status, kind: ToolKind.READ } },
+  }) as Item;
+  return [tool(1, 'Read the fixture', ToolStatus.FAILED), tool(2, 'Search the fixture', ToolStatus.COMPLETED)];
 }
 
-async function checkFailedFold(page: Page, thread: Locator, layout: 'column' | 'page') {
-  const summaryText = '2 tool calls · Search the fixture · 1 errored';
-  const summary = thread.getByText(summaryText, exact);
-  await expect(summary, 'A call with the status failed counts as errored on the closed line.').toBeVisible();
-  const run = thread.locator(layout === 'column' ? '.mc-act' : '.tools').filter({ has: page.getByText(summaryText, exact) });
-  await summary.click();
-  const rows = run.locator(layout === 'column' ? ':scope > ol li' : '.tool-line');
-  const read = rows.filter({ has: page.getByText('Read the fixture', exact) });
-  await expect(read.getByText('errored', exact), 'The errored call names its status with the engineering term.').toBeVisible();
-  await expect(run.getByText('failed', exact)).toHaveCount(0);
+for (const [where, path, layout] of [['the lead column', leadColumn, 'column'], ['Chat', chat, 'page'], ['the side panel', side, 'page']] as const) {
+  test(`review g2 finding 1 counts a failed call as errored in ${where}`, async ({ page, studio }) => {
+    await openThread(page, studio, path, failedToolItems());
+    const thread = page.locator(where === 'the side panel' ? '.mc-talk .thread' : layout === 'column' ? '.mc-thread' : '.thread');
+    const summaryText = '2 tool calls · Search the fixture · 1 errored';
+    const summary = thread.getByText(summaryText, exact);
+    await expect(summary, 'A call with the status failed counts as errored on the closed line.').toBeVisible();
+    const run = thread.locator(layout === 'column' ? '.mc-act' : '.tools').filter({ has: page.getByText(summaryText, exact) });
+    await summary.click();
+    const rows = run.locator(layout === 'column' ? ':scope > ol li' : '.tool-line');
+    const read = rows.filter({ has: page.getByText('Read the fixture', exact) });
+    await expect(read.getByText('Errored', exact), 'The errored call names its status with the engineering term.').toBeVisible();
+    await expect(run.getByText(/failed/i)).toHaveCount(0);
+  });
 }
-
-reviewTest('review g2 finding 1 counts a failed sample call as errored in the lead column', async ({ page, sampleSite }) => {
-  await openSample(page, sampleSite, sampleColumn, sampleLead, failedToolItems());
-  await checkFailedFold(page, page.locator('.mc-thread'), 'column');
-});
-
-reviewTest('review g2 finding 1 counts a failed call as errored in Chat', async ({ page, embeddedSite }) => {
-  await openChat(page, embeddedSite, failedToolItems());
-  await checkFailedFold(page, page.locator('.thread'), 'page');
-});
-
-reviewTest('review g2 finding 1 counts a failed call as errored in the side panel', async ({ page, sampleSite }) => {
-  await openSample(page, sampleSite, sampleSide, samplePeer, failedToolItems());
-  await checkFailedFold(page, page.getByRole('region', { name: 'Agent thread', ...exact }).locator('.thread'), 'page');
-});
 
 // ---- finding 2: the request in the address is reached when its row arrives late -------------
 
-reviewTest('review g2 finding 2 lands on a requested row that arrives after the Chat thread opens', async ({ page, embeddedSite }) => {
-  const requests: Request[] = [
-    { id: 'late-question', title: 'The question that arrives late', kind: 'question', agent: sampleLead, project: 'console',
-      status: 'answered', createdAt: Date.now(), answeredAt: Date.now(), answer: 'Use the shorter title.' },
-  ];
-  await openChat(page, embeddedSite, messages(), requests);
+test('review g2 finding 2 lands on a requested row that arrives after the Chat thread opens', async ({ page, studio }) => {
+  const title = 'The question that arrives late';
+  studio.server.set(RequestService.method.watchRequests, [{
+    id: 'late-question', projectId: 'console', agentId: leadId, runnerId: 'studio', state: RequestState.CLOSED,
+    outcome: RequestOutcome.ANSWERED, askedAt: timestampFromMs(Date.now()), closedAt: timestampFromMs(Date.now()), threadItem: 45n,
+    body: { case: 'question', value: { message: title, questions: [] } },
+  }]);
+  await openThread(page, studio, chat, messages());
+  await goTo(page, chat + '?req=late-question');
   const thread = page.locator('.thread');
-  await expect(thread.getByText(messages(44, 1)[0]!.text!, exact)).toBeVisible();
+  await expect(thread.getByText(textOf(messages(44, 1)[0]!), exact)).toBeVisible();
   await expect.poll(() => gap(thread), { message: 'Without its row, the thread follows its end.' }).toBeLessThanOrEqual(1);
 
-  const later = messages(45, 12);
-  await page.evaluate(({ row, later }) => {
-    window.appendThreadTestItem(row);
-    for (const item of later) window.appendThreadTestItem(item);
-  }, { row: { id: 'row-late-question', type: 'request', ts: Date.now(), requestId: requests[0]!.id } as ThreadItem, later });
-  const request = thread.getByRole('region', { name: 'Answered: The question that arrives late', ...exact });
+  const append = (item: Item) => studio.server.save(AgentService.method.watchThread, item as { id: string });
+  // The messages after the card come first, so the card arrives in the middle of the thread.
+  const later = messages(46, 12);
+  for (const item of later) append(item);
+  await expect(thread.getByText(textOf(later.at(-1)!), exact)).toBeVisible();
+  append({ id: '45', number: 45n, turn: 45n, threadRevision: 58n, kind: ThreadItemKind.REQUEST, requestId: 'late-question' } as Item);
+  const request = thread.getByRole('region', { name: 'Answered: ' + title, ...exact });
   await expect(request, 'The Chat screen lands on the requested card once it arrives.').toBeFocused();
   await expect(request).toBeInViewport();
   await expect.poll(() => gap(thread)).toBeGreaterThan(200);
@@ -197,118 +114,15 @@ reviewTest('review g2 finding 2 lands on a requested row that arrives after the 
   const latest = page.getByRole('button', { name: 'Latest', ...exact });
   await latest.click();
   await expect.poll(() => gap(thread)).toBeLessThanOrEqual(1);
-  const item = messages(57, 1)[0]!;
-  await page.evaluate((item) => window.appendThreadTestItem(item), item);
-  await expect(thread.getByText(item.text!, exact)).toBeVisible();
+  const item = messages(59, 1)[0]!;
+  append(item);
+  await expect(thread.getByText(textOf(item), exact)).toBeVisible();
   await expect.poll(() => gap(thread), { message: 'The landing happens once, and Latest resumes following.' }).toBeLessThanOrEqual(1);
   await expect(request).toBeVisible();
 });
 
-// ---- re-review finding 1: a held question in the address takes keyboard focus ---------------
+// ---- findings 3 and 6 ---------------------------------------------------------
 
-reviewTest('review g2r finding 1 focuses a held question that arrives after the Chat thread opens', async ({ page, embeddedSite }) => {
-  const requests: Request[] = [
-    { id: 'late-held-question', title: 'The held question that arrives late', kind: 'question', agent: sampleLead, project: 'console',
-      status: 'open', heldBy: samplePeer, createdAt: Date.now() },
-  ];
-  await openChat(page, embeddedSite, messages(), requests);
-  const thread = page.locator('.thread');
-  await expect(thread.getByText(messages(44, 1)[0]!.text!, exact)).toBeVisible();
-  await expect.poll(() => gap(thread), { message: 'Without its row, the thread follows its end.' }).toBeLessThanOrEqual(1);
-
-  await page.evaluate(({ row, later }) => {
-    window.appendThreadTestItem(row);
-    for (const item of later) window.appendThreadTestItem(item);
-  }, { row: { id: 'row-late-held-question', type: 'request', ts: Date.now(), requestId: requests[0]!.id } as ThreadItem, later: messages(45, 12) });
-  const request = thread.locator('#req-' + requests[0]!.id);
-  await expect(request.getByText('Waiting on Build lead', exact), 'The card is the one held by an agent.').toBeVisible();
-  await expect(request).toBeInViewport();
-  await expect.poll(() => gap(thread)).toBeGreaterThan(200);
-  await expect(request, 'The held card takes keyboard focus like every other request card.').toBeFocused();
-  await expect(thread.getByRole('region', { name: 'Held: The held question that arrives late', ...exact })).toBeFocused();
-});
-
-// ---- finding 4: the stock sample carries its verb into the first column ---------------------
-
-reviewTest('review g2 finding 4 shows the verb of a stock sample call in the first column', async ({ page, sampleSite }) => {
-  await openSample(page, sampleSite, sampleColumn);
-  const thread = page.locator('.mc-thread');
-  const run = thread.locator('.mc-act').filter({ hasText: /tool calls/ }).first();
-  await expect(run).toBeAttached();
-  await run.locator(':scope > summary').click();
-  const row = run.locator(':scope > ol li').filter({ hasText: 'app.tsx' });
-  await expect(row).toHaveCount(1);
-  await expect(row.locator(':scope > b'), 'The first column holds the verb of the sample call.').toHaveText('Read');
-  await expect(row.getByText('app.tsx', exact)).toBeVisible();
-  await expect(row.getByText('completed', exact)).toBeVisible();
-  const input = row.getByText('packages/web/src/app.tsx', exact);
-  await expect(input).toBeHidden();
-  await row.getByText('app.tsx', exact).click();
-  await expect(input, 'The call keeps its details under its own caret.').toBeVisible();
-  await expect(row.getByText('212 lines', exact)).toBeVisible();
-});
-
-// ---- re-review finding 2: the calls of a new sample project carry their verbs -----------------
-
-reviewTest('review g2r finding 2 shows the verbs of the calls of a newly created sample project', async ({ page, sampleSite }) => {
-  const goal = 'Draft a verb column guide';
-  await page.goto(sampleSite + '/?sample=1#/home');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
-  await page.evaluate(() => { window.lgtm.act.stopSimulation(); location.hash = '/projects'; });
-  await page.locator('.main').getByRole('button', { name: 'New project', ...exact }).click();
-  const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
-  await dialog.getByLabel('Goal', exact).fill(goal);
-  await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
-  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result$/);
-  const button = page.locator('.tab-start');
-  if (await button.getAttribute('aria-pressed') === 'false') await button.click();
-
-  const thread = page.locator('.mc-thread');
-  await expect(thread.getByText(goal, exact)).toBeVisible();
-  const run = thread.locator('.mc-act').filter({ hasText: /2 tool calls/ });
-  await expect(run, 'The lead names the project and creates its worktree.').toHaveCount(1, { timeout: 10_000 });
-  await run.locator(':scope > summary').click();
-  const rows = run.locator(':scope > ol li');
-  await expect(rows).toHaveCount(2);
-  const named = rows.nth(0);
-  const created = rows.nth(1);
-  await expect(named.locator(':scope > b'), 'The first column holds the verb of the naming call.').toHaveText('Named');
-  await expect(named.getByText('the project', exact)).toBeVisible();
-  await expect(named.getByText('completed', exact)).toBeVisible();
-  await expect(created.locator(':scope > b'), 'The first column holds the verb of the worktree call.').toHaveText('Created');
-  await expect(created.getByText('worktree', exact)).toBeVisible();
-  await expect(created.getByText('completed', exact)).toBeVisible();
-
-  await created.getByText('worktree', exact).click();
-  await expect(created.getByText('Branch', exact), 'The call keeps its detail body.').toBeVisible();
-  await expect(created.getByText(/^feat\//)).toBeVisible();
-  const titles = await page.evaluate((goal) => {
-    const { state } = window.lgtm.store;
-    const lead = Object.values(state.threads).find((items) => items.some((item) => item.type === 'user' && item.text === goal))!;
-    return lead.filter((item) => item.type === 'tools').map((item) => item.summary);
-  }, goal);
-  expect(titles, 'The two calls keep their titles.').toEqual(['Named the project', 'Created worktree']);
-});
-
-// ---- finding 5: the sample column keeps its clocks in the speaker heads ----------------------
-
-reviewTest('review g2 finding 5 shows no clock under a second sample reply of the same speaker', async ({ page, sampleSite }) => {
-  const replies = messages(1, 2, 'agent');
-  await openSample(page, sampleSite, sampleColumn, sampleLead, replies);
-  const thread = page.locator('.mc-thread');
-  const row = (item: ThreadItem) => thread.locator('.mc-msg').filter({ has: page.getByText(item.text!, exact) });
-  await expect(row(replies[1]!)).toBeVisible();
-  await expect(row(replies[0]!).locator('.mc-who time'), 'The speaker head carries the clock.').toHaveCount(1);
-  await expect(row(replies[0]!).locator('time')).toHaveCount(1);
-  await expect(row(replies[1]!).locator('.mc-who')).toHaveCount(0);
-  await expect(row(replies[1]!).locator('time'), 'A reply without a head has no clock in the sample column.').toHaveCount(0);
-});
-
-// ---- the real lead: findings 3 and 6 ---------------------------------------------------------
-
-type Agent = MessageInitShape<typeof AgentSchema>;
-type Item = MessageInitShape<typeof ThreadItemSchema>;
 const machine = { id: 'review-machine', name: 'Review machine', state: RunnerState.ONLINE, agentLimit: 3 };
 const folder = { id: 'review-folder', runnerId: machine.id, resolvedPath: '/fixture/review' };
 const repository = { id: 'review-repository', name: 'Review repository', mainBranch: 'main', folders: [folder] };
@@ -369,7 +183,7 @@ async function openRealLead(page: Page, website: string, snapshot: { items: Item
 const said = (kind: ThreadItemKind, number: bigint, value: string): Item =>
   ({ number, turn: 1n, threadRevision: number, kind, content: { case: 'text', value } });
 
-reviewTest('review g2 finding 3 keeps a parent fence after an unfinished fence of a child bullet', async ({ page, website }) => {
+test('review g2 finding 3 keeps a parent fence after an unfinished fence of a child bullet', async ({ page, website }) => {
   const answer = [
     '- Parent',
     '  - Child',
@@ -402,7 +216,7 @@ reviewTest('review g2 finding 3 keeps a parent fence after an unfinished fence o
   }
 });
 
-reviewTest('review g2 finding 6 puts the older messages notice before the empty text', async ({ page, website }) => {
+test('review g2 finding 6 puts the older messages notice before the empty text', async ({ page, website }) => {
   const unknown: Item = {
     number: 3n, turn: 1n, threadRevision: 3n, kind: ThreadItemKind.NOTE,
     content: { case: 'note', value: { kind: ThreadNoteKind.UNSPECIFIED, subject: 'Unknown note subject' } },

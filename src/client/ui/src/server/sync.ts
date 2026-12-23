@@ -1,7 +1,7 @@
 // Keeps the store in step with the server.
 //
 // A collection that has moved to the contract is read here and nowhere else. The server sends
-// it once and then sends each change. Compatibility workspaces also hold sample collections.
+// it once and then sends each change.
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentService } from '@lgtm/api/agents';
@@ -23,6 +23,8 @@ import { stopWorkRecords } from './work-records';
 import { rolesOf, testsOffered } from './tests';
 import { serviceSettings } from './settings';
 import { t } from '../texts';
+import { desktop, desktopSite } from '../desktop';
+import { loadRequests, offerComputer } from './invitations';
 import { passWelcome } from '../welcome';
 
 const toMachine = (c: Runner): Machine => ({
@@ -230,6 +232,8 @@ function clearMachines(s: State): void {
   s.server.synced = false;
   s.machines = [];
   s.joining = [];
+  delete s.requestsToAdd;
+  delete s.computer;
 }
 
 function clearRepositorySession(s: State, retainDrafts = false): void {
@@ -411,7 +415,12 @@ function startRepositoryWatch(scope: SessionScope): void {
 function watch(scope: SessionScope): void {
   const feed = { controller: new AbortController() };
   machineFeed = feed;
-  void followWatch(scope, feed, (signal) => scope.clients.runners.watchRunners({}, { signal }), applyRunnerChange);
+  void followWatch(scope, feed, (signal) => scope.clients.runners.watchRunners({}, { signal }), (s, frame) => {
+    applyRunnerChange(s, frame);
+    // A change of a request to add a computer sends the whole list of machines again.
+    if (frame.change.case === 'all') queueMicrotask(() => void loadRequests(scope));
+  });
+  void offerComputer(scope);
   startRepositoryWatch(scope);
   if (offersAgents()) stopAgentRecords = startAgentRecords(scope, followProjectRecords);
   // A server without the request service has no requests, and a watch of it would only retry.
@@ -479,20 +488,29 @@ export async function connect(text: string, onReady?: () => void): Promise<void>
 /** Starts the website: connects to the fixed or the remembered address, or asks for one. */
 export function start(select: () => void): void {
   selectWorkspace = select;
-  const fixed = fixedAddress();
-  const address = fixed ?? rememberedAddress();
-  // A remote server belongs in its isolated window, even after an upgrade
-  // from a desktop version that remembered it in the Personal profile.
-  const external = !fixed && window.studioConnect && address !== '/';
-  if (address && !external) void connect(address);
+  // The desktop chose the server of this window, and the window that asks has none.
+  const site = desktopSite();
+  const address = fixedAddress() ?? (site ? site === 'choice' ? null : '/' : rememberedAddress());
+  if (address) void connect(address);
   else update((s) => { s.server.status = 'ask'; });
+  if (site === 'choice') void showFailedChoice();
+}
+
+/** The installation that the desktop could not open at its start, with the reason. */
+async function showFailedChoice(): Promise<void> {
+  const { failure } = await desktop('list') as { failure?: { key: string; message: string } };
+  if (!failure) return;
+  if (failure.key !== 'personal') passWelcome('server');
+  update((s) => { s.server = { ...s.server, address: failure.key === 'personal' ? '' : failure.key, error: failure.message }; });
 }
 
 /** Ends standalone discovery and reading when the website leaves its element. */
 export function stop(): void {
   selectWorkspace = null;
+  // The services belong to the selection, so this reads them before it goes.
+  const records = offersAgents();
   forgetSelection();
-  if (offersAgents()) update(clearRepositorySession);
+  if (records) update(clearRepositorySession);
 }
 
 /** Forgets the server, and asks for an address again. */
@@ -635,7 +653,7 @@ export async function setReadOnlyFolders(scope: SessionScope, projectId: string,
 }
 
 // ---- the runners of the server, which the website calls machines ---------------------
-async function machineCall<T>(scope: SessionScope, call: (clients: Api['runners']) => Promise<T>): Promise<T> {
+export async function machineCall<T>(scope: SessionScope, call: (clients: Api['runners']) => Promise<T>): Promise<T> {
   scope.signal.throwIfAborted();
   try { return await call(scope.clients.runners); }
   catch (e) {
@@ -649,7 +667,7 @@ export const getRunnerEnrollment = (scope: SessionScope) =>
 export const setRunnerAccess = (scope: SessionScope, address: string) =>
   machineCall(scope, (clients) => clients.setRunnerAccess({ address }, { signal: scope.signal }));
 
-// `address` is the address inside the token, which the machine dials. A sample server leaves it empty.
+// `address` is the address inside the token, which the machine dials.
 export interface RunnerToken { id: string; secret: string; expiresAt: number; address: string }
 export async function createRunnerToken(scope: SessionScope, confirmedAddress: string, sameHost = false): Promise<RunnerToken> {
   const t = await machineCall(scope, (clients) => clients.createRunnerToken({ confirmedAddress, sameHost }, { signal: scope.signal }));

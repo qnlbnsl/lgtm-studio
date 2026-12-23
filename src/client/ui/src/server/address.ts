@@ -1,3 +1,4 @@
+import { desktopSite } from '../desktop';
 import { t } from '../texts';
 // The address of the server this website talks to.
 //
@@ -8,9 +9,8 @@ const KEY = 'lgtm:server';
 /** The address the build fixed, or null when the website asks for one. */
 export function fixedAddress(): string | null {
   const v = import.meta.env.VITE_LGTM_SERVER;
-  // The native launcher shares the server's fixed-origin bundle. Only its
-  // Personal window can choose a different server through the desktop bridge.
-  if (v === '/' && typeof window !== 'undefined' && window.studioConnect) return null;
+  // The desktop ships the fixed-origin bundle, and its window can choose another server.
+  if (v === '/' && desktopSite()) return null;
   return typeof v === 'string' && v.trim() ? v.trim() : null;
 }
 export function rememberedAddress(): string | null { try { return localStorage.getItem(KEY); } catch { return null; } }

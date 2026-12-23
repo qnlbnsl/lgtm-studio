@@ -55,9 +55,7 @@ type FeedPosition struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The first message of a Watch call carries the highest position that its records include, or
 	// 0 when no change is visible to it yet. Every later message carries the position of its own
-	// change, which is higher than every position before it on the same call. A server of this
-	// repository sets the position on every message. An absent position comes from an older
-	// server or from the sample server.
+	// change, which is higher than every position before it on the same call.
 	Value         uint64 `protobuf:"varint,1,opt,name=value,proto3" json:"value,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

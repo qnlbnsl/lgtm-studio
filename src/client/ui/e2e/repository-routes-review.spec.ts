@@ -23,21 +23,17 @@ const reviewTest = test.extend<{ web: string }>({
   },
 });
 
-async function openMachines(page: Page, web: string, repositoryMode: boolean, address?: string) {
+async function openMachines(page: Page, web: string, address: string) {
   await page.goto(web + '/#/home');
-  if (address) {
-    await passWelcome(page);
-    await page.getByLabel('Server address', exact).fill(address);
-    await page.getByRole('button', { name: 'Connect', ...exact }).click();
-    await page.getByLabel('Password', exact).fill('browser fixture input');
-    await page.getByRole('button', { name: 'Sign in', ...exact }).click();
-  } else {
-    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  }
+  await passWelcome(page);
+  await page.getByLabel('Server address', exact).fill(address);
+  await page.getByRole('button', { name: 'Connect', ...exact }).click();
+  await page.getByLabel('Password', exact).fill('browser fixture input');
+  await page.getByRole('button', { name: 'Sign in', ...exact }).click();
   await expect.poll(() => page.evaluate(() => {
     const { server, session } = window.lgtm.store.state;
-    return { repositoryMode: server.repositoryMode, synced: server.synced, session: session.status };
-  })).toEqual({ repositoryMode, synced: true, session: 'in' });
+    return { synced: server.synced, session: session.status };
+  })).toEqual({ synced: true, session: 'in' });
   await page.evaluate(() => { location.hash = '/machines'; });
   await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
 }
@@ -64,7 +60,7 @@ reviewTest('post-4 1: watched machines offer neither reconnect nor restart', asy
   try {
     const trace = await observeWebsite(page, [web, server.origin]);
     const requestedIds = await recordReconnect(page, server.origin, web);
-    await openMachines(page, web, true, server.origin);
+    await openMachines(page, web, server.origin);
     const row = machineRow(page, connected.name);
     const menu = page.getByRole('menu');
     const reconnectAction = menu.getByRole('menuitem', { name: /\b(?:reconnect|restart)\b/i });
@@ -118,7 +114,7 @@ reviewTest('post-4 2: watched machine readings preserve omitted values and measu
     const trace = await observeWebsite(page, [web, server.origin]);
     server.releaseDiscovery();
     server.releaseMachines();
-    await openMachines(page, web, true, server.origin);
+    await openMachines(page, web, server.origin);
 
     const noProcessor = await readings(page, 'No processor reading');
     const noMemory = await readings(page, 'No memory reading');
@@ -132,49 +128,6 @@ reviewTest('post-4 2: watched machine readings preserve omitted values and measu
     await expect.soft(noContact['Last seen'], 'An omitted last contact has no elapsed time.').toHaveText(/^(?:—)?$/, check);
     // The fixture clock is paused at 12:01 UTC.
     await expect(reportedContact['Last seen']).toHaveText('15 min ago');
-    expect(trace.errors).toEqual([]);
-  } finally {
-    await server.stop();
-  }
-});
-
-reviewTest('post-4 1 and 2: sample data keeps the offline reconnect and machine readings', async ({ page, web }) => {
-  const trace = await observeWebsite(page, [web]);
-  await openMachines(page, web, false);
-  const workstation = await readings(page, 'Workstation');
-  const laptop = await readings(page, 'Laptop');
-  await expect(workstation.CPU).toHaveText('46%');
-  await expect(workstation.Memory).toHaveText('62%');
-  await expect(workstation['Last seen']).toHaveText('Now');
-  await expect(laptop.CPU).toHaveText('—');
-  await expect(laptop.Memory).toHaveText('—');
-  await expect(laptop['Last seen']).toHaveText('2 hr 12 min ago');
-
-  await machineActions(page, 'Laptop').click();
-  await page.getByRole('menuitem', { name: 'Try to reconnect', ...exact }).click();
-  await expect(calling(page, 'Laptop')).toBeVisible();
-  await expect.poll(() => page.evaluate((path) => window.discoveryProbe.calls.includes(path), reconnectProcedure)).toBe(true);
-  await expect.poll(() => page.evaluate(() => window.discoveryProbe.timeouts[1500] ?? 0)).toBeGreaterThan(0);
-  await page.clock.runFor(1500);
-  await expect(machineRow(page, 'Laptop').getByText('Online', exact)).toBeVisible();
-  expect(trace.errors).toEqual([]);
-});
-
-reviewTest('post-4 1: an older server keeps the offline reconnect action', async ({ page, web }) => {
-  const server = await serveRepositoryDiscovery(web, { services: [] }, [create(RunnerSchema, {
-    id: 'compatibility-worker', name: 'Compatibility worker', state: RunnerState.OFFLINE,
-  })]);
-  try {
-    const trace = await observeWebsite(page, [web, server.origin]);
-    const requestedIds = await recordReconnect(page, server.origin, web);
-    server.releaseDiscovery();
-    server.releaseMachines();
-    await openMachines(page, web, false, server.origin);
-    await expect(machineRow(page, 'Compatibility worker').getByText('Offline', exact)).toBeVisible();
-    await machineActions(page, 'Compatibility worker').click();
-    await page.getByRole('menuitem', { name: 'Try to reconnect', ...exact }).click();
-    await expect(calling(page, 'Compatibility worker')).toBeVisible();
-    await expect.poll(() => requestedIds).toEqual(['compatibility-worker']);
     expect(trace.errors).toEqual([]);
   } finally {
     await server.stop();

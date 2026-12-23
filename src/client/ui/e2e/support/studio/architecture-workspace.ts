@@ -1,5 +1,5 @@
 // The sample workspace of the Architecture page: everything that the website reads around
-// ArchitectureService, so that the page can be opened against the mock server.
+// ArchitectureService, so that the page can be opened against the test server.
 //
 // The workspace has one runner and four repositories:
 // - `dockside` holds a saved graph of the made-up product in architecture-sample.ts from the start.

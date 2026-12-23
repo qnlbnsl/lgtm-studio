@@ -3,7 +3,7 @@
 // notes, and the switch hides the highlights. An arrow is chosen to read its connections, the arrow keys move between
 // the cards, and a context menu offers only actions that need no server.
 //
-// The page is exported from the sample workspace of the mock server, which writes it with the shell, the style and
+// The page is exported from the sample workspace of the test server, which writes it with the shell, the style and
 // the viewer of the Go server (src/server/internal/architecture/graph/offline). The sample graph of `dockside` names
 // the task behind two of its three changes.
 import { expect, type Locator, type Page } from '@playwright/test';

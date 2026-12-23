@@ -16,12 +16,12 @@
     "@connectrpc/connect-web": "catalog:",
     "@dnd-kit/dom": "0.5.3",
     "@lgtm/api": "workspace:*",
-    "@lgtm/mock-server": "workspace:*",
     "@xterm/xterm": "5.5.0",
     "preact": "catalog:"
   },
   "devDependencies": {
     "@babel/core": "catalog:",
+    "@connectrpc/connect-node": "catalog:",
     "@preact/preset-vite": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",

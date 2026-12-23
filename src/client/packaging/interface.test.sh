@@ -55,7 +55,6 @@ interface_context_is_allow_listed() {
 !tsconfig.base.json
 !src/client/ui/**
 !src/contracts/**
-!src/mock-server/**
 !src/server/internal/workflow/build-loop.json
 !third_party/inter/**
 !third_party/jetbrains-mono/**

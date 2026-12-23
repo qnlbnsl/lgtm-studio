@@ -1,6 +1,7 @@
 // The mock's data model in one place: the records the screens read, and the store's state.
 // The sample data is a design aid. The service contract lives in src/contracts.
 // Fields that only some records carry are optional.
+import type { DesktopComputer } from './desktop';
 import type { ServerRequest } from './server/requests';
 import type { ImportExtraChoice, ImportStatus } from '@lgtm/api/projects';
 import type { ComponentChildren } from 'preact';
@@ -239,9 +240,6 @@ export interface ServerState {
   status: 'ask' | 'connecting' | 'unreachable' | 'ready';
   /** The address as the owner typed it, and as the page shows it. */
   address: string; label: string;
-  /** True for a server that holds sample data only. */
-  /** True when discovery selected the real repository workspace. */
-  /** True when discovery selected real agent work in the repository workspace. */
   /** True once the records the server owns have arrived. */
   synced: boolean;
   /** True when the build fixed the address, so the page does not ask for one. */
@@ -289,7 +287,6 @@ export interface UiState {
    * shows an empty slot while it is set, and the view draws into the slot.
    */
   sideView?: { id: string; label: string } | null;
-  /** Whether the sample server is connected to GitHub, and the repository that is being set up. */
   /** The GitHub accounts the server is connected to. */
   github?: string[]; settingUp?: Record<Id, Id>;
   [more: string]: unknown;
@@ -300,6 +297,9 @@ export interface UiState {
  * keeps them loose, so they are typed as open records here.
  */
 export type Loose = Record<string, any>;
+
+/** A request to add the computer that a desktop runs on. `key` is the computer's identity in base64. */
+export interface ComputerRequest { id: Id; host: string; key: string; open: boolean; at: number }
 
 // ---- the store's state ------------------------------------------------------------------
 export interface State {
@@ -312,6 +312,8 @@ export interface State {
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningRunner[];
+  /** The requests to add a computer, and the computer of the desktop that shows this page. */
+  requestsToAdd?: ComputerRequest[]; computer?: DesktopComputer;
   /** Chats can own requests, but are not members of the project roster. */
   chatAgents?: Map<Id, Agent & { chatId: Id }>;
   machines: Machine[]; subscriptions: Subscription[]; repos: Repo[]; projects: Project[]; teams: Team[]; agents: Agent[];

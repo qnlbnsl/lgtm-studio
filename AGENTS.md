@@ -26,7 +26,6 @@ The design in progress is in `docs/specs/`, in the newest file about the Go rewr
 ## Where things are
 
 - The retired TypeScript engine and its prototype are available in Git history at `6581dded7`.
-- `src/mock-server/` is a server with sample data for the website.
 - A screen is designed in `src/client/ui/`.
 - A change to what the parts exchange starts in `src/contracts/proto/`.
 

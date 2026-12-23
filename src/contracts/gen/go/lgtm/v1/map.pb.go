@@ -270,7 +270,7 @@ type MapFrame struct {
 	// <scheme>://<display host>:<port>/?lgtm_frame=<key>. A mockup's or a flow's frame carries the key
 	// in its path instead, <scheme>://<display host>:<port>/lgtm-frame/<key>/, because its sandbox sends
 	// no cookie with the page's assets. The display host is the host of the public
-	// address, or 127.0.0.1 without one. The mock server gives a path on its own address. A page
+	// address, or 127.0.0.1 without one. A page
 	// read from it must be shown in a frame with `sandbox="allow-scripts allow-popups"`.
 	Url string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
 	// When the address stops working. A page that is already open keeps working.

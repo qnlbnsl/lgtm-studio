@@ -32,7 +32,7 @@ test('machines show their ordinary state without a history warning', async ({ pa
     });
     try {
       const trace = await observeWebsite(page, [web.origin, server.origin]);
-      await page.goto(web.origin + '/?data=worst#/home');
+      await page.goto(web.origin + '/#/home');
       await passWelcome(page);
       await page.getByLabel('Server address', exact).fill(server.origin);
       await page.getByRole('button', { name: 'Connect', ...exact }).click();
@@ -69,7 +69,7 @@ test('machines show their ordinary state without a history warning', async ({ pa
       await row(worker.name).getByRole('button', { name: `Actions for ${worker.name}`, ...exact }).click();
       await menu.getByRole('menuitem', { name: 'Remove machine', ...exact }).click();
       const removal = page.getByRole('dialog', { name: `Remove ${worker.name}?`, ...exact });
-      await expect(removal.locator('.dialog-body')).toHaveText(`${worker.name} is disconnected and forgotten. Its folders stay on its disk. Pair it again to bring it back.`);
+      await expect(removal.locator('.dialog-body')).toHaveText(`${worker.name} is disconnected and forgotten. Its folders stay on its disk. Agents on this machine end when it next reaches the server.`);
       await removal.getByRole('button', { name: 'Cancel', ...exact }).click();
 
       await page.getByRole('button', { name: 'Add runner', ...exact }).click();

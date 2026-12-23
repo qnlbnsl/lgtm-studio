@@ -31,7 +31,6 @@
       "prepare": ["pnpm install --frozen-lockfile"],
       "paths": [
         "src/client/ui",
-        "src/mock-server",
         "src/contracts",
         "scripts/test-environment.ts",
         "vitest.config.ts",
@@ -50,7 +49,6 @@
       "prepare": ["pnpm install --frozen-lockfile", "pnpm exec playwright install chromium"],
       "paths": [
         "src/client/ui",
-        "src/mock-server",
         "src/contracts",
         "package.json",
         "pnpm-lock.yaml",

@@ -3,106 +3,122 @@
 // - Issue 1551: an agent's context and an account's usage each turn amber at one share on every screen;
 //   the search of projects and agents finds Usage, Workflows and teams; the terminal keeps Control and B.
 // - Issue 1556: a shell block in another agent's thread can be pasted into the terminal.
-// - Issue 616: the Screens sheet of a design loads a live copy of the website only for the opened frame.
 // - Issue 1616: a move chosen in the search by the keyboard offers Back, and Back returns a view to where it was scrolled.
 //
-// Each case runs on the sample workspace of the real build, which needs no server.
+// Each case runs on the seeded workspace of a test server. rest-gap-views.spec.ts checks that the Screens sheet of a
+// design loads a live copy only of the opened frame (issue 616).
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { AgentService, ThreadItemKind } from '@lgtm/api/agents';
+import { SettingsService } from '@lgtm/api/settings';
+import { SignInService } from '@lgtm/api/signins';
+import { TerminalService, TerminalState } from '@lgtm/api/terminals';
+import { UsageService } from '@lgtm/api/usage';
 import { expect, type Page } from '@playwright/test';
-import { serveWebsite, test } from './support/repository-server';
+import { untilAborted } from './support/final-gaps-pages';
+import { goTo, openStudio, studioTest, type StudioServer, type StudioSite } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
 
 const exact = { exact: true };
 
-const sampleTest = test.extend<{ web: string }>({
-  web: async ({ website }, use, info) => {
-    test.skip(info.project.name !== 'desktop', 'The cases measure the wide layout.');
-    const served = await serveWebsite(website);
-    try { await use(served.origin); } finally { await served.stop(); }
-  },
-});
-
-async function openSample(page: Page, web: string, at = '/home') {
-  await page.goto(web + '/?sample=1#/home');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
-  if (at !== '/home') await navigate(page, at);
+/** Turns terminals on and answers their calls, so that a test reads what the page opened and wrote. */
+function serveTerminals(server: StudioServer) {
+  server.set(SettingsService.method.watchServiceSettings, [{ settings: { revision: 1n, firstRunDone: true, phoneOfferDismissed: true, terminalsEnabled: true } }]);
+  server.set(TerminalService.method.watchTerminals, []);
+  server.answer(TerminalService.method.openTerminal, ({ name, place }) => {
+    const terminal = { id: 'term-1', name, place, runnerId: 'studio', folderLabel: 'feature/console', state: TerminalState.OPEN, openedAt: timestampFromMs(Date.now()) };
+    server.save(TerminalService.method.watchTerminals, terminal);
+    return { terminal };
+  });
+  server.answer(TerminalService.method.writeTerminal, () => ({}));
+  server.answer(TerminalService.method.resizeTerminal, () => ({}));
+  server.answer(TerminalService.method.reportTerminalView, () => ({}));
+  server.use((router) => {
+    router.rpc(TerminalService.method.attachTerminal, async function* (_, { signal }) {
+      yield { change: { case: 'attached', value: { attachId: 'attach-1', holdsInput: true, oldestOffset: 0n } } };
+      await untilAborted(signal);
+    });
+    return [TerminalService.method.attachTerminal];
+  });
 }
+
+// A call is answered only when it was set before the server started, so the terminal and usage calls are set here.
+const laterTest = studioTest(() => {
+  const server = workspace({ services: [TerminalService] });
+  serveTerminals(server);
+  server.answer(UsageService.method.getUsage, () => ({}));
+  return server;
+});
+laterTest.use({ ignoreHTTPSErrors: true });
+laterTest.beforeEach(({}, info) => laterTest.skip(info.project.name !== 'desktop', 'The cases measure the wide layout.'));
 
 async function navigate(page: Page, path: string) {
-  await page.evaluate(async (path) => {
-    if (location.hash === '#' + path) return;
-    const changed = new Promise<void>((done) => addEventListener('hashchange', () => done(), { once: true }));
-    location.hash = path;
-    await changed;
-    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-  }, path);
+  await goTo(page, path);
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-/** Changes the sample state in the page and draws it again with the given agent's thread beside the view. */
-async function sample(page: Page, change: string, arg: unknown, agent = 'threads-b1') {
-  await page.evaluate(([change, arg, agent]) => {
-    const { store, act } = window.lgtm as unknown as { store: { state: unknown }; act: { openSidePanel(id: string): void } };
-    new Function('s', 'arg', change)(store.state, arg);
-    act.openSidePanel(agent as string);
-  }, [change, arg, agent] as const);
-}
+const openPanel = (page: Page, agent: string) => page.evaluate((id) => window.lgtm.act.openSidePanel(id), agent);
 
-sampleTest('an agent\'s context turns amber at one share in the message box, on the agent\'s page and in its team\'s table', async ({ page, web }) => {
+/** What the page wrote to the terminal, in order. */
+const typed = ({ server }: StudioSite) => server.callsOf(TerminalService.method.writeTerminal)
+  .map((call) => new TextDecoder().decode((call.request as { data: Uint8Array }).data)).join('');
+
+laterTest('an agent\'s context turns amber at one share in the message box, and on the agent\'s page', async ({ page, studio }) => {
+  const setContext = (id: string, percent: number) => studio.server.change(AgentService.method.watchAgents, id,
+    { context: { usedTokens: BigInt(percent * 10), windowTokens: 1000n } });
   // The project lead's message box shows its share of the context.
-  await openSample(page, web, '/p/console/board');
+  await openStudio(page, studio, '/p/console/board');
+  await openPanel(page, 'console-lead');
   const box = page.locator('.ctxuse');
-  const setLead = (n: number) => sample(page, 's.agents.find((a) => a.id === "console-lead").context = arg.n;', { n }, 'console-lead');
-  await setLead(75);
+  setContext('console-lead', 75);
   await expect(box).toHaveText('75%');
   await expect(box).not.toHaveClass(/warn-text/);
-  await setLead(85);
+  setContext('console-lead', 85);
   await expect(box).toHaveText('85%');
   await expect(box).toHaveClass(/warn-text/);
 
-  // Builder 1 has no message box; its page and its team's table show the share.
+  // Builder 1 has no message box; its page shows the share.
   await navigate(page, '/p/console/conversation/threads-b1');
   const facts = page.locator('.agp-facts .num').filter({ hasText: 'context' });
-  const setContext = (n: number) => sample(page, 's.agents.find((a) => a.id === "threads-b1").context = arg.n;', { n });
-  await setContext(75);
+  setContext('threads-b1', 75);
   await expect(facts).toHaveText('75% context');
   await expect(facts, 'The page does not warn below the share of the message box.').not.toHaveClass(/warn-text/);
-  await setContext(85);
+  setContext('threads-b1', 85);
   await expect(facts).toHaveText('85% context');
   await expect(facts).toHaveClass(/warn-text/);
-
-  await navigate(page, '/p/console/team/console-threads');
-  const cell = page.getByRole('row').filter({ hasText: 'Builder 1' }).filter({ hasNotText: 'Build lead' }).locator('td.num').filter({ hasText: '%' });
-  await expect(cell).toHaveText('85%');
-  await expect(cell).toHaveClass(/warn-text/);
-  await setContext(75);
-  await expect(cell).toHaveText('75%');
-  await expect(cell, 'The team\'s table does not warn below the share of the message box.').not.toHaveClass(/warn-text/);
 });
 
-sampleTest('the Command center of a project shows its tokens, and an account\'s usage turns amber at the share of the server\'s warning on the Harnesses page', async ({ page, web }) => {
-  await openSample(page, web, '/p/console/center');
+laterTest('the Command center of a project shows its tokens, and an account\'s usage turns amber at the share of the server\'s warning on the Harnesses page', async ({ page, studio }) => {
+  let tokens = 3_000_000n;
+  studio.server.answer(UsageService.method.getUsage, () => ({ periodTotal: { tokens }, parentTotal: { tokens } }));
+  await openStudio(page, studio, '/p/console/center');
   const usage = page.getByRole('region', { name: 'Usage by project', ...exact });
-  const setTokens = (m: number) => sample(page, 'for (const a of s.agents) a.tokens = a.project === "console" && a.id === "console-lead" ? arg.m : 0;', { m });
 
   // Filtered, the widget counts the project alone.
-  await setTokens(3);
   await expect(usage).toContainText('3.0M');
   await expect(usage.getByRole('link', { name: 'Agent console', ...exact })).toBeVisible();
   await expect(usage.getByRole('link', { name: 'Standing permission rules', ...exact })).toHaveCount(0);
-  await setTokens(0.5);
-  await expect(usage).toContainText('500k');
+  tokens = 500_000n;
+  await navigate(page, '/home');
+  await navigate(page, '/p/console/center');
+  await expect(usage).toContainText('500K');
 
-  const setUsage = (pct: number) => sample(page, 'for (const x of s.subscriptions) { if (x.usage) x.usage.pct = arg.pct; if (x.window) x.window.pct = arg.pct; }', { pct });
-  await setUsage(90);
+  const setUsage = (percent: number) => {
+    for (const id of ['claude-work', 'codex-work']) {
+      studio.server.change(SignInService.method.watchSignIns, id, { limits: [{ key: 'five_hour', windowMinutes: 300,
+        usedBasisPoints: percent * 100, observedAt: timestampFromMs(Date.now()), resetsAt: timestampFromMs(Date.now() + 3_600_000) }] });
+    }
+  };
+  setUsage(90);
   await navigate(page, '/harnesses');
   const meter = page.locator('.c-use .svc-meter .progress i').first();
   await expect(meter).toBeAttached();
   await expect(meter).toHaveClass(/warn/);
-  await setUsage(85);
+  setUsage(85);
   await expect(meter, 'The Harnesses page does not warn at 85 percent.').not.toHaveClass(/warn/);
 });
 
-sampleTest('the search of projects and agents finds Usage, Workflows and a team', async ({ page, web }) => {
-  await openSample(page, web);
+laterTest('the search of projects and agents finds Usage and a team', async ({ page, studio }) => {
+  await openStudio(page, studio);
   const dialog = page.getByRole('dialog', { name: 'Find project or agent', ...exact });
   const search = async (text: string) => {
     if (await dialog.isVisible()) await page.keyboard.press('Escape');
@@ -111,72 +127,67 @@ sampleTest('the search of projects and agents finds Usage, Workflows and a team'
     return dialog.getByRole('option');
   };
   await expect((await search('Usage')).filter({ hasText: /Page$/ }).filter({ hasText: 'Usage' })).toHaveCount(1);
-  await expect((await search('Workflows')).filter({ hasText: /Page$/ }).filter({ hasText: 'Workflows' })).toHaveCount(1);
-  const team = (await search('Review team')).filter({ hasText: /Team$/ }).filter({ hasText: 'Agent console' });
+  const team = (await search('Threads')).filter({ hasText: /Team$/ }).filter({ hasText: 'Agent console' });
   await expect(team).toHaveCount(1);
   await team.click();
-  await expect(page).toHaveURL(/#\/p\/console\/team\/console-review$/);
+  await expect(page).toHaveURL(/#\/p\/console\/team\/console-threads$/);
 });
 
-sampleTest('the terminal keeps Control and B, and the sidebar stays as it is', async ({ page, web }) => {
-  await openSample(page, web, '/p/console/board');
-  const folded = () => page.evaluate(() => (window.lgtm as unknown as { store: { state: { prefs: { sidebarFolded: boolean } } } }).store.state.prefs.sidebarFolded);
-  await page.getByRole('button', { name: 'Terminal' }).first().click();
-  const input = page.locator('.term-input').first();
-  await expect(input).toBeAttached();
-  await input.focus();
+laterTest('the search of projects and agents finds the Workflows page that the sidebar links', async ({ page, studio }) => {
+  await openStudio(page, studio);
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Find project or agent', ...exact });
+  await dialog.getByRole('textbox').fill('Workflows');
+  await expect(dialog.getByRole('option').filter({ hasText: /Page$/ }).filter({ hasText: 'Workflows' })).toHaveCount(1);
+});
+
+laterTest('the terminal keeps Control and B, and the sidebar stays as it is', async ({ page, studio }) => {
+  studio.server.set(TerminalService.method.watchTerminals, [{ id: 'term-1', name: 'Terminal 1', place: { place: { case: 'projectId', value: 'console' } },
+    runnerId: 'studio', folderLabel: 'feature/console', state: TerminalState.OPEN, openedAt: timestampFromMs(Date.now()) }]);
+  await openStudio(page, studio, '/p/console/board');
+  const folded = () => page.evaluate(() => window.lgtm.store.state.prefs.sidebarFolded);
+  await page.keyboard.press('Control+Backquote');
+  const screen = page.locator('.term-host:not([hidden]) .xterm');
+  await screen.click();
   await page.keyboard.type('git status');
   await page.keyboard.press('Control+b');
-  expect(await folded(), 'Control and B in the terminal does not fold the sidebar.').toBe(false);
+  expect(await folded(), 'Control and B in the terminal does not fold the sidebar.').toBeFalsy();
   await page.keyboard.type('X');
-  await expect(page.getByText('git statuXs')).toBeVisible();
+  // The shell receives Control and B as its own control character.
+  await expect.poll(() => typed(studio)).toBe('git status\x02X');
   // Outside the terminal the shortcut still folds the sidebar.
-  await input.blur();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press('Control+b');
   await expect.poll(folded).toBe(true);
 });
 
-sampleTest('a shell block in another agent\'s thread pastes into the terminal', async ({ page, web }) => {
-  await openSample(page, web, '/p/console/conversation/threads-b1');
-  await sample(page, 's.threads["threads-b1"] = [...(s.threads["threads-b1"] || []), { id: "web5-sh", type: "agent", ts: Date.now(), text: "Run this:\\n\\n```sh\\npnpm test thread\\n```" }];', null);
+laterTest('a shell block in another agent\'s thread pastes into the terminal', async ({ page, studio }) => {
+  studio.server.set(AgentService.method.watchThread, [{ number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.AGENT,
+    content: { case: 'text', value: 'Run this:\n\n```sh\npnpm test thread\n```' } }]);
+  await openStudio(page, studio, '/p/console/conversation/threads-b1');
   const paste = page.getByRole('button', { name: 'Paste in terminal', ...exact });
   await expect(paste).toHaveCount(1);
   await paste.click();
-  await expect(page.locator('.term-input').first()).toBeFocused();
-  await expect(page.getByText('pnpm test thread').last()).toBeVisible();
+  await expect.poll(() => typed(studio)).toBe('pnpm test thread');
 });
 
-sampleTest('the Screens sheet loads a live copy only of the frame that the owner opens', async ({ page, web }) => {
-  await openSample(page, web, '/p/console/design/file');
-  const frames = page.locator('.dz-frame:not(.dashed)');
-  await expect(frames.first()).toBeAttached();
-  expect(await frames.count(), 'The first flow has several frames.').toBeGreaterThan(1);
-  await expect(page.locator('.dz-frame iframe'), 'No frame loads before one is opened.').toHaveCount(0);
-  await frames.nth(1).click();
-  await expect(page.locator('.dz-frame iframe')).toHaveCount(1);
-  await expect(frames.nth(1).locator('iframe')).toHaveCount(1);
-  await frames.nth(0).click();
-  await expect(page.locator('.dz-frame iframe')).toHaveCount(1);
-  await expect(frames.nth(0).locator('iframe')).toHaveCount(1);
-});
-
-sampleTest('a move chosen in the search by the keyboard offers Back', async ({ page, web }) => {
-  await openSample(page, web, '/p/console/git');
+laterTest('a move chosen in the search by the keyboard offers Back', async ({ page, studio }) => {
+  await openStudio(page, studio, '/p/console/git');
   await page.keyboard.press('Control+k');
   const dialog = page.getByRole('dialog', { name: 'Find project or agent', ...exact });
-  await dialog.getByRole('textbox').fill('Review team console');
-  await expect(dialog.getByRole('option').first()).toContainText('Review team');
+  await dialog.getByRole('textbox').fill('Threads console');
+  await expect(dialog.getByRole('option').first()).toContainText('Threads');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/p\/console\/team\/console-review$/);
+  await expect(page).toHaveURL(/#\/p\/console\/team\/console-threads$/);
   const back = page.getByRole('button', { name: 'Back to Git', ...exact });
   await expect(back).toBeVisible();
   await back.click();
   await expect(page).toHaveURL(/#\/p\/console\/git$/);
 });
 
-sampleTest('Back returns a view to where it was scrolled', async ({ page, web }) => {
+laterTest('Back returns a view to where it was scrolled', async ({ page, studio }) => {
   await page.setViewportSize({ width: 1440, height: 700 });
-  await openSample(page, web, '/p/console/status');
+  await openStudio(page, studio, '/p/console/status');
   const body = page.locator('.view-body').first();
   const room = await body.evaluate((el) => el.scrollHeight - el.clientHeight);
   expect(room, 'Status is taller than its pane.').toBeGreaterThan(60);
@@ -190,35 +201,4 @@ sampleTest('Back returns a view to where it was scrolled', async ({ page, web })
   await page.goBack();
   await expect(page).toHaveURL(/#\/p\/console\/status$/);
   await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(top);
-});
-
-// Issue 1991: the sample says errored, never failed, for an agent and a start.
-sampleTest('the sample Design file and Git history say errored for an agent and a start', async ({ page, web }) => {
-  await openSample(page, web, '/p/console/design/file/components/status');
-  await expect(page.getByText('Status=Errored', exact)).toBeVisible();
-  await expect(page.getByText('Status=Failed', exact)).toHaveCount(0);
-
-  await navigate(page, '/p/console/git');
-  await page.getByRole('button', { name: 'History', ...exact }).click();
-  await page.getByRole('button', { name: /Count each open request once in the bell/ }).click();
-  await expect(page.getByText(/An errored start is already an open request\./)).toBeVisible();
-  await expect(page.getByText(/failed start/i)).toHaveCount(0);
-});
-
-// The second review of 2026-12-05 (finding m3): the mockups, the design agents and the Design output belong to
-// 2 Design and teams, after the owner agrees to the end result in Define (issue 1545).
-sampleTest('the sample overview places the mockups and the design agents in Design and teams', async ({ page, web }) => {
-  await openSample(page, web, '/p/console/status?phase=define');
-  const define = page.getByRole('region', { name: 'Define', ...exact });
-  await expect(define).toBeVisible();
-  await expect(define.getByText('Say what to change. The end-result page is written, and you agree to it.', exact)).toBeVisible();
-  for (const absent of ['Design lead', 'Designer']) await expect(define.getByText(absent, exact)).toHaveCount(0);
-  await expect(define.getByRole('link', { name: /^Design/ })).toHaveCount(0);
-
-  await navigate(page, '/p/console/status?phase=design');
-  const design = page.getByRole('region', { name: 'Design and teams', ...exact });
-  await expect(design).toBeVisible();
-  await expect(design.getByText(/^Mockups are made from the agreed page if screens change\./)).toBeVisible();
-  for (const agent of ['Design lead', 'Designer']) await expect(design.getByText(agent, exact)).toBeVisible();
-  await expect(design.getByRole('link', { name: /^Design\s*Screens drawn by the Design team/ })).toBeVisible();
 });

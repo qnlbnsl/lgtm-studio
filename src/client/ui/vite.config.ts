@@ -41,9 +41,9 @@ const https = ownCertificate();
 
 // The host of the website can pass the contract's calls on to a server it reaches itself.
 // The browser then talks to one address only, and the address "/" on the first screen means that.
-// LGTM_SERVER_BEHIND names the server, and the mock server on this computer is used when it is not set.
+// LGTM_SERVER_BEHIND names the server, and a Studio server on this computer is used when it is not set.
 // The page of a codebase map is read from a frame's address on the server, so that address is passed on too.
-const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:4180';
+const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:8787';
 const behind = { '/lgtm.v1.Voice/Call': { target: server, ws: true }, '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
 export default defineConfig({
@@ -62,7 +62,7 @@ export default defineConfig({
     ...(https ? { https } : {}),
     fs: {
       strict: true,
-      allow: [here, resolve(repo, 'src/contracts'), resolve(repo, 'src/mock-server'), resolve(repo, 'third_party/inter'), resolve(repo, 'third_party/jetbrains-mono'), resolve(repo, 'third_party/codemirror'), resolve(repo, 'node_modules')],
+      allow: [here, resolve(repo, 'src/contracts'), resolve(repo, 'third_party/inter'), resolve(repo, 'third_party/jetbrains-mono'), resolve(repo, 'third_party/codemirror'), resolve(repo, 'node_modules')],
     },
   },
   preview: { proxy: behind, ...(https ? { https } : {}) },

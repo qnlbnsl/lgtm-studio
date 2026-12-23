@@ -1,6 +1,5 @@
 import { copyText } from '../secure-context';
 // The project's Git tab: worktrees, changes, diffs, commits, history, conflicts and integration.
-// Standalone mode uses sample data. Live actions run through the authenticated engine.
 import { useState, useEffect } from 'preact/hooks';
 import { Icon, cx, update, ago, useNow, persist, remember, useMedia, href, swap, useRoute } from '../lib';
 import { byId, agentOf, teamOf, teamName, machineOf, placePath } from '../data';
@@ -84,8 +83,6 @@ export type GitTabName = 'changes' | 'history' | 'conflicts';
 export interface GitView { tab?: GitTabName; file?: Id | null; commit?: string | null; cfile?: Id | null; message?: string }
 export type GitUi = Record<Id, GitView>;
 type DiffMode = 'unified' | 'split';
-
-// ---- sample diffs ---------------------------------------------------------------
 
 // ---- parsing ---------------------------------------------------------------------
 

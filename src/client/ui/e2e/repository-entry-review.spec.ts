@@ -1,8 +1,11 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { RunnerSchema, RunnerState, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import { controlledWatch, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
+import { openStudio, studioTest } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
 import { passWelcome } from './support/welcome';
 
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
@@ -102,10 +105,12 @@ reviewTest('post-7 1: the keyboard selection survives a ranked insertion at the 
   await expect(reopened.active, 'A visible match becomes active when the selected repository is removed.').toBeInViewport();
 });
 
-reviewTest('post-7 2: New project keeps its goal and can submit after the last repository is removed', async ({ page, openWorkspace }) => {
-  const attached = repository(1, 'Attached');
-  const watch = await openWorkspace([attached]);
-  await page.goto(new URL('#/projects', page.url()).href);
+const projectTest = studioTest(() => workspace()
+  .answer(ProjectService.method.createRepository, () => { throw new ConnectError('No folder.', Code.FailedPrecondition); }));
+projectTest.use({ ignoreHTTPSErrors: true });
+
+projectTest('post-7 2: New project keeps its goal and can submit after the last repository is removed', async ({ page, studio }) => {
+  await openStudio(page, studio, '/projects');
   await page.locator('.main').getByRole('button', { name: 'New project', ...exact }).click();
   const form = page.getByRole('dialog', { name: 'New project', ...exact });
   const choice = form.getByRole('combobox', { name: 'Repository', ...exact });
@@ -113,11 +118,11 @@ reviewTest('post-7 2: New project keeps its goal and can submit after the last r
   const createProject = form.getByRole('button', { name: 'Create project', ...exact });
   const draft = 'Keep this goal while the repository watch changes.';
   const fallback = 'New repository…';
-  await expect(choice).toHaveValue(attached.id);
+  await expect(choice).toHaveValue('lgtm');
   await goal.fill(draft);
   await expect(createProject).toBeEnabled();
 
-  watch.send({ change: { case: 'removedId', value: attached.id }, position: { value: 2n } });
+  for (const id of ['lgtm', 'atlas-docs', 'billing-api']) studio.server.remove(ProjectService.method.watchRepositories, id);
   await expect(choice.locator('option')).toHaveText([fallback]);
   await expect(goal).toHaveValue(draft);
   await expect(choice.locator('option:checked'), 'The remaining repository option is selected automatically.').toHaveText(fallback);
@@ -126,7 +131,8 @@ reviewTest('post-7 2: New project keeps its goal and can submit after the last r
   await name.fill('Replacement checkout');
   await expect(createProject).toBeEnabled();
   await createProject.click();
-  await expect(form.getByRole('alert').getByText('Projects are not connected to this server yet.', exact)).toBeVisible();
+  await expect.poll(() => studio.server.callsOf(ProjectService.method.createRepository).map((call) => (call.request as { name: string }).name))
+    .toEqual(['Replacement checkout']);
   await expect(goal).toHaveValue(draft);
   await expect(name).toHaveValue('Replacement checkout');
 });

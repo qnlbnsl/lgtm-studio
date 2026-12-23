@@ -2,7 +2,7 @@
 // controls without the actions that need the server. Pan, zoom, every filter, technical detail, the definitions of a
 // file, and the place kept in the address, so that a reload and a copy of the address open the same place.
 //
-// The page is exported from the sample workspace of the mock server, which writes it with the shell, the style and
+// The page is exported from the sample workspace of the test server, which writes it with the shell, the style and
 // the viewer of the Go server (src/server/internal/architecture/graph/offline).
 import { expect, type Page } from '@playwright/test';
 import { architectureSample as sample, architectureTest as test } from './support/architecture-site';

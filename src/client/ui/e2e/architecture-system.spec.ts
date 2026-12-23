@@ -4,7 +4,7 @@
 // repository from there. The overview holds one card for each deployable part of a repository: Dockside's website,
 // server and worker, and the two parts of the Notices service.
 //
-// The website is the real build, and the server is the sample workspace of the mock server (see
+// The website is the real build, and the server is the sample workspace of the test server (see
 // support/architecture-site.ts). `dockside` and `notices` hold saved graphs from the start. Approval in Dockside sends
 // POST /notices, which only the Notices service answers, and the website of Dockside calls the remote procedure
 // /notices.v1.NoticeService/ListNotices, which only the Notices service handles. `fieldnotes` has no graph.

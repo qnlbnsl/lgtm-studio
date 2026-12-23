@@ -1,8 +1,8 @@
 // A saved Architecture graph read from a fixture file, so that the website can be drawn against a
 // graph that the real server built.
 //
-// The mock server computes the boards of its own sample. A fixture is different: it holds boards
-// that another program already computed, and the mock server only looks them up. The file is one
+// The test server computes the boards of its own sample. A fixture is different: it holds boards
+// that another program already computed, and the test server only looks them up. The file is one
 // JSON document in this shape. Every message is in the JSON form of its generated message in
 // src/contracts/proto/lgtm/v1/architecture.proto: field names in lower camel case, enumerations by
 // name, and times as text.
@@ -54,7 +54,7 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
   const graph = fromJson(ArchitectureGraphSchema, fixture.graph, loose) as unknown as GraphSummary;
   if (!graph.info?.id) throw new Error('The fixture has no graph.info.id.');
   graph.info.repositoryId = repositoryId;
-  // A later job of the mock server saves the same boards again under a new identifier and commit.
+  // A later job of the test server saves the same boards again under a new identifier and commit.
   if (renew.id) graph.info.id = renew.id;
   if (renew.revision) graph.info.revision = renew.revision;
   const root = graph.info.rootId || 'sys';

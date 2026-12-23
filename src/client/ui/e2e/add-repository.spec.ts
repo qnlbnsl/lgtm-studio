@@ -954,6 +954,8 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
     await page.keyboard.press('Tab');
     await expect(form(page).getByRole('button', { name: 'Browse…', ...exact })).toBeFocused();
     await page.keyboard.press('Tab');
+    await expect(form(page).getByRole('button', { name: 'Track by link', ...exact })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(cancel).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(submit(page)).toBeFocused();

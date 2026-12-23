@@ -1,5 +1,5 @@
 // The data of an exported Architecture page, in the shape that the viewer of the real server reads
-// (src/server/internal/architecture/graph/page.go). A graph of the mock server gives a PageInput,
+// (src/server/internal/architecture/graph/page.go). A graph of the test server gives a PageInput,
 // and pageData keeps out what the page must never hold: a path outside the repository, a private
 // file, and the optional parts that the person did not choose.
 //

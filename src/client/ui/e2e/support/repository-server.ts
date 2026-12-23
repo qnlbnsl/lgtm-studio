@@ -1,17 +1,16 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, stat, symlink } from 'node:fs/promises';
-import { createServer, type RequestListener, type Server } from 'node:http';
-import { createRequire } from 'node:module';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { Code, ConnectError, cors, type ConnectRouter, type ConnectRouterOptions } from '@connectrpc/connect';
+import { Code, ConnectError, cors, type HandlerContext } from '@connectrpc/connect';
+import { AgentService } from '@lgtm/api/agents';
+import { connectNodeAdapter } from '@connectrpc/connect-node';
 import { RunnerService, RunnerState, type Runner, type GetRunnerEnrollmentResponseSchema, type WatchRunnersResponse, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { SessionService, SignInResult, type GetServerResponse } from '@lgtm/api/session';
@@ -22,11 +21,6 @@ import type { currentRepositorySnapshot, refreshRepositories } from '../../src/s
 
 const root = fileURLToPath(new URL('../../../../../', import.meta.url));
 const frontend = join(root, 'src/client/ui');
-const mockServer = join(root, 'src/mock-server');
-const requireFromMock = createRequire(join(mockServer, 'package.json'));
-const { connectNodeAdapter } = requireFromMock('@connectrpc/connect-node') as {
-  connectNodeAdapter: (options: ConnectRouterOptions & { routes: (router: ConnectRouter) => void }) => RequestListener;
-};
 
 export const procedure = {
   discovery: `/${SessionService.typeName}/${SessionService.method.getServer.name}`,
@@ -37,13 +31,7 @@ export const procedure = {
 };
 
 interface DiscoveryProbe {
-  calls: string[];
-  localDiscovery?: { sample: boolean; services: string[] };
-  localDiscoveryReplies: Pick<GetServerResponse, 'contract' | 'sample' | 'services'>[];
-  holdLocalReply?: (path: string, request: unknown) => Promise<void> | undefined;
-  simulationIntervals: () => number;
   timeouts: Record<number, number>;
-  harnessInstalled?: (id: string) => boolean;
 }
 
 declare global {
@@ -54,7 +42,6 @@ declare global {
 
 function observeBrowserCalls(): Plugin {
   const api = join(frontend, 'src/server/api.ts');
-  const data = join(frontend, 'src/data.ts');
   const main = join(frontend, 'src/main.ts');
   const probe = '\0discovery-connect-probe';
   return {
@@ -70,7 +57,7 @@ function observeBrowserCalls(): Plugin {
       const module = JSON.stringify(original.id);
       return `
         export * from ${module};
-        import { createClient as makeRunner, createRouterTransport as create } from ${module};
+        import { createClient as makeRunner } from ${module};
         export function createClient(service, transport) {
           const client = makeRunner(service, transport);
           const folderProbe = window.addRepositoryProbe;
@@ -118,30 +105,9 @@ function observeBrowserCalls(): Plugin {
             } };
           } };
         }
-        export function createRouterTransport(routes, options) {
-          const transport = options?.transport;
-          const observe = next => async request => {
-            const path = '/' + request.service.typeName + '/' + request.method.name;
-            window.discoveryProbe?.calls.push(path);
-            const response = await next(request);
-            if (path === ${JSON.stringify(procedure.discovery)} && window.discoveryProbe) {
-              const { contract, sample, services } = response.message;
-              window.discoveryProbe.localDiscoveryReplies.push({ contract, sample, services: [...services] });
-              const discovery = window.discoveryProbe.localDiscovery;
-              if (discovery) Object.assign(response.message, discovery);
-            }
-            const held = window.discoveryProbe?.holdLocalReply?.(path, request.message);
-            if (held) await held;
-            return response;
-          };
-          return create(routes, { ...options, transport: {
-            ...transport, interceptors: [observe, ...(transport?.interceptors ?? [])],
-          } });
-        }
       `;
     },
     transform(source, id) {
-      if (id === data) return source + '\nif (window.discoveryProbe) window.discoveryProbe.harnessInstalled = id => Boolean(HARNESSES[id]?.installed);\n';
       if (id === main) return source + `
         import { unmount } from './app';
         import { connect } from './server/sync';
@@ -346,47 +312,6 @@ function withHostname(origin: string, hostname?: string) {
   return url.origin;
 }
 
-export async function startStandaloneMock(pageOrigin: string) {
-  const reservation = createServer();
-  const origin = await listen(reservation);
-  await stop(reservation);
-
-  // The mock starts through Node itself, as its start script does. A pnpm run refuses a
-  // worktree whose node_modules is a symbolic link to the main checkout's.
-  const child = spawn(process.execPath, ['src/serve.ts'], {
-    cwd: join(root, 'src/mock-server'),
-    detached: true,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, LGTM_MOCK_HOST: '127.0.0.1', LGTM_MOCK_PORT: new URL(origin).port,
-      LGTM_WEBSITE_ORIGIN: pageOrigin, LGTM_WEB_PASSWORD: '', LGTM_MOCK_MAP: '' },
-  });
-  const output = createInterface({ input: child.stdout });
-  const exited = new Promise<void>((done) => {
-    child.once('error', () => done());
-    child.once('exit', () => done());
-  });
-  const close = async () => {
-    output.close();
-    if (child.pid && child.exitCode === null && child.signalCode === null) {
-      process.kill(-child.pid, 'SIGTERM');
-      await exited;
-    }
-  };
-  try {
-    await new Promise<void>((done, fail) => {
-      const timer = setTimeout(() => fail(new Error('The standalone mock did not start.')), 10_000);
-      output.on('line', (line) => {
-        if (line.includes(`mock server answers at ${origin}.`)) { clearTimeout(timer); done(); }
-      });
-      void exited.then(() => { clearTimeout(timer); fail(new Error('The standalone mock exited.')); });
-    });
-    return { origin, stop: close };
-  } catch (error) {
-    await close();
-    throw error;
-  }
-}
-
 export async function observeWebsite(page: Page, origins: string[]) {
   const calls: string[] = [];
   const errors: string[] = [];
@@ -407,21 +332,9 @@ export async function observeWebsite(page: Page, origins: string[]) {
   await page.clock.pauseAt(new Date(now.getTime() + 60_000));
   await page.addInitScript(() => {
     const browser: Window = window;
-    const intervals = new Set<number>();
     const timeouts: Record<number, number> = {};
-    const setInterval = browser.setInterval.bind(browser);
-    const clearInterval = browser.clearInterval.bind(browser);
     const setTimeout = browser.setTimeout.bind(browser);
-    window.discoveryProbe = { calls: [], localDiscoveryReplies: [], simulationIntervals: () => intervals.size, timeouts };
-    browser.setInterval = (handler, delay, ...args) => {
-      const handle = setInterval(handler, delay, ...args);
-      if (delay === 4200) intervals.add(handle);
-      return handle;
-    };
-    browser.clearInterval = (handle) => {
-      if (handle !== undefined) intervals.delete(handle);
-      clearInterval(handle);
-    };
+    window.discoveryProbe = { timeouts };
     browser.setTimeout = (handler, delay, ...args) => {
       if (delay !== undefined) timeouts[delay] = (timeouts[delay] ?? 0) + 1;
       return setTimeout(handler, delay, ...args);
@@ -444,7 +357,7 @@ export const sessionProcedure = {
   scan: `/${RunnerService.typeName}/${RunnerService.method.scanRunnerHarnesses.name}`,
   restart: `/${RunnerService.typeName}/${RunnerService.method.reconnectRunner.name}`,
 } as const;
-type SessionMethod = keyof typeof sessionProcedure | 'repositories' | 'settings';
+type SessionMethod = keyof typeof sessionProcedure | 'repositories' | 'settings' | 'agents';
 type CookieObservation = 'missing' | 'accepted' | 'unexpected';
 interface SessionCall { listener: string; method: SessionMethod; cookie: CookieObservation; machineId?: string }
 
@@ -599,6 +512,17 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
           await untilAborted(context.signal);
         },
       });
+      // A server that advertises agents sends their records and the projects. This one has none.
+      if (controlled?.services.includes(AgentService.typeName)) {
+        for (const method of [...AgentService.methods, ProjectService.method.watchProjects]) {
+          if (method.methodKind !== 'server_streaming' || !method.output.oneofs.some((one) => one.localName === 'change')) continue;
+          router.rpc(method, (async function* (_request: unknown, context: HandlerContext) {
+            await record('agents', context.requestHeader, context.signal);
+            yield { change: { case: 'all', value: {} }, position: { value: 1n } };
+            await untilAborted(context.signal);
+          }) as never);
+        }
+      }
       if (websiteSettings) router.service(SettingsService, {
         async *watchServiceSettings(_request, context) {
           await record('settings', context.requestHeader, context.signal);

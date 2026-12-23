@@ -2,29 +2,20 @@
 //
 // A handful of repositories show as before. More than nine show the open repository and at most eight of those
 // with open requests, projects or a working repository agent, then "All repositories (N)", which shows every
-// repository and turns into "Show fewer repositories". Each case runs on the sample workspace, at a desk and on a
+// repository and turns into "Show fewer repositories". Each case runs on a seeded workspace, at a desk and on a
 // phone, where the sidebar is the navigation drawer.
 import { expect, type Page } from '@playwright/test';
-import { serveWebsite, test } from './support/repository-server';
+import { openStudio, studioTest } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
 
 const exact = { exact: true };
 
-const sampleTest = test.extend<{ web: string }>({
-  web: async ({ website }, use) => {
-    const served = await serveWebsite(website);
-    try { await use(served.origin); } finally { await served.stop(); }
-  },
-});
+const workspaceTest = studioTest(() => workspace());
+workspaceTest.use({ ignoreHTTPSErrors: true });
 
 const tree = (page: Page) => page.getByRole('navigation', { name: 'Repositories', ...exact });
 const repositoryRows = (page: Page) => tree(page).locator('.tree-row.repo');
 const repositoryNames = async (page: Page) => (await repositoryRows(page).locator('.label').allTextContents()).map((name) => name.trim());
-
-async function openSample(page: Page, web: string) {
-  await page.goto(web + '/?sample=1#/home');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
-}
 
 async function navigate(page: Page, path: string) {
   await page.evaluate(async (path) => {
@@ -52,8 +43,8 @@ async function shoot(page: Page, path: string) {
 }
 
 /**
- * Adds repositories named extra-001 and up to the sample, without folders. The first `active` of them get one
- * project each, made after every sample project, so that extra-001 is the oldest of them.
+ * Adds repositories named extra-001 and up to the seeded ones, without folders. The first `active` of them get one
+ * project each, made after every seeded project, so that extra-001 is the oldest of them.
  */
 async function addRepositories(page: Page, count: number, active = 0) {
   await page.evaluate(([count, active]) => {
@@ -74,34 +65,34 @@ async function addRepositories(page: Page, count: number, active = 0) {
   }, [count, active] as const);
 }
 
-sampleTest('a handful of repositories all show, without All repositories', async ({ page, web }) => {
-  await openSample(page, web);
+workspaceTest('a handful of repositories all show, without All repositories', async ({ page, studio }) => {
+  await openStudio(page, studio);
   await openNavigation(page);
-  const sample = await repositoryNames(page);
-  expect(sample.length).toBeGreaterThan(1);
-  await addRepositories(page, 9 - sample.length);
+  const seeded = await repositoryNames(page);
+  expect(seeded.length).toBeGreaterThan(1);
+  await addRepositories(page, 9 - seeded.length);
   await expect(repositoryRows(page)).toHaveCount(9);
   await expect(tree(page).getByRole('button', { name: /^All repositories/ })).toHaveCount(0);
 });
 
-sampleTest('149 repositories show the active ones and the open one, then All repositories (149)', async ({ page, web }, info) => {
-  await openSample(page, web);
+workspaceTest('149 repositories show the active ones and the open one, then All repositories (149)', async ({ page, studio }, info) => {
+  await openStudio(page, studio);
   await openNavigation(page);
-  const sample = await repositoryNames(page);
-  await addRepositories(page, 149 - sample.length);
+  const seeded = await repositoryNames(page);
+  await addRepositories(page, 149 - seeded.length);
 
-  // The sample's repositories have projects, and the added ones have none, so only the sample's show.
+  // The seeded repositories have projects, and the added ones have none, so only the seeded ones show.
   const all = tree(page).getByRole('button', { name: 'All repositories (149)', ...exact });
   await expect(all).toBeVisible();
   await expect(all).toHaveAttribute('aria-expanded', 'false');
-  expect(await repositoryNames(page)).toEqual(sample);
+  expect(await repositoryNames(page)).toEqual(seeded);
   await shoot(page, info.outputPath(`sidebar-149-${info.project.name}.png`));
 
   // The open repository shows in its place, even without projects.
   await navigate(page, '/r/repo-extra-120');
   await openNavigation(page);
-  await expect(repositoryRows(page)).toHaveCount(sample.length + 1);
-  expect(await repositoryNames(page)).toEqual([...sample, 'extra-120']);
+  await expect(repositoryRows(page)).toHaveCount(seeded.length + 1);
+  expect(await repositoryNames(page)).toEqual([...seeded, 'extra-120']);
   await expect(tree(page).locator('.tree-row.repo[aria-current="page"]')).toContainText('extra-120');
 
   // All repositories shows every repository, and Show fewer folds them again.
@@ -112,16 +103,16 @@ sampleTest('149 repositories show the active ones and the open one, then All rep
   await fewer.scrollIntoViewIfNeeded();
   await shoot(page, info.outputPath(`sidebar-149-all-${info.project.name}.png`));
   await fewer.click();
-  await expect(repositoryRows(page)).toHaveCount(sample.length + 1);
+  await expect(repositoryRows(page)).toHaveCount(seeded.length + 1);
   await expect(all).toBeVisible();
 });
 
-sampleTest('at most eight active repositories show, the most recent first', async ({ page, web }) => {
-  await openSample(page, web);
+workspaceTest('at most eight active repositories show, the most recent first', async ({ page, studio }) => {
+  await openStudio(page, studio);
   await openNavigation(page);
-  const sample = await repositoryNames(page);
-  // Twelve added repositories have a project each, newer than the sample's projects.
-  await addRepositories(page, 149 - sample.length, 12);
+  const seeded = await repositoryNames(page);
+  // Twelve added repositories have a project each, newer than the seeded projects.
+  await addRepositories(page, 149 - seeded.length, 12);
   await expect(tree(page).getByRole('button', { name: 'All repositories (149)', ...exact })).toBeVisible();
   await expect(repositoryRows(page)).toHaveCount(8);
   const names = await repositoryNames(page);

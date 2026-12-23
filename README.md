@@ -13,8 +13,8 @@ The product's public site is [lgtmstudio.dev](https://lgtmstudio.dev).
 
 ## What it looks like
 
-These pictures show the website on sample data.
-The website is in [`src/client/ui/`](src/client/ui/README.md), and the pictures are of that build.
+These pictures show the desktop app with invented projects.
+Its interface is in [`src/client/ui/`](src/client/ui/README.md).
 
 **A project opens on its command center.** It says what waits for you, who is working, and how far the work is.
 The project lead's conversation stays beside every view of a project.
@@ -55,7 +55,7 @@ The project lead's conversation stays beside every view of a project.
 
 LGTM Studio is three parts that meet only through one contract.
 
-- **The website** is what the pictures above show. It is a static build in Preact, Vite and TypeScript, in `src/client/ui/`.
+- **The client** is what the pictures above show. It is a desktop app in `src/client/electron/`, with an interface in Preact, Vite and TypeScript in `src/client/ui/`.
 - **The server** keeps the projects, the board and the agents. It is written in Go, in `src/server/`. The local desktop uses SQLite and protected local storage. The dedicated server uses PostgreSQL and the OpenBao vault.
 - **The runner** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/runner/`, and it runs on Linux and macOS.
 
@@ -64,7 +64,6 @@ The design of the Go rewrite is [docs/specs/2026-11-25-go-rewrite-foundation-des
 Ideas that are not built yet are in [docs/features.md](docs/features.md).
 
 On 21 December 2026 the project retired the TypeScript service and its standalone prototype.
-Use the Go server for real work and the [sample server](src/mock-server/) for demonstrations.
 The previous implementation remains in Git history at `6581dded7`.
 
 ## Where LGTM Studio came from
@@ -149,7 +148,7 @@ pnpm --version
 
 pnpm's own standalone installer works as well, when it installs the same version.
 
-### Install the website's dependencies
+### Install the interface's dependencies
 
 Run this from the repository root:
 
@@ -157,24 +156,22 @@ Run this from the repository root:
 pnpm install --frozen-lockfile
 ```
 
-### Run the website on sample data
+### Run the interface while you change it
 
-The mock server in [`src/mock-server/`](src/mock-server/) answers the website's calls with sample data on port 4180.
-The development server of the website serves it on port 4179 and passes its calls on to the mock server.
+The development server of the interface answers on port 4179 and shows each change at once.
+`LGTM_SERVER_BEHIND` names the Studio server that receives its calls.
 
 ```sh
-pnpm --filter @lgtm/mock-server start
-pnpm --filter @lgtm/ui dev
+LGTM_SERVER_BEHIND=http://127.0.0.1:8787 pnpm --filter @lgtm/ui dev
 ```
 
-Run each command in its own terminal.
-[`src/client/ui/README.md`](src/client/ui/README.md) describes how the website reaches a server.
+[`src/client/ui/README.md`](src/client/ui/README.md) describes how the interface reaches a server.
 
 ### Check a change
 
 - `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL.
-- `pnpm --filter @lgtm/ui typecheck` checks the website's types.
-- `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the website's browser specs.
+- `pnpm --filter @lgtm/ui typecheck` checks the types of the interface.
+- `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the browser tests of the interface.
 - `pnpm check:private` refuses private details in tracked files.
 
 A change to what the parts exchange starts in `src/contracts/proto/`.

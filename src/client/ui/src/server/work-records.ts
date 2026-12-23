@@ -47,7 +47,7 @@ export const SERVER_LANES = ['Planned', 'In progress', 'Review', 'Done'] as cons
 const LANE_COLUMN: Record<number, string> = {
   [SprintLane.PLANNED]: 'Planned', [SprintLane.IN_PROGRESS]: 'In progress', [SprintLane.REVIEW]: 'Review', [SprintLane.DONE]: 'Done',
 };
-// The display keeps the sample's three priority classes. Normal is drawn as the sample's Medium.
+// The display has three priority classes. Normal is drawn as Medium.
 const PRIORITY_VALUE: Record<number, string> = { [SprintPriority.HIGH]: 'High', [SprintPriority.NORMAL]: 'Medium', [SprintPriority.LOW]: 'Low' };
 const TASK_STATE_VALUE: Record<number, string> = {
   [TaskState.QUEUED]: 'queue', [TaskState.CLAIMED]: 'active', [TaskState.REVIEW]: 'review',
@@ -118,7 +118,7 @@ function closeBoard(board: Board): void {
   boards.delete(board.key);
 }
 
-/** Keeps a board open while the screen that calls it is shown. A sample workspace opens nothing. */
+/** Keeps a board open while the screen that calls it is shown. */
 export function useBoard(s: State, target: BoardTarget | null): void {
   const scope = captureSession();
   const key = target ? boardKey(target) : '';
@@ -459,7 +459,7 @@ function closeRoom(room: Room): void {
   rooms.delete(room.projectId);
 }
 
-/** Keeps the Message board of a project open while the screen that calls it is shown. A sample workspace opens nothing. */
+/** Keeps the Message board of a project open while the screen that calls it is shown. */
 export function useMessages(s: State, projectId: Id | null): void {
   const scope = captureSession();
   useEffect(() => (scope && projectId ? openMessages(scope, projectId) : undefined), [scope, projectId]);
@@ -689,7 +689,7 @@ function openStage(scope: SessionScope, projectId: Id): () => void {
 /** Whether the server offers the Board's service. A server without it has no sprints and no end result. */
 export const workOffered = (): boolean => offers(WorkService.typeName);
 
-/** Keeps the stage of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
+/** Keeps the stage of a project open while the screen that calls it is shown. A server without the service opens nothing. */
 export function useStage(s: State, projectId: Id | null): void {
   const scope = workOffered() ? captureSession() : null;
   useEffect(() => (scope && projectId ? openStage(scope, projectId) : undefined), [scope, projectId]);
@@ -759,7 +759,7 @@ function closeEveryStage(watch: EveryStageWatch): void {
 
 /**
  * Keeps the stage of every project open while a list of projects is shown, and reads the workflow of each listed
- * project, which names its phases. A sample workspace, or a server without the service, opens nothing.
+ * project, which names its phases. A server without the service opens nothing.
  */
 export function useEveryStage(s: State, projectIds: readonly Id[] = []): void {
   const scope = workOffered() ? captureSession() : null;
@@ -1011,7 +1011,7 @@ function closeTeams(watch: TeamWatch): void {
   teamWatches.delete(watch.projectId);
 }
 
-/** Keeps the teams of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
+/** Keeps the teams of a project open while the screen that calls it is shown. A server without the service opens nothing. */
 export function useTeams(s: State, projectId: Id | null): void {
   const scope = workOffered() ? captureSession() : null;
   useEffect(() => (scope && projectId ? openTeams(scope, projectId) : undefined), [scope, projectId]);
@@ -1117,7 +1117,7 @@ function closeReviews(watch: ReviewWatch): void {
   reviewWatches.delete(watch.projectId);
 }
 
-/** Keeps the review series of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
+/** Keeps the review series of a project open while the screen that calls it is shown. A server without the service opens nothing. */
 export function useReviews(s: State, projectId: Id | null): void {
   const scope = workOffered() ? captureSession() : null;
   useEffect(() => (scope && projectId ? openReviews(scope, projectId) : undefined), [scope, projectId]);

@@ -1,6 +1,6 @@
 // The guided first run, as the owner chose on 2026-12-07: a step rail beside one content pane on a wide screen,
 // and one column on a phone. It holds the welcome, the repository step with its three tabs, and the done step.
-// The agent step comes from auth.tsx, which drives the steps for the sample and for a server.
+// The agent step comes from auth.tsx, which drives the steps.
 //
 // The design is docs/specs/2026-12-07-guided-onboarding-design.md, and design/DESIGN.md "The first run".
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -12,6 +12,7 @@ import * as act from '../actions';
 import { FolderPickerDialog } from '../folder-picker';
 import { GITHUB_MARK } from '../brands';
 import { copyText } from '../secure-context';
+import { desktop, desktopSite } from '../desktop';
 import { changeServer, connect, expireSession, type SessionScope } from '../server/sync';
 import {
   addRepository, folderFailure, folderIntent, folderRejected, folderScanRefusal, listFolders, scanFolders,
@@ -102,7 +103,15 @@ export function Guided({ step, reach, onStep, locked, onSkip, skipping, foot, wi
  * and in setup it opens the agent step. Studio server opens the connection screen. Pro, Team and Enterprise are not built.
  */
 export function Welcome({ s, onPersonal }: { s: State; onPersonal?: () => void }) {
-  const personal = () => {
+  const [opening, setOpening] = useState(false), [failure, setFailure] = useState('');
+  const personal = async () => {
+    if (desktopSite() === 'choice') {
+      setFailure(''); setOpening(true);
+      const { error } = await desktop('personal');
+      setOpening(false);
+      if (error) setFailure(error);
+      return;
+    }
     passWelcome('personal');
     if (onPersonal) { onPersonal(); return; }
     // The website asks its own address first. A server behind it signs in, and its first run opens the agent step.
@@ -112,16 +121,17 @@ export function Welcome({ s, onPersonal }: { s: State; onPersonal?: () => void }
   const studioServer = () => { passWelcome('server'); if (s.server.status !== 'ask') changeServer(); };
   const cards: [string, string, string, string | null, ComponentChildren][] = [
     ['monitor', t('setup.welcome.personal'), t('setup.welcome.personal_text'), t('setup.welcome.free'),
-      <button type="button" class="btn primary" onClick={personal}>{t('setup.welcome.start')}</button>],
+      <button type="button" class="btn primary" disabled={opening} onClick={personal}>{opening ? <><Spinner /><span>{t('setup.welcome.starting')}</span></> : t('setup.welcome.start')}</button>],
     ['monitor-smartphone', t('setup.welcome.plans'), t('setup.welcome.plans_text'), null,
       <button type="button" class="btn" disabled>{t('setup.welcome.coming_soon')}</button>],
     ['server', t('setup.welcome.server'), t('setup.welcome.server_text'), null,
-      <button type="button" class="btn" onClick={studioServer}>{t('setup.welcome.connect')}</button>],
+      <button type="button" class="btn" disabled={opening} onClick={studioServer}>{t('setup.welcome.connect')}</button>],
   ];
   return <Guided step="welcome" reach={-1} onStep={() => {}} locked wide
     foot={null}>
     <h1 class="gs-title">{t('setup.welcome.title')}</h1>
     <p class="gs-lede">{t('setup.welcome.lede')}</p>
+    {(failure || s.server.error) && <p class="gs-hint err" role="alert">{failure || s.server.error}</p>}
     <div class="gs-cards">
       {cards.map(([icon, title, text, tag, button]) => <section key={title} class="gs-card" aria-label={title}>
         <div class="gs-card-h"><span class="gs-tile"><Icon name={icon} size={18} /></span>{tag && <span class="gs-tag">{tag}</span>}</div>

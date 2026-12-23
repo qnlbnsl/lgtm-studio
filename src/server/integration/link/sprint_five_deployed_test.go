@@ -626,7 +626,7 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 		t.Fatalf("The owned proxy did not answer GetServer (%s).", connect.CodeOf(err))
 	}
 	if msg := server.Msg; msg.GetProduct() != deployedProduct || msg.GetContract() != deployedWebsiteRevision ||
-		msg.GetSample() || msg.GetSignedIn() {
+		msg.GetSignedIn() {
 		t.Fatal("GetServer on the owned proxy did not describe a real, signed-out lgtm-studio server at website revision 1.")
 	}
 	services := server.Msg.GetServices()

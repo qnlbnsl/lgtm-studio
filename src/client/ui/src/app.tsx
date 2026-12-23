@@ -179,7 +179,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   const panel = agentOf(s, s.ui.panelAgent);
   const path = route.path; const pinned = s.prefs.pinned || [];
   const [everyRepository, setEveryRepository] = useState(false);
-  // The filter keeps the projects with open requests, on the sample and on a server that runs agents.
+  // The filter keeps the projects with open requests.
   const only = s.prefs.onlyNeedingYou;
   const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || ownerDecisions(s, p.id).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
@@ -424,7 +424,6 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
           <Icon name="settings" size={15} />
           {failedNotes > 0 && <i class="pip" />}
         </a>
-        {/* The controls draw states of the sample. A real connection reports its own, so it has none. */}
         <button type="button" class="icon-btn" aria-label={tx('app.sidebar.log_out')} data-tip={tx('app.sidebar.log_out')} data-tip-side="left" onClick={act.signOut}>
           <Icon name="log-out" size={15} />
         </button>

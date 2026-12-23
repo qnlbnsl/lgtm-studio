@@ -7,6 +7,8 @@
 // - Issue 1595: a page outside a project names itself in the browser's tab and history.
 //
 // The website is the real build. A fixture server answers the watches that a project needs.
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { ActionRole, ActionService, RunState } from '@lgtm/api/actions';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
@@ -16,6 +18,8 @@ import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
+import { openStudio, studioTest } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
 
 const exact = { exact: true };
 const machine = { id: 'row-machine', name: 'Row machine', state: RunnerState.ONLINE, agentLimit: 4 };
@@ -154,20 +158,15 @@ rowTest('a tooltip in the row of views shows whole, below the row and inside the
   await expect(tip).toBeHidden();
 });
 
-test('a tooltip at the end of the sample row is drawn whole', async ({ page, website }, info) => {
-  test.skip(info.project.name === 'phone', 'A phone has no pointer that hovers.');
-  const web = await serveWebsite(website);
-  try {
-    await sampleTip(page, web.origin);
-  } finally {
-    await web.stop();
-  }
-});
+const failedRunTest = studioTest(() => workspace({ services: [ActionService] }).set(ActionService.method.watchActionRuns, [{
+  id: 'full-run', path: '.github/workflows/full.yml', name: 'Full run', state: RunState.FAILED, role: ActionRole.FULL_RUN,
+  branch: 'feature/console', runnerId: 'studio', createdAt: timestampFromMs(Date.now()), endedAt: timestampFromMs(Date.now()),
+}]));
+failedRunTest.use({ ignoreHTTPSErrors: true });
 
-async function sampleTip(page: Page, site: string) {
-  await page.goto(site + '/?sample=1#/home');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await page.evaluate(() => { location.hash = '/p/console/board'; });
+failedRunTest('a tooltip at the end of the row is drawn whole', async ({ page, studio }, info) => {
+  failedRunTest.skip(info.project.name === 'phone', 'A phone has no pointer that hovers.');
+  await openStudio(page, studio, '/p/console/board');
   await page.setViewportSize({ width: 880, height: 800 });
   await row(page).getByRole('img', { name: 'The last full run failed', ...exact }).hover();
   const tip = page.locator('.row-tip');
@@ -179,7 +178,7 @@ async function sampleTip(page: Page, site: string) {
   expect(box.height).toBeGreaterThan(14);
   expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   expect(box.x + box.width, 'A tooltip at the end of the row stays inside the window.').toBeLessThanOrEqual(width);
-}
+});
 
 rowTest('a page outside a project names itself in the browser', async ({ page, site }, info) => {
   rowTest.skip(info.project.name === 'phone', 'The title does not depend on the width.');

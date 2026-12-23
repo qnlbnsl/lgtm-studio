@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { sampleActionFiles, sampleDispatchPath } from '../../../mock-server/src/workflow-sample';
+import { sampleActionFiles, sampleDispatchPath } from './support/studio/workflow-sample';
 import { dispatchDefault, dispatchValues } from '../src/server/action-inputs';
 
 test('Dispatch fields preserve typed defaults and send typed form values', () => {

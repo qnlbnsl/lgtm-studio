@@ -1,5 +1,5 @@
-// The guided first run of 2026-12-07 (docs/specs/2026-12-07-guided-onboarding-design.md) on the sample, which
-// answers folder scans, the folder tree and a GitHub sign-in in the page. Each case runs at the desk and on a phone.
+// The guided first run of 2026-12-07 (docs/specs/2026-12-07-guided-onboarding-design.md) against a test server, which
+// answers folder scans, the folder tree, clones and a GitHub sign-in. Each case runs at the desk and on a phone.
 //
 // - The welcome shows before the connection screen, and "Pro, Team or Enterprise" is not offered yet.
 // - Welcome, Agents, Repositories and Done, and repository chat from Done.
@@ -7,9 +7,9 @@
 //   a folder without repositories, and a folder of many repositories with a filter.
 // - GitHub: the device sign-in until it is signed in, a repository already on the machine, and a pick.
 // - Git link: the folder name follows the link until it is edited, a clash blocks the add, and another folder is hinted.
-// - Agents lists the agents found on the machine, then the rest of the ACP registry, then a custom ACP agent.
-// - A clone goes ahead without a signed-in agent, on the sample and on a server, and Done says that its agent starts later.
-// - On a server, Agents shows what the server reports: each harness with its version or adapter and whether it is ready,
+// - Agents searches and sorts the agents found on the machine and the rest of the registry.
+// - A clone goes ahead without a signed-in agent, and Done says that its agent starts later.
+// - Agents shows what the server reports: each harness with its version or adapter and whether it is ready,
 //   the agents that the server cannot run yet as "Coming soon", and no approval card for the computer that hosts it.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
@@ -24,6 +24,10 @@ import { SignInAttemptState, SignInKind, SignInMachineState, SignInService } fro
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
+import { sampleRepositories } from './support/studio/identifiers';
+import { sampleModels } from './support/studio/models';
+import { listFolders, registerGitHubSignIn, scanFolders, setUpRepository, trackRepository } from './support/studio/onboarding';
+import { StudioServer, studioTest, type StudioSite } from './support/studio/server';
 import { serveWebsite, test } from './support/repository-server';
 import { startSetup } from './support/welcome';
 
@@ -48,18 +52,72 @@ const guidedTest = test.extend<{ web: string }>({
     try { await use(served.origin); } finally { await served.stop(); }
   },
 });
-// The server of the clone without an agent answers over TLS with a certificate of its own.
+// One case serves the website over plain HTTP under a name of its own, so the browser offers no Clipboard API there.
 const networkHost = 'studio.example.test';
-guidedTest.use({ ignoreHTTPSErrors: true, launchOptions: { args: [`--host-resolver-rules=MAP ${networkHost} 127.0.0.1`] } });
+const launchOptions = { args: [`--host-resolver-rules=MAP ${networkHost} 127.0.0.1`] };
+guidedTest.use({ ignoreHTTPSErrors: true, launchOptions });
 
-/** Opens setup on the sample, past the welcome, at the repository step. */
-async function repositories(page: Page, web: string) {
-  await page.goto(web + '/#/setup');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
+/** A new server with one machine, whose Studio folder already holds one tracked repository. */
+function firstRunServer(): StudioServer {
+  const repositoriesWatch = ProjectService.method.watchRepositories;
+  const server = new StudioServer([ProjectService, AgentService, SettingsService, SignInService, ConnectionService]);
+  const folder = (name: string, path: string) => ({ id: `${name}-studio`, runnerId: 'studio', resolvedPath: path });
+  const repository = (id: string, name: string, path?: string) => ({ id, name, letters: name.slice(0, 2).toUpperCase(), mainBranch: path ? 'main' : '',
+    tracked: true, folders: path ? [folder(name, path)] : [] });
+  server
+    .set(RunnerService.method.watchRunners, [{ id: 'studio', name: 'Workstation', state: RunnerState.ONLINE, hostsServer: true,
+      workspace: '~/studio-test', os: 'Linux', agentLimit: 4, harnessesScanned: true, harnesses: [
+        { harness: 'claude', version: '2.4.1', path: '/usr/local/bin/claude' }, { harness: 'codex', version: '0.172.0', path: '/usr/local/bin/codex' },
+      ] }])
+    .set(repositoriesWatch, [repository(sampleRepositories.lgtm.id, 'lgtm-studio', '/home/maya/studio-test/lgtm-studio')])
+    .set(SettingsService.method.watchServiceSettings, [{ settings: { revision: 1n, firstRunDone: false } }])
+    .answer(SettingsService.method.setServiceSettings, ({ settings }) => ({ settings }))
+    .answer(ProjectService.method.scanFolders, scanFolders)
+    .answer(ProjectService.method.listFolders, listFolders)
+    .answer(ProjectService.method.addRepository, ({ path }) => {
+      const name = path.split('/').pop()!;
+      const added = repository(name, name, path);
+      server.save(repositoriesWatch, added);
+      return { repository: added, folder: added.folders[0] };
+    })
+    .answer(ProjectService.method.trackRepository, (request) => {
+      const name = trackRepository(request).repository!.name!;
+      const tracked = { ...repository(name, name), cloneLink: request.link };
+      server.save(repositoriesWatch, tracked);
+      return { repository: tracked };
+    })
+    .answer(ProjectService.method.setUpRepository, (request) => {
+      const reply = setUpRepository(request);
+      // The clone finishes at once, and its folder arrives on the watch.
+      server.change(repositoriesWatch, request.repositoryId, { mainBranch: 'main',
+        folders: [folder(request.repositoryId, `/home/maya/studio-test/${request.name ?? request.repositoryId}`)] });
+      return reply;
+    })
+    .use((router) => {
+      registerGitHubSignIn(router, () => {});
+      sampleModels().register(router, () => {});
+      return [...Object.values(ConnectionService.method), SettingsService.method.watchModelDefaults, SettingsService.method.setModelDefaults];
+    });
+  return server;
+}
+
+const firstRun = studioTest(firstRunServer);
+firstRun.use({ ignoreHTTPSErrors: true, launchOptions });
+
+/** Opens setup, past the welcome, at the agent step. */
+async function agents(page: Page, studio: Pick<StudioSite, 'origin'>) {
+  await page.goto(studio.origin + '/#/setup');
+  await startSetup(page);
+}
+/** Goes on from the agent and model steps to the repository step. */
+async function toRepositories(page: Page) {
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
   await continueModels(page);
   await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
+}
+async function repositories(page: Page, studio: Pick<StudioSite, 'origin'>) {
+  await agents(page, studio);
+  await toRepositories(page);
 }
 const row = (page: Page, name: string | RegExp) => page.getByRole('checkbox', { name });
 const primary = (page: Page) => page.getByRole('button', { name: /^Add (\d+ )?repositor/ });
@@ -77,10 +135,8 @@ guidedTest('the welcome shows before the connection screen and offers no hosted 
   await expect(page.getByLabel('Server address', exact)).toBeVisible();
 });
 
-guidedTest('the sample walks from the welcome to Done and a choice of repository', async ({ page, web }, info) => {
-  await page.goto(web + '/#/setup');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
+firstRun('the first run walks from the welcome to Done and a choice of repository', async ({ page, studio }, info) => {
+  await agents(page, studio);
   // Back opens the welcome as the step before Agents, and Personal starts the agent step again.
   await page.getByRole('button', { name: 'Back', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'How do you want to use Studio?', ...exact })).toBeVisible();
@@ -97,9 +153,12 @@ guidedTest('the sample walks from the welcome to Done and a choice of repository
   }
   const claude = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-installed]').first();
   await expect(claude).toContainText('Needs sign-in');
-  await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
-  await expect(claude).toContainText('Ready', { timeout: 5000 });
-  await expect(claude.getByRole('button')).toHaveCount(0);
+  await expect(claude.getByRole('button')).toHaveText(['Sign in']);
+  // A sign-in of the server that works on the machine makes the agent ready.
+  studio.server.save(SignInService.method.watchSignIns, { id: 'claude-work', harness: 'claude', name: 'Work', enabled: true, kind: SignInKind.KEY,
+    machines: [{ runnerId: 'studio', state: SignInMachineState.WORKS }] });
+  await expect(claude).toContainText('Ready');
+  await expect(claude.getByRole('button')).toHaveText(['Add account']);
   await page.getByRole('button', { name: 'Continue', ...exact }).click();
   await continueModels(page);
 
@@ -116,7 +175,7 @@ guidedTest('the sample walks from the welcome to Done and a choice of repository
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
   await expect(done.getByRole('listitem')).toHaveCount(2);
   await expect(done.getByRole('listitem').filter({ hasText: 'atlas-web' })).toContainText('Added');
-  await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('~/studio-test/infra');
+  await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('/home/maya/studio-test/infra');
   await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('Cloned');
   await expect(page.getByText('On Workstation', exact)).toBeVisible();
 
@@ -126,10 +185,10 @@ guidedTest('the sample walks from the welcome to Done and a choice of repository
   await expect(page).toHaveURL(/#\/r\/infra$/);
 });
 
-guidedTest('Folders scans the Studio folder with nothing selected, selects all or none, and refuses a folder without repositories', async ({ page, web }) => {
-  await repositories(page, web);
+firstRun('Folders scans the Studio folder with nothing selected, selects all or none, and refuses a folder without repositories', async ({ page, studio }) => {
+  await repositories(page, studio);
   await expect(page.getByText('In ~/studio-test', exact)).toBeVisible();
-  // The sample machine's folder holds two linked worktrees, which the scan leaves out.
+  // The machine's folder holds two linked worktrees, which the scan leaves out.
   await expect(page.getByText('Left out 2 worktrees, because each is a second working tree of a repository.', exact)).toBeVisible();
   // A scanned folder selects nothing, so the person chooses each repository.
   await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'false');
@@ -190,8 +249,8 @@ guidedTest('Folders scans the Studio folder with nothing selected, selects all o
   await expect(primary(page)).toHaveText('Add 1 repository');
 });
 
-guidedTest('Folders filters a folder of many repositories and adds the two that were picked', async ({ page, web }) => {
-  await repositories(page, web);
+firstRun('Folders filters a folder of many repositories and adds the two that were picked', async ({ page, studio }) => {
+  await repositories(page, studio);
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Add folder', ...exact });
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/archive');
@@ -235,8 +294,10 @@ guidedTest('Folders filters a folder of many repositories and adds the two that 
 
 guidedTest('copies the one-time code before opening GitHub without the Clipboard API', async ({ page, website }) => {
   const site = await serveWebsite(website, networkHost);
+  const peer = await serveAgentServer({ pageOrigin: site.origin, tls: true, routes: firstRunServer().routes });
   try {
-    await repositories(page, site.origin);
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+    await repositories(page, { origin: site.origin });
     await page.getByRole('tab', { name: 'GitHub', ...exact }).click();
     await page.getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect(page.getByLabel('One-time code', exact)).toHaveText('WDJB-MJHT');
@@ -262,11 +323,11 @@ guidedTest('copies the one-time code before opening GitHub without the Clipboard
     });
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
     expect(await page.locator('#paste-test').evaluate((field) => (field as HTMLInputElement).value === 'WDJB-MJHT')).toBe(true);
-  } finally { await site.stop(); }
+  } finally { await peer.stop(); await site.stop(); }
 });
 
-guidedTest('a refused copy keeps the GitHub code and a manual link in Studio', async ({ page, web }) => {
-  await repositories(page, web);
+firstRun('a refused copy keeps the GitHub code and a manual link in Studio', async ({ page, studio }) => {
+  await repositories(page, studio);
   await page.getByRole('tab', { name: 'GitHub', ...exact }).click();
   await page.getByRole('button', { name: 'Sign in', ...exact }).click();
   await page.evaluate(() => {
@@ -281,8 +342,8 @@ guidedTest('a refused copy keeps the GitHub code and a manual link in Studio', a
   await expect(page.getByText('GitHub code copied.', exact)).toHaveCount(0);
 });
 
-guidedTest('GitHub signs in with a device code and lists the repositories of each account', async ({ page, web }) => {
-  await repositories(page, web);
+firstRun('GitHub signs in with a device code and lists the repositories of each account', async ({ page, studio }) => {
+  await repositories(page, studio);
   await page.getByRole('tab', { name: 'GitHub', ...exact }).click();
   await expect(page.getByText('Sign in to GitHub', exact)).toBeVisible();
   await page.getByRole('button', { name: 'Sign in', ...exact }).click();
@@ -335,12 +396,12 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await primary(page).click();
   await continueAddons(page);
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
-  await expect(done.getByRole('listitem').filter({ hasText: 'dotfiles' })).toContainText('~/studio-test/dotfiles');
+  await expect(done.getByRole('listitem').filter({ hasText: 'dotfiles' })).toContainText('/home/maya/studio-test/dotfiles');
   await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
 });
 
-guidedTest('Git link names the clone after the link until the name is edited, and blocks a clash', async ({ page, web }) => {
-  await repositories(page, web);
+firstRun('Git link names the clone after the link until the name is edited, and blocks a clash', async ({ page, studio }) => {
+  await repositories(page, studio);
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
   const destination = page.getByText('Clones go to ~/studio-test on Workstation.', exact);
   await expect(destination).toBeVisible();
@@ -399,8 +460,8 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   await expect(page.getByRole('alert')).toBeHidden();
 });
 
-guidedTest('Skip setup and Open Home leave the sample first run for Home', async ({ page, web }) => {
-  await repositories(page, web);
+firstRun('Skip setup and Open Home leave the first run for Home', async ({ page, studio }) => {
+  await repositories(page, studio);
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
   await continueAddons(page);
   await expect(page.getByRole('heading', { name: 'No repositories added', ...exact })).toBeVisible();
@@ -410,12 +471,10 @@ guidedTest('Skip setup and Open Home leave the sample first run for Home', async
   await expect(page).toHaveURL(/#\/home/);
 });
 
-guidedTest('Agents combines installed and available agents in a searchable directory', async ({ page, web }, info) => {
-  await page.goto(web + '/#/setup');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-  if (info.project.name === 'desktop') await expect(page.getByText('Sample · step 1 of 5', exact)).toBeVisible();
-  await expect(page.getByText('On Workstation · 0 ready · 2 need a sign-in', exact)).toBeVisible();
+firstRun('Agents combines installed and available agents in a searchable directory', async ({ page, studio }, info) => {
+  await agents(page, studio);
+  if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 5', exact)).toBeVisible();
+  await expect(page.getByText('On this computer · 0 ready · 2 need a sign-in', exact)).toBeVisible();
   const step = page.locator('.gs-step');
   const directory = step.getByRole('list', { name: 'Agents', exact: true });
   await expect(directory).toHaveCount(1);
@@ -430,71 +489,21 @@ guidedTest('Agents combines installed and available agents in a searchable direc
   await step.getByLabel('Sort agents').selectOption('name');
   await expect(page.getByRole('button', { name: 'Add harness', ...exact })).toHaveCount(0);
 
-  const found = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-installed]');
+  await expect(directory.locator('li > span > b').first()).toHaveText('Amp');
+
+  const found = directory.locator('[data-installed]');
   await expect(found).toHaveCount(2);
   await expect(found.nth(0)).toContainText('Claude Code');
   await expect(found.nth(0)).toContainText('Version 2.4.1');
   await expect(found.nth(0)).toContainText('Needs sign-in');
   await expect(found.nth(1)).toContainText('Codex');
-  // Every agent of the registry that is not on the machine is listed, with how it installs and its licence, and the
-  // sample can add each of them.
-  const registry = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-available]');
-  // The names are those of SUPPORTED in src/screens/harness-catalog.tsx, which "Add harness" offers too.
-  await expect(registry.locator('b')).toHaveText(['Amp', 'Antigravity CLI', 'Cursor', 'GitHub Copilot', 'Grok Build', 'Kiro CLI', 'OpenCode', 'Pi']);
-  await expect(registry.filter({ hasText: 'OpenCode' })).toContainText(/^OpenCodeDownload · [\d.]+Add$/);
-  await expect(registry.filter({ hasText: 'OpenCode' }).getByTitle(/^Download · [\d.]+ · MIT$/)).toBeVisible();
-  await expect(registry.filter({ hasText: 'GitHub Copilot' }).getByTitle(/^npm package · [\d.]+ · Proprietary$/)).toBeVisible();
+  // Every agent of the registry that is not on the machine is listed.
+  await expect(directory.locator('[data-available] b')).toHaveText(['Amp', 'Antigravity CLI', 'Cursor', 'GitHub Copilot', 'Grok Build', 'Kiro CLI', 'OpenCode', 'Pi']);
   await expect(page.getByText('The list comes from the public registry of the Agent Client Protocol (ACP).', exact)).toBeVisible();
-  await expect(registry.getByRole('button', { name: /^Add / })).toHaveCount(8);
-  for (const button of await registry.getByRole('button').all()) await expect(button).toBeEnabled();
-  await expect(page.getByText('Coming soon', exact)).toHaveCount(0);
-
-  // Adding a registry agent installs it, and it moves to the agents on the machine.
-  await page.getByRole('button', { name: 'Add OpenCode', ...exact }).click();
-  const install = page.getByRole('dialog', { name: 'Install OpenCode', ...exact });
-  await expect(install).toContainText('opencode acp');
-  await install.getByRole('button', { name: 'Install on Workstation', ...exact }).click();
-  await expect(found.filter({ hasText: 'OpenCode' })).toBeVisible();
-  await expect(found.filter({ hasText: 'OpenCode' }).getByRole('button', { name: 'Sign in', ...exact })).toBeVisible({ timeout: 5000 });
-  await expect(registry.filter({ hasText: 'OpenCode' })).toHaveCount(0);
-
-  // A custom ACP agent asks for a name and a command, and needs no sign-in.
-  await page.getByRole('button', { name: 'Custom ACP agent', ...exact }).click();
-  const custom = page.getByRole('dialog', { name: 'Add a custom ACP agent', ...exact });
-  await custom.getByRole('button', { name: 'Add agent', ...exact }).click();
-  await expect(custom.getByRole('alert')).toHaveText(['Enter a name.', 'Enter a command.']);
-  await custom.getByRole('textbox', { name: 'Name', ...exact }).fill('Atlas reviewer');
-  await custom.getByRole('textbox', { name: 'Command on Workstation', ...exact }).fill('/opt/atlas/bin/review-agent');
-  await custom.getByRole('textbox', { name: 'Arguments', ...exact }).fill('--acp');
-  await custom.getByRole('button', { name: 'Add agent', ...exact }).click();
-  await expect(custom).toBeHidden();
-  const atlas = found.filter({ hasText: 'Atlas reviewer' });
-  await expect(atlas).toContainText('Custom command · /opt/atlas/bin/review-agent --acp');
-  await expect(atlas).toContainText('Ready');
-  // A ready custom agent is enough to continue.
-  await page.getByRole('button', { name: 'Continue', ...exact }).click();
-  await continueModels(page);
-  await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
-});
-
-guidedTest('the sample clones a link without an agent, and Done says that its agent starts later', async ({ page, web }) => {
-  await repositories(page, web);
-  await row(page, /^atlas-web/).click();
-  await page.getByRole('tab', { name: 'Git link', ...exact }).click();
-  await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill('https://github.com/acme/infra.git');
-  await primary(page).click();
-  await continueAddons(page);
-  await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
-  const done = page.getByRole('list', { name: 'Repositories', ...exact });
-  const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
-  await expect(infra).toContainText('Cloned');
-  await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
-  await expect(done.getByRole('listitem').filter({ hasText: 'atlas-web' })).not.toContainText('No agent yet');
-  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace/saved'], ['GitHub', ''], ['GitHub', '/workspace/saved']] as const) {
-  guidedTest(`on a server, ${tab} clones without an agent into ${workspaceFolder || 'the machine workspace'}`, async ({ page, web }) => {
+  guidedTest(`${tab} clones without an agent into ${workspaceFolder || 'the machine workspace'}`, async ({ page, web }) => {
     const machine = { id: 'machine', name: 'Build machine', state: RunnerState.ONLINE, workspace: '~/studio-test' };
     const destination = workspaceFolder || machine.workspace;
     const resolvedRoot = workspaceFolder || '/work/studio-test';
@@ -634,7 +643,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
   });
 }
 
-guidedTest('on a server, Agents shows the reported agents, approves the hosting computer and marks the rest as coming soon', async ({ page, web }, info) => {
+guidedTest('Agents shows the reported agents, approves the hosting computer and marks the rest as coming soon', async ({ page, web }, info) => {
   const pendingHost = { id: 'host', name: 'buildserver', state: RunnerState.WAITING_FOR_APPROVAL, hostsServer: true, tokenId: 'token-host' };
   const laptop = { id: 'laptop', name: 'laptop', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'token-laptop' };
   const host: MessageInitShape<typeof RunnerSchema> = {
@@ -784,7 +793,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect(page.getByRole('button', { name: 'Custom ACP agent', ...exact })).toBeDisabled();
     await expect(page.locator('.gs-agents-foot')).toContainText('Coming soon');
 
-    // Sign in signs the agent in on this computer, as the mock's screen does: no account name and no machine to pick.
+    // Sign in signs the agent in on this computer: there is no account name and no machine to pick.
     await codex.getByRole('button', { name: 'Sign in', ...exact }).click();
     const dialog = page.getByRole('dialog', { name: 'Sign in to Codex', ...exact });
     await expect(dialog).toBeVisible();

@@ -4,18 +4,18 @@ import {
   AddRepositoryResponseSchema, InspectFolderResponseSchema, ProjectService, RepositoryFolderSchema,
   RepositorySchema, type Repository, type WatchRepositoriesResponseSchema,
 } from '@lgtm/api/projects';
-import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import {
-  controlledWatch, observeWebsite, procedure, serveRepositoryDiscovery, serveRepositorySession,
-  serveWebsite, sessionRegistry, startStandaloneMock, test,
+  controlledWatch, observeWebsite, procedure, serveRepositorySession,
+  serveWebsite, sessionRegistry, test,
 } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
 const exact = { exact: true };
 const inspectPath = '/' + ProjectService.typeName + '/' + ProjectService.method.inspectFolder.name;
 const addPath = '/' + ProjectService.typeName + '/' + ProjectService.method.addRepository.name;
-const reads: readonly string[] = [procedure.discovery, procedure.signIn, procedure.machines, procedure.repositories];
-const unavailable = 'Projects are not connected to this server yet.';
+// The Machines page also reads the requests to add a computer.
+const reads: readonly string[] = [procedure.discovery, procedure.signIn, procedure.machines, procedure.repositories, '/lgtm.v1.RunnerService/ListRunnerInvitations'];
 
 const machine = (id: string, name: string, state = RunnerState.ONLINE) =>
   create(RunnerSchema, { id, name, state, workspace: '/workspaces/' + id });
@@ -33,7 +33,6 @@ function checkout(repository: Repository, id: string, runnerId: string, resolved
 
 const projects = namedRepository('018f2ad2-abcd-7456-8123-000000000101', 'Repository for reviewing watched attachments and restored project forms');
 const existing = checkout(projects, '018f2ad2-abcd-7456-8123-000000000102', first.id, '/workspaces/studio/project');
-const attached = checkout(existing.repository, '018f2ad2-abcd-7456-8123-000000000103', second.id, '/workspaces/worker/project');
 
 type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
@@ -79,14 +78,10 @@ const cancel = (form: Locator) => form.getByRole('button', { name: 'Cancel', ...
 const attachButton = (form: Locator) => form.getByRole('button', { name: /^Add to(?: |$)/ });
 const fact = (form: Locator, label: string) => form.getByText(label, exact).locator('+ dd');
 
-async function signIn(page: Page, origin?: string) {
-  if (origin) {
-    await passWelcome(page);
-    await page.getByLabel('Server address', exact).fill(origin);
-    await page.getByRole('button', { name: 'Connect', ...exact }).click();
-  } else {
-    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  }
+async function signIn(page: Page, origin: string) {
+  await passWelcome(page);
+  await page.getByLabel('Server address', exact).fill(origin);
+  await page.getByRole('button', { name: 'Connect', ...exact }).click();
   await page.getByLabel('Password', exact).fill('browser fixture input');
   await page.getByRole('button', { name: 'Sign in', ...exact }).click();
 }
@@ -100,7 +95,7 @@ async function snapshot(rig: Rig, clients: Runner[], repositories: Repository[],
 
 async function visit(page: Page, rig: Rig, address: string, clients: Runner[], repos: Repository[] = []) {
   const trace = await observeWebsite(page, [rig.web, rig.origin]);
-  await page.goto(rig.web + '/?data=worst#/home');
+  await page.goto(rig.web + '/#/home');
   await signIn(page, rig.origin);
   await snapshot(rig, clients, repos);
   await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
@@ -142,46 +137,6 @@ async function expectCalls(page: Page, trace: Trace, folderCalls: string[] = [])
   expect(trace.calls.filter((path) => !reads.includes(path)), 'Only the planned folder calls can leave the page.').toEqual(folderCalls);
   expect(trace.errors, 'The browser reports no asynchronous error.').toEqual([]);
   expect(await page.evaluate(() => window.lgtm.store.state.projects.length), 'No project is created in the browser store.').toBe(0);
-}
-
-async function compatibilityPlus(browser: Browser, page: Page, website: string) {
-  const web = await serveWebsite(website);
-  try {
-    for (const mode of ['in-page sample', 'standalone mock', 'older server'] as const) {
-      await test.step(mode + ' keeps Track repository', async () => {
-        const context = await browser.newContext({ viewport: page.viewportSize(), serviceWorkers: 'block' });
-        let server: { origin: string; stop(): Promise<void> } | undefined;
-        try {
-          if (mode === 'older server') {
-            const old = await serveRepositoryDiscovery(web.origin, {}, [first]);
-            server = old;
-            old.releaseDiscovery();
-            old.releaseMachines();
-          } else if (mode === 'standalone mock') {
-            server = await startStandaloneMock(web.origin);
-          }
-          const sample = await context.newPage();
-          const trace = await observeWebsite(sample, server ? [web.origin, server.origin] : [web.origin]);
-          await sample.addInitScript(() => localStorage.setItem('lgtm-mock:session', JSON.stringify('out')));
-          await sample.goto(web.origin + '/?data=worst#/home');
-          await signIn(sample, server?.origin);
-          await expect(sample.getByRole('heading', { name: 'Needs attention', ...exact })).toBeVisible();
-          await openNavigation(sample);
-          await expect(plus(sample)).toHaveAttribute('data-tip', 'Add a repository');
-          await plus(sample).click();
-          const track = sample.getByRole('dialog', { name: 'Add a repository', ...exact });
-          await expect(track.getByRole('textbox', { name: 'Search the repositories, or paste an HTTPS or SSH link' })).toBeVisible();
-          expect(trace.calls.some((path) => path.startsWith('/' + ProjectService.typeName + '/'))).toBe(false);
-          expect(trace.errors).toEqual([]);
-        } finally {
-          await context.close();
-          await server?.stop();
-        }
-      });
-    }
-  } finally {
-    await web.stop();
-  }
 }
 
 async function saveFolder(page: Page, rig: Rig, value: ReturnType<typeof checkout>, options: {
@@ -270,8 +225,7 @@ async function opensSavedCheckout(page: Page, value: ReturnType<typeof checkout>
   await expect(page.locator('.term, .term-none, [aria-label="Terminal sessions"], [aria-label="Project views"]')).toHaveCount(0);
 }
 
-entryTest('add uses the sidebar or the opening machine', async ({ browser, page, rig, website }) => {
-  await compatibilityPlus(browser, page, website);
+entryTest('add uses the sidebar or the opening machine', async ({ page, rig }) => {
   const trace = await visit(page, rig, '/machines', fleet);
   const form = addDialog(page);
   const a = checkout(namedRepository('018f2ad2-abcd-7456-8123-000000000111', 'Sidebar checkout'),
@@ -312,110 +266,6 @@ entryTest('add uses the sidebar or the opening machine', async ({ browser, page,
   await expectCalls(page, trace, [inspectPath, addPath, inspectPath, addPath]);
 });
 
-async function invalidProject(form: Locator, message: string) {
-  const goal = goalField(form);
-  const button = createButton(form);
-  await expect(form.getByText(message, exact)).toBeVisible();
-  await expect(button).toBeDisabled();
-  // The native click exercises the disabled submit without Playwright waiting for enablement.
-  await button.evaluate((control: HTMLButtonElement) => control.click());
-  await goal.press('Enter');
-  await expect(form.getByText(message, exact)).toBeVisible();
-  await expect(form.getByText(unavailable, exact)).toHaveCount(0);
-}
-
-async function expectUnavailable(page: Page, form: Locator, goal: string, repository: string) {
-  const message = form.getByText(unavailable, exact);
-  await expect(form.locator('.dialog-body [data-empty]').getByText(unavailable, exact)).toBeVisible();
-  await expect(form.locator('.dialog-foot').getByText(unavailable, exact)).toHaveCount(0);
-  await expect(page.getByRole('status').getByText(unavailable, exact)).toHaveCount(0);
-  const followsFields = await message.evaluate((label) => {
-    const body = label.closest('.dialog-body')!;
-    return Array.from(body.querySelectorAll('textarea, select, input, [role="group"]')).every((field) =>
-      Boolean(field.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING));
-  });
-  expect(followsFields, 'The unavailable response follows the form fields.').toBe(true);
-  await page.clock.runFor(10_000);
-  await expect(message).toBeVisible();
-  await expect(goalField(form)).toHaveValue(goal);
-  await expect(machineChoice(form, 'Run on')).toHaveValue(second.id);
-  await expect(repositoryChoice(form)).toHaveValue(repository);
-  await expectLayout(page, form, goalField(form), createButton(form), cancel(form));
-}
-
-entryTest('new project keeps the goal and reports unavailable', async ({ page, rig }) => {
-  const trace = await visit(page, rig, '/r/' + existing.repository.id, fleet, [existing.repository]);
-  const form = projectDialog(page);
-  const add = addDialog(page);
-  const goal = 'Keep the unique goal for attachment and return verification.';
-  const repo = repositoryChoice(form);
-  await page.locator('.main').getByRole('button', { name: 'New project', ...exact }).click();
-  await expect(repo).toHaveValue(existing.repository.id);
-  await expect(machineChoice(form, 'Run on')).toHaveValue(first.id);
-  await invalidProject(form, 'Write the goal.');
-  await goalField(form).fill(goal);
-  await repo.selectOption({ label: 'New repository…' });
-  await expect(form.getByText(unavailable, exact)).toHaveCount(0);
-  await invalidProject(form, 'Name the new repository.');
-  await repo.selectOption(existing.repository.id);
-  await machineChoice(form, 'Run on').selectOption(second.id);
-  await invalidProject(form, existing.repository.name + ' is not on ' + second.name + '.');
-  await expectLayout(page, form, attachButton(form), createButton(form));
-  await expectCalls(page, trace);
-
-  await attachButton(form).click();
-  await expect(add.getByRole('heading', { name: 'Add ' + existing.repository.name + ' to a machine', ...exact })).toBeVisible();
-  await expect(machineChoice(add, 'Machine')).toHaveValue(second.id);
-  const back = add.getByRole('button', { name: 'Back', ...exact });
-  await expectLayout(page, add, back, addButton(add));
-  await back.click();
-  await expect(goalField(form), 'Back restores the exact goal.').toHaveValue(goal);
-  await expect(repo).toHaveValue(existing.repository.id);
-  await expect(machineChoice(form, 'Run on')).toHaveValue(second.id);
-  await expectLayout(page, form, attachButton(form));
-
-  await attachButton(form).click();
-  // The initial path can start its own inspection. Install the fixture before advancing the debounce.
-  await saveFolder(page, rig, attached, {
-    typed: '/workspaces/worker/project alias', position: 2n, target: existing.repository.id, clean: true, requestKeys: new Set(),
-  });
-  await expect(goalField(form), 'The matched watched attachment restores the exact goal.').toHaveValue(goal);
-  await expect(repo).toHaveValue(attached.repository.id);
-  await expect(machineChoice(form, 'Run on')).toHaveValue(second.id);
-  await expect(attachButton(form)).toHaveCount(0);
-
-  const lead = form.getByRole('group', { name: 'Project lead', ...exact });
-  for (const name of ['Harness', 'Model', 'Effort']) {
-    await expect(lead.getByRole('button', { name: new RegExp('\\(' + name + '\\)$') })).toBeDisabled();
-  }
-  await expect(createButton(form), 'An attached repository and goal are sufficient without a lead.').toBeEnabled();
-  await createButton(form).click();
-  await expectUnavailable(page, form, goal, attached.repository.id);
-  const edited = goal + ' Keep the revised wording.';
-  await goalField(form).fill(edited);
-  await expect(form.getByText(unavailable, exact)).toHaveCount(0);
-  await goalField(form).press('Enter');
-  await expectUnavailable(page, form, edited, attached.repository.id);
-
-  await repo.selectOption({ label: 'New repository…' });
-  await expect(form.getByText(unavailable, exact)).toHaveCount(0);
-  const newRepo = form.getByRole('textbox', { name: 'New repository name', ...exact });
-  await newRepo.fill('Repository creation stays unavailable');
-  await expect(createButton(form)).toBeEnabled();
-  await createButton(form).click();
-  await expect(form.locator('.dialog-body [data-empty]').getByText(unavailable, exact)).toBeVisible();
-  await expect(newRepo).toHaveValue('Repository creation stays unavailable');
-  await expect(goalField(form)).toHaveValue(edited);
-  await expectCalls(page, trace, [inspectPath, addPath]);
-  expect(await page.evaluate(() => window.lgtm.store.state.repos.map((repo) => repo.id))).toEqual([attached.repository.id]);
-  await cancel(form).click();
-  await expect(form).toHaveCount(0);
-  await finishDialogRender(page);
-  await page.locator('.main').getByRole('button', { name: 'New project', ...exact }).click();
-  await expect(form).toBeVisible();
-  await expect(form.getByText(unavailable, exact)).toHaveCount(0);
-});
-
 for (const [name, initial] of [['zero machines', []], ['offline-only machines', [offline, waiting]]] as const) {
   entryTest('both dialogs have an empty machine choice with ' + name, async ({ page, rig }) => {
     const trace = await visit(page, rig, '/projects', [...initial], [existing.repository]);
@@ -453,11 +303,11 @@ for (const [name, initial] of [['zero machines', []], ['offline-only machines', 
     await expect(attachButton(form).and(form.locator(':enabled'))).toHaveCount(0);
     await goalField(form).fill('Keep this goal when a machine becomes available.');
     await goalField(form).press('Enter');
-    await expect(form.getByText(unavailable, exact)).toHaveCount(0);
+    await expect(form, 'Enter creates nothing without a machine.').toBeVisible();
     await expectLayout(page, form, goalField(form), createButton(form));
     await expectCalls(page, trace);
 
-    // The first worker is deliberately different from the compatibility workspace's hardcoded machine.
+    // The first worker is deliberately not the first online one in the list.
     const watch = rig.machines.attempts[0]!;
     watch.send({ change: { case: 'saved', value: second }, position: { value: 4n } });
     await expect(runOn.getByRole('option', { name: second.name, ...exact })).toHaveCount(1);
@@ -472,11 +322,11 @@ for (const [name, initial] of [['zero machines', []], ['offline-only machines', 
     await page.clock.runFor(48);
     await expect(runOn, 'A later watch save preserves a still-present manual choice.').toHaveValue(first.id);
 
-    await cancel(form).click();
+    await page.keyboard.press('Escape');
     await finishDialogRender(page);
     await newProject.click();
     await expect(runOn, 'Generic New project chooses the first online machine.').toHaveValue(second.id);
-    await cancel(form).click();
+    await page.keyboard.press('Escape');
     await finishDialogRender(page);
     // A restored form can carry a machine and a repository in its dialog intent.
     await page.evaluate(({ machine, repo }) => window.lgtm.act.openDialog({ type: 'new-project', machine, repo }),

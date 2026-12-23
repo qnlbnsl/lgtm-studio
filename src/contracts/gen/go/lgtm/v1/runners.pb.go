@@ -1861,13 +1861,12 @@ type CreateRunnerTokenResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The token's id. It is safe to show and to store.
 	TokenId string `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
-	// From a Go server, the text of a join token as lgtm.link.v1.JoinToken describes it. It is a
-	// secret, and the server shows it only in this reply. A sample server may return other text.
+	// The text of a join token as lgtm.link.v1.JoinToken describes it. It is a secret, and the
+	// server shows it only in this reply.
 	Token string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
 	// 15 minutes after the token was made.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// The address inside the token, which is the address the machine dials. A sample server may
-	// leave it empty.
+	// The address inside the token, which is the address the machine dials.
 	Address       string `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

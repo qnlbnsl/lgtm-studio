@@ -5,7 +5,7 @@ import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@co
 import { AgentRole } from '@lgtm/api/agents';
 import { MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowBlockSchema, WorkflowMoveSchema, WorkflowPhaseSchema, WorkflowSchema, type Workflow } from '@lgtm/api/work';
 import { WorkflowScope, WorkflowService } from '@lgtm/api/workflows';
-import shippedFile from '../../server/internal/workflow/build-loop.json' with { type: 'json' };
+import shippedFile from '../../../../../server/internal/workflow/build-loop.json' with { type: 'json' };
 import { sampleProjects, sampleRepositories } from './identifiers.ts';
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;

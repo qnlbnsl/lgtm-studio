@@ -101,7 +101,7 @@ message Preview {
 }
 
 // One address at which a running product can be read. `url` is a full address on a display port
-// of the Go server, or a path on the mock server's own address.
+// of the server.
 message PreviewFrame {
   string id = 1;
   string url = 2;

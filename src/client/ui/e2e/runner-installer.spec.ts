@@ -256,23 +256,6 @@ test('a canceled request revokes the invitation when the server replies late', a
   } finally { await stop(); }
 });
 
-test('the sample runner still arrives for approval without a real address or installation command', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    const trace = await observeWebsite(page, [web.origin]);
-    await page.goto(web.origin + '/#/machines');
-    await passWelcome(page);
-    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-    await page.getByRole('button', { name: 'Add runner', ...exact }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add a runner', ...exact });
-    await expect(dialog).toContainText('sample runner');
-    await expect(dialog.locator('code')).toHaveCount(0);
-    await page.clock.runFor(3500);
-    await expect(dialog.getByText('Code matched', exact)).toBeVisible();
-    expect(trace.errors).toEqual([]);
-  } finally { await web.stop(); }
-});
-
 test('using loopback requires opting in to the server computer and confirming its address', async ({ page, website }) => {
   const hostAddress = 'http://127.0.0.1:8787';
   const { button, dialog, requests, stop } = await open(page, website, { hostAddress, installerSha256: digest });

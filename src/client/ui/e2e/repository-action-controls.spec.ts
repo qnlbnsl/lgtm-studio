@@ -5,7 +5,7 @@ import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
-import { sampleActionFiles, sampleActionRuns, sampleCheckPath, sampleDispatchPath } from '../../../mock-server/src/workflow-sample';
+import { sampleActionFiles, sampleActionRuns, sampleCheckPath, sampleDispatchPath } from './support/studio/workflow-sample';
 import { serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test as base } from './support/repository-server';
 

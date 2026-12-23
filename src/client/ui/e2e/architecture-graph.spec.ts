@@ -2,7 +2,7 @@
 // across a process boundary, evidence that opens the Files page at its line, a question to the dedicated
 // conversation, the place in the address, a refresh after a change, an offline runner and a large area.
 //
-// The website is the real build, and the server is the sample workspace of the mock server (see
+// The website is the real build, and the server is the sample workspace of the test server (see
 // support/architecture-site.ts). The repository `dockside` holds a saved graph from the start, so nothing here needs
 // an analysis, and every check ends by counting that none was started unless the person asked for a refresh.
 import { expect, type Locator, type Page } from '@playwright/test';

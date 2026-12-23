@@ -1,15 +1,31 @@
+import { ProjectService } from '@lgtm/api/projects';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
-import { expect } from '@playwright/test';
+import { SettingsService } from '@lgtm/api/settings';
+import { expect, type Page } from '@playwright/test';
 import { serveWebsite, test } from './support/repository-server';
+import { listFolders, scanFolders } from './support/studio/onboarding';
+import { studioTest, type StudioSite } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
+import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
-test('the folder picker browses the selected machine and adds an opened folder', async ({ page, website }, info) => {
- const served = await serveWebsite(website);
- try {
-  await page.goto(served.origin + '/#/setup');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
+const setupTest = studioTest(() => workspace()
+  .set(SettingsService.method.watchServiceSettings, [{ settings: { revision: 1n, firstRunDone: false } }])
+  .answer(ProjectService.method.scanFolders, scanFolders)
+  .answer(ProjectService.method.listFolders, listFolders));
+setupTest.use({ ignoreHTTPSErrors: true });
+
+/** Walks the first run of a new server to the repository step. */
+async function repositoryStep(page: Page, studio: StudioSite) {
+  await page.goto(studio.origin + '/#/setup');
+  await startSetup(page);
+  await page.getByRole('button', { name: 'Continue', ...exact }).click();
+  await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
+}
+
+setupTest('the folder picker browses the selected machine and adds an opened folder', async ({ page, studio }, info) => {
+  await repositoryStep(page, studio);
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
   await expect(picker.getByRole('button', { name: 'Open atlas-web', ...exact })).toBeVisible();
@@ -41,19 +57,15 @@ test('the folder picker browses the selected machine and adds an opened folder',
   await picker.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(picker).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: /^design-system/ })).toBeVisible();
- } finally { await served.stop(); }
 });
 
 // A server fixture exercises remote machine choice, refusals, truncation and a live disconnect.
-// Sample data above exercises the same picker against the in-page mock server.
 test('the picker follows machine choice, reports a cut and refusals, and retains a disconnected machine', async ({ page, website }) => {
  const { RunnerService, RunnerState } = await import('@lgtm/api/runners');
- const { ProjectService, FolderScanRefusal } = await import('@lgtm/api/projects');
+ const { FolderScanRefusal } = await import('@lgtm/api/projects');
  const { SessionService } = await import('@lgtm/api/session');
- const { SettingsService } = await import('@lgtm/api/settings');
  const { controlledAgentWatch, serveAgentServer } = await import('./support/agent-server');
  const { untilAborted } = await import('./support/final-gaps-pages');
- const { startSetup } = await import('./support/welcome');
  const served = await serveWebsite(website);
  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
  const first = { id: 'first', name: 'First computer', state: RunnerState.ONLINE, workspace: '~/work', agentLimit: 4 };
@@ -140,13 +152,8 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
  } finally { await server.stop(); await served.stop(); }
 });
 
-test('folder navigation keeps keyboard focus and Escape closes the picker', async ({ page, website }) => {
- const served = await serveWebsite(website);
- try {
-  await page.goto(served.origin + '/#/setup');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
+setupTest('folder navigation keeps keyboard focus and Escape closes the picker', async ({ page, studio }) => {
+  await repositoryStep(page, studio);
   for (const action of ['child', 'up', 'breadcrumb']) {
    await page.getByRole('button', { name: 'Add folder', ...exact }).click();
    const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
@@ -161,5 +168,4 @@ test('folder navigation keeps keyboard focus and Escape closes the picker', asyn
    await expect(picker).toHaveCount(0);
    await expect(page.getByRole('button', { name: 'Add folder', ...exact })).toBeFocused();
   }
- } finally { await served.stop(); }
 });

@@ -21,22 +21,20 @@ service SessionService {
 message GetServerRequest {}
 
 message GetServerResponse {
+  // A server with sample data only. It ended with website revision 3.
+  reserved 4;
   // The product that answers. A website refuses an address whose product is not "lgtm-studio".
   string product = 1;
   // The server's own version, such as "0.9.0".
   string version = 2;
   // The revision of this contract that the server speaks. It goes up when a change breaks older websites.
   uint32 contract = 3;
-  // True for a server that holds sample data only.
-  bool sample = 4;
   // True when the caller has a session.
   bool signed_in = 5;
   // Each entry is a case-sensitive, fully qualified Protocol Buffers service name without
-  // a slash or method suffix. A real server that advertises lgtm.v1.ProjectService enables
-  // repository mode. The website enables real-agent mode only when a non-sample reply lists
-  // lgtm.v1.ProjectService and lgtm.v1.AgentService. An empty or omitted list advertises no
-  // opt-in service. The website ignores unknown entries. A reply with sample=true still
-  // selects sample mode.
+  // a slash or method suffix, such as lgtm.v1.ProjectService. The interface offers what the
+  // listed services answer. An empty or omitted list advertises no opt-in service. The
+  // interface ignores unknown entries.
   repeated string services = 6;
 }
 

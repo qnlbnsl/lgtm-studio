@@ -699,39 +699,6 @@ signInTest('Claude Code opens the real terminal on demand and sends its keys', a
   await expect(terminal).toBeHidden();
 });
 
-test('Sample New project restores the saved account and prefers a usable subscription when switching harnesses', async ({ page, website }) => {
-  const web = await serveWebsite(website);
-  try {
-    await page.route('**/*', (route) => new URL(route.request().url()).origin === web.origin ? route.continue() : route.abort());
-    await page.goto(web.origin + '/?sample=1#/home');
-    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-    await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
-    await page.evaluate(() => {
-      const { store, act } = window.lgtm;
-      const base = { machine: 'studio', enabled: true, signedIn: true, usage: null };
-      store.state.subscriptions.unshift(
-        { ...base, harness: 'codex', id: 'personal', name: 'Personal' },
-        { ...base, harness: 'codex', id: 'expired', name: 'Expired', useForNew: true, signedIn: false },
-      );
-      store.state.subscriptions.push({ ...base, harness: 'claude', id: 'saved', name: 'Saved' });
-      store.state.settings.projectLead = { harness: 'claude', account: { _tag: 'named', accountId: 'saved' } };
-      act.openDialog({ type: 'new-project', machine: 'studio' });
-    });
-    const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
-    const harness = dialog.getByRole('button', { name: /\(Harness\)$/ });
-    const subscription = dialog.getByRole('button', { name: /\(Subscription\)$/ });
-    await expect(subscription).toHaveText('Saved');
-    await harness.click();
-    await dialog.getByRole('menuitemradio', { name: 'Codex', ...exact }).click();
-    await expect(subscription).toHaveText('Pro');
-    await harness.click();
-    await dialog.getByRole('menuitemradio', { name: 'Claude Code', ...exact }).click();
-    await expect(subscription).toHaveText('Saved');
-  } finally {
-    await web.stop();
-  }
-});
-
 signInTest('New project chooses the preferred sign-in, and a refused start names its sign-in in the thread', async ({ page, rig }) => {
   rig.replies.studioSignIn = true;
   const refused: Agent = { ...lead, state: AgentState.FAILED, threadRevision: 2n, failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT } };

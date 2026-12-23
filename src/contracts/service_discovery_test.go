@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,12 +22,20 @@ import (
 func requireWebsiteFields(t *testing.T, msg protoreflect.Message, want []string) {
 	t.Helper()
 	fields := msg.Descriptor().Fields()
-	if fields.Len() != len(want) {
-		t.Errorf("%s has %d fields, want %d", msg.Descriptor().Name(), fields.Len(), len(want))
+	kept := len(slices.DeleteFunc(slices.Clone(want), func(field string) bool { return field == "" }))
+	if fields.Len() != kept {
+		t.Errorf("%s has %d fields, want %d", msg.Descriptor().Name(), fields.Len(), kept)
 	}
 	for i, expected := range want {
 		tag := protoreflect.FieldNumber(i + 1)
 		field := fields.ByNumber(tag)
+		// A retired field leaves its tag reserved.
+		if expected == "" {
+			if field != nil || !msg.Descriptor().ReservedRanges().Has(tag) {
+				t.Errorf("%s must keep tag %d reserved", msg.Descriptor().Name(), tag)
+			}
+			continue
+		}
 		if field == nil {
 			t.Errorf("%s has no field at tag %d, want %s", msg.Descriptor().Name(), tag, expected)
 			continue
@@ -58,7 +67,7 @@ func TestGetServerServiceDiscoveryShape(t *testing.T) {
 	t.Parallel()
 	reply := newMessage(t, "lgtm.v1.GetServerResponse")
 	requireWebsiteFields(t, reply, []string{
-		"product string", "version string", "contract uint32", "sample bool", "signed_in bool", "services string repeated",
+		"product string", "version string", "contract uint32", "", "signed_in bool", "services string repeated",
 	})
 	services := messageField(t, reply, "services")
 	if services.Kind() != protoreflect.StringKind || !services.IsList() {
@@ -92,7 +101,6 @@ func TestGetServerServiceDiscoveryShape(t *testing.T) {
 		{"service names omit slashes and method suffixes", `(no|without)[^.]*slash[^.]*method suffix`},
 		{"empty or omitted lists advertise no opt-in service", `empty or omitted[^.]*no opt-in service|omitted or empty[^.]*no opt-in service`},
 		{"unknown entries are ignored", `unknown entr[^.]*ignor|ignor[^.]*unknown entr`},
-		{"sample mode stays selected for sample=true", `sample\s*=\s*true[^.]*sample (mode|behavior)`},
 	})
 }
 
@@ -102,45 +110,9 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 	const agent = "lgtm.v1.AgentService"
 	const revision = 2
 
-	source, err := os.ReadFile("proto/lgtm/v1/session.proto")
-	if err != nil {
-		t.Fatal(err)
-	}
 	readme, err := os.ReadFile("README.md")
 	if err != nil {
 		t.Fatal(err)
-	}
-	// Issue 1721: the clause that makes the two names enable real-agent mode is pinned as one unit,
-	// so a comment that reverses it fails.
-	projectName, agentName := regexp.QuoteMeta(project), regexp.QuoteMeta(agent)
-	realAgentClause := regexp.MustCompile(`(?:^|[.] )The website enables real-agent mode only when a non-sample reply lists (?:` +
-		projectName + ` and ` + agentName + `|` + agentName + ` and ` + projectName + `)[.,;]?(?:\s|$)`)
-	clean := func(text string) string {
-		return strings.Join(strings.Fields(strings.ReplaceAll(text, "`", "")), " ")
-	}
-	for _, reversed := range []string{
-		"The website disables real-agent mode only when a non-sample reply lists " + project + " and " + agent + ".",
-		"The website enables real-agent mode only when a non-sample reply lists neither " + project + " nor " + agent + ".",
-		"The website never enables real-agent mode only when a non-sample reply lists " + project + " and " + agent + ".",
-		"The website enables real-agent mode only when a sample reply lists " + project + " and " + agent + ".",
-	} {
-		if realAgentClause.MatchString(clean(reversed)) {
-			t.Fatalf("the pinned clause accepts a reversed comment: %s", reversed)
-		}
-	}
-	for _, doc := range []struct {
-		name string
-		text string
-	}{
-		{"GetServerResponse.services", normalize(commentBefore(t, strings.Split(string(source), "\n"), "repeated string services"))},
-		{"README.md", string(readme)},
-	} {
-		t.Run(doc.name, func(t *testing.T) {
-			t.Parallel()
-			if !realAgentClause.MatchString(clean(doc.text)) {
-				t.Errorf("%s must say that the website enables real-agent mode only when a non-sample reply lists %s and %s", doc.name, project, agent)
-			}
-		})
 	}
 	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 3(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
 		t.Error("README.md must keep the website contract at revision 3")
@@ -156,16 +128,15 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 
 	for _, fixture := range []struct {
 		name     string
-		sample   bool
 		services []string
 	}{
 		{name: "real", services: []string{project, agent}},
-		{name: "sample", sample: true},
+		{name: "none"},
 		{name: "wrong case", services: []string{project, "lgtm.v1.agentService"}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			t.Parallel()
-			reply := &lgtmv1.GetServerResponse{Contract: revision, Sample: fixture.sample, Services: fixture.services}
+			reply := &lgtmv1.GetServerResponse{Contract: revision, Services: fixture.services}
 			wireRoundTrip(t, reply.ProtoReflect())
 
 			body, err := protojson.Marshal(reply)
@@ -177,10 +148,7 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !proto.Equal(reply, &decoded) {
-				t.Error("the discovery revision, sample flag or literal service names changed on a JSON round trip")
-			}
-			if fixture.sample && strings.Contains(string(body), `"services"`) {
-				t.Error("the sample fixture must omit the services field from its JSON reply")
+				t.Error("the discovery revision or the literal service names changed on a JSON round trip")
 			}
 		})
 	}

@@ -1,25 +1,30 @@
 // The Products step of the Import center: the cards, the map and the answer to the Import lead's products question.
 //
-// The server is the sample architecture workspace of the mock server, with the project, the agents and the requests of an
-// import project laid over it. The step is reached through the step list, so these tests need the shell of the Import center.
-import type { MessageInitShape } from '@bufbuild/protobuf';
+// The server is the architecture workspace of the tests, with the project, the agents and the requests of an import project
+// laid over it. The step is reached through the step list, so these tests need the shell of the Import center.
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ArchitectureCorrectionKind, ArchitectureService } from '@lgtm/api/architecture';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
-import { RequestAnswerer, RequestOutcome, RequestService, RequestState, type RequestSchema } from '@lgtm/api/requests';
+import { RequestAnswerer, RequestOutcome, RequestService, RequestSchema, RequestState } from '@lgtm/api/requests';
 import { expect, test } from '@playwright/test';
 import { Code, ConnectError, createClient, createRouterTransport } from '@connectrpc/connect';
-import { architectureSample, architectureWorkspace } from '../../../mock-server/src/architecture-workspace';
+import { architectureSample, architectureWorkspace } from './support/studio/architecture-workspace';
 import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
 import { checkImportLayout } from './support/import-layout';
 import { serveWebsite, test as siteTest } from './support/repository-server';
 import { productsOf, skipsProducts } from '../src/screens/import-center/products-logic';
-import type { Project, Request, State } from '../src/types';
+import type { Project, State } from '../src/types';
+import type { ServerRequest } from '../src/server/requests';
+import { openStudio, studioTest } from './support/studio/server';
+import { importWorkspace } from './support/studio/import-projects';
 import { cardHoldsPath } from '../src/screens/import-center/products-paths';
 
 siteTest.use({ ignoreHTTPSErrors: true });
+const wizard = studioTest(importWorkspace);
+wizard.use({ ignoreHTTPSErrors: true });
 
 const repo = architectureSample.saved;
 const project = {
@@ -53,7 +58,7 @@ test('a card of the map holds a path when it is the path or lies above or below 
   expect(cardHoldsPath('', 'web/src')).toBe(false);
 });
 
-/** Serves the sample architecture with the import project, and the requests that `feed` yields one list after another. */
+/** Serves the architecture workspace with the import project, and the requests that `feed` yields one list after another. */
 async function open(page: import('@playwright/test').Page, website: Parameters<typeof serveWebsite>[0], feed: (signal: AbortSignal) => AsyncGenerator<MessageInitShape<typeof RequestSchema>[]>, use: (ctx: { workspace: ReturnType<typeof architectureWorkspace>; refresh: () => void; step: import('@playwright/test').Locator; answer: ReturnType<typeof controlledAgentUnary<typeof RequestService.method.answerRequest.input, typeof RequestService.method.answerRequest.output>> }) => Promise<void>) {
   const answer = controlledAgentUnary(RequestService.method.answerRequest);
   const workspace = architectureWorkspace({ stepMs: 0 });
@@ -214,21 +219,22 @@ siteTest('a drafted pick does not carry over to another question', async ({ page
 test('only a settled single product on this project skips Products without a question', () => {
   const part = { part: 'products', state: 'reported', detail: 'One product', workerId: '', jobId: '' };
   const current = { id: project.id, importDiscovery: [part] } as Project;
-  const state = { requests: [] as Request[] } as State;
+  const state = { requests: [] as ServerRequest[] } as State;
   expect(skipsProducts(state, current)).toBe(false);
   const settled = { ...current, importDiscovery: [{ ...part, singleProduct: true }] };
   expect(skipsProducts(state, settled)).toBe(true);
   expect(skipsProducts(state, { ...current, importDiscovery: [{ ...part, part: 'tests', singleProduct: true }] })).toBe(false);
-  const asked: Request = {
-    id: 'choice', project: current.id, agent: lead.id, kind: 'question', status: 'open', title: 'Products', createdAt: 1,
-    importChoice: 'products', options: [{ id: 'site', label: 'Site, desktop', paths: ['site'] }, { id: 'worker', label: 'Worker', paths: ['worker'] }],
-  };
-  state.requests = [{ ...asked, project: 'elsewhere' }];
+  const asked = (request: MessageInitShape<typeof RequestSchema>, project: string): ServerRequest => ({
+    id: request.id!, project, agent: lead.id, kind: 'question', status: request.state === RequestState.CLOSED ? 'answered' : 'open',
+    title: 'Products', createdAt: 1, record: create(RequestSchema, request),
+  });
+  const choice = ask('choice', products.slice(0, 2));
+  state.requests = [asked(choice, 'elsewhere')];
   expect(skipsProducts(state, settled)).toBe(true);
-  state.requests = [asked];
+  state.requests = [asked(choice, current.id)];
   expect(skipsProducts(state, current)).toBe(false);
   expect(skipsProducts(state, settled)).toBe(false);
-  state.requests = [{ ...asked, status: 'answered', answer: 'Site, desktop', answerOptionIds: ['site'] }];
+  state.requests = [asked(close(choice, [{ options: [0] }]), current.id)];
   expect(skipsProducts(state, current)).toBe(false);
   expect(productsOf(state, current)?.recorded).toEqual([0]);
 });
@@ -326,52 +332,39 @@ siteTest('late success cannot advance a replacement question', async ({ page, we
   });
 });
 
-siteTest('sample mode keeps the products, the answer and the map on the sample project', async ({ page, website }, info) => {
-  test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
-  const web = await serveWebsite(website);
-  try {
-    await page.addInitScript(() => { sessionStorage.setItem('lgtm:welcome-passed', '1'); });
-    await page.goto(web.origin + '/#/p/importatlas/center');
-    await page.getByRole('button', { name: 'Use sample data' }).click();
-    await page.getByRole('button', { name: /Products$/ }).click();
-    const step = page.getByRole('region', { name: 'Products' });
-    await expect(step.getByRole('heading', { name: 'Which products should Studio import?' })).toBeVisible();
-    await expect(step.getByRole('checkbox')).toHaveCount(3);
-    await expect(step.getByRole('region', { name: 'Map of the repository' })).toBeVisible();
-    await expect(step.locator('.icp-role')).toHaveCount(5);
-    await checkImportLayout(page, info, 'products');
-    await expect(step.getByText('Example apps', { exact: true })).toBeVisible();
-    await step.getByText('SDK samples', { exact: true }).click();
-    await step.getByRole('button', { name: /Continue with/ }).click();
-    await page.getByRole('button', { name: /Products$/ }).click();
-    await expect(step.getByRole('checkbox', { name: /SDK samples/ })).toBeChecked();
-    await expect(step.getByRole('checkbox', { name: /SDK samples/ })).toBeDisabled();
-    await page.goto(web.origin + '/#/p/importlgtm/center');
-    await page.getByRole('button', { name: /Products$/ }).click();
-    await expect(step.getByRole('checkbox')).toHaveCount(4);
-    await expect(step.locator('.icp-role')).toHaveCount(8);
-    await expect(step.getByText('Agent runner', { exact: true })).toBeVisible();
-    await expect(step.getByRole('checkbox', { checked: true })).toHaveCount(3);
-    await expect(step.getByRole('region', { name: 'Map of the repository' }).locator('.archb-card.marked').first()).toBeVisible();
-  } finally { await web.stop(); }
+wizard('the Products step fits a laptop with the role of each part from the map', async ({ page, studio }, info) => {
+  wizard.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
+  await openStudio(page, studio, '/p/importatlas/center/products');
+  const step = page.getByRole('region', { name: 'Products' });
+  await expect(step.getByRole('heading', { name: 'Which products should Studio import?' })).toBeVisible();
+  await expect(step.getByRole('checkbox')).toHaveCount(3);
+  await expect(step.getByRole('region', { name: 'Map of the repository' }).locator('.archb-card.marked').first()).toBeVisible();
+  await expect(step.locator('.icp-role')).toHaveCount(5);
+  await checkImportLayout(page, info, 'products');
 });
 
 for (const ownText of ['', 'Public examples only.']) {
-  siteTest(`sample Questions keeps reverse-order picks ${ownText ? 'with' : 'without'} the owner’s words`, async ({ page, website }, info) => {
+  siteTest(`Questions keeps reverse-order picks ${ownText ? 'with' : 'without'} the owner’s words`, async ({ page, website }, info) => {
     test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
-    const web = await serveWebsite(website);
-    try {
-      await page.addInitScript(() => { sessionStorage.setItem('lgtm:welcome-passed', '1'); });
-      await page.goto(web.origin + '/#/p/importatlas/questions/q-import-products');
-      await page.getByRole('button', { name: 'Use sample data' }).click();
+    const given = [{ options: [2, 1], text: ownText }];
+    let closeIt!: () => void;
+    const closed = new Promise<void>((done) => { closeIt = done; });
+    await open(page, website, async function* () { yield [question]; await closed; yield [close(question, given)]; }, async ({ step, answer }) => {
+      await expect(step.getByRole('checkbox')).toHaveCount(3);
+      await page.goto(page.url().split('#')[0] + '#/p/' + project.id + '/questions/' + question.id);
       const doc = page.locator('article.qd');
-      await doc.getByRole('checkbox', { name: /API reference/ }).check();
-      await doc.getByRole('checkbox', { name: /SDK samples/ }).check();
+      for (const name of [/Storefront/, /Batch worker/]) await doc.getByRole('checkbox', { name }).uncheck();
+      await doc.getByRole('checkbox', { name: /Old importer/ }).check();
+      await doc.getByRole('checkbox', { name: /Batch worker/ }).check();
       if (ownText) await doc.getByRole('textbox').fill(ownText);
       await doc.getByRole('button', { name: 'Send answer' }).click();
+      await expect.poll(() => answer.calls.length).toBe(1);
+      expect(answer.calls[0]!.body.answer).toMatchObject({ case: 'answers', value: { answers: [{ options: [2, 1] }] } });
+      answer.calls[0]!.reply({ request: close(question, given) });
       await expect(doc.getByRole('checkbox', { checked: true, disabled: true })).toHaveCount(2);
-      await expect(doc.locator('.qd-choices li:has(.qd-tick) b')).toHaveText(ownText ? [ownText] : []);
-      await expect(doc.getByText(/API reference, SDK samples/)).toHaveCount(0);
-    } finally { await web.stop(); }
+      closeIt();
+      // The closed question names each pick in the order it was picked, then the owner's words.
+      await expect(doc.locator('.qd-decided')).toHaveText('Answered: ' + ['Old importer', 'Batch worker', ...(ownText ? [ownText] : [])].join(', '));
+    });
   });
 }

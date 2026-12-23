@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { workflowTest as test } from './support/workflow-server';
-import { workflowSample } from '../../../mock-server/src/workflows';
+import { workflowSample } from './support/studio/workflows';
 
 test('the sample uses the shipped screen gates and sizing instructions', () => {
   const steps = workflowSample().shipped.phases.find(p => p.id === 'design')!.steps;

@@ -8,7 +8,6 @@ const agent: Agent = {
   task: null, context: 0, turns: 0, tokens: 0, workState: '', startedAt: 0,
 };
 const state = data.emptyState() as State;
-state.server.agentMode = true;
 state.agents = [agent];
 state.tasks = [{
   id: 'task', project: agent.project, sprint: 'sprint', label: '1.1', title: 'Draw the page',

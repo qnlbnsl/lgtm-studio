@@ -1,4 +1,4 @@
-// The mock server's Architecture service: every call of ArchitectureService, in memory.
+// The test server's Architecture service: every call of ArchitectureService, in memory.
 //
 // The owner decided on 2026-12-15 that Architecture opens on demand. This module follows that rule:
 // a repository has no graph and no job until a person calls StartArchitectureAnalysis. A watch, an

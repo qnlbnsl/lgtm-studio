@@ -19,6 +19,7 @@ import { realLeadChoiceOptions, resolveRealLeadChoice } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
 import { Dialog, registerDialog, Avatar, Menu, type MenuItem } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
+import { workflowsOffered } from './server/workflows';
 import { usageOffered } from './server/usage';
 import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
@@ -102,6 +103,7 @@ function Switcher({ s }: { s: State }) {
   const usagePage = usageOffered();
   const pages: [string, string, string][] = [['/home', tx('dialogs.switcher.home'), 'house'], ['/projects', tx('dialogs.switcher.all_projects'), 'table-2'], ['/machines', tx('dialogs.switcher.machines'), 'server'], ['/harnesses', tx('dialogs.switcher.harnesses'), 'key-round'],
     ...(usagePage ? [['/usage', tx('dialogs.switcher.usage'), 'gauge'] as [string, string, string]] : []),
+    ...(workflowsOffered() ? [['/workflows', tx('workflows.list.title'), 'workflow'] as [string, string, string]] : []),
     ['/notifications', tx('dialogs.switcher.notifications'), 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']];
   for (const [to, label, icon] of pages) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
   for (const id of HARNESS_ORDER) {

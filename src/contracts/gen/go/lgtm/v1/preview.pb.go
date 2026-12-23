@@ -387,7 +387,7 @@ func (x *Preview) GetImportFailure() *ImportPreviewFailure {
 }
 
 // One address at which a running product can be read. `url` is a full address on a display port
-// of the Go server, or a path on the mock server's own address.
+// of the server.
 type PreviewFrame struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

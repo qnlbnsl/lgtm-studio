@@ -3,7 +3,7 @@
 // map: the scanned map stays the default view, and the blueprint shows dashed cards with a Planned badge. A design review
 // of the shown version starts only from its own form, and its findings mark the planned cards until a new version.
 //
-// The website is the real build, and the server is the sample workspace of the mock server (see
+// The website is the real build, and the server is the sample workspace of the test server (see
 // support/architecture-site.ts). A job stands still until the check moves it with `site.control.advance()`.
 import { ArchitectureJobState as JobState } from '@lgtm/api/architecture';
 import { expect, type Page } from '@playwright/test';

@@ -114,7 +114,7 @@ choicesTest('real choices keep option presence and the standalone permission', a
   repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [] } } });
   projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [] } } });
   agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
-  await expect.poll(() => page.evaluate(() => window.agentChoicesProbe.workspace())).toEqual({ ready: true, hasSavedLead: false });
+  await expect.poll(() => page.evaluate(() => window.agentChoicesProbe.workspace())).toEqual({ ready: true });
 
   const selection = { ...claude, modelId: firstModel.id, effortId: firstModel.efforts[0]!.id };
   const save = (value: MessageInitShape<typeof HarnessChoiceSchema>) => {

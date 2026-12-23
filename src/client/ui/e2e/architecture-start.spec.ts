@@ -2,7 +2,7 @@
 // person who asks for it on the Architecture page. These checks count the calls and the jobs to prove it, and then
 // follow one deliberate job from Start to a saved graph, through a reload, a second Start, a cancel and a failure.
 //
-// The website is the real build, and the server is the sample workspace of the mock server (see
+// The website is the real build, and the server is the sample workspace of the test server (see
 // support/architecture-site.ts). A job stands still until the check moves it with `site.control.advance()`.
 import { ArchitectureAnalysis as Analysis, ArchitectureFailureKind as FailureKind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState } from '@lgtm/api/architecture';
 import { expect, type Page } from '@playwright/test';
@@ -35,7 +35,7 @@ test('another page and an unopened Architecture tab start no analysis and make n
   const repository = sample.fresh.id;
   // Home, the command center, the Files page, the board and the settings each open without one call of Architecture.
   // The Design view with the tab unopened is checked in previews-map.spec.ts, where the server offers a second
-  // Design page. On this sample server Architecture is the only Design page, so the Design view opens it.
+  // Design page. On this test server Architecture is the only Design page, so the Design view opens it.
   await page.goto(site.origin + '/');
   await expect(page).toHaveURL(/#\/home$/);
   await expect.poll(() => site.allCalls()).toContain('ProjectService/WatchRepositories');

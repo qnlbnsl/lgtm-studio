@@ -1,4 +1,4 @@
-// The rule by which a web request meets the endpoint that answers it, as the mock server applies it.
+// The rule by which a web request meets the endpoint that answers it, as the test server applies it.
 //
 // It follows src/contracts/webaddress/webaddress.go, which the Go runner and the Go server share: an address is
 // written in one form, a variable part matches anything, and a prefix that only one side knows still meets by name.

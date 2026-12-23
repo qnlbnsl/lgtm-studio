@@ -8,7 +8,7 @@ import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { expect } from '@playwright/test';
-import { sampleActionFiles, sampleCheckPath, sampleDispatchPath } from '../../../mock-server/src/workflow-sample';
+import { sampleActionFiles, sampleCheckPath, sampleDispatchPath } from './support/studio/workflow-sample';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { project, registerHandoverWorkspace, repositoryRoot, untilAborted } from './support/final-gaps-pages';
 import { controlledWatch, serveWebsite, test as base } from './support/repository-server';

@@ -849,8 +849,8 @@ export declare type CreateRunnerTokenResponse = Message<"lgtm.v1.CreateRunnerTok
   tokenId: string;
 
   /**
-   * From a Go server, the text of a join token as lgtm.link.v1.JoinToken describes it. It is a
-   * secret, and the server shows it only in this reply. A sample server may return other text.
+   * The text of a join token as lgtm.link.v1.JoinToken describes it. It is a secret, and the
+   * server shows it only in this reply.
    *
    * @generated from field: string token = 2;
    */
@@ -864,8 +864,7 @@ export declare type CreateRunnerTokenResponse = Message<"lgtm.v1.CreateRunnerTok
   expiresAt?: Timestamp | undefined;
 
   /**
-   * The address inside the token, which is the address the machine dials. A sample server may
-   * leave it empty.
+   * The address inside the token, which is the address the machine dials.
    *
    * @generated from field: string address = 4;
    */

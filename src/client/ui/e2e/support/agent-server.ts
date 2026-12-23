@@ -1,8 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type RequestListener, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse, type Http2Session } from 'node:http2';
-import { createRequire } from 'node:module';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -10,18 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { clone, create, equals, fromBinary, toBinary, type DescMessage, type DescMethodServerStreaming, type DescMethodUnary, type MessageInitShape, type MessageShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, cors, createContextKey, createContextValues, type ConnectRouter, type ContextValues, type HandlerContext } from '@connectrpc/connect';
+import { connectNodeAdapter } from '@connectrpc/connect-node';
 import preact from '@preact/preset-vite';
 import { build, type Plugin } from 'vite';
 import { controlledWatch, serveWebsite } from './repository-server';
 
 const frontend = fileURLToPath(new URL('../../', import.meta.url));
-const requireFromMock = createRequire(resolve(frontend, '../mock-server/package.json'));
-const { connectNodeAdapter } = requireFromMock('@connectrpc/connect-node') as {
-  connectNodeAdapter(options: {
-    routes: (router: ConnectRouter) => void;
-    contextValues: (request: IncomingMessage) => ContextValues;
-  }): RequestListener;
-};
 const disconnect = createContextKey<() => void>(() => {
   throw new Error('The fixture call has no loopback connection.');
 });

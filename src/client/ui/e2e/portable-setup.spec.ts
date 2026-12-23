@@ -15,7 +15,7 @@ const backup = {
 };
 const file = (buffer: Buffer) => ({ name: 'setup.json', mimeType: 'application/json', buffer });
 const exact = { exact: true };
-const background = new Set([procedure.discovery, procedure.machines, procedure.repositories, '/' + SettingsService.typeName + '/WatchServiceSettings']);
+const background = new Set([procedure.discovery, procedure.machines, procedure.repositories, '/' + RunnerService.typeName + '/ListRunnerInvitations', '/' + SettingsService.typeName + '/WatchServiceSettings']);
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
   else signal.addEventListener('abort', () => done(), { once: true });

@@ -1,8 +1,7 @@
 import type { ServerRequest } from './server/requests';
 import { agentsOfProject } from './worker-history';
 import { t as tx } from './texts';
-// The mock's sample data and the functions that read it.
-// The data is plain objects. It is a design aid, not a contract for the engine.
+// The records of the page, and the functions that read them.
 // Agents have no personal names: an agent is known by its role and its team.
 import { persist, store, parseRoute } from './lib';
 import { clampTerminalSize, fontDefaults, normalizeTerminalFontName } from './font-preferences';

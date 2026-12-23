@@ -3,6 +3,7 @@ import { RunnerSchema, RunnerState, type Runner, type WatchRunnersResponseSchema
 import {
   ProjectService, RepositoryFolderSchema, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema,
 } from '@lgtm/api/projects';
+import { AgentService } from '@lgtm/api/agents';
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
   controlledWatch, observeRepositoryWatch, procedure, serveRepositorySession, serveWebsite, sessionRegistry, test,
@@ -47,16 +48,14 @@ const tabs = (page: Page) => page.getByRole('navigation', { name: 'Repository vi
 const designNav = (page: Page) => page.getByRole('navigation', { name: 'Design views', ...exact });
 const widget = (page: Page, name: string) => content(page).getByRole('region', { name, ...exact });
 const busy = (page: Page) => page.locator('main[aria-busy="true"]');
-const noAgent = '.mc, .mc-talk, .panel, [aria-label*="with the repository agent" i]';
 const noTerminal = '.term, .term-none, [aria-label="Terminal sessions"], [aria-label="Open a terminal in"]';
 // A repository with a folder always has Settings, which holds its removal (issue 1936).
 const tabLabels = ['Command center', 'Board', 'Design', 'Files', 'Git', 'Settings'];
 
 const routeFamilies = [
-  { tab: 'Board', child: 'board', subject: 'This page', sample: '.board-page, .board-lanes' },
-  { tab: 'Design', child: 'design', subject: 'This page', sample: '.wf-body, .mk-detail, .dz, .bw, .map, iframe' },
-  { tab: 'Files', child: 'files', subject: 'Files', sample: '.fx, textarea, [contenteditable="true"], [aria-label$="the list"]' },
-  { tab: 'Git', child: 'git', subject: 'This page', sample: '.git, .git-log, .git-commit, [aria-label$="the list"]' },
+  { tab: 'Design', child: 'design', subject: 'This page', shows: '.wf-body, .mk-detail, .dz, .bw, .map, iframe' },
+  { tab: 'Files', child: 'files', subject: 'Files', shows: '.fx, [aria-label$="the list"]' },
+  { tab: 'Git', child: 'git', subject: 'This page', shows: '.git, .git-log, .git-commit, [aria-label$="the list"]' },
 ];
 const designChildren = [
   ['design/screens', 'Screens'],
@@ -82,7 +81,7 @@ const navigationTest = test.extend<{ rig: Rig }>({
     const repositories = controlledWatch<RepositoryFrame>();
     const server = await serveRepositorySession({
       pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'navigation', registry: sessionRegistry(),
-      controlled: { services: [ProjectService.typeName], machines: machines.read, repositories: repositories.read },
+      controlled: { services: [ProjectService.typeName, AgentService.typeName], machines: machines.read, repositories: repositories.read },
     });
     try {
       await use({ web: web.origin, server, machines, repositories });
@@ -110,7 +109,7 @@ async function openNavigation(page: Page) {
 async function observe(page: Page, rig: Rig) {
   const trace = await observeRepositoryWatch(page, [rig.web, rig.server.origin]);
   await page.clock.resume();
-  await page.goto(rig.web + '/?data=worst#/home');
+  await page.goto(rig.web + '/#/home');
   return trace;
 }
 
@@ -118,7 +117,7 @@ async function connect(page: Page, rig: Rig) {
   await passWelcome(page);
   await page.getByLabel('Server address', exact).fill(rig.server.origin);
   await page.getByRole('button', { name: 'Connect', ...exact }).click();
-  await expect(page.getByText('Sign in to the server', exact)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', ...exact })).toBeVisible();
   await page.getByLabel('Password', exact).fill('browser fixture input');
   await page.getByRole('button', { name: 'Sign in', ...exact }).click();
 }
@@ -168,8 +167,9 @@ async function expectUnavailable(scope: Locator, subject: string | RegExp, label
   await expect.soft(body.getByText(unavailable, exact), label + ' uses the existing unavailable body.').toBeVisible(quick);
 }
 
-async function expectNoSampleShell(page: Page, label: string) {
-  await expect.soft(page.locator(noAgent + ', ' + noTerminal), label + ' has no agent or terminal UI.').toHaveCount(0, quick);
+// The fixture server offers no terminals.
+async function expectNoTerminal(page: Page, label: string) {
+  await expect.soft(page.locator(noTerminal), label + ' has no terminal.').toHaveCount(0, quick);
 }
 
 async function expectRepositoryTabs(page: Page, repository: Repository, active: string) {
@@ -202,8 +202,12 @@ async function expectProjectIntent(button: Locator, repository: Repository) {
 }
 
 function expectReadOnly(trace: Awaited<ReturnType<typeof observeRepositoryWatch>>) {
-  const allowed: readonly string[] = [procedure.discovery, procedure.signIn, procedure.machines, procedure.repositories];
-  expect.soft(trace.calls.filter((path) => !allowed.includes(path)), 'Navigation sends no unsupported call.').toEqual([]);
+  // The Board reads its sprints when it opens.
+  const allowed: readonly string[] = [procedure.discovery, procedure.signIn, procedure.machines, procedure.repositories, '/lgtm.v1.WorkService/WatchSprints',
+    // The Machines page reads the requests to add a computer.
+    '/lgtm.v1.RunnerService/ListRunnerInvitations'];
+  const agentWatch = (path: string) => path.startsWith('/' + AgentService.typeName + '/Watch') || path.endsWith('/WatchProjects');
+  expect.soft(trace.calls.filter((path) => !allowed.includes(path) && !agentWatch(path)), 'Navigation sends no unsupported call.').toEqual([]);
   expect.soft(trace.errors).toEqual([]);
 }
 
@@ -211,28 +215,15 @@ async function expectUnchangedRecords(page: Page) {
   const counts = await page.evaluate(() => {
     const s = window.lgtm.store.state;
     return [
-      s.projects.length, s.requests.length, s.agents.length, s.tasks.length, s.worktrees.length,
-      Object.keys(s.design).length, Object.keys(s.mocks).length, Object.keys(s.terminal?.byProject ?? {}).length,
+      s.projects.length, s.requests.length, s.agents.length, s.tasks.length,
     ];
   });
-  expect.soft(counts, 'Navigation leaves the sample record collections empty.').toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+  expect.soft(counts, 'Navigation makes no records of its own.').toEqual([0, 0, 0, 0]);
 }
 
 navigationTest.describe('saved repositories open from tree and search', () => {
-  navigationTest('the tree opens each saved identity after reload with a sample filter selected before switching', async ({ page, rig }) => {
-    const trace = await observe(page, rig);
-    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Needs attention', ...exact })).toBeVisible();
-    await openNavigation(page);
-    const filter = page.getByRole('button', { name: 'Only projects needing you', ...exact });
-    await filter.click();
-    await expect(filter).toHaveAttribute('aria-pressed', 'true');
-
-    await page.evaluate(() => window.lgtm.act.signOut());
-    await page.getByRole('button', { name: /^Change the server\./ }).click();
-    await connect(page, rig);
-    const watch = await startWatches(page, rig, 0, clients, []);
-    expect(await page.evaluate(() => window.lgtm.store.state.prefs.onlyNeedingYou)).toBe(true);
+  navigationTest('the tree opens each saved identity, also after a reload', async ({ page, rig }) => {
+    const { trace, watch } = await start(page, rig, []);
     await openNavigation(page);
     await expect(tree(page).getByText('No open requests', exact)).toBeVisible();
     watch.send({ change: { case: 'saved', value: present }, position: { value: 2n } });
@@ -240,7 +231,7 @@ navigationTest.describe('saved repositories open from tree and search', () => {
 
     for (const repository of [present, absent]) {
       const row = tree(page).getByRole('link', { name: repository.name, ...exact });
-      await expect.soft(row, 'The sample filter cannot hide ' + repository.name + '.').toHaveAttribute('href', '#' + repoPath(repository), quick);
+      await expect(row).toHaveAttribute('href', '#' + repoPath(repository));
     }
     await expect(content(page).getByRole('table').getByText('No open requests', exact)).toBeVisible();
 
@@ -256,12 +247,12 @@ navigationTest.describe('saved repositories open from tree and search', () => {
       await expect(page.locator('.drawer-open')).toHaveCount(0);
       await expectRepositoryTabs(page, repository, 'Command center');
       await expect(widget(page, 'Checkouts')).toBeVisible();
-      await expectNoSampleShell(page, repository.name);
+      await expectNoTerminal(page, repository.name);
     }
     await navigate(page, '/p/console/design/screen/example');
     await expect(content(page).getByText('This project does not exist', exact)).toBeVisible();
     await expect(content(page).locator('.workspace, [aria-label="Project views"]')).toHaveCount(0);
-    await expectNoSampleShell(page, 'The old project address with watched repositories present');
+    await expectNoTerminal(page, 'The old project address with watched repositories present');
     await expectUnchangedRecords(page);
     expectReadOnly(trace);
   });
@@ -301,7 +292,7 @@ navigationTest.describe('saved repositories open from tree and search', () => {
       await expect(next.dialog).toHaveCount(0);
       expect(new URL(page.url()).hash).toBe('#' + repoPath(repository));
       await expect(widget(page, 'Checkouts')).toBeVisible();
-      await expectNoSampleShell(page, repository.name);
+      await expectNoTerminal(page, repository.name);
     }
     expectReadOnly(trace);
   });
@@ -338,7 +329,7 @@ navigationTest.describe('saved repositories open from tree and search', () => {
     expectReadOnly(trace);
   });
 
-  navigationTest('Command center keeps its empty real widgets and its repository-specific project entry', async ({ page, rig }) => {
+  navigationTest('Command center keeps its empty widgets and its repository-specific project entry', async ({ page, rig }) => {
     const { trace } = await start(page, rig);
     await navigate(page, repoPath(present));
     await expectRepositoryTabs(page, present, 'Command center');
@@ -350,19 +341,13 @@ navigationTest.describe('saved repositories open from tree and search', () => {
     await expect(newProject).toBeEnabled();
     await expectProjectIntent(newProject, present);
 
-    for (const [name, sample] of [
-      ['Plan', 'No goals'], ['Sprints merged', 'Last 4 weeks'], ['Full runs', 'Passed, last 12 weeks'],
-      ['Usage by project', 'Tokens used'], ['Base branch', 'Last commit'],
-    ] as const) {
-      const region = widget(page, name);
-      await expectUnavailable(region, 'This page', name);
-      await expect.soft(region.getByText(sample, exact), name + ' has no sample metric or content.').toHaveCount(0, quick);
+    await expect(widget(page, 'Plan').getByText('No goals', exact)).toBeVisible();
+    // A widget whose service the server does not offer says so.
+    for (const name of ['Sprints merged', 'Full runs', 'Usage by project']) {
+      await expectUnavailable(widget(page, name), 'This page', name);
     }
+    await expect(widget(page, 'Base branch').getByText(present.mainBranch, exact)).toBeVisible();
 
-    await page.evaluate(() => window.lgtm.act.setPref('panelOpen', false));
-    await expectNoSampleShell(page, 'Command center with its agent panel preference closed');
-    await page.evaluate(() => window.lgtm.act.setPref('panelOpen', true));
-    await expectNoSampleShell(page, 'Command center with its agent panel preference open');
     await expectUnchangedRecords(page);
     expectReadOnly(trace);
   });
@@ -370,17 +355,22 @@ navigationTest.describe('saved repositories open from tree and search', () => {
   navigationTest('saved route tabs and deep links keep navigation and show unavailable bodies', async ({ page, rig }) => {
     const { trace } = await start(page, rig, [present]);
     await navigate(page, repoPath(present, 'center'));
-    for (const { tab, child, subject, sample } of routeFamilies) {
+    await tabs(page).getByRole('link', { name: 'Board', ...exact }).click();
+    expect(new URL(page.url()).hash).toBe('#' + repoPath(present, 'board'));
+    await expectRepositoryTabs(page, present, 'Board');
+    await expect(content(page).locator('.board-page')).toBeVisible();
+    await expectNoTerminal(page, 'board');
+    for (const { tab, child, subject, shows } of routeFamilies) {
       await tabs(page).getByRole('link', { name: tab, ...exact }).click();
       expect(new URL(page.url()).hash).toBe('#' + repoPath(present, child));
       await expectRepositoryTabs(page, present, tab);
       if (child === 'design') await expectDesignNav(page, 'Screens');
       await expectUnavailable(content(page), subject, child);
-      await expect.soft(content(page).locator(sample), child + ' mounts no sample controls or content.').toHaveCount(0, quick);
-      await expectNoSampleShell(page, child);
+      await expect.soft(content(page).locator(shows), child + ' mounts no controls or content.').toHaveCount(0, quick);
+      await expectNoTerminal(page, child);
     }
 
-    const design = routeFamilies[1]!;
+    const design = routeFamilies[0]!;
     for (const [child, active] of designChildren) {
       if (active === 'Browser' || active === 'Architecture' || child === 'design/file') {
         await designNav(page).getByRole('link', { name: active, ...exact }).click();
@@ -393,24 +383,24 @@ navigationTest.describe('saved repositories open from tree and search', () => {
       await expectRepositoryTabs(page, present, 'Design');
       await expectDesignNav(page, active);
       await expectUnavailable(content(page), design.subject, child);
-      await expect.soft(content(page).locator(design.sample), child + ' mounts no canvas, map or preview.').toHaveCount(0, quick);
-      await expectNoSampleShell(page, child);
+      await expect.soft(content(page).locator(design.shows), child + ' mounts no canvas, map or preview.').toHaveCount(0, quick);
+      await expectNoTerminal(page, child);
     }
 
-    for (const { tab, child, subject, sample } of routeFamilies.slice(2)) {
+    for (const { tab, child, subject, shows } of routeFamilies.slice(1)) {
       const nested = child === 'files' ? 'files/src/index.ts' : 'git/branch/fixture-trunk';
       await reloadAt(page, rig, repoPath(present, nested), [present]);
       await expectRepositoryTabs(page, present, tab);
       await expectUnavailable(content(page), subject, nested);
-      await expect.soft(content(page).locator(sample), nested + ' mounts no sample controls or content.').toHaveCount(0, quick);
-      await expectNoSampleShell(page, nested);
+      await expect.soft(content(page).locator(shows), nested + ' mounts no controls or content.').toHaveCount(0, quick);
+      await expectNoTerminal(page, nested);
     }
 
     await page.evaluate(() => window.lgtm.act.setPref('termOpen', true));
     await reloadAt(page, rig, repoPath(present, 'terminal'), [present]);
     await expectUnavailable(content(page), 'The terminal', 'The direct Terminal address');
     await expect.soft(widget(page, 'Projects'), 'The terminal address renders its own body.').toHaveCount(0, quick);
-    await expectNoSampleShell(page, 'The direct Terminal address with the sample terminal preference open');
+    await expectNoTerminal(page, 'The direct Terminal address with the terminal preference open');
     await expectUnchangedRecords(page);
     expectReadOnly(trace);
   });
@@ -445,7 +435,7 @@ navigationTest.describe('saved repositories open from tree and search', () => {
       await expectUnavailable(content(page), unavailableFolderless, label);
       await expect.soft(content(page).locator(noSetup), label + ' has no folder setup UI.').toHaveCount(0, quick);
       await expect.soft(content(page).getByRole('button', { name: /^(Set up on |Stop tracking$)/ })).toHaveCount(0, quick);
-      await expectNoSampleShell(page, label);
+      await expectNoTerminal(page, label);
     }
 
     const reloaded = await reloadAt(page, rig, address, [folderless, absent], []);

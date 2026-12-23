@@ -56,7 +56,7 @@ const probe = {
     return act.answerQuestions(requestId, replies) !== undefined;
   },
   setLevel(agentId: string, mode: string) {
-    return act.setAgentConfig(agentId, { permission: mode }) !== undefined;
+    return act.setAgentLevel(agentId, mode) !== undefined;
   },
   setSettings(lead: string, worker: string, rulesAnswer: boolean) {
     const scope = captureSession();

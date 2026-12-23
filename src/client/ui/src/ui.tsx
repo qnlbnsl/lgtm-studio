@@ -1,3 +1,4 @@
+import { UpdateNotice } from './update-notice';
 import { WorkLabel } from './work-label';
 import { tableCells, tableHeader } from './markdown-table';
 import { copyText as writeClipboard } from './secure-context';
@@ -522,6 +523,7 @@ export function Toasts({ s }: { s: State }) {
     <Icon name={t.tone === 'error' ? 'circle-alert' : 'circle-check'} size={15} />
     <span>{t.text}</span>
   </div>)}
+    <UpdateNotice />
   </div>;
 }
 

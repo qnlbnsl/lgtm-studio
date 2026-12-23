@@ -29,11 +29,6 @@ export interface WorkflowSettings { fullRun: string; check: string; maxRounds: n
 
 const SEV_LABEL: Record<Severity, string> = { minor: tx('workflow.sev_label.minor'), major: tx('workflow.sev_label.major'), blocker: tx('workflow.sev_label.blocker') };
 const fmt = (n: number) => n.toLocaleString('en-US');
-
-// ---- sample records --------------------------------------------------------------
-
-
-
 // ---- phases ----------------------------------------------------------------------
 
 

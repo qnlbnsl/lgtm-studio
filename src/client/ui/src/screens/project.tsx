@@ -37,7 +37,7 @@ export function StatusLine({ s, project }: { s: State; project: Project }) {
 // One project, three views of the same items, after GitHub Projects: Board groups by
 // status, Table sorts and filters, Roadmap lays epics and sprints along a time line.
 const PRIO_ICON: Record<string, string> = { Urgent: 'zap', High: 'arrow-up', Medium: 'minus', Low: 'arrow-down' };
-// The server's priorities are high, normal and low. Normal is drawn as the sample's Medium.
+// The server's priorities are high, normal and low. Normal is drawn as Medium.
 const serverPriority = (p: string) => ({ High: tx('board.priority.high'), Medium: tx('board.priority.normal'), Low: tx('board.priority.low') } as Record<string, string>)[p] || p;
 function Priority({ p, label = false }: { p: string; label?: boolean }) {
   const word = serverPriority(p);
@@ -327,7 +327,6 @@ export function Board({ s, project, route }: { s: State; project: Project; route
   // A server's sprint names its epic, so the filter lists the names.
   const epics = [...new Set(f.all.map((x) => x.epic).filter(Boolean))].map((name) => ({ id: name, name }));
   useKey((e) => { if (e.key === 'Escape' && store.state.ui.focus && !store.state.dialog) update((st) => { st.ui.focus = false; }); }, []);
-  // A server has no restore of an archived project, so only the sample offers it.
   if (project.archived) return <div class="page">
     <Empty title={tx('project.board.this_project_is_archived')} icon="archive">
     </Empty>

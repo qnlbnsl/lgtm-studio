@@ -1,6 +1,10 @@
 import { expect, type Locator } from '@playwright/test';
 import { resolve } from 'node:path';
-import { serveWebsite, test } from './support/repository-server';
+import { openStudio, studioTest } from './support/studio/server';
+import { workspace } from './support/studio/workspace';
+
+const test = studioTest(() => workspace());
+test.use({ ignoreHTTPSErrors: true });
 
 async function expectWarning(mark: Locator) {
   await expect(mark).toBeVisible();
@@ -17,13 +21,10 @@ async function expectWarning(mark: Locator) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Add-ons filters, stages activation and saves a key in ${theme}`, async ({ page, website }, info) => {
-    const web = await serveWebsite(website);
-    try {
+  test(`Add-ons filters, stages activation and saves a key in ${theme}`, async ({ page, studio }, info) => {
       const phone = info.project.name === 'phone';
       await page.addInitScript((choice) => localStorage.setItem('lgtm-mock:theme', JSON.stringify(choice)), theme);
-      await page.goto(web.origin + '/?sample=1#/settings?section=addons');
-      await page.getByRole('button', { name: 'Use sample data', exact: true }).click();
+      await openStudio(page, studio, '/settings?section=addons');
       const heading = page.getByRole('heading', { name: 'Add-ons', exact: true });
       await expect(heading).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -119,7 +120,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(grok.getByRole('switch')).toBeChecked();
       await expect(grok.getByText('Needs a key', { exact: true })).toBeVisible();
       const key = grok.getByLabel('xAI API key');
-      await key.fill('sample-value-for-the-addons-test');
+      await key.fill('value-for-the-addons-test');
       await grok.getByRole('button', { name: 'Save key', exact: true }).click();
       await expect(key).toHaveValue('');
       await expect(grok.getByText('Key saved', { exact: true })).toBeVisible();
@@ -128,7 +129,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(grok.getByText('Key removed', { exact: true })).toBeVisible();
       await expect(grok.getByText('Needs a key', { exact: true })).toBeVisible();
       await expect(grok.getByRole('switch')).toBeChecked();
-      await key.fill('sample-value-for-the-addons-test');
+      await key.fill('value-for-the-addons-test');
       await grok.getByRole('button', { name: 'Save key', exact: true }).click();
       await expect(grok.getByText('On', { exact: true }).first()).toBeVisible();
 
@@ -216,8 +217,5 @@ for (const theme of ['light', 'dark'] as const) {
       await row('CI runs').getByRole('button', { name: /^CI runs/ }).click();
       await ci.getByRole('button', { name: 'Update to 2.1.0', exact: true }).click();
       await expect(ci.getByText('2.1.0', { exact: true })).toBeVisible();
-    } finally {
-      await web.stop();
-    }
   });
 }

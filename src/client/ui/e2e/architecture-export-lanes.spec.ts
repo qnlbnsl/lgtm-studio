@@ -1,6 +1,6 @@
 // The arrows of the page for any browser have their own lanes, opened from the disk with the network blocked.
 //
-// The page is written by the mock server with the shell, the style and the viewer of the Go server
+// The page is written by the test server with the shell, the style and the viewer of the Go server
 // (src/server/internal/architecture/graph/offline), from a small graph made for this test. Hub and Ledger use each
 // other, so the map holds the reciprocal pair Hub → Ledger and Ledger → Hub, and Hub has three departures. On the
 // system view the pair stands between two columns. On the Recent work board both cards stand in one column, so the
@@ -8,8 +8,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { renderPage } from '../../../mock-server/src/architecture-page';
-import type { PageData } from '../../../mock-server/src/architecture-page-data';
+import { renderPage } from './support/studio/architecture-page';
+import type { PageData } from './support/studio/architecture-page-data';
 
 const exact = { exact: true };
 

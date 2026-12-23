@@ -98,7 +98,7 @@ const liveBadge = (page: Page) => page.getByRole('button', { name: 'Connection: 
 
 async function visit(page: Page, rig: { web: string; first: WatchListener; other: WatchListener }, hash = '#/machines') {
   const trace = await observeRepositoryWatch(page, [rig.web, rig.first.server.origin, rig.other.server.origin]);
-  await page.goto(rig.web + '/?data=worst' + hash);
+  await page.goto(rig.web + '/' + hash);
   await expect.poll(() => page.evaluate(() => Boolean(window.repositoryWatchProbe.bridge))).toBe(true);
   return trace;
 }
@@ -150,8 +150,7 @@ function workspace(page: Page) {
       address: s.server.address, auth: s.session.status, synced: s.server.synced, hash: location.hash,
       machines: s.machines.map((item) => item.id), joining: s.joining.map((item) => item.id),
       repos: s.repos.map((item) => item.id), dialog: s.dialog?.type ?? null, expansions: Object.keys(s.expanded),
-      sampleCounts: [s.projects.length, s.teams.length, s.agents.length, s.tasks.length, s.requests.length, Object.keys(s.threads).length],
-      simulation: window.discoveryProbe.simulationIntervals(),
+      workCounts: [s.projects.length, s.teams.length, s.agents.length, s.tasks.length, s.requests.length, Object.keys(s.threads).length],
     };
   });
 }
@@ -193,7 +192,7 @@ watchTest.describe('workspace waits for both snapshots', () => {
       const site = order === 'machines first' ? rig.first : rig.other;
       await selectAndSignIn(page, site);
       const machines = site.machines.attempts[0]!;
-      const expected = { auth: 'in', synced: false, hash, repos: [], sampleCounts: [0, 0, 0, 0, 0, 0], simulation: 0 };
+      const expected = { auth: 'in', synced: false, hash, repos: [], workCounts: [0, 0, 0, 0, 0, 0] };
       await expect(busy(page)).toBeVisible();
       expect(await workspace(page)).toMatchObject({ ...expected, machines: [] });
       expect(await snapshot(page)).toBeNull();

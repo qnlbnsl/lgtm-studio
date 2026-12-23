@@ -6346,3 +6346,35 @@ Each one needs a decision whether the screen or the test is wrong.
 What must hold: a full browser run passes, so a new failure is visible.
 Where: `src/client/ui/e2e/`.
 It does not block the move.
+
+## 2541. The desktop rebuilds the editor because its pinned image is older than the editor's files
+
+Found on 2026-12-23 by `src/client/electron/single-node.test.mjs`. State: open.
+The desktop downloads a published editor image when that image was built from the same files.
+The files of the editor changed after the image was published, so the first start builds the editor on the machine.
+The test "desktop reuses the pinned editor and refuses a corrupted release download" fails for the same reason.
+The test fails the same way before the split of the client and the runner.
+What must hold: the pinned image matches the files of the editor in every release.
+Where: `prepare_source_images` in `src/client/electron/source-images.sh`.
+A new pin needs a published image, so it belongs to the next release.
+It does not block the move.
+
+## 2542. The check of the text catalog fails, and no workflow run reports it
+
+Found on 2026-12-23 by `node scripts/texts-extract.mjs --verify`. State: open.
+The check reports 464 texts that are written in the code and not in the catalog, and 111 strings it cannot classify.
+It reported 469 and 112 before the split of the client and the runner.
+The website workflow runs this check, and that workflow has no recorded run on `dev`.
+What must hold: the check passes, and a pull request runs it.
+Where: `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/website.yml`.
+It does not block the move.
+
+## 2543. The menu that switches the lead scrolls out of view in a wide window
+
+Found on 2026-12-23 by `chosen-lead.spec.ts` once it ran on a full set of views. State: open.
+The conversation button at the left end of a project's row of views stays in place while the views scroll.
+The small menu beside it, which chooses the lead, scrolls away with the views.
+At 1440 pixels the row of views is wider than its space, so the menu can leave the view.
+What must hold: the button and the menu stay in view together at every width.
+Where: `.tabrow .tab-pick` in `src/client/ui/src/css/mission.css`.
+It does not block the split of the client and the server.

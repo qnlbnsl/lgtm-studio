@@ -5,7 +5,7 @@
 // picture is smaller than the window, and also when the drag starts on a card or on an arrow. The specs measure the
 // move from the transform of the picture, and check it against the place of a card on the screen.
 //
-// The website is the real build, and the server is the sample workspace of the mock server (see
+// The website is the real build, and the server is the sample workspace of the test server (see
 // support/architecture-site.ts). The repository `dockside` holds a saved graph, so nothing here starts an analysis.
 import { expect, type CDPSession, type Page, type TestInfo } from '@playwright/test';
 import { architectureSample as sample, architectureTest as test } from './support/architecture-site';

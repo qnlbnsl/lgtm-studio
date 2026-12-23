@@ -195,7 +195,7 @@ function ScaledFrame({ viewport, fit = 'width', max = 1, children, show = false 
   </div>;
 }
 
-// ---- sample records ------------------------------------------------------------------
+// ---- records -------------------------------------------------------------------------
 function blank(): Mocks { return { approvedAt: null, screens: [], changes: [], data: [], components: [] }; }
 
 // ---- actions -------------------------------------------------------------------------

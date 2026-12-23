@@ -11,7 +11,6 @@ import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
-import { serveRepositoryRemount } from './support/repository-remount';
 import { serveWebsite, test } from './support/repository-server';
 
 type Agent = MessageInitShape<typeof AgentSchema>;
@@ -97,25 +96,16 @@ const viewTest = test.extend<{
   rig: {
     web: string;
     freshPeer(keepChoices?: boolean): Promise<Peer>;
-    calls: string[];
   };
 }>({
   rig: async ({ page, website }, use) => {
     const web = await serveWebsite(website);
     const peers: Peer[] = [];
     const allowed = new Set([web.origin]);
-    const calls: string[] = [];
-    page.on('request', (request) => {
-      const url = new URL(request.url());
-      if (request.method() !== 'OPTIONS' && url.pathname.startsWith('/lgtm.v1.')) {
-        calls.push(url.pathname);
-      }
-    });
     await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
     try {
       await use({
         web: web.origin,
-        calls,
         async freshPeer(keepChoices = false) {
           const peer = {
             ...await serveViewPeer(web.origin, keepChoices),
@@ -222,7 +212,7 @@ async function expectGoal(page: Page) {
   await expect(result.getByText('No statements', exact)).toBeVisible();
 }
 
-async function noSampleActions(page: Page) {
+async function noUnservedActions(page: Page) {
   const body = page.locator('.view-body');
   await expect(body).toBeVisible();
   const names = { name: /^(Set up|Stop tracking|New sprint|New task|Approve assignment|Add screen|Push|Commit|Run checks|Start .*)$/i };
@@ -239,32 +229,6 @@ async function noRpcYet(page: Page, peer: Peer, count: () => number, expected: n
   }, peer.origin);
   expect(healthy).toBe(true);
   expect(count()).toBe(expected);
-}
-
-async function sampleControls(page: Page, web: string, calls: string[]) {
-  const before = calls.length;
-  await page.goto(web + '/?sample=1#/home');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
-  await navigate(page, '/p/console');
-  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact }).getByText('Agent console', exact)).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Project views', ...exact })).toBeVisible();
-  expect(calls.length, 'The in-page sample opens no network lead watch or action.').toBe(before);
-
-  const embedded = await serveRepositoryRemount();
-  try {
-    await page.unroute('**/*');
-    await page.route('**/*', (route) => new URL(route.request().url()).origin === embedded.origin ? route.continue() : route.abort());
-    await page.goto(embedded.origin + '/#/home');
-    await expect.poll(() => page.evaluate(() => typeof window.repositoryRemount?.mountLegacy)).toBe('function');
-    await page.evaluate(() => window.repositoryRemount.mountLegacy());
-    await expect(page.getByRole('navigation', { name: 'Where you are', ...exact }).getByText('Home', exact)).toBeVisible();
-    expect(await page.evaluate(() => window.lgtm.store.state.projects.length),
-      'The embedded connection owns its project snapshot.').toBe(0);
-    expect(calls.length, 'The embedded engine opens no standalone lead watch or action.').toBe(before);
-  } finally {
-    await embedded.stop();
-  }
 }
 
 viewTest('real routes join and mount one visible lead', async ({ page, rig }) => {
@@ -340,7 +304,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
         await navigate(page, path);
         await showView(page);
         if (suffix === 'files') await expect(page.getByText(unavailableBody, exact)).toBeVisible();
-        await noSampleActions(page);
+        await noUnservedActions(page);
         // A bookmarked Chat address resolves to the canonical conversation (final gaps design, rule 2).
         await address(page, suffix === 'chat' ? projectRoot + '/conversation' : path);
       });
@@ -385,7 +349,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     await expectGoal(page);
     for (const suffix of ['board', 'design', 'design/screens', 'design/file', 'design/browser', 'design/architecture', 'files', 'git', 'terminal']) {
       await navigate(page, repoRoot + '/' + suffix);
-      await noSampleActions(page);
+      await noUnservedActions(page);
       await address(page, repoRoot + '/' + suffix);
     }
     await navigate(page, repoRoot + '/center');
@@ -427,7 +391,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     await navigate(page, repoRoot + '/center');
     await expect(page.getByText(folder.resolvedPath, exact)).toHaveCount(0);
     await expect(page.getByText(unavailableBody, exact)).toBeVisible();
-    await noSampleActions(page);
+    await noUnservedActions(page);
 
     const nextThread = peer.thread.calls.length;
     await navigate(page, endResult);
@@ -454,11 +418,6 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     await noInstruction(main, /sign in again|sign in to continue|sign in to the (?:server|service)|enter the password|the one password set on the service/i);
     await expect(region(page)).toHaveCount(0);
     await expect.poll(() => peer.thread.attempts.every(({ aborted }) => aborted)).toBe(true);
-  });
-
-  await test.step('Use the same application in the sample and embedded engine', async () => {
-    await page.evaluate(() => localStorage.removeItem('lgtm:server'));
-    await sampleControls(page, rig.web, rig.calls);
   });
 });
 
@@ -587,30 +546,6 @@ viewTest('the real repository Projects widget links only to its own End results'
   await expect(widget.getByRole('list')).toHaveCount(0);
 });
 
-async function openSample(page: Page, web: string) {
-  await page.goto(web + '/?sample=1#/home');
-  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
-}
-
-viewTest('Finding 3 keeps Mock controls in the sample workspace only', async ({ page, rig }) => {
-  const openNav = page.getByRole('button', { name: 'Open navigation', ...exact });
-  const navigation = page.getByRole('complementary', { name: 'Navigation', ...exact });
-  const mockControls = { name: 'Mock controls', ...exact };
-
-  await openSample(page, rig.web);
-  if (await openNav.isVisible()) await openNav.click();
-  await navigation.getByRole('button', mockControls).click();
-  await expect(navigation.getByRole('menu').getByRole('menuitemradio', { name: 'Connection: offline', ...exact })).toBeVisible();
-
-  const peer = await rig.freshPeer();
-  await openProject(page, peer, idle(2n));
-  if (await openNav.isVisible()) await openNav.click();
-  await expect(navigation).toBeVisible();
-  await expect(page.getByRole('button', { ...mockControls, includeHidden: true }),
-    'The real workspace has no Mock controls, including in its open sidebar.').toHaveCount(0);
-});
-
 for (const [suffix, text, reason] of [
   ['center', 'No workers yet', 'From sprint 7 the joined project Command center lists its workers, here none.'],
   ['status/bogus', missingPage, 'An unknown Status sub-address shows the existing missing-page body.'],
@@ -637,27 +572,15 @@ for (const [suffix, text, reason] of [
   });
 }
 
-viewTest('Finding 6 keeps the lead separator name and limits its title to the sample', async ({ page, rig }) => {
-  const separator = { name: 'Resize the conversation', ...exact };
+viewTest('Finding 6 keeps the lead separator name without an instructional title', async ({ page, rig }) => {
   const wide = (page.viewportSize()?.width ?? 0) > 1100;
-  if (wide) {
-    await openSample(page, rig.web);
-    await navigate(page, '/p/console');
-    await expect(toggle(page)).toBeVisible();
-    if (await toggle(page).getAttribute('aria-pressed') === 'false') await toggle(page).click();
-    const sampleSeparator = page.getByRole('separator', separator);
-    await expect(sampleSeparator).toBeVisible();
-    await expect(sampleSeparator).toHaveAttribute('title', 'Drag to resize. Double-click to reset.');
-  } else {
-    await page.goto(rig.web);
-  }
-
+  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await openProject(page, peer, idle(2n));
-  const leadSeparator = region(page).getByRole('separator', separator);
+  const leadSeparator = region(page).getByRole('separator', { name: 'Resize the conversation', ...exact });
   if (wide) {
     await expect(leadSeparator).toBeVisible();
-    await expect(leadSeparator, 'The named separator of the real lead has no instructional title.')
+    await expect(leadSeparator, 'The named separator of the lead has no instructional title.')
       .not.toHaveAttribute('title', /\S/);
   } else {
     await expect(leadSeparator).toHaveCount(0);
@@ -703,7 +626,7 @@ viewTest('Second review finding 2 keeps the named Status pages unavailable and c
   const body = page.locator('.view-body');
   // `status/review` and `settings/agents` are recognized at HEAD. They are the positive controls of the sweep.
   // `status/overview` and `settings/general` are the two addresses of the review. `status/messages` is the third
-  // named page of the sample's Status views, and the plan's inventory names it among the Status subviews.
+  // named Status page, and the plan's inventory names it among the Status subviews.
   for (const suffix of ['status/review', 'status/overview', 'status/messages']) {
     const path = projectRoot + '/' + suffix;
     await test.step(path, async () => {
@@ -713,11 +636,11 @@ viewTest('Second review finding 2 keeps the named Status pages unavailable and c
       await expect(body.getByText(unavailableBody, exact),
         'The joined project keeps ' + path + ' and shows the existing unavailable body.').toBeVisible();
       await expect(body.getByText(missingPage, exact)).toHaveCount(0);
-      await noSampleActions(page);
+      await noUnservedActions(page);
     });
   }
   // Stage 1 connects Project Settings: General shows the group Code (s1-repo-W2), and Agents shows the lead's
-  // permission level (s1-perm-W3). Both addresses stay recognized and show no sample action.
+  // permission level (s1-perm-W3). Both addresses stay recognized and show no unserved action.
   for (const suffix of ['settings/general', 'settings/agents']) {
     const path = projectRoot + '/' + suffix;
     await test.step(path, async () => {
@@ -726,7 +649,7 @@ viewTest('Second review finding 2 keeps the named Status pages unavailable and c
       await address(page, path);
       await expect(body.getByText(unavailableBody, exact)).toHaveCount(0);
       await expect(body.getByText(missingPage, exact)).toHaveCount(0);
-      await noSampleActions(page);
+      await noUnservedActions(page);
     });
   }
 });

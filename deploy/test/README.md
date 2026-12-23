@@ -101,15 +101,13 @@ amendment.
 ```
 
 The Compose check must print `ok 1 - s4_projects_uses_existing_stack`.
-It verifies the Compose model and signed-in Projects discovery through the
-deployed website. Record the candidate commit, both private image tags and
+It verifies the Compose model and signed-in Projects discovery. Record the candidate commit, both private image tags and
 their image identifiers. Record `phase server done`, `phase web done`, and
 the selected loopback address before running the repository checks.
 
 Keep the exit status and the result line for each of R1, R2, R4, R11, R12,
-and R13. R12 observes removal while the deployed page is open. R13 compares
-one website build in the in-page sample, the mock server, and the real
-candidate contexts. The [joint release plan](../../.plans/plans/go-s4-stack-checks/plan.md#rollout-order)
+and R13. R12 observes removal while the interface is open. R13 signs in to the
+candidate with a built interface and observes its watches. The [joint release plan](../../.plans/plans/go-s4-stack-checks/plan.md#rollout-order)
 lists the remaining release gates.
 
 The rule that the server is the authority on a machine's history is proven

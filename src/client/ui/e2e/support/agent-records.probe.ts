@@ -73,7 +73,7 @@ function standalone(repository: MessageInitShape<typeof RepositorySchema>) {
   };
 
   store.state = emptyState() as State;
-  Object.assign(store.state.server, { agentMode: true, repositoryMode: true, synced: true });
+  store.state.server.synced = true;
   store.state.session.status = 'in';
   store.state.repos = [{ id: repository.id!, name: repository.name!, main: repository.mainBranch!, folders: {} }];
 
@@ -159,12 +159,11 @@ const probe = {
     update((state) => {
       state.threads['fixture-thread' + suffix] = [];
       state.drafts['fixture-draft' + suffix] = 'Unsent fixture text';
-      state.pending['fixture-pending' + suffix] = true;
     });
   },
   workspace(runnerId: string, projectId: string, leadId: string) {
     const scope = captureSession();
-    const { server, session, conn, projects, agents, repos, machines, drafts, threads, pending } = store.state;
+    const { server, session, conn, projects, agents, repos, machines, drafts, threads } = store.state;
     const lead = scope && currentLead(scope, leadId);
     const machine = scope && currentMachine(scope, runnerId);
     return {
@@ -172,7 +171,7 @@ const probe = {
       projects: projects.map(({ name }) => name), agents: agents.map(({ id }) => id),
       repos: repos.map(({ name, folderRecords }) => ({ name, folders: folderRecords?.map(({ id }) => id) })),
       machines: machines.map(({ name }) => name),
-      drafts: Object.keys(drafts), threads: Object.keys(threads), pending: Object.keys(pending),
+      drafts: Object.keys(drafts), threads: Object.keys(threads),
       lead: lead?.agent?.name ?? null, leadFailure: lead?.agent?.failure?.reason ?? null,
       leadInitialized: !!lead, machine: machine?.state ?? null,
       choices: scope ? currentChoices(scope)?.map(({ id }) => id) ?? null : null,

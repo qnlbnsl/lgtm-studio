@@ -2,7 +2,7 @@
 // when the person's own words are recorded and what was done, a Recent work board shows the changed files together with
 // the note that the agent wrote for each card, and a switch hides the highlights of recent changes.
 //
-// The website is the real build, and the server is the sample workspace of the mock server (see
+// The website is the real build, and the server is the sample workspace of the test server (see
 // support/architecture-site.ts). The sample graph of `dockside` already names the task behind two of its changes.
 import { expect, type Page } from '@playwright/test';
 import { architectureSample as sample, architectureTest as test, closeGraphDetails, graphDetails, shot } from './support/architecture-site';

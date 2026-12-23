@@ -185,15 +185,14 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 				res := serveRequest(handler, jsonProcedure(t, webrpc.SessionServiceGetServerProcedure, "{}"))
 				var reply struct {
 					Contract uint32
-					Sample   bool
 					Services []string
 				}
 				if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &reply) != nil {
 					t.Fatalf("GetServer returned HTTP %d or an invalid reply.", res.Code)
 				}
 				slices.Sort(reply.Services)
-				if reply.Contract != 3 || reply.Sample || !slices.Equal(reply.Services, tc.want) {
-					t.Errorf("GetServer must return revision 3, sample false and exactly the mounted service names. Got revision %d, sample %t and %d names, want %d names.", reply.Contract, reply.Sample, len(reply.Services), len(tc.want))
+				if reply.Contract != 3 || !slices.Equal(reply.Services, tc.want) {
+					t.Errorf("GetServer must return revision 3 and exactly the mounted service names. Got revision %d and %d names, want %d names.", reply.Contract, len(reply.Services), len(tc.want))
 				}
 			})
 		}

@@ -17,11 +17,7 @@ await import('../../src/main');
 
 const probe = {
   workspace() {
-    const { server, settings, setupData } = store.state;
-    return {
-      ready: Boolean(server.agentMode && server.synced && captureSession()),
-      hasSavedLead: Boolean(settings.projectLead || setupData?.lead),
-    };
+    return { ready: Boolean(store.state.server.synced && captureSession()) };
   },
   records() { return currentChoices(scope()); },
   options(machineId: string) { return realLeadChoiceOptions(scope(), machineId); },

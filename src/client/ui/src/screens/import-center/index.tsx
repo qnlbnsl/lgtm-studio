@@ -51,7 +51,6 @@ function productsDecision(s: State, project: Project) {
 
 // The Import step opens only after the owner has approved the confirmed scope.
 function scopeSettled(s: State, project: Project): boolean {
-  // Sample mode has no lead or approval watch. Finish advances its local wizard.
   const phase = projectStage(project.id)?.phaseId;
   return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
 }

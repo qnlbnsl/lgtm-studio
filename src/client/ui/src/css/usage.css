@@ -1,4 +1,4 @@
-/* The Usage page, on sample data and on a live server. Tokens only, no literal colours. */
+/* The Usage page. Tokens only, no literal colours. */
 .usg { container: usage / inline-size; }
 .usg .seg { max-width: 100%; flex-wrap: wrap; }
 .usg :is(.page-head, .usg-total, .usg-h) { flex-wrap: wrap; }

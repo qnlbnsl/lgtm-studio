@@ -139,7 +139,7 @@ export declare const PreviewSchema: GenMessage<Preview>;
 
 /**
  * One address at which a running product can be read. `url` is a full address on a display port
- * of the Go server, or a path on the mock server's own address.
+ * of the server.
  *
  * @generated from message lgtm.v1.PreviewFrame
  */

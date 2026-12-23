@@ -2,10 +2,11 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { RunnerSchema, RunnerState, InstalledHarnessSchema, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
+import { AgentService } from '@lgtm/api/agents';
 import { expect, type Page } from '@playwright/test';
 import {
-  controlledWatch, observeRepositoryWatch, observeWebsite, procedure, serveRepositoryDiscovery, serveRepositorySession, serveWebsite,
-  sessionProcedure, sessionRegistry, startStandaloneMock, test,
+  controlledWatch, observeRepositoryWatch, observeWebsite, procedure, serveRepositorySession, serveWebsite,
+  sessionProcedure, sessionRegistry, test,
 } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
@@ -36,9 +37,10 @@ const survivingCheckout = create(RepositorySchema, {
 
 const tries = { timeout: 1800 };
 const unavailable = 'The service does not send this to the website yet.';
-const expired = 'You were signed out because the session expired. Sign in again and you return to where you were.';
+const expired = 'You were signed out because the session expired.';
 const exact = { exact: true };
-const readProcedures: readonly string[] = [procedure.discovery, procedure.signIn, procedure.machines, procedure.repositories];
+// The Machines page also reads the requests to add a computer.
+const readProcedures: readonly string[] = [procedure.discovery, procedure.signIn, procedure.machines, procedure.repositories, '/lgtm.v1.RunnerService/ListRunnerInvitations'];
 
 type Rig = {
   web: string;
@@ -54,7 +56,7 @@ const routeTest = test.extend<{ rig: Rig }>({
     const repositories = controlledWatch<RepositoryFrame>();
     const server = await serveRepositorySession({
       pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'routes', registry: sessionRegistry(),
-      controlled: { services: [ProjectService.typeName], machines: machines.read, repositories: repositories.read },
+      controlled: { services: [ProjectService.typeName, AgentService.typeName], machines: machines.read, repositories: repositories.read },
     });
     try {
       await use({ web: web.origin, server, machines, repositories });
@@ -94,11 +96,11 @@ async function signIn(page: Page) {
 async function start(page: Page, rig: Rig, address: string) {
   const trace = await observeRepositoryWatch(page, [rig.web, rig.server.origin]);
   await page.clock.resume();
-  await page.goto(rig.web + '/?data=worst#' + address);
+  await page.goto(rig.web + '/#' + address);
   await passWelcome(page);
   await expect(page.getByText('Connect to a server', exact)).toBeVisible();
   await selectServer(page, rig.server.origin);
-  await expect(page.getByText('Sign in to the server', exact)).toBeVisible();
+  await expect(signInButton(page)).toBeVisible();
   return trace;
 }
 
@@ -161,10 +163,8 @@ function storedFacts(page: Page) {
       machines: s.machines.map(({ id, slots, harnesses }) => ({ id, limit: slots.limit, harnesses })),
       joining: s.joining.length, repositories: s.repos.map(({ id }) => id),
       projects: s.projects.length, teams: s.teams.length, agents: s.agents.length, requests: s.requests.length,
-      subscriptions: s.subscriptions.length, notifications: s.notifications.length, phoneOffer: s.phoneOffer,
-      workflow: Object.keys(s.workflow), worktrees: s.worktrees.length,
-      usageRows: s.usage.rows.length, terminalSessions: Object.keys(s.terminal?.byProject ?? {}),
-      terminalPlace: s.ui.termPlace ?? null, setupData: Boolean(s.setupData), installing: Boolean(s.ui.installing),
+      subscriptions: s.subscriptions.length, notifications: s.notifications.length,
+      usageRows: s.usage.rows.length, terminalPlace: s.ui.termPlace ?? null, installing: Boolean(s.ui.installing),
     };
   });
 }
@@ -182,7 +182,8 @@ async function rememberSettings(page: Page) {
 }
 
 async function assertReadOnly(trace: Awaited<ReturnType<typeof observeWebsite>>, allowed = readProcedures) {
-  expect.soft(trace.calls.filter((path) => !allowed.includes(path)), 'Only supported procedures were sent.').toEqual([]);
+  const agentWatch = (path: string) => path.startsWith('/' + AgentService.typeName + '/Watch') || path.endsWith('/WatchProjects');
+  expect.soft(trace.calls.filter((path) => !allowed.includes(path) && !agentWatch(path)), 'Only supported procedures were sent.').toEqual([]);
   expect.soft(trace.errors).toEqual([]);
 }
 
@@ -201,7 +202,7 @@ const serviceSections = [
 ] as const;
 
 for (const [inventory, clients] of [['worker without a host', [worker]], ['empty inventory', []]] as const) {
-  routeTest.describe('machines-only routes have no sample data with ' + inventory, () => {
+  routeTest.describe('machines-only routes with ' + inventory, () => {
     routeTest('service links and hash reload use the unavailable bodies', async ({ page, rig }) => {
       routeTest.setTimeout(95_000);
       const { trace } = await signedIn(page, rig, [...clients]);
@@ -233,7 +234,8 @@ for (const [inventory, clients] of [['worker without a host', [worker]], ['empty
         });
       }
       await settings(page).getByRole('link', { name: 'Harnesses', ...exact }).click();
-      await expectUnavailable(page);
+      const harnesses = page.getByRole('heading', { name: 'Harnesses', ...exact });
+      await expect(harnesses).toBeVisible();
       const service = page.locator('.svc-page');
       await expect.soft(service.getByRole('button', { name: /add harness|check again|sign in|install/i })).toHaveCount(0, tries);
       await expect.soft(service.getByRole('heading', { name: 'Accounts', ...exact })).toHaveCount(0, tries);
@@ -241,7 +243,7 @@ for (const [inventory, clients] of [['worker without a host', [worker]], ['empty
       await sameAfterReload.dispose();
       await reloadAt(page, rig, '/subscriptions', [...clients]);
       await expect(page).toHaveURL(/#\/harnesses$/);
-      await expectUnavailable(page);
+      await expect(harnesses).toBeVisible();
 
       await settings(page).getByRole('link', { name: 'Notifications', ...exact }).click();
       await noNotifications(page);
@@ -255,7 +257,7 @@ for (const [inventory, clients] of [['worker without a host', [worker]], ['empty
       await expect.soft(service.getByLabel('Repository', exact)).toHaveCount(0, tries);
       await expect.soft(service.getByRole('button', { name: /run|load|clone|validate|save|new workflow|copy to/i })).toHaveCount(0, tries);
       await expect.soft(service.getByRole('table', { name: 'Workflows', ...exact })).toHaveCount(0, tries);
-      await shellLink(page, '/usage');
+      await navigate(page, '/usage');
       await expectUnavailable(page);
       await expect.soft(page.locator('.main').getByRole('heading', { name: 'Findings', ...exact })).toHaveCount(0, tries);
       await expect.soft(page.locator('.main').getByRole('button', { name: /^(Day|Week|Month|Today|This week|This month)$/ })).toHaveCount(0, tries);
@@ -281,8 +283,8 @@ const projectAddresses = [
 ];
 
 for (const [inventory, clients] of [['worker without a host', [worker]], ['empty inventory', []]] as const) {
-  routeTest.describe('machines-only routes have no sample data with ' + inventory, () => {
-    routeTest('the shell opens empty Home and projects and offers no simulated terminal', async ({ page, rig }) => {
+  routeTest.describe('machines-only routes with ' + inventory, () => {
+    routeTest('the shell opens empty Home and projects and offers no terminal', async ({ page, rig }) => {
       const { trace } = await signedIn(page, rig, [...clients]);
       const before = await storedFacts(page);
       const homeTable = page.locator('.main').getByRole('table');
@@ -350,8 +352,7 @@ for (const [inventory, clients] of [['worker without a host', [worker]], ['empty
       await expect(page.getByText('The terminal is not connected yet', exact)).toHaveCount(0);
       await openNavigation(page);
       const sidebar = page.getByRole('complementary', { name: 'Navigation', ...exact });
-      await sidebar.getByRole('button', { name: /^Terminal/ }).click();
-      await expectTerminalUnavailable();
+      await expect(sidebar.getByRole('button', { name: /^Terminal/ })).toHaveCount(0);
 
       await expect(storedFacts(page)).resolves.toEqual(before);
       await assertReadOnly(trace);
@@ -359,7 +360,7 @@ for (const [inventory, clients] of [['worker without a host', [worker]], ['empty
   });
 }
 
-routeTest('machines-only routes have no sample data in watched machine detail', async ({ page, rig }) => {
+routeTest('watched machine detail follows the watches', async ({ page, rig }) => {
   const { trace } = await signedIn(page, rig, [worker]);
   await shellLink(page, '/settings');
   await settings(page).getByRole('link', { name: /^Machines/ }).click();
@@ -380,8 +381,6 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   const limit = details.locator('dd').filter({ hasText: /\b13\b/ });
   await expect.soft(limit).toBeVisible(tries);
   await expect.soft(details.locator('dd input, dd select, dd textarea, dd [contenteditable="true"]')).toHaveCount(0, tries);
-  await expect.soft(details.getByText(/not installed|signed (?:in|out)|npm install/i)).toHaveCount(0, tries);
-  await expect.soft(details.getByText('Codex', exact)).toHaveCount(0, tries);
   await expect(details.getByRole('button', { name: 'Add repository', ...exact })).toBeEnabled();
 
   const watches = await reloadAt(page, rig, '/machines', [worker]);
@@ -398,8 +397,6 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   watches.machines.send({ change: { case: 'saved', value: scannedWorker }, position: { value: 2n } });
   watches.repositories.send({ change: { case: 'saved', value: checkout }, position: { value: 2n } });
   await expect.soft(details.getByText('7.8.9-fixture', { exact: false })).toBeVisible(tries);
-  await expect.soft(details.getByText(/signed (?:in|out)|not installed|npm install/i)).toHaveCount(0, tries);
-  await expect.soft(details.locator('button').filter({ hasText: /install|sign in/i })).toHaveCount(0, tries);
   await expect(details.getByRole('link', { name: checkout.name, ...exact }).first()).toHaveAttribute('href', '#/r/' + checkout.id);
   for (const path of [firstPath, secondPath]) {
     await expect.soft(details.getByText(path, exact), 'Machine detail includes the watched folder ' + path + '.').toBeVisible(tries);
@@ -436,7 +433,7 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   await assertReadOnly(trace, [...readProcedures, sessionProcedure.scan]);
 });
 
-routeTest('machines-only routes have no sample data in the connection readout', async ({ page, rig }) => {
+routeTest('the connection readout follows the watches', async ({ page, rig }) => {
   const { trace, watches } = await signedIn(page, rig, [worker]);
   const live = page.getByRole('button', { name: 'Connection: Live', ...exact });
   await live.click();
@@ -450,7 +447,7 @@ routeTest('machines-only routes have no sample data in the connection readout', 
   await expect(menu.getByText('Reconnecting', exact)).toBeVisible();
   const connection = await page.evaluate(() => ({ ...window.lgtm.store.state.conn }));
   const reconnect = menu.getByRole('menuitem', { name: 'Reconnect now', ...exact });
-  await expect.soft(reconnect, 'Repository mode does not offer a simulated reconnect.').toHaveCount(0, tries);
+  await expect.soft(reconnect, 'The readout offers no reconnect while a watch is retrying.').toHaveCount(0, tries);
   if (await reconnect.count()) await reconnect.click();
   await expect.soft(reconnecting).toBeVisible(tries);
   await expect(storedFacts(page)).resolves.toMatchObject({ machines: [{ id: worker.id }] });
@@ -458,58 +455,7 @@ routeTest('machines-only routes have no sample data in the connection readout', 
   await assertReadOnly(trace);
 });
 
-routeTest('machines-only routes have no sample data on direct setup and after expiry', async ({ page, rig, browser, viewport }) => {
-  await routeTest.step('Compatibility setup keeps its exemption and steps', async () => {
-    const host = create(RunnerSchema, {
-      id: 'compat-host', name: 'Compatibility host', hostsServer: true, state: RunnerState.ONLINE, workspace: '/checkouts',
-    });
-    const older = await serveRepositoryDiscovery(rig.web, { services: [] }, [host]);
-    try {
-      const standalone = await startStandaloneMock(rig.web);
-      try {
-        older.releaseDiscovery();
-        older.releaseMachines();
-        for (const [mode, address] of [
-          ['in-page sample', null], ['standalone mock', standalone.origin], ['older server', older.origin],
-        ] as const) {
-          await routeTest.step(mode, async () => {
-            const context = await browser.newContext({ viewport });
-            try {
-              const control = await context.newPage();
-              const trace = await observeWebsite(control, [rig.web, ...(address ? [address] : [])]);
-              await control.clock.resume();
-              await control.goto(rig.web + '/#/login');
-              if (address) await selectServer(control, address);
-              else await control.getByRole('button', { name: 'Use sample data', ...exact }).click();
-              await expect.poll(() => control.evaluate(() => window.lgtm.store.state.server.status)).toBe('ready');
-              if (await control.evaluate(() => window.lgtm.store.state.session.status) !== 'in') await signIn(control);
-              await expect.poll(() => control.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
-              await navigate(control, '/setup');
-              await expect(setupSteps(control)).toBeVisible();
-              await expect(control.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-              for (const status of ['out', 'expired']) {
-                // The sample controls set these states without restarting the compatibility workspace.
-                await control.evaluate((next) => window.lgtm.act.setSession(next), status);
-                await navigate(control, '/setup');
-                await expect(setupSteps(control)).toBeVisible();
-                await expect(control.getByText(expired, exact)).toHaveCount(0);
-              }
-              expect(trace.errors).toEqual([]);
-              expect(trace.calls).not.toContain(procedure.repositories);
-              expect(await control.evaluate((path) => window.discoveryProbe.calls.includes(path), procedure.repositories)).toBe(false);
-            } finally {
-              await context.close();
-            }
-          });
-        }
-      } finally {
-        await standalone.stop();
-      }
-    } finally {
-      await older.stop();
-    }
-  });
-
+routeTest('direct setup waits for both watches, also after the session expires', async ({ page, rig }) => {
   const trace = await start(page, rig, '/setup');
   const before = await storedFacts(page);
   const same = await rememberSettings(page);
@@ -626,6 +572,6 @@ routeTest('website sign-in keeps the requested page and query', async ({ page, r
   const watches = await bothWatches(rig, 0);
   watches.machines.send(machinesSnapshot([worker]));
   watches.repositories.send(repositoriesSnapshot([]));
-  await expect(page).toHaveURL(rig.web + '/?data=worst#' + bookmark);
+  await expect(page).toHaveURL(rig.web + '/#' + bookmark);
   await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
 });

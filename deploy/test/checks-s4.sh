@@ -490,19 +490,16 @@ check_r13() {
     local status
     web_session
     need node
-    node "$browser_probe" modes "$web_url" "$scratch" >"$scratch/browser.log" 2>&1
+    node "$browser_probe" repositories "$web_url" "$scratch" >"$scratch/browser.log" 2>&1
     status=$?
     # The browser helper keeps its diagnostics private. Its exit code selects a fixed observation.
     case $status in
-        0) printf '%s\n' 'One build kept sample projects in both sample modes and loaded real repositories without sample projects.' ;;
-        20) fail 'The unpinned website build for the three browser modes could not be created.' ;;
+        0) printf '%s\n' 'The built interface signed in and opened the machine and repository watches.' ;;
+        20) fail 'The interface could not be built.' ;;
         21) fail 'Playwright or its Chromium browser could not start.' ;;
-        22) fail 'The loopback mock server did not start.' ;;
-        23) fail 'The website did not show sample projects and the expected in-page sample calls.' ;;
-        24) fail 'The website did not show sample projects and the expected mock server calls.' ;;
-        25) fail "The real GetServer reply did not advertise $project_service at website contract revision 3." ;;
-        26) fail 'The real website did not finish both watches or still held sample projects.' ;;
-        *) fail 'The browser probe could not observe the three website modes.' ;;
+        25) fail "GetServer did not advertise $project_service at web contract revision 3." ;;
+        26) fail 'The interface did not finish both watches.' ;;
+        *) fail 'The browser probe could not observe the interface.' ;;
     esac
 }
 

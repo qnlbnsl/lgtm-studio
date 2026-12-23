@@ -37,8 +37,8 @@ jobs:
           key: pnpm-12.16.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install website dependencies
         run: pnpm --filter @lgtm/ui... install --frozen-lockfile
-      - name: Type-check the website and mock server
-        run: pnpm --filter @lgtm/ui --filter @lgtm/mock-server typecheck
+      - name: Type-check the interface
+        run: pnpm --filter @lgtm/ui typecheck
       - name: Verify the text catalog
         run: node scripts/texts-extract.mjs --verify
       - name: Build the website
