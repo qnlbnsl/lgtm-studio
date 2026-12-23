@@ -330,7 +330,17 @@ start_vault() {
 build_images() {
     local revision
     revision=$(git -C "$here/.." rev-parse HEAD 2>/dev/null) || revision=${LGTM_BUILD_REVISION:-dev}
-    LGTM_BUILD_REVISION=${revision:0:12} compose -f "$here/compose.build.yaml" build server web editor review-browser
+    LGTM_BUILD_REVISION=${revision:0:12} compose -f "$here/compose.build.yaml" build server web editor review-browser &&
+        check_server_image "$(compose config --format json | jq -r .services.server.image)"
+}
+
+# An image without the runner files would start a server that offers no installer.
+check_server_image() {
+    [[ $1 == lgtm-server:* ]] || return 0
+    docker image inspect --format '{{json .Config.Env}}' "$1" 2>/dev/null |
+        grep -F '"LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"' >/dev/null && return 0
+    printf 'The image %s holds no runner files. Build it with deploy/compose.build.yaml.\n' "$1" >&2
+    return 1
 }
 
 # Without a build, the four local images must already exist on this computer.
@@ -342,6 +352,7 @@ check_images() {
             return 1
         fi
     done
+    check_server_image "$(compose config --format json | jq -r .services.server.image)"
 }
 
 start_editor() {

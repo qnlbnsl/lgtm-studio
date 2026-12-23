@@ -131,7 +131,7 @@ s4_overlay() {
     for service in postgres openbao openbao-init prepare server web editor review-browser website-port; do
         printf '  %s:\n    labels:\n      lgtm.sprint4.run: "%s"\n' "$service" "$s4_run"
         case $service in
-            server|web|editor|review-browser) printf '    build:\n      labels:\n        lgtm.sprint4.run: "%s"\n' "$s4_run" ;;
+            web|editor|review-browser) printf '    build:\n      labels:\n        lgtm.sprint4.run: "%s"\n' "$s4_run" ;;
             # The moved website listener defaults to the installed stack's port 8787. The private
             # model publishes nothing for it, and the guard never starts it.
             website-port) printf '    ports: !reset []\n' ;;
@@ -142,6 +142,11 @@ s4_overlay() {
         printf '  %s:\n    labels:\n      lgtm.sprint4.run: "%s"\n' "$network" "$s4_run"
     done
     printf 'volumes:\n  pgdata:\n    labels:\n      lgtm.sprint4.run: "%s"\n' "$s4_run"
+}
+
+# compose.yaml only names the server image, so its build label joins the build file alone.
+s4_build_overlay() {
+    printf 'services:\n  server:\n    build:\n      labels:\n        lgtm.sprint4.run: "%s"\n' "$s4_run"
 }
 
 s4_model() {
@@ -179,7 +184,8 @@ s4_valid_model() {
         and (.services.server.environment.LGTM_ALLOWED_ORIGINS ==
             ("https://127.0.0.1:" + $https + ",https://localhost:" + $https))
         and (.services.server.environment.LGTM_WEB_PASSWORD == env.LGTM_WEB_PASSWORD)
-        and (.services | [.server, .web] | all(.[]; .build | labeled and .context == $tree))
+        and .services.server.build == null and .services.server.pull_policy == "never"
+        and (.services.web.build | labeled and .context == $tree)
         and (.services.editor.build | labeled and .context == ($tree + "/third_party/open-pencil")
             and .additional_contexts == {
                 openpencil: "https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf",
@@ -437,6 +443,7 @@ sprint4_fixture_open() {
         mkdir -- "$s4_state" &&
             : >"$s4_dir/objects" &&
             s4_overlay >"$s4_dir/ownership.yaml" &&
+            s4_build_overlay >"$s4_dir/ownership-build.yaml" &&
             python3 -c 'import secrets; print("LGTM_WEB_PASSWORD=" + secrets.token_hex(24))' >"$s4_dir/settings.env"
     ) || ! s4_paths=$(s4_path_identity "$s4_dir" "$s4_state") ||
         ! s4_inventory fresh available; then
@@ -504,8 +511,8 @@ s4_password() {
 }
 
 s4_config_identity() {
-    python3 - "$s4_dir/ownership.yaml" "$s4_dir/settings.env" \
-        "$s4_candidate/deploy/compose.yaml" 2>/dev/null <<'PY'
+    python3 - "$s4_dir/ownership.yaml" "$s4_dir/ownership-build.yaml" "$s4_dir/settings.env" \
+        "$s4_candidate/deploy/compose.yaml" "$s4_candidate/deploy/compose.build.yaml" 2>/dev/null <<'PY'
 import hashlib
 import os
 from pathlib import Path
@@ -517,7 +524,7 @@ for index, filename in enumerate(sys.argv[1:]):
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
         sys.exit(1)
-    if index < 2 and info.st_mode & 0o077:
+    if index < 3 and info.st_mode & 0o077:
         sys.exit(1)
     print(hashlib.sha256(path.read_bytes()).hexdigest())
 PY
@@ -703,7 +710,7 @@ s4_guard_compose() {
             s4_inventory selected available || return 1
             ;;
     esac
-    if [[ $with_artifacts == true ]]; then export COMPOSE_FILE=$COMPOSE_FILE:$build_file; fi
+    if [[ $with_artifacts == true ]]; then export COMPOSE_FILE=$COMPOSE_FILE:$build_file:$s4_dir/ownership-build.yaml; fi
     "$s4_docker" compose "${profiles[@]}" "$@" 2>/dev/null || status=$?
     if [[ $with_artifacts == true ]]; then
         # The server image holds a copy. The fixture's own tag names this image, so nothing else uses it.
@@ -723,6 +730,11 @@ s4_guard_docker() {
     local id
     case ${1:-} in
         compose) shift; s4_guard_compose "$@" ;;
+        # The launcher reads whether the fixture's own server image carries the runner files.
+        image)
+            [[ $# == 5 && $2 == inspect && $3 == --format && $4 == '{{json .Config.Env}}' &&
+                $5 == "lgtm-server:$s4_project-4" ]] && "$s4_docker" "$@" 2>/dev/null
+            ;;
         inspect)
             [[ $# == 4 && $2 == --format && $3 == '{{.State.Health.Status}}' &&
                 $4 =~ ^[0-9a-f]{12,64}$ ]] || return 1

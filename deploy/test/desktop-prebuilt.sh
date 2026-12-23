@@ -15,6 +15,8 @@ cat > "$root/docker" <<'DOCKER'
 set -eu
 echo "$*" >> "$LOG"
 case "$*" in
+    'image inspect --format {{json .Config.Env}} lgtm-server:'*)
+        if [[ ${BARE:-} ]]; then echo '["PATH=/usr/bin"]'; else echo '["LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"]'; fi ;;
     'image inspect --format '*)
         id=1
         case "${!#}" in
@@ -87,6 +89,9 @@ mv "$root/manifest" "$app/deploy/desktop.images"
 EDITOR_ARCH=arm64 reject launch "$app"
 MISSING=yes reject launch "$app"
 grep -q 'images are missing' "$root/output"
+BARE=yes reject launch "$app"
+grep -q 'images are missing' "$root/output"
+BARE=yes reject stage "$root/bare"
 SERVER_ID=2 reject launch "$app"
 [[ ! -e "$data/website.password" && ! -e "$data/stack" ]]
 launch "$app"

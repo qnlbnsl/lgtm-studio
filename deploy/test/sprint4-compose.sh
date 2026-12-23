@@ -102,8 +102,7 @@ assert_compose_model() {
         fail 'Compose did not retain the existing pgdata storage and private network topology.'
 
     jq -e --arg root "$S4_CANDIDATE_ROOT" '
-        (.services.server.build | [.context, .dockerfile, .target]) ==
-            [$root, "deploy/server.Dockerfile", "runtime"]
+        .services.server.build == null and .services.server.pull_policy == "never"
         and (.services.web.build | [.context, .dockerfile, .target]) ==
             [$root, "deploy/website.Dockerfile", "runtime"]
         and .services.postgres.image ==

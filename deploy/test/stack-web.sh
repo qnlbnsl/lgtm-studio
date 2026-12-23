@@ -388,7 +388,7 @@ images_are_built_from_the_pinned_files() {
         fi
         config | jq -e --arg root "$(git -C "$web_root" rev-parse --show-toplevel)" --arg tag "$tag" '
             .services as $s |
-            ($s.server.build | [.context, .dockerfile, .target]) == [$root, "deploy/server.Dockerfile", "runtime"]
+            $s.server.build == null and $s.server.pull_policy == "never"
             and ($s.web.build | [.context, .dockerfile, .target]) == [$root, "deploy/website.Dockerfile", "runtime"]
             and $s.server.image == ("lgtm-server:" + $tag) and $s.web.image == ("lgtm-web:" + $tag)
             and $s["website-port"].image == $s.web.image

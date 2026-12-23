@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 # The server image. The stage build compiles the server. The stage runtime holds the server program
 # alone, on a base image with no shell, and runs it as an ordinary user. It needs no source of the
-# runner. The stage distribution adds the published runner files, which the server hands out to
+# runner. Its tag is lgtm-server-only, because the stack accepts lgtm-server only with the runner
+# files. The stage distribution adds the published runner files, which the server hands out to
 # machines without a checkout (issue 1661). They come from the build context runner-artifacts, the
 # image that deploy/runner.Dockerfile builds. From the repository root:
-#   docker build --target runtime -f deploy/server.Dockerfile -t lgtm-server:local .
+#   docker build --target runtime -f deploy/server.Dockerfile -t lgtm-server-only:local .
 #   docker build --build-context runner-artifacts=docker-image://lgtm-runner-artifacts:local -f deploy/server.Dockerfile -t lgtm-server:local .
 # The allow-list next to this file keeps the state folder and every other path out of the build.
 

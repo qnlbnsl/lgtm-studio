@@ -49,7 +49,10 @@ prepare_source_images() {
     for service in server web editor review-browser; do
         tag=$LGTM_IMAGE_TAG
         if [[ $service == editor ]]; then tag=$LGTM_DESKTOP_EDITOR_TAG; fi
-        if [[ $service == editor && -n $editor_changes ]] || ! docker image inspect "lgtm-$service:$tag" >/dev/null 2>&1; then
+        # A cached server image without the runner files is built again.
+        if [[ $service == editor && -n $editor_changes ]] ||
+            { [[ $service == server ]] && ! docker image inspect --format '{{json .Config.Env}}' "lgtm-server:$tag" 2>/dev/null |
+                    grep -F '"LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"' >/dev/null; } || ! docker image inspect "lgtm-$service:$tag" >/dev/null 2>&1; then
             set -- "$@" "$service"
         fi
     done

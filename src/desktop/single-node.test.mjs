@@ -130,6 +130,33 @@ echo corrupt > "$2"
   assert.ok(!(await readdir(root)).some(name => name.startsWith('editor-image.')));
 });
 
+test('a cached server image without the runner files is built again', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio bare image '));
+  const previousPath = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = previousPath;
+    await rm(root, { recursive: true, force: true });
+  });
+  process.env.PATH = root + delimiter + previousPath;
+  await writeFile(join(root, 'docker'), `#!/bin/sh
+case "$*" in
+  *'exec -T --user 70:70 postgres'*) echo f ;;
+  'image inspect --format {{json .Config.Env}} lgtm-server:'*) cat "$LGTM_STACK_STATE_DIR/../environment" ;;
+  *'--progress plain build '*) echo "$*" > "$LGTM_STACK_STATE_DIR/built" ;;
+  *'--no-build --wait '*) exit 1 ;;
+esac
+`, { mode: 0o700 });
+  const here = fileURLToPath(new URL('.', import.meta.url));
+  const start = () => startSingleNode(here, root, new AbortController().signal, () => {});
+  const built = join(root, 'stack/built');
+  await writeFile(join(root, 'environment'), '["LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"]\n');
+  await assert.rejects(start, /waiting for the local services/);
+  await assert.rejects(readFile(built), { code: 'ENOENT' });
+  await writeFile(join(root, 'environment'), '["PATH=/usr/bin"]\n');
+  await assert.rejects(start, /waiting for the local services/);
+  assert.match(await readFile(built, 'utf8'), /-f compose\.build\.yaml --progress plain build server\n$/);
+});
+
 test('a desktop-only merge keeps the stack tag and a server change replaces it', async t => {
   const root = await mkdtemp(join(tmpdir(), 'studio stack tags '));
   t.after(() => rm(root, { recursive: true, force: true }));

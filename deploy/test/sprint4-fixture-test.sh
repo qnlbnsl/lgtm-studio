@@ -504,7 +504,7 @@ git_workspaces_case() {
     # revision 1 commit above stays an object of the candidate for the R11 check.
     [[ -z ${S4_LEGACY_ROOT+set} ]] &&
         [[ -z $(find "$S4_FIXTURE_DIR" -mindepth 1 -maxdepth 1 ! -name candidate ! -name state \
-            ! -name origin ! -name repo-a ! -name repo-b ! -name objects ! -name ownership.yaml \
+            ! -name origin ! -name repo-a ! -name repo-b ! -name objects ! -name ownership.yaml ! -name ownership-build.yaml \
             ! -name settings.env -print -quit) ]] &&
         without_action sprint4_select 3 ||
         { fail 'The fixture must offer no older stack tree to select.'; return 1; }

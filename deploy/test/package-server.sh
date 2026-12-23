@@ -34,6 +34,8 @@ case "$*" in
     'compose -f '*'/deploy/compose.yaml -f '*'/deploy/compose.build.yaml build server web editor review-browser')
         [[ $LGTM_BUILD_REVISION == "$REVISION" && $DOCKER_DEFAULT_PLATFORM == linux/amd64 ]] ;;
     'pull --platform=linux/amd64 '*@sha256:*|'image tag '*@sha256:*' lgtm-'*) ;;
+    "image inspect --format {{json .Config.Env}} lgtm-server:"*)
+        [[ ${BARE:-} ]] && echo '["PATH=/usr/bin"]' || echo '["LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"]' ;;
     'image inspect '*)
         [[ ${LGTM_BUILD_REVISION:-} || -f $FIXTURE/loaded ]] || exit 1
         printf 'sha256:%064d linux/%s\n' "${IMAGE_ID:-1}" "${ARCH:-amd64}" ;;
@@ -94,6 +96,8 @@ export COMPOSE_ENV_FILES=$FIXTURE/missing
 reject deploy/package-server.sh latest "$REVISION" "$FIXTURE/bad.tar.gz"
 reject deploy/package-server.sh v1.0.0 "${REVISION//1/2}" "$FIXTURE/bad.tar.gz"
 ARCH=arm64 reject deploy/package-server.sh v1.0.0 "$REVISION" "$FIXTURE/bad.tar.gz"
+BARE=1 reject deploy/package-server.sh v1.0.0 "$REVISION" "$FIXTURE/bad.tar.gz"
+grep -q 'holds no runner files' "$FIXTURE/error"
 [[ ! -e $FIXTURE/bad.tar.gz ]]
 for version in v1.2.0 v1.2.1; do
     deploy/package-server.sh "$version" "$REVISION" "$FIXTURE/$version.tar.gz"
@@ -172,6 +176,8 @@ mv "$FIXTURE/${project}_pgdata" "$FIXTURE/missing-volume"
 reject ./server.sh start --confirm
 mv "$FIXTURE/missing-volume" "$FIXTURE/${project}_pgdata"
 IMAGE_ID=3 reject ./server.sh start --confirm
+BARE=1 reject ./server.sh start --confirm
+grep -q 'holds no runner files' "$FIXTURE/error"
 ./server.sh start --lan --confirm >>"$FIXTURE/out"
 grep -Fxq LGTM_WEB_ADDRESS=0.0.0.0 "$data/stack.env"
 ./server.sh stop --confirm

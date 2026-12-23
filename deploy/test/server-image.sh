@@ -10,9 +10,9 @@ distroless=gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fc
 work=$(mktemp -d) || exit 1
 project=lgtm-s2w-$(web_fixture_random 8)
 build_image=$project:build
-plain_image=$project:server-only
-artifacts_image=$project:artifacts
-server_image=$project:distribution
+plain_image=lgtm-server-only:$project
+artifacts_image=lgtm-runner-artifacts:$project
+server_image=lgtm-server:$project
 snapshot=$work/checkout
 dockerfile=deploy/server.Dockerfile
 runner_dockerfile=deploy/runner.Dockerfile
@@ -165,6 +165,31 @@ server_image_builds_without_the_runner() {
         [[ $(image_files "$artifacts_image" | sed 's|^|usr/local/share/lgtm-runner/|') == "${server_image_files#*$'\n'}" ]]
 }
 
+# A plain Compose build under the tag of a finished image must leave that image alone, and the
+# launcher must refuse the server that was built alone if it takes the tag.
+server_image_survives_a_plain_build() {
+    ((built)) || return 1
+    local before settings=$work/reuse.env
+    local -a plain=(env -u COMPOSE_FILE LGTM_IMAGE_TAG="$project" COMPOSE_ENV_FILES="$settings"
+        docker compose -p "$project-reuse" -f "$snapshot/deploy/compose.yaml")
+    : >"$settings"
+    before=$(docker image inspect --format '{{.Id}}' "$server_image") || return 1
+    "${plain[@]}" build server >"$work/reuse.log" 2>&1
+    [[ $(docker image inspect --format '{{.Id}}' "$server_image") == "$before" ]] || return 1
+    "${plain[@]}" config --format json | jq -e '.services.server | .build == null and .pull_policy == "never"' >/dev/null || return 1
+
+    # The launcher's own check, with each image under the same tag.
+    local check
+    check=$(sed -n '/^check_server_image() {$/,/^}$/p' "$web_root/deploy/up.sh")
+    [[ -n $check ]] || return 1
+    bash -c "set -euo pipefail; $check"$'\ncheck_server_image "$1"' _ "$server_image" || return 1
+    docker image tag "$plain_image" "$server_image" || return 1
+    local refused=0
+    bash -c "set -euo pipefail; $check"$'\ncheck_server_image "$1"' _ "$server_image" 2>"$work/reuse.log" || refused=1
+    docker image tag "$before" "$server_image" || return 1
+    [[ $refused == 1 ]] && grep -q 'holds no runner files' "$work/reuse.log"
+}
+
 # The files that an image adds to the pinned base, or every file of an image without one.
 image_files() {
     docker save "$1" | python3 -c '
@@ -291,6 +316,7 @@ fi
 web_check server_image_leaves_out_state
 web_check server_image_adds_only_the_server_program
 web_check server_image_builds_without_the_runner
+web_check server_image_survives_a_plain_build
 web_check server_image_runs_unprivileged
 web_check server_image_runner_names_its_revision
 web_check server_image_has_no_shell

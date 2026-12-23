@@ -76,7 +76,7 @@ compose up -d --no-build --wait --wait-timeout 600 web
 compose exec -T web cat /data/caddy/pki/authorities/local/root.crt > "$data/website.crt.new"
 mv -f "$data/website.crt.new" "$data/website.crt"
 
-phase 'starting the local client'
+phase 'starting the local runner'
 # Only reuse a complete pair from this server image and host platform.
 runner_stamp() {
     local binary digest
