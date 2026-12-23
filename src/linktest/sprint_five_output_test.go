@@ -121,11 +121,14 @@ const (
 	sprintFiveOutputTimerTail = "\U0001F600 timer tail"
 )
 
+// The filler holds no character that begins a token or an escape. A runner that reconnects learns a
+// new token, and it masks the end of a piece that could still grow into that token.
 func sprintFiveOutputPrefix() []string {
+	const filler = "!$()*,.:;?@^{|}~"
 	frames := make([]string, sprintFiveOutputPressureFrames)
 	for i := range frames {
 		label := fmt.Sprintf("[%03d]", i)
-		frames[i] = label + strings.Repeat(string(rune('e'+i%20)), sprintFiveOutputPressureFrameBytes-len(label))
+		frames[i] = label + strings.Repeat(string(filler[i%len(filler)]), sprintFiveOutputPressureFrameBytes-len(label))
 	}
 	return frames
 }
@@ -2246,8 +2249,13 @@ func testSprintFiveOutputPressure(t *testing.T, stop bool) {
 			return len(sprintFiveJoinedText(sprintFiveAgentItems(items, 0))) >= len(whole)
 		})
 		f.waitAgent(t, lead, "the lead to be idle after the drain", sprintFiveIdle)
-		if sprintFiveJoinedText(sprintFiveAgentItems(items, 0)) != whole {
-			t.Fatal("The thread did not hold every byte that the agent wrote, in order.")
+		if got := sprintFiveJoinedText(sprintFiveAgentItems(items, 0)); got != whole {
+			same := 0
+			for same < min(len(got), len(whole)) && got[same] == whole[same] {
+				same++
+			}
+			t.Fatalf("The thread did not hold every byte that the agent wrote, in order: it holds %d bytes in %d items, want %d, and differs from byte %d.",
+				len(got), len(sprintFiveAgentItems(items, 0)), len(whole), same)
 		}
 		if got := f.checkpoints.accepted(lead); got != uint64(len(whole)) {
 			t.Fatalf("The runner accepted %d bytes, want all %d.", got, len(whole))
