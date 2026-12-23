@@ -27152,3 +27152,21 @@ Found on 2026-12-23 when Studio was used to change Studio. State: closed.
 What happened: `add_tasks` needs the identifier of the sprint, and only the answer of `plan_sprint` held it.
 A lead in a new conversation could read the tasks and the number of their sprint, but not that identifier.
 What changed: each task that `list_tasks` and `read_task` show names the identifier of its sprint.
+Limit: a sprint without tasks is not in that list. A lead that loses the answer of `plan_sprint` before the first task still cannot find it.
+
+## 2560. A worker that handed its task back could not take it again
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a test writer handed its task back with the test written and not committed.
+The lead assigned the same task to the same idle worker, and Studio refused with "The worker's assignment could not be verified".
+Studio looked for a claim of that worker on the task, and handing it back had removed the claim.
+The refusal also told the lead not to replace the worker, so the lead stopped.
+What changed: taking a task that was handed back is a new assignment, with every check of a new one.
+
+## 2561. The instructions of a worker told it to commit and also forbade the request that a commit needs
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a Codex worker's own sandbox shows the Git data of a worktree read-only, so `git commit` needs an approval.
+The instructions said to commit in the worker's own worktree, and also never to ask for a run outside the sandbox.
+The worker did not ask, and handed its work back without a commit.
+What changed: the builder and the test writer may request approval for `git add` and `git commit` in their own worktree, and for nothing else.

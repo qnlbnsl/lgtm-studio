@@ -93,7 +93,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 ## The board
 
 - The project's board holds its sprints and their tasks. The owner follows the work there, and on the Message board.
-- Plan each sprint with `plan_sprint`, and add its tasks with `add_tasks`. A task's brief stands alone, as a task file did.
+- Plan each sprint with `plan_sprint`, and add its tasks with `add_tasks`. A task's brief stands alone, as a task file did. To add to an earlier sprint, take its `sprint_id` from a task in `list_tasks`.
 - A build task names its tests task with `tests_task_id`, and then depends on it.
 - A task is ready when it is queued, every task it depends on is done, and no claimed task of the same sprint names one of its files. Give each set of files one writer.
 - Give a task with `start_worker` and the task, or with `assign_task` to a worker that holds none. A worker that holds no task may take the oldest ready task of its role.
