@@ -2,6 +2,7 @@ package modelpolicy
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -47,6 +48,44 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 		}
 		if !slices.Equal(request.Request.AuthorVendors, []string{"openai"}) || !slices.Equal(request.Request.AdditionalReviewerVendors, []string{"openai"}) {
 			t.Fatalf("The review did not derive its observed provider evidence: %v", request.Request)
+		}
+		// A worker whose start failed wrote nothing, so it is no author (issue 2567). Until its attempt
+		// has ended, or once it has reported a process, it keeps its place in the check.
+		unstarted, err := s.ResolveInTx(ctx, tx, ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.Builder, Area: md.Area("backend"), Complexity: md.Medium}, RunMode: "acp"}, TaskID: "subject", LaunchID: "unstarted", AssignmentID: "unstarted"})
+		if err != nil {
+			return err
+		}
+		if err = s.BindAssignment(ctx, tx, "unstarted", "unstarted-start", unstarted); err != nil {
+			return err
+		}
+		if _, err = s.TaskRequest(ctx, tx, "review"); !errors.Is(err, ErrAssignment) {
+			t.Fatalf("A review ignored an author whose start is still open: %v", err)
+		}
+		for _, state := range []string{"prepared", "uncertain", "started", "exhausted"} {
+			if _, err = tx.Exec(ctx, "UPDATE model_policy_attempts SET state=$2 WHERE resolution_id=$1", unstarted.Id, state); err != nil {
+				return err
+			}
+			if _, err = s.TaskRequest(ctx, tx, "review"); !errors.Is(err, ErrAssignment) {
+				t.Fatalf("A review ignored an unverified author with the attempt %s: %v", state, err)
+			}
+		}
+		for _, state := range []string{"refused", "ended"} {
+			if _, err = tx.Exec(ctx, "UPDATE model_policy_attempts SET state=$2 WHERE resolution_id=$1", unstarted.Id, state); err != nil {
+				return err
+			}
+			got, err := s.TaskRequest(ctx, tx, "review")
+			if err != nil || !slices.Equal(got.Request.AuthorVendors, []string{"openai"}) {
+				t.Fatalf("A worker that never started blocked the review with the attempt %s: %v %v", state, got.Request.AuthorVendors, err)
+			}
+		}
+		if _, err = tx.Exec(ctx, "UPDATE model_policy_assignments SET state='cancelled' WHERE agent_id='author'"); err != nil {
+			return err
+		}
+		if _, err = s.TaskRequest(ctx, tx, "review"); !errors.Is(err, ErrAssignment) {
+			t.Fatalf("A review started without any verified author: %v", err)
+		}
+		if _, err = tx.Exec(ctx, "UPDATE model_policy_assignments SET state='completed' WHERE agent_id='author'"); err != nil {
+			return err
 		}
 		if _, err = tx.Exec(ctx, "UPDATE model_policy_assignments SET state='blocked' WHERE task_id='subject'"); err != nil {
 			return err

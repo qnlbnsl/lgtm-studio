@@ -27206,3 +27206,14 @@ The Goal field shows its own name, and an open tool call shows its whole title a
 A recommendation is one of the marked choices, and an offline lead shows the lost connection before the stop.
 An ended worker is listed under Archived workers and not in its team.
 The old address of a project's Chat is no longer tested, because nothing with that address was released.
+
+## 2567. A worker that failed to start blocked every later review of its task
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+A second test writer could not start, because its branch was still in use.
+A third writer finished the task, and Studio then refused every reviewer.
+The message said that Studio could not verify the author assignments.
+The review checks that each author of a task ran on a known model, and the writer that never ran could not pass that check.
+What changed: a worker is no author when its start ended before a process ran and no process was observed.
+An author whose start is still open or whose outcome is unknown still blocks the review.
+A review still needs at least one verified author.

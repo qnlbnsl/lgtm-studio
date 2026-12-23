@@ -42,7 +42,7 @@ func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request,
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT a.agent_id,a.start_id,a.state,(t.id=$2 OR ($3 AND t.kind IN (1,2)))
+	rows, err := q.Query(ctx, `SELECT a.agent_id,a.start_id,a.resolution_id,a.state,(t.id=$2 OR ($3 AND t.kind IN (1,2)))
  FROM model_policy_assignments a JOIN tasks t ON t.id=a.task_id
  WHERE t.project_id=$1 AND t.id<>$4 AND (
   ((t.id=$2 OR ($3 AND t.kind IN (1,2))) AND (a.state IN ('active','completed') OR
@@ -81,7 +81,7 @@ WHERE t.id=$1 AND t.project_id=$2 AND t.kind=3 AND t.subject_task_id IS NULL
 		return err
 	}
 	rows, err := q.Query(ctx, `
-SELECT a.agent_id, a.start_id, a.state, t.kind <> 3
+SELECT a.agent_id, a.start_id, a.resolution_id, a.state, t.kind <> 3
 FROM model_policy_assignments a JOIN tasks t ON t.id=a.task_id
 WHERE t.project_id=$1 AND (t.sprint_id=$2 OR $3) AND t.id<>$4 AND (
   (t.kind<>3 AND (a.state IN ('active','completed') OR
@@ -100,12 +100,12 @@ WHERE t.project_id=$1 AND (t.sprint_id=$2 OR $3) AND t.id<>$4 AND (
 
 func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.Request, rows pgx.Rows) error {
 	type evidence struct {
-		agent, start, state string
-		author              bool
+		agent, start, resolution, state string
+		author                          bool
 	}
 	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (evidence, error) {
 		var e evidence
-		err := row.Scan(&e.agent, &e.start, &e.state, &e.author)
+		err := row.Scan(&e.agent, &e.start, &e.resolution, &e.state, &e.author)
 		return e, err
 	})
 	if err != nil {
@@ -123,6 +123,15 @@ func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.
 			if !e.author && errors.Is(err, ErrAssignment) {
 				continue
 			} // An unverified reservation supplies no independent-review evidence.
+			if errors.Is(err, ErrAssignment) {
+				never, readErr := s.neverStarted(ctx, q, e.agent, e.start, e.resolution)
+				if readErr != nil {
+					return readErr
+				}
+				if never {
+					continue
+				}
+			}
 			return err
 		}
 		vendor, err := s.observedVendor(ctx, q, e.agent, e.start)
@@ -143,6 +152,18 @@ func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.
 	slices.Sort(req.AuthorVendors)
 	slices.Sort(req.AdditionalReviewerVendors)
 	return nil
+}
+
+// neverStarted reports whether the start of an assignment ended before a process ran, so its agent
+// wrote nothing (issue 2567). Both records must agree: the attempt ended without a start, and no
+// process was observed. A start whose outcome is unknown is not enough.
+func (s *Service) neverStarted(ctx context.Context, q Querier, agent, start, resolution string) (bool, error) {
+	var ended bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_attempts WHERE resolution_id=$1 AND state IN ('ended','refused'))`, resolution).Scan(&ended); err != nil || !ended {
+		return false, err
+	}
+	observed, err := s.Selection(ctx, q, agent, start)
+	return err == nil && (observed == nil || len(observed.Observations) == 0), err
 }
 
 func (s *Service) observedVendor(ctx context.Context, q Querier, agent, start string) (string, error) {
