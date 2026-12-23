@@ -1721,7 +1721,7 @@ export declare const AddonKeyInjectionSchema: GenMessage<AddonKeyInjection>;
  */
 export declare type AddonRun = Message<"lgtm.v1.AddonRun"> & {
   /**
-   * machine, or server for shipped add-ons.
+   * machine, or browser for a shipped add-on. No add-on runs on the server.
    *
    * @generated from field: string where = 1;
    */

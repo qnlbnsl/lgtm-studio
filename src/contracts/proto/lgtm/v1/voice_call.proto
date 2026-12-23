@@ -1,5 +1,6 @@
 // A signed-in page opens one binary WebSocket at /lgtm.v1.Voice/Call.
 // Each message holds one frame. Closing the socket also ends the call.
+// The page and the provider exchange the audio directly. This socket carries no audio.
 syntax = "proto3";
 
 package lgtm.v1;
@@ -9,8 +10,8 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 message VoiceInput {
   oneof payload {
     VoiceStart start = 1;
-    // 24 kHz mono signed 16-bit little-endian samples, only after ready.
-    bytes audio = 2;
+    // One text event of the provider, as it arrived on the page. An event with audio ends the call.
+    string provider_event = 2;
     bool end = 3;
     VoiceReceipt receipt = 4;
   }
@@ -25,6 +26,8 @@ message VoiceStart {
   string previous_agent_id = 5;
   // The page disclosed hands-free questions, transfers and work instructions before the call.
   bool hands_free = 6;
+  // The WebRTC offer of the page: one audio track and one data channel, and no video.
+  string offer = 7;
 }
 
 // The page confirms a specific proposal. This may release scoped excerpts
@@ -39,8 +42,10 @@ message VoiceReceipt {
 message VoiceOutput {
   oneof payload {
     VoiceReady ready = 1;
-    bytes audio = 2;
-    bool interrupt = 3;
+    // The WebRTC answer of the provider. It comes once, before ready.
+    string answer = 2;
+    // One command that the page passes to the provider unchanged.
+    string provider_command = 3;
     VoiceCaption caption = 4;
     VoiceProposal proposal = 5;
     string error = 6;

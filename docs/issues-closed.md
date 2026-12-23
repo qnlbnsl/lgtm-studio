@@ -27070,3 +27070,22 @@ The harness then stayed signed out until the next scan.
 A requested scan is now answered by a description that was queued after the request.
 A passive scan still reuses a running description, and every scan still reuses a running installation.
 `TestRequestedScanDoesNotReuseAnEarlierDescription` protects this rule.
+
+## 2525. Built-in add-ons can still declare that they run on the server
+
+State: closed on 2026-12-23.
+On 2026-12-20, the owner decided that no add-on executes on the Studio server.
+The rule applies in all four [deployment modes](modes.md).
+
+The [manifest schema](../src/contracts/schemas/addon.schema.json) allows server execution.
+The [voice declarations](../src/server/internal/addons/voice.go) and the [control endpoint](../src/server/internal/addons/callers.go) use it.
+The earlier [add-on design](specs/2026-12-14-addon-interface.md) also allows this for bundled add-ons.
+
+Move [voice calls into the window](specs/2026-12-20-voice-in-the-window.md).
+Keep the authorized Model Context Protocol endpoint as a Studio service with its own switch.
+When those callers move, remove the server execution option from the contract and check that a manifest requesting it is refused.
+
+Closing note of 2026-12-23. A voice call connects the window to the provider, and the server exchanges only the offer and its answer.
+The control endpoint is a service of the server, so its manifest names no place to run.
+The manifest schema has no server option any more, and a manifest that asks for it is refused.
+Grok Voice left the catalog, because its connection still needs the server to carry the audio.

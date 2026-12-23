@@ -3,11 +3,11 @@ package voice
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
-	ws "github.com/gorilla/websocket"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	v "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/voice/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -27,10 +27,11 @@ Hands-free mode: send_instruction immediately routes explicit orders to do work 
 `
 
 type call struct {
-	db           *store.Store
-	tools        *tools
-	page         *websocket.Conn
-	upstream     *ws.Conn
+	db    *store.Store
+	tools *tools
+	page  *websocket.Conn
+	// connect signs in with the session settings and returns the provider's answer to the page's offer.
+	connect      func(context.Context, packet) (string, error)
 	voice        string
 	voices       []string
 	codec        codec
@@ -41,7 +42,6 @@ type call struct {
 	id              string
 	ready           bool
 	seen            map[string]bool
-	cancelled       map[string]bool
 	pending         map[string]decision
 	handsFree       bool
 	lastSpeech      time.Time
@@ -79,35 +79,15 @@ func (c *call) send(f *v.HostFrame) error {
 		return err
 	}
 	for _, p := range packets {
-		if err = c.upstream.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		data, err := json.Marshal(p)
+		if err != nil {
 			return err
 		}
-		if err = c.upstream.WriteJSON(p); err != nil {
+		if err = sendPage(c.page, &web.VoiceOutput{Payload: &web.VoiceOutput_ProviderCommand{ProviderCommand: string(data)}}); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// One bounded queue per socket. Only the call loop can change the codec or
-// write a message. On disconnect both readers are released by closing sockets.
-func receive(ctx context.Context, socket *ws.Conn) <-chan []byte {
-	ch := make(chan []byte, 4)
-	go func() {
-		defer close(ch)
-		for {
-			_, b, err := socket.ReadMessage()
-			if err != nil {
-				return
-			}
-			select {
-			case ch <- b:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return ch
 }
 
 func browserFrames(ctx context.Context, page *websocket.Conn, cancel context.CancelFunc) <-chan *web.VoiceInput {
@@ -139,7 +119,6 @@ func (c *call) run(parent context.Context, page <-chan *web.VoiceInput) error {
 		return err
 	}
 	c.seen = map[string]bool{}
-	c.cancelled = map[string]bool{}
 	c.pending = map[string]decision{}
 	if !c.active(ctx) {
 		return errors.New("inactive session")
@@ -157,11 +136,19 @@ func (c *call) run(parent context.Context, page <-chan *web.VoiceInput) error {
 	if !c.active(ctx) {
 		return errors.New("call cancelled before configuration")
 	}
-	if err := c.send(&v.HostFrame{Payload: &v.HostFrame_Configure{Configure: cfg}}); err != nil {
+	settings, err := c.codec.session(cfg)
+	if err != nil {
 		return err
 	}
+	reply, err := c.connect(ctx, settings)
+	if err != nil {
+		return err
+	}
+	// The page closes its connection to the provider when this socket closes.
 	defer c.send(&v.HostFrame{Payload: &v.HostFrame_Close{Close: &v.Close{}}})
-	upstream := receive(ctx, c.upstream)
+	if err := sendPage(c.page, &web.VoiceOutput{Payload: &web.VoiceOutput_Answer{Answer: reply}}); err != nil {
+		return err
+	}
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	startup := time.NewTimer(12 * time.Second)
@@ -188,18 +175,26 @@ func (c *call) run(parent context.Context, page <-chan *web.VoiceInput) error {
 			if !c.active(ctx) {
 				return errors.New("inactive call")
 			}
-			if !c.ready {
-				return errors.New("input before readiness")
-			}
 			switch x := in.Payload.(type) {
-			case *web.VoiceInput_Audio:
-				if len(x.Audio) == 0 || len(x.Audio) > 9600 || len(x.Audio)%2 != 0 {
-					return errors.New("bad microphone frame")
-				}
-				if err := c.send(&v.HostFrame{Payload: &v.HostFrame_Audio{Audio: &v.InputAudio{Pcm: x.Audio}}}); err != nil {
+			case *web.VoiceInput_ProviderEvent:
+				events, err := c.codec.decode([]byte(x.ProviderEvent))
+				if err != nil {
 					return err
 				}
+				for _, f := range events {
+					f.CallId = c.id
+					f.Generation = 1
+					if f.GetReady() != nil {
+						startup.Stop()
+					}
+					if err := c.event(ctx, f); err != nil {
+						return err
+					}
+				}
 			case *web.VoiceInput_Receipt:
+				if !c.ready {
+					return errors.New("input before readiness")
+				}
 				id := x.Receipt.ProposalId
 				d, ok := c.pending[id]
 				if !ok {
@@ -238,29 +233,6 @@ func (c *call) run(parent context.Context, page <-chan *web.VoiceInput) error {
 				}
 			default:
 				return errors.New("unexpected input")
-			}
-		case raw, ok := <-upstream:
-			if !c.active(ctx) {
-				return errors.New("inactive call")
-			}
-			if !ok {
-				return errors.New("voice provider disconnected")
-			}
-			events, err := c.codec.decode(raw)
-			if err != nil {
-				return err
-			}
-			for _, f := range events {
-				// Adapter instances and queues are private to one call. A replaced
-				// connection cannot publish to its successor, even if IDs match.
-				f.CallId = c.id
-				f.Generation = 1
-				if f.GetReady() != nil {
-					startup.Stop()
-				}
-				if err := c.event(ctx, f); err != nil {
-					return err
-				}
 			}
 		}
 	}
@@ -306,14 +278,6 @@ func (c *call) event(ctx context.Context, f *v.ProviderFrame) error {
 		}
 		c.ready = true
 		out.Payload = &web.VoiceOutput_Ready{Ready: &web.VoiceReady{Voice: c.voice, Voices: c.voices}}
-	case *v.ProviderFrame_Audio:
-		if c.cancelled[x.Audio.ResponseId] {
-			return nil
-		}
-		out.Payload = &web.VoiceOutput_Audio{Audio: x.Audio.Pcm}
-	case *v.ProviderFrame_Interrupt:
-		c.cancelled[x.Interrupt.ResponseId] = true
-		out.Payload = &web.VoiceOutput_Interrupt{Interrupt: true}
 	case *v.ProviderFrame_Transcript:
 		t := x.Transcript
 		if t.ResponseId == "" && strings.TrimSpace(t.Text) != "" {

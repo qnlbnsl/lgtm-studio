@@ -57,7 +57,7 @@
     },
     "network": {"type": "array", "items": {"$ref": "#/$defs/network"}, "maxItems": 4},
     "key": {"$ref": "#/$defs/key"},
-    "run": {"oneOf": [{"$ref": "#/$defs/serverRun"}, {"$ref": "#/$defs/machineRun"}]},
+    "run": {"oneOf": [{"$ref": "#/$defs/windowRun"}, {"$ref": "#/$defs/machineRun"}]},
     "provides": {"$ref": "#/$defs/provides"}
   },
   "required": ["schema", "id", "name", "kind", "version", "line", "by", "studio", "may", "provides"],
@@ -73,7 +73,9 @@
     {
       "if": {"properties": {"kind": {"const": "voice"}}, "required": ["kind"]},
       "then": {
-        "properties": {"provides": {"properties": {"centers": false, "widgets": false, "bots": false, "services": false}}},
+        "properties": {
+          "provides": {"properties": {"centers": false, "widgets": false, "bots": false, "services": false}}
+        },
         "required": ["provides"]
       }
     },
@@ -96,8 +98,7 @@
     {
       "if": {"properties": {"id": {"pattern": "^studio(?:-|$)"}}, "required": ["id"]},
       "then": {
-        "properties": {"by": {"const": "LGTM Studio"}, "run": {"$ref": "#/$defs/serverRun"}},
-        "required": ["run"]
+        "properties": {"by": {"const": "LGTM Studio"}, "run": {"$ref": "#/$defs/windowRun"}}
       },
       "else": {
         "properties": {"run": {"$ref": "#/$defs/machineRun"}, "provides": {"properties": {"services": false}}}
@@ -179,9 +180,9 @@
       "required": ["label", "vendor"],
       "additionalProperties": false
     },
-    "serverRun": {
+    "windowRun": {
       "type": "object",
-      "properties": {"where": {"const": "server"}},
+      "properties": {"where": {"const": "browser"}},
       "required": ["where"],
       "additionalProperties": false
     },

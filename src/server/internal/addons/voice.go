@@ -9,13 +9,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Only shipped voice add-ons can use the server's provider credentials.
+// Only shipped voice add-ons can use the provider credentials. A provider belongs here once a page
+// can connect to it directly, because the server carries no audio.
 var voiceProviders = []struct {
 	id, name, vendor, host string
 	names                  []string
 }{
 	{"studio-chatgpt-voice", "GPT Live", "OpenAI", "api.openai.com", []string{"marin", "cedar", "coral", "ash", "ballad", "alloy", "sage"}},
-	{"studio-grok-voice", "Grok Voice", "xAI", "api.grok.com", []string{"eve", "leo", "ara", "rex", "iris", "atlas", "luna"}},
 }
 
 func voiceAddons() []*web.Addon {
@@ -27,7 +27,7 @@ func voiceAddons() []*web.Addon {
 			May:      []string{"microphone", "conversation.read", "agents.message"},
 			Network:  []*web.AddonNetwork{{Host: p.host, To: p.vendor, Sends: "Call audio, transcripts, authorized agent messages and work status"}},
 			Key:      &web.ManifestKey{Label: p.vendor + " API key", Vendor: p.vendor, Pattern: proto.String(`^\S+$`)},
-			Run:      &web.AddonRun{Where: "server"},
+			Run:      &web.AddonRun{Where: "browser"},
 			Provides: &web.AddonContributions{Composer: []*web.ComposerContribution{{Id: "talk", Does: "talk", Speaks: true, Voices: slices.Clone(p.names)}}},
 		}
 		result = append(result, &web.Addon{Id: p.id, Manifest: m, Shipped: true, Listed: true})

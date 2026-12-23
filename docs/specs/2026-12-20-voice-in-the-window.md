@@ -2,7 +2,9 @@
 
 On 2026-12-20, the owner chose to run voice as an add-on on the device showing Studio.
 This design changes where the call runs in the [lead voice design](2026-12-18-lead-voice-design.md).
-It records the intended behavior. It does not describe a shipped change.
+It records the intended behavior.
+GPT Live has worked this way since 2026-12-23. A call to the real provider on a Mac is not verified yet.
+Grok Voice left the catalog on the same day, because its connection still needs the server to carry the audio.
 
 ## What the user controls
 

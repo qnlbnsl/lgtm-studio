@@ -3,10 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { VoiceInputSchema, VoiceOutputSchema, type VoiceOutput } from '@lgtm/api/voice_call';
 import { exact, plan, signIn, text } from './support';
 
-// The call needs a microphone. Chromium's fake device stands in for one, and the page stands in for the provider.
+// The call needs a microphone. Chromium's fake device stands in for one, and a second WebRTC peer in the page stands in
+// for the provider.
 test.use({
   permissions: ['microphone'],
-  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
+  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--allow-loopback-in-peer-connection'] },
 });
 
 async function createProject(page: Page): Promise<string> {
@@ -24,14 +25,37 @@ const shot = async (page: Page, name: string) => {
   if (process.env.LGTM_REAL_SERVER_OUTPUT) await page.screenshot({ path: test.info().outputPath(name + '.png') });
 };
 
-// Half a second of a tone, as the provider's 24 kHz PCM16 audio.
-function tone() {
-  const samples = 12000;
-  const bytes = new Uint8Array(samples * 2);
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < samples; i++) view.setInt16(i * 2, Math.round(Math.sin(i / 8) * 12000), true);
-  return bytes;
+// The provider's half of the call: it answers the offer, speaks a tone when it is told to, and counts what it hears.
+async function answerOffer(page: Page, offer: string) {
+  return page.evaluate(async (sdp) => {
+    const peer = new RTCPeerConnection();
+    const audio = new AudioContext();
+    const speaker = audio.createMediaStreamDestination();
+    const provider = {
+      said: [] as string[],
+      speak() { const tone = audio.createOscillator(); tone.connect(speaker); tone.start(); },
+      async packets() {
+        let count = 0;
+        (await peer.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'audio') count += r.packetsReceived; });
+        return count;
+      },
+    };
+    (window as unknown as { provider: typeof provider }).provider = provider;
+    peer.ondatachannel = ({ channel }) => {
+      channel.onmessage = ({ data }) => { provider.said.push(JSON.parse(data).type); };
+      channel.onopen = () => channel.send(JSON.stringify({ type: 'session.started', session: { instructions: 'private' } }));
+      if (channel.readyState === 'open') channel.onopen(new Event('open') as RTCDataChannelEvent & Event);
+    };
+    await peer.setRemoteDescription({ type: 'offer', sdp });
+    peer.addTrack(speaker.stream.getAudioTracks()[0]!, speaker.stream);
+    await peer.setLocalDescription(await peer.createAnswer());
+    if (peer.iceGatheringState !== 'complete') await new Promise<void>((done) => {
+      peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === 'complete') done(); };
+    });
+    return peer.localDescription!.sdp;
+  }, offer);
 }
+type Provider = { said: string[]; speak(): void; packets(): Promise<number> };
 
 test('The voice button greys out without an add-on, and the call bar starts, speaks and asks in the waiting answers', async ({ page, request }) => {
   await signIn(page);
@@ -65,7 +89,10 @@ test('The voice button greys out without an add-on, and the call bar starts, spe
       received.push(input.case ?? '');
       if (input.case === 'start') {
         leadId = input.value.agentId;
-        send({ case: 'ready', value: { voice: 'marin', voices: ['marin'] } });
+        void answerOffer(page, input.value.offer).then((value) => send({ case: 'answer', value }));
+      } else if (input.case === 'providerEvent') {
+        received.push(input.value);
+        if (JSON.parse(input.value).type === 'session.started') send({ case: 'ready', value: { voice: 'marin', voices: ['marin'] } });
       } else if (input.case === 'receipt') {
         received.push('receipt:' + input.value.proposalId + ':' + input.value.accepted);
       }
@@ -93,13 +120,17 @@ test('The voice button greys out without an add-on, and the call bar starts, spe
   await bar.getByRole('button', { name: 'Start', ...exact }).click();
   const end = bar.getByRole('button', { name: 'End call', ...exact });
   await expect(end).toBeVisible();
-  expect(received).toContain('start');
+  await expect.poll(() => received).toContain('start');
   await expect(bar.getByRole('status')).toHaveText('Listening');
   await expect(button).toHaveAccessibleName('Voice call on');
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await expect(button).toHaveAttribute('aria-disabled', 'true');
 
-  send({ case: 'audio', value: tone() });
+  // The provider hears the microphone and speaks over the direct connection. The server gets text only.
+  const provider = <T,>(ask: (p: Provider) => T) => page.evaluate(`(${ask})(window.provider)`) as Promise<Awaited<T>>;
+  await expect.poll(() => provider((p) => p.packets())).toBeGreaterThan(10);
+  expect(received).toContain('{"type":"session.started"}');
+  await provider((p) => p.speak());
   await expect.poll(() => bar.evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--lead') || 0))).toBeGreaterThan(0.05);
   await shot(page, 'voice-speaking');
 
@@ -118,6 +149,7 @@ test('The voice button greys out without an add-on, and the call bar starts, spe
   await expect.poll(() => received).toContain('receipt:share-1:true');
 
   await end.click();
+  await expect.poll(() => provider((p) => p.said)).toContain('session.close');
   await expect(bar).toHaveCount(0);
   await expect(button).not.toHaveAttribute('aria-pressed', 'true');
 });

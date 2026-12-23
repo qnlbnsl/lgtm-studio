@@ -5730,7 +5730,7 @@ Today only the built-in voice add-ons can run, so the risk is limited to their o
 Outside voice add-ons must stay unavailable until Studio verifies and isolates them, as the voice design requires.
 That work should also decide which tool requests still need a question card in the waiting answers.
 Sharing messages from another chat already needs one.
-Where: `src/server/internal/voice/call.go` and `src/frontend/src/screens/lead-voice.tsx`.
+Where: `src/server/internal/voice/call.go` and `src/client/ui/src/screens/lead-voice.tsx`.
 
 ## 2472. The call no longer shows its warning before it starts
 
@@ -6240,19 +6240,6 @@ Recapturing the screen must preserve that edit and still accept changes inherite
 The fix is in `deploy/editor/install.mjs`.
 The save and recapture check is in `deploy/openpencil-tools/ui-verify.mjs`.
 It does not block the move.
-
-## 2525. Built-in add-ons can still declare that they run on the server
-
-On 2026-12-20, the owner decided that no add-on executes on the Studio server.
-The rule applies in all four [deployment modes](modes.md).
-
-The [manifest schema](../src/contracts/schemas/addon.schema.json) allows server execution.
-The [voice declarations](../src/server/internal/addons/voice.go) and the [control endpoint](../src/server/internal/addons/callers.go) use it.
-The earlier [add-on design](specs/2026-12-14-addon-interface.md) also allows this for bundled add-ons.
-
-Move [voice calls into the window](specs/2026-12-20-voice-in-the-window.md).
-Keep the authorized Model Context Protocol endpoint as a Studio service with its own switch.
-When those callers move, remove the server execution option from the contract and check that a manifest requesting it is refused.
 
 ## 2526. Open requests can lead to a cancelled question
 

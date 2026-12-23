@@ -24,28 +24,43 @@ class FakeSocket {
     this.onmessage({ data: toBinary(VoiceOutputSchema, create(VoiceOutputSchema, { payload })).slice().buffer });
   }
 }
+// The connection to the provider. Its data channel is open from the start.
+class FakePeer extends EventTarget {
+  static peers: FakePeer[] = [];
+  iceGatheringState = 'complete';
+  connectionState = 'new';
+  localDescription?: { sdp: string };
+  answer?: string;
+  sender = { replaceTrack: vi.fn(async (_track: unknown) => {}) };
+  channel = Object.assign(new EventTarget(), { readyState: 'open', send: vi.fn((_text: string) => {}) });
+  close = vi.fn();
+  constructor() { super(); FakePeer.peers.push(this); }
+  addTransceiver() { return { sender: this.sender }; }
+  createDataChannel() { return this.channel; }
+  async createOffer() { return { type: 'offer', sdp: 'v=0 offer' }; }
+  async setLocalDescription(offer: { sdp: string }) { this.localDescription = offer; }
+  async setRemoteDescription(answer: { sdp: string }) { this.answer = answer.sdp; }
+  provider(event: object | string) {
+    this.channel.dispatchEvent(new MessageEvent('message', { data: typeof event === 'string' ? event : JSON.stringify(event) }));
+  }
+}
 const ready = (voice = 'marin') => create(VoiceOutputSchema, { payload: { case: 'ready', value: { voice } } }).payload;
 
 function setup() {
   FakeSocket.connections = [];
+  FakePeer.peers = [];
   const track = { enabled: true, stop: vi.fn(), addEventListener: vi.fn() };
-  const stream = { getTracks: () => [track] };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const media = vi.fn(async () => stream);
-  const port = { onmessage: (_e: { data: ArrayBuffer }) => {}, close: vi.fn() };
-  const stop = vi.fn();
   const close = vi.fn(async () => {});
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: media } });
-  vi.stubGlobal('AudioWorkletNode', class { port = port; disconnect() {} connect() {} });
-  const addModule = vi.fn(async () => {});
+  vi.stubGlobal('RTCPeerConnection', FakePeer);
   vi.stubGlobal('AudioContext', class {
-    sampleRate = 24000; currentTime = 0; audioWorklet = { addModule };
     close = close;
     resume = async () => {};
     createAnalyser() { return { connect() {}, disconnect() {}, getFloatTimeDomainData(samples: Float32Array) { samples.fill(0); } }; }
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-    createBuffer() { return { getChannelData: () => new Float32Array(2), duration: 1 }; }
-    createBufferSource() { return { connect() {}, start() {}, stop }; }
   });
   const controller = new AbortController();
   const change = vi.fn();
@@ -53,7 +68,8 @@ function setup() {
   call.start({ agentId: 'a', provider: 'studio-chatgpt-voice' });
   const socket = FakeSocket.connections[0]!;
   socket.onopen();
-  return { socket, track, port, media, call, controller, stop, close, change, stream, addModule };
+  const peer = FakePeer.peers[0]!;
+  return { socket, peer, track, media, call, controller, close, change, stream };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -110,14 +126,6 @@ it.each([
   expect(f.media).not.toHaveBeenCalled();
 });
 
-it('distinguishes an audio module failure from permission denial', async () => {
-  const f = setup();
-  f.addModule.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
-  f.socket.receive(ready());
-  await vi.waitFor(() => expect(f.change).toHaveBeenCalledWith({ case: 'error', value: expect.stringMatching(/audio processor/) }));
-  expect(f.media).not.toHaveBeenCalled();
-});
-
 it('explains how to reconnect for voice before contacting the provider on an insecure page', () => {
   vi.stubGlobal('isSecureContext', false);
   vi.stubGlobal('navigator', {});
@@ -130,25 +138,56 @@ it('explains how to reconnect for voice before contacting the provider on an ins
   expect(socket).not.toHaveBeenCalled();
 });
 
-it('opens the microphone only after ready, gates muted audio, interrupts playback, and closes on sign-out', async () => {
+it('opens the microphone only after ready, mutes it, and ends both connections on sign-out', async () => {
   const f = setup();
+  await vi.waitFor(() => expect(f.socket.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'a', offer: 'v=0 offer' } }));
+  f.socket.receive({ case: 'answer', value: 'v=0 answer' });
+  await vi.waitFor(() => expect(f.peer.answer).toBe('v=0 answer'));
   expect(f.media).not.toHaveBeenCalled();
-  expect(f.socket.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'a' } });
+  expect(f.peer.sender.replaceTrack).not.toHaveBeenCalled();
   f.socket.receive(ready());
-  await vi.waitFor(() => expect(f.call.live).toBe(true));
-  f.port.onmessage({ data: new ArrayBuffer(4) });
-  expect(f.socket.sent[1]?.payload.case).toBe('audio');
+  await vi.waitFor(() => expect(f.peer.sender.replaceTrack).toHaveBeenCalledWith(f.track));
+  expect(f.call.live).toBe(true);
   f.call.mute(true);
   expect(f.track.enabled).toBe(false);
-  f.port.onmessage({ data: new ArrayBuffer(4) });
-  expect(f.socket.sent.length).toBe(2);
-  f.socket.receive({ case: 'audio', value: new Uint8Array(4) });
-  f.socket.receive({ case: 'interrupt', value: true });
-  expect(f.stop).toHaveBeenCalledTimes(1);
   f.controller.abort();
+  expect(f.socket.sent.at(-1)?.payload.case).toBe('end');
   expect(f.socket.readyState).toBe(3);
+  expect(f.peer.channel.send).toHaveBeenCalledWith('{"type":"session.close"}');
+  expect(f.peer.sender.replaceTrack).toHaveBeenLastCalledWith(null);
   expect(f.track.stop).toHaveBeenCalledOnce();
   expect(f.close).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(f.peer.close).toHaveBeenCalled());
+});
+
+it('passes only the text events that Studio acts on, and its commands back', async () => {
+  const f = setup();
+  await vi.waitFor(() => expect(f.socket.sent.length).toBe(1));
+  const events = () => f.socket.sent.flatMap(({ payload }) => payload.case === 'providerEvent' ? [payload.value] : []);
+  f.peer.provider({ type: 'session.started', session: { instructions: 'private' } });
+  f.peer.provider({ type: 'session.output_audio.delta', delta: 'AAE=' });
+  f.peer.provider({ type: 'response.event', event: { type: 'response.output_text.delta', delta: 'x' } });
+  const heard = { type: 'session.input_transcript.delta', delta: 'hello', start_ms: 1, end_ms: 2 };
+  const asked = { type: 'response.event', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c' } } };
+  f.peer.provider(heard);
+  f.peer.provider(asked);
+  expect(events()).toEqual(['{"type":"session.started"}', JSON.stringify(heard), JSON.stringify(asked)]);
+  f.socket.receive({ case: 'providerCommand', value: '{"type":"response.create"}' });
+  expect(f.peer.channel.send).toHaveBeenCalledWith('{"type":"response.create"}');
+  f.peer.provider('not JSON');
+  expect(f.change).toHaveBeenCalledWith({ case: 'error', value: expect.any(String) });
+  expect(f.socket.readyState).toBe(3);
+});
+
+it('ends the call when the connection to the provider is lost', async () => {
+  const f = setup();
+  f.socket.receive(ready());
+  await vi.waitFor(() => expect(f.call.live).toBe(true));
+  f.peer.connectionState = 'failed';
+  f.peer.dispatchEvent(new Event('connectionstatechange'));
+  expect(f.call.live).toBe(false);
+  expect(f.track.stop).toHaveBeenCalledOnce();
+  expect(f.socket.readyState).toBe(3);
 });
 
 it('retains the old call on a refused handoff and discards the old speaker after success', async () => {
@@ -164,6 +203,9 @@ it('retains the old call on a refused handoff and discards the old speaker after
   FakeSocket.connections[2]!.receive(ready('coral'));
   expect(f.socket.readyState).toBe(3);
   expect(f.media).toHaveBeenCalledOnce();
+  // The one microphone moves to the new speaker.
+  expect(f.peer.sender.replaceTrack).toHaveBeenLastCalledWith(null);
+  expect(FakePeer.peers[2]!.sender.replaceTrack).toHaveBeenCalledWith(f.track);
   f.change.mockClear();
   f.socket.receive({ case: 'error', value: 'Old connection' });
   expect(f.change).not.toHaveBeenCalled();
@@ -199,7 +241,7 @@ it.each([
   f.call.close();
   vi.mocked(watchAddons).mockReturnValue({ addons: [
     { id: 'studio-chatgpt-voice', shipped: true, manifest: { kind: 'voice', provides: { composer: [{ does: 'talk', speaks: true, voices: ['marin'] }] }, name: 'GPT Live', key: {vendor: 'OpenAI'} }, installed: {effective: 'on'} },
-    { id: 'studio-grok-voice', shipped: true, manifest: { kind: 'voice', provides: { composer: [{ does: 'talk', speaks: true, voices: ['marin'] }] }, name: 'Grok Voice' }, installed: {effective: 'needs_key'} },
+    { id: 'studio-other-voice', shipped: true, manifest: { kind: 'voice', provides: { composer: [{ does: 'talk', speaks: true, voices: ['marin'] }] }, name: 'Other Voice' }, installed: {effective: 'needs_key'} },
   ] } as any);
   const sendMessage = vi.fn(async () => ({item: 33n}));
   const listThreadItems = vi.fn(async () => ({ items: [{ number: 8n, content: { case: 'text', value: 'Full original message' } }] }));
@@ -235,13 +277,13 @@ it.each([
     await vi.waitFor(() => expect(button('Voice settings')).toBeTruthy());
     button('Voice settings').click();
     await vi.waitFor(() => expect(el.textContent).toContain('GPT Live'));
-    expect(el.textContent).not.toContain('Grok');
+    expect(el.textContent).not.toContain('Other Voice');
     expect(f.media).not.toHaveBeenCalled();
     button('Start').click();
     await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(2));
     const ws = FakeSocket.connections[1]!;
     ws.onopen();
-    expect(ws.sent[0]?.payload).toMatchObject({ case: 'start', value: { handsFree: true } });
+    await vi.waitFor(() => expect(ws.sent[0]?.payload).toMatchObject({ case: 'start', value: { handsFree: true } }));
     ws.receive(ready());
     await vi.waitFor(() => expect(el.textContent).toContain('Listening'));
     const dispatch = create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
@@ -283,7 +325,7 @@ it.each([
     await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(3));
     const other = FakeSocket.connections[2]!;
     other.onopen();
-    expect(other.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'b', previousAgentId: 'a', previousVoice: 'marin' } });
+    await vi.waitFor(() => expect(other.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'b', previousAgentId: 'a', previousVoice: 'marin' } }));
     expect(onNavigate).not.toHaveBeenCalled();
     other.receive(ready('coral'));
     await vi.waitFor(() => expect(el.querySelector('.voice-who')?.textContent).toBe('Team 4 · Delivery · Repo'));
@@ -297,7 +339,7 @@ it.each([
     await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(4));
     const back = FakeSocket.connections[3]!;
     back.onopen();
-    expect(back.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'a', previousAgentId: '', previousVoice: 'coral' } });
+    await vi.waitFor(() => expect(back.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'a', previousAgentId: '', previousVoice: 'coral' } }));
     back.receive(ready());
     await vi.waitFor(() => expect(el.querySelector('.voice-who')?.textContent).toBe('Alice'));
     expect(onNavigate).toHaveBeenLastCalledWith(origin, returnHash.slice(1));
@@ -310,8 +352,6 @@ it.each([
     await vi.waitFor(() => expect(button('End call')).toBeTruthy());
     expect(back.readyState).toBe(1);
     expect(f.track.enabled).toBe(true);
-    f.port.onmessage({ data: new ArrayBuffer(4) });
-    expect(back.sent.at(-1)?.payload.case).toBe('audio');
     screen('different');
     button('Mute').click();
     expect(f.track.enabled).toBe(false);

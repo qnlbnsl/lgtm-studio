@@ -2,7 +2,8 @@
 
 Studio owns lead selection, access, confirmations and tool execution.
 The add-on translates between the provider and the [voice protocol](proto/lgtm/voice/v1/voice.proto).
-The first providers ship with Studio in both personal and shared installations.
+The first provider ships with Studio in both personal and shared installations.
+That provider exchanges its audio with the window directly, so the audio frames below are for an add-on that carries audio itself.
 The protocol defines the messages an add-on may exchange.
 It grants no installation rights.
 

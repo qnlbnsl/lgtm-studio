@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	ws "github.com/gorilla/websocket"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -21,9 +20,7 @@ import (
 func provider(id string) (string, codec, error) {
 	switch id {
 	case "studio-chatgpt-voice":
-		return "wss://api.openai.com/v1/live/sessions", newLive(), nil
-	case "studio-grok-voice":
-		return "wss://api.grok.com/v1/realtime?model=grok-voice-3.0", newGrok(), nil
+		return "https://api.openai.com/v1/live/sessions", newLive(), nil
 	}
 	return "", nil, errors.New("unknown voice provider")
 }
@@ -33,11 +30,11 @@ type server struct {
 	sessions *auth.Sessions
 	addons   *addons.Service
 	shutdown context.Context
-	dial     func(context.Context, string, string) (*ws.Conn, error)
+	signIn   func(ctx context.Context, address, key string, session packet, offer string) (string, error)
 }
 
 func New(db *store.Store, sessions *auth.Sessions, catalog *addons.Service, shutdown context.Context) http.Handler {
-	return &server{db, sessions, catalog, shutdown, dialProvider}
+	return &server{db, sessions, catalog, shutdown, signIn}
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +52,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		stop := context.AfterFunc(s.shutdown, cancel)
 		defer stop()
-		page.MaxPayloadBytes = 16384
+		page.MaxPayloadBytes = 2 * maxDescription
 		fail := func(reason string) {
 			_ = sendPage(page, &web.VoiceOutput{Payload: &web.VoiceOutput_Error{Error: reason}})
 		}
@@ -74,6 +71,11 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		address, adapter, err := provider(start.Provider)
 		if err != nil {
 			fail("Choose an installed voice provider.")
+			return
+		}
+		// The offer is the only part of the session that the page chooses.
+		if checkOffer(start.Offer) != nil {
+			fail("Start the voice call again.")
 			return
 		}
 		speaker, err := lookupLead(ctx, s.db, start.AgentId)
@@ -99,21 +101,23 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail("The voice session is no longer available.")
 			return
 		}
-		dial, stopDial := context.WithTimeout(ctx, 8*time.Second)
-		upstream, err := s.dial(dial, address, key)
-		stopDial()
-		if err != nil {
-			fail(err.Error())
-			return
+		var refused error
+		connect := func(ctx context.Context, session packet) (string, error) {
+			ctx, stop := context.WithTimeout(ctx, 8*time.Second)
+			defer stop()
+			reply, err := s.signIn(ctx, address, key, session, start.Offer)
+			refused = err
+			return reply, err
 		}
-		defer upstream.Close()
-		upstream.SetReadLimit(1 << 20)
-		c := &call{db: s.db, handsFree: start.HandsFree, tools: newTools(speaker, start.PreviousAgentId), page: page, upstream: upstream,
+		c := &call{db: s.db, handsFree: start.HandsFree, tools: newTools(speaker, start.PreviousAgentId), page: page, connect: connect,
 			voice: name, voices: addons.VoiceNames(start.Provider), codec: adapter, active: active}
 		c.recheck = func(ctx context.Context) bool {
 			return s.sessions.Check(ctx, verifier) == nil && s.addons.VoiceActive(ctx, start.Provider, revision)
 		}
-		if err = c.run(ctx, incoming); err != nil && ctx.Err() == nil {
+		err = c.run(ctx, incoming)
+		if refused != nil && ctx.Err() == nil {
+			fail(refused.Error())
+		} else if err != nil && ctx.Err() == nil {
 			fail("The voice call ended. Check the provider and conversation, then try again.")
 		}
 	}).ServeHTTP(w, r)

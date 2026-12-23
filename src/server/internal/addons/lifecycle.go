@@ -94,7 +94,7 @@ func (d *state) installation(a *web.Addon) *web.Installation {
 		label = "Local folder"
 	}
 	where := "browser"
-	if a.Id == "studio-mcp" || a.Shipped && a.Manifest.Kind == "voice" {
+	if a.Id == "studio-mcp" {
 		where = "server"
 	}
 	return &web.Installation{Origin: origin, SourceLabel: label, MadeByMe: folder, Version: a.Manifest.Version, Desired: "off", RunsOn: &web.AddonLocation{Where: where}}

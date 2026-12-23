@@ -6,8 +6,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// The page sends a start request and microphone frames. Provider proposals can
-// only flow toward the page, never back into a privileged server operation.
+// The page sends a start request and the text events of the provider. Provider proposals can only
+// flow toward the page, never back into a privileged server operation, and no field carries audio.
 func TestVoiceBrowserDirections(t *testing.T) {
 	t.Parallel()
 	voices := newMessage(t, "lgtm.v1.ComposerContribution").Descriptor().Fields().ByName("voices")
@@ -15,8 +15,8 @@ func TestVoiceBrowserDirections(t *testing.T) {
 		t.Fatal("the add-on must advertise selectable voice identifiers")
 	}
 	for name, fields := range map[string][]string{
-		"VoiceInput":  {"start", "audio", "end", "receipt"},
-		"VoiceOutput": {"ready", "audio", "interrupt", "caption", "proposal", "error"},
+		"VoiceInput":  {"start", "provider_event", "end", "receipt"},
+		"VoiceOutput": {"ready", "answer", "provider_command", "caption", "proposal", "error"},
 	} {
 		m := newMessage(t, "lgtm.v1."+name).Descriptor()
 		union := m.Oneofs().ByName("payload")

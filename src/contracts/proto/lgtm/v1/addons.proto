@@ -413,7 +413,7 @@ message AddonKeyInjection {
 }
 
 message AddonRun {
-  // machine, or server for shipped add-ons.
+  // machine, or browser for a shipped add-on. No add-on runs on the server.
   string where = 1;
   optional string node = 2;
   optional string entry = 3;

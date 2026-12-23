@@ -383,7 +383,6 @@
   "voice.no_microphone": "No microphone was found. Connect a microphone and select it as your sound input.",
   "voice.microphone_failed": "Studio could not start the microphone. Check your sound input and close other apps that may be using it.",
   "voice.microphone_ended": "The microphone disconnected or stopped. Check your sound input and start another call.",
-  "voice.processor_failed": "Studio could not start the audio processor. Reload Studio and try again.",
   "addons.shared.microphone": "Use the microphone during a voice call",
   "addons.shared.read_conversation": "Read the conversation it speaks in",
   "addons.shared.unknown_permission": "Permission: {permission}",

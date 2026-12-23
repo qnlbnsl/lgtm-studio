@@ -3921,7 +3921,7 @@ func (x *AddonKeyInjection) GetFormat() string {
 
 type AddonRun struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// machine, or server for shipped add-ons.
+	// machine, or browser for a shipped add-on. No add-on runs on the server.
 	Where         string  `protobuf:"bytes,1,opt,name=where,proto3" json:"where,omitempty"`
 	Node          *string `protobuf:"bytes,2,opt,name=node,proto3,oneof" json:"node,omitempty"`
 	Entry         *string `protobuf:"bytes,3,opt,name=entry,proto3,oneof" json:"entry,omitempty"`
