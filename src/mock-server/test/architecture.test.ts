@@ -17,7 +17,7 @@ import { docksideModel, fieldnotesModel } from '../src/architecture-sample.ts';
 import { architectureSample as sample, architectureWorkspace, sourceText } from '../src/architecture-workspace.ts';
 import type { GraphFixture } from '../src/architecture-fixture.ts';
 
-const meta = { id: 'graph-test', repositoryId: 'test', jobId: 'job', createdAt: 0, revision: 'a'.repeat(40), agentReviewed: true, clientId: 'c', clientName: 'Client' };
+const meta = { id: 'graph-test', repositoryId: 'test', jobId: 'job', createdAt: 0, revision: 'a'.repeat(40), agentReviewed: true, runnerId: 'c', runnerName: 'Runner' };
 const graph = (corrections: Correction[] = [], changes: { path: string; change: string }[] = []) => buildGraph(docksideModel(), { ...meta, changes }, corrections);
 const ids = (cards: { id: string }[]) => cards.map((card) => card.id);
 const correction = (more: Partial<Correction>): Correction => ({ id: 'c1', kind: CorrectionKind.RENAME, itemId: '', toItemId: '', text: '', status: Status.UNSPECIFIED, linkKind: LinkKind.UNSPECIFIED, applied: false, ...more });
@@ -296,7 +296,7 @@ test('opening and reading start no job: only one repository has a graph, and the
   assert.equal(saved.graph!.title, 'Dockside');
   assert.equal(saved.graph!.agentReviewed, true);
   assert.equal(saved.job, undefined);
-  assert.deepEqual([saved.freshness!.stale, saved.freshness!.clientOnline, saved.freshness!.checked], [false, true, true]);
+  assert.deepEqual([saved.freshness!.stale, saved.freshness!.runnerOnline, saved.freshness!.checked], [false, true, true]);
   assert.ok(saved.chatId && saved.agentId);
   for (const id of [sample.fresh.id, sample.small.id, 'a-repository-nobody-named']) {
     const state = await stateOf(api, id);
@@ -325,7 +325,7 @@ test('a job with an agent runs through its stages once, cannot be started twice,
   await assert.rejects(api.startArchitectureAnalysis({ repositoryId }, key()), refuses(Code.InvalidArgument));
   assert.equal(control.jobs().length, 0);
   const first = await api.startArchitectureAnalysis(request, key('start-1'));
-  assert.deepEqual([first.alreadyRunning, first.job!.state, first.job!.stage, first.job!.filesDone, first.job!.useAgent, first.job!.clientName], [false, JobState.RUNNING, Stage.SCANNING, 0, true, 'Workbench']);
+  assert.deepEqual([first.alreadyRunning, first.job!.state, first.job!.stage, first.job!.filesDone, first.job!.useAgent, first.job!.runnerName], [false, JobState.RUNNING, Stage.SCANNING, 0, true, 'Workbench']);
   // The same request key returns the same job, and another key while the job runs starts nothing.
   const again = await api.startArchitectureAnalysis(request, key('start-1'));
   assert.deepEqual([again.alreadyRunning, again.job!.id], [false, first.job!.id]);
@@ -466,7 +466,7 @@ test('a refresh after a team task groups its changed files under the task, and e
   // Two tasks that leads planned: neither holds a request of the person. The newer one has a note for one of its two cards.
   const older = { taskId: 'task-older', label: '5.1', title: 'Queue approved imports', asked: '', done: 'The approval puts the import in the queue.', commits: ['1'.repeat(40)], paths: ['server/imports/approve.go'] };
   const newer = {
-    taskId: 'task-newer', label: '5.2', title: 'Show the queue', asked: '', done: 'The imports client reads the queue.', commits: ['2'.repeat(40)],
+    taskId: 'task-newer', label: '5.2', title: 'Show the queue', asked: '', done: 'The imports runner reads the queue.', commits: ['2'.repeat(40)],
     paths: ['web/src/api/imports.ts', 'server/imports/approve.go'],
     notes: { 'server/imports/approve.go': 'Puts each approved import at the end of the queue, which the page now lists.' },
     routes: { 'e:POST /api/imports/{id}/approve': 'Now answers once the import waits in the queue, instead of after it ran.', 'e:GET /api/imports': '' },
@@ -488,7 +488,7 @@ test('a refresh after a team task groups its changed files under the task, and e
     ['e:GET /api/imports', 'GET /api/imports', 'task-newer', ''],
   ]);
   assert.deepEqual(summary!.recentWork.map((work) => [work.taskId, work.label, work.asked, work.done, work.changes]),
-    [['task-newer', '5.2', '', 'The imports client reads the queue.', 2]]);
+    [['task-newer', '5.2', '', 'The imports runner reads the queue.', 2]]);
   // An area names the task inside it and carries no note; no card repeats the task's words.
   const board = (await api.getArchitectureBoard({ graphId: after.id, itemId: '' })).board!;
   const areas = Object.fromEntries(board.cards.map((card) => [card.id, [card.changeNote, card.changeTaskId]]));
@@ -506,47 +506,47 @@ test('a refresh after a team task groups its changed files under the task, and e
   assert.deepEqual((await api.getArchitectureGraph({ repositoryId })).graph!.recentWork, []);
 });
 
-test('an offline client keeps the graph readable and refuses a start, and unpriced tokens carry no price', async () => {
+test('an offline runner keeps the graph readable and refuses a start, and unpriced tokens carry no price', async () => {
   const { api, control, key, files } = open();
   const repositoryId = sample.saved.id;
-  control.set({ clientOffline: true });
+  control.set({ runnerOffline: true });
   const state = await stateOf(api, repositoryId);
-  assert.deepEqual([state.freshness!.clientOnline, state.freshness!.checked, !!state.graph], [false, false, true]);
+  assert.deepEqual([state.freshness!.runnerOnline, state.freshness!.checked, !!state.graph], [false, false, true]);
   assert.equal((await api.getArchitectureBoard({ graphId: state.graph!.id, itemId: 'a:web' })).board!.cards.length, 8);
   assert.equal((await files.listCheckouts({ repositoryId })).checkouts[0]!.online, false);
   await assert.rejects(api.startArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId) }, key()), refuses(Code.FailedPrecondition));
   await assert.rejects(api.estimateArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId) }), refuses(Code.Unavailable));
   assert.equal(control.jobs().length, 0);
-  control.set({ clientOffline: false, unpriced: true });
-  // A client that goes offline during the scan fails the job with that reason.
+  control.set({ runnerOffline: false, unpriced: true });
+  // A runner that goes offline during the scan fails the job with that reason.
   const fresh = { repositoryId: sample.fresh.id, checkout: checkout(sample.fresh.id), useAgent: true, ...sample.account };
   await api.startArchitectureAnalysis(fresh, key());
   control.advance(2);
-  control.set({ clientOffline: true });
+  control.set({ runnerOffline: true });
   control.advance();
-  assert.deepEqual([control.state(sample.fresh.id).job!.state, control.state(sample.fresh.id).job!.failure], [JobState.FAILED, FailureKind.CLIENT_OFFLINE]);
-  control.set({ clientOffline: false });
+  assert.deepEqual([control.state(sample.fresh.id).job!.state, control.state(sample.fresh.id).job!.failure], [JobState.FAILED, FailureKind.RUNNER_OFFLINE]);
+  control.set({ runnerOffline: false });
   await api.startArchitectureAnalysis(fresh, key());
   control.advance(20);
   const job = control.state(sample.fresh.id).job!;
   assert.deepEqual([job.state, job.priced, job.estimatedUsdMicros, job.tokens > 0n], [JobState.SUCCEEDED, false, 0n, true]);
 });
 
-test('a question to an offline client is refused with the name of the client, and reaches no agent', async () => {
+test('a question to an offline runner is refused with the name of the runner, and reaches no agent', async () => {
   const { api, control, key } = open();
   const repositoryId = sample.saved.id;
   const graphId = control.state(repositoryId).graph!.id;
-  const name = (await api.getArchitectureGraph({ repositoryId })).graph!.info!.clientName;
+  const name = (await api.getArchitectureGraph({ repositoryId })).graph!.info!.runnerName;
   assert.equal(name, 'Workbench');
-  control.set({ clientOffline: true });
+  control.set({ runnerOffline: true });
   const named = (error: unknown) => error instanceof ConnectError && error.code === Code.Unavailable &&
-    error.rawMessage === 'The client Workbench is offline, so the Architecture agent cannot answer.';
+    error.rawMessage === 'The runner Workbench is offline, so the Architecture agent cannot answer.';
   await assert.rejects(api.askArchitecture({ repositoryId, graphId, text: 'What happens after I approve an import?' }, key()), named);
   await assert.rejects(api.askArchitecture({ repositoryId, text: 'Where is the approval stored?', ...sample.account }, key()), named);
   control.advance();
   assert.equal(control.state(repositoryId).answers.length, 0);
-  // The same question is answered once the client is online again.
-  control.set({ clientOffline: false });
+  // The same question is answered once the runner is online again.
+  control.set({ runnerOffline: false });
   await api.askArchitecture({ repositoryId, graphId, text: 'What happens after I approve an import?' }, key());
   control.advance();
   assert.equal(control.state(repositoryId).answers.length, 1);
@@ -638,11 +638,11 @@ test('search, a traced path, the details of a link and both exports answer over 
   await assert.rejects(watch((signal) => api.exportArchitecture({ graphId }, { signal }), () => false), refuses(Code.InvalidArgument));
 });
 
-test('a page for any browser opens offline, holds the chosen parts only, and names no client or private file', async () => {
+test('a page for any browser opens offline, holds the chosen parts only, and names no runner or private file', async () => {
   const { api, control } = open();
   const graphId = control.state(sample.saved.id).graph!.id;
-  const clientName = (await api.getArchitectureGraph({ repositoryId: sample.saved.id })).graph!.info!.clientName;
-  assert.ok(clientName.length > 2);
+  const runnerName = (await api.getArchitectureGraph({ repositoryId: sample.saved.id })).graph!.info!.runnerName;
+  assert.ok(runnerName.length > 2);
   const page = async (contents?: { flows?: boolean; notes?: boolean; recentWork?: boolean; health?: boolean }) => {
     const parts = await watch((signal) => api.exportArchitecture({ graphId, format: ExportFormat.HTML, ...(contents && { contents }) }, { signal }), () => false);
     assert.deepEqual([parts[0]!.fileName, parts[0]!.mediaType], ['dockside-architecture.html', 'text/html; charset=utf-8']);
@@ -651,7 +651,7 @@ test('a page for any browser opens offline, holds the chosen parts only, and nam
     return { html, data };
   };
   const all = await page({ flows: true, notes: true, recentWork: true, health: true });
-  for (const banned of ['http://', 'https://', 'src=', 'href=', '@import', clientName]) assert.ok(!all.html.includes(banned), banned);
+  for (const banned of ['http://', 'https://', 'src=', 'href=', '@import', runnerName]) assert.ok(!all.html.includes(banned), banned);
   assert.match(all.html, /content="default-src &#39;none&#39;; script-src &#39;sha256-/);
   assert.equal(all.data.items[0].id, 'sys');
   type Item = { id: string; k: string; p: number; f?: string; d?: string; t?: string };

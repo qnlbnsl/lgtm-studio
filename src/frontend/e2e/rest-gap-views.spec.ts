@@ -4,7 +4,7 @@ import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { ActionRole, ActionService, RunState } from '@lgtm/api/actions';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { CheckoutKind, FileKind, FileService, GitService, RepositorySetupRead } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { MockupService } from '@lgtm/api/mockups';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -16,16 +16,16 @@ import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
 const branch = 'lgtm/live-project';
-const machine = { id: 'live-machine', name: 'Work machine', state: ClientState.ONLINE };
-const folder = { id: 'live-folder', clientId: machine.id, resolvedPath: '/fixture/live' };
+const machine = { id: 'live-machine', name: 'Work machine', state: RunnerState.ONLINE };
+const folder = { id: 'live-folder', runnerId: machine.id, resolvedPath: '/fixture/live' };
 const repository = { id: 'live-repo', name: 'Live repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'live-project', name: 'Live project', leadAgentId: 'live-lead', branch, repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE };
+const project = { id: 'live-project', name: 'Live project', leadAgentId: 'live-lead', branch, repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE };
 const worker = { ...lead, id: 'live-worker', name: 'Live worker', role: AgentRole.BUILDER, startedByAgentId: lead.id, branch: branch + '-worker', task: 'Read the current task.' };
 const checkouts = [lead, worker].map((agent) => ({
   ref: { place: { case: 'agentId' as const, value: agent.id } },
   agentId: agent.id, label: agent.id, branch: agent.id === lead.id ? branch : worker.branch,
-  clientId: machine.id, clientName: machine.name, online: true, projectId: project.id,
+  runnerId: machine.id, runnerName: machine.name, online: true, projectId: project.id,
   kind: agent.id === lead.id ? CheckoutKind.PROJECT : CheckoutKind.WORKER,
 }));
 const root = '/p/' + project.id;
@@ -57,8 +57,8 @@ function fixture() {
       AgentService.typeName, ProjectService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName,
       MockupService.typeName, ActionService.typeName, UsageService.typeName,
     ] }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAbort(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

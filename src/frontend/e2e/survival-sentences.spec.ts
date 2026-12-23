@@ -6,7 +6,7 @@ import {
   AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -17,17 +17,17 @@ type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
 const machineRestarted = 'The machine restarted.';
-const clientUpdated = 'The updated client could not keep the agent.';
-const machine = { id: 'survival-machine', name: 'Survival machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'survival-folder', clientId: machine.id, resolvedPath: '/fixture/survival' };
+const runnerUpdated = 'The updated runner could not keep the agent.';
+const machine = { id: 'survival-machine', name: 'Survival machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'survival-folder', runnerId: machine.id, resolvedPath: '/fixture/survival' };
 const repository = { id: 'survival-repository', name: 'Survival repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'survival-project', name: 'Survival project', goal: 'Keep working across a restart.',
-  leadAgentId: 'survival-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'survival-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'Survival lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n,
+  runnerId: machine.id, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n,
   startedAt: timestampFromMs(Date.UTC(2026, 11, 1, 9)),
 };
 const worker = {
@@ -58,8 +58,8 @@ async function servePeer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -114,7 +114,7 @@ async function threadOf(peer: Peer, agentId: string) {
   return peer.thread.attempts[peer.thread.calls.findIndex(({ body }) => body.agentId === agentId)]!;
 }
 
-survivalTest('a lead shows the sentences of a restart of the machine and of an updated client', async ({ page, peer }) => {
+survivalTest('a lead shows the sentences of a restart of the machine and of an updated runner', async ({ page, peer }) => {
   await page.goto(`${peer.websiteOrigin}/#/p/${project.id}/end-result`);
   await expect.poll(() => peer.agents.attempts.length).toBe(1);
   const first = ended(lead, AgentFailureReason.MACHINE_RESTARTED, 2n);
@@ -133,26 +133,26 @@ survivalTest('a lead shows the sentences of a restart of the machine and of an u
   await expect(noteRow(column, machineRestarted)).toHaveCount(1);
   await expect(column.getByText('The agent errored.', exact), 'A known reason never falls back to the general sentence.').toHaveCount(0);
 
-  saveAgent(peer, ended(lead, AgentFailureReason.CLIENT_UPDATED, 3n));
-  watch.send({ change: { case: 'saved', value: note(3n, ThreadNoteKind.CLIENT_UPDATED) }, position: { value: order++ } });
-  await expect(reason(column, clientUpdated)).toBeVisible();
-  await expect(noteRow(column, clientUpdated)).toHaveCount(1);
+  saveAgent(peer, ended(lead, AgentFailureReason.RUNNER_UPDATED, 3n));
+  watch.send({ change: { case: 'saved', value: note(3n, ThreadNoteKind.RUNNER_UPDATED) }, position: { value: order++ } });
+  await expect(reason(column, runnerUpdated)).toBeVisible();
+  await expect(noteRow(column, runnerUpdated)).toHaveCount(1);
   await expect(reason(column, machineRestarted)).toHaveCount(0);
 });
 
-survivalTest('a worker shows the sentences of an updated client and of a restart of the machine', async ({ page, peer }) => {
+survivalTest('a worker shows the sentences of an updated runner and of a restart of the machine', async ({ page, peer }) => {
   await page.goto(`${peer.websiteOrigin}/#/p/${project.id}/conversation/${worker.id}`);
   await expect.poll(() => peer.agents.attempts.length).toBe(1);
-  peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [lead, ended(worker, AgentFailureReason.CLIENT_UPDATED, 2n)] } } });
+  peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [lead, ended(worker, AgentFailureReason.RUNNER_UPDATED, 2n)] } } });
   const conversation = page.getByRole('region', { name: worker.name, ...exact });
   await expect(conversation).toBeVisible();
 
   const watch = await threadOf(peer, worker.id);
   watch.send({ change: { case: 'all', value: { threadRevision: 2n, items: [
-    text(1n, ThreadItemKind.USER, worker.task), note(2n, ThreadNoteKind.CLIENT_UPDATED),
+    text(1n, ThreadItemKind.USER, worker.task), note(2n, ThreadNoteKind.RUNNER_UPDATED),
   ] } }, position: { value: order++ } });
-  await expect(reason(conversation, clientUpdated)).toBeVisible();
-  await expect(noteRow(conversation, clientUpdated)).toHaveCount(1);
+  await expect(reason(conversation, runnerUpdated)).toBeVisible();
+  await expect(noteRow(conversation, runnerUpdated)).toHaveCount(1);
 
   saveAgent(peer, ended(worker, AgentFailureReason.MACHINE_RESTARTED, 3n));
   watch.send({ change: { case: 'saved', value: note(3n, ThreadNoteKind.MACHINE_RESTARTED) }, position: { value: order++ } });

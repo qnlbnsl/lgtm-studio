@@ -57,7 +57,7 @@ func TestWatchKeepsJoiningThroughReplacementRollback(t *testing.T) {
 	storetest.Poll(t, "the original stream finishing Welcome", func() bool {
 		return f.hub.Holds(machine.ID, streamID)
 	})
-	requireProjectedState(t, f.snapshot(t), webv1.ClientState_CLIENT_STATE_JOINING)
+	requireProjectedState(t, f.snapshot(t), webv1.RunnerState_RUNNER_STATE_JOINING)
 	before := f.head(t)
 
 	storetest.Exec(t, f.obs, `CREATE FUNCTION reject_replacement_for_watch() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -89,7 +89,7 @@ func TestWatchKeepsJoiningThroughReplacementRollback(t *testing.T) {
 	}
 	watch := f.watch(t)
 	defer watch.Close()
-	clients := watch.Msg().GetAll().GetClients()
+	clients := watch.Msg().GetAll().GetRunners()
 	if len(clients) != 1 || clients[0].GetId() != machine.ID {
 		t.Fatal("The open watch did not select the original machine during replacement.")
 	}
@@ -108,7 +108,7 @@ func TestWatchKeepsJoiningThroughReplacementRollback(t *testing.T) {
 		return f.hub.Holds(machine.ID, streamID)
 	})
 	fresh := f.snapshot(t)
-	requireProjectedState(t, fresh, webv1.ClientState_CLIENT_STATE_JOINING)
+	requireProjectedState(t, fresh, webv1.RunnerState_RUNNER_STATE_JOINING)
 	if f.head(t) != before {
 		t.Fatal("The feed advanced during the rolled-back replacement without machine traffic.")
 	}

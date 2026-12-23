@@ -14,13 +14,13 @@ import (
 )
 
 // SystemBubblewrap is the bubblewrap of the system. Ubuntu's AppArmor profile bwrap-userns-restrict
-// lets only this path create a user namespace, so the client prefers it (rule 6).
+// lets only this path create a user namespace, so the runner prefers it (rule 6).
 const SystemBubblewrap = "/usr/bin/bwrap"
 
 // platformKind is the sandbox of this platform.
 const platformKind = KindBubblewrap
 
-// Choose returns the bubblewrap that the client runs: the system's when it is trusted, otherwise the
+// Choose returns the bubblewrap that the runner runs: the system's when it is trusted, otherwise the
 // pinned copy from the adapter cache (rules 6 and 7). It reports false when neither exists.
 func Choose(pinned string) (string, bool) {
 	return chooseBubblewrap(SystemBubblewrap, pinned)

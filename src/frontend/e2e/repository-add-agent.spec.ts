@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { SessionService } from '@lgtm/api/session';
@@ -27,13 +27,13 @@ function untilAborted(signal: AbortSignal) {
 
 test('an added folder starts its repository agent only from the first message, on the selected machine', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The repository and conversation are visible together on a laptop.');
-  const first = { id: 'first', name: 'First machine', state: ClientState.ONLINE };
-  const selected = { id: 'selected', name: 'Selected machine', state: ClientState.ONLINE };
-  const otherFolder = { id: 'first-folder', clientId: first.id, resolvedPath: '/fixture/first' };
-  const folder = { id: 'new-folder', clientId: selected.id, resolvedPath: '/fixture/repository' };
+  const first = { id: 'first', name: 'First machine', state: RunnerState.ONLINE };
+  const selected = { id: 'selected', name: 'Selected machine', state: RunnerState.ONLINE };
+  const otherFolder = { id: 'first-folder', runnerId: first.id, resolvedPath: '/fixture/first' };
+  const folder = { id: 'new-folder', runnerId: selected.id, resolvedPath: '/fixture/repository' };
   const repo = { id: 'new-repository', name: 'Test repository', mainBranch: 'main', folders: [otherFolder, folder] };
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
-  const starts: { repositoryId?: string; clientId?: string; goal: string; kind: ProjectKind }[] = [];
+  const starts: { repositoryId?: string; runnerId?: string; goal: string; kind: ProjectKind }[] = [];
   const web = await serveWebsite(website);
   const peer = await serveAgentServer({
     pageOrigin: web.origin, tls: true,
@@ -41,8 +41,8 @@ test('an added folder starts its repository agent only from the first message, o
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [first, selected] } }, position: { value: 1n } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [first, selected] } }, position: { value: 1n } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
@@ -55,7 +55,7 @@ test('an added folder starts its repository agent only from the first message, o
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [{
-          id: 'choice', clientId: selected.id, harness: 'claude', signInId: 'claude-personal',
+          id: 'choice', runnerId: selected.id, harness: 'claude', signInId: 'claude-personal',
           result: { case: 'description', value: { signedIn: true, cut: true } },
         }] } }, position: { value: 1n } };
         await untilAborted(signal);
@@ -63,13 +63,13 @@ test('an added folder starts its repository agent only from the first message, o
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{
           id: 'claude-personal', name: 'Claude Agent', harness: 'claude', enabled: true,
-          machines: [{ clientId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
+          machines: [{ runnerId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
         }, {
           id: 'codex-personal', name: 'Personal', harness: 'codex', enabled: true,
-          machines: [{ clientId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
+          machines: [{ runnerId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
         }, {
           id: 'cursor-selected', name: 'Cursor remote', harness: 'cursor', registryId: 'cursor', enabled: true,
-          machines: [{ clientId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
+          machines: [{ runnerId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
         }] } }, position: { value: 1n } };
         await untilAborted(signal);
       });
@@ -120,7 +120,7 @@ test('an added folder starts its repository agent only from the first message, o
     await column.getByLabel('Message', { exact: true }).fill('Read the repository.');
     await column.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => starts).toMatchObject([{
-      kind: ProjectKind.REPOSITORY, repositoryId: repo.id, clientId: selected.id, goal: 'Read the repository.',
+      kind: ProjectKind.REPOSITORY, repositoryId: repo.id, runnerId: selected.id, goal: 'Read the repository.',
       harness: 'cursor', signInId: 'cursor-selected', ownerHarnessDefault: true,
     }]);
   } finally {

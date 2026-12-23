@@ -14,7 +14,7 @@ import (
 // The checks N1, N2 and N3 of sprint 9: several workers build at once, each in a worktree of its
 // own, a worker can still work in its lead's checkout, and a finished clean worktree is removed.
 //
-// Each case starts a server, a client and the stand-in, and waits for no limit of the product.
+// Each case starts a server, a runner and the stand-in, and waits for no limit of the product.
 func TestSprintNineWorktrees(t *testing.T) {
 	t.Parallel()
 	t.Run("TwoWorkersAtOnce", parallel(testSprintNineTwoWorkers))

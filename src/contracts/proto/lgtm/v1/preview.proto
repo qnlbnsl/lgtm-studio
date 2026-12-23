@@ -85,9 +85,9 @@ message Preview {
   string command = 4;
   // The port the product answers on, on that machine.
   uint32 port = 5;
-  // The machine that runs the command. It is a client of the server.
-  string client_id = 6;
-  string client_name = 7;
+  // The machine that runs the command. It is a runner of the server.
+  string runner_id = 6;
+  string runner_name = 7;
   // The branch of the worktree the command runs in.
   string branch = 8;
   PreviewState state = 9;
@@ -168,7 +168,7 @@ message SavePreviewRequest {
   // A port from 1 to 65535.
   uint32 port = 5;
   // The machine that runs the command. Empty keeps the machine, or takes the project's machine for a new preview.
-  string client_id = 6;
+  string runner_id = 6;
   // Set in place of `project_id` to add a preview to a repository's main checkout.
   string repository_id = 7;
 }

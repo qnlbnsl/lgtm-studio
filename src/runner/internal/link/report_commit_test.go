@@ -107,7 +107,7 @@ func TestCommandScanAppendFailureRedactsStatePath(t *testing.T) {
 		store := mustCreate(t, folder, StoreOptions{})
 		log := new(reportLog)
 		interceptScanAppend(t, func(*bolt.DB, func(*bolt.Tx) error) error {
-			return &os.PathError{Op: "write", Path: filepath.Join(dir, "client.db"), Err: errors.New("fixture write failed")}
+			return &os.PathError{Op: "write", Path: filepath.Join(dir, "runner.db"), Err: errors.New("fixture write failed")}
 		})
 		r := newReporter(config.Settings{}, "v", harness.ScanOptions{}, store.Append, log.logger(), fixtureReportProbes())
 		var reportErr error

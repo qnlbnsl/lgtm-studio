@@ -8,16 +8,16 @@
 // The order of events. The server alone decides what was applied.
 // - In replay the server writes the machine's mark in the same transaction as event effects and
 //   result settlements. Admission can also advance the mark under the rules in link.proto.
-// - Welcome.last_event_number is the durable replay mark. The client checks the mark's range
-//   before adding one or changing history. The client compares the Welcome mark with the
+// - Welcome.last_event_number is the durable replay mark. The runner checks the mark's range
+//   before adding one or changing history. The runner compares the Welcome mark with the
 //   counters it sent in Hello for that attempt and coordinates the write with any local appends.
-//   - From the acknowledged number through the last number, inclusive, the client validates
+//   - From the acknowledged number through the last number, inclusive, the runner validates
 //     needed retained rows, forgets the covered prefix and replays the suffix in order.
-//   - The client validates retained rows as a replay would before deleting them. If a retained
-//     row fails, the client stops and leaves the file unchanged. With a mark above the last
-//     number, the client deletes the retained events and sets next to the mark plus one in one
-//     write. The client keeps its receipts and credentials.
-//   - With a mark below the acknowledged number, the client ends the stream and dials again
+//   - The runner validates retained rows as a replay would before deleting them. If a retained
+//     row fails, the runner stops and leaves the file unchanged. With a mark above the last
+//     number, the runner deletes the retained events and sets next to the mark plus one in one
+//     write. The runner keeps its receipts and credentials.
+//   - With a mark below the acknowledged number, the runner ends the stream and dials again
 //     without applying the mark.
 // - The machine may hand over up to 32 events ahead of Welcome or the latest acknowledgement.
 // - Only the current stream's events count. The server ignores an event of another stream.
@@ -32,7 +32,7 @@
 //     that mark, whatever the report holds. Nothing is applied again.
 //   - A number above the next one is a gap and receives no acknowledgement. The server ends
 //     this stream with `failed_precondition` and the reason event_gap, whatever the report holds.
-//     After redial the client replays the retained suffix above the mark of a Welcome it can apply.
+//     After redial the runner replays the retained suffix above the mark of a Welcome it can apply.
 //   - At the next number, and only there, the server checks the report's value rules and applies
 //     a valid, eligible report. It consumes an absent, unknown, invalid or approval-blocked report
 //     without applying it. This covers a zero byte in a string, a value above its limit and an
@@ -41,7 +41,7 @@
 // - Bad numbers, undecodable frames, failed writes and obsolete streams receive no acknowledgement.
 // - There is one outbox per machine identifier. The retained floor is the first retained number,
 //   or next when the queue is empty. A missing history file starts empty when the key and identity
-//   are intact. Unreadable or damaged history still stops the client. The existing log line and
+//   are intact. Unreadable or damaged history still stops the runner. The existing log line and
 //   exit status for each case still apply.
 // - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts,
 //   HarnessesFound and AgentStarts as new events after the retained suffix when numbers are
@@ -81,7 +81,7 @@ export declare const file_lgtm_link_v1_events: GenFile;
 export declare type Event = Message<"lgtm.link.v1.Event"> & {
   /**
    * Event numbers range from 1 through 2^63 - 1. Each ordinary append uses the next number,
-   * and reconciliation can advance the next number. A client never sends a number outside
+   * and reconciliation can advance the next number. A runner never sends a number outside
    * that range, and the server refuses it with `invalid_argument`.
    *
    * @generated from field: uint64 number = 1;
@@ -432,7 +432,7 @@ export declare const EventAckSchema: GenMessage<EventAck>;
 /**
  * Facts describe the machine, as the machine reports them. The server displays reported
  * facts and uses the root from fresh approved Facts as the expected root for creation.
- * The client and server check the root again under the rules of MakeRepository.
+ * The runner and server check the root again under the rules of MakeRepository.
  *
  * @generated from message lgtm.link.v1.Facts
  */
@@ -460,11 +460,11 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
   memoryBytes: bigint;
 
   /**
-   * The version of the client program. At most 64 bytes.
+   * The version of the runner program. At most 64 bytes.
    *
-   * @generated from field: string client_version = 4;
+   * @generated from field: string runner_version = 4;
    */
-  clientVersion: string;
+  runnerVersion: string;
 
   /**
    * The display path of the workspace under the user's home, such as "~/projects".
@@ -475,7 +475,7 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
   workspace: string;
 
   /**
-   * How many agents the machine may run at once, from 1 to 8,192. By default the client
+   * How many agents the machine may run at once, from 1 to 8,192. By default the runner
    * reserves the first complete 256 mebibytes and counts two agents for each remaining
    * complete block of that size. It uses four when the memory size is unknown.
    *
@@ -499,7 +499,7 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
   arch?: string | undefined;
 
   /**
-   * The result of the probe of the machine's sandbox. Absent before the client probed.
+   * The result of the probe of the machine's sandbox. Absent before the runner probed.
    * Stage 2, part 12.
    *
    * @generated from field: optional lgtm.link.v1.Isolation isolation = 9;
@@ -515,7 +515,7 @@ export declare const FactsSchema: GenMessage<Facts>;
 
 /**
  * Isolation is the result of the probe of a machine's sandbox. The server refuses Facts whose
- * isolation has an unspecified kind or state, or names outside the bounds. The client sends Facts
+ * isolation has an unspecified kind or state, or names outside the bounds. The runner sends Facts
  * again when memory_high changed by more than a tenth. Stage 2, part 12.
  *
  * @generated from message lgtm.link.v1.Isolation
@@ -565,7 +565,7 @@ export declare type Isolation = Message<"lgtm.link.v1.Isolation"> & {
   privateNetwork: IsolationState;
 
   /**
-   * Whether the client can run Codex under Seatbelt at restricted permission levels
+   * Whether the runner can run Codex under Seatbelt at restricted permission levels
    * without nesting a second sandbox. Only a working Seatbelt probe may report true.
    *
    * @generated from field: bool codex_external_sandbox = 7;
@@ -685,15 +685,15 @@ export declare type Harness = Message<"lgtm.link.v1.Harness"> & {
 
   /**
    * The path of the harness's program, at most 1,024 bytes. Absent when the harness runs from the
-   * client's cache of pinned parts. Stage 2, part 10.
+   * runner's cache of pinned parts. Stage 2, part 10.
    *
    * @generated from field: optional string path = 3;
    */
   path?: string | undefined;
 
   /**
-   * True when this client can hold the harness's own program in a keeper on this machine: the
-   * client's build has a proven native lifecycle for the pinned version, and the platform has
+   * True when this runner can hold the harness's own program in a keeper on this machine: the
+   * runner's build has a proven native lifecycle for the pinned version, and the platform has
    * what the keeper needs. The server offers AGENT_RUN_MODE_INTERACTIVE only then. The
    * interactive run mode slice.
    *

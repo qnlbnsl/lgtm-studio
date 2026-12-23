@@ -1,5 +1,5 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { ClientSchema, ClientState, type Client, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import {
   ProjectService, RepositoryFolderSchema, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema,
 } from '@lgtm/api/projects';
@@ -9,15 +9,15 @@ import {
 } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
-type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
+type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 
-const worker = create(ClientSchema, { id: 'navigation-worker', name: 'Navigation worker', state: ClientState.ONLINE });
-const survivor = create(ClientSchema, { id: 'navigation-survivor', name: 'Navigation survivor', state: ClientState.ONLINE });
+const worker = create(RunnerSchema, { id: 'navigation-worker', name: 'Navigation worker', state: RunnerState.ONLINE });
+const survivor = create(RunnerSchema, { id: 'navigation-survivor', name: 'Navigation survivor', state: RunnerState.ONLINE });
 const origin = 'https://example.com/navigation/watched.git';
 const id = (suffix: string) => '018f2ad2-bcde-7456-8123-000000000' + suffix;
-const folder = (suffix: string, machine: Client, leaf: string) =>
-  create(RepositoryFolderSchema, { id: id(suffix), clientId: machine.id, resolvedPath: '/checkouts/' + leaf });
+const folder = (suffix: string, machine: Runner, leaf: string) =>
+  create(RepositoryFolderSchema, { id: id(suffix), runnerId: machine.id, resolvedPath: '/checkouts/' + leaf });
 const first = folder('931', worker, 'navigation-primary');
 const second = folder('932', worker, 'navigation-second-copy');
 const elsewhere = folder('933', survivor, 'navigation-surviving-copy');
@@ -123,11 +123,11 @@ async function connect(page: Page, rig: Rig) {
   await page.getByRole('button', { name: 'Sign in', ...exact }).click();
 }
 
-async function startWatches(page: Page, rig: Rig, index: number, machines: Client[], repos: Repository[]) {
+async function startWatches(page: Page, rig: Rig, index: number, machines: Runner[], repos: Repository[]) {
   await expect.poll(() => [rig.machines.attempts.length, rig.repositories.attempts.length]).toEqual([index + 1, index + 1]);
   await expect(busy(page)).toBeVisible();
   const watch = rig.repositories.attempts[index]!;
-  rig.machines.attempts[index]!.send({ change: { case: 'all', value: { clients: machines } }, position: { value: 1n } });
+  rig.machines.attempts[index]!.send({ change: { case: 'all', value: { runners: machines } }, position: { value: 1n } });
   watch.send({ change: { case: 'all', value: { repositories: repos } }, position: { value: 1n } });
   await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
   return watch;

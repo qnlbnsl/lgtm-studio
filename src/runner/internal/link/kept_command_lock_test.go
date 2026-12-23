@@ -8,11 +8,11 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The link asks the runner whether the keeper of a start is attached before it takes the filter's
-// lock. The runner's lock comes before the filter's: the runner holds its lock while it commits its
+// The link asks the agent supervisor whether the keeper of a start is attached before it takes the filter's
+// lock. The agent supervisor's lock comes before the filter's: the agent supervisor holds its lock while it commits its
 // inventory and a release, and the commit takes the filter's lock. A Steer that the server sent again
-// after a restart of the client, while the client numbered its first inventory, otherwise stopped
-// both, and the keeper's reader, the next commands and the client's stop waited for ever
+// after a restart of the runner, while the runner numbered its first inventory, otherwise stopped
+// both, and the keeper's reader, the next commands and the runner's stop waited for ever
 // (issue 1872).
 func TestKeptCommandAsksTheRunnerOutsideTheFilterLock(t *testing.T) {
 	t.Parallel()

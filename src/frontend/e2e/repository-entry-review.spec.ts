@@ -1,5 +1,5 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { ClientSchema, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import { controlledWatch, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
@@ -9,7 +9,7 @@ type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 type RepositoryWatch = ReturnType<typeof controlledWatch<RepositoryFrame>>['attempts'][number];
 
 const exact = { exact: true };
-const machine = create(ClientSchema, { id: 'entry-worker', name: 'Repository review worker', state: ClientState.ONLINE });
+const machine = create(RunnerSchema, { id: 'entry-worker', name: 'Repository review worker', state: RunnerState.ONLINE });
 
 function repository(number: number, title: string) {
   const suffix = String(number).padStart(3, '0');
@@ -17,7 +17,7 @@ function repository(number: number, title: string) {
     id: '018f2ad2-bcde-7456-8123-000000002' + suffix,
     name: 'Switchyard ' + title,
     mainBranch: 'main',
-    folders: [{ id: '018f2ad2-bcde-7456-8123-000000003' + suffix, clientId: machine.id, resolvedPath: '/checkouts/' + suffix }],
+    folders: [{ id: '018f2ad2-bcde-7456-8123-000000003' + suffix, runnerId: machine.id, resolvedPath: '/checkouts/' + suffix }],
   });
 }
 
@@ -26,7 +26,7 @@ const reviewTest = test.extend<{
 }>({
   openWorkspace: async ({ page, website }, use) => {
     const web = await serveWebsite(website);
-    const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+    const machines = controlledWatch<MessageInitShape<typeof WatchRunnersResponseSchema>>();
     const repositories = controlledWatch<RepositoryFrame>();
     try {
       const server = await serveRepositorySession({
@@ -43,7 +43,7 @@ const reviewTest = test.extend<{
           await page.getByRole('button', { name: 'Sign in', ...exact }).click();
           await expect.poll(() => [machines.attempts.length, repositories.attempts.length]).toEqual([1, 1]);
           const watch = repositories.attempts[0]!;
-          machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } }, position: { value: 1n } });
+          machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } }, position: { value: 1n } });
           watch.send({ change: { case: 'all', value: { repositories: initial } }, position: { value: 1n } });
           await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
           return watch;

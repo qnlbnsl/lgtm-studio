@@ -202,7 +202,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var contextAt *time.Time
 	var writerFence int64
 	var dialogSince *time.Time
-	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
+	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.RunnerId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
@@ -240,7 +240,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	}
 	if state == "stopped" || state == "failed" {
 		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
-		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
+		// exists, its start gate counts: the runner's inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
 		agent.CanResume = !agent.HoldsFolder && folderFree && !archived &&
 			(reportedIsolationUnavailable(machine) && (agent.Harness != "claude" || choiceHasStudioSignIn(choice)) || choiceSignedInFor(agent.Harness, choice)) &&
@@ -298,7 +298,7 @@ AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) 
 }
 
 // recordMachineFinalLeads saves every final lead of one machine on the agents watch, because the
-// machine's start gate changed: a new connection closes it until the client's inventory arrives,
+// machine's start gate changed: a new connection closes it until the runner's inventory arrives,
 // and a start that the server did not know keeps it closed until its cleanup.
 func recordMachineFinalLeads(ctx context.Context, tx *store.Tx, machineID string) error {
 	return recordFinalLeads(ctx, tx, `
@@ -369,7 +369,7 @@ func scanHarnessChoiceRecord(row pgx.Row) (*webv1.HarnessChoice, error) {
 	if err := proto.Unmarshal(result, &choice); err != nil {
 		return nil, err
 	}
-	choice.Id, choice.ClientId, choice.Harness = id, machineID, harness
+	choice.Id, choice.RunnerId, choice.Harness = id, machineID, harness
 	if scanned {
 		choice.InteractiveSupport = harnesssettings.Support(harness, inventory)
 	}

@@ -8,7 +8,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectMergeState, ProjectService, type ProjectSchema, type RepositorySchema } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -23,20 +23,20 @@ import { sharedStreams } from './support/shared-streams';
 type ProjectRecord = MessageInitShape<typeof ProjectSchema>;
 type AgentRecord = MessageInitShape<typeof AgentSchema>;
 const exact = { exact: true };
-const machine = { id: 'shared-machine', name: 'Shared machine', state: ClientState.ONLINE, agentLimit: 6, workspace: '/checkouts' };
-const folder = { id: 'shared-folder', clientId: machine.id, resolvedPath: '/checkouts/shop' };
+const machine = { id: 'shared-machine', name: 'Shared machine', state: RunnerState.ONLINE, agentLimit: 6, workspace: '/checkouts' };
+const folder = { id: 'shared-folder', runnerId: machine.id, resolvedPath: '/checkouts/shop' };
 const repository: MessageInitShape<typeof RepositorySchema> = { id: 'shared-repository', name: 'Shop', mainBranch: 'main', folders: [folder] };
 const repoProject: ProjectRecord = {
   id: 'shared-repo-project', kind: ProjectKind.REPOSITORY, name: 'Shop', goal: 'Read the repository.', repositoryId: repository.id!,
-  folderId: folder.id, clientId: machine.id, leadAgentId: 'shared-repo-agent',
+  folderId: folder.id, runnerId: machine.id, leadAgentId: 'shared-repo-agent',
 };
 const searchProject: ProjectRecord = {
   id: 'shared-search', kind: ProjectKind.WORK, name: 'Search page', goal: 'Add a search page.', repositoryId: repository.id!,
-  folderId: folder.id, clientId: machine.id, leadAgentId: 'shared-search-lead', branch: 'lgtm/search-page', mergeTarget: 'main',
+  folderId: folder.id, runnerId: machine.id, leadAgentId: 'shared-search-lead', branch: 'lgtm/search-page', mergeTarget: 'main',
   merge: { state: ProjectMergeState.WAITING_FOR_OWNER, target: 'main', requestedAt: timestampFromMs(Date.UTC(2026, 11, 1, 9)) },
 };
 const agent = (id: string, project: ProjectRecord, role: AgentRole): AgentRecord => ({
-  id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId: project.id!, clientId: machine.id,
+  id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId: project.id!, runnerId: machine.id,
   harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, startedAt: timestampFromMs(Date.UTC(2026, 11, 1, 8)),
 });
 
@@ -52,8 +52,8 @@ async function servePeer(pageOrigin: string) {
   const approve = controlledAgentUnary(ProjectService.method.approveMerge);
   const baseBranch = controlledAgentUnary(ProjectService.method.readBaseBranch);
   const watches = (router: ConnectRouter) => {
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -82,7 +82,7 @@ async function servePeer(pageOrigin: string) {
     router.rpc(AgentService.method.watchThread, async function* (_, { signal }) { await untilAborted(signal); });
     for (const endpoint of [projects, agents, sprints]) endpoint.register(router);
   };
-  const shared = sharedStreams(watches, [ClientService, ProjectService, AgentService, RequestService, WorkService, UsageService]);
+  const shared = sharedStreams(watches, [RunnerService, ProjectService, AgentService, RequestService, WorkService, UsageService]);
   const server = await serveAgentServer({
     pageOrigin,
     routes(router) {
@@ -131,7 +131,7 @@ test('every page shares one stream among the watches of the shell, the bell and 
     peer.approve.calls[0]!.reply({ project: { ...searchProject, merge: { ...searchProject.merge!, state: ProjectMergeState.MERGING, approved: true } } });
     await expect(page.getByText('Merge approved.', exact)).toBeVisible();
 
-    for (const watch of [ClientService.method.watchClients, ProjectService.method.watchRepositories, ProjectService.method.watchProjects,
+    for (const watch of [RunnerService.method.watchRunners, ProjectService.method.watchRepositories, ProjectService.method.watchProjects,
       AgentService.method.watchAgents, AgentService.method.watchHarnessChoices, RequestService.method.watchRequests, RequestService.method.watchPermissionSettings,
       UsageService.method.watchAccountUsage, WorkService.method.watchReviews]) {
       expect(peer.shared.started, `${watch.name} runs on the shared stream.`).toContain(`/${watch.parent.typeName}/${watch.name}`);

@@ -2,7 +2,7 @@
 //
 // The website is the real build. A fixture server answers the watches that a project needs, the settings of the
 // service, and TerminalService with shells held in memory: a shell echoes what it is sent. So each check sees what the
-// website sent and what it drew. The paired checks C1 to C6 run the real server and client; these checks cover the
+// website sent and what it drew. The paired checks C1 to C6 run the real server and runner; these checks cover the
 // website's half of them.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
@@ -11,7 +11,7 @@ import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@co
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
 import { ChatService } from '@lgtm/api/chats';
 import { CheckoutKind, FileService } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -22,19 +22,19 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'tt-machine', name: 'Terminal machine', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
-const folder = { id: 'tt-folder', clientId: machine.id, resolvedPath: '/fixture/tt' };
+const machine = { id: 'tt-machine', name: 'Terminal machine', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
+const folder = { id: 'tt-folder', runnerId: machine.id, resolvedPath: '/fixture/tt' };
 const repository = { id: 'tt-repo', name: 'Terminal repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'tt-project', name: 'Terminal project', goal: 'Work in a shell.', leadAgentId: 'tt-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id, branch: 'lgtm/terminal-project' };
+const project = { id: 'tt-project', name: 'Terminal project', goal: 'Work in a shell.', leadAgentId: 'tt-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id, branch: 'lgtm/terminal-project' };
 const agent = (id: string, name: string, role: AgentRole, threadRevision = 1n) =>
-  ({ id, name, projectId: project.id, clientId: machine.id, role, harness: 'claude', state: AgentState.IDLE, threadRevision });
+  ({ id, name, projectId: project.id, runnerId: machine.id, role, harness: 'claude', state: AgentState.IDLE, threadRevision });
 const lead = agent('tt-lead', 'Project lead', AgentRole.PROJECT_LEAD);
 const builder = { ...agent('tt-builder', 'Builder 1', AgentRole.BUILDER), startedByAgentId: lead.id };
 const leadRef = { place: { case: 'agentId', value: lead.id } } as const;
 const builderRef = { place: { case: 'agentId', value: builder.id } } as const;
 const checkouts = [
-  { ref: leadRef, label: 'lgtm/terminal-project', kind: CheckoutKind.PROJECT, branch: project.branch, clientId: machine.id, clientName: machine.name, agentId: lead.id, online: true, projectId: project.id },
-  { ref: builderRef, label: 'lgtm/terminal-project-builder-1', kind: CheckoutKind.WORKER, branch: 'lgtm/terminal-project-builder-1', clientId: machine.id, clientName: machine.name, agentId: builder.id, online: true, projectId: project.id },
+  { ref: leadRef, label: 'lgtm/terminal-project', kind: CheckoutKind.PROJECT, branch: project.branch, runnerId: machine.id, runnerName: machine.name, agentId: lead.id, online: true, projectId: project.id },
+  { ref: builderRef, label: 'lgtm/terminal-project-builder-1', kind: CheckoutKind.WORKER, branch: 'lgtm/terminal-project-builder-1', runnerId: machine.id, runnerName: machine.name, agentId: builder.id, online: true, projectId: project.id },
 ];
 const root = `/p/${project.id}`;
 const encoder = new TextEncoder();
@@ -71,7 +71,7 @@ function stream<F>() {
 interface Call { method: string; key: string | null; body: Record<string, unknown> }
 type ShellContext = MessageInitShape<typeof OwnerShellContextSchema>;
 interface Shell {
-  record: { id: string; name: string; place: unknown; clientId: string; folderLabel: string; state: TerminalState; openedAt: ReturnType<typeof timestampFromMs>; exitCode?: number };
+  record: { id: string; name: string; place: unknown; runnerId: string; folderLabel: string; state: TerminalState; openedAt: ReturnType<typeof timestampFromMs>; exitCode?: number };
   output: Uint8Array;
   holder: string | null;
   ownerShellContext?: ShellContext;
@@ -109,7 +109,7 @@ function fixture() {
   };
   const make = (id: string, name: string, place: unknown, folderLabel: string, holder: string | null = null) => {
     const shell: Shell = {
-      record: { id, name, place, clientId: machine.id, folderLabel, state: TerminalState.OPEN, openedAt: timestampFromMs(Date.UTC(2026, 11, 2, 9) + opened++ * 1000) },
+      record: { id, name, place, runnerId: machine.id, folderLabel, state: TerminalState.OPEN, openedAt: timestampFromMs(Date.UTC(2026, 11, 2, 9) + opened++ * 1000) },
       output: new Uint8Array(), holder, frames: stream<object>(),
     };
     shells.set(id, shell);
@@ -122,8 +122,8 @@ function fixture() {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ChatService.typeName, ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, SettingsService.typeName, TerminalService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -505,7 +505,7 @@ terminalTest('Super chat resumes only the requested session in a fresh machine t
   await session.fill(id);
   await start.click();
   await expect.poll(() => written(site.server, 'tt-term-1').map((c) => c.body.data).join('')).toBe('codex resume ' + id + '\r');
-  expect(site.server.callsOf('openTerminal')[0]!.body).toMatchObject({ place: { place: { case: 'clientId', value: machine.id } } });
+  expect(site.server.callsOf('openTerminal')[0]!.body).toMatchObject({ place: { place: { case: 'runnerId', value: machine.id } } });
   await expect(chat.locator('.xterm-rows')).toBeVisible();
   await chat.getByRole('button', { name: 'Minimize Super chat' }).click();
   await expect(chat).toBeHidden();
@@ -585,7 +585,7 @@ terminalTest('Super chat keeps the replay gap notice outside the prompt and resu
   const rows = chat.locator('.xterm-rows');
   await expect(rows).toBeVisible();
   const shell = site.server.shells.get('tt-term-1')!;
-  // The client skipped a range while the program had the cursor in its input area.
+  // The runner skipped a range while the program had the cursor in its input area.
   shell.output = new Uint8Array(shell.output.length + 500);
   site.server.print(shell, 'live prompt');
   await expect(rows).toContainText('live prompt');

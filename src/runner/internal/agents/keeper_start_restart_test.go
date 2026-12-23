@@ -10,15 +10,15 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// A client that restarts while an agent is still starting leaves the start to its keeper. The next
-// client gets the earlier process's StartAgent again, because its recovery attached that keeper,
-// and answers it once the keeper's AgentStarted is numbered. Before the fix, the next client
+// A runner that restarts while an agent is still starting leaves the start to its keeper. The next
+// runner gets the earlier process's StartAgent again, because its recovery attached that keeper,
+// and answers it once the keeper's AgentStarted is numbered. Before the fix, the next runner
 // refused the StartAgent at once, and the server failed the agent with "start interrupted"
 // (finding M1 of the conformance review of full survival).
 func TestKeptStartInSetupIsAnsweredByItsKeeper(t *testing.T) {
-	// Serial. Ending the kept agent stops its process group across a client restart.
+	// Serial. Ending the kept agent stops its process group across a runner restart.
 	// The adapter holds its answer to session/new until the test writes "open", so the start
-	// stays in its setup across the restart of the client.
+	// stays in its setup across the restart of the runner.
 	script := acpScript{}.initialize().expect("session/new", nil).mark("opening").wait("open").
 		reply(acpFields{"sessionId": acpFixtureSession, "configOptions": acpFixtureConfig("default", "local", "medium")}).
 		config("mode", "auto", acpFixtureConfig("auto", "local", "medium")).
@@ -26,10 +26,10 @@ func TestKeptStartInSetupIsAnsweredByItsKeeper(t *testing.T) {
 	f := newKeeperFixture(t, script)
 	command := runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)
 
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	execute, err := first.Admit(command, func() bool { return true })
 	if err != nil {
-		t.Fatalf("the first client did not admit the start: %v", err)
+		t.Fatalf("the first runner did not admit the start: %v", err)
 	}
 	firstDone := make(chan struct{})
 	go func() {
@@ -43,11 +43,11 @@ func TestKeptStartInSetupIsAnsweredByItsKeeper(t *testing.T) {
 		l := first.leads[runnerStart]
 		return l != nil && l.keeper != nil
 	}) {
-		t.Fatal("the first client did not attach the keeper that it started")
+		t.Fatal("the first runner did not attach the keeper that it started")
 	}
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the first client did not end: %v", err)
+		t.Fatalf("the first runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
@@ -56,14 +56,14 @@ func TestKeptStartInSetupIsAnsweredByItsKeeper(t *testing.T) {
 		t.Fatal("the start was numbered before the adapter opened its session")
 	}
 
-	second, cancelSecond := f.open(t, "client-run-two")
+	second, cancelSecond := f.open(t, "runner-run-two")
 	defer cancelSecond()
 	if kept, alive := second.KeptStart(runnerStart); !kept || !alive {
-		t.Fatalf("the next client did not attach the keeper of the start in setup: kept %v, alive %v", kept, alive)
+		t.Fatalf("the next runner did not attach the keeper of the start in setup: kept %v, alive %v", kept, alive)
 	}
 	execute, err = second.Admit(command, func() bool { return true })
 	if err != nil {
-		t.Fatalf("the next client did not admit the earlier process's start: %v", err)
+		t.Fatalf("the next runner did not admit the earlier process's start: %v", err)
 	}
 	outcome := make(chan linkv1.CommandOutcome, 1)
 	go func() {
@@ -72,7 +72,7 @@ func TestKeptStartInSetupIsAnsweredByItsKeeper(t *testing.T) {
 	}()
 	select {
 	case got := <-outcome:
-		t.Fatalf("the next client answered the start with %s before its keeper started the agent", got)
+		t.Fatalf("the next runner answered the start with %s before its keeper started the agent", got)
 	case <-time.After(300 * time.Millisecond):
 	}
 
@@ -83,13 +83,13 @@ func TestKeptStartInSetupIsAnsweredByItsKeeper(t *testing.T) {
 	select {
 	case got := <-outcome:
 		if got != runnerDone {
-			t.Fatalf("the next client answered the start with %s, want done", got)
+			t.Fatalf("the next runner answered the start with %s, want done", got)
 		}
 	case <-f.ctx.Done():
-		t.Fatal("the next client did not answer the start")
+		t.Fatal("the next runner did not answer the start")
 	}
 	started := f.buffer.find(func(e *linkv1.Event) bool { return e.GetAgentStarted() != nil }).GetAgentStarted()
-	if started.GetRunId() != "client-run-two" || started.GetStartId() != runnerStart {
+	if started.GetRunId() != "runner-run-two" || started.GetStartId() != runnerStart {
 		t.Fatalf("the start was numbered as %v", started)
 	}
 	if end := f.buffer.find(func(e *linkv1.Event) bool {

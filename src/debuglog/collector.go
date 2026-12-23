@@ -33,7 +33,7 @@ const QueueRecords = 10000
 const InputBytes = 256 << 10
 const MaxProcesses = 4096
 
-var components = []string{"", "desktop", "renderer", "server", "client", "adapter", "agent", "database", "vault", "editor", "supervisor", "forwarder"}
+var components = []string{"", "desktop", "renderer", "server", "runner", "adapter", "agent", "database", "vault", "editor", "supervisor", "forwarder"}
 
 type Limits struct {
 	FileBytes, SessionBytes, TotalBytes int64

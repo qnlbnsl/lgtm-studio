@@ -8,7 +8,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// TestWorkerToolsRefuseUndeclaredArguments checks finding 7 of the review of the client's runner
+// TestWorkerToolsRefuseUndeclaredArguments checks finding 7 of the review of the runner's agent supervisor
 // in stage 1: the five worker tools declare a closed object, so an argument that the schema does
 // not list by its exact name is refused with a sentence that names it, as the board's tools
 // refuse it. A misspelt permission_level is no longer dropped, and a key in another case is no

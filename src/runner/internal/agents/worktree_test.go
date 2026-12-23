@@ -238,7 +238,7 @@ func TestSprint7WorktreeLeadChecks(t *testing.T) {
 // TestWorkerStartsFromItsLeadsWorktreeOnANewBranch holds issue 1718 for a lead in its own
 // worktree: the server's start of its worker names the lead's worktree as the source with a
 // worktree target, as the server's TestWorkersOfLeadInWorktree sends it, and the worker's worktree
-// is made on a new branch. A worktree target on a folder outside the client's folder of worktrees
+// is made on a new branch. A worktree target on a folder outside the runner's folder of worktrees
 // is refused.
 func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
 	t.Parallel()
@@ -266,7 +266,7 @@ func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
 		t.Fatalf("the worker's worktree is at %q, want %q", worker.Path, want)
 	}
 
-	// The lead's own checkout is attached, not a worktree of the client, so a worktree target on it
+	// The lead's own checkout is attached, not a worktree of the runner, so a worktree target on it
 	// is refused.
 	request.ResolvedPath = f.lead
 	if refused, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-2", request); refused != nil ||

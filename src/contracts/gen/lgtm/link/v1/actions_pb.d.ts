@@ -92,7 +92,7 @@ export declare type RunAction = Message<"lgtm.link.v1.RunAction"> & {
   repository: string;
 
   /**
-   * The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+   * The folder that checkout_path names: the attached folder, or an agent's worktree. The runner
    * checks it before it makes the run's worktree, and refuses the run as errored otherwise.
    * Issue 1718.
    *

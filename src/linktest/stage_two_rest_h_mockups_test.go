@@ -12,7 +12,7 @@ import (
 )
 
 // H1 and H2: a lead records two revisions of mockups, and the owner reads, opens and compares them.
-// The two checks share one project, because H2 reads what H1 recorded. A real client, a lead and
+// The two checks share one project, because H2 reads what H1 recorded. A real runner, a lead and
 // two recorded revisions take more than 20 seconds on a loaded host.
 func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 	t.Parallel()
@@ -153,7 +153,7 @@ func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 
 // H3: the owner's feedback reaches the designer with the comment's identifier, the designer's reply
 // shows under the comment, and the approved design moves the project to Plan with the lead's notice.
-// A real client, a lead, a record and two replies take more than 20 seconds on a loaded host.
+// A real runner, a lead, a record and two replies take more than 20 seconds on a loaded host.
 func TestStageTwoRestHApprovalAndFeedback(t *testing.T) {
 	t.Parallel()
 	f := newRestHFixture(t)

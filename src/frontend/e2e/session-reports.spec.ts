@@ -3,7 +3,7 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import type { HandlerContext } from '@connectrpc/connect';
 import { AgentService } from '@lgtm/api/agents';
 import { ChatService } from '@lgtm/api/chats';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService, type AddSessionReportRequest } from '@lgtm/api/settings';
@@ -19,7 +19,7 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 async function reportsServer(pageOrigin: string, dashboard = false) {
   const approved = new Set<string>();
   const repos = ['shop', 'studio'].map(id => ({ id, name: id, mainBranch: 'main',
-    folders: [{ id: 'folder-' + id, clientId: 'machine', resolvedPath: '/checkout/' + id }] }));
+    folders: [{ id: 'folder-' + id, runnerId: 'machine', resolvedPath: '/checkout/' + id }] }));
   const keys: (string | null)[] = [];
   const record = (context: HandlerContext) => keys.push(context.requestHeader.get('Lgtm-Request-Key'));
   const configurations: { enabled: boolean; automaticReview: boolean }[] = [];
@@ -36,8 +36,8 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName, ...(dashboard ? [AgentService.typeName, ChatService.typeName] : [])],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: dashboard ? [{ id: 'machine', name: 'Desktop', state: ClientState.ONLINE }] : [] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: dashboard ? [{ id: 'machine', name: 'Desktop', state: RunnerState.ONLINE }] : [] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

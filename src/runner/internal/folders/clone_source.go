@@ -28,7 +28,7 @@ const cloneCredentialsLimit = 30 * time.Second
 // openCloneParent opens the parent folder that a person chose for a clone. The folder is absolute
 // or starts with "~/", at most 4,096 bytes. It returns the expanded path, the open folder and its
 // path after following links, or a fixed refusal: PARENT_MISSING when nothing or no folder is
-// there, PARENT_NOT_WRITABLE when the client's user cannot make a folder in it, NOT_READABLE when
+// there, PARENT_NOT_WRITABLE when the runner's user cannot make a folder in it, NOT_READABLE when
 // it cannot be read, and PATH_NOT_USABLE for any other path.
 func openCloneParent(ctx context.Context, parent, home string) (string, *os.File, string, linkv1.CloneRefusal) {
 	const (

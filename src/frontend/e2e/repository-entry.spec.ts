@@ -1,5 +1,5 @@
 import { create, toJson, type MessageInitShape } from '@bufbuild/protobuf';
-import { ClientSchema, ClientState, type Client, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import {
   AddRepositoryResponseSchema, InspectFolderResponseSchema, ProjectService, RepositoryFolderSchema,
   RepositorySchema, type Repository, type WatchRepositoriesResponseSchema,
@@ -17,17 +17,17 @@ const addPath = '/' + ProjectService.typeName + '/' + ProjectService.method.addR
 const reads: readonly string[] = [procedure.discovery, procedure.signIn, procedure.machines, procedure.repositories];
 const unavailable = 'Projects are not connected to this server yet.';
 
-const machine = (id: string, name: string, state = ClientState.ONLINE) =>
-  create(ClientSchema, { id, name, state, workspace: '/workspaces/' + id });
-const offline = machine('offline', 'Offline build machine', ClientState.OFFLINE);
+const machine = (id: string, name: string, state = RunnerState.ONLINE) =>
+  create(RunnerSchema, { id, name, state, workspace: '/workspaces/' + id });
+const offline = machine('offline', 'Offline build machine', RunnerState.OFFLINE);
 const first = machine('studio', 'Online machine for repository integration and build verification');
 const second = machine('worker', 'Online machine for cross-platform checkout and browser verification');
-const waiting = machine('waiting', 'Machine awaiting approval', ClientState.WAITING_FOR_APPROVAL);
+const waiting = machine('waiting', 'Machine awaiting approval', RunnerState.WAITING_FOR_APPROVAL);
 const fleet = [offline, first, second, waiting];
 const namedRepository = (id: string, name: string) => create(RepositorySchema, { id, name, mainBranch: 'trunk' });
 
-function checkout(repository: Repository, id: string, clientId: string, resolvedPath: string) {
-  const folder = create(RepositoryFolderSchema, { id, clientId, resolvedPath });
+function checkout(repository: Repository, id: string, runnerId: string, resolvedPath: string) {
+  const folder = create(RepositoryFolderSchema, { id, runnerId, resolvedPath });
   return { repository: create(RepositorySchema, { ...repository, folders: [...repository.folders, folder] }), folder };
 }
 
@@ -35,7 +35,7 @@ const projects = namedRepository('018f2ad2-abcd-7456-8123-000000000101', 'Reposi
 const existing = checkout(projects, '018f2ad2-abcd-7456-8123-000000000102', first.id, '/workspaces/studio/project');
 const attached = checkout(existing.repository, '018f2ad2-abcd-7456-8123-000000000103', second.id, '/workspaces/worker/project');
 
-type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
+type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 type Rig = {
   web: string;
@@ -91,14 +91,14 @@ async function signIn(page: Page, origin?: string) {
   await page.getByRole('button', { name: 'Sign in', ...exact }).click();
 }
 
-async function snapshot(rig: Rig, clients: Client[], repositories: Repository[], index = 0) {
+async function snapshot(rig: Rig, clients: Runner[], repositories: Repository[], index = 0) {
   await expect.poll(() => rig.machines.attempts.length).toBe(index + 1);
   await expect.poll(() => rig.repositories.attempts.length).toBe(index + 1);
-  rig.machines.attempts[index]!.send({ change: { case: 'all', value: { clients } }, position: { value: 1n } });
+  rig.machines.attempts[index]!.send({ change: { case: 'all', value: { runners: clients } }, position: { value: 1n } });
   rig.repositories.attempts[index]!.send({ change: { case: 'all', value: { repositories } }, position: { value: 1n } });
 }
 
-async function visit(page: Page, rig: Rig, address: string, clients: Client[], repos: Repository[] = []) {
+async function visit(page: Page, rig: Rig, address: string, clients: Runner[], repos: Repository[] = []) {
   const trace = await observeWebsite(page, [rig.web, rig.origin]);
   await page.goto(rig.web + '/?data=worst#/home');
   await signIn(page, rig.origin);
@@ -212,7 +212,7 @@ async function saveFolder(page: Page, rig: Rig, value: ReturnType<typeof checkou
     await form.getByRole('textbox', { name: /^Folder on / }).fill(options.typed);
     await page.clock.runFor(800);
     const inspection = (await inspect).postDataJSON();
-    expect(inspection.clientId === folder.clientId && inspection.path === options.typed,
+    expect(inspection.runnerId === folder.runnerId && inspection.path === options.typed,
       'The inspection uses the selected machine and exact path.').toBe(true);
     await expect(fact(form, 'Base branch')).toHaveText('trunk');
     await expect(fact(form, 'Remote')).toHaveText(remote);
@@ -225,13 +225,13 @@ async function saveFolder(page: Page, rig: Rig, value: ReturnType<typeof checkou
     expect(Boolean(key && !options.requestKeys.has(key)), 'Each save has its own nonempty request key.').toBe(true);
     if (key) options.requestKeys.add(key);
     const add = request.postDataJSON();
-    expect(add.clientId === folder.clientId && add.path === options.typed && add.repositoryId === options.target,
+    expect(add.runnerId === folder.runnerId && add.path === options.typed && add.repositoryId === options.target,
       'The save uses the selected machine, exact path and optional target.').toBe(true);
     rig.repositories.attempts[0]!.send({ change: { case: 'saved', value: repository }, position: { value: options.position } });
     await expect.poll(() => page.evaluate(({ repositoryId, folderId }) =>
       window.lgtm.store.state.repos.find((row) => row.id === repositoryId)?.folderRecords?.find((row) => row.id === folderId),
     { repositoryId: repository.id, folderId: folder.id })).toMatchObject({
-      id: folder.id, clientId: folder.clientId, resolvedPath: folder.resolvedPath,
+      id: folder.id, runnerId: folder.runnerId, resolvedPath: folder.resolvedPath,
     });
     await expect(form.getByRole('button', { name: 'Adding…', ...exact })).toBeDisabled();
     release();

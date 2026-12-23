@@ -1,4 +1,4 @@
-# Only the version-matched Linux client belongs in the build context.
+# Only the version-matched Linux runner belongs in the build context.
 # Use the server's pinned certificate bundle to bootstrap HTTPS on Debian slim.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS certs
 FROM debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
@@ -32,7 +32,7 @@ for suite in trixie-updates trixie-security; do
     test "$(date -u -d "$expires" +%s)" -gt "$instant"
 done
 DEBIAN_FRONTEND=noninteractive apt_worker install -y --no-install-recommends \
-    bubblewrap ca-certificates git openssh-client curl xz-utils tar unzip \
+    bubblewrap ca-certificates git openssh-runner curl xz-utils tar unzip \
     nodejs npm golang-go python3 make gcc libc6-dev passt iproute2 procps
 DEBIAN_FRONTEND=noninteractive apt_worker install -y --no-install-recommends libasound2t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
     libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libcairo2 libxcomposite1 libxdamage1 \

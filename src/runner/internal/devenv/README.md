@@ -1,19 +1,19 @@
-# How the client selects development tools
+# How the runner selects development tools
 
 On 2026-12-12, the owner chose per-repository tool selection for agent and test launches.
-The client reads the checkout at launch.
+The runner reads the checkout at launch.
 It applies the selected search path only to the child process.
 A change to a pin takes effect on the next launch.
 
 The same rules apply in all [four deployment modes](../../../../docs/modes.md).
-With one client, the agent and the test job select from that machine.
-With several clients, the test client selects from its own installations after unpacking the source.
+With one runner, the agent and the test job select from that machine.
+With several runners, the test runner selects from its own installations after unpacking the source.
 The server's location makes no difference.
 An Actions run uses the requested commit, even when the original folder has uncommitted edits.
 
 ## Which files select the tools
 
-| File at the checkout root | What the client checks |
+| File at the checkout root | What the runner checks |
 | --- | --- |
 | `.nvmrc` and `.node-version` | Each file can pin a numeric Node.js major, minor or patch version. |
 | `package.json` | The `engines.node` range must agree with the other Node.js pins. The `packageManager` field can pin an exact stable npm, pnpm, Yarn or Bun version. |
@@ -24,24 +24,24 @@ An Actions run uses the requested commit, even when the original folder has unco
 | `.dvmrc` and `deno.json` | The version file or an explicit `engines.deno` field can select a Deno release. |
 | `.tool-versions` and `mise.toml` | The files can select versions of the built-in toolsets. |
 
-The client accepts stable numeric versions, partial versions, wildcards and common comparison ranges.
+The runner accepts stable numeric versions, partial versions, wildcards and common comparison ranges.
 It rejects executable configuration, unsupported version aliases and symbolic links in place of the listed files.
 A Corepack hash suffix must be well formed.
 The version probe cannot verify the hash of the original distribution archive.
 
-## Where the client looks for tools
+## Where the runner looks for tools
 
-The client first searches the person's installations and then its own toolsets.
+The runner first searches the person's installations and then its own toolsets.
 It checks the trusted search path and common installation directories.
 It skips Corepack dispatchers and probes executables outside the checkout.
 When no installation matches, it asks the [toolset installer](../toolsets/README.md)
 for a matching release. It reports any tools that remain missing together,
 including the locations checked and the reason an installation could not finish.
-Set `LGTM_RUNNER_INSTALL_TOOLS=0` in the client's environment to use only
+Set `LGTM_RUNNER_INSTALL_TOOLS=0` in the runner's environment to use only
 existing installations.
 
 The server checks the machine's reported versions against a suite's minimums before dispatch.
-The executing client checks the precise checkout requirements and the approved suite together.
+The executing runner checks the precise checkout requirements and the approved suite together.
 A conflicting pin or a missing installation stops the job before its preparation commands.
 The initial capability report cannot guarantee that every exact pin is present.
 

@@ -86,9 +86,9 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	approve(t, page, id, "Outbox fixture")
 	db := openObserver(t, server)
 
-	run := startClient(t, opts)
+	run := startRunner(t, opts)
 	live := receive(t, r.legs, "the baseline stream")
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	// The startup trace shows the three fresh reports before the quiescent mark.
 	startup := freshInventoryAbove(t, live, 0, "forwarded")
 	waitForAck(t, live, startup)
@@ -109,7 +109,7 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	outage := readPending(t, opts)
 	checkPending(t, logs, outage, base)
 	if len(outage) < 3 {
-		t.Fatal("The client did not durably queue at least three reports during the outage.")
+		t.Fatal("The runner did not durably queue at least three reports during the outage.")
 	}
 	for _, report := range outage {
 		if !report.facts {
@@ -121,7 +121,7 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	server.Restart(t)
 	execute(t, db, "SELECT pg_advisory_lock($1)", int64(commitLock))
 	r.blockNew.Store(false)
-	run = startClient(t, opts)
+	run = startRunner(t, opts)
 	precommit := receive(t, r.legs, "the first replay stream")
 	var pid int32
 	waitFor(t, 10*time.Second, "the report transaction to wait at commit", func() bool {
@@ -147,7 +147,7 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	receive(t, precommit.done, "the precommit cut to close the stream")
 	run.stop(t)
 	if slices.Contains(precommit.observe().acks, base+1) {
-		t.Fatal("The rolled-back report reached the client as acknowledged.")
+		t.Fatal("The rolled-back report reached the runner as acknowledged.")
 	}
 	if mark(t, db, id) != base {
 		t.Fatal("The cut at commit advanced the durable mark.")
@@ -162,7 +162,7 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	activeGate.Store(gate)
 	server.Restart(t)
 	r.blockNew.Store(false)
-	run = startClient(t, opts)
+	run = startRunner(t, opts)
 	postcommit := receive(t, r.legs, "the replay with the acknowledgement barrier")
 	ackContext := receive(t, gate.entered, "the committed report to reach the acknowledgement barrier")
 	second := postcommit.observe()
@@ -202,10 +202,10 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	server.Restart(t)
 	page = server.Clients(t)
 	r.blockNew.Store(false)
-	run = startClient(t, opts)
+	run = startRunner(t, opts)
 	recovered := receive(t, r.legs, "the final recovery stream")
 	// The inventory takes the next number after HarnessesFound before any
-	// ordinary report, and the client logs no buffered line for it.
+	// ordinary report, and the runner logs no buffered line for it.
 	waitFor(t, 10*time.Second, "the fresh Facts and HarnessesFound reports to be buffered", func() bool {
 		return slices.Contains(logs.bufferedAfter(base), final-1)
 	})
@@ -215,10 +215,10 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	}
 	waitForAck(t, recovered, final)
 	waitForClientToProcessReplies(t, recovered)
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	run.stop(t)
 	receive(t, recovered.done, "the recovered link to close")
-	receive(t, recovered.requestsDone, "the recovered link's last client frame")
+	receive(t, recovered.requestsDone, "the recovered link's last runner frame")
 	if got := mark(t, db, id); got != final {
 		t.Fatalf("The recovered server application committed mark %d, want %d.", got, final)
 	}
@@ -235,7 +235,7 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	// The AgentStarts report has no effect on the audited machine columns.
 	checkAuditWithout(t, db, base, final, inventories...)
 	if pending := readPending(t, opts); len(pending) != 0 {
-		t.Fatal("The stopped client's recovered outbox was not empty.")
+		t.Fatal("The stopped runner's recovered outbox was not empty.")
 	}
 
 	checkScriptedReplay(t, server, db, opts, id, base, final, inventories, serverLog)
@@ -317,10 +317,10 @@ type pendingReport struct {
 
 func readPending(t *testing.T, opts runnertest.Options) []pendingReport {
 	t.Helper()
-	file := filepath.Join(opts.StateDir, "client.db")
+	file := filepath.Join(opts.StateDir, "runner.db")
 	db, err := bolt.Open(file, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 	if err != nil {
-		t.Fatal("Could not open the stopped client's client.db for inspection.")
+		t.Fatal("Could not open the stopped runner's runner.db for inspection.")
 	}
 	defer db.Close()
 	var pending []pendingReport
@@ -341,14 +341,14 @@ func readPending(t *testing.T, opts runnertest.Options) []pendingReport {
 		})
 	})
 	if err != nil {
-		t.Fatal("Could not read the stopped client's sequenced outbox.")
+		t.Fatal("Could not read the stopped runner's sequenced outbox.")
 	}
 	return pending
 }
 
 func checkPending(t *testing.T, logs *diagnostics, pending []pendingReport, base uint64) {
 	t.Helper()
-	// The client logs no buffered line for its AgentStarts inventory today, so
+	// The runner logs no buffered line for its AgentStarts inventory today, so
 	// only an inventory report may lack its line in the log.
 	buffered := logs.bufferedAfter(base)
 	var numbers, logged []uint64
@@ -360,7 +360,7 @@ func checkPending(t *testing.T, logs *diagnostics, pending []pendingReport, base
 	}
 	if len(numbers) == 0 || numbers[0] != base+1 || !slices.Equal(logged, buffered) ||
 		!slices.Equal(numbers, sequenceRange(base+1, numbers[len(numbers)-1])) {
-		t.Fatalf("The closed outbox held %v after mark %d, and the client recorded buffered numbers %v.", numbers, base, buffered)
+		t.Fatalf("The closed outbox held %v after mark %d, and the runner recorded buffered numbers %v.", numbers, base, buffered)
 	}
 }
 
@@ -518,10 +518,10 @@ func TestLinkRevisionTwoRefusal(t *testing.T) {
 	defer stream.CloseRequest()
 	defer stream.CloseResponse()
 	if welcome := authenticateScriptedLink(t, stream, server.SigningPublicKey, opts, id, priorMark+1); welcome.GetLastEventNumber() != priorMark {
-		t.Fatalf("The current client received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
+		t.Fatalf("The current runner received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
 	}
 	if !scalar[bool](t, db, "SELECT EXISTS (SELECT FROM link_runs WHERE machine_id=$1)", id) {
-		t.Fatal("The current client was not admitted with its run.")
+		t.Fatal("The current runner was not admitted with its run.")
 	}
 }
 

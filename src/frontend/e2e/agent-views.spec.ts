@@ -6,7 +6,7 @@ import {
   AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -17,16 +17,16 @@ import { serveWebsite, test } from './support/repository-server';
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const machine = { id: 'view-machine', name: 'View machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'view-folder', clientId: machine.id, resolvedPath: '/fixture/views' };
+const machine = { id: 'view-machine', name: 'View machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'view-folder', runnerId: machine.id, resolvedPath: '/fixture/views' };
 const repository = { id: 'view-repository', name: 'View repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'view-project', name: 'View project', goal: 'Review the route and preserve this goal.',
-  leadAgentId: 'view-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'view-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'View lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', holdsFolder: true,
+  runnerId: machine.id, harness: 'claude', holdsFolder: true,
   startedAt: timestampFromMs(Date.UTC(2026, 10, 28, 12)),
 };
 const projectRoot = '/p/' + project.id;
@@ -37,7 +37,7 @@ const unavailableBody = 'The service does not send this to the website yet.';
 const unavailableAction = 'This is not connected to the service yet. Nothing was changed.';
 const missingPage = 'This page does not exist';
 const choice = {
-  id: 'view-claude', clientId: machine.id, harness: lead.harness,
+  id: 'view-claude', runnerId: machine.id, harness: lead.harness,
   result: { case: 'description', value: { signedIn: true } } as const,
 };
 
@@ -55,7 +55,7 @@ const immediateAnswer = 'The lead answered immediately.';
 const firstThread = [watchedGoal, answer(immediateAnswer, 2n)];
 
 async function serveViewPeer(pageOrigin: string, keepChoices: boolean) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -63,7 +63,7 @@ async function serveViewPeer(pageOrigin: string, keepChoices: boolean) {
   const send = controlledAgentUnary(AgentService.method.sendMessage);
   const cancel = controlledAgentUnary(AgentService.method.cancelReply);
   const stop = controlledAgentUnary(AgentService.method.stopAgent);
-  const remove = controlledAgentUnary(ClientService.method.removeClient);
+  const remove = controlledAgentUnary(RunnerService.method.removeRunner);
   let choicesClosed = 0;
   const server = await serveAgentServer({
     pageOrigin,
@@ -163,7 +163,7 @@ async function waitForCollections(peer: Peer) {
 
 async function seed(peer: Peer, agent: Agent, index = 0) {
   await expect.poll(() => peer.choicesClosed()).toBeGreaterThan(index);
-  peer.clients.attempts[index]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.clients.attempts[index]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[index]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projects.attempts[index]!.send({ change: { case: 'all', value: { projects: [project] } } });
   saveAgent(peer, agent, index, true);
@@ -277,7 +277,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
   await waitForCollections(peer);
 
   await test.step('Wait for a reciprocal join before opening the bookmarked project', async () => {
-    peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+    peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
     peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
     peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
     await expect.poll(() => page.evaluate(() => window.lgtm.store.state.repos.length)).toBe(1);
@@ -548,7 +548,7 @@ viewTest('the real repository Projects widget links only to its own End results'
 
   await page.goto(peer.bookmark);
   await waitForCollections(peer);
-  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository, other, empty] } } });
   peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: records } } });
   peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents } } });
@@ -955,7 +955,7 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
       await openProject(page, stoppedPeer, agent);
       await threadAttempt(stoppedPeer, 0);
       if (offline) {
-        stoppedPeer.clients.attempts[0]!.send({ change: { case: 'saved', value: { ...machine, state: ClientState.OFFLINE } } });
+        stoppedPeer.clients.attempts[0]!.send({ change: { case: 'saved', value: { ...machine, state: RunnerState.OFFLINE } } });
         await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.machines.find((candidate) => candidate.id === id)?.status, machine.id)).toBe('offline');
       }
       await controlsClosed(page);
@@ -1050,7 +1050,7 @@ viewTest('a lead errored by the removal of its machine opens, while open and on 
     await page.goto(peer.bookmark);
     await expect.poll(() => page.evaluate(() => Boolean(window.lgtm))).toBe(true);
     await waitForCollections(peer);
-    peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [] } } });
+    peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [] } } });
     peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [{ ...repository, folders: [] }] } } });
     peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [retired] } } });
     saveAgent(peer, removed, 0, true);

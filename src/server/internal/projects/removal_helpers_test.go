@@ -39,11 +39,11 @@ func newRemovalFixture(t *testing.T, dispatch bool) *removalFixture {
 }
 
 func (f *removalFixture) remove(ctx context.Context, machine, key string) error {
-	req := connect.NewRequest(&webv1.RemoveClientRequest{Id: machine})
+	req := connect.NewRequest(&webv1.RemoveRunnerRequest{Id: machine})
 	if key != "" {
 		req.Header().Set(store.RequestKeyHeader, key)
 	}
-	_, err := f.machines.RemoveClient(ctx, req)
+	_, err := f.machines.RemoveRunner(ctx, req)
 	return err
 }
 
@@ -61,7 +61,7 @@ func requireRemovalSuccess(t *testing.T, err error) {
 
 func (f *removalFixture) addFolder(t *testing.T, repository, machine, path string) *webv1.RepositoryFolder {
 	t.Helper()
-	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), ClientId: machine, ResolvedPath: path}
+	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), RunnerId: machine, ResolvedPath: path}
 	f.exec(t, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
 VALUES ($1, $2, $3, $4)`, folder.Id, repository, machine, path)
 	return folder

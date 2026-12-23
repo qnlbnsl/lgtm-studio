@@ -1,5 +1,5 @@
 import { create, toJson, type MessageInitShape } from '@bufbuild/protobuf';
-import { ClientSchema, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import {
   AddRepositoryResponseSchema, InspectFolderResponseSchema, ProjectService, RepositoryFolderSchema,
   RepositorySchema, type WatchRepositoriesResponseSchema,
@@ -9,12 +9,12 @@ import {
   controlledWatch, observeRepositoryWatch, serveRepositorySession, serveWebsite, sessionRegistry, test,
 } from './support/repository-server';
 
-const first = create(ClientSchema, { id: 'first', name: 'First worker', state: ClientState.ONLINE });
-const second = create(ClientSchema, { id: 'second', name: 'Second worker', state: ClientState.ONLINE });
+const first = create(RunnerSchema, { id: 'first', name: 'First worker', state: RunnerState.ONLINE });
+const second = create(RunnerSchema, { id: 'second', name: 'Second worker', state: RunnerState.ONLINE });
 const originalPath = '~/Original checkout ';
 const editedPath = '/checkouts/another';
 const savedFolder = create(RepositoryFolderSchema, {
-  id: '018f2ad2-bcde-7456-8123-000000000012', clientId: first.id, resolvedPath: '/checkouts/original',
+  id: '018f2ad2-bcde-7456-8123-000000000012', runnerId: first.id, resolvedPath: '/checkouts/original',
 });
 const savedRepository = create(RepositorySchema, {
   id: '018f2ad2-bcde-7456-8123-000000000010', name: 'Original checkout', folders: [savedFolder],
@@ -36,7 +36,7 @@ type Procedure = 'inspect' | 'add';
 type InputEdit = { control: 'path' | 'machine'; value: string };
 type FolderCall = {
   procedure: Procedure;
-  body: { clientId: string; path: string };
+  body: { runnerId: string; path: string };
   keyClass: number;
   startedAt: number;
 };
@@ -50,7 +50,7 @@ declare global {
   }
 }
 
-type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
+type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 const reviewTest = test.extend<{ rig: {
   websiteOrigin: string;
@@ -163,11 +163,11 @@ const reply = (page: Page, index: number, body: unknown, status = 200, edit?: In
   page.evaluate(({ index, status, body, edit }) => window.folderReviewProbe.reply(index, status, body, edit),
     { index, status, body: JSON.stringify(body), edit });
 
-async function callAt(page: Page, index: number, procedure: Procedure, clientId = first.id, path = originalPath) {
+async function callAt(page: Page, index: number, procedure: Procedure, runnerId = first.id, path = originalPath) {
   await expect.poll(async () => (await calls(page)).length).toBe(index + 1);
   const call = (await calls(page))[index]!;
   expect(call.procedure).toBe(procedure);
-  expect(call.body).toEqual({ clientId, path });
+  expect(call.body).toEqual({ runnerId, path });
   expect(call.keyClass).toBeGreaterThan(0);
   return call;
 }
@@ -203,7 +203,7 @@ reviewTest.beforeEach(async ({ page, rig }) => {
   await page.evaluate(() => { void window.lgtm.act.signIn('browser fixture input'); });
   await expect.poll(() => rig.machines.attempts.length).toBe(1);
   await expect.poll(() => rig.repositories.attempts.length).toBe(1);
-  rig.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [first, second] } }, position: { value: 1n } });
+  rig.machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [first, second] } }, position: { value: 1n } });
   rig.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
   await expect(page.getByRole('heading', { name: 'Machines', exact: true })).toBeVisible();
   await page.evaluate((id) => window.lgtm.act.openDialog({ type: 'add-repository', machine: id }), first.id);
@@ -211,19 +211,19 @@ reviewTest.beforeEach(async ({ page, rig }) => {
 });
 
 for (const edit of [{ control: 'path', value: editedPath }, { control: 'machine', value: second.id }] as const) {
-  const clientId = edit.control === 'machine' ? second.id : first.id;
+  const runnerId = edit.control === 'machine' ? second.id : first.id;
   const path = edit.control === 'path' ? editedPath : originalPath;
 
   reviewTest(`an inspection reply past its wrapper check cannot restore old facts after a ${edit.control} edit`, async ({ page }) => {
     const original = await firstInspection(page);
     await reply(page, 0, originalFacts, 200, edit);
     await expect(folder(page)).toHaveValue(path);
-    await expect(machine(page)).toHaveValue(clientId);
+    await expect(machine(page)).toHaveValue(runnerId);
     await expect(fact(page, 'Base branch'), 'The edited input does not show the obsolete branch.').not.toHaveText('original-branch');
     await expect(submit(page)).toBeDisabled();
 
     await page.clock.runFor(700);
-    const current = await callAt(page, 1, 'inspect', clientId, path);
+    const current = await callAt(page, 1, 'inspect', runnerId, path);
     expect(current.keyClass).not.toBe(original.keyClass);
     await reply(page, 1, currentFacts);
     await expect(fact(page, 'Base branch')).toHaveText('current-branch');
@@ -240,11 +240,11 @@ for (const edit of [{ control: 'path', value: editedPath }, { control: 'machine'
     await reply(page, 1, savedReply, 200, edit);
     await expect(dialog(page), 'The watched identity from the obsolete save does not close the edited dialog.').toBeVisible();
     await expect(folder(page)).toHaveValue(path);
-    await expect(machine(page)).toHaveValue(clientId);
+    await expect(machine(page)).toHaveValue(runnerId);
     await expect(submit(page)).toBeDisabled();
 
     await page.clock.runFor(700);
-    await callAt(page, 2, 'inspect', clientId, path);
+    await callAt(page, 2, 'inspect', runnerId, path);
     await reply(page, 2, currentFacts);
     await expect(fact(page, 'Base branch')).toHaveText('current-branch');
     await expect(submit(page)).toBeEnabled();

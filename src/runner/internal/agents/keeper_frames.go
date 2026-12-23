@@ -13,19 +13,19 @@ import (
 )
 
 const (
-	// KeeperRole is the role of the client program that keeps one agent's session. The client
-	// starts it for every agent, and it outlives the client process.
+	// KeeperRole is the role of the runner program that keeps one agent's session. The runner
+	// starts it for every agent, and it outlives the runner process.
 	KeeperRole = "agent-keeper"
-	// EndAgentsRole is the role that ends every agent of the machine, for the removal of the client.
+	// EndAgentsRole is the role that ends every agent of the machine, for the removal of the runner.
 	EndAgentsRole = "end-agents"
 
 	// keeperProtocolVersion is the version of the keeper protocol that this program speaks.
 	keeperProtocolVersion = 1
 	// keeperFrameLimit bounds one encoded frame, like every message of the link.
 	keeperFrameLimit = 64 << 10
-	// keeperReportBytes bounds the reports that a keeper holds for a client.
+	// keeperReportBytes bounds the reports that a keeper holds for a runner.
 	keeperReportBytes = 16 << 20
-	// keeperClientWait is how long a keeper waits without any client before it ends its agent.
+	// keeperClientWait is how long a keeper waits without any runner before it ends its agent.
 	keeperClientWait = time.Hour
 	// keeperSocketName is the keeper's socket in its socket folder.
 	keeperSocketName = "k.sock"
@@ -34,7 +34,7 @@ const (
 	// keeperSocketPrefix begins the name of a keeper's socket folder. The folder is short and
 	// private, because a socket's path holds at most 104 bytes on macOS and 108 bytes on Linux.
 	keeperSocketPrefix = "lgtm-k"
-	// keeperSecretBytes is the size of the secret that proves a client to a keeper.
+	// keeperSecretBytes is the size of the secret that proves a runner to a keeper.
 	keeperSecretBytes = 32
 )
 
@@ -84,7 +84,7 @@ func keeperReport(sequence uint64, event *linkv1.Event) *keeperv1.Report {
 	return report
 }
 
-// keeperEvent turns a keeper report into an event of the link with the client's own run. It returns
+// keeperEvent turns a keeper report into an event of the link with the runner's own run. It returns
 // nil for a report that the link does not carry.
 func keeperEvent(report *keeperv1.Report, run string) *linkv1.Event {
 	event := &linkv1.Event{}

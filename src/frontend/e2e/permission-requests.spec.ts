@@ -9,7 +9,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import {
   RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState, type RequestSchema,
@@ -26,15 +26,15 @@ const exact = { exact: true };
 const now = Date.now();
 const minute = 60_000;
 
-const machine = { id: 'perm-machine', name: 'Permission machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'perm-folder', clientId: machine.id, resolvedPath: '/fixture/perm' };
+const machine = { id: 'perm-machine', name: 'Permission machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'perm-folder', runnerId: machine.id, resolvedPath: '/fixture/perm' };
 const repository = { id: 'perm-repo', name: 'Permission repository', folders: [folder] };
-const project = { id: 'perm-project', name: 'Permission project', leadAgentId: 'perm-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'codex', state: AgentState.WORKING };
+const project = { id: 'perm-project', name: 'Permission project', leadAgentId: 'perm-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'codex', state: AgentState.WORKING };
 const builder = { ...lead, id: 'perm-builder', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id, harness: 'claude' };
 
 const request = (over: RequestInit): RequestInit => ({
-  agentId: builder.id, projectId: project.id, clientId: machine.id, turn: 1n, state: RequestState.OPEN,
+  agentId: builder.id, projectId: project.id, runnerId: machine.id, turn: 1n, state: RequestState.OPEN,
   askedAt: timestampFromMs(now - 5 * minute), ...over,
 });
 const command = request({
@@ -98,8 +98,8 @@ async function peer(pageOrigin: string, offersRequests: boolean) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, ...(offersRequests ? [RequestService.typeName] : [])],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

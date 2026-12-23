@@ -75,7 +75,7 @@ func fetchInstructions(ctx context.Context, caller StartInstructions, request *l
 
 type adoptionPendingKey struct{}
 
-// awaitAdoption marks the calls of a keeper handover. After a client restart the server refuses the
+// awaitAdoption marks the calls of a keeper handover. After a runner restart the server refuses the
 // calls of a kept start with failed_precondition until it applies the inventory that names the new
 // run, so those calls try again until ctx ends.
 func awaitAdoption(ctx context.Context) context.Context {

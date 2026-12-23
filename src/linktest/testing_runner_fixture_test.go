@@ -22,15 +22,15 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
-// The paired checks of the testing client (stage 2, part 11, sprint 1) run the real server and two
-// real clients against a real PostgreSQL. The machine of the fixture of sprint 9 runs agents, with
+// The paired checks of the testing runner (stage 2, part 11, sprint 1) run the real server and two
+// real runners against a real PostgreSQL. The machine of the fixture of sprint 9 runs agents, with
 // the stand-in as the adapter of each, and holds the repository. A second machine is approved with
 // the role "Tests" only, and runs the suites. Every suite is of the kind command, and its items run
 // the scripted test program testdata/test-suite, which the fixture builds onto the search path of
-// the machine for tests. The design is docs/specs/2026-12-02-testing-client-design.md.
+// the machine for tests. The design is docs/specs/2026-12-02-testing-runner-design.md.
 //
-// The website draws what the watches and calls of TestService and ClientService answer. These
-// checks read the same answers; the website's own checks (src/frontend/e2e/testing-client.spec.ts)
+// The website draws what the watches and calls of TestService and RunnerService answer. These
+// checks read the same answers; the website's own checks (src/frontend/e2e/testing-runner.spec.ts)
 // prove what it draws from them.
 //
 // The checks choose these names, which the design leaves open:
@@ -44,7 +44,7 @@ const (
 	// testingWait bounds the wait for a run, which lists, prepares and runs its items on a loaded
 	// host through the server's loop of one second.
 	testingWait = 90 * time.Second
-	// testingStopMinimum is the client's least stop limit of a test in these checks, instead of
+	// testingStopMinimum is the runner's least stop limit of a test in these checks, instead of
 	// 60 seconds (rule 34).
 	testingStopMinimum = "2s"
 	// testingScripts is the folder of the scripts of the suites in the source.
@@ -101,7 +101,7 @@ type testingSuite struct {
 type testingRunner struct {
 	opts runnertest.Options
 	id   string
-	run  *runningClient
+	run  *runningRunner
 	// harnessMarker is written when a harness program of the runner's search path runs.
 	harnessMarker string
 }
@@ -121,7 +121,7 @@ type testingFixture struct {
 
 // testingRunnerOptions changes a machine for tests.
 type testingRunnerOptions struct {
-	// env adds variables to the client's environment, such as XDG_RUNTIME_DIR.
+	// env adds variables to the runner's environment, such as XDG_RUNTIME_DIR.
 	env map[string]string
 	// uv is the version that the runner's uv prints, testingUV by default.
 	uv string
@@ -184,7 +184,7 @@ func buildTestingSuite(t *testing.T) string {
 func (f *testingFixture) startRunner(t *testing.T, name string, options testingRunnerOptions) *testingRunner {
 	t.Helper()
 	r := &testingRunner{opts: newClient(t, new(diagnostics))}
-	// These clients have no real agent adapter. Test jobs still run in the
+	// These runners have no real agent adapter. Test jobs still run in the
 	// system sandbox, and receive only their own source and writable folders.
 	r.opts.Runner = &runnertest.RunnerFixture{}
 	home := r.opts.Getenv("HOME")
@@ -223,13 +223,13 @@ func (f *testingFixture) startRunner(t *testing.T, name string, options testingR
 	}
 	r.opts.Getenv = func(variable string) string { return env[variable] }
 	r.id = join(t, f.page, r.opts, f.server.URL)
-	if _, err := f.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{
+	if _, err := f.page.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{
 		Id: r.id, Name: name, RunsAgents: false, RunsTests: true,
 	})); err != nil {
 		t.Fatalf("The website service did not approve the machine for tests (%s).", connect.CodeOf(err))
 	}
-	r.run = startClient(t, r.opts)
-	waitForClient(t, f.page, r.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	r.run = startRunner(t, r.opts)
+	waitForClient(t, f.page, r.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	return r
 }
 
@@ -241,10 +241,10 @@ func testingOr(value, fallback string) string {
 	return value
 }
 
-// row waits until the machine's row in WatchClients matches, and returns it.
-func (f *testingFixture) row(t *testing.T, id, what string, ready func(*webv1.Client) bool) *webv1.Client {
+// row waits until the machine's row in WatchRunners matches, and returns it.
+func (f *testingFixture) row(t *testing.T, id, what string, ready func(*webv1.Runner) bool) *webv1.Runner {
 	t.Helper()
-	var found *webv1.Client
+	var found *webv1.Runner
 	waitFor(t, testingWait, what, func() bool {
 		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
@@ -367,7 +367,7 @@ func (f *testingFixture) repositoryAgent(t *testing.T, goal string, turns ...[]s
 	f.waitChoice(t)
 	waitFor(t, sprintSixWait, "the machine to accept the repository's project", func() bool {
 		reply, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-			ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude", Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
+			RunnerId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude", Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 		}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
@@ -589,8 +589,8 @@ func (f *testingFixture) notice(t *testing.T, agentID, runID string) string {
 	return texts[0]
 }
 
-// The relay forwards the two calls with which a client stores the source of run_tests, beside its
-// stream to the server, with the client's connection token (rules 15 to 19). Without them the
+// The relay forwards the two calls with which a runner stores the source of run_tests, beside its
+// stream to the server, with the runner's connection token (rules 15 to 19). Without them the
 // embedded handler answers unimplemented, and run_tests says that the source could not be sent.
 
 func (r *relay) HasTestSource(ctx context.Context, call *connect.Request[linkv1.HasTestSourceRequest]) (*connect.Response[linkv1.HasTestSourceResponse], error) {

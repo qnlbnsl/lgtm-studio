@@ -2,7 +2,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -257,7 +257,7 @@ componentTest('thread unit 3 focuses the request in the Chat address and resumes
 
 componentTest('thread unit 3 follows new items in a real lead column and offers Latest when away', async ({ page, website }) => {
   const web = await serveWebsite(website);
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -284,16 +284,16 @@ componentTest('thread unit 3 follows new items in a real lead column and offers 
     await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); }, peer.origin);
     await page.goto(web.origin + '/#/p/' + projectId + '/end-result');
     await expect.poll(() => [clients, repositories, projects, agents].map(({ attempts }) => attempts.length)).toEqual([1, 1, 1, 1]);
-    clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [{ id: machineId, name: 'Fixture machine', state: ClientState.ONLINE }] } } });
+    clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [{ id: machineId, name: 'Fixture machine', state: RunnerState.ONLINE }] } } });
     repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [{
-      id: repositoryId, name: 'Fixture repository', mainBranch: 'main', folders: [{ id: folderId, clientId: machineId, resolvedPath: '/fixture/thread' }],
+      id: repositoryId, name: 'Fixture repository', mainBranch: 'main', folders: [{ id: folderId, runnerId: machineId, resolvedPath: '/fixture/thread' }],
     }] } } });
     projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [{
-      id: projectId, name: 'Fixture project', leadAgentId: leadId, clientId: machineId, repositoryId, folderId,
+      id: projectId, name: 'Fixture project', leadAgentId: leadId, runnerId: machineId, repositoryId, folderId,
     }] } } });
     agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [{
       id: leadId, name: 'Transcript lead', state: AgentState.IDLE, role: AgentRole.PROJECT_LEAD, projectId,
-      clientId: machineId, harness: 'claude', threadRevision: 44n,
+      runnerId: machineId, harness: 'claude', threadRevision: 44n,
     }] } } });
     const button = toggle(page);
     await expect(button).toBeVisible();

@@ -3,7 +3,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, PermissionLevel, AgentService, AgentState, ThreadItemKind, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -13,16 +13,16 @@ import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
 const scope = ChatScope.GLOBAL;
-const clientId = 'laptop';
-const older = { id: 'earlier', title: 'Machine setup', scope, agentId: 'previous', state: ChatState.CLOSED, clientId };
-const current = { id: 'created', title: 'Available models', scope, agentId: 'current', state: ChatState.OPEN, clientId };
+const runnerId = 'laptop';
+const older = { id: 'earlier', title: 'Machine setup', scope, agentId: 'previous', state: ChatState.CLOSED, runnerId };
+const current = { id: 'created', title: 'Available models', scope, agentId: 'current', state: ChatState.OPEN, runnerId };
 const accounts = [
   { id: 'spare', harness: 'codex', name: 'Spare', enabled: true,
     description: { signedIn: true, models: [{ id: 'spare-model', label: 'Spare model', efforts: [{ id: 'deep', label: 'Deep' }] }] } },
   { id: 'work', harness: 'codex', name: 'Work', enabled: true },
   { id: 'off', harness: 'codex', name: 'Disabled', enabled: false },
   { id: 'other', harness: 'cursor', name: 'Other', enabled: true },
-].map(({ description, ...account }) => ({ ...account, machines: [{ clientId, description, state: SignInMachineState.WORKS, preferred: account.id === 'work' }] }));
+].map(({ description, ...account }) => ({ ...account, machines: [{ runnerId, description, state: SignInMachineState.WORKS, preferred: account.id === 'work' }] }));
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
 
 test.use({ ignoreHTTPSErrors: true });
@@ -32,7 +32,7 @@ async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof S
   const chats = [older];
   const agents = controlledWatch<MessageInitShape<typeof WatchAgentsResponseSchema>>();
   const agentFor = (chat: typeof current) => ({
-    id: chat.agentId, chatId: chat.id, clientId, harness: 'codex', name: 'Studio', threadRevision: 1n, signInId: 'spare',
+    id: chat.agentId, chatId: chat.id, runnerId, harness: 'codex', name: 'Studio', threadRevision: 1n, signInId: 'spare',
     state: chat === older ? AgentState.STOPPED : AgentState.IDLE,
     context: { usedTokens: chat === older ? 60000n : 12000n, windowTokens: 100000n },
   });
@@ -44,23 +44,23 @@ async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof S
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService, AgentService, ChatService, SignInService, RequestService].map((service) => service.typeName),
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [
-          { id: 'desk', name: 'Desk', state: ClientState.ONLINE },
-          { id: clientId, name: 'Laptop', state: ClientState.ONLINE },
-          { id: 'offline', name: 'Offline', state: ClientState.OFFLINE },
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [
+          { id: 'desk', name: 'Desk', state: RunnerState.ONLINE },
+          { id: runnerId, name: 'Laptop', state: RunnerState.ONLINE },
+          { id: 'offline', name: 'Offline', state: RunnerState.OFFLINE },
         ] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [{ id: 'repo', name: 'Fixture repository',
-          folders: [{ id: 'folder', clientId: workspace ? clientId : 'desk', resolvedPath: '/fixture/repo' }] }] } } };
+          folders: [{ id: 'folder', runnerId: workspace ? runnerId : 'desk', resolvedPath: '/fixture/repo' }] }] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { projects: workspace ? [{
           id: 'canonical-project', kind: ProjectKind.REPOSITORY, leadAgentId: 'canonical', repositoryId: 'repo',
-          clientId, folderId: 'folder', name: 'Fixture repository',
+          runnerId, folderId: 'folder', name: 'Fixture repository',
         }] : [] } } };
         await untilAborted(signal);
       });
@@ -68,13 +68,13 @@ async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof S
         const stream = agents.read(signal);
         agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: workspace ? [{
           id: 'canonical', name: 'Repository agent', role: AgentRole.REPOSITORY_AGENT, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
-          state: AgentState.IDLE, projectId: 'canonical-project', clientId, harness: 'claude', threadRevision: 1n,
+          state: AgentState.IDLE, projectId: 'canonical-project', runnerId, harness: 'claude', threadRevision: 1n,
         }, ...rows] : rows } } });
         return stream;
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: ['codex', 'cursor'].map((harness) => ({
-          id: harness, clientId, harness, signInId: harness === 'codex' ? 'work' : 'other',
+          id: harness, runnerId, harness, signInId: harness === 'codex' ? 'work' : 'other',
           result: { case: 'description' as const, value: { signedIn: true,
             models: [{ id: 'sample', label: 'Sample', efforts: [{ id: 'deep', label: 'Deep' }] }] } },
         })) } } };
@@ -86,7 +86,7 @@ async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof S
       });
       router.rpc(RequestService.method.watchRequests, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { requests: [{
-          id: 'prompt', agentId: current.agentId, clientId, threadItem: 2n, state: RequestState.OPEN,
+          id: 'prompt', agentId: current.agentId, runnerId, threadItem: 2n, state: RequestState.OPEN,
           body: { case: 'question', value: { message: 'Which account should I check?' } },
         }] } } };
         await untilAborted(signal);
@@ -119,9 +119,9 @@ test('Studio chat skips an unchecked preference without an exact report and rest
   const { peer, create } = await studioPeer(site.origin, [
     ...accounts,
     { id: 'unchecked', harness: 'claude', name: 'Unchecked', enabled: true,
-      machines: [{ clientId, state: SignInMachineState.NOT_CHECKED, preferred: true }] },
+      machines: [{ runnerId, state: SignInMachineState.NOT_CHECKED, preferred: true }] },
     { id: 'verified', harness: 'claude', name: 'Verified', enabled: true, position: 1,
-      machines: [{ clientId, state: SignInMachineState.WORKS, description: { signedIn: true, models: [{ id: 'verified-model', label: 'Verified model' }] } }] },
+      machines: [{ runnerId, state: SignInMachineState.WORKS, description: { signedIn: true, models: [{ id: 'verified-model', label: 'Verified model' }] } }] },
   ]);
   try {
     const allowed = new Set([site.origin, peer.origin]);
@@ -148,7 +148,7 @@ test('Studio chat skips an unchecked preference without an exact report and rest
     await expect(choice('Account')).toHaveValue('verified');
     await send.click();
     await expect.poll(() => create.calls.length).toBe(1);
-    expect(create.calls[0]!.body).toMatchObject({ clientId, harness: 'claude', signInId: 'verified' });
+    expect(create.calls[0]!.body).toMatchObject({ runnerId, harness: 'claude', signInId: 'verified' });
     create.calls[0]!.refuse(new ConnectError('At capacity.', Code.FailedPrecondition));
     await expect(panel.getByRole('alert')).toBeVisible();
   } finally {
@@ -174,7 +174,7 @@ test('Studio chat preserves an opening draft and switches between independent th
     await launch.press('Enter');
     await expect(panel).toBeFocused();
     await expect(choice('Account')).toHaveValue('work');
-    await expect(choice('Machine')).toHaveValue(clientId);
+    await expect(choice('Machine')).toHaveValue(runnerId);
     await expect(choice('Account').locator('option')).toHaveCount(2);
     await expect(choice('Harness').locator('option')).toHaveCount(1);
     await expect(choice('Machine').locator('[value="offline"]')).toHaveAttribute('disabled', '');
@@ -183,7 +183,7 @@ test('Studio chat preserves an opening draft and switches between independent th
     await choice('Machine').selectOption('desk');
     const send = panel.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toBeDisabled();
-    await choice('Machine').selectOption(clientId);
+    await choice('Machine').selectOption(runnerId);
     await choice('Account').selectOption('spare');
     await expect(choice('Model').locator('option[value="sample"]')).toHaveCount(0);
     await choice('Model').selectOption('spare-model');
@@ -203,7 +203,7 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect.poll(() => create.calls.length).toBe(1);
     await expect(history).toBeDisabled();
     await expect(choice('Account')).toBeDisabled();
-    expect(create.calls[0]!.body).toMatchObject({ scope, repositoryId: '', projectId: '', clientId, harness: 'codex',
+    expect(create.calls[0]!.body).toMatchObject({ scope, repositoryId: '', projectId: '', runnerId, harness: 'codex',
       signInId: 'spare', modelId: 'spare-model', effortId: 'deep', text: 'Which models can I use?' });
     create.calls[0]!.refuse(new ConnectError('At capacity.', Code.FailedPrecondition));
     await expect(panel.getByRole('alert')).toBeVisible();
@@ -286,7 +286,7 @@ test('Studio chat pins a writable checkout to its machine and sends the chosen a
     await panel.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => create.calls.length).toBe(1);
     expect(create.calls[0]!.body).toMatchObject({
-      clientId, harness: 'codex', signInId: 'work', scope: ChatScope.REPOSITORY, repositoryId: 'repo', studioWorkspace: true,
+      runnerId, harness: 'codex', signInId: 'work', scope: ChatScope.REPOSITORY, repositoryId: 'repo', studioWorkspace: true,
     });
     create.calls[0]!.commitReply({ chat: { ...current, scope: ChatScope.REPOSITORY, repositoryId: 'repo' } });
     await expect(panel.locator('.studio-workspace')).toContainText('Fixture repository');

@@ -33,11 +33,11 @@ import (
 //     with nothing written into the input box (rule 11).
 //
 // The stand-in's editor log (native-editor-<session>.jsonl) shows every key that reached the input
-// box, and the client's checkpoints native-prompt-waits-for-editor and native-steer-admitted are the
+// box, and the runner's checkpoints native-prompt-waits-for-editor and native-steer-admitted are the
 // keeper's side of each wait. Rule 13's fallback, a Steer that arrives after the Stop, has no case
 // here.
 //
-// The case starts a real server and client beside the stand-in, whose interactive part is
+// The case starts a real server and runner beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_screen.go and native_hooks.go, and waits for no limit of
 // the product.
 func TestInteractiveC6AgentSession(t *testing.T) {

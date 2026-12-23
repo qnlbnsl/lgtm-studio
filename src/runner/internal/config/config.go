@@ -1,4 +1,4 @@
-// Package config finds the state folder and reads the settings of the client.
+// Package config finds the state folder and reads the settings of the runner.
 package config
 
 import (

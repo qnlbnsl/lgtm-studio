@@ -88,7 +88,7 @@ func queryRepositories(ctx context.Context, q machines.Querier, sql string, args
 		}
 		if folderID != nil {
 			current.Folders = append(current.Folders, &webv1.RepositoryFolder{
-				Id: *folderID, ClientId: *machineID, ResolvedPath: *resolvedPath,
+				Id: *folderID, RunnerId: *machineID, ResolvedPath: *resolvedPath,
 			})
 		}
 	}
@@ -108,7 +108,7 @@ func queryRepositories(ctx context.Context, q machines.Querier, sql string, args
 // repositorySetup translates a stored set-up into its public form.
 func repositorySetup(machineID, state string, failure *string, started time.Time) *webv1.RepositorySetup {
 	setup := &webv1.RepositorySetup{
-		ClientId: machineID, State: webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_CLONING,
+		RunnerId: machineID, State: webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_CLONING,
 		StartedAt: timestamppb.New(started),
 	}
 	if state == setupStateFailed {

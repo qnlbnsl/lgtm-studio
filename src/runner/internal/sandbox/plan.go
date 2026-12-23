@@ -21,14 +21,14 @@ type Spec struct {
 	// GlobalChat confines the runtime to an empty directory and its own sign-in.
 	GlobalChat bool
 	// ArchitectureTools is true for the global chat of the dedicated Architecture agent (decision of
-	// 2026-12-15). It is the only global chat whose sandbox shows a tool socket and the client
+	// 2026-12-15). It is the only global chat whose sandbox shows a tool socket and the runner
 	// program that serves it. A start that is not a global chat never sets it.
 	ArchitectureTools bool
 	// ReadOnlyCheckout includes the common Git folder of a linked worktree.
 	ReadOnlyCheckout bool
 	// ModelProxyPort confines outbound IP to the model service relay on macOS.
 	ModelProxyPort int
-	// StateFolder is the client's state folder. Only the rows below show parts of it.
+	// StateFolder is the runner's state folder. Only the rows below show parts of it.
 	StateFolder string
 	// Home is the owner's home folder. Inside the sandbox it shows the agent home.
 	Home string
@@ -46,12 +46,12 @@ type Spec struct {
 	GitFolder string
 	// SearchPath is the agent's search path. Its folders inside Home are shown read-only.
 	SearchPath string
-	// ToolFolders are required installations selected by the client for this checkout.
+	// ToolFolders are required installations selected by the runner for this checkout.
 	ToolFolders []string
 	// Members are the files of the launch: the adapter, Node, the harness program and its companions.
 	Members []string
-	// ClientProgram is the client program, which the harness starts as the tool server.
-	ClientProgram string
+	// RunnerProgram is the runner program, which the harness starts as the tool server.
+	RunnerProgram string
 	// ToolSocket is t.sock in the keeper's socket folder, or empty for a start without tools.
 	ToolSocket string
 	// RelaySocket is the socket of the Codex usage relay, or empty without a relay.
@@ -75,7 +75,7 @@ type Spec struct {
 	// may begin with ~/, which means Home.
 	ReadOnlyFolders []string
 	// AntigravityPathFilter excludes automatic workspace customization and protects the
-	// client's generated profile settings. The program can still update its credentials.
+	// runner's generated profile settings. The program can still update its credentials.
 	AntigravityPathFilter bool
 }
 
@@ -288,7 +288,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 		path     string
 		writable bool
 	}{
-		{spec.ClientProgram, false}, {spec.ToolSocket, true}, {spec.RelaySocket, true}, {spec.HookSocket, true}, {spec.HarnessFolder, true},
+		{spec.RunnerProgram, false}, {spec.ToolSocket, true}, {spec.RelaySocket, true}, {spec.HookSocket, true}, {spec.HarnessFolder, true},
 		{spec.CodexSessionFolder, true}, {spec.SSHAuthSocket, true},
 		{spec.CloudCredentialsFile, false}, {spec.SigningKey, false},
 	} {
@@ -327,7 +327,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 				return nil, err
 			}
 		}
-		// The client and the owner run Git in this repository outside the sandbox (rule 14).
+		// The runner and the owner run Git in this repository outside the sandbox (rule 14).
 		for _, name := range []string{"config", "hooks"} {
 			if path := filepath.Join(spec.GitFolder, name); exists(path) {
 				resolved := resolvePath(path)
@@ -381,7 +381,7 @@ func HiddenEntry(state string) string { return filepath.Join(state, folderName, 
 
 // addPersonalPaths hides each path of the agent's repository that the owner labelled "Personal"
 // (stage 2, part 9, sprint J, "Personal hides a path from agents"). The labels are those that the
-// client stored last, so a new label reaches an agent at its next start. A labelled folder shows as
+// runner stored last, so a new label reaches an agent at its next start. A labelled folder shows as
 // an empty read-only folder, and a labelled file as an empty entry that nobody may read. A path that
 // does not exist, or that a link leads to, gets no row: a mount would create the path in the agent's
 // folder or follow the link out of it.

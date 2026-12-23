@@ -14,7 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// shopCheckout makes a temporary Git checkout of the fixture application of the client's scanner.
+// shopCheckout makes a temporary Git checkout of the fixture application of the runner's scanner.
 func shopCheckout(t *testing.T) string {
 	t.Helper()
 	checkout := filepath.Join(privateFolder(t), "shop")
@@ -26,7 +26,7 @@ func shopCheckout(t *testing.T) string {
 }
 
 // TestArchitectureShop walks the Architecture of the fixture application through the real server
-// and the real client: no call before a start, an estimate, a scan without the agent, every read
+// and the real runner: no call before a start, an estimate, a scan without the agent, every read
 // of the graph, a correction, both exports, a refresh after an edit, and a second repository.
 func TestArchitectureShop(t *testing.T) {
 	// Serial. The stacks share the Git command log installed by TestMain.
@@ -48,7 +48,7 @@ func TestArchitectureShop(t *testing.T) {
 		t.Fatalf("The job table holds %d rows before a start.", n)
 	}
 	if _, err := os.Stat(filepath.Join(s.clientOpts.StateDir, "architecture")); !os.IsNotExist(err) {
-		t.Fatal("The client has a scan folder before a start.")
+		t.Fatal("The runner has a scan folder before a start.")
 	}
 
 	// The estimate measures the checkout with one probe and starts no job.
@@ -102,7 +102,7 @@ func TestArchitectureShop(t *testing.T) {
 	info := final.GetGraph()
 	graphID := info.GetId()
 	t.Logf("Graph %s: title %q, revision %s, branch %s, agent reviewed %v, counts %v.", graphID, info.GetTitle(), info.GetRevision(), info.GetBranch(), info.GetAgentReviewed(), info.GetCounts())
-	if info.GetRevision() != head || info.GetBranch() != "main" || info.GetAgentReviewed() || info.GetClientId() != s.machineID || info.GetCheckout().GetFolderId() != shop.folderID {
+	if info.GetRevision() != head || info.GetBranch() != "main" || info.GetAgentReviewed() || info.GetRunnerId() != s.machineID || info.GetCheckout().GetFolderId() != shop.folderID {
 		t.Fatalf("The graph does not name its checkout: %v.", info)
 	}
 
@@ -216,25 +216,25 @@ func TestArchitectureShop(t *testing.T) {
 		t.Fatalf("The Markdown export is wrong: %s, %.80q.", name, markdown)
 	}
 
-	// The saved graph stays readable while the client is offline, and nothing starts.
-	s.stopClient()
+	// The saved graph stays readable while the runner is offline, and nothing starts.
+	s.stopRunner()
 	s.waitOnline(t, false)
 	if offline := s.board(t, graphID, info.GetRootId(), 0); len(offline.GetCards()) != len(system.GetCards()) {
-		t.Fatalf("The saved graph is not readable while the client is offline: %v.", offline)
+		t.Fatalf("The saved graph is not readable while the runner is offline: %v.", offline)
 	}
 	if state := s.state(t, shop.id); state.GetGraph().GetId() != graphID {
-		t.Fatalf("The state lost its graph while the client is offline: %v.", state)
+		t.Fatalf("The state lost its graph while the runner is offline: %v.", state)
 	}
 	if _, err := s.arch.StartArchitectureAnalysis(t.Context(), keyed(&webv1.StartArchitectureAnalysisRequest{RepositoryId: shop.id, Checkout: shop.ref(), Refresh: true}, requestKey())); err == nil {
 		failed, _ := s.follow(t, shop.id, 2*time.Minute, jobIs(webv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_FAILED, webv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED))
-		t.Logf("A start while the client is offline ended %s: %q.", failed.GetJob().GetState(), failed.GetJob().GetFailureSentence())
+		t.Logf("A start while the runner is offline ended %s: %q.", failed.GetJob().GetState(), failed.GetJob().GetFailureSentence())
 		if failed.GetJob().GetState() != webv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_FAILED || failed.GetJob().GetFailureSentence() == "" || failed.GetGraph().GetId() != graphID {
-			t.Fatalf("A start while the client is offline did not fail with a sentence and keep the graph: %v.", failed)
+			t.Fatalf("A start while the runner is offline did not fail with a sentence and keep the graph: %v.", failed)
 		}
 	} else {
-		t.Logf("A start while the client is offline was refused: %v.", err)
+		t.Logf("A start while the runner is offline was refused: %v.", err)
 	}
-	s.runClient(t)
+	s.runRunner(t)
 	s.waitOnline(t, true)
 
 	// An edit makes the graph stale. A refresh reads only the changed file again and shows the change.
@@ -251,7 +251,7 @@ func TestArchitectureShop(t *testing.T) {
 	var stale *webv1.ArchitectureState
 	for deadline := time.Now().Add(2 * time.Minute); ; {
 		stale = s.state(t, shop.id)
-		if stale.GetFreshness().GetStale() && stale.GetFreshness().GetClientOnline() {
+		if stale.GetFreshness().GetStale() && stale.GetFreshness().GetRunnerOnline() {
 			break
 		}
 		if time.Now().After(deadline) {

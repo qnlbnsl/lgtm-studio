@@ -44,7 +44,7 @@ func TestLocalProfileAcrossRestarts(t *testing.T) {
 	if !bytes.Equal(identity, f.server.SigningPublicKey) {
 		t.Fatal("The server lost its signing identity.")
 	}
-	waitForClient(t, f.page, first.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, first.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	if len(f.thread(t, lead)) < len(before) {
 		t.Fatal("The server lost part of the first conversation.")
 	}

@@ -16,42 +16,42 @@ import (
 )
 
 // The checks N4, N6 and the server's half of N5 of sprint 9: no agent is lost in a restart of
-// the client without the thread and the bell saying so, and a kill of the client's whole process
+// the runner without the thread and the bell saying so, and a kill of the runner's whole process
 // group leaves the machine able to reconnect (issue 1804).
 //
 // The bell itself is the website's. N5's browser half belongs to the website's own checks; this
 // file checks the data that the bell reads: Agent.lost_at on the agents watch, set by the restart
 // and cleared by each resume.
 //
-// Each case runs the real client as a subprocess, so that a check can kill it. No case waits for a
+// Each case runs the real runner as a subprocess, so that a check can kill it. No case waits for a
 // limit of the product.
 //
-// Since stage 1, part 1, each agent lives in a keeper that outlives the client, and a restart of the
-// client alone keeps every agent ("A keeper per agent holds the harness session, and it outlives the
-// client" in docs/specs/2026-12-01-full-survival-design.md). A case that needs an agent lost
-// therefore kills the agents' keepers with the client, as a crash of both does. A kill of the
-// client's process group alone now keeps the agents, and the next client adopts them.
+// Since stage 1, part 1, each agent lives in a keeper that outlives the runner, and a restart of the
+// runner alone keeps every agent ("A keeper per agent holds the harness session, and it outlives the
+// runner" in docs/specs/2026-12-01-full-survival-design.md). A case that needs an agent lost
+// therefore kills the agents' keepers with the runner, as a crash of both does. A kill of the
+// runner's process group alone now keeps the agents, and the next runner adopts them.
 func TestSprintNineRestart(t *testing.T) {
 	t.Parallel()
 	t.Run("LostAgentsNamed", parallel(testSprintNineLostAgents))
-	t.Run("ClientGroupKilled", parallel(testSprintNineClientGroupKilled))
+	t.Run("RunnerGroupKilled", parallel(testSprintNineRunnerGroupKilled))
 	t.Run("EverythingKilled", parallel(testSprintNineEverythingKilled))
 	t.Run("SupervisorKilled", parallel(testSprintNineSupervisorKilled))
 }
 
-// sprintNineCleanupBudget bounds the wait for an agent's group after its client died. The
+// sprintNineCleanupBudget bounds the wait for an agent's group after its runner died. The
 // supervisor's budget from the end of the session to the proof is 5.25 seconds, and it keeps 2
 // seconds more to write the proof and exit. The rest is the check's polling.
 const sprintNineCleanupBudget = 10 * time.Second
 
-// sprintNineLost reports an agent that a restart of the client ended.
+// sprintNineLost reports an agent that a restart of the runner ended.
 func sprintNineLost(agent *webv1.Agent) bool {
 	return agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED &&
-		agent.GetFailure().GetReason() == webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED && agent.LostAt != nil
+		agent.GetFailure().GetReason() == webv1.AgentFailureReason_AGENT_FAILURE_REASON_RUNNER_RESTARTED && agent.LostAt != nil
 }
 
-// N4, with the server's half of N5. The client and the three keepers are killed in the middle of a
-// turn of a lead with two workers. After the restart all three are failed with "client restarted"
+// N4, with the server's half of N5. The runner and the three keepers are killed in the middle of a
+// turn of a lead with two workers. After the restart all three are failed with "runner restarted"
 // and carry lost_at,
 // and the clean worktrees are removed in the recovery. Before the resume the lead's session
 // receives nothing. After the owner resumes it, a new launch cannot inherit the old
@@ -95,15 +95,15 @@ func testSprintNineLostAgents(t *testing.T) {
 	for _, start := range kept {
 		killSurvivalKeeper(t, f.opts.StateDir, start)
 	}
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the restarted client's stream")
+	f.leg = f.nextWelcomed(t, "the restarted runner's stream")
 	for _, id := range append([]string{lead}, workers...) {
-		// A resume is offered once the restarted client reported its past, as in check M4 of sprint 6.
+		// A resume is offered once the restarted runner reported its past, as in check M4 of sprint 6.
 		f.log.wait(t, sprintSixWait, "the agent to fail as restarted, carry the time of its loss and offer a resume", id,
 			func(agent *webv1.Agent) bool { return sprintNineLost(agent) && agent.GetCanResume() })
-		if sprintSixItem(f.thread(t, id), sprintSixNote(webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)) == nil {
-			t.Fatal("A lost agent's thread did not say that the client restarted.")
+		if sprintSixItem(f.thread(t, id), sprintSixNote(webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_RESTARTED)) == nil {
+			t.Fatal("A lost agent's thread did not say that the runner restarted.")
 		}
 	}
 	for index, worker := range workers {
@@ -174,7 +174,7 @@ func testSprintNineLostAgents(t *testing.T) {
 
 // runningTeam starts a lead whose turn keeps working and one worker that keeps working, and
 // returns their guard records, the lead's first. Both stand-ins outlive the end of their input,
-// as an agent does that does not notice its client's death, so only the supervisor or the
+// as an agent does that does not notice its runner's death, so only the supervisor or the
 // check's own kill ends their groups. Each guard record is the one inside the start's keeper.
 func (f *sprintNineFixture) runningTeam(t *testing.T, goal string) (lead, worker string, records []sprintNineGuardRecord) {
 	t.Helper()
@@ -208,47 +208,47 @@ func (f *sprintNineFixture) runningTeam(t *testing.T, goal string) (lead, worker
 	return lead, worker, records
 }
 
-// requireRestarted waits until the next client connected and the agents are failed with "client
+// requireRestarted waits until the next runner connected and the agents are failed with "runner
 // restarted".
 func (f *sprintNineFixture) requireRestarted(t *testing.T, agents ...string) {
 	t.Helper()
 	if f.restartOrExit(t) == nil {
-		t.Fatalf("The next client exited instead of connecting. Its output: %s", sprintNineClientLog(f.proc))
+		t.Fatalf("The next runner exited instead of connecting. Its output: %s", sprintNineRunnerLog(f.proc))
 	}
 	for _, id := range agents {
 		f.log.wait(t, sprintSixWait, "the agent to fail as restarted", id, func(agent *webv1.Agent) bool {
 			return agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED &&
-				agent.GetFailure().GetReason() == webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED
+				agent.GetFailure().GetReason() == webv1.AgentFailureReason_AGENT_FAILURE_REASON_RUNNER_RESTARTED
 		})
 	}
 }
 
-// N6, first part. The client's whole process group is killed with SIGKILL while a worker runs.
+// N6, first part. The runner's whole process group is killed with SIGKILL while a worker runs.
 // Since stage 1, part 1, each keeper leads a session of its own, so the kill reaches no agent
-// ("A keeper per agent holds the harness session, and it outlives the client" in
-// docs/specs/2026-12-01-full-survival-design.md). Each agent's group lives on, the next client
+// ("A keeper per agent holds the harness session, and it outlives the runner" in
+// docs/specs/2026-12-01-full-survival-design.md). Each agent's group lives on, the next runner
 // connects, and the server adopts both agents into its run without failing them.
-func testSprintNineClientGroupKilled(t *testing.T) {
+func testSprintNineRunnerGroupKilled(t *testing.T) {
 	f := newSprintNineFixture(t, lifecycleOptions{process: true})
-	lead, worker, records := f.runningTeam(t, "sprint nine client group goal")
+	lead, worker, records := f.runningTeam(t, "sprint nine runner group goal")
 	oldRun := f.leg.observe().hello.runID
 	if unix.Kill(-f.proc.pid, unix.SIGKILL) != nil {
-		t.Fatal("Could not signal the client's process group.")
+		t.Fatal("Could not signal the runner's process group.")
 	}
-	receive(t, f.proc.done, "the killed client to exit")
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.proc.done, "the killed runner to exit")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	for _, record := range records {
 		if !sprintFiveGroupAlive(record.GroupID) || !lifecycleProcessAlive(record.SupervisorPID) {
-			t.Fatal("An agent's group or supervisor ended with its client's process group.")
+			t.Fatal("An agent's group or supervisor ended with its runner's process group.")
 		}
 	}
 	leg := f.restartOrExit(t)
 	if leg == nil {
-		t.Fatalf("The next client exited instead of connecting. Its output: %s", sprintNineClientLog(f.proc))
+		t.Fatalf("The next runner exited instead of connecting. Its output: %s", sprintNineRunnerLog(f.proc))
 	}
 	newRun := leg.observe().hello.runID
 	if newRun == "" || newRun == oldRun {
-		t.Fatal("The next client did not open the link with a new run.")
+		t.Fatal("The next runner did not open the link with a new run.")
 	}
 	for _, id := range []string{lead, worker} {
 		waitFor(t, sprintSixWait, "the inventory to adopt the kept start into the new run", func() bool {
@@ -256,18 +256,18 @@ func testSprintNineClientGroupKilled(t *testing.T) {
 		})
 		if agent := f.log.latest(id); agent.GetState() != webv1.AgentState_AGENT_STATE_WORKING ||
 			!survivalNever(f.log.of(id), webv1.AgentState_AGENT_STATE_FAILED) {
-			t.Fatal("An agent that its keeper kept did not stay working across the kill of the client's group.")
+			t.Fatal("An agent that its keeper kept did not stay working across the kill of the runner's group.")
 		}
 	}
 	for _, record := range records {
 		if !sprintFiveGroupAlive(record.GroupID) {
-			t.Fatal("An agent's group ended when the next client attached to its keeper.")
+			t.Fatal("An agent's group ended when the next runner attached to its keeper.")
 		}
 	}
 }
 
-// N6, second part. Every process of the client, of the keepers and of the agents is killed at
-// once. The next client proves each group gone by counting its members, and connects.
+// N6, second part. Every process of the runner, of the keepers and of the agents is killed at
+// once. The next runner proves each group gone by counting its members, and connects.
 func testSprintNineEverythingKilled(t *testing.T) {
 	f := newSprintNineFixture(t, lifecycleOptions{process: true})
 	lead, worker, records := f.runningTeam(t, "sprint nine everything killed goal")
@@ -275,16 +275,16 @@ func testSprintNineEverythingKilled(t *testing.T) {
 		survivalKeeperOf(t, f.opts.StateDir, records[1].StartID)}
 	_ = unix.Kill(-f.proc.pid, unix.SIGKILL)
 	for _, keeper := range keepers {
-		// Each keeper was recorded by the client for this check's own agents.
+		// Each keeper was recorded by the runner for this check's own agents.
 		_ = unix.Kill(keeper.KeeperPID, unix.SIGKILL)
 	}
 	for _, record := range records {
-		// Each process was recorded by the client for this check's own agents.
+		// Each process was recorded by the runner for this check's own agents.
 		_ = unix.Kill(record.SupervisorPID, unix.SIGKILL)
 		_ = unix.Kill(-record.GroupID, unix.SIGKILL)
 	}
-	receive(t, f.proc.done, "the killed client to exit")
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.proc.done, "the killed runner to exit")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	for _, record := range records {
 		waitFor(t, sprintNineCleanupBudget, "the killed agent's group to end", func() bool {
 			return !sprintFiveGroupAlive(record.GroupID) && !lifecycleProcessAlive(record.SupervisorPID)
@@ -296,7 +296,7 @@ func testSprintNineEverythingKilled(t *testing.T) {
 	f.requireRestarted(t, lead, worker)
 }
 
-// N6, third part. Only the supervisors, the keepers and the client are killed. The next client
+// N6, third part. Only the supervisors, the keepers and the runner are killed. The next runner
 // writes the line that names an agent, its start and its group, and exits. Each keeper is stopped
 // first, so that it cannot act on its supervisor's death, and is killed after it.
 func testSprintNineSupervisorKilled(t *testing.T) {
@@ -321,22 +321,22 @@ func testSprintNineSupervisorKilled(t *testing.T) {
 		}
 	}
 	if unix.Kill(f.proc.pid, unix.SIGKILL) != nil {
-		t.Fatal("Could not signal the client.")
+		t.Fatal("Could not signal the runner.")
 	}
 	for _, keeper := range keepers {
 		waitFor(t, sprintNineCleanupBudget, "the killed keeper to exit", func() bool { return !lifecycleProcessAlive(keeper.KeeperPID) })
 	}
-	receive(t, f.proc.done, "the killed client to exit")
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.proc.done, "the killed runner to exit")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	for _, record := range records {
 		if !sprintFiveGroupAlive(record.GroupID) {
-			t.Fatal("An agent's group ended without its supervisor, so the check cannot observe the next client.")
+			t.Fatal("An agent's group ended without its supervisor, so the check cannot observe the next runner.")
 		}
 	}
 	if f.restartOrExit(t) != nil {
-		t.Fatalf("The next client connected while an earlier agent's group still ran. Its output: %s", sprintNineClientLog(f.proc))
+		t.Fatalf("The next runner connected while an earlier agent's group still ran. Its output: %s", sprintNineRunnerLog(f.proc))
 	}
-	output := sprintNineClientLog(f.proc)
+	output := sprintNineRunnerLog(f.proc)
 	named := slices.ContainsFunc(strings.Split(output, "\n"), func(line string) bool {
 		return slices.ContainsFunc(records, func(record sprintNineGuardRecord) bool {
 			return strings.Contains(line, record.AgentID) && strings.Contains(line, record.StartID) &&
@@ -344,7 +344,7 @@ func testSprintNineSupervisorKilled(t *testing.T) {
 		})
 	})
 	if !named {
-		t.Fatalf("The next client exited without a line that names the agent, the start and the group that still runs. Its output: %s", output)
+		t.Fatalf("The next runner exited without a line that names the agent, the start and the group that still runs. Its output: %s", output)
 	}
 }
 

@@ -1,14 +1,14 @@
-// The Architecture analysis between a server and a client.
+// The Architecture analysis between a server and a runner.
 //
-// The owner decided on 2026-12-15 that the client that holds a checkout scans it for Architecture,
+// The owner decided on 2026-12-15 that the runner that holds a checkout scans it for Architecture,
 // on demand and never at import. The scan reads tracked files of the working tree. It runs no
 // repository script, no build and no package manager, and it never reads a file that Git ignores.
-// It writes nothing into the checkout. It keeps its results in the client's state folder.
+// It writes nothing into the checkout. It keeps its results in the runner's state folder.
 //
 // A scan can take longer than a machine call may wait for its reply, and its result is larger than
 // one message. The server therefore starts a scan with one call that answers at once, asks for its
 // progress with further calls, and reads the finished result in parts. A scan belongs to the job
-// that the server names. A client that restarts forgets its running scans, and the server then
+// that the server names. A runner that restarts forgets its running scans, and the server then
 // fails the job so that the person can try again.
 //
 // The dedicated Architecture agent has the tool set AGENT_TOOL_SET_ARCHITECTURE. It has no folder
@@ -40,12 +40,12 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// ArchitectureScanState is where a scan stands on its client.
+// ArchitectureScanState is where a scan stands on its runner.
 type ArchitectureScanState int32
 
 const (
 	ArchitectureScanState_ARCHITECTURE_SCAN_STATE_UNSPECIFIED ArchitectureScanState = 0
-	// The client does not know the job. It never started, or the client restarted.
+	// The runner does not know the job. It never started, or the runner restarted.
 	ArchitectureScanState_ARCHITECTURE_SCAN_STATE_UNKNOWN ArchitectureScanState = 1
 	ArchitectureScanState_ARCHITECTURE_SCAN_STATE_RUNNING ArchitectureScanState = 2
 	// The result is ready to read.
@@ -746,13 +746,13 @@ type ArchitectureProbeReply struct {
 	// the scan still describes every tracked file.
 	Fingerprint string `protobuf:"bytes,6,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
 	// The tracked files that differ from the earlier scan: added, changed or deleted. Zero when the
-	// request named no scan or the client no longer holds it.
+	// request named no scan or the runner no longer holds it.
 	ChangedFiles uint32 `protobuf:"varint,7,opt,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
 	// Some of those paths, at most 20.
 	ChangedPaths []string `protobuf:"bytes,8,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
-	// True when the client still holds the file records of the earlier scan.
+	// True when the runner still holds the file records of the earlier scan.
 	Compared bool `protobuf:"varint,9,opt,name=compared,proto3" json:"compared,omitempty"`
-	// The files that the client holds in its cache and would not read again.
+	// The files that the runner holds in its cache and would not read again.
 	FilesCached uint32 `protobuf:"varint,10,opt,name=files_cached,json=filesCached,proto3" json:"files_cached,omitempty"`
 	// Local history only. Uncommitted edits never invalidate an import.
 	ImportCommits []*ArchitectureScanCommit `protobuf:"bytes,11,rep,name=import_commits,json=importCommits,proto3" json:"import_commits,omitempty"`
@@ -885,7 +885,7 @@ func (x *ArchitectureProbeReply) GetImportCompared() bool {
 	return false
 }
 
-// ArchitectureLimits bounds one scan. Zero means the client's default.
+// ArchitectureLimits bounds one scan. Zero means the runner's default.
 type ArchitectureLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The most files to read, at most 60,000.
@@ -1370,7 +1370,7 @@ func (x *ArchitectureScanStatus) GetPreview() *v1.ArchitecturePreview {
 	return nil
 }
 
-// ArchitectureScan is the result of a scan. The client sends it as one message in the binary
+// ArchitectureScan is the result of a scan. The runner sends it as one message in the binary
 // encoding of Protocol Buffers, compressed with gzip.
 //
 // It holds facts that the source shows, each with its path and line. It holds no file content, no
@@ -2263,7 +2263,7 @@ type ArchitectureScanProcess struct {
 	// A short stable identifier, made from the folder of its entry.
 	Id   string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// The kind in lower case: website, server, client, command, worker, desktop or library.
+	// The kind in lower case: website, server, runner, command, worker, desktop or library.
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The file where the process starts, and the line.
 	EntryPath string `protobuf:"bytes,4,opt,name=entry_path,json=entryPath,proto3" json:"entry_path,omitempty"`
@@ -3603,7 +3603,7 @@ type ArchitectureToolResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// What the agent reads, at most 48 KiB.
 	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// Set for read_source when the server allows the read. The client then reads the lines from the
+	// Set for read_source when the server allows the read. The runner then reads the lines from the
 	// checkout itself, screens them for secrets, and gives them to the agent in place of the text.
 	// The server allows only a tracked file that the scan lists and did not mark private.
 	Source *ArchitectureSourceGrant `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
@@ -3664,10 +3664,10 @@ func (x *ArchitectureToolResult) GetAccepted() bool {
 	return false
 }
 
-// ArchitectureSourceGrant names the lines that the client may read for the agent.
+// ArchitectureSourceGrant names the lines that the runner may read for the agent.
 type ArchitectureSourceGrant struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The resolved path of the checkout on this client.
+	// The resolved path of the checkout on this runner.
 	CheckoutPath  string `protobuf:"bytes,1,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
 	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	StartLine     uint32 `protobuf:"varint,3,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`

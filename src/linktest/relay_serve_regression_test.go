@@ -62,7 +62,7 @@ func TestPairedRelayForwardsMachineCalls(t *testing.T) {
 	}
 	call, err := stream.Receive()
 	if err != nil || call.GetCall().GetCallId() != "git-status" || call.GetCall().GetGitStatus() == nil {
-		t.Fatalf("The client received %v, %v. Want the upstream Git call.", call, err)
+		t.Fatalf("The runner received %v, %v. Want the upstream Git call.", call, err)
 	}
 	if err := stream.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{
 		CallId: "git-status", Result: &linkv1.CallReply_GitStatus{GitStatus: &linkv1.GitStatusReply{Head: "fixture-head"}},

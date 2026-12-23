@@ -43,18 +43,18 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
   const last = previous.current;
   const data = scan.data ?? (last && last.scope === scan.scope && last.folder === scan.folder ? last.data : undefined);
   useLayoutEffect(() => { previous.current = { scope: scan.scope, folder: scan.folder, data }; }, [scan.scope, scan.folder, data]);
-  const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? 'Unavailable client';
+  const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? 'Unavailable runner';
   return <section class="page af-page" aria-label="Repository setup">
     <h2>Repository setup</h2>
     {folders.length > 1 && <label>Checkout
       <select class="select" value={folder?.id} onChange={e => choose(e.currentTarget.value)}>
-        {folders.map(f => <option key={f.id} value={f.id}>{machine(f.clientId)}</option>)}
+        {folders.map(f => <option key={f.id} value={f.id}>{machine(f.runnerId)}</option>)}
       </select>
     </label>}
     {scan.loading && <p role="status">Reading saved setup…</p>}
     {scan.error && <p role="alert">{scan.error} <button class="btn" type="button" onClick={scan.refresh}>Retry scan</button></p>}
     {folder && data && <ImportPanel repoId={repo.id} key={JSON.stringify([folder.id, data.state, data.inventory?.head, data.summary])}
-      scan={{ ...scan, data }} start={start} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.clientId)} />}
+      scan={{ ...scan, data }} start={start} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.runnerId)} />}
   </section>;
 }
 

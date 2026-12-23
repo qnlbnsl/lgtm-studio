@@ -19,7 +19,7 @@ func TestNativeWindowsRefusesPromotionWithoutState(t *testing.T) {
 	}
 	opts := Options{StateDir: dir}
 	if ledger, err := opts.startPromotionLedger(t.Context(), "fixture", nil); ledger != nil || !errors.Is(err, errPromotionUnsupported) {
-		t.Fatal("the native client opened a promotion ledger")
+		t.Fatal("the native runner opened a promotion ledger")
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatal("promotion changed state")

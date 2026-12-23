@@ -27,7 +27,7 @@ import (
 
 // The paired checks of sprint G of stage 2, part 9 (docs/specs/2026-12-02-rest-of-the-website-design.md):
 // previews that a machine runs and the server shows in frames on display ports, and the codebase
-// map that an agent builds. They run the real server and the real client of sprint A's fixture,
+// map that an agent builds. They run the real server and the real runner of sprint A's fixture,
 // with the stand-in product of testdata/product as the product of a preview.
 //
 // The display ports of the fixture's server are the default range, 8790 to 8809. A frame takes
@@ -285,7 +285,7 @@ func restGFind(list []*webv1.Preview, id string) *webv1.Preview {
 	return nil
 }
 
-// restGBrowser is a page's view of a frame: an HTTP/1.1 client with a cookie jar, as a browser
+// restGBrowser is a page's view of a frame: an HTTP/1.1 runner with a cookie jar, as a browser
 // tab is. It speaks to a display port, never to the website.
 func restGBrowser(jar http.CookieJar) *http.Client {
 	return &http.Client{
@@ -372,7 +372,7 @@ type restGPlace struct{ projectID, repositoryID string }
 
 // runningPreview saves a preview of a place that runs the stand-in product, starts it and waits
 // until it runs. It returns the preview, the product's record folder and the watch. The fixture
-// must have agents: only a client with its runner of agents takes the commands of a preview.
+// must have agents: only a runner with its agent supervisor of agents takes the commands of a preview.
 func (f *restGFixture) runningPreview(t *testing.T, product restGProduct, where restGPlace, name string) (*webv1.Preview, string, *restGWatch) {
 	t.Helper()
 	watch := f.watchPreviews(t, &webv1.WatchPreviewsRequest{ProjectId: where.projectID, RepositoryId: where.repositoryID})
@@ -381,12 +381,12 @@ func (f *restGFixture) runningPreview(t *testing.T, product restGProduct, where 
 		if !t.Failed() {
 			return
 		}
-		// A failed check names what the client said about previews, and what the product recorded.
+		// A failed check names what the runner said about previews, and what the product recorded.
 		if logs, ok := f.opts.Stderr.(*diagnostics); ok {
 			logs.mu.Lock()
 			for _, entry := range logs.entries {
 				if strings.Contains(entry.Message, "preview") || strings.Contains(entry.Code, "preview") {
-					t.Logf("Client diagnostic: %s %s %s", entry.Message, entry.Code, entry.Remedy)
+					t.Logf("Runner diagnostic: %s %s %s", entry.Message, entry.Code, entry.Remedy)
 				}
 			}
 			logs.mu.Unlock()
@@ -398,7 +398,7 @@ func (f *restGFixture) runningPreview(t *testing.T, product restGProduct, where 
 		}
 	})
 	preview := f.save(t, &webv1.SavePreviewRequest{ProjectId: where.projectID, RepositoryId: where.repositoryID,
-		Name: name, Command: command, Port: restGFreePort(t), ClientId: f.id})
+		Name: name, Command: command, Port: restGFreePort(t), RunnerId: f.id})
 	restAChange(t, "start the preview", f.previews.StartPreview, &webv1.StartPreviewRequest{Id: preview.GetId()})
 	running := watch.state(t, 30*time.Second, preview.GetId(), webv1.PreviewState_PREVIEW_STATE_RUNNING)
 	return running, record, watch

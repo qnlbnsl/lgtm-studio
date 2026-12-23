@@ -10,7 +10,7 @@ import (
 
 // The rule of identity (issue 2033, the orchestrator's decision of 2026-12-06 in its review round
 // 1). An attached folder is identified by its resolved path and the set of root commits of its
-// history. The client writes nothing into a folder to recognize it, and it does not compare the
+// history. The runner writes nothing into a folder to recognize it, and it does not compare the
 // remote. The same rule holds on the server, in foldertarget.SharesRoot.
 //
 //  1. The folder at the saved path exists and is a Git repository; otherwise the refusal says which

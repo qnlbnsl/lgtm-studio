@@ -48,7 +48,7 @@ func Claim(ctx context.Context, tx *store.Tx, source, repository, account, harne
 }
 
 // ClaimSelected binds explicit takeovers to the exact offline start and
-// snapshot the owner saw. Older clients can recover only released sessions.
+// snapshot the owner saw. Older runners can recover only released sessions.
 func ClaimSelected(ctx context.Context, tx *store.Tx, source, repository, account, harness, destination, expected, disconnectedStart string, stopper SourceStopper) (string, error) {
 	predicate := Eligible
 	if disconnectedStart != "" {

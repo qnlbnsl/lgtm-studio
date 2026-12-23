@@ -68,7 +68,7 @@ func TestScanPathBudget(t *testing.T) {
 	mobile := scanObject(t, c, file("a_test.go"), "mktree")
 	web := scanObject(t, c, file("a_test.go")+file("b_test.go"), "mktree")
 	clients := scanObject(t, c, "040000 tree "+mobile+"\tmobile\n040000 tree "+web+"\tweb\n", "mktree")
-	root := scanObject(t, c, file("a_test.go")+"040000 tree "+clients+"\tclients\n"+file("z_test.go"), "mktree")
+	root := scanObject(t, c, file("a_test.go")+"040000 tree "+clients+"\trunners\n"+file("z_test.go"), "mktree")
 	installScanTree(t, c, root)
 
 	const prefix = "a_test.go\x00clients/mobile/a_test.go\x00clients/web/a_test.go\x00"

@@ -6,7 +6,7 @@
 //
 // The page has five views, chosen by `phaseOf`: it waits for the state, it offers a first analysis, it shows a first
 // analysis at work, it shows one that ended badly, or it shows a saved graph. A saved graph stays readable while a
-// job refreshes it and while its client is offline.
+// job refreshes it and while its runner is offline.
 //
 // The person's place is in the address (see ./place). The drawing components are in ./board and take props only.
 //
@@ -15,9 +15,9 @@
 // A repository with only a blueprint shows the blueprint, and offers a first analysis beside it. A design review of the
 // shown version starts from the strip of the blueprint, and a current review marks the planned cards it names.
 //
-// The page behaves the same in every deployment mode. The client that holds the chosen checkout scans it, and the
-// server keeps the job and the graph. With one client the person has one checkout to choose, and with several
-// clients the start panel names the client of each checkout.
+// The page behaves the same in every deployment mode. The runner that holds the chosen checkout scans it, and the
+// server keeps the job and the graph. With one runner the person has one checkout to choose, and with several
+// runners the start panel names the runner of each checkout.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -710,7 +710,7 @@ function GraphView(props: GraphViewProps) {
   const [silent, setSilent] = useState('');
   const agent = s.chatAgents?.get(state.agentId);
   const chatId = agent?.state === 'failed' || agent?.state === 'stopped' ? '' : state.chatId;
-  const account = useAccount(s, scope, info.clientId, info.clientName, place.chat && !chatId);
+  const account = useAccount(s, scope, info.runnerId, info.runnerName, place.chat && !chatId);
   // Without a named item, a question is about what the person looks at: the selected item, or the open board.
   const looking = place.item || place.focus;
   const aboutIds = named.length ? named : looking && silent !== looking ? [looking] : [];
@@ -929,7 +929,7 @@ function GraphView(props: GraphViewProps) {
   // the place beside the board: the conversation, then a link, then an item.
   // On a narrow page the conversation covers the board instead, because a conversation needs more room than a sheet.
   const chat = place.chat && !planned
-    ? <ChatPanel s={s} scope={scope} repositoryId={repositoryId} chatId={chatId} clientName={info.clientName} account={account} draft={draft}
+    ? <ChatPanel s={s} scope={scope} repositoryId={repositoryId} chatId={chatId} runnerName={info.runnerName} account={account} draft={draft}
         busy={asking} error={askError} onFirst={(text) => void send(text, account.choice)} onClose={() => setPlace((p) => ({ ...p, chat: false }))}
         about={about} onAsk={ask} onForget={(id) => { if (named.includes(id)) setNamed(named.filter((x) => x !== id)); else setSilent(id); }} />
     : null;

@@ -1,14 +1,14 @@
-// The Architecture analysis between a server and a client.
+// The Architecture analysis between a server and a runner.
 //
-// The owner decided on 2026-12-15 that the client that holds a checkout scans it for Architecture,
+// The owner decided on 2026-12-15 that the runner that holds a checkout scans it for Architecture,
 // on demand and never at import. The scan reads tracked files of the working tree. It runs no
 // repository script, no build and no package manager, and it never reads a file that Git ignores.
-// It writes nothing into the checkout. It keeps its results in the client's state folder.
+// It writes nothing into the checkout. It keeps its results in the runner's state folder.
 //
 // A scan can take longer than a machine call may wait for its reply, and its result is larger than
 // one message. The server therefore starts a scan with one call that answers at once, asks for its
 // progress with further calls, and reads the finished result in parts. A scan belongs to the job
-// that the server names. A client that restarts forgets its running scans, and the server then
+// that the server names. A runner that restarts forgets its running scans, and the server then
 // fails the job so that the person can try again.
 //
 // The dedicated Architecture agent has the tool set AGENT_TOOL_SET_ARCHITECTURE. It has no folder
@@ -259,7 +259,7 @@ export declare type ArchitectureProbeReply = Message<"lgtm.link.v1.ArchitectureP
 
   /**
    * The tracked files that differ from the earlier scan: added, changed or deleted. Zero when the
-   * request named no scan or the client no longer holds it.
+   * request named no scan or the runner no longer holds it.
    *
    * @generated from field: uint32 changed_files = 7;
    */
@@ -273,14 +273,14 @@ export declare type ArchitectureProbeReply = Message<"lgtm.link.v1.ArchitectureP
   changedPaths: string[];
 
   /**
-   * True when the client still holds the file records of the earlier scan.
+   * True when the runner still holds the file records of the earlier scan.
    *
    * @generated from field: bool compared = 9;
    */
   compared: boolean;
 
   /**
-   * The files that the client holds in its cache and would not read again.
+   * The files that the runner holds in its cache and would not read again.
    *
    * @generated from field: uint32 files_cached = 10;
    */
@@ -315,7 +315,7 @@ export declare type ArchitectureProbeReply = Message<"lgtm.link.v1.ArchitectureP
 export declare const ArchitectureProbeReplySchema: GenMessage<ArchitectureProbeReply>;
 
 /**
- * ArchitectureLimits bounds one scan. Zero means the client's default.
+ * ArchitectureLimits bounds one scan. Zero means the runner's default.
  *
  * @generated from message lgtm.link.v1.ArchitectureLimits
  */
@@ -570,7 +570,7 @@ export declare type ArchitectureScanStatus = Message<"lgtm.link.v1.ArchitectureS
 export declare const ArchitectureScanStatusSchema: GenMessage<ArchitectureScanStatus>;
 
 /**
- * ArchitectureScan is the result of a scan. The client sends it as one message in the binary
+ * ArchitectureScan is the result of a scan. The runner sends it as one message in the binary
  * encoding of Protocol Buffers, compressed with gzip.
  *
  * It holds facts that the source shows, each with its path and line. It holds no file content, no
@@ -1141,7 +1141,7 @@ export declare type ArchitectureScanProcess = Message<"lgtm.link.v1.Architecture
   name: string;
 
   /**
-   * The kind in lower case: website, server, client, command, worker, desktop or library.
+   * The kind in lower case: website, server, runner, command, worker, desktop or library.
    *
    * @generated from field: string kind = 3;
    */
@@ -1880,7 +1880,7 @@ export declare type ArchitectureToolResult = Message<"lgtm.link.v1.ArchitectureT
   text: string;
 
   /**
-   * Set for read_source when the server allows the read. The client then reads the lines from the
+   * Set for read_source when the server allows the read. The runner then reads the lines from the
    * checkout itself, screens them for secrets, and gives them to the agent in place of the text.
    * The server allows only a tracked file that the scan lists and did not mark private.
    *
@@ -1903,13 +1903,13 @@ export declare type ArchitectureToolResult = Message<"lgtm.link.v1.ArchitectureT
 export declare const ArchitectureToolResultSchema: GenMessage<ArchitectureToolResult>;
 
 /**
- * ArchitectureSourceGrant names the lines that the client may read for the agent.
+ * ArchitectureSourceGrant names the lines that the runner may read for the agent.
  *
  * @generated from message lgtm.link.v1.ArchitectureSourceGrant
  */
 export declare type ArchitectureSourceGrant = Message<"lgtm.link.v1.ArchitectureSourceGrant"> & {
   /**
-   * The resolved path of the checkout on this client.
+   * The resolved path of the checkout on this runner.
    *
    * @generated from field: string checkout_path = 1;
    */
@@ -1938,7 +1938,7 @@ export declare type ArchitectureSourceGrant = Message<"lgtm.link.v1.Architecture
 export declare const ArchitectureSourceGrantSchema: GenMessage<ArchitectureSourceGrant>;
 
 /**
- * ArchitectureScanState is where a scan stands on its client.
+ * ArchitectureScanState is where a scan stands on its runner.
  *
  * @generated from enum lgtm.link.v1.ArchitectureScanState
  */
@@ -1949,7 +1949,7 @@ export enum ArchitectureScanState {
   UNSPECIFIED = 0,
 
   /**
-   * The client does not know the job. It never started, or the client restarted.
+   * The runner does not know the job. It never started, or the runner restarted.
    *
    * @generated from enum value: ARCHITECTURE_SCAN_STATE_UNKNOWN = 1;
    */

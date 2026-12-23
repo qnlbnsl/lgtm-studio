@@ -43,7 +43,7 @@ func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
 
 		firstLeg.cut()
 		receive(t, firstLeg.done, "the first command stream to close")
-		retryLeg := receive(t, f.relay.legs, "a new stream on the same client state")
+		retryLeg := receive(t, f.relay.legs, "a new stream on the same runner state")
 		retry := waitForCommand(t, retryLeg, scanAction, 0)
 		requireRetry(t, first, retry)
 		waitForClientToProcessReplies(t, retryLeg)
@@ -61,7 +61,7 @@ func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
 		}
 		waitForResult(t, retryLeg, retry, commandFailed)
 		waitForStoredResult(t, f.db, retry, "failed")
-		receive(t, firstLeg.requestsDone, "the first command stream's last client frame")
+		receive(t, firstLeg.requestsDone, "the first command stream's last runner frame")
 		if slices.ContainsFunc(firstLeg.observe().results, func(result noticeResult) bool { return result.id == first.id }) {
 			t.Fatal("The cut stream received a result for the held scan.")
 		}
@@ -78,7 +78,7 @@ func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
 		waitForInventory(t, f, "4.0.0")
 		f.probe.requireRuns(t, 4)
 		run.stop(t)
-		receive(t, retryLeg.requestsDone, "the retry stream's last client frame")
+		receive(t, retryLeg.requestsDone, "the retry stream's last runner frame")
 		var results []noticeResult
 		for _, result := range retryLeg.observe().results {
 			if result.id == retry.id {
@@ -141,7 +141,7 @@ func testCompletedScanReplay(t *testing.T, age time.Duration) {
 		first.expiry = scalar[time.Time](t, f.db, `
 UPDATE link_commands SET expires_at=clock_timestamp()-($2 * interval '1 second')
 WHERE id=$1 RETURNING expires_at`, first.id, age.Seconds())
-		withClosedClientDB(t, f.opts, true, func(db *bolt.DB) error {
+		withClosedRunnerDB(t, f.opts, true, func(db *bolt.DB) error {
 			return db.Update(func(tx *bolt.Tx) error {
 				bucket := tx.Bucket([]byte("receipts"))
 				key := []byte(first.id)
@@ -167,8 +167,8 @@ WHERE id=$1 RETURNING expires_at`, first.id, age.Seconds())
 		delayWelcome.Store(age < 23*time.Hour)
 	}
 	f.probe.setVersion(t, "3.0.0")
-	run = startClient(t, f.opts)
-	retryLeg := receive(t, f.relay.legs, "the relaunched client's stream")
+	run = startRunner(t, f.opts)
+	retryLeg := receive(t, f.relay.legs, "the relaunched runner's stream")
 	waitForInventory(t, f, "3.0.0")
 	if age >= 23*time.Hour {
 		// Delivery of a later scan proves the live worker selected past the old row.
@@ -194,7 +194,7 @@ WHERE id=$1 RETURNING expires_at`, first.id, age.Seconds())
 
 func testLegacyScanReplay(t *testing.T) {
 	t.Helper()
-	// The archived revision 1 client finished this scan at attempt 1.
+	// The archived revision 1 runner finished this scan at attempt 1.
 	const id = "00000065-0000-7000-8000-000000000065"
 	const originalReceipt = `{"version":1,"expires_at":"2099-01-01T01:00:00Z","state":"finished","result":"AQ=="}`
 	result := make(chan *linkv1.CommandResult, 1)
@@ -207,8 +207,8 @@ func testLegacyScanReplay(t *testing.T) {
 		}
 	}})
 	legacy, err := os.ReadFile(filepath.Join("..", "runner", "internal", "link", "testdata", "client-v1.db"))
-	if err != nil || os.WriteFile(filepath.Join(f.opts.StateDir, "client.db"), legacy, 0o600) != nil {
-		t.Fatal("Could not copy the genuine revision 1 client database.")
+	if err != nil || os.WriteFile(filepath.Join(f.opts.StateDir, "runner.db"), legacy, 0o600) != nil {
+		t.Fatal("Could not copy the genuine revision 1 runner database.")
 	}
 	expiry := time.Date(2099, 1, 1, 1, 0, 0, 0, time.UTC)
 	seedDispatchedScan(t, f, id, expiry)
@@ -247,7 +247,7 @@ func testLegacyScanReplay(t *testing.T) {
 	checkAuditWithout(t, f.db, 0, 7, 6, 7)
 	requireAcknowledgedOutbox(t, f.opts, 7)
 	f.probe.requireRuns(t, 1)
-	withClosedClientDB(t, f.opts, false, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, f.opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {
 			if !bytes.Equal(tx.Bucket([]byte("receipts")).Get([]byte(id)), []byte(originalReceipt)) {
 				return errors.New("the revision 1 receipt bytes changed")
@@ -338,7 +338,7 @@ func testCurrentReceiptReplay(t *testing.T, loseAck bool) {
 
 	// A result forwarded just before the cut may still be lost with the stream.
 	// The server either stored it or offers the scan again on the next stream.
-	next := receive(t, f.relay.legs, "the reconnected stream on the same client state")
+	next := receive(t, f.relay.legs, "the reconnected stream on the same runner state")
 	var delivered bool
 	waitFor(t, 12*time.Second, "the stored scan result or its next attempt", func() bool {
 		delivered = scalar[bool](t, f.db, `
@@ -421,20 +421,20 @@ func TestLinkRestartReplaysAfterDroppedResult(t *testing.T) {
 	first := waitForCommand(t, firstLeg, restartAction, 0)
 	waitForResult(t, firstLeg, first, commandDone)
 	firstRun.expectExit(t, 75)
-	receive(t, firstLeg.done, "the restarted client's first stream to close")
+	receive(t, firstLeg.done, "the restarted runner's first stream to close")
 	if !dropped.Load() {
 		t.Fatal("The relay did not drop the first restart result.")
 	}
 	requirePending(t, f.db, first)
 	requireReceipt(t, f.opts, first, commandDone)
 
-	relaunched := startClient(t, f.opts)
-	retryLeg := receive(t, f.relay.legs, "the stream from the relaunched client")
+	relaunched := startRunner(t, f.opts)
+	retryLeg := receive(t, f.relay.legs, "the stream from the relaunched runner")
 	retry := waitForCommand(t, retryLeg, restartAction, 0)
 	requireRetry(t, first, retry)
 	waitForResult(t, retryLeg, retry, commandDone)
 	waitForStoredResult(t, f.db, retry, "done")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	// A subsequent command must still run on the replay stream.
 	requestScan(t, f)
 	scan := waitForCommand(t, retryLeg, scanAction, 0)
@@ -465,11 +465,11 @@ func TestLinkSameStreamApproval(t *testing.T) {
 			if tc.age != 0 {
 				ageInsertedCommand(t, f, stateAction, tc.age)
 			}
-			run := startClient(t, f.opts)
+			run := startRunner(t, f.opts)
 			leg := receive(t, f.relay.legs, "the waiting machine's stream")
 			welcome := waitForWelcome(t, leg)
 			if welcome.approval != linkv1.Approval_APPROVAL_WAITING {
-				t.Fatal("The waiting client did not receive waiting standing in Welcome.")
+				t.Fatal("The waiting runner did not receive waiting standing in Welcome.")
 			}
 			originalGeneration := generation(t, f)
 			if connect.CodeOf(f.scan(t.Context())) != connect.CodeFailedPrecondition ||
@@ -490,7 +490,7 @@ func TestLinkSameStreamApproval(t *testing.T) {
 				notice.expiry.Before(approvedAt.Add(-tc.age-time.Second))) {
 				t.Fatal("The first state delivery did not carry the expiry placed by the fixture.")
 			}
-			row := waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_JOINING)
+			row := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_JOINING)
 			if row.GetHarnessesScanned() || mark(t, f.db, f.id) != welcome.mark {
 				t.Fatal("The joining observation did not precede the approved reports.")
 			}
@@ -524,7 +524,7 @@ func TestLinkSameStreamApproval(t *testing.T) {
 			waitForStoredResult(t, f.db, scan, "done")
 			waitForInventory(t, f, "2.0.0")
 			run.stop(t)
-			receive(t, leg.done, "the approval stream to close after the client stops")
+			receive(t, leg.done, "the approval stream to close after the runner stops")
 			f.probe.requireRuns(t, 2)
 			assertOneInventory(t, baseline, leg.observe())
 			if slices.ContainsFunc(leg.observeSprintFive().reports, func(report sprintFiveRelayReport) bool {
@@ -665,14 +665,14 @@ func TestLinkBusyScanExpiry(t *testing.T) {
 	requestScan(t, f)
 	expired := waitForCommand(t, leg, scanAction, 0)
 	if !expired.expiry.Before(time.Now()) {
-		t.Fatal("The first scan was not expired when the client received it.")
+		t.Fatal("The first scan was not expired when the runner received it.")
 	}
 	waitForResult(t, leg, expired, commandExpired)
 	waitForStoredResult(t, f.db, expired, "expired")
 	f.probe.requireRuns(t, 1)
 
-	readTx := observeClientTransactions(t, f.opts)
-	waitFor(t, time.Second, "the initial reports to leave the client outbox", func() bool {
+	readTx := observeRunnerTransactions(t, f.opts)
+	waitFor(t, time.Second, "the initial reports to leave the runner outbox", func() bool {
 		_, queued := readTx()
 		return queued == 0
 	})
@@ -684,17 +684,17 @@ func TestLinkBusyScanExpiry(t *testing.T) {
 	replayed := injectCommand(t, leg, expiredScan(expired.id, expired.attempt+1, expired.expiry))
 	waitForResult(t, leg, replayed, commandExpired)
 	if after, _ := readTx(); after != before {
-		t.Fatalf("The saved expiry advanced the client database transaction from %d to %d.", before, after)
+		t.Fatalf("The saved expiry advanced the runner database transaction from %d to %d.", before, after)
 	}
 
 	// The real server defers the next scan while the active scan remains pending.
-	// Deliver a distinct expired scan at the transport boundary to exercise the client.
+	// Deliver a distinct expired scan at the transport boundary to exercise the runner.
 	newExpiry := time.Now().Add(-5 * time.Second).UTC()
 	fresh := injectCommand(t, leg, expiredScan("0195977c-0000-7000-8000-000000000019", 1, newExpiry))
 	fresh.expiry = newExpiry
 	waitForResult(t, leg, fresh, commandExpired)
 	if after, _ := readTx(); after != before+1 {
-		t.Fatalf("The new expiry advanced the client database transaction from %d to %d, want one commit.", before, after)
+		t.Fatalf("The new expiry advanced the runner database transaction from %d to %d, want one commit.", before, after)
 	}
 	f.probe.requireRuns(t, 2)
 	f.probe.release(t, "2.0.0")

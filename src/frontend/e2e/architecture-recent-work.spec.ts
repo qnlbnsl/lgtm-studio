@@ -31,7 +31,7 @@ const NOTES = {
 };
 const QUEUE_TASK = {
   taskId: 'task-queue', label: '5.2', title: 'Show the import queue', asked: '',
-  done: 'The imports client reads the queue.', commits: ['2'.repeat(40)], paths: ['web/src/api/imports.ts', 'server/imports/approve.go', 'server/http/imports.go'],
+  done: 'The imports runner reads the queue.', commits: ['2'.repeat(40)], paths: ['web/src/api/imports.ts', 'server/imports/approve.go', 'server/http/imports.go'],
   notes: NOTES,
   routes: { 'e:POST /api/imports/{id}/approve': ROUTE_NOTE },
 };
@@ -64,7 +64,7 @@ test('a refresh after a team task groups its files under the task, and the Recen
   const task = recentList(page).getByRole('region', { name: 'Task 5.2: Show the import queue', ...exact });
   // Nobody's own words are recorded for this task, so it has no request line, and the sprint goal never stands in.
   await expect(task).not.toContainText('Asked for');
-  await expect(task).toContainText('Done The imports client reads the queue.');
+  await expect(task).toContainText('Done The imports runner reads the queue.');
   // The changed route is listed by its method and address with its own note, after the files.
   await expect(task.locator('.arch-row-title')).toHaveText(['server/imports/approve.go', 'web/src/api/imports.ts', 'server/http/imports.go', 'POST /api/imports/{id}/approve']);
   await expect(task.locator('[data-change-note]')).toHaveText([NOTES['server/imports/approve.go'], NOTES['web/src/api/imports.ts'], ROUTE_NOTE]);

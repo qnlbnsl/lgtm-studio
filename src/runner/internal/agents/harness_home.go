@@ -18,7 +18,7 @@ import (
 )
 
 // The sign-ins of a harness that the server holds, stage 2, part 6. The server keeps every sign-in,
-// and a start or a description names one by its identifier. The client fetches the secret with
+// and a start or a description names one by its identifier. The runner fetches the secret with
 // GetSignIn and hands it to the harness in its launch. Each agent runs in a harness folder of its
 // own, so that neither the owner's settings nor the owner's sign-in nor the owner's history reach
 // it, and its conversations stay out of the owner's history.
@@ -32,7 +32,7 @@ const claudeTokenLimit = 4096
 
 var errHarnessHome = errors.New("runner: the harness folder could not be made")
 
-// harnessSignIn is the part of a launch that comes from the client and never from the service's
+// harnessSignIn is the part of a launch that comes from the runner and never from the service's
 // environment: the harness folder and the secret of the sign-in. The guard passes Home as
 // CLAUDE_CONFIG_DIR to Claude Code and as CODEX_HOME to Codex, and ClaudeToken as
 // CLAUDE_CODE_OAUTH_TOKEN. The token lives in memory and in the handoffs that pipes carry to a
@@ -47,7 +47,7 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // of Codex reaches the shared session.
 //
 // The agent files of a start (agent_files.go, stage 2, part 10) add the rest of the launch that the
-// client gives a start's harness: AppliedFilesSHA256 identifies the files written into Home,
+// runner gives a start's harness: AppliedFilesSHA256 identifies the files written into Home,
 // Servers are the tool servers of its mcp.json in the form of session/new, Skills the names of its
 // skills, which the start report may list, and Secrets the values of its secret references, which
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
@@ -160,8 +160,8 @@ func harnessHomes(stateDir string) (string, error) {
 
 // agentHarnessHome returns the harness folder of an agent, harness-homes/<agent id> in the state
 // folder. The first start of the agent on this machine makes it. Every later start, a resume
-// included, finds the same folder and the conversation in it, also after an update of the client.
-// The folder lives as long as the state folder. The client writes nothing into it.
+// included, finds the same folder and the conversation in it, also after an update of the runner.
+// The folder lives as long as the state folder. The runner writes nothing into it.
 func agentHarnessHome(stateDir, agent string) (string, error) {
 	if !harnessHomeAgent(agent) {
 		return "", errHarnessHome
@@ -209,8 +209,8 @@ func fetchSignIn(ctx context.Context, fetcher SignInFetcher, signInID string) (*
 }
 
 // prepareSignIn gives a start of a covered harness its harness folder and sign-in,
-// before the check of its account and its launch. A runner inside a keeper takes both from the
-// launch that its client handed over.
+// before the check of its account and its launch. An agent supervisor inside a keeper takes both from the
+// launch that its runner handed over.
 func (r *Runner) prepareSignIn(ctx context.Context, l *lead, request *linkv1.StartAgent) linkv1.AgentReportReason {
 	if r.opts.keeperCheckout != nil || !signInHarness(request.GetHarness()) {
 		return startPrepared
@@ -277,7 +277,7 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 		signIn.AntigravityDocument = nil
 	}
 	if request.GetHarness() == codexHarness {
-		// The client writes the one setting of Codex and the links to the machine's session into the
+		// The runner writes the one setting of Codex and the links to the machine's session into the
 		// agent's folder at every start, so that a resume with another sign-in finds its session
 		// (rule 25). A start without a sign-in gets no links (rule 29).
 		if prepareCodexHome(home, signIn.CodexSession, signIn.APIKey != "") != nil {
@@ -486,7 +486,7 @@ func prepareClaudeCredentials(home string, document []byte) error {
 
 const registryClaudeAuth = registryhome.ClaudeProfile
 
-// Pull rotated access credentials for managed profiles. The old, client-driven
+// Pull rotated access credentials for managed profiles. The old, runner-driven
 // upload path applies only when connected to a server without renewal support.
 func (r *Runner) syncLiveClaudeProfiles(ctx context.Context) {
 	if r.opts.SignIns == nil || r.opts.SignInStore == nil {
@@ -552,7 +552,7 @@ var (
 	errClaudeRenewal     = errors.New("Studio could not save the renewed Claude sign-in. Check the account in Harnesses and retry.")
 )
 
-// Only these fixed messages may leave the client. Wrapped errors may contain
+// Only these fixed messages may leave the runner. Wrapped errors may contain
 // process output, paths or server details.
 func signInDiagnostic(err error) string {
 	for _, safe := range []error{errSignInStale, errSignInUnavailable, errClaudeRead, errClaudeLock, errClaudeRenewal} {
@@ -656,7 +656,7 @@ func (d *describer) captureClaudeRenewal(ctx context.Context, source *harnessSig
 	return nil
 }
 
-// Serialize probes of an expired profile on this client. A waiter must check
+// Serialize probes of an expired profile on this runner. A waiter must check
 // its pinned revision again before letting Claude use a rotating refresh token.
 func lockClaudeRenewal(ctx context.Context, state, id string) (func(), error) {
 	folder, err := signInHome(state, "claude-acp", id)

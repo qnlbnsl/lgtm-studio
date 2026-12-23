@@ -94,7 +94,7 @@ func TestRunJoinRejectsOversizedTokenBeforeLineEnds(t *testing.T) {
 		t.Fatal("the join kept reading after 4097 ordinary bytes while standard input stayed open")
 	}
 	process.checkOutput(t, peer)
-	if process.stderr.text() != clientUsage || process.stdout.Len() != 0 {
+	if process.stderr.text() != runnerUsage || process.stdout.Len() != 0 {
 		t.Error("the oversized token did not produce only the fixed usage line on standard error")
 	}
 	if _, err := os.Lstat(dir); !os.IsNotExist(err) {

@@ -70,7 +70,7 @@ func TestReadAttachmentCall(t *testing.T) {
 	_, err = read(token, valid)
 	requireCode(err, connect.CodeFailedPrecondition)
 
-	// A restarted client reads with a newer run, so the call names no run.
+	// A restarted runner reads with a newer run, so the call names no run.
 	storetest.Exec(t, f.obs, "UPDATE agents SET state = 'working', run_id = $1", revisionFourRun)
 	_, err = read(token, valid)
 	requireCode(err, connect.CodeUnimplemented)

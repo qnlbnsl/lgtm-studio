@@ -1,9 +1,9 @@
 // The Architecture page against the sample workspace of the mock server.
 //
 // The website is the real build. The server is `architectureWorkspace` of src/mock-server, which answers every method
-// of ArchitectureService in memory together with the clients, the repositories, the checkouts, the source files, the
+// of ArchitectureService in memory together with the runners, the repositories, the checkouts, the source files, the
 // accounts and the dedicated conversation. It runs inside the test process, so a spec steers it directly through
-// `site.control`: it moves a job by one step, fails the next job, takes the client offline and reports changed files.
+// `site.control`: it moves a job by one step, fails the next job, takes the runner offline and reports changed files.
 //
 // The owner decided on 2026-12-15 that no analysis starts unless a person asks for it on the Architecture page.
 // The specs prove that by counting: `site.calls()` lists every Architecture call that the page sent, as the browser

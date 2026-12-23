@@ -26,10 +26,10 @@ import (
 )
 
 // LGTM Studio's tools reach an agent through a small tool server of the Model Context Protocol
-// (MCP). The harness starts it as a child process: the client's own program in the role tools,
-// with the address of the runner's local socket as its argument. The tool server exchanges its
+// (MCP). The harness starts it as a child process: the runner's own program in the role tools,
+// with the address of the agent supervisor's local socket as its argument. The tool server exchanges its
 // launch ticket for an in-memory secret before speaking MCP over standard input and output.
-// It authenticates each call over the socket. The client sends the call to the server beside
+// It authenticates each call over the socket. The runner sends the call to the server beside
 // the stream.
 
 const (
@@ -95,14 +95,14 @@ type mcpToolServer struct {
 	readView func() (string, bool)
 	output   io.Writer
 	relay    func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
-	// toolSet asks the client which set of tools the start offers. The tool server lists only the
+	// toolSet asks the runner which set of tools the start offers. The tool server lists only the
 	// tools of that set.
 	toolSet func(context.Context) (toolScope, error)
 
 	writeMu sync.Mutex
 	calls   sync.WaitGroup
 
-	// setMu guards set, the start's set once the client named it.
+	// setMu guards set, the start's set once the runner named it.
 	setMu sync.Mutex
 	set   *toolScope
 }
@@ -190,7 +190,7 @@ func (m *mcpToolServer) handle(ctx context.Context, line []byte) {
 	}
 }
 
-// startToolSet returns the start's set of tools. It asks the client once, and again after a
+// startToolSet returns the start's set of tools. It asks the runner once, and again after a
 // failure.
 func (m *mcpToolServer) startToolSet(ctx context.Context) (toolScope, error) {
 	m.setMu.Lock()
@@ -372,7 +372,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"removed": true}
 	case *linkv1.CallToolResponse_RepairCheckout:
 		if result.RepairCheckout.GetAssignment() != nil {
-			return toolError("The client did not verify the checkout.")
+			return toolError("The runner did not verify the checkout.")
 		}
 		value = map[string]any{"ready": true, "repaired": result.RepairCheckout.GetRepaired()}
 	case *linkv1.CallToolResponse_StartImportPreview:
@@ -812,7 +812,7 @@ func toolDefinitions() []map[string]any {
 	return toolDefinitionsFor(false)
 }
 
-// Deprecated fields remain decodable for retained clients. The server checks their authority.
+// Deprecated fields remain decodable for retained runners. The server checks their authority.
 func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 	str := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}
@@ -1150,7 +1150,7 @@ var projectTools = map[string]bool{
 
 // testTools are the two tools of test runs (stage 2, part 11), which a lead, a worker and the agent
 // of a repository list. Their requests and results are written field by field like those of the
-// board, and an empty optional text is absent. The client fills the source of run_tests and the
+// board, and an empty optional text is absent. The runner fills the source of run_tests and the
 // tree of finish_task; the schemas do not offer them, so an agent that names them is refused.
 var testTools = map[string]bool{"run_tests": true, "read_test_run": true}
 
@@ -1392,11 +1392,11 @@ func mockupToolDefinitions(str func(string) map[string]any,
 	}
 }
 
-// errPersonalCopy says that the owner allowed a personal file and the client could not copy it.
+// errPersonalCopy says that the owner allowed a personal file and the runner could not copy it.
 var errPersonalCopy = errors.New("The owner allowed the file, but the machine could not copy it.")
 
 // personalFileCopy finishes request_personal_file after the server's answer (stage 2, part 9,
-// sprint J). The server returns the result only when the owner chose "Allow once"; the client then
+// sprint J). The server returns the result only when the owner chose "Allow once"; the runner then
 // copies the file from the agent's folder, outside the sandbox, into the agent's folder of attached
 // files, which the sandbox shows read-only, and returns the copy's path. A refusal reaches the agent
 // as it is.

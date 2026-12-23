@@ -86,7 +86,7 @@ type Options struct {
 	// Address returns the public address in effect, which every link of a notification starts
 	// with. Nil sends no link.
 	Address func(context.Context) (string, error)
-	// HTTP posts to ntfy. Nil uses a client that follows no redirect.
+	// HTTP posts to ntfy. Nil uses a runner that follows no redirect.
 	HTTP *http.Client
 	// Now is the clock of quiet hours and of the attempts. Nil is the system's clock.
 	Now func() time.Time

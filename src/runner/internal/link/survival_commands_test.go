@@ -85,7 +85,7 @@ func TestKeptReportsWaitForTheFirstInventory(t *testing.T) {
 	s := mustCreate(t, f, StoreOptions{})
 	t.Cleanup(func() { _ = s.Close() })
 	run := sprint5ID(12)
-	r := &clientRun{
+	r := &runnerRun{
 		ctx: t.Context(), store: s, opts: RunOptions{Filter: NewOutgoingFilter()},
 		prepared: true, runnerFault: make(chan error, 1),
 	}
@@ -126,10 +126,10 @@ func TestToolCallBudgetCoversAnOutage(t *testing.T) {
 	if NewCalls().toolBudget != 10*time.Minute {
 		t.Fatal("a tool call is not held for 10 minutes")
 	}
-	// The report reasons of a restart of the machine and of an update pass the client's check.
+	// The report reasons of a restart of the machine and of an update pass the runner's check.
 	for _, reason := range []linkv1.AgentReportReason{
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
-		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED,
 	} {
 		if !validEndReason(reason) {
 			t.Fatalf("AgentEnded with %s is refused", reason)

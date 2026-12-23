@@ -39,7 +39,7 @@ type Runtime interface {
 	StopIdleChat(context.Context, *store.Tx, string, time.Time) error
 }
 
-// Only StageChatPromotion talks to the client. The other two methods run
+// Only StageChatPromotion talks to the runner. The other two methods run
 // inside separate writes and check the source and the launch policy each time.
 type Promoter interface {
 	PrepareChatPromotion(context.Context, *store.Tx, *webv1.Chat, string, *projects.PromotionStage) error

@@ -41,7 +41,7 @@ func protectWorktree(ctx context.Context, git, path string) error {
 }
 
 // recoverCheckout never derives a repository or branch from the broken
-// checkout. The client reopens the original attachment and checks its roots.
+// checkout. The runner reopens the original attachment and checks its roots.
 func recoverCheckout(ctx context.Context, workspace string, g *linkv1.CheckoutRecovery) (bool, error) {
 	git := worktreeGit()
 	if git == "" || g == nil || g.WorktreePath == "" || ownWorktreePath(workspace, g.AgentId) != g.WorktreePath ||
@@ -259,7 +259,7 @@ func openResumedCheckout(ctx context.Context, workspace, agent string, request *
 	return checkout, reason, nil
 }
 
-// Only the client consumes the assignment. Neither a keeper nor the agent sees
+// Only the runner consumes the assignment. Neither a keeper nor the agent sees
 // the repository path or the target's private folder information.
 func (r *Runner) repairToolResult(ctx context.Context, req *linkv1.CallToolRequest, reply *linkv1.CallToolResponse) *linkv1.CallToolResponse {
 	target := req.GetRepairCheckout().GetWorkerId()

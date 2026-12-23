@@ -75,7 +75,7 @@ func TestRecommendations(t *testing.T) {
 				})
 			}
 			submit("computer", false)
-			cfg := connect.NewRequest(&v1.ConfigureSessionReportsRequest{Enabled: true, ReviewClientId: "computer"})
+			cfg := connect.NewRequest(&v1.ConfigureSessionReportsRequest{Enabled: true, ReviewRunnerId: "computer"})
 			cfg.Header().Set(store.RequestKeyHeader, "choose-model")
 			if _, err := svc.ConfigureSessionReports(ctx, cfg); err != nil {
 				t.Fatal(err)

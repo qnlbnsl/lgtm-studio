@@ -26,7 +26,7 @@ func TestDirectScreeningReadsBeforeRetainedEventHandoff(t *testing.T) {
 		t.Fatal("the empty store could not start a replay")
 	}
 	event := replayFacts(tNow)
-	event.GetFacts().ClientVersion = "before-" + value + "-after"
+	event.GetFacts().RunnerVersion = "before-" + value + "-after"
 	appendLinkFixture(t, store, storedReport(t, event))
 	values = []string{value}
 

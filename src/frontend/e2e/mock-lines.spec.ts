@@ -9,7 +9,7 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { GithubAs, LeadGrantSchema, LeadGrantSetting, ProjectKind, ProjectService } from '@lgtm/api/projects';
 import {
   LeadGrantKind, RequestAnswerer, RequestOutcome, RequestService, RequestState, type RequestSchema,
@@ -31,14 +31,14 @@ const exact = { exact: true };
 const now = Date.now();
 const minute = 60_000;
 
-const machine = { id: 'mi-machine', name: 'Studio host', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
-const laptop = { id: 'mi-laptop', name: 'Laptop', state: ClientState.ONLINE, agentLimit: 2 };
-const folder = { id: 'mi-folder', clientId: machine.id, resolvedPath: '/fixture/mi' };
-const laptopFolder = { id: 'mi-laptop-folder', clientId: laptop.id, resolvedPath: '/fixture/mi-laptop' };
+const machine = { id: 'mi-machine', name: 'Studio host', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
+const laptop = { id: 'mi-laptop', name: 'Laptop', state: RunnerState.ONLINE, agentLimit: 2 };
+const folder = { id: 'mi-folder', runnerId: machine.id, resolvedPath: '/fixture/mi' };
+const laptopFolder = { id: 'mi-laptop-folder', runnerId: laptop.id, resolvedPath: '/fixture/mi-laptop' };
 const repository = { id: 'mi-repo', name: 'Mock lines repository', mainBranch: 'main', folders: [folder, laptopFolder] };
 const projectId = 'mi-project';
 const agent = (id: string, name: string, role: AgentRole, over: Record<string, unknown> = {}) => ({
-  id, name, projectId, clientId: machine.id, role, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, ...over,
+  id, name, projectId, runnerId: machine.id, role, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, ...over,
 });
 const lead = agent('mi-lead', 'Project lead', AgentRole.PROJECT_LEAD);
 const teamLead = agent('mi-team-lead', 'API lead', AgentRole.TEAM_LEAD, { startedByAgentId: lead.id, teamId: 'mi-team-api' });
@@ -68,7 +68,7 @@ const pairPost = {
 };
 
 const request = (over: RequestInit): RequestInit => ({
-  projectId, clientId: machine.id, turn: 1n, state: RequestState.OPEN, askedAt: timestampFromMs(now - 5 * minute), ...over,
+  projectId, runnerId: machine.id, turn: 1n, state: RequestState.OPEN, askedAt: timestampFromMs(now - 5 * minute), ...over,
 });
 const recommended = request({
   id: 'mi-req-lanes', agentId: builder.id,
@@ -122,7 +122,7 @@ function fixture() {
     settings: { revision: 5n, removeAgentCredits: false, publicAddress: '', githubAs: GithubAs.UNSPECIFIED, workspaceFolder: '', needToKnow: false } as Record<string, unknown> & { revision: bigint },
     project: {
       id: projectId, name: 'Mock lines project', goal: 'Make the lines of the mock real.', leadAgentId: lead.id, repositoryId: repository.id, folderId: folder.id,
-      clientId: machine.id, branch: 'lgtm/mock-lines', kind: ProjectKind.WORK, archived: false, settings: { autoMergeFix: true, nightlyFullRun: true } as Record<string, unknown>,
+      runnerId: machine.id, branch: 'lgtm/mock-lines', kind: ProjectKind.WORK, archived: false, settings: { autoMergeFix: true, nightlyFullRun: true } as Record<string, unknown>,
     },
     teams: new Map([[leadTeam.id!, leadTeam], [apiTeam.id!, apiTeam]]),
     requests: new Map([[recommended.id!, recommended], [grant.id!, grant]]),
@@ -137,7 +137,7 @@ function fixture() {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SettingsService.typeName, RequestService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, still({ change: { case: 'all', value: { clients: [machine, laptop] } } }));
+    router.rpc(RunnerService.method.watchRunners, still({ change: { case: 'all', value: { runners: [machine, laptop] } } }));
     router.rpc(ProjectService.method.watchRepositories, still({ change: { case: 'all', value: { repositories: [repository] } } }));
     router.rpc(ProjectService.method.watchProjects, (_, { signal }) => projectsFeed.open(() => ({ change: { case: 'all', value: { projects: [state.project] } } }), signal));
     router.rpc(AgentService.method.watchAgents, still({ change: { case: 'all', value: { agents: [lead, teamLead, builder, testWriter] } } }));
@@ -262,12 +262,12 @@ linesTest('a project sets its machine for new agents, the grants of its leads an
   await runsOn.selectOption(laptop.id);
   await expect.poll(() => savedProject(site.server).length).toBe(1);
   expect(site.server.callsOf('setProjectSettings')[0]!.key).toMatch(/^[0-9a-f]{32}$/);
-  expect(savedProject(site.server)[0]).toMatchObject({ newAgentsClientId: laptop.id, autoMergeFix: true });
+  expect(savedProject(site.server)[0]).toMatchObject({ newAgentsRunnerId: laptop.id, autoMergeFix: true });
   await expect(runsOn).toHaveValue(laptop.id);
   // The lead's machine again is no machine of its own.
   await runsOn.selectOption(machine.id);
   await expect.poll(() => savedProject(site.server).length).toBe(2);
-  expect(savedProject(site.server)[1]!.newAgentsClientId).toBeUndefined();
+  expect(savedProject(site.server)[1]!.newAgentsRunnerId).toBeUndefined();
 
   // The grants: a setting of "ask" is not granted until the owner accepts the lead's request, and the owner withdraws it.
   await open(page, site.origin, `/p/${projectId}/settings/agents`);

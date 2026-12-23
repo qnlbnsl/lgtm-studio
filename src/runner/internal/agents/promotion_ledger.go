@@ -30,7 +30,7 @@ const (
 var errPromotionEvidence = errors.New("Studio could not verify which changes belong to this chat. Save or restore the disputed files and retry.")
 
 // The keeper owns this record while the agent runs. It lives outside the
-// checkout and survives both a client restart and closing an idle chat.
+// checkout and survives both a runner restart and closing an idle chat.
 // Never put file contents, tool arguments or local paths into a report.
 type promotionRecord struct {
 	Agent, Source string
@@ -139,7 +139,7 @@ func openPromotionLedger(stateDir, agent string, checkout *folders.Reserved) (*p
 	}, nil
 }
 
-// Only the client has the search path used by the checkout inspector. Resolve
+// Only the runner has the search path used by the checkout inspector. Resolve
 // an interrupted call before a new keeper takes ownership, and only if the
 // inspector can prove the entire checkout is clean.
 func (l *promotionLedger) recoverInterrupted(ctx context.Context) bool {

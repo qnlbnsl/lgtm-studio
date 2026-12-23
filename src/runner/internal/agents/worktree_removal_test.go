@@ -272,15 +272,15 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 			t.Fatalf("make the worktree, reason %d", reason)
 		}
 		_ = checkout.Dir.Close()
-		// The earlier client saved the start and died before its guard launched.
+		// The earlier runner saved the start and died before its guard launched.
 		if f.runner.saveJournal(guardJournal{AgentID: "worker-1", StartID: "start-1", RunID: runnerRun,
 			Phase: guardPendingLaunch, CheckoutPath: checkout.Path}) != nil {
-			t.Fatal("save the earlier client's record")
+			t.Fatal("save the earlier runner's record")
 		}
 		f.reopen(t)
 		row := f.waitReport(t, func(e *linkv1.Event) bool { return e.GetAgentEnded().GetStartId() == "start-1" }).GetAgentEnded()
-		if row.GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED || !row.GetWorktreeRemoved() {
-			t.Fatal("the recovery must end the start with client restarted and say that the worktree was removed")
+		if row.GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED || !row.GetWorktreeRemoved() {
+			t.Fatal("the recovery must end the start with runner restarted and say that the worktree was removed")
 		}
 		requireFolder(t, checkout.Path, false)
 	})

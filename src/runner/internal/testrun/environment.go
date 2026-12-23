@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// baseNames are the variables of the client that a test process gets: the search path, who and
+// baseNames are the variables of the runner that a test process gets: the search path, who and
 // where the user is, and the locale. HOME and the temporary folder are the part's own.
 var baseNames = []string{"PATH", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ",
 	"LC_ALL", "LC_ADDRESS", "LC_COLLATE", "LC_CTYPE", "LC_IDENTIFICATION", "LC_MEASUREMENT", "LC_MESSAGES",
@@ -19,7 +19,7 @@ var baseNames = []string{"PATH", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE",
 // that its suite names (rule 11).
 var refusedPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_"}
 
-// BaseEnvironment picks the variables of the client that a test process may get from getenv.
+// BaseEnvironment picks the variables of the runner that a test process may get from getenv.
 func BaseEnvironment(getenv func(string) string) []string {
 	env := make([]string, 0, len(baseNames))
 	for _, name := range baseNames {
@@ -30,7 +30,7 @@ func BaseEnvironment(getenv func(string) string) []string {
 	return env
 }
 
-// partFolders are the folders of one part under the client's state folder.
+// partFolders are the folders of one part under the runner's state folder.
 type partFolders struct {
 	root   string
 	source string
@@ -102,9 +102,9 @@ var cacheVariables = [][2]string{
 	{"PIP_CACHE_DIR", "pip"},
 }
 
-// partEnvironment builds the environment of a test process (rule 11): the client's base
+// partEnvironment builds the environment of a test process (rule 11): the runner's base
 // variables, a private home, temporary folder and caches, and the suite's variables.
-// The runner adds the database variable after it starts the service.
+// The agent supervisor adds the database variable after it starts the service.
 func partEnvironment(base []string, folders partFolders, suite *Suite) []string {
 	env := make([]string, 0, len(base)+len(cacheVariables)+len(suite.Env)+8)
 	for _, entry := range base {

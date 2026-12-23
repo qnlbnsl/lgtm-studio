@@ -38,7 +38,7 @@ import (
 const (
 	// testedLinkRevision is pinned independently of the server and scripted peer constants.
 	// Revision 4 keeps every budget of revision 3, so these checks run at the current revision.
-	testedLinkRevision = 6
+	testedLinkRevision = 7
 
 	revisionThreeOuterBudget       = 65536
 	revisionThreeInnerBudget       = 49152
@@ -71,12 +71,12 @@ func revisionThreeID(t *testing.T) string {
 	return id
 }
 
-// revisionThreeLink returns a Link client over the fixture's cleartext HTTP/2 transport with client options.
+// revisionThreeLink returns a Link runner over the fixture's cleartext HTTP/2 transport with runner options.
 func revisionThreeLink(server *servertest.Server, options ...connect.ClientOption) linkv1connect.LinkServiceClient {
 	return linkv1connect.NewLinkServiceClient(&http.Client{Transport: server.HTTPClient.Transport}, server.URL, options...)
 }
 
-// revisionThreeWebClient signs in and returns a website client that outlives the 25-second folder wait.
+// revisionThreeWebClient signs in and returns a website runner that outlives the 25-second folder wait.
 func revisionThreeWebClient(t *testing.T, server *servertest.Server) *http.Client {
 	t.Helper()
 	server.Clients(t)
@@ -106,7 +106,7 @@ type revisionThreePeer struct {
 	stream  *fixtureWiringStream
 	welcome *linkv1.Welcome
 	frames  chan fixtureWiringReply
-	// written is the highest event number that the scripted client wrote.
+	// written is the highest event number that the scripted runner wrote.
 	written uint64
 	acked   uint64
 	acks    int
@@ -206,7 +206,7 @@ func (p *revisionThreePeer) send(t *testing.T, frame *linkv1.OpenRequest) {
 }
 
 // heartbeat keeps the stream's watchdog fresh during a long scripted backlog.
-// Only a Heartbeat refreshes it, and the real client sends one every ten seconds.
+// Only a Heartbeat refreshes it, and the real runner sends one every ten seconds.
 func (p *revisionThreePeer) heartbeat(t *testing.T) {
 	t.Helper()
 	p.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: &linkv1.Heartbeat{}}})
@@ -435,7 +435,7 @@ func revisionThreeReady(t *testing.T, observer *pgx.Conn, machineID string) bool
 func requireStartStorage(t *testing.T, projects lgtmv1connect.ProjectServiceClient, machineID, repositoryID string, open bool, what string) {
 	t.Helper()
 	_, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
-		ClientId: machineID, RepositoryId: repositoryID, Goal: revisionThreeGoal, Harness: revisionThreeProbeHarness,
+		RunnerId: machineID, RepositoryId: repositoryID, Goal: revisionThreeGoal, Harness: revisionThreeProbeHarness,
 	}, "fixture-start-gate-"+revisionThreeID(t)))
 	if !open {
 		requireRevisionThreeStatus(t, err, connect.CodeUnavailable, sentenceCheckingAgents, what)
@@ -486,7 +486,7 @@ func beginRevisionThreeCall[T any](t *testing.T, call func(context.Context) (*co
 func beginRepositoryCreation(t *testing.T, projects lgtmv1connect.ProjectServiceClient, machineID, name, key string) *storetest.Task[revisionThreeCall[webv1.CreateRepositoryResponse]] {
 	t.Helper()
 	return beginRevisionThreeCall(t, func(ctx context.Context) (*connect.Response[webv1.CreateRepositoryResponse], error) {
-		return projects.CreateRepository(ctx, keyedRequest(&webv1.CreateRepositoryRequest{ClientId: machineID, Name: name}, key))
+		return projects.CreateRepository(ctx, keyedRequest(&webv1.CreateRepositoryRequest{RunnerId: machineID, Name: name}, key))
 	})
 }
 
@@ -529,19 +529,19 @@ func TestServerLinkRevisionThreeRequiresLeadPolicy(t *testing.T) {
 	projects := lgtmv1connect.NewProjectServiceClient(revisionThreeWebClient(t, server), server.URL)
 
 	// A complete inventory and a working nested sandbox cannot substitute
-	// for a client that supports the launch policy in its signed handshake.
+	// for a runner that supports the launch policy in its signed handshake.
 	peer := connectRevisionThree(t, server.Link(), machine, 0)
 	root := revisionThreeRoot
 	peer.qualifyLead(t, "Legacy peer", &root)
 	repository := createProbeRepository(t, peer, projects, machine.ID, root, "legacy-peer")
 	_, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
-		ClientId: machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
+		RunnerId: machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
 		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 	}, "fixture-legacy-lead"))
 	requireRevisionThreeStatus(t, err, connect.CodeFailedPrecondition, sentenceChoiceUnavailable, "The unsupported launch")
 	if storetest.Scalar[bool](t, observer, `SELECT EXISTS (SELECT FROM projects) OR EXISTS (SELECT FROM agents)
 		OR EXISTS (SELECT FROM link_commands WHERE action='start_agent')`) {
-		t.Fatal("A client without launch policy support received partial launch work.")
+		t.Fatal("A runner without launch policy support received partial launch work.")
 	}
 }
 
@@ -611,7 +611,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	base := peer.written
 	peer.close()
 
-	// The client returns with a history file that lost every event, as after a restore of the client.
+	// The runner returns with a history file that lost every event, as after a restore of the runner.
 	previousRun := machine.RunID
 	restored := *machine
 	restored.RunID = revisionThreeID(t)
@@ -653,7 +653,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	}
 	requireNoOwnerEffects("The faulted inventory")
 
-	// The client still holds the unacknowledged inventory. Its replay is at the saved cutoff and is not fresh.
+	// The runner still holds the unacknowledged inventory. Its replay is at the saved cutoff and is not fresh.
 	restored.AcknowledgedEventNumber, restored.LastEventNumber = base, base+1
 	peer = connectRevisionThree(t, server.Link(), &restored, base)
 	peer.event(t, revisionThreeInventory(held))
@@ -688,7 +688,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	resolved := creation.Wait(t)
 	requireRevisionThreeStatus(t, resolved.err, connect.CodeDeadlineExceeded, sentenceOutcomeUnknown, "The deferred creation call")
 
-	// The storage gate stays closed until the client confirms the exact cleanup.
+	// The storage gate stays closed until the runner confirms the exact cleanup.
 	requireStartStorage(t, projects, machine.ID, probe, false, "A start with cleanup pending")
 	stop := peer.awaitCommand(t, "the cleanup command", func(command *linkv1.Command) bool { return command.GetId() == cleanupID })
 	if !proto.Equal(stop.GetStopAgent(), stored.GetStopAgent()) {
@@ -751,7 +751,7 @@ func testRevisionThreeRootToCommand(t *testing.T) {
 		t.Helper()
 		before := count()
 		_, err := projects.CreateRepository(t.Context(), keyedRequest(&webv1.CreateRepositoryRequest{
-			ClientId: machine.ID, Name: name,
+			RunnerId: machine.ID, Name: name,
 		}, "fixture-root-"+revisionThreeID(t)))
 		requireRevisionThreeStatus(t, err, connect.CodeFailedPrecondition, sentencePathUnusable, what)
 		if count() != before {
@@ -836,11 +836,11 @@ func testRevisionThreeRootReplay(t *testing.T) {
 
 	peer.event(t, revisionThreeFacts("Root replay", nil))
 	_, err := projects.CreateRepository(t.Context(), keyedRequest(&webv1.CreateRepositoryRequest{
-		ClientId: machine.ID, Name: "after-root-loss",
+		RunnerId: machine.ID, Name: "after-root-loss",
 	}, "fixture-root-loss"))
 	requireRevisionThreeStatus(t, err, connect.CodeFailedPrecondition, sentencePathUnusable, "A fresh creation without a root")
 	replayed, err := projects.CreateRepository(t.Context(), keyedRequest(&webv1.CreateRepositoryRequest{
-		ClientId: machine.ID, Name: name,
+		RunnerId: machine.ID, Name: name,
 	}, key))
 	if err != nil || replayed == nil || !proto.Equal(replayed.Msg, reply.reply.Msg) ||
 		revisionThreeCommandCount(t, observer, machine.ID, "make_repository") != 1 {
@@ -856,7 +856,7 @@ func (revisionThreeWire) Name() string { return "proto" }
 func (c revisionThreeWire) Marshal(message any) ([]byte, error) {
 	if request, ok := message.(*linkv1.OpenRequest); ok && request.GetEvent() != nil {
 		if wire, ok := c[request.GetEvent().GetNumber()]; ok {
-			// The client's envelope writer can return the output buffer to its pool.
+			// The runner's envelope writer can return the output buffer to its pool.
 			return bytes.Clone(wire), nil
 		}
 	}
@@ -959,7 +959,7 @@ func startRevisionThreeFrames(t *testing.T) *revisionThreeFrameFixture {
 	}
 }
 
-// redial opens a stream whose client retains nothing beyond the committed mark.
+// redial opens a stream whose runner retains nothing beyond the committed mark.
 func (f *revisionThreeFrameFixture) redial(t *testing.T, options ...connect.ClientOption) *revisionThreePeer {
 	t.Helper()
 	mark := revisionThreeMark(t, f.observer, f.machine.ID)
@@ -1230,7 +1230,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	for i := range leads {
 		peer.heartbeat(t)
 		reply, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
-			ClientId: machine.ID, RepositoryId: leads[i].repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
+			RunnerId: machine.ID, RepositoryId: leads[i].repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
 			Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 		}, fmt.Sprintf("fixture-backlog-project-%02d", i)))
 		if err != nil {
@@ -1277,7 +1277,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 			})
 		})
 		stops = append(stops, stop.GetId())
-		// The client confirms each stop before it writes the inventory that covers the results.
+		// The runner confirms each stop before it writes the inventory that covers the results.
 		peer.result(t, stop, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, inventoryNumber)
 	}
 	storetest.Poll(t, "every stop result staging for the inventory", func() bool {
@@ -1331,7 +1331,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	}
 	if !storetest.Scalar[bool](t, observer, `SELECT count(*)=$2 FROM repository_folders
 		WHERE machine_id=$1 AND held_by_agent_id IS NOT NULL`, machine.ID, revisionThreeLeads) {
-		t.Error("The inventory write released a folder before the client confirmed its lead's exit.")
+		t.Error("The inventory write released a folder before the runner confirmed its lead's exit.")
 	}
 	var cleanupID string
 	if observer.QueryRow(t.Context(), `SELECT command_id FROM agent_stop_intents
@@ -1342,7 +1342,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	}
 	if !storetest.Scalar[bool](t, observer, `SELECT count(*)=$2 FROM agent_stop_intents
 		WHERE machine_id=$1 AND NOT unknown_start AND owner_requested_by IS NOT NULL`, machine.ID, revisionThreeLeads) {
-		t.Error("The inventory write dropped an owner stop intent before the client confirmed its lead's exit.")
+		t.Error("The inventory write dropped an owner stop intent before the runner confirmed its lead's exit.")
 	}
 
 	// The notification follower observes the inventory commit and publishes its own feed rows.
@@ -1396,7 +1396,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		t.Errorf("The reopened thread snapshot has revision %d, not the committed revision.", got)
 	}
 
-	// The client confirms each exit. Only then are the folders and owner stop intents released.
+	// The runner confirms each exit. Only then are the folders and owner stop intents released.
 	for _, lead := range leads {
 		peer.heartbeat(t)
 		peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
@@ -1410,11 +1410,11 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	}
 	if !storetest.Scalar[bool](t, observer, `SELECT NOT EXISTS (SELECT FROM repository_folders
 		WHERE machine_id=$1 AND held_by_agent_id IS NOT NULL)`, machine.ID) {
-		t.Error("A folder stayed held after the client confirmed its lead's exit.")
+		t.Error("A folder stayed held after the runner confirmed its lead's exit.")
 	}
 	if !storetest.Scalar[bool](t, observer, `SELECT NOT EXISTS (SELECT FROM agent_stop_intents
 		WHERE machine_id=$1 AND NOT unknown_start)`, machine.ID) {
-		t.Error("An owner stop intent stayed after the client confirmed its lead's exit.")
+		t.Error("An owner stop intent stayed after the runner confirmed its lead's exit.")
 	}
 }
 

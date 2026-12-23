@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, type HarnessChoiceSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { HarnessInstallState, HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -17,7 +17,7 @@ import { serveWebsite, test } from './support/repository-server';
 const exact = { exact: true };
 const harnesses = ['cursor', 'antigravity', 'codex', 'claude'];
 const names = ['Claude Code', 'Codex', 'Antigravity CLI', 'Cursor'];
-const desk = { id: 'desk', name: 'Desk', os: 'Linux', arch: 'amd64', state: ClientState.ONLINE, harnessesScanned: true,
+const desk = { id: 'desk', name: 'Desk', os: 'Linux', arch: 'amd64', state: RunnerState.ONLINE, harnessesScanned: true,
   harnesses: harnesses.map((harness) => ({ harness, version: 'fixture' })) };
 const laptop = { ...desk, id: 'laptop', name: 'Laptop', harnesses: desk.harnesses.filter(({ harness }) => harness !== 'antigravity') };
 const office = { ...desk, id: 'office', name: 'Office', harnesses: [{ harness: 'antigravity', version: '1.5.23' }] };
@@ -28,7 +28,7 @@ const methods = [
   { harness: 'cursor', kinds: [SignInKind.SUBSCRIPTION, SignInKind.KEY] },
 ];
 const choices: MessageInitShape<typeof HarnessChoiceSchema>[] = harnesses.map((harness) => ({
-  id: `${desk.id}-${harness}`, clientId: desk.id, harness,
+  id: `${desk.id}-${harness}`, runnerId: desk.id, harness,
   signInId: harness === 'antigravity' ? 'antigravity-work' : undefined,
   result: { case: 'description', value: { signedIn: true, models: harness === 'antigravity'
     ? [{ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts }]
@@ -49,8 +49,8 @@ async function peer(pageOrigin: string) {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, HarnessSettingsService.typeName, UsageService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [desk, laptop, office] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [desk, laptop, office] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -74,10 +74,10 @@ async function peer(pageOrigin: string) {
       await untilAborted(signal);
     });
     router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
-      const onDesk = { clientId: desk.id, state: SignInMachineState.WORKS };
+      const onDesk = { runnerId: desk.id, state: SignInMachineState.WORKS };
       yield { change: { case: 'all', value: { signIns: [
         { id: 'antigravity-work', harness: 'antigravity', name: 'Google work', enabled: true, kind: SignInKind.SUBSCRIPTION,
-          machines: [{ ...onDesk, preferred: true }, { clientId: office.id, state: SignInMachineState.NO_SESSION }] },
+          machines: [{ ...onDesk, preferred: true }, { runnerId: office.id, state: SignInMachineState.NO_SESSION }] },
         { id: 'antigravity-platform', harness: 'antigravity', name: 'Platform work', enabled: true, kind: SignInKind.PLATFORM,
           platform: 'vertex', machines: [onDesk] },
         { id: 'cursor-work', harness: 'cursor', name: 'Cursor work', enabled: true, kind: SignInKind.KEY, machines: [onDesk] },
@@ -99,7 +99,7 @@ async function peer(pageOrigin: string) {
     router.rpc(SignInService.method.startMachineSignIn, (body) => {
       calls.start.push(body);
       return body.method === SignInMethod.TERMINAL && body.signInId === 'added' && calls.add.at(-1)?.harness === 'antigravity'
-        ? { attempt: { id: 'google-terminal', clientId: body.clientId, state: SignInAttemptState.WAITING_FOR_OWNER } }
+        ? { attempt: { id: 'google-terminal', runnerId: body.runnerId, state: SignInAttemptState.WAITING_FOR_OWNER } }
         : {};
     });
     router.rpc(SignInService.method.followSignInOutput, async function* (_, { signal }) {
@@ -113,7 +113,7 @@ async function peer(pageOrigin: string) {
     router.rpc(SignInService.method.cancelMachineSignIn, () => ({}));
     router.rpc(SignInService.method.checkSignIn, (body) => { calls.check.push(body.signInId); return {}; });
     router.rpc(HarnessSettingsService.method.installHarness, (body) => {
-      calls.install.push([body.clientId, body.harness]);
+      calls.install.push([body.runnerId, body.harness]);
       return { installId: 'install-antigravity' };
     });
     router.rpc(HarnessSettingsService.method.followHarnessInstall, async function* () {
@@ -230,7 +230,7 @@ harnessTest('Google sign-in and import belong to the chosen machine', async ({ p
   await existing.getByRole('button', { name: 'Check again', ...exact }).click();
   await existing.getByRole('button', { name: 'Use my existing sign-in', ...exact }).click();
   await expect.poll(() => rig.calls.check).toEqual(['antigravity-work']);
-  await expect.poll(() => rig.calls.start[0]).toMatchObject({ signInId: 'antigravity-work', clientId: office.id, method: SignInMethod.EXISTING_FOLDER });
+  await expect.poll(() => rig.calls.start[0]).toMatchObject({ signInId: 'antigravity-work', runnerId: office.id, method: SignInMethod.EXISTING_FOLDER });
   await existing.getByRole('button', { name: 'Done', ...exact }).click();
 
   const dialog = await addAccount(page, 'Antigravity CLI', 'Google account');
@@ -243,7 +243,7 @@ harnessTest('Google sign-in and import belong to the chosen machine', async ({ p
   await dialog.getByRole('button', { name: 'Finish sign-in', ...exact }).click();
   await expect.poll(() => rig.calls.input).toEqual(['fixture-google-code\r']);
   expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Google account', secret: { case: undefined } }]);
-  expect(rig.calls.start[1]).toMatchObject({ signInId: 'added', clientId: office.id, method: SignInMethod.TERMINAL });
+  expect(rig.calls.start[1]).toMatchObject({ signInId: 'added', runnerId: office.id, method: SignInMethod.TERMINAL });
   expect(rig.calls.replace).toEqual([]);
 });
 
@@ -252,7 +252,7 @@ harnessTest('Antigravity still imports an existing sign-in when adding an accoun
   await dialog.getByLabel('Machine', exact).selectOption(office.id);
   await dialog.getByRole('button', { name: 'Use my existing sign-in', ...exact }).click();
   await expect.poll(() => rig.calls.start[0]).toMatchObject({
-    signInId: 'added', clientId: office.id, method: SignInMethod.EXISTING_FOLDER,
+    signInId: 'added', runnerId: office.id, method: SignInMethod.EXISTING_FOLDER,
   });
   expect(rig.calls.start[0]!.loginFolder).toBeUndefined();
   expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Imported Google account' }]);

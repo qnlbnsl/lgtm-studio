@@ -28,9 +28,9 @@ type presetInvocation struct {
 	Item string
 }
 
-// TestTestingClientPresets covers T14. The server and three clients start once, and the
-// Go suite compiles on both runners, so this check can take longer than 20 seconds.
-func TestTestingClientPresets(t *testing.T) {
+// TestTestingRunnerPresets covers T14. The server and three runners start once, and the
+// Go suite compiles on both agent supervisors, so this check can take longer than 20 seconds.
+func TestTestingRunnerPresets(t *testing.T) {
 	t.Parallel()
 	nine := newSprintNineFixture(t, lifecycleOptions{})
 	f := &testingFixture{
@@ -164,7 +164,7 @@ func requirePresetRun(t *testing.T, f *testingFixture, repositoryID, commit, run
 			if result.GetOs() != osName {
 				continue
 			}
-			if result.GetSuiteKey() != suite || result.GetClientId() != runners[osName] ||
+			if result.GetSuiteKey() != suite || result.GetRunnerId() != runners[osName] ||
 				result.GetOutcome() != webv1.TestResultOutcome_TEST_RESULT_OUTCOME_PASSED {
 				t.Errorf("An item did not pass on the expected runner of the %s leg: %v.", osName, result)
 			}
@@ -227,8 +227,8 @@ func startPresetRunner(t *testing.T, f *testingFixture, osName, bin string) stri
 	environment := opts.Getenv
 	home := filepath.Dir(bin)
 	goDir := filepath.Join(home, "toolchain")
-	// The runner exposes tool folders under its own home read-only. A Go
-	// installation in the developer's home isn't visible to a test client.
+	// The agent supervisor exposes tool folders under its own home read-only. A Go
+	// installation in the developer's home isn't visible to a test runner.
 	if !strings.HasPrefix(runtime.GOROOT(), "/usr/") && !strings.HasPrefix(runtime.GOROOT(), "/opt/") {
 		if err := os.CopyFS(goDir, os.DirFS(runtime.GOROOT())); err != nil {
 			t.Fatal(err)
@@ -277,14 +277,14 @@ func startPresetRunner(t *testing.T, f *testingFixture, osName, bin string) stri
 		}
 	}
 	id := join(t, f.page, opts, f.server.URL)
-	_, err = f.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{
+	_, err = f.page.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{
 		Id: id, Name: "Preset runner " + osName, RunsTests: true,
 	}))
 	if err != nil {
 		t.Fatalf("Could not approve the %s testing runner: %v.", osName, err)
 	}
-	startClient(t, opts)
-	waitForClient(t, f.page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	startRunner(t, opts)
+	waitForClient(t, f.page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	return id
 }
 
@@ -361,7 +361,7 @@ func readPresetJournal(t *testing.T, bin string) []presetInvocation {
 	return journal
 }
 
-// TestTestingPresetTools checks the stand-ins without a server or client.
+// TestTestingPresetTools checks the stand-ins without a server or runner.
 func TestTestingPresetTools(t *testing.T) {
 	t.Parallel()
 	bin := presetToolPath(t, buildPresetTools(t))

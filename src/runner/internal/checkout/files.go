@@ -361,7 +361,7 @@ func isSVG(name string, content []byte) bool {
 }
 
 // WriteFile replaces an existing text file with text, when its content is still the one whose
-// SHA-256 the page opened. The text is UTF-8 of at most 1 MiB. The client writes a temporary file
+// SHA-256 the page opened. The text is UTF-8 of at most 1 MiB. The runner writes a temporary file
 // in the same folder with the file's mode, flushes it to disk, and renames it over the file.
 // A save of the design editor replaces an existing file with any bytes of at most 64 MiB, also in
 // the main checkout, where a repository's design file lives (stage 2, part 9, sprint H).
@@ -672,7 +672,7 @@ func randomSuffix() string {
 const (
 	mapPage  = "floorplan/index.html"
 	mapGraph = "floorplan/graph.json"
-	// maxMapGraph is the largest graph whose counts the client reads.
+	// maxMapGraph is the largest graph whose counts the runner reads.
 	maxMapGraph = 32 << 20
 )
 

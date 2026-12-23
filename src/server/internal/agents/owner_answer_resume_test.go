@@ -42,7 +42,7 @@ func TestOfflineOwnerAnswerRequiresSameSession(t *testing.T) {
 				t.Fatal("The offline answer did not wait.")
 			}
 
-			_, run := f.restartClient(t)
+			_, run := f.restartRunner(t)
 			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 				return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))
 			})
@@ -145,7 +145,7 @@ func TestAutomaticResumeKeepsAnswerReceipt(t *testing.T) {
 			if tc.delivered {
 				receipt(lead.start, lead.run)
 			}
-			_, run := f.restartClient(t)
+			_, run := f.restartRunner(t)
 			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 				return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))
 			})
@@ -202,7 +202,7 @@ func TestFailedRecoveryClosesRestartQuestions(t *testing.T) {
 		reasons = append(reasons, reason)
 		return nil
 	}})
-	_, run := f.restartClient(t)
+	_, run := f.restartRunner(t)
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))
 	})

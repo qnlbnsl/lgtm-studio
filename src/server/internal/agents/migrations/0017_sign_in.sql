@@ -24,7 +24,7 @@ CREATE INDEX agents_sign_in ON agents (sign_in_id) WHERE sign_in_id IS NOT NULL;
 ALTER TABLE harness_choices ADD COLUMN sign_in_id text;
 
 -- The account that each machine reported for a sign-in, by the opaque identifier of that machine.
--- The client derives the identifier with a key of its own, so one account of one sign-in has
+-- The runner derives the identifier with a key of its own, so one account of one sign-in has
 -- another identifier on each machine. The Usage part keys the account row of a sign-in by the
 -- sign-in, and compares a machine's reading with the identifier that the same machine reported.
 CREATE TABLE usage_sign_in_accounts (

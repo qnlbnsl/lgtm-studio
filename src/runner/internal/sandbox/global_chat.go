@@ -18,23 +18,23 @@ var chatSystemPaths = []string{
 }
 
 // checkArchitectureTools checks the two paths that the dedicated Architecture agent's chat gets
-// beyond an ordinary global chat: the socket of its start's tool server and the client program
+// beyond an ordinary global chat: the socket of its start's tool server and the runner program
 // that the harness starts to reach it. The socket must be a socket and the program a regular file,
 // and neither may lie in a folder that the chat can write, so the chat cannot replace them.
 func checkArchitectureTools(spec Spec) error {
 	unsafe := errors.New("sandbox: unsafe Architecture tools in a global chat launch")
-	if !cleanAbsolute(spec.ToolSocket) || !cleanAbsolute(spec.ClientProgram) {
+	if !cleanAbsolute(spec.ToolSocket) || !cleanAbsolute(spec.RunnerProgram) {
 		return unsafe
 	}
 	socket, err := os.Lstat(spec.ToolSocket)
 	if err != nil || socket.Mode()&os.ModeSocket == 0 {
 		return unsafe
 	}
-	program, err := os.Stat(spec.ClientProgram)
+	program, err := os.Stat(spec.RunnerProgram)
 	if err != nil || !program.Mode().IsRegular() {
 		return unsafe
 	}
-	for _, path := range []string{spec.ToolSocket, spec.ClientProgram} {
+	for _, path := range []string{spec.ToolSocket, spec.RunnerProgram} {
 		for _, writable := range []string{spec.AgentFolder, spec.HarnessFolder, spec.CodexSessionFolder} {
 			if writable != "" && (within(path, writable) || within(resolvePath(path), resolvePath(writable))) {
 				return unsafe
@@ -57,12 +57,12 @@ func checkGlobalChat(spec Spec) error {
 		if err := checkArchitectureTools(spec); err != nil {
 			return err
 		}
-	} else if spec.ToolSocket != "" || spec.ClientProgram != "" && spec.RelaySocket == "" {
-		// A tool socket would give the chat every tool of its start, and the client program is
+	} else if spec.ToolSocket != "" || spec.RunnerProgram != "" && spec.RelaySocket == "" {
+		// A tool socket would give the chat every tool of its start, and the runner program is
 		// needed only to serve tools or the usage relay.
 		return errors.New("sandbox: unsafe global chat launch")
 	}
-	// The authenticated paths are created by the client before the handoff.
+	// The authenticated paths are created by the runner before the handoff.
 	// Recheck them before allowing a bind or a resolved Seatbelt path.
 	for _, path := range []string{spec.AgentFolder, spec.HarnessFolder, spec.CodexSessionFolder, spec.CloudCredentialsFile} {
 		if path == "" {

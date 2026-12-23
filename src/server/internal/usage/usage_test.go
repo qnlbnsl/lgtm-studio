@@ -639,7 +639,7 @@ func TestTurnStage(t *testing.T) {
 
 // TestRestartBinding covers finding M1 of review s1-conform2-account-usage. The owner signs the
 // harness in with another account after the lead's start. A resume of the lead's session keeps the
-// start's account, because the client checks nothing for it. A restart that opens a new session is
+// start's account, because the runner checks nothing for it. A restart that opens a new session is
 // checked like a new start, so it expects the slot's current account; with the earlier account, it
 // would fail with "account changed" on every restart.
 func TestRestartBinding(t *testing.T) {

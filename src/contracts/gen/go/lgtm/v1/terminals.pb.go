@@ -86,7 +86,7 @@ type Terminal struct {
 	// Where the terminal runs.
 	Place *TerminalPlace `protobuf:"bytes,3,opt,name=place,proto3" json:"place,omitempty"`
 	// The machine that runs it.
-	ClientId string `protobuf:"bytes,4,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,4,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The label of its folder.
 	FolderLabel string `protobuf:"bytes,5,opt,name=folder_label,json=folderLabel,proto3" json:"folder_label,omitempty"`
 	// Whether it is open.
@@ -156,9 +156,9 @@ func (x *Terminal) GetPlace() *TerminalPlace {
 	return nil
 }
 
-func (x *Terminal) GetClientId() string {
+func (x *Terminal) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -328,7 +328,7 @@ type TerminalPlace struct {
 	//
 	//	*TerminalPlace_ProjectId
 	//	*TerminalPlace_RepositoryId
-	//	*TerminalPlace_ClientId
+	//	*TerminalPlace_RunnerId
 	Place isTerminalPlace_Place `protobuf_oneof:"place"`
 	// The checkout in which the shell starts. Absent for the machine's home folder.
 	Checkout      *CheckoutRef `protobuf:"bytes,4,opt,name=checkout,proto3,oneof" json:"checkout,omitempty"`
@@ -391,10 +391,10 @@ func (x *TerminalPlace) GetRepositoryId() string {
 	return ""
 }
 
-func (x *TerminalPlace) GetClientId() string {
+func (x *TerminalPlace) GetRunnerId() string {
 	if x != nil {
-		if x, ok := x.Place.(*TerminalPlace_ClientId); ok {
-			return x.ClientId
+		if x, ok := x.Place.(*TerminalPlace_RunnerId); ok {
+			return x.RunnerId
 		}
 	}
 	return ""
@@ -421,16 +421,16 @@ type TerminalPlace_RepositoryId struct {
 	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3,oneof"`
 }
 
-type TerminalPlace_ClientId struct {
+type TerminalPlace_RunnerId struct {
 	// A machine.
-	ClientId string `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3,oneof"`
+	RunnerId string `protobuf:"bytes,3,opt,name=runner_id,json=runnerId,proto3,oneof"`
 }
 
 func (*TerminalPlace_ProjectId) isTerminalPlace_Place() {}
 
 func (*TerminalPlace_RepositoryId) isTerminalPlace_Place() {}
 
-func (*TerminalPlace_ClientId) isTerminalPlace_Place() {}
+func (*TerminalPlace_RunnerId) isTerminalPlace_Place() {}
 
 // WatchTerminalsRequest asks for every terminal and its changes.
 type WatchTerminalsRequest struct {
@@ -1925,7 +1925,7 @@ const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
 	"\x05place\x18\x03 \x01(\v2\x16.lgtm.v1.TerminalPlaceR\x05place\x12\x1b\n" +
-	"\tclient_id\x18\x04 \x01(\tR\bclientId\x12!\n" +
+	"\trunner_id\x18\x04 \x01(\tR\brunnerId\x12!\n" +
 	"\ffolder_label\x18\x05 \x01(\tR\vfolderLabel\x12,\n" +
 	"\x05state\x18\x06 \x01(\x0e2\x16.lgtm.v1.TerminalStateR\x05state\x127\n" +
 	"\topened_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bopenedAt\x12 \n" +
@@ -1947,7 +1947,7 @@ const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tH\x00R\tprojectId\x12%\n" +
 	"\rrepository_id\x18\x02 \x01(\tH\x00R\frepositoryId\x12\x1d\n" +
-	"\tclient_id\x18\x03 \x01(\tH\x00R\bclientId\x125\n" +
+	"\trunner_id\x18\x03 \x01(\tH\x00R\brunnerId\x125\n" +
 	"\bcheckout\x18\x04 \x01(\v2\x14.lgtm.v1.CheckoutRefH\x01R\bcheckout\x88\x01\x01B\a\n" +
 	"\x05placeB\v\n" +
 	"\t_checkout\"\x17\n" +
@@ -2172,7 +2172,7 @@ func file_lgtm_v1_terminals_proto_init() {
 	file_lgtm_v1_terminals_proto_msgTypes[2].OneofWrappers = []any{
 		(*TerminalPlace_ProjectId)(nil),
 		(*TerminalPlace_RepositoryId)(nil),
-		(*TerminalPlace_ClientId)(nil),
+		(*TerminalPlace_RunnerId)(nil),
 	}
 	file_lgtm_v1_terminals_proto_msgTypes[4].OneofWrappers = []any{
 		(*WatchTerminalsResponse_All)(nil),

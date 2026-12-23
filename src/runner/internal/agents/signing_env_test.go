@@ -45,13 +45,13 @@ func TestSignedIdentityInTheAgentsEnvironment(t *testing.T) {
 			t.Fatalf("%s: the adapter's settings are %q", label, settings)
 		}
 	}
-	// The client's own environment gives no settings of its own to the adapter.
+	// The runner's own environment gives no settings of its own to the adapter.
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "core.pager")
 	t.Setenv("GIT_CONFIG_VALUE_0", "less")
 	own, ok := guardEnvironment(withGitIdentity(nil, &linkv1.GitIdentity{Name: "M", Email: "m@example.com"}, ""), adapterLaunch{})
 	if !ok || gitenv.Settings(own) != nil {
-		t.Fatalf("the client's own settings reached the adapter: %q", own)
+		t.Fatalf("the runner's own settings reached the adapter: %q", own)
 	}
 }
 

@@ -53,10 +53,10 @@ type Config struct {
 	// DataFolder names the server's data folder, which Settings → About shows. Empty means that
 	// About shows none.
 	DataFolder string
-	// ClientDownloads names the folder of the client installer and the client programs that the
+	// RunnerDownloads names the folder of the runner installer and the runner programs that the
 	// server hands out under /install/, which the server's image fills. Empty means that the server
 	// hands out none, and the website shows a build from a checkout (issue 1661).
-	ClientDownloads string
+	RunnerDownloads string
 	// DisplayPorts are the ports on which the server serves frames, one open frame on each port:
 	// pages of agents and running products, which never share the website's origin. LGTM_DISPLAY_PORTS
 	// names a range such as 8790-8809, the default, or one port, and holds at most 20 ports. An empty
@@ -103,7 +103,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		WorkflowsFolder:       value("LGTM_WORKFLOWS_FOLDER"),
 		ReleaseURL:            value("LGTM_RELEASE_URL"),
 		DataFolder:            value("LGTM_DATA_FOLDER"),
-		ClientDownloads:       value("LGTM_RUNNER_DOWNLOADS"),
+		RunnerDownloads:       value("LGTM_RUNNER_DOWNLOADS"),
 		GitHubAppClientID:     value("LGTM_GITHUB_APP_CLIENT_ID"),
 		GitHubAppSlug:         value("LGTM_GITHUB_APP_SLUG"),
 	}
@@ -153,7 +153,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	if cfg.DataFolder != "" && (!filepath.IsAbs(cfg.DataFolder) || strings.ContainsRune(cfg.DataFolder, 0)) {
 		return cfg, errors.New("LGTM_DATA_FOLDER must be an absolute path")
 	}
-	if cfg.ClientDownloads != "" && (!filepath.IsAbs(cfg.ClientDownloads) || strings.ContainsRune(cfg.ClientDownloads, 0)) {
+	if cfg.RunnerDownloads != "" && (!filepath.IsAbs(cfg.RunnerDownloads) || strings.ContainsRune(cfg.RunnerDownloads, 0)) {
 		return cfg, errors.New("LGTM_RUNNER_DOWNLOADS must be an absolute path")
 	}
 	if cfg.WorkflowsFolder != "" && (!filepath.IsAbs(cfg.WorkflowsFolder) || strings.ContainsRune(cfg.WorkflowsFolder, 0)) {

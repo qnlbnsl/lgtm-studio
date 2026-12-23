@@ -107,7 +107,7 @@ func testPromotionKeeper(t *testing.T, script acpScript, edited bool) {
 	}
 	defer dir.Close()
 	if !edited {
-		// An earlier keeper stopped during a tool call. The client can
+		// An earlier keeper stopped during a tool call. The runner can
 		// verify this checkout is clean before handing it to a new keeper.
 		previous, err := openPromotionLedger(f.root, promotionSource, &folders.Reserved{Path: f.dir, Dir: dir})
 		if err != nil {
@@ -118,7 +118,7 @@ func testPromotionKeeper(t *testing.T, script acpScript, edited bool) {
 			t.Fatal(err)
 		}
 	}
-	r, cancel := f.open(t, "promotion-client")
+	r, cancel := f.open(t, "promotion-runner")
 	defer cancel()
 	r.opts.Workspace = t.TempDir()
 	cmd := runnerStartCommand(promotionSource, runnerStart, f.dir, first)
@@ -145,7 +145,7 @@ func testPromotionKeeper(t *testing.T, script acpScript, edited bool) {
 		wantEdits = 1
 	}
 	if err != nil || evidence.Pending || evidence.Incomplete || len(evidence.Edits) != wantEdits || len(evidence.Disputed) != 0 {
-		t.Fatalf("client ledger: error %v, pending %t, incomplete %t, edits %d, disputed %d", err, evidence.Pending, evidence.Incomplete, len(evidence.Edits), len(evidence.Disputed))
+		t.Fatalf("runner ledger: error %v, pending %t, incomplete %t, edits %d, disputed %d", err, evidence.Pending, evidence.Incomplete, len(evidence.Edits), len(evidence.Disputed))
 	}
 	workspace := r.opts.Workspace
 	stage := &linkv1.StageChatPromotion{SourceAgentId: promotionSource, LeadAgentId: promotionLead,
@@ -166,7 +166,7 @@ func testPromotionKeeper(t *testing.T, script acpScript, edited bool) {
 	stop := &linkv1.Command{Id: "stop-chat", Action: &linkv1.Command_StopAgent{
 		StopAgent: &linkv1.StopAgent{AgentId: promotionSource, StartId: runnerStart},
 	}}
-	// The client admits the new lead immediately after sending the stop to
+	// The runner admits the new lead immediately after sending the stop to
 	// the keeper. Its release job may not exist until the keeper replies.
 	stopped, err := r.Admit(stop, nil)
 	if err != nil {

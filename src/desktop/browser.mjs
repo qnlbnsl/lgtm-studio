@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loopback } from './browser-trust.mjs';
 
 // A remote agent's loopback must never fall through to this laptop.
-// Load the desktop relay only when a client-side address needs it.
+// Load the desktop relay only when a runner-side address needs it.
 async function forwardBrowser(request) {
   if (!request.connected) return { url: request.url, managed: false };
   const relay = await import('./browser-forward.mjs');
@@ -274,7 +274,7 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
             unforward(tab);
             remove(tab);
           }
-          return { error: 'The client development server is unavailable. Start a managed preview or provide a reachable web address.' };
+          return { error: 'The runner development server is unavailable. Start a managed preview or provide a reachable web address.' };
         }
         if (!current() || tab.generation !== expected || controller.signal.aborted) {
           controller.abort();

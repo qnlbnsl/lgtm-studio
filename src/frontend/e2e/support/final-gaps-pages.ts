@@ -1,23 +1,23 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService, type ProjectSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import type { ConnectRouter } from '@connectrpc/connect';
 
-const machine = { id: 'handover-machine', name: 'Project machine', state: ClientState.ONLINE };
-const folder = { id: 'handover-folder', clientId: machine.id, resolvedPath: '/fixture/handover' };
+const machine = { id: 'handover-machine', name: 'Project machine', state: RunnerState.ONLINE };
+const folder = { id: 'handover-folder', runnerId: machine.id, resolvedPath: '/fixture/handover' };
 export const repository = { id: 'handover-repo', name: 'Handover repository', mainBranch: 'main', folders: [folder] };
 export const project = {
   id: 'handover-project', name: 'Handover project', repositoryId: repository.id, folderId: folder.id,
-  clientId: machine.id, leadAgentId: 'handover-lead', branch: 'delivery', mergeTarget: 'main',
+  runnerId: machine.id, leadAgentId: 'handover-lead', branch: 'delivery', mergeTarget: 'main',
 } satisfies MessageInitShape<typeof ProjectSchema>;
 export const projectRoot = '/p/' + project.id;
 export const repositoryRoot = '/r/' + repository.id;
 
 const lead = {
-  id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id,
+  id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id,
   role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n,
 };
 
@@ -33,8 +33,8 @@ export function registerHandoverWorkspace(router: ConnectRouter, services: strin
     product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
     services: [ProjectService.typeName, AgentService.typeName, ...services],
   }));
-  router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-    yield { change: { case: 'all', value: { clients: [machine] } } };
+  router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { runners: [machine] } } };
     await untilAborted(signal);
   });
   router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

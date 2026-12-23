@@ -21,7 +21,7 @@ func replayFacts(at time.Time) *linkv1.Event {
 	return &linkv1.Event{
 		HappenedAt: timestamppb.New(at),
 		Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{
-			Os: "Linux", Cores: 7, MemoryBytes: 1<<30 + 1, ClientVersion: "test-client",
+			Os: "Linux", Cores: 7, MemoryBytes: 1<<30 + 1, RunnerVersion: "test-runner",
 		}},
 	}
 }

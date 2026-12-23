@@ -77,15 +77,15 @@ func aChangedRouteAsksForItsOwnDescription(t *testing.T, f *fixture) {
 	}
 }
 
-func TestASecondClientWaitsForTheRunningAnalysis(t *testing.T) {
+func TestASecondRunnerWaitsForTheRunningAnalysis(t *testing.T) {
 	t.Parallel()
-	onBothStores(t, aSecondClientWaitsForTheRunningAnalysis)
+	onBothStores(t, aSecondRunnerWaitsForTheRunningAnalysis)
 }
 
-// aSecondClientWaitsForTheRunningAnalysis keeps one analysis per repository when the repository
+// aSecondRunnerWaitsForTheRunningAnalysis keeps one analysis per repository when the repository
 // is checked out on two clients: a start from the second client, also a refresh, returns the
 // running job of the first, and a start after it ended runs on the second client.
-func aSecondClientWaitsForTheRunningAnalysis(t *testing.T, f *fixture) {
+func aSecondRunnerWaitsForTheRunningAnalysis(t *testing.T, f *fixture) {
 	laptopFolder := newID(t)
 	f.write(func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path) VALUES ($1, $2, $3, '/work/shop')`,
@@ -105,12 +105,12 @@ func aSecondClientWaitsForTheRunningAnalysis(t *testing.T, f *fixture) {
 	if n := f.rows("architecture_jobs", f.repo); n != 1 {
 		t.Fatalf("The second client started %d jobs", n)
 	}
-	// The dedicated agent of the first client is the only caller of the tools.
+	// The dedicated agent of the first runner is the only caller of the tools.
 	if response := f.tool("agent-1", f.otherMachine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_SubmitPlan{SubmitPlan: goodPlan()}}); response.GetRefusal() == nil {
 		t.Fatalf("A plan from the second client was not refused: %v", response)
 	}
 	if result := f.submit("agent-1", goodPlan()); !result.GetAccepted() {
-		t.Fatalf("The plan of the first client was refused: %s", result.GetText())
+		t.Fatalf("The plan of the first runner was refused: %s", result.GetText())
 	}
 	f.ended(first.GetId())
 	request := f.startRequest(false, true)

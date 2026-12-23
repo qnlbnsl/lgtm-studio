@@ -3,7 +3,7 @@
 // The website is the real build. A fixture server answers the watches that a project and a repository need, and
 // PreviewService and FileService from records in memory. A second loopback server stands in for a display port: it
 // serves a frame's page when the request carries the frame's key, sets a cookie, and serves the page's script only
-// with that cookie. The paired checks G1 to G4 run the real server and client; these checks cover the website's half.
+// with that cookie. The paired checks G1 to G4 run the real server and runner; these checks cover the website's half.
 //
 // The owner decided on 2026-12-15 that Architecture opens on demand. This file checks only how the tab sits in the
 // Design view: the view does not call ArchitectureService until the tab is opened, and the opened tab only follows the
@@ -16,7 +16,7 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ArchitectureService } from '@lgtm/api/architecture';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { FileService } from '@lgtm/api/checkouts';
 import { PreviewSchema, PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
@@ -27,12 +27,12 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'pm-machine', name: 'Preview machine', state: ClientState.ONLINE, agentLimit: 4 };
-const other = { id: 'pm-other', name: 'Second machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'pm-folder', clientId: machine.id, resolvedPath: '/fixture/pm' };
+const machine = { id: 'pm-machine', name: 'Preview machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const other = { id: 'pm-other', name: 'Second machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'pm-folder', runnerId: machine.id, resolvedPath: '/fixture/pm' };
 const repository = { id: 'pm-repo', name: 'Preview repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'pm-project', name: 'Preview project', leadAgentId: 'pm-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const project = { id: 'pm-project', name: 'Preview project', leadAgentId: 'pm-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const root = `/p/${project.id}`;
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -81,7 +81,7 @@ function fixture(display: Display) {
   const placeOf = (r: { projectId: string; repositoryId: string }) => r.repositoryId ? 'r:' + r.repositoryId : 'p:' + r.projectId;
   const preview = (place: string, p: Partial<Preview> & { id: string; name: string }) => ({
     projectId: place.startsWith('p:') ? place.slice(2) : '', repositoryId: place.startsWith('r:') ? place.slice(2) : '',
-    command: 'pnpm dev', port: 5173, clientId: machine.id, clientName: machine.name, branch: place.startsWith('r:') ? 'main' : 'lgtm/preview-project',
+    command: 'pnpm dev', port: 5173, runnerId: machine.id, runnerName: machine.name, branch: place.startsWith('r:') ? 'main' : 'lgtm/preview-project',
     state: PreviewState.STOPPED, error: '', ...p,
   }) as Preview;
   previews.set('p:' + project.id, [
@@ -118,8 +118,8 @@ function fixture(display: Display) {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, FileService.typeName, ArchitectureService.typeName] : [])],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine, other] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine, other] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -167,14 +167,14 @@ function fixture(display: Display) {
         if (ended.signal.aborted && !context.signal.aborted) throw new ConnectError('The watch fell behind.', Code.Aborted);
       },
       savePreview: (request, context) => {
-        record('savePreview', context, { id: request.id, projectId: request.projectId, repositoryId: request.repositoryId, name: request.name, command: request.command, port: request.port, clientId: request.clientId });
+        record('savePreview', context, { id: request.id, projectId: request.projectId, repositoryId: request.repositoryId, name: request.name, command: request.command, port: request.port, runnerId: request.runnerId });
         const place = placeOf(request);
         const list = previews.get(place) ?? [];
         if (list.some((p) => p.name === request.name && p.id !== request.id)) throw new ConnectError(`The project already has a preview named ${request.name}.`, Code.AlreadyExists);
-        const client = [machine, other].find((m) => m.id === request.clientId) ?? machine;
+        const client = [machine, other].find((m) => m.id === request.runnerId) ?? machine;
         const saved = request.id
-          ? Object.assign(list.find((p) => p.id === request.id)!, { name: request.name, command: request.command, port: request.port, clientId: client.id, clientName: client.name })
-          : preview(place, { id: `pv-${list.length + 1}-new`, name: request.name, command: request.command, port: request.port, clientId: client.id, clientName: client.name });
+          ? Object.assign(list.find((p) => p.id === request.id)!, { name: request.name, command: request.command, port: request.port, runnerId: client.id, runnerName: client.name })
+          : preview(place, { id: `pv-${list.length + 1}-new`, name: request.name, command: request.command, port: request.port, runnerId: client.id, runnerName: client.name });
         if (!request.id) list.push(saved);
         previews.set(place, list);
         changed();
@@ -214,7 +214,7 @@ function fixture(display: Display) {
     router.rpc(FileService.method.repositorySetup, (request, context) => {
       record('setup', context, { id: request.checkout?.place.value });
       return { inventory: { files: 2, components: [
-        { name: 'Website', examples: ['client.ts'], files: 1, dependencies: ['Core'] },
+        { name: 'Website', examples: ['runner.ts'], files: 1, dependencies: ['Core'] },
         { name: 'Core', examples: ['core.ts'], files: 1 },
       ] } };
     });
@@ -317,7 +317,7 @@ designTest('Settings → Previews adds, changes and removes previews with reques
   await expect(toast(page)).toContainText('Added Storybook');
   const added = site.server.callsOf('savePreview')[0];
   keyed(added);
-  expect(added!.body).toEqual({ id: '', projectId: project.id, repositoryId: '', name: 'Storybook', command: 'pnpm storybook', port: 6006, clientId: other.id });
+  expect(added!.body).toEqual({ id: '', projectId: project.id, repositoryId: '', name: 'Storybook', command: 'pnpm storybook', port: 6006, runnerId: other.id });
   await expect(page.getByRole('textbox', { name: 'Name of Storybook', ...exact })).toHaveValue('Storybook');
   // A change of the command saves when the cursor leaves the field.
   const command = page.getByRole('textbox', { name: 'Command of Website', ...exact });

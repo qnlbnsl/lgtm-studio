@@ -360,9 +360,9 @@ export declare type InstallHarnessRequest = Message<"lgtm.v1.InstallHarnessReque
   /**
    * The machine.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The harness slug.
@@ -455,9 +455,9 @@ export declare type ReadOwnSettingsRequest = Message<"lgtm.v1.ReadOwnSettingsReq
   /**
    * The machine.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The harness slug.
@@ -522,7 +522,7 @@ export declare type ReadOwnSettingsResponse = Message<"lgtm.v1.ReadOwnSettingsRe
 export declare const ReadOwnSettingsResponseSchema: GenMessage<ReadOwnSettingsResponse>;
 
 /**
- * RunMode is how the client runs a harness.
+ * RunMode is how the runner runs a harness.
  *
  * @generated from enum lgtm.v1.RunMode
  */
@@ -665,8 +665,8 @@ export declare const HarnessSettingsService: GenService<{
     output: typeof SetHarnessSettingsResponseSchema;
   },
   /**
-   * InstallHarness installs or updates the parts pinned by the online machine's Studio client.
-   * An update requires an installed harness. The client leaves external programs untouched.
+   * InstallHarness installs or updates the parts pinned by the online machine's Studio runner.
+   * An update requires an installed harness. The runner leaves external programs untouched.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.InstallHarness
    */

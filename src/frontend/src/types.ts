@@ -3,7 +3,7 @@
 // Fields that only some records carry are optional.
 import type { ImportExtraChoice, ImportStatus } from '@lgtm/api/projects';
 import type { ComponentChildren } from 'preact';
-import type { FailedClientRequestKind } from '@lgtm/api/clients';
+import type { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import type { UsageState } from './screens/usage';
 import type { ProjectWorkflow } from './screens/workflow';
 import type { TerminalState } from './screens/terminal';
@@ -18,7 +18,7 @@ export type Ms = number;
 // ---- the service and its machines -------------------------------------------------
 export interface FailedMachineRequest {
   id: Id;
-  kind: FailedClientRequestKind.SCAN_HARNESSES | FailedClientRequestKind.RESTART;
+  kind: FailedRunnerRequestKind.SCAN_HARNESSES | FailedRunnerRequestKind.RESTART;
   failedAt: Ms;
 }
 export interface Machine {
@@ -61,7 +61,7 @@ export interface HarnessRecipe {
 }
 
 // ---- repositories, projects and teams ---------------------------------------------
-export interface RepoFolder { id: Id; clientId: Id; resolvedPath: string }
+export interface RepoFolder { id: Id; runnerId: Id; resolvedPath: string }
 export interface Repo {
   id: Id; name: string; main: string; remote?: string | null; folders: Record<string, string>; design?: boolean;
   remoteOmitted?: boolean;
@@ -258,8 +258,8 @@ export interface ServerState {
   fixed: boolean;
   error?: string | undefined;
 }
-/** A client that used a token and waits for the owner's approval. */
-export interface JoiningClient {
+/** A runner that used a token and waits for the owner's approval. */
+export interface JoiningRunner {
   id: Id; host: string; address: string; os: string; cores: number; ram: number; tokenId: string;
   /** True when the server marked it as the machine that runs the server, from the token of its own command. */
   hostsServer?: boolean;
@@ -321,7 +321,7 @@ export interface State {
   pendingProposals?: Map<Id, number[]>;
   // The records.
   session: Session; conn: Connection;
-  server: ServerState; joining: JoiningClient[];
+  server: ServerState; joining: JoiningRunner[];
   /** Chats can own requests, but are not members of the project roster. */
   chatAgents?: Map<Id, Agent & { chatId: Id }>;
   machines: Machine[]; subscriptions: Subscription[]; repos: Repo[]; projects: Project[]; teams: Team[]; agents: Agent[];

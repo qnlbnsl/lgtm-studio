@@ -17,11 +17,11 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// Limits of the jobs of one client.
+// Limits of the jobs of one runner.
 const (
 	// MaxReadPart is the most bytes of one part of a result.
 	MaxReadPart = 1 << 20
-	// maxRememberedJobs is the most finished jobs whose status the client keeps in memory.
+	// maxRememberedJobs is the most finished jobs whose status the runner keeps in memory.
 	maxRememberedJobs = 64
 	// maxProbePaths is the most paths of ArchitectureProbeReply.changed_paths.
 	maxProbePaths = 20
@@ -35,8 +35,8 @@ var (
 	ErrPartTooLarge = errors.New("architecture: the part is larger than 1 MiB")
 	// ErrNoResult says that a job has no result to read.
 	ErrNoResult = errors.New("architecture: the job has no result")
-	// ErrNoState says that the client has no state folder for the results.
-	ErrNoState = errors.New("architecture: the client has no state folder")
+	// ErrNoState says that the runner has no state folder for the results.
+	ErrNoState = errors.New("architecture: the runner has no state folder")
 )
 
 // job is one scan that the server started.
@@ -61,8 +61,8 @@ func (j *job) snapshot() *linkv1.ArchitectureScanStatus {
 	}
 }
 
-// Manager runs the scans of one client in the background. It holds the running scans in memory
-// only, so a client that restarts forgets them. The results of finished scans are in the state
+// Manager runs the scans of one runner in the background. It holds the running scans in memory
+// only, so a runner that restarts forgets them. The results of finished scans are in the state
 // folder.
 type Manager struct {
 	stateDir string
@@ -74,7 +74,7 @@ type Manager struct {
 	mu     sync.Mutex
 	jobs   map[string]*job
 	serial uint64
-	// turn lets one scan work at a time, so that the scans of a client never use more than the
+	// turn lets one scan work at a time, so that the scans of a runner never use more than the
 	// few goroutines of one.
 	turn   chan struct{}
 	ctx    context.Context
@@ -82,7 +82,7 @@ type Manager struct {
 	closed bool
 }
 
-// NewManager returns a Manager that keeps its results below the client's state folder.
+// NewManager returns a Manager that keeps its results below the runner's state folder.
 func NewManager(stateDir string) *Manager {
 	ctx, stop := context.WithCancel(context.Background())
 	return &Manager{stateDir: stateDir, scan: Scan, jobs: map[string]*job{}, turn: make(chan struct{}, 1), ctx: ctx, stop: stop}
@@ -234,7 +234,7 @@ func (m *Manager) Start(root string, request *linkv1.ArchitectureScanStart) (*li
 	}
 	if m.closed {
 		m.mu.Unlock()
-		return &linkv1.ArchitectureScanStatus{JobId: id, State: linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_FAILED, Error: "The client is stopping."}, nil
+		return &linkv1.ArchitectureScanStatus{JobId: id, State: linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_FAILED, Error: "The runner is stopping."}, nil
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.serial++
@@ -247,7 +247,7 @@ func (m *Manager) Start(root string, request *linkv1.ArchitectureScanStart) (*li
 	return started.snapshot(), nil
 }
 
-// forgetOld drops the oldest finished jobs beyond the number that the client remembers. The
+// forgetOld drops the oldest finished jobs beyond the number that the runner remembers. The
 // caller holds the lock.
 func (m *Manager) forgetOld() {
 	if len(m.jobs) <= maxRememberedJobs {
@@ -270,7 +270,7 @@ func (m *Manager) forgetOld() {
 	}
 }
 
-// restore finds a finished job of an earlier run of the client by its result in the state folder.
+// restore finds a finished job of an earlier run of the runner by its result in the state folder.
 // The caller holds the lock.
 func (m *Manager) restore(root, id string) (*job, bool) {
 	if m.stateDir == "" {
@@ -358,7 +358,7 @@ func (m *Manager) run(ctx context.Context, running *job, request *linkv1.Archite
 	saved := store.saveResult(resultStatus{JobID: running.id, Revision: scan.GetRevision(), Bytes: uint64(len(packed)), SHA256: hex.EncodeToString(sum[:]),
 		FilesDone: done, FilesTotal: total, Reused: reused}, packed)
 	if !saved {
-		finish(linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_FAILED, "The client could not keep the result of the scan in its state folder.")
+		finish(linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_FAILED, "The runner could not keep the result of the scan in its state folder.")
 		return
 	}
 	running.mu.Lock()
@@ -386,8 +386,8 @@ func failureSentence(err error) string {
 	return "The scan could not list the tracked files of the checkout."
 }
 
-// Poll returns the status of a job. A job that the client does not know has the state UNKNOWN:
-// it never started, or the client restarted while it ran.
+// Poll returns the status of a job. A job that the runner does not know has the state UNKNOWN:
+// it never started, or the runner restarted while it ran.
 func (m *Manager) Poll(root, id string) (*linkv1.ArchitectureScanStatus, error) {
 	if !ValidJobID(id) {
 		return nil, ErrBadJob

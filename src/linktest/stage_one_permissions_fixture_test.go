@@ -17,7 +17,7 @@ import (
 )
 
 // The paired checks P1 to P6 of permissions, part 2 of stage 1, run the real server and the real
-// client against a real PostgreSQL, with the stand-in as the adapter of every agent
+// runner against a real PostgreSQL, with the stand-in as the adapter of every agent
 // (docs/specs/2026-12-01-permissions-design.md, "How the part is proven done"). The stand-in asks
 // for permission in the shapes of both pinned adapters, withdraws a request, sends a form
 // elicitation, offers only options of the kind allow_always, reports a mode of its own, and
@@ -75,9 +75,9 @@ func newStageOnePermissionsFixture(t *testing.T, options lifecycleOptions) *stag
 	if os.WriteFile(filepath.Join(f.opts.Getenv("HOME"), "bin", "codex"), []byte(program), 0o700) != nil {
 		t.Fatal("Could not install the Codex version probe.")
 	}
-	req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: f.id})
+	req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: f.id})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
-	if _, err := f.page.ScanClientHarnesses(t.Context(), req); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), req); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "signed-in descriptions of Codex and of Claude Code with all five modes", func() bool {
@@ -94,7 +94,7 @@ func newStageOnePermissionsFixture(t *testing.T, options lifecycleOptions) *stag
 		var codex, claude bool
 		for _, choice := range watch.Msg().GetAll().GetChoices() {
 			description := choice.GetDescription()
-			if choice.GetClientId() != f.id || !description.GetSignedIn() {
+			if choice.GetRunnerId() != f.id || !description.GetSignedIn() {
 				continue
 			}
 			codex = codex || choice.GetHarness() == "codex"

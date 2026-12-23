@@ -11,7 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// G6 pairs a server and client with a disposable bare repository and a stand-in agent.
+// G6 pairs a server and runner with a disposable bare repository and a stand-in agent.
 // The fixture may take over 20 seconds while it starts and describes that agent.
 func TestFinalGapsG6GitRemote(t *testing.T) {
 	t.Parallel()
@@ -56,7 +56,7 @@ func TestFinalGapsG6GitRemote(t *testing.T) {
 	}
 	call := func(req *connect.Request[webv1.OperateGitRemoteRequest]) *webv1.OperateGitRemoteResponse {
 		t.Helper()
-		// The client adds its cookie to a request's header when it sends it, so a replay sends a fresh
+		// The runner adds its cookie to a request's header when it sends it, so a replay sends a fresh
 		// request with the same key and message.
 		fresh := connect.NewRequest(req.Msg)
 		fresh.Header().Set("Lgtm-Request-Key", req.Header().Get("Lgtm-Request-Key"))

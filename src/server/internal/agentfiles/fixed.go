@@ -8,7 +8,7 @@ const antigravitySettingsPath = ".gemini/antigravity-cli/settings.json"
 
 // fixedDocuments are LGTM Studio's own keys of each harness, which the page shows read-only beside
 // each document and Setup shows beside a start's files (rule 15a). They win over every level
-// (rule 15). The client applies them: the inline settings and the session's options of Claude Code,
+// (rule 15). The runner applies them: the inline settings and the session's options of Claude Code,
 // the keys of CODEX_CONFIG, and the keys that part 7 writes for Antigravity and Cursor. The tool server
 // lgtm of a start with tools carries the start's own token, which no page shows.
 var fixedDocuments = map[string]string{
@@ -97,7 +97,7 @@ func fixedPath(harness string) string {
 
 // secretForm returns the text by which a harness reads a variable from its environment inside a
 // tool server's env or headers (rule 15d), or "" when the harness has no such form. The builder of
-// s2-guard-client-files records the form of each pinned release in a fixture. Codex starts a tool
+// s2-guard-runner-files records the form of each pinned release in a fixture. Codex starts a tool
 // server with an empty environment and does not expand a reference, so it has none.
 func secretForm(harness, variable string) string {
 	switch harness {

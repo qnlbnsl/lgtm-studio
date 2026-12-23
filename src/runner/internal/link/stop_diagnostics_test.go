@@ -13,7 +13,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// An unsafe client.db ends the client with a line that names what is wrong with the file, not
+// An unsafe runner.db ends the runner with a line that names what is wrong with the file, not
 // with the bare line of a plain store failure (issue 1696).
 func TestRunNamesAnUnsafeStoreFile(t *testing.T) {
 	// Serial. This case changes the shared newRunLinkClient setting.
@@ -40,12 +40,12 @@ func TestRunNamesAnUnsafeStoreFile(t *testing.T) {
 				t.Error("an unsafe store was logged as a plain store failure")
 			}
 			if line.Level == "ERROR" && line.Msg == "link_stopped" && line.Code == "store_unsafe" &&
-				strings.Contains(line.Message, "0600") && strings.Contains(line.Message, "client.db") {
+				strings.Contains(line.Message, "0600") && strings.Contains(line.Message, "runner.db") {
 				unsafe++
 			}
 		}
 		if unsafe != 1 {
-			t.Errorf("the client logged %d lines that name the unsafe store, want one", unsafe)
+			t.Errorf("the runner logged %d lines that name the unsafe store, want one", unsafe)
 		}
 	})
 }
@@ -70,7 +70,7 @@ func TestRunnerStopFailureKeepsTheStoreFault(t *testing.T) {
 		defer cancel()
 		// A welcome that confirms an event must delete it durably, and that commit fails.
 		f.welcome(t, f.next(t, 0), runWelcome(approvedApproval, 2, 1))
-		result := receiveNow(t, done, "the client did not return after the store fault")
+		result := receiveNow(t, done, "the runner did not return after the store fault")
 		if result.outcome != RunStopped || !errors.Is(result.err, errRunnerLifecycle) || !errors.Is(result.err, ErrStoreFailed) {
 			t.Errorf("Run returned outcome %v and error %v, want RunStopped with the runner and the store errors", result.outcome, result.err)
 		}
@@ -79,7 +79,7 @@ func TestRunnerStopFailureKeepsTheStoreFault(t *testing.T) {
 			if line.Level != "ERROR" {
 				continue
 			}
-			if line.Msg == "client_stop_failed" && line.Code == "runner_failed" {
+			if line.Msg == "runner_stop_failed" && line.Code == "runner_failed" {
 				runnerLines++
 			}
 			if line.Msg == "link_stopped" && line.Code == "store_failed" {

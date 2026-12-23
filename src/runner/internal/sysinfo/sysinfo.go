@@ -1,4 +1,4 @@
-// Package sysinfo reads the facts and the load of the machine the client runs on.
+// Package sysinfo reads the facts and the load of the machine the runner runs on.
 package sysinfo
 
 import (
@@ -20,7 +20,7 @@ type Facts struct {
 	Arch          string
 	Cores         uint32
 	MemoryBytes   uint64
-	ClientVersion string
+	RunnerVersion string
 }
 
 // Load is the pressure on the machine, as two whole percentages from 0 to 100.
@@ -29,7 +29,7 @@ type Load struct {
 	MemoryPercent uint32
 }
 
-func machineFacts(system, clientVersion string, memoryBytes uint64) (Facts, error) {
+func machineFacts(system, runnerVersion string, memoryBytes uint64) (Facts, error) {
 	hostname, err := os.Hostname()
 	if err != nil {
 		return Facts{}, err
@@ -40,6 +40,6 @@ func machineFacts(system, clientVersion string, memoryBytes uint64) (Facts, erro
 		Arch:          runtime.GOARCH,
 		Cores:         uint32(runtime.NumCPU()),
 		MemoryBytes:   memoryBytes,
-		ClientVersion: clientVersion,
+		RunnerVersion: runnerVersion,
 	}, nil
 }

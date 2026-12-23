@@ -11,7 +11,7 @@ import (
 
 // A machine that the owner approves on its live stream has no connection token until a later
 // Welcome (issue 1643, item 8). When a call beside the stream waits for a token, the approved
-// stream closes its request side after its queued results, and the client dials again at once
+// stream closes its request side after its queued results, and the runner dials again at once
 // without reporting a failure. The call then presents the token of the new stream.
 func TestApprovalOnALiveStreamRenewsTheTokenForACall(t *testing.T) {
 	// Serial. This case changes the shared newCallLinkClient setting.
@@ -63,7 +63,7 @@ func TestApprovalOnALiveStreamRenewsTheTokenForACall(t *testing.T) {
 				first.send(t, commandFrame(approval))
 				var acked uint64
 				// read takes the next frame of the first stream, answers heartbeats and events, and
-				// says whether the client closed its request side.
+				// says whether the runner closed its request side.
 				read := func() (result bool, closed bool) {
 					frame := receiveWithin(t, first.read(), 5*time.Second, "the approved stream went quiet")
 					switch {
@@ -108,7 +108,7 @@ func TestApprovalOnALiveStreamRenewsTheTokenForACall(t *testing.T) {
 						break
 					}
 				}
-				requireEmpty(t, f.peer.opens, "the client dialled again before the server ended the old stream")
+				requireEmpty(t, f.peer.opens, "the runner dialled again before the server ended the old stream")
 				first.refuse <- nil
 
 				second := f.next(t, 0)

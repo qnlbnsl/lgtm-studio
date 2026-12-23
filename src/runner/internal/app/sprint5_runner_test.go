@@ -24,7 +24,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The tests of item 9 run the real client in process with the scripted runner fixture. The
+// The tests of item 9 run the real runner in process with the scripted agent supervisor fixture. The
 // peer signs every challenge, and the adapter, the guard and the child are real processes.
 
 const (
@@ -58,7 +58,7 @@ func buildSprint5AppTools(t *testing.T) *sprint5AppTools {
 		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-o", target.path, target.pkg)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off")
 		if cmd.Run() != nil || os.Chmod(target.path, 0o500) != nil {
-			t.Fatal("could not build the scripted agent or the real client helper")
+			t.Fatal("could not build the scripted agent or the real runner helper")
 		}
 	}
 	data, err := os.ReadFile(tools.agent)
@@ -147,7 +147,7 @@ func sprint5AppStart(n, agent int, dir string) *linkv1.Command {
 	return sprint5AppCommand(n, &linkv1.StartAgent{
 		AgentId: fmt.Sprintf("%08x-0000-7000-8000-%012x", agent, agent), Harness: "claude", ResolvedPath: dir,
 		Goal: sprint5AppGoal, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
-		// The fixture's folder is not attached, so the start runs there as in a client's worktree.
+		// The fixture's folder is not attached, so the start runs there as in a runner's worktree.
 		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 	})
 }
@@ -190,7 +190,7 @@ func (p *sprint5AppPeer) accept(t *testing.T) *sprint5AppLeg {
 	select {
 	case leg = <-p.legs:
 	case <-time.After(60 * time.Second):
-		t.Fatal("the client did not open the expected stream")
+		t.Fatal("the runner did not open the expected stream")
 	}
 	t.Cleanup(func() {
 		select {
@@ -206,7 +206,7 @@ func (l *sprint5AppLeg) welcome(p *sprint5AppPeer, mark uint64) {
 	l.t.Helper()
 	p.observeHello = func(hello *linkv1.Hello) { l.hello = hello }
 	if err := p.welcome(l.stream, mark, true); err != nil {
-		l.t.Fatal("the client did not complete the signed opening")
+		l.t.Fatal("the runner did not complete the signed opening")
 	}
 	l.frames, l.failed = make(chan *linkv1.OpenRequest, 512), make(chan struct{})
 	go func() {
@@ -316,7 +316,7 @@ func sprint5AppLiveChild(t *testing.T, dir string) sprint5AppChild {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// The test signals only the verified managed group, and only if the client left it behind.
+	// The test signals only the verified managed group, and only if the runner left it behind.
 	t.Cleanup(func() {
 		if sprint5AppAlive(child) {
 			_ = unix.Kill(-child.PGID, unix.SIGKILL)
@@ -375,7 +375,7 @@ type sprint5AppClient struct {
 	finished func() int
 }
 
-// startSprint5App runs the real client with the scripted fixture until the test ends.
+// startSprint5App runs the real runner with the scripted fixture until the test ends.
 func startSprint5App(t *testing.T, p *sprint5AppPeer, tools *sprint5AppTools) *sprint5AppClient {
 	t.Helper()
 	opts, _ := appOptions(t)
@@ -407,7 +407,7 @@ func startSprint5App(t *testing.T, p *sprint5AppPeer, tools *sprint5AppTools) *s
 			select {
 			case status = <-c.status:
 			case <-time.After(60 * time.Second):
-				t.Fatal("the client did not return")
+				t.Fatal("the runner did not return")
 			}
 		})
 		return status
@@ -572,14 +572,14 @@ func TestSprint5RemovedStopsRunner(t *testing.T) {
 	// The child keeps running while the machine is disconnected.
 	second := p.accept(t)
 	if !sprint5AppAlive(child) {
-		t.Fatal("the managed group ended while the client was only disconnected")
+		t.Fatal("the managed group ended while the runner was only disconnected")
 	}
-	// The first signed removal response stops the client and its runner.
+	// The first signed removal response stops the runner and its agent supervisor.
 	if err := p.challenge(second.stream); err != nil {
-		t.Fatal("the client did not accept the signed challenge")
+		t.Fatal("the runner did not accept the signed challenge")
 	}
 	if frame, err := second.stream.Receive(); err != nil || frame.GetProof() == nil {
-		t.Fatal("the client did not prove its key before removal")
+		t.Fatal("the runner did not prove its key before removal")
 	}
 	refusal := connect.NewError(connect.CodeFailedPrecondition, errors.New("the machine was removed"))
 	refusal.Meta().Set("Lgtm-Link-Refusal", "unknown_machine")
@@ -588,7 +588,7 @@ func TestSprint5RemovedStopsRunner(t *testing.T) {
 		t.Fatalf("verified removal returned %d, want 0", status)
 	}
 	if sprint5AppAlive(child) {
-		t.Fatal("the client returned after removal while the managed group still ran")
+		t.Fatal("the runner returned after removal while the managed group still ran")
 	}
 	closeAppFolder(t, appFolder(t, c.opts.StateDir))
 }

@@ -1,7 +1,7 @@
 // Package graph turns one scan of a checkout into the graph that the Architecture page reads.
 //
 // The owner decided on 2026-12-15 that the server owns the Architecture graph. A graph is built
-// from three things: the scan that a client made, the plan of boundaries that the dedicated agent
+// from three things: the scan that a runner made, the plan of boundaries that the dedicated agent
 // submitted or that the server derived from the folders, and the corrections of the person. The
 // build is deterministic and reads nothing else, so the server stores the scan, the plan and the
 // corrections and builds the graph again whenever it needs it.
@@ -64,9 +64,9 @@ type Input struct {
 	Descriptions []Description
 	// Corrections are the corrections of the person. One whose item is gone is kept and not applied.
 	Corrections []*lgtmv1.ArchitectureCorrection
-	// Checkout, ClientID and ClientName say what was scanned.
+	// Checkout, RunnerID and RunnerName say what was scanned.
 	Checkout             *lgtmv1.CheckoutRef
-	ClientID, ClientName string
+	RunnerID, RunnerName string
 	// Blueprint marks a map planned from a specification before its code exists. Its scan is
 	// empty, every card is planned, and the plan is checked with CheckBlueprint.
 	Blueprint bool

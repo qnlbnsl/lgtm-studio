@@ -99,7 +99,7 @@ The preview reports how many files it includes.
 It skips known sensitive paths and likely secrets.
 The owner should check the preview for private material before sending.
 
-The reviewer uses an isolated, read-only overall chat on a selected client.
+The reviewer uses an isolated, read-only overall chat on a selected runner.
 It receives the snapshot as text.
 It has no GitHub connection or repository tools.
 Studio saves the conversation with a label for the repository, pull number and exact pair of commits.

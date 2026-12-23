@@ -110,7 +110,7 @@ func TestGovernedPublicStartUsesConfiguredNativeMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	storetest.Exec(t, f.obs, "INSERT INTO sign_ins(id,harness,name,position,has_token,revision,added_at,secret_changed_at) VALUES($1,'claude','Native fixture',0,true,1,transaction_timestamp(),transaction_timestamp())", id)
-	choice, err := proto.Marshal(&webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "fixture", SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}}, Models: []*webv1.HarnessModel{{Id: "claude-opus-5-5", CanonicalModel: proto.String("claude-opus-5-5"), Efforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}, LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}}})
+	choice, err := proto.Marshal(&webv1.HarnessChoice{Id: id, RunnerId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "fixture", SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}}, Models: []*webv1.HarnessModel{{Id: "claude-opus-5-5", CanonicalModel: proto.String("claude-opus-5-5"), Efforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}, LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			storetest.Exec(t, f.obs, "INSERT INTO sign_ins(id,harness,name,position,has_token,revision,added_at,secret_changed_at) VALUES($1,'claude','Native fixture',0,true,1,transaction_timestamp(),transaction_timestamp())", id)
-			choice, err := proto.Marshal(&webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: tc.version, SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}}, Models: []*webv1.HarnessModel{{Id: tc.model, Efforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}, LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}}})
+			choice, err := proto.Marshal(&webv1.HarnessChoice{Id: id, RunnerId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: tc.version, SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}}, Models: []*webv1.HarnessModel{{Id: tc.model, Efforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}, LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -307,7 +307,7 @@ func testAdvertisedModel(t *testing.T, dynamic bool) {
 		}
 		return b
 	}
-	choice := &webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: desc}}
+	choice := &webv1.HarnessChoice{Id: id, RunnerId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: desc}}
 	storetest.Exec(t, f.obs, "INSERT INTO harness_choices(id,machine_id,harness,present,describe_command_id,result) VALUES($1,$2,'claude',true,$1,$3)", id, machine.ID, marshal(choice))
 	storetest.Exec(t, f.obs, `INSERT INTO sign_ins(id,harness,name,position,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at) VALUES ($1,'claude','Selected',1,'claude','subscription',true,true,1,now(),now())`, id)
 	// The machine-wide picker cannot supply an alias missing from the selected account.

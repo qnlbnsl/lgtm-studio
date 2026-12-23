@@ -13,8 +13,8 @@ import (
 )
 
 // TestArchitectureStudio scans a copy of the committed tree of this repository through the real
-// server and client, and checks the system view, a path across processes, evidence, and the saved
-// graph while the client is offline. It runs only when LGTM_ARCHITECTURE_STUDIO=1, because the
+// server and runner, and checks the system view, a path across processes, evidence, and the saved
+// graph while the runner is offline. It runs only when LGTM_ARCHITECTURE_STUDIO=1, because the
 // scan reads several thousand files.
 func TestArchitectureStudio(t *testing.T) {
 	// Serial. The stacks share the Git command log installed by TestMain.
@@ -57,7 +57,7 @@ func TestArchitectureStudio(t *testing.T) {
 
 	system := s.board(t, graphID, info.GetRootId(), 0)
 	t.Logf("System board:\n%s", boardText(system))
-	// The website calls the server, and the server sends messages to the client. Both cross a
+	// The website calls the server, and the server sends messages to the runner. Both cross a
 	// process boundary that the scan observed.
 	crossing := map[string]bool{}
 	for _, link := range system.GetLinks() {
@@ -65,7 +65,7 @@ func TestArchitectureStudio(t *testing.T) {
 			crossing[link.GetFrom()+" "+link.GetTo()] = true
 		}
 	}
-	for _, want := range []string{"a:frontend a:server", "a:server a:client"} {
+	for _, want := range []string{"a:frontend a:server", "a:server a:runner"} {
 		if !crossing[want] {
 			t.Errorf("The system view has no observed link across processes from %s.", strings.Replace(want, " ", " to ", 1))
 		}
@@ -87,7 +87,7 @@ func TestArchitectureStudio(t *testing.T) {
 		}
 	}
 	if !crossed {
-		t.Fatal("The path from the website's Architecture client to the server does not cross a process boundary.")
+		t.Fatal("The path from the website's Architecture runner to the server does not cross a process boundary.")
 	}
 	hits := s.search(t, graphID, "ArchitectureService")
 	if len(hits) == 0 {
@@ -100,13 +100,13 @@ func TestArchitectureStudio(t *testing.T) {
 		t.Fatal("The Markdown export says nothing.")
 	}
 
-	// The saved graph stays readable while the client is offline.
-	s.stopClient()
+	// The saved graph stays readable while the runner is offline.
+	s.stopRunner()
 	s.waitOnline(t, false)
 	if offline := s.board(t, graphID, info.GetRootId(), 0); len(offline.GetCards()) != len(system.GetCards()) {
-		t.Fatal("The saved graph is not readable while the client is offline.")
+		t.Fatal("The saved graph is not readable while the runner is offline.")
 	}
-	if state := s.state(t, studio.id); state.GetGraph().GetId() != graphID || state.GetFreshness().GetClientOnline() {
-		t.Fatalf("The reopened page does not show the saved graph with the client offline: %v.", state.GetFreshness())
+	if state := s.state(t, studio.id); state.GetGraph().GetId() != graphID || state.GetFreshness().GetRunnerOnline() {
+		t.Fatalf("The reopened page does not show the saved graph with the runner offline: %v.", state.GetFreshness())
 	}
 }

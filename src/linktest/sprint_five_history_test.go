@@ -31,10 +31,10 @@ const (
 	historyPromptNote   = webv1.ThreadNoteKind_THREAD_NOTE_KIND_HISTORY_RESTORED
 	historyCancelNote   = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED
 	historyFailedNote   = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
-	// historyOutageMargin is the distance between the client's saved evidence
-	// and a missing event or a raised server mark. The live client numbers a
+	// historyOutageMargin is the distance between the runner's saved evidence
+	// and a missing event or a raised server mark. The live runner numbers a
 	// Facts report as soon as a stream ends, so a raise of one is its own next
-	// number. Each case still checks that the client returns below the raise.
+	// number. Each case still checks that the runner returns below the raise.
 	historyOutageMargin = 50
 	// historyShortSweep is the short interval of the agent sweep (production thirty seconds).
 	historyShortSweep = time.Second
@@ -129,7 +129,7 @@ func newHistoryFixture(t *testing.T, configure ...func(*servertest.Options)) *hi
 	}
 	writeItemSevenSettings(t, f.opts.StateDir, root, 4)
 	if !attachSprintFiveOutputRunner(t, &f.opts, sprintFiveOutputRunnerFixture(itemSevenTools(t, f.scripts, f.checkpoints.callback))) {
-		t.Fatal("The real client does not expose the scripted Runner fixture.")
+		t.Fatal("The real runner does not expose the scripted Runner fixture.")
 	}
 	if writeLifecycleFile(filepath.Join(f.scripts, "describe.json"),
 		itemSevenDescribeScenario(lifecycleSession(), filepath.Join(f.marks, "describe-never"))) != nil {
@@ -253,7 +253,7 @@ func (f *historyFixture) requireProject(t *testing.T, lead historyLead) {
 	defer watch.Close()
 	if !watch.Receive() || !slices.ContainsFunc(watch.Msg().GetAll().GetProjects(), func(p *webv1.Project) bool {
 		return p.GetId() == lead.project && p.GetLeadAgentId() == lead.agent && p.GetRepositoryId() == lead.repository &&
-			p.GetFolderId() == lead.folder && p.GetClientId() == f.id && p.GetGoal() == lead.goal && p.Branch != nil && p.GetBranch() == lead.branch
+			p.GetFolderId() == lead.folder && p.GetRunnerId() == f.id && p.GetGoal() == lead.goal && p.Branch != nil && p.GetBranch() == lead.branch
 	}) {
 		t.Fatal("The protected watch lost the original project, lead, repository or expected branch.")
 	}
@@ -357,7 +357,7 @@ FROM link_commands WHERE id=$1`, delivery.id, delivery.attempt, outcome, number)
 	})
 }
 
-// stageMissingSuffix models a predecessor above the live client's retained
+// stageMissingSuffix models a predecessor above the live runner's retained
 // suffix. The fixture keeps the real staged result and changes its watermark.
 func (f *historyFixture) stageMissingSuffix(t *testing.T, delivery commandDelivery, missing uint64) {
 	t.Helper()
@@ -392,12 +392,12 @@ func (f *historyFixture) admit(t *testing.T, wantMark uint64) legObservation {
 	f.adopt.Store(gate)
 	leg := f.nextLeg(t)
 	trace := waitForWelcome(t, leg)
-	receive(t, gate.arrived, "the client to save Welcome's history adoption")
+	receive(t, gate.arrived, "the runner to save Welcome's history adoption")
 	if trace.mark != wantMark || f.mark(t) != wantMark ||
 		trace.hello.machineID != f.id || trace.hello.runID == "" ||
 		trace.hello.revision != linkRevision || leg.observeSprintFive().welcomeRevision != linkRevision ||
-		slices.ContainsFunc(leg.observe().sends, isHistoryClientFrame) {
-		t.Fatal("The exact revision, machine or mark did not survive adoption before the first client frame.")
+		slices.ContainsFunc(leg.observe().sends, isHistoryRunnerFrame) {
+		t.Fatal("The exact revision, machine or mark did not survive adoption before the first runner frame.")
 	}
 	close(gate.release)
 	return trace
@@ -465,7 +465,7 @@ func (f *historyFixture) requireBell(t *testing.T, scan string, at time.Time) {
 					t.Fatal("A restored local action appeared on the machine bell.")
 				}
 			} else {
-				requireHistoryFailure(t, row, scan, webv1.FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES, at)
+				requireHistoryFailure(t, row, scan, webv1.FailedRunnerRequestKind_FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES, at)
 			}
 			return
 		}
@@ -538,7 +538,7 @@ func (f *historyFixture) requireLostResult(t *testing.T, delivery commandDeliver
 func (f *historyFixture) raiseServerMark(t *testing.T, through uint64) {
 	t.Helper()
 	if through <= f.mark(t) {
-		t.Fatal("The disposable server mark must move above the client's saved evidence.")
+		t.Fatal("The disposable server mark must move above the runner's saved evidence.")
 	}
 	execute(t, f.db, "UPDATE link_machines SET event_mark=$2 WHERE machine_id=$1", f.id, through)
 }
@@ -573,8 +573,8 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	command := f.offer(t, "start_agent", lead, 0, "")
 	result := waitForResult(t, f.leg, command, commandDone)
 	// The written goal's receipt follows the start report at once (Delivery receipt, rule 5, merged
-	// with wt/x6 on 2026-12-05). The client ends the start's command when it numbers the keeper's
-	// start report, and the keeper's receipt reaches the client as a report of its own, so the
+	// with wt/x6 on 2026-12-05). The runner ends the start's command when it numbers the keeper's
+	// start report, and the keeper's receipt reaches the runner as a report of its own, so the
 	// result names the one or the other.
 	receipt := f.report(t, f.leg, lead, "message_delivered", "held", 1)
 	if start.number <= baseline || receipt.number != start.number+1 || receipt.runID != start.runID ||
@@ -588,9 +588,9 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	if text.runID != start.runID || text.number <= start.number {
 		t.Fatal("The retained text did not follow its exact producer's start.")
 	}
-	// The client's screen holds back a final piece of text that could begin a registered secret, such as
+	// The runner's screen holds back a final piece of text that could begin a registered secret, such as
 	// the raw seed of its machine key, until more output or the end of the turn (issue 1835). The retained
-	// answer is the text that the client numbered, and the held rest arrives when the process ends.
+	// answer is the text that the runner numbered, and the held rest arrives when the process ends.
 	retained := text.text
 	if retained == "" || !strings.HasPrefix(historyAnswer, retained) {
 		t.Fatal("The retained text is not a beginning of the scripted answer.")
@@ -692,26 +692,26 @@ func testHistoryChangedRun(t *testing.T) {
 	f.ready(t, f.nextLeg(t))
 	f.stopLead(t, start)
 	release := f.releaseReport(t, start, start.number)
-	// The relay records an acknowledgement once it has passed it on. The barrier proves that the client
+	// The relay records an acknowledgement once it has passed it on. The barrier proves that the runner
 	// has handled it before the stop, which would otherwise drop an acknowledgement still in flight.
 	waitForClientToProcessReplies(t, f.leg)
 	f.run.stop(t)
 	f.cut(t)
 	_, _, floor := readClosedHistory(t, f.opts)
 	if floor < release.number {
-		t.Fatal("The client did not durably acknowledge its original release.")
+		t.Fatal("The runner did not durably acknowledge its original release.")
 	}
 	f.restore(t, dbImage)
 	offer := f.offers.delay(t, heldCleanupOf(start))
 	openFresh := f.holdSuffix(t, floor+1)
-	f.run = startClient(t, f.opts)
+	f.run = startRunner(t, f.opts)
 	trace := f.admit(t, floor)
 	if trace.hello.runID == start.runID || trace.acknowledgedEventNumber != floor {
 		t.Fatal("The raised mark did not belong to a genuinely changed run.")
 	}
 	f.fresh(t, "held")
 	// Since stage 1, part 1, the change of run fails nothing: the inventory decides, in the write that
-	// applies it ("What the server does when the client process changes" in
+	// applies it ("What the server does when the runner process changes" in
 	// docs/specs/2026-12-01-full-survival-design.md). The lead's start is absent from the new run's
 	// inventory, so the lead stays as it was until the inventory applies, and then fails as "process
 	// not reported". The lead had answered its goal when the image was taken, so it stays idle
@@ -723,7 +723,7 @@ func testHistoryChangedRun(t *testing.T) {
 	f.failedHeld(t, lead, reason, false)
 	f.requireProducer(t, start)
 	f.requireNote(t, lead, 1, historyFailedNote, 0)
-	f.requireNote(t, lead, 1, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED, 0)
+	f.requireNote(t, lead, 1, webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_RESTARTED, 0)
 	f.requireAnswer(t, lead)
 	f.requireProject(t, lead)
 	offer.wait(t)
@@ -769,7 +769,7 @@ func testHistoryMissingStart(t *testing.T) {
 	openFresh := f.holdSuffix(t, through+1)
 	trace := f.admit(t, through)
 	if trace.lastEventNumber >= through {
-		t.Fatal("The client did not return behind the disposable server mark.")
+		t.Fatal("The runner did not return behind the disposable server mark.")
 	}
 	f.fresh(t, "held")
 	before()
@@ -819,7 +819,7 @@ func testHistoryKnownPrompt(t *testing.T) {
 	result := waitForResult(t, f.leg, command, commandDone)
 	// The prompt's own receipt says that it began its turn (Delivery receipt, rule 5). The keeper
 	// gives a command's reports before its outcome, so the result names that receipt, which the
-	// client numbered after the other lead's output.
+	// runner numbered after the other lead's output.
 	receipt := f.report(t, f.leg, lead, "message_delivered", "held", turn)
 	if result.lastEventNumber != receipt.number || receipt.number <= output.number || output.number <= baseline ||
 		receipt.delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
@@ -838,7 +838,7 @@ func testHistoryKnownPrompt(t *testing.T) {
 	leg := f.nextLeg(t)
 	original := f.report(t, leg, other, "thread_output", "forwarded", 1)
 	if original.number != output.number || original.itemID != output.itemID {
-		t.Fatal("The kept client did not replay the exact awaited event after the snapshot.")
+		t.Fatal("The kept runner did not replay the exact awaited event after the snapshot.")
 	}
 	waitForAck(t, leg, output.number)
 	waitForAck(t, leg, receipt.number)
@@ -848,13 +848,13 @@ func testHistoryKnownPrompt(t *testing.T) {
 	waitForClientToProcessReplies(t, leg)
 	f.cut(t)
 
-	// A subsequent real Hello shows the acknowledgement reached the client's
+	// A subsequent real Hello shows the acknowledgement reached the runner's
 	// durable floor. Losing its Welcome keeps this witness from numbering reports.
 	var floor uint64
 	f.loseWelcome(t, func(leg *relayLeg, welcomeMark uint64) {
 		floor = leg.observe().acknowledgedEventNumber
 		if floor != welcomeMark || floor > leg.observe().lastEventNumber || floor < receipt.number {
-			t.Fatal("The live client did not durably acknowledge the awaited event and the prompt's receipt.")
+			t.Fatal("The live runner did not durably acknowledge the awaited event and the prompt's receipt.")
 		}
 	})
 	f.restore(t, image)
@@ -865,7 +865,7 @@ func testHistoryKnownPrompt(t *testing.T) {
 	var at time.Time
 	f.loseWelcomeAt(t, floor, func(leg *relayLeg) {
 		if leg.observe().acknowledgedEventNumber != floor || f.mark(t) != floor {
-			t.Fatal("Admission did not raise the saved mark to the unchanged live client's announced floor.")
+			t.Fatal("Admission did not raise the saved mark to the unchanged live runner's announced floor.")
 		}
 		at = f.ledger(t, command.id, "done")
 		f.leadState(t, lead, webv1.AgentState_AGENT_STATE_WORKING, turn, true)
@@ -981,7 +981,7 @@ func testHistoryLostCancel(t *testing.T, retainEnd bool) {
 	baseline := f.mark(t)
 	openTerminal := f.holdSuffix(t, baseline+1)
 	// The upstream interceptor records each command before the relay sends it,
-	// so the client's immediate result cannot cross before the drop is armed.
+	// so the runner's immediate result cannot cross before the drop is armed.
 	// Only the first cancellation of the turn is lost. A later keyed
 	// cancellation keeps its result.
 	var canceled atomic.Pointer[string]
@@ -1253,7 +1253,7 @@ FROM agent_stop_intents WHERE machine_id=$1 AND agent_id=$2 AND start_id=$3`,
 
 func testHistoryLostCreation(t *testing.T) {
 	f := newHistoryFixture(t)
-	// The real client publishes the repository and pauses before numbering its report.
+	// The real runner publishes the repository and pauses before numbering its report.
 	created := f.checkpoints.hold(t, itemSevenCreated, nil)
 	const name = "history-created"
 	key := newPairedID()
@@ -1298,7 +1298,7 @@ func testHistoryLostCreation(t *testing.T) {
 	openFresh := f.holdSuffix(t, through+1)
 	trace := f.admit(t, through)
 	if trace.hello.runID != run || trace.lastEventNumber >= through {
-		t.Fatal("Creation did not reach repair on its original client run.")
+		t.Fatal("Creation did not reach repair on its original runner run.")
 	}
 	f.fresh(t, "held")
 	requireOpen()
@@ -1382,7 +1382,7 @@ func (f *historyFixture) currentChoice(t *testing.T) *webv1.HarnessChoice {
 		t.Fatal("The protected harness choice watch did not deliver a snapshot.")
 	}
 	for _, choice := range watch.Msg().GetAll().GetChoices() {
-		if choice.GetClientId() == f.id && choice.GetHarness() == "claude" {
+		if choice.GetRunnerId() == f.id && choice.GetHarness() == "claude" {
 			return choice
 		}
 	}

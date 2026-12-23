@@ -25,7 +25,7 @@ import (
 )
 
 // fakeMachine holds the files of main checkouts in memory and answers the file calls of the
-// service stream as the client does. A read-only machine refuses every change, as today's client
+// service stream as the runner does. A read-only machine refuses every change, as today's runner
 // refuses a change of a main checkout.
 type fakeMachine struct {
 	mu              sync.Mutex

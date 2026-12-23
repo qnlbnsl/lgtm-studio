@@ -42,7 +42,7 @@ type Options struct {
 	DataFolder string
 	// StartedAt is when the server started.
 	StartedAt time.Time
-	// LocalStorage describes the server profile even when remote clients are connected.
+	// LocalStorage describes the server profile even when remote runners are connected.
 	LocalStorage bool
 	// Vault reports the state of the active secret store. Nil reports it unreachable.
 	Vault func(context.Context) lgtmv1.VaultState

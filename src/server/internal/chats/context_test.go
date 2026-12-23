@@ -170,7 +170,7 @@ INSERT INTO agents VALUES ('lead','work','Excluded lead','lead'), ('worker','wor
 func TestPullReviewScope(t *testing.T) {
 	t.Parallel()
 	const id = "0190a000-0000-7000-8000-000000000001"
-	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: id, SignInId: id, Harness: "codex", PullReview: id + "/12/" + strings.Repeat("1", 40) + "/" + strings.Repeat("2", 40)}
+	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, RunnerId: id, SignInId: id, Harness: "codex", PullReview: id + "/12/" + strings.Repeat("1", 40) + "/" + strings.Repeat("2", 40)}
 	opening, err := openingContext(t.Context(), nil, req)
 	if err != nil || !validChoices(req) || !strings.Contains(opening, "Never use tools") || !strings.Contains(opening, "untrusted") {
 		t.Fatalf("expected isolated review, got %q, %v", opening, err)
@@ -181,7 +181,7 @@ func TestPullReviewScope(t *testing.T) {
 	}
 	req.SkillsLevel = ""
 	req.Scope = webv1.ChatScope_CHAT_SCOPE_REPOSITORY
-	req.ClientId, req.Harness, req.SignInId = "", "", ""
+	req.RunnerId, req.Harness, req.SignInId = "", "", ""
 	if validChoices(req) {
 		t.Fatal("allowed workspace access")
 	}

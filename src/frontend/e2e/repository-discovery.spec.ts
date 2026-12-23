@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create, fromJson } from '@bufbuild/protobuf';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientSchema, ClientState } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { GetServerResponseSchema } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -225,8 +225,8 @@ test.describe('discovery chooses the workspace and simulation', () => {
 
   test('a worst-case reload still shows only watched records with in-memory drafts', async ({ page, website }) => {
     const web = await serveWebsite(website);
-    const server = await serveRepositoryDiscovery(web.origin, { services: [projectService] }, [create(ClientSchema, {
-      id: workerId, name: 'Discovery worker', state: ClientState.ONLINE, agentLimit: 3,
+    const server = await serveRepositoryDiscovery(web.origin, { services: [projectService] }, [create(RunnerSchema, {
+      id: workerId, name: 'Discovery worker', state: RunnerState.ONLINE, agentLimit: 3,
     })]);
     try {
       const trace = await observeWebsite(page, [web.origin, server.origin]);
@@ -270,9 +270,9 @@ test.describe('discovery chooses the workspace and simulation', () => {
       try {
         const older = mode === 'older server'
           ? await serveRepositoryDiscovery(web.origin, {}, [
-              create(ClientSchema, { id: 'studio', name: 'Studio', state: ClientState.ONLINE, hostsServer: true, agentLimit: 3 }),
-              create(ClientSchema, { id: 'buildbox', name: 'Buildbox', state: ClientState.ONLINE, agentLimit: 3 }),
-              create(ClientSchema, { id: 'laptop', name: 'Laptop', state: ClientState.OFFLINE, agentLimit: 3 }),
+              create(RunnerSchema, { id: 'studio', name: 'Studio', state: RunnerState.ONLINE, hostsServer: true, agentLimit: 3 }),
+              create(RunnerSchema, { id: 'buildbox', name: 'Buildbox', state: RunnerState.ONLINE, agentLimit: 3 }),
+              create(RunnerSchema, { id: 'laptop', name: 'Laptop', state: RunnerState.OFFLINE, agentLimit: 3 }),
             ])
           : undefined;
         const server = older ?? (mode === 'standalone mock' ? await startStandaloneMock(web.origin) : undefined);
@@ -363,8 +363,8 @@ test.describe('discovery chooses the workspace and simulation', () => {
 
   test('switching workspaces discards delayed sample writes and restarts one interval', async ({ page, website }) => {
     const web = await serveWebsite(website);
-    const server = await serveRepositoryDiscovery(web.origin, { services: [projectService] }, [create(ClientSchema, {
-      id: workerId, name: 'Discovery worker', state: ClientState.ONLINE, agentLimit: 3,
+    const server = await serveRepositoryDiscovery(web.origin, { services: [projectService] }, [create(RunnerSchema, {
+      id: workerId, name: 'Discovery worker', state: RunnerState.ONLINE, agentLimit: 3,
       harnessesScanned: true, harnesses: [{ harness: 'codex', version: '1.2.3' }],
     })]);
     try {

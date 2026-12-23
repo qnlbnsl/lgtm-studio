@@ -21,7 +21,7 @@ export async function checkLocalGit({ request, id, signal, enabled, report }) {
   const folders = new Set();
   for (const repo of all.repositories ?? []) {
     for (const folder of repo.folders ?? []) {
-      if (folder.clientId === id && folder.id) folders.add(folder.id);
+      if (folder.runnerId === id && folder.id) folders.add(folder.id);
     }
   }
   let failed = 0;
@@ -58,7 +58,7 @@ export function startLocalChecks({ request, id, signal, enabled, online, power, 
       outstanding = true;
       let success = false;
       try {
-        success = await call(request, 'ClientService/RecheckLocalAccounts', { id },
+        success = await call(request, 'RunnerService/RecheckLocalAccounts', { id },
           AbortSignal.any([signal, AbortSignal.timeout(10000)]), key);
       } catch { /* Lost replies retry with the same request key. */ }
       outstanding = false;

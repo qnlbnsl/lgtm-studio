@@ -42,15 +42,15 @@ func TestInstalledHarnessWithoutAccountIsSignedOut(t *testing.T) {
 	fixture := f.tools
 	fixture.ScriptDirectory = scripts
 	attachSprintFiveRunner(&opts, fixture)
-	// The stand-in opens an invalid session, which the client cannot describe.
+	// The stand-in opens an invalid session, which the runner cannot describe.
 	script := []byte(`{"session_id":"` + strings.Repeat("x", 257) + `"}`)
 	if err := writeLifecycleFile(filepath.Join(scripts, "describe.json"), script); err != nil {
 		t.Fatal(err)
 	}
 	id := join(t, f.page, opts, f.server.URL)
 	approve(t, f.page, id, "Signed-out fixture")
-	startClient(t, opts)
-	waitForClient(t, f.page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	startRunner(t, opts)
+	waitForClient(t, f.page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 
 	ctx, cancel := fixtureContext(t, filesWait)
 	defer cancel()
@@ -65,7 +65,7 @@ func TestInstalledHarnessWithoutAccountIsSignedOut(t *testing.T) {
 			choices = []*webv1.HarnessChoice{choice}
 		}
 		for _, choice := range choices {
-			if choice.GetClientId() != id || choice.GetHarness() != "claude" || choice.GetResult() == nil {
+			if choice.GetRunnerId() != id || choice.GetHarness() != "claude" || choice.GetResult() == nil {
 				continue
 			}
 			if choice.GetSignInId() != "" || choice.GetFailure() != webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT {

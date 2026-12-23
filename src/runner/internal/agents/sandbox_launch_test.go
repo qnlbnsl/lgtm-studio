@@ -18,7 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 )
 
-// The tests of the item s2-iso-client-launch of docs/specs/2026-12-02-isolation-of-agents-design.md.
+// The tests of the item s2-iso-runner-launch of docs/specs/2026-12-02-isolation-of-agents-design.md.
 
 // sandboxTestLayout is a machine for a launch: the owner's home with the state folder inside it.
 type sandboxTestLayout struct {
@@ -122,7 +122,7 @@ func TestIsolationRefusesStarts(t *testing.T) {
 	if err := os.MkdirAll(checkout, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: "/usr/bin/true"})
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, RunnerProgram: "/usr/bin/true"})
 	request := func(harness string, level linkv1.PermissionLevel) *linkv1.StartAgent {
 		return &linkv1.StartAgent{AgentId: "agent", Harness: harness, PermissionLevel: level,
 			ReadOnlyFolders: []string{"~/.cargo"}}
@@ -203,7 +203,7 @@ func TestIsolationProbeStates(t *testing.T) {
 	if err := os.WriteFile(failing, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	options := IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: "/usr/bin/true",
+	options := IsolationOptions{StateFolder: layout.state, Home: layout.home, RunnerProgram: "/usr/bin/true",
 		SearchPath: "/usr/bin:/bin", SystemBubblewrap: filepath.Join(layout.root, "no-system-bwrap")}
 
 	missing := NewIsolation(t.Context(), options)
@@ -347,7 +347,7 @@ echo done
 	}
 	data, _ := os.ReadFile(script)
 	base := adapterLaunch{Program: script, Version: "fixture", Members: map[string][32]byte{script: sha256.Sum256(data)}}
-	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: build.helper,
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, RunnerProgram: build.helper,
 		SearchPath: "/usr/bin:/bin", Bubblewrap: program})
 	if got := iso.Probe(t.Context()); got.State != sandbox.StateWorks {
 		t.Fatalf("the probe with %s did not work: %v", program, got.State)

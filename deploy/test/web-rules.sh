@@ -257,7 +257,7 @@ rules_https_refuse_other_host_names() {
         [[ $status == 421 ]] &&
         secure_host=localhost secure_request POST /lgtm.v1.SessionService/WrongHostOverTLS \
             --header "Host: lgtm.test:$https_port" && [[ $status == 421 ]] || return 1
-    # An unknown server name gets no certificate, even from a client that trusts any leaf.
+    # An unknown server name gets no certificate, even from a runner that trusts any leaf.
     local answer rc=0
     answer=$(curl --noproxy '*' --silent --max-time 3 --insecure --http2 --output /dev/null \
         --write-out '%{http_code}' --resolve "lgtm.test:$https_port:127.0.0.1" \

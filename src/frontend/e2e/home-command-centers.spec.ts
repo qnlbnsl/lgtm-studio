@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AddonService, HomeService } from '@lgtm/api/addons';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { UsageService, UsageDimension } from '@lgtm/api/usage';
@@ -141,8 +141,8 @@ test('a shipped Dashboard shows Built in and renders its live usage table withou
   const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [AddonService.typeName, HomeService.typeName, ProjectService.typeName, SettingsService.typeName, UsageService.typeName] }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

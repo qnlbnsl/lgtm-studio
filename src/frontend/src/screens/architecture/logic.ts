@@ -78,7 +78,7 @@ export function failureText(job: ArchitectureJob): string {
   if (job.state === ArchitectureJobState.CANCELLED) return t('architecture.job.cancelled');
   const kind = (() => {
     switch (job.failure) {
-      case ArchitectureFailureKind.CLIENT_OFFLINE: return t('architecture.job.failed_client_offline', { client: job.clientName || t('architecture.words.the_client') });
+      case ArchitectureFailureKind.RUNNER_OFFLINE: return t('architecture.job.failed_runner_offline', { runner: job.runnerName || t('architecture.words.the_runner') });
       case ArchitectureFailureKind.SCAN: return t('architecture.job.failed_scan');
       case ArchitectureFailureKind.TOO_LARGE: return t('architecture.job.failed_too_large');
       case ArchitectureFailureKind.AGENT: return t('architecture.job.failed_agent');
@@ -177,18 +177,18 @@ export function freshnessView(graph: ArchitectureGraphInfo, freshness: Architect
     : t('architecture.fresh.drawn_from', { revision }));
   if (graph.dirty) lines.push(t('architecture.fresh.dirty', { count: graph.dirtyFiles }));
   lines.push(analysisLine(graph));
-  const client = graph.clientName || t('architecture.words.the_client');
+  const client = graph.runnerName || t('architecture.words.the_runner');
   let tone: FreshnessView['tone'] = 'unknown';
   if (!freshness) lines.push(t('architecture.fresh.not_compared'));
-  else if (!freshness.clientOnline || !freshness.checked) {
+  else if (!freshness.runnerOnline || !freshness.checked) {
     tone = 'offline';
-    lines.push(t('architecture.fresh.offline', { client }));
+    lines.push(t('architecture.fresh.offline', { runner: client }));
     if (freshness.stale) {
       lines.push(freshness.compared ? t('architecture.fresh.stale_last_answer', { count: freshness.changedFiles }) : t('architecture.fresh.stale_last_answer_uncounted'));
     }
   } else if (freshness.stale) {
     tone = 'stale';
-    // A client that no longer holds the files of the graph says that the checkout differs, but not how many files do.
+    // A runner that no longer holds the files of the graph says that the checkout differs, but not how many files do.
     const now = shortRevision(freshness.revision);
     const moved = !!now && freshness.revision !== graph.revision;
     if (freshness.compared) {

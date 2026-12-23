@@ -14,8 +14,8 @@ import (
 )
 
 // These tests prove rules 50 to 52 of the design of 2026-12-02 on guardrail files and harness
-// settings, on the client's side: the scan reports the program's path, the pinned parts in the
-// client's cache count as an installed harness, and the recipe of an installation names each
+// settings, on the runner's side: the scan reports the program's path, the pinned parts in the
+// runner's cache count as an installed harness, and the recipe of an installation names each
 // pinned part.
 
 func foundOf(t *testing.T, found []harness.Found, name harness.Name) harness.Found {
@@ -75,8 +75,8 @@ func TestScanPrefersTheProgramOnTheSearchPath(t *testing.T) {
 	}
 }
 
-// TestDefaultScanOptionsNameTheAdapterCache: the cache is the folder adapter of the client's state
-// folder, as the client's runner uses it.
+// TestDefaultScanOptionsNameTheAdapterCache: the cache is the folder adapter of the runner's state
+// folder, as the runner's agent supervisor uses it.
 func TestDefaultScanOptionsNameTheAdapterCache(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

@@ -14,8 +14,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -511,7 +511,7 @@ func validCommandTurn(turn uint64) bool {
 }
 
 func validResolvedPath(value string) bool {
-	return validReportText(value, resolvedPathLimit) && clientpath.CleanAbsolute(value)
+	return validReportText(value, resolvedPathLimit) && runnerpath.CleanAbsolute(value)
 }
 
 func validRepositoryName(name string) bool {
@@ -535,7 +535,7 @@ func copyOptionalString(value *string) *string {
 	return &copy
 }
 
-// agentHarness names the harnesses that a client can describe and start.
+// agentHarness names the harnesses that a runner can describe and start.
 func agentHarness(name string) bool {
 	switch name {
 	case "claude", "codex", "antigravity", "cursor":

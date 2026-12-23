@@ -12,7 +12,7 @@ import (
 )
 
 // A part owns one filesystem policy, including the commands that discover its tests.
-// The memory scope runs outside it. Only the client starts the database and scans tools.
+// The memory scope runs outside it. Only the runner starts the database and scans tools.
 type wrapProcess func(process) (process, error)
 
 func jobSandbox(ctx context.Context, opts Options, folders partFolders, db *database, readOnly []string) (wrapProcess, error) {
@@ -39,7 +39,7 @@ func jobSandbox(ctx context.Context, opts Options, folders partFolders, db *data
 		}
 	}
 	return func(p process) (process, error) {
-		// Socket paths in a nested client can exceed Linux's 107-byte limit under
+		// Socket paths in a nested runner can exceed Linux's 107-byte limit under
 		// the part's temporary folder. Give each invocation a private runtime
 		// folder without exposing the host session or sharing sockets between items.
 		const runtimeDir = "/lgtm-runtime"

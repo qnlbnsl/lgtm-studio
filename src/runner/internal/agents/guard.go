@@ -35,7 +35,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 		var err error
 		helper, err = os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("%w: find the client executable: %v", errGuardStart, err)
+			return nil, fmt.Errorf("%w: find the runner executable: %v", errGuardStart, err)
 		}
 	}
 	if !filepath.IsAbs(helper) {
@@ -158,8 +158,8 @@ func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, 
 	cmd.Stdin, cmd.Stdout = input, output
 	cmd.ExtraFiles = []*os.File{control, status, dir, lease, reader}
 	// The supervisor and the guard's leader each lead a process group of their own. A signal to
-	// the client's whole group then does not reach the supervisor, which ends the agent's group
-	// when the control pipe closes with the client.
+	// the runner's whole group then does not reach the supervisor, which ends the agent's group
+	// when the control pipe closes with the runner.
 	cmd.SysProcAttr = guardProcessAttrs(handoff)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -341,7 +341,7 @@ func runGuardGate(control, status, gate, report *os.File, watch func() (bool, er
 	return 0
 }
 
-// The control pipe has priority over queued status bytes. A closed client
+// The control pipe has priority over queued status bytes. A closed runner
 // connection can never authorize opening a gate that is still closed.
 func waitGuardMessage(control, report *os.File, watch func() (bool, error)) byte {
 	poll := []unix.PollFd{{Fd: int32(control.Fd()), Events: unix.POLLIN}}
@@ -714,7 +714,7 @@ var (
 
 // terminate ends the group and proves it gone within guardCleanupLimit. One
 // budget covers the polite signal, its grace, every kill sweep and the final
-// observation, so the supervisor answers before the client stops waiting.
+// observation, so the supervisor answers before the runner stops waiting.
 func (group ownedGuardGroup) terminate(watch func() (bool, error)) error {
 	return group.terminateBy(watch, time.Now().Add(guardCleanupLimit))
 }

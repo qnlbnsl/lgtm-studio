@@ -11,7 +11,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// A separate client lists the complete catalog. The server narrows the
+// A separate runner lists the complete catalog. The server narrows the
 // assigned items only for the changed run, using the owner's approved text.
 func TestTestingPoolApprovedIndex(t *testing.T) {
 	t.Parallel()
@@ -32,8 +32,8 @@ func TestTestingPoolApprovedIndex(t *testing.T) {
 	one := f.ended(t, f.runID(t, start, "indexed"))
 	requireRunState(t, one, poolPassed)
 	items := testingPoolResults(t, f, one.Run.Id)
-	if len(items) != 1 || items[0].Item != "selected" || items[0].ClientId != f.runner.id || !one.Run.WithChanges {
-		t.Fatalf("Expected only the selected item on the test client, got %v", items)
+	if len(items) != 1 || items[0].Item != "selected" || items[0].RunnerId != f.runner.id || !one.Run.WithChanges {
+		t.Fatalf("Expected only the selected item on the test runner, got %v", items)
 	}
 	f.release(t, start, "continue")
 	all := f.ended(t, f.runID(t, start, "full"))
@@ -43,8 +43,8 @@ func TestTestingPoolApprovedIndex(t *testing.T) {
 	}
 }
 
-// Run real TypeScript in a test-only client's sandbox, including the server's
-// isolated modified archive. Only the disposable runner receives the binary.
+// Run real TypeScript in a test-only runner's sandbox, including the server's
+// isolated modified archive. Only the disposable agent supervisor receives the binary.
 func TestTestingPoolTypeScriptProof(t *testing.T) {
 	t.Parallel()
 	node, err := exec.LookPath("node")
@@ -94,6 +94,6 @@ func TestTestingPoolTypeScriptProof(t *testing.T) {
 	if err := f.db.QueryRow(t.Context(), `SELECT count(*) FROM test_mutations m
 JOIN test_results r ON r.run_id=m.run_id
 WHERE m.parent_id=$1 AND m.state='caught' AND r.machine_id=$2 AND r.item='check.test.mts'`, id, f.runner.id).Scan(&caught); err != nil || caught != 1 {
-		t.Fatalf("Expected the test client to catch one edit, got %d (%v)", caught, err)
+		t.Fatalf("Expected the test runner to catch one edit, got %d (%v)", caught, err)
 	}
 }

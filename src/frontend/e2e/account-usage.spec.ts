@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInKind, SignInMachineState, SignInService } from '@lgtm/api/signins';
@@ -23,9 +23,9 @@ const NOW = Date.parse('2026-12-02T09:00:00Z');
 const MIN = 60_000;
 const ts = (ms: number) => timestampFromMs(ms);
 
-const host = { id: 'host', name: 'Build box', state: ClientState.ONLINE, hostsServer: true, agentLimit: 4 };
-const spare = { id: 'spare', name: 'Spare box', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'usage-folder', clientId: host.id, resolvedPath: '/fixture/usage' };
+const host = { id: 'host', name: 'Build box', state: RunnerState.ONLINE, hostsServer: true, agentLimit: 4 };
+const spare = { id: 'spare', name: 'Spare box', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'usage-folder', runnerId: host.id, resolvedPath: '/fixture/usage' };
 const repository = { id: 'usage-repo', name: 'Usage repository', folders: [folder] };
 const claudeId = 'a'.repeat(64);
 const codexId = 'b'.repeat(64);
@@ -35,18 +35,18 @@ type AccountFrame = MessageInitShape<typeof WatchAccountUsageResponseSchema>;
 type AccountChange = NonNullable<AccountFrame['change']>;
 type AccountInit = Extract<AccountChange, { case: 'saved' }>['value'];
 const claude = (usedBasisPoints: number, observedAt = NOW - 2 * MIN): AccountInit => ({
-  id: 'host/claude', accountId: claudeId, clientId: host.id, harness: 'claude', signedIn: true, observedAt: ts(observedAt), limits: [
+  id: 'host/claude', accountId: claudeId, runnerId: host.id, harness: 'claude', signedIn: true, observedAt: ts(observedAt), limits: [
     { key: 'five_hour', windowMinutes: 300, usedBasisPoints, observedAt: ts(observedAt), resetsAt: ts(NOW + 90 * MIN), signal: AccountLimitSignal.ALLOWED },
     { key: 'seven_day', windowMinutes: 10080, usedBasisPoints: 4000, observedAt: ts(observedAt), resetsAt: ts(NOW + 3 * 24 * 60 * MIN), signal: AccountLimitSignal.ALLOWED },
   ],
 });
 // A reading from an hour ago, and a percentage without a reset that is no longer known after 30 minutes.
 const codex: AccountInit = {
-  id: 'host/codex', accountId: codexId, clientId: host.id, harness: 'codex', signedIn: true, observedAt: ts(NOW - 60 * MIN), limits: [
+  id: 'host/codex', accountId: codexId, runnerId: host.id, harness: 'codex', signedIn: true, observedAt: ts(NOW - 60 * MIN), limits: [
     { key: 'codex/primary', windowMinutes: 300, usedBasisPoints: 9500, observedAt: ts(NOW - 60 * MIN), signal: AccountLimitSignal.ALLOWED },
   ],
 };
-const unread: AccountInit = { id: 'spare/claude', accountId: '', clientId: spare.id, harness: 'claude', signedIn: true, limits: [] };
+const unread: AccountInit = { id: 'spare/claude', accountId: '', runnerId: spare.id, harness: 'claude', signedIn: true, limits: [] };
 
 const amount = (tokens: bigint, priced = tokens, usd?: bigint) => ({ tokens, pricedTokens: priced, estimatedUsdMicros: usd });
 const finding: MessageInitShape<typeof UsageFindingSchema> = {
@@ -83,7 +83,7 @@ const usageTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { websit
 usageTest.use({ timezoneId: 'Europe/Berlin', ignoreHTTPSErrors: true });
 
 async function peer(pageOrigin: string) {
-  const clients = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+  const clients = controlledWatch<MessageInitShape<typeof WatchRunnersResponseSchema>>();
   const accounts = controlledWatch<AccountFrame>();
   let accountRows: Map<string, AccountInit> | undefined;
   const sendAccountChange = (frame: { change: AccountChange }) => {
@@ -112,7 +112,7 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, UsageService.typeName, ...(offersSignIns ? [SignInService.typeName] : [])],
       }));
-      router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));
+      router.rpc(RunnerService.method.watchRunners, (_, { signal }) => clients.read(signal));
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [repository] } } };
         await untilAborted(signal);
@@ -136,7 +136,7 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{
           id: namedSignInId, name: 'Claude subscription', harness: 'claude', enabled: true, kind: SignInKind.SUBSCRIPTION,
-          machines: [{ clientId: host.id, state: SignInMachineState.WORKS }],
+          machines: [{ runnerId: host.id, state: SignInMachineState.WORKS }],
           limits: claude(10_000).limits,
         }] } } };
         await untilAborted(signal);
@@ -187,7 +187,7 @@ async function enter(page: Page, rig: Awaited<ReturnType<typeof peer>> & { websi
   await expect.poll(() => rig.clients.attempts.length).toBe(1);
   await expect.poll(() => rig.agents.attempts.length).toBe(1);
   rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
-  rig.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [host, spare] } } });
+  rig.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [host, spare] } } });
   await expect.poll(() => rig.accounts.attempts.length).toBe(1);
   return rig.accounts;
 }
@@ -199,7 +199,7 @@ usageTest('the Harnesses account menu clears its rendered restriction and follow
   rig.offerSignIns();
   const watch = await enter(page, rig, '/harnesses');
   const restricted = {
-    ...claude(10_000), id: 'sign-in/' + namedSignInId, signInId: namedSignInId, clientId: '',
+    ...claude(10_000), id: 'sign-in/' + namedSignInId, signInId: namedSignInId, runnerId: '',
     ordinaryUsageAllowed: false, observationRevision: '1',
   };
   watch.send({ change: { case: 'all', value: { accounts: [restricted] } } });
@@ -416,7 +416,7 @@ usageTest('a refused action on a finding is sent again as a new request', async 
 usageTest('a limit refresh waits for the signed-in account reading and leaves token share separate', async ({ page, rig }) => {
   rig.offerSignIns();
   const watch = await enter(page, rig, '/usage');
-  const account = { ...claude(3000), id: 'sign-in/' + namedSignInId, signInId: namedSignInId, clientId: '' };
+  const account = { ...claude(3000), id: 'sign-in/' + namedSignInId, signInId: namedSignInId, runnerId: '' };
   watch.send({ change: { case: 'all', value: { accounts: [{ ...account, limits: [], observedAt: undefined }, codex] } } });
   const accounts = page.getByRole('region', { name: 'Accounts', ...exact });
   await expect(accounts).toContainText('Token share');

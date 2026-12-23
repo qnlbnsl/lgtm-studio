@@ -140,7 +140,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = 2)`, f.
 	}
 	assertOutputLeadState(t, f, "failed", nil, terminal.barrier, true)
 	if !storetest.Scalar[bool](t, f.observer, `
-SELECT failure_reason = 'client_restarted' AND NOT failure_before_start
+SELECT failure_reason = 'runner_restarted' AND NOT failure_before_start
 FROM agents WHERE id = $1`, f.agentID) {
 		t.Fatal("Late output must preserve the terminal failure reason and phase.")
 	}
@@ -327,7 +327,7 @@ func closeOutputLeadDouble(t *testing.T, f *threadOutputFixture) {
 	err := f.write(t, f.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 		_, err := tx.Exec(ctx, `
 UPDATE agents SET state = 'failed', active_turn = NULL, state_thread_revision = thread_revision,
-    failure_reason = 'client_restarted', last_output_at = '2000-01-01 00:00:00+00'
+    failure_reason = 'runner_restarted', last_output_at = '2000-01-01 00:00:00+00'
 WHERE id = $1`, f.agentID)
 		return err
 	})

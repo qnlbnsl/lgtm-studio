@@ -303,8 +303,8 @@ func TestRepositoryToolResults(t *testing.T) {
 	}
 }
 
-// TestRepositoryToolRelay checks the repository tools end to end inside the client: the tool server of
-// the agent of a repository relays each call over the runner's socket, and the runner sends it to
+// TestRepositoryToolRelay checks the repository tools end to end inside the runner: the tool server of
+// the agent of a repository relays each call over the agent supervisor's socket, and the agent supervisor sends it to
 // the link as its typed arm with the start's agent, start and run.
 func TestRepositoryToolRelay(t *testing.T) {
 	t.Parallel()

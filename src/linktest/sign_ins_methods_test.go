@@ -24,9 +24,9 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// G11 exercises the real server and client with the scripted harnesses. The keys and cloud
+// G11 exercises the real server and runner with the scripted harnesses. The keys and cloud
 // cases have separate fixtures so that a missing platform catalogue cannot hide a key failure.
-// Each builds the client helper, enrols a machine, and starts multiple leads.
+// Each builds the runner helper, enrols a machine, and starts multiple leads.
 const (
 	methodClaudeKey   = "fixture-Anthropic-key-G11-S0nt+ab/"
 	methodCodexKey    = "fixture-OpenAI-key-G11-So72+cd/"
@@ -173,7 +173,7 @@ func requireMethodReport(t *testing.T, c methodCase, path string) methodSeen {
 }
 
 // TestSignInMethodFrames verifies that the scripted harness reports the actual launch values and
-// that the Codex report comes from an app-server receiving a frame. It needs no server or client.
+// that the Codex report comes from an app-server receiving a frame. It needs no server or runner.
 func TestSignInMethodFrames(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -398,11 +398,11 @@ func newMethodMachine(t *testing.T, f *signInFixture, harness string, cases []me
 	tools.ScriptDirectory = m.scripts
 	attachSprintFiveRunner(&m.opts, tools)
 	approve(t, f.page, m.id, "Method fixture "+harness)
-	m.run = startClient(t, m.opts)
+	m.run = startRunner(t, m.opts)
 	waitFor(t, signInWait, "the online machine to report "+harness, func() bool {
 		machines, _ := snapshot(t, f.page)
 		for _, machine := range machines {
-			if machine.GetId() == m.id && machine.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE {
+			if machine.GetId() == m.id && machine.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE {
 				return slices.ContainsFunc(machine.GetHarnesses(), func(installed *webv1.InstalledHarness) bool {
 					return installed.GetHarness() == harness
 				})
@@ -446,7 +446,7 @@ func runMethodLead(t *testing.T, m *signInMachine, signInID string, c methodCase
 	repository := m.addRepository(t)
 	waitFor(t, signInWait, "the machine to accept the "+c.name+" project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-			ClientId: m.id, RepositoryId: repository, Goal: c.name, Harness: c.harness, SignInId: &signInID,
+			RunnerId: m.id, RepositoryId: repository, Goal: c.name, Harness: c.harness, SignInId: &signInID,
 		}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
@@ -557,7 +557,7 @@ AND table_schema NOT IN ('pg_catalog', 'information_schema')`)
 		}
 	}
 	if contains([]byte(m.log.String())) || contains([]byte(m.f.serverLog.String())) {
-		t.Error("A client or server log contains a form of a sign-in secret.")
+		t.Error("A runner or server log contains a form of a sign-in secret.")
 	}
 	thread := m.f.thread(t, agent)
 	if !hasText(thread, methodDelivered) {
@@ -588,11 +588,11 @@ AND table_schema NOT IN ('pg_catalog', 'information_schema')`)
 		raw, err := os.ReadFile(path)
 		if err == nil && contains(raw) {
 			relative, _ := filepath.Rel(m.opts.StateDir, path)
-			t.Errorf("The client state file %s contains a form of a sign-in secret.", relative)
+			t.Errorf("The runner state file %s contains a form of a sign-in secret.", relative)
 		}
 		return err
 	})
 	if err != nil {
-		t.Fatal("Could not inspect all regular files of the client's state folder.")
+		t.Fatal("Could not inspect all regular files of the runner's state folder.")
 	}
 }

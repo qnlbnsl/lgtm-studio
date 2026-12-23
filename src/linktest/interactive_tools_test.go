@@ -36,9 +36,9 @@ type interactiveToolsRecord struct {
 // ticket, as a lead through the Agent Client Protocol does. The owner saves Interactive for Claude
 // Code, and a new project's lead starts in that mode. The stand-in plays Claude Code's own program:
 // it starts the servers that its command line names, lists their tools, and calls list_workers on
-// the goal's turn. The call reaches the server through the client.
+// the goal's turn. The call reaches the server through the runner.
 //
-// The case starts a server, a client and the stand-in, and waits for no limit of the product.
+// The case starts a server, a runner and the stand-in, and waits for no limit of the product.
 func TestInteractiveLeadGetsItsTools(t *testing.T) {
 	t.Parallel()
 	const goal = "interactive lead lists its workers"

@@ -26,7 +26,7 @@ func TestTerminalTranscriptReportScreening(t *testing.T) {
 		t.Fatalf("The terminal owner's screened prompt was refused. %v", err)
 	}
 	if strings.Contains(string(data), secret) {
-		t.Fatal("The terminal owner's text left the client with a credential.")
+		t.Fatal("The terminal owner's text left the runner with a credential.")
 	}
 
 	progress := proto.CloneOf(prompt)
@@ -48,7 +48,7 @@ func TestTerminalTranscriptReportScreening(t *testing.T) {
 	}
 	end.GetTurnEnded().Turn = 1
 	if _, err := filter.encodeFilteredReport(end); err == nil {
-		t.Fatal("The client's link accepted a turn end with two turn identities.")
+		t.Fatal("The runner's link accepted a turn end with two turn identities.")
 	}
 
 	// A request of a turn that the owner typed names the turn as the turn's other reports do.
@@ -62,6 +62,6 @@ func TestTerminalTranscriptReportScreening(t *testing.T) {
 	}
 	asked.GetRequestAsked().Turn = 1
 	if _, err := filter.encodeFilteredReport(asked); err == nil {
-		t.Fatal("The client's link accepted a request with two turn identities.")
+		t.Fatal("The runner's link accepted a request with two turn identities.")
 	}
 }

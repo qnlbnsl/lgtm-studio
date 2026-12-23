@@ -2,7 +2,7 @@ package agents
 
 // The usage of a harness account, stage 1, part 4 (docs/specs/2026-12-01-account-usage-design.md).
 //
-// The client treats the active sign-in of each harness on its machine as one account. It derives
+// The runner treats the active sign-in of each harness on its machine as one account. It derives
 // an opaque account identifier from the harness and a stable local subject with a keyed hash whose
 // key never leaves the machine. A description reads the account and its limits once, a start that
 // the server bound to an account checks it before the first prompt, a Claude Code session reports
@@ -37,7 +37,7 @@ import (
 )
 
 const (
-	// usageKeyFile holds the machine's key of account identifiers, in the client's state folder.
+	// usageKeyFile holds the machine's key of account identifiers, in the runner's state folder.
 	usageKeyFile = "usage-account.key"
 	usageKeySize = 32
 	// usageKeyContext separates this hash from any other use of the key.
@@ -635,7 +635,7 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 		case account.subject == "":
 			l.preparationRefusal = "The harness returned no account identity. Check the selected sign-in in Harnesses."
 		case keyErr != nil:
-			l.preparationRefusal = "Studio could not read the local account verification key. Check the client storage and retry."
+			l.preparationRefusal = "Studio could not read the local account verification key. Check the runner storage and retry."
 		case !hmac.Equal([]byte(usageAccountID(key, harness, account.subject)), []byte(request.GetAccountId())):
 			l.preparationRefusal = "The harness returned a different account. Select the original sign-in in Harnesses."
 		}
@@ -869,7 +869,7 @@ func (s *acpSession) tapUsage(reader *bufio.Reader, session string) {
 	}
 }
 
-// runnerUsage holds what the client's runner knows of the accounts of its starts.
+// runnerUsage holds what the runner's agent supervisor knows of the accounts of its starts.
 type runnerUsage struct {
 	mu sync.Mutex
 	// starts maps a start to the harness and account that the server bound it to.
@@ -1016,7 +1016,7 @@ func (u *runnerUsage) refreshAfter(turn *linkv1.TurnEnded, now time.Time) (usage
 	return usageBinding{}, "", false
 }
 
-// observeUsage watches the numbered reports of the client's runner. A live rejection records its
+// observeUsage watches the numbered reports of the runner's agent supervisor. A live rejection records its
 // reset. A turn that ended with no usage left, without a rejection whose reset is still ahead,
 // asks for one bounded reread of its start's account.
 func (r *Runner) observeUsage(emit func(context.Context, *linkv1.Event) (uint64, error)) func(context.Context, *linkv1.Event) (uint64, error) {

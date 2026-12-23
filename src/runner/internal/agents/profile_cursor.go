@@ -89,7 +89,7 @@ func cursorEnvironment(launch adapterLaunch) []string {
 	return env
 }
 
-// Cursor's ACP authenticate method opens a browser on the client host. Its login
+// Cursor's ACP authenticate method opens a browser on the runner host. Its login
 // subcommand prints an approval link and waits for the same account in the terminal.
 func cursorRegistryBrowserLogin(launch adapterLaunch, method acpAuthMethod) bool {
 	return launch.Registry && launch.Harness == cursorHarness && launch.RegistryBundle != "" &&

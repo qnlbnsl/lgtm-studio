@@ -11,7 +11,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentService, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ConnectionService } from '@lgtm/api/connections';
 import { CloneFailureReason, ProjectService, RepositorySetupState, type RepositorySchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -24,11 +24,11 @@ import { serveWebsite, test } from './support/repository-server';
 type RepositoryRecord = MessageInitShape<typeof RepositorySchema>;
 const exact = { exact: true };
 const entry = fileURLToPath(new URL('./support/repository-setup.probe.tsx', import.meta.url));
-const machine = { id: 'track-machine', name: 'Track machine', state: ClientState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
-const offline = { id: 'off-machine', name: 'Off machine', state: ClientState.OFFLINE, agentLimit: 4, workspace: '/off' };
+const machine = { id: 'track-machine', name: 'Track machine', state: RunnerState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
+const offline = { id: 'off-machine', name: 'Off machine', state: RunnerState.OFFLINE, agentLimit: 4, workspace: '/off' };
 const known: RepositoryRecord = {
   id: 'known-repo', name: 'docs', mainBranch: 'main', remote: 'github.com/acme/docs',
-  folders: [{ id: 'known-folder', clientId: machine.id, resolvedPath: '/checkouts/docs' }],
+  folders: [{ id: 'known-folder', runnerId: machine.id, resolvedPath: '/checkouts/docs' }],
 };
 const tracked: RepositoryRecord = {
   id: 'tracked-repo', name: 'shop', mainBranch: 'main', remote: 'github.com/acme/shop', tracked: true,
@@ -62,8 +62,8 @@ async function peer(pageOrigin: string, { github, repositories }: { github: bool
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, ...github ? [ConnectionService.typeName] : []],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine, offline] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine, offline] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
@@ -184,7 +184,7 @@ siteTest('a late reply to Track does not replace the newer repository that the w
   await dialog.getByRole('button', { name: 'Track', ...exact }).click();
   await expect.poll(() => rig.track.calls.length).toBe(1);
   // Before the reply arrives, the repository starts to clone, and the watch delivers it.
-  const cloning: RepositoryRecord = { ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.CLONING, startedAt: timestampFromMs(Date.now()) } };
+  const cloning: RepositoryRecord = { ...tracked, setup: { runnerId: machine.id, state: RepositorySetupState.CLONING, startedAt: timestampFromMs(Date.now()) } };
   rig.repositoryWatch.attempts.at(-1)!.send({ change: { case: 'saved', value: cloning } });
   await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.repos.some((r) => r.id === id), tracked.id)).toBe(true);
   rig.track.calls[0]!.reply({ repository: tracked });
@@ -316,8 +316,8 @@ siteTest.describe('with GitHub connections', () => {
 });
 
 probeTest('Repository setup sets up a tracked repository, shows the clone and its failure, and stops the tracking', async ({ page, rig }) => {
-  const { id, clientId, harness, result } = claude.choice;
-  await open(page, rig, `/r/${tracked.id}`, { id, clientId, harness, result });
+  const { id, runnerId, harness, result } = claude.choice;
+  await open(page, rig, `/r/${tracked.id}`, { id, runnerId, harness, result });
   await expect(page.getByRole('heading', { name: 'shop', ...exact })).toBeVisible();
   await expect(page.getByText(tracked.cloneLink!, exact)).toBeVisible();
   await expect(page.getByText('Tracked. On no machine.', exact)).toBeVisible();
@@ -329,7 +329,7 @@ probeTest('Repository setup sets up a tracked repository, shows the clone and it
   await expect.poll(() => rig.setUp.calls.length).toBe(1);
   const call = rig.setUp.calls[0]!;
   expect(call.body).toMatchObject({
-    repositoryId: tracked.id, clientId: machine.id,
+    repositoryId: tracked.id, runnerId: machine.id,
   });
   expect(call.body.harness).toBeUndefined();
   expect(call.requestKey).toMatch(/^[0-9a-f]{32}$/);
@@ -337,12 +337,12 @@ probeTest('Repository setup sets up a tracked repository, shows the clone and it
 
   const setupAt = timestampFromMs(Date.now());
   const watch = rig.repositoryWatch.attempts.at(-1)!;
-  watch.send({ change: { case: 'saved', value: { ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.CLONING, startedAt: setupAt } } } });
+  watch.send({ change: { case: 'saved', value: { ...tracked, setup: { runnerId: machine.id, state: RepositorySetupState.CLONING, startedAt: setupAt } } } });
   await expect(page.getByText('Cloning on Track machine…', exact)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop tracking', ...exact }), 'A clone that runs cannot be untracked.').toBeDisabled();
 
   watch.send({ change: { case: 'saved', value: {
-    ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.NAME_EXISTS, startedAt: setupAt },
+    ...tracked, setup: { runnerId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.NAME_EXISTS, startedAt: setupAt },
   } } });
   await expect(page.getByText('A folder named shop already exists on Track machine.', exact)).toBeVisible();
   // A refused repository agent leaves the clone's folder stored, so its reason shows on the repository page instead

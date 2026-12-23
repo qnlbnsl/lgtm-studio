@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// AgentSearchPath returns the search path of an agent that the client's service, whose search path
+// AgentSearchPath returns the search path of an agent that the runner's service, whose search path
 // is list and whose home is home, starts (issue 1841). It keeps, in their order, the folders of
 // list that pass the rule of the scan: a folder that a checkout or another account can write
 // supplies no tool to an agent, as it supplies none to the version probe. When no folder passes,

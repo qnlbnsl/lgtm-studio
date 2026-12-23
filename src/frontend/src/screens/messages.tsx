@@ -743,7 +743,7 @@ function RosterTeam({ s, a }: { s: State; a: Agent }) {
 }
 
 function rosterMachine(s: State, a: Agent): string {
-  return fromServer(s) ? machineOf(s, placeOf(a).clientId)?.name || unavailable : machineOf(s, byId(s.projects, a.project)!.machine).name;
+  return fromServer(s) ? machineOf(s, placeOf(a).runnerId)?.name || unavailable : machineOf(s, byId(s.projects, a.project)!.machine).name;
 }
 
 function RosterPending({ a }: { a: Agent }) {

@@ -48,7 +48,7 @@ func TestStageTwoRestA6RefusesUnsafeCheckoutOperations(t *testing.T) {
 		restARequireError(t, err, connect.CodeNotFound, "")
 	}
 	// Deliver a normal read with a valid Git folder that this machine never enrolled. The server
-	// resolved the real checkout, so only the client's independent checkout check can refuse it.
+	// resolved the real checkout, so only the runner's independent checkout check can refuse it.
 	unknown, _, _ := gitCheckout(t)
 	f.wire.checkoutPath.Store(&unknown)
 	_, err := f.files.ReadFile(t.Context(), connect.NewRequest(&webv1.ReadFileRequest{Checkout: f.main, Path: path}))
@@ -108,7 +108,7 @@ func TestStageTwoRestA7OfflineAndBack(t *testing.T) {
 		t.Errorf("The online status returned %v, want main's head.", before)
 	}
 	f.run.stop(t)
-	receive(t, f.leg.done, "the stopped client's link to end")
+	receive(t, f.leg.done, "the stopped runner's link to end")
 	var rows []*webv1.Checkout
 	waitFor(t, 5*time.Second, "the main checkout's service stream to go offline", func() bool {
 		rows = f.checkouts(t, &webv1.ListCheckoutsRequest{RepositoryId: f.repositoryID})
@@ -124,14 +124,14 @@ func TestStageTwoRestA7OfflineAndBack(t *testing.T) {
 	}
 
 	sprintNineHead := s1RepoWriteCommit(t, f.checkout, path, "The checkout changed while offline.\n")
-	f.run = startClient(t, f.opts)
-	f.leg = f.nextWelcomed(t, "the restarted client's Welcome")
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the restarted runner's Welcome")
 	f.waitService(t)
 	if got := f.read(t, f.main, path, 0).GetData(); string(got) != "The checkout changed while offline.\n" {
-		t.Errorf("Files returned %q after restarting the client, want the new text.", got)
+		t.Errorf("Files returned %q after restarting the runner, want the new text.", got)
 	}
 	if after := f.status(t, f.main); after.GetHead() != sprintNineHead || after.GetBranch() != "main" {
-		t.Errorf("Git returned %v after restarting the client, want the new head %s.", after, sprintNineHead)
+		t.Errorf("Git returned %v after restarting the runner, want the new head %s.", after, sprintNineHead)
 	}
 }
 
@@ -192,7 +192,7 @@ func TestStageTwoRestA8ServiceStream(t *testing.T) {
 	f.wire.hold.Store(nil)
 	f.server.Restart(t)
 	restARequireError(t, receive(t, done, "the read interrupted by the server restart"), connect.CodeUnavailable, disconnected)
-	f.leg = f.nextWelcomed(t, "the client's Welcome after the server restart")
+	f.leg = f.nextWelcomed(t, "the runner's Welcome after the server restart")
 	f.waitService(t)
 	if status := f.status(t, f.main); status.GetBranch() != "main" || status.GetHead() == "" {
 		t.Errorf("The new service stream returned Git status %v, want main's head.", status)

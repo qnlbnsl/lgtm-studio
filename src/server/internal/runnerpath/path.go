@@ -1,7 +1,7 @@
-// Package clientpath checks client paths without interpreting them on the
+// Package runnerpath checks runner paths without interpreting them on the
 // server's file system. Unix paths retain their slash semantics, including
-// literal backslashes in file names. Windows clients report local drive paths.
-package clientpath
+// literal backslashes in file names. Windows runners report local drive paths.
+package runnerpath
 
 import (
 	"path"
@@ -10,17 +10,17 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
-// Windows identifies a drive-qualified path in the spelling reported by a client.
+// Windows identifies a drive-qualified path in the spelling reported by a runner.
 func Windows(value string) bool {
 	return len(value) >= 3 && value[1] == ':' && value[2] == '\\' &&
 		('A' <= value[0] && value[0] <= 'Z' || 'a' <= value[0] && value[0] <= 'z')
 }
 
-// WindowsName checks one path component using the Windows client's rules.
+// WindowsName checks one path component using the Windows runner's rules.
 func WindowsName(name string) bool { return platform.WindowsName(name) }
 
-// Absolute preserves typed Unix paths for resolution by the client. Windows
-// drive paths must be unambiguous, even before the client resolves them.
+// Absolute preserves typed Unix paths for resolution by the runner. Windows
+// drive paths must be unambiguous, even before the runner resolves them.
 func Absolute(value string) bool {
 	if !Windows(value) {
 		return path.IsAbs(value)
@@ -40,7 +40,7 @@ func CleanAbsolute(value string) bool {
 	return Absolute(value) && (Windows(value) || path.Clean(value) == value)
 }
 
-// Base and Dir use the same separators as the client that reported the path.
+// Base and Dir use the same separators as the runner that reported the path.
 func Base(value string) string {
 	if !Windows(value) {
 		return path.Base(value)

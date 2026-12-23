@@ -15,23 +15,23 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-type actionClient interface {
-	ScanClientHarnesses(context.Context, *connect.Request[webv1.ScanClientHarnessesRequest]) (*connect.Response[webv1.ScanClientHarnessesResponse], error)
-	ReconnectClient(context.Context, *connect.Request[webv1.ReconnectClientRequest]) (*connect.Response[webv1.ReconnectClientResponse], error)
+type actionRunner interface {
+	ScanRunnerHarnesses(context.Context, *connect.Request[webv1.ScanRunnerHarnessesRequest]) (*connect.Response[webv1.ScanRunnerHarnessesResponse], error)
+	ReconnectRunner(context.Context, *connect.Request[webv1.ReconnectRunnerRequest]) (*connect.Response[webv1.ReconnectRunnerResponse], error)
 }
 
 type actionRoute struct {
 	name, refusal string
-	call          func(context.Context, *recordsFixture, actionClient, string, string) error
+	call          func(context.Context, *recordsFixture, actionRunner, string, string) error
 	payload       *linkv1.Command
 }
 
 var actionRoutes = []actionRoute{
 	{
 		name: "scan_harnesses", refusal: "This machine is not online.",
-		call: func(ctx context.Context, f *recordsFixture, client actionClient, id, key string) error {
-			reply, err := client.ScanClientHarnesses(ctx, recordRequest(f, &webv1.ScanClientHarnessesRequest{Id: id}, key))
-			if err == nil && (reply == nil || !proto.Equal(reply.Msg, &webv1.ScanClientHarnessesResponse{})) {
+		call: func(ctx context.Context, f *recordsFixture, client actionRunner, id, key string) error {
+			reply, err := client.ScanRunnerHarnesses(ctx, recordRequest(f, &webv1.ScanRunnerHarnessesRequest{Id: id}, key))
+			if err == nil && (reply == nil || !proto.Equal(reply.Msg, &webv1.ScanRunnerHarnessesResponse{})) {
 				return errors.New("Scan returned a nonempty response.")
 			}
 			return err
@@ -40,9 +40,9 @@ var actionRoutes = []actionRoute{
 	},
 	{
 		name: "restart", refusal: "This machine is not connected.",
-		call: func(ctx context.Context, f *recordsFixture, client actionClient, id, key string) error {
-			reply, err := client.ReconnectClient(ctx, recordRequest(f, &webv1.ReconnectClientRequest{Id: id}, key))
-			if err == nil && (reply == nil || !proto.Equal(reply.Msg, &webv1.ReconnectClientResponse{})) {
+		call: func(ctx context.Context, f *recordsFixture, client actionRunner, id, key string) error {
+			reply, err := client.ReconnectRunner(ctx, recordRequest(f, &webv1.ReconnectRunnerRequest{Id: id}, key))
+			if err == nil && (reply == nil || !proto.Equal(reply.Msg, &webv1.ReconnectRunnerResponse{})) {
 				return errors.New("Restart returned a nonempty response.")
 			}
 			return err
@@ -99,7 +99,7 @@ func TestScanAndReconnectQueueCommands(t *testing.T) {
 	t.Parallel()
 	f := newStateCommandsFixture(t, nil)
 	id := f.join(t, f.issue(t, false))
-	check := func(t *testing.T, machine string, client actionClient, scan, restart bool) {
+	check := func(t *testing.T, machine string, client actionRunner, scan, restart bool) {
 		t.Helper()
 		for index, route := range actionRoutes {
 			t.Run(route.name, func(t *testing.T) {
@@ -323,7 +323,7 @@ func TestDesktopChecksRequireLocalOnlineHost(t *testing.T) {
 		t.Fatal("dedicated server allowed local checks")
 	}
 	n := 0
-	local := base.WithEnrollment(machines.NewClientAccess(t.TempDir()), "").WithLocalAccounts(func(_ context.Context, _ *store.Tx, m machines.Machine) error { n++; return nil })
+	local := base.WithEnrollment(machines.NewRunnerAccess(t.TempDir()), "").WithLocalAccounts(func(_ context.Context, _ *store.Tx, m machines.Machine) error { n++; return nil })
 	stream, cancel := f.admit(t, id, 1)
 	defer cancel(nil)
 	f.apply(t, id, stream.ID, 1, true)

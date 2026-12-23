@@ -283,7 +283,7 @@ func TestAgentFilesAreWrittenIntoTheHarnessFolder(t *testing.T) {
 	}
 	for _, kept := range []string{"skills/.system/SKILL.md", "projects/conversation.json"} {
 		if _, err := os.Stat(filepath.Join(home, kept)); err != nil {
-			t.Errorf("%s, which the client does not own, was removed", kept)
+			t.Errorf("%s, which the runner does not own, was removed", kept)
 		}
 	}
 
@@ -553,7 +553,7 @@ func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
 		session.logger = slog.New(slog.NewJSONHandler(log, nil))
 		defer func() {
 			if t.Failed() {
-				t.Logf("the client's log: %s", log.String())
+				t.Logf("the runner's log: %s", log.String())
 			}
 		}()
 		recorded := new(outputEventRecorder)
@@ -593,13 +593,13 @@ func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
 
 // TestPinnedHarnessesReadTheAgentFiles records the confirmations of "What the harnesses support" for
 // the pinned releases, Claude Code adapter 0.113.0 and Codex 0.172.0 with its adapter 2.12.1. Each
-// fact names where it was read; the client's constants must agree with it.
+// fact names where it was read; the runner's constants must agree with it.
 func TestPinnedHarnessesReadTheAgentFiles(t *testing.T) {
 	t.Parallel()
 	// Claude Code reads settings.json and skills of CLAUDE_CONFIG_DIR with the source user. The
 	// adapter's companion maps each source of settingSources to its folder (`allowedSources:
 	// (e.settingSources ?? ...).map(...)`), and the project source would read the repository's
-	// .claude/settings.json, so the client never names it.
+	// .claude/settings.json, so the runner never names it.
 	if !slices.Equal(claudeAgentSettingSources, []string{"user"}) {
 		t.Errorf("the sources are %v, want only user", claudeAgentSettingSources)
 	}
@@ -621,7 +621,7 @@ func TestPinnedHarnessesReadTheAgentFiles(t *testing.T) {
 		t.Errorf("the owned paths are %v", agentFileOwned)
 	}
 	// Codex reads a repository's .codex/config.toml only for a trusted project, and the agent's own
-	// config.toml names none: the server refuses the key projects (rule 10), and the client refuses a
+	// config.toml names none: the server refuses the key projects (rule 10), and the runner refuses a
 	// composed config.toml that holds it.
 	if validCodexAgentConfig([]byte("[projects.\"/work\"]\ntrust_level = \"trusted\"\n")) {
 		t.Error("a config.toml that trusts a project was taken")

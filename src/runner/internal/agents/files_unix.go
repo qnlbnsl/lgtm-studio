@@ -140,7 +140,7 @@ func signInProgramDigest(path string) ([32]byte, bool) {
 	return [32]byte(hash.Sum(nil)), true
 }
 
-// Only the client removes the empty directory after proving the group gone.
+// Only the runner removes the empty directory after proving the group gone.
 // A keeper handover continues to use the original descriptor.
 func removeGlobalScratch(state string, record guardJournal) {
 	path := globalScratchPath(state, record.AgentID, record.GlobalChatID)

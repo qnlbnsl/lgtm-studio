@@ -59,9 +59,9 @@ func TestSessionSilenceExpiresDuringApprovalSetup(t *testing.T) {
 
 				// The peer stays silent while the local facts read is held.
 				time.Sleep(time.Until(lastFrameAt.Add(30*time.Second - time.Nanosecond)))
-				requireEmpty(t, leg.closed, "the client closed the stream before 30 seconds of silence")
+				requireEmpty(t, leg.closed, "the runner closed the stream before 30 seconds of silence")
 				time.Sleep(time.Nanosecond)
-				receiveNow(t, leg.closed, "the client did not close the stream after 30 seconds of silence while the facts read was pending")
+				receiveNow(t, leg.closed, "the runner did not close the stream after 30 seconds of silence while the facts read was pending")
 
 				releaseFacts()
 				next := f.next(t, time.Second)
@@ -110,13 +110,13 @@ func TestRetryTeardownDoesNotCountTowardStableStream(t *testing.T) {
 		}
 		f.welcome(t, live, runWelcome(waitingApproval, 1, 0))
 		welcomedAt := time.Now()
-		receiveWithin(t, holding, 10*time.Second, "the client did not start a heartbeat send")
+		receiveWithin(t, holding, 10*time.Second, "the runner did not start a heartbeat send")
 		time.Sleep(time.Until(welcomedAt.Add(29 * time.Second)))
 		live.refuse <- connect.NewError(connect.CodeUnavailable, nil)
 		receiveNow(t, retiring, "the stream break did not start retiring the sender")
 
 		time.Sleep(2 * time.Second)
-		requireEmpty(t, f.peer.opens, "the client retried before its old sender retired")
+		requireEmpty(t, f.peer.opens, "the runner retried before its old sender retired")
 		releaseSender()
 		third := f.next(t, 0)
 		third.hello(t)

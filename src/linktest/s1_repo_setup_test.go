@@ -29,8 +29,8 @@ const repositorySetupMessage = "This repository was just cloned for you. Read th
 // removes the repository, stops its agent and leaves the clone on the disk. A clone into an
 // existing name is refused, and the repository stays tracked with the state "failed".
 //
-// The "remote" is a bare repository on the same disk. Git's rewriting of a link in the client's own
-// Git settings points the HTTPS link at it. The client runs as a subprocess, because only then are
+// The "remote" is a bare repository on the same disk. Git's rewriting of a link in the runner's own
+// Git settings points the HTTPS link at it. The runner runs as a subprocess, because only then are
 // its home folder and its Git settings its own.
 func TestS1RepoTrackAndSetUp(t *testing.T) {
 	t.Parallel()
@@ -41,7 +41,7 @@ func TestS1RepoTrackAndSetUp(t *testing.T) {
 	bare, bareHead := s1RepoBareRemote(t)
 	settings := "[url \"" + bare + "\"]\n\tinsteadOf = " + widget + "\n"
 	if os.WriteFile(filepath.Join(f.opts.Getenv("HOME"), ".gitconfig"), []byte(settings), 0o600) != nil {
-		t.Fatal("Could not write the client's own Git settings.")
+		t.Fatal("Could not write the runner's own Git settings.")
 	}
 
 	// Track and untrack a repository on no machine.
@@ -67,9 +67,9 @@ func TestS1RepoTrackAndSetUp(t *testing.T) {
 	stored := f.repository(t, repository, "the cloned repository's folder", func(repository *webv1.Repository) bool {
 		return len(repository.GetFolders()) == 1 && repository.Setup == nil
 	})
-	if folder := stored.GetFolders()[0]; folder.GetClientId() != f.id || folder.GetResolvedPath() != clone || !stored.GetTracked() {
+	if folder := stored.GetFolders()[0]; folder.GetRunnerId() != f.id || folder.GetResolvedPath() != clone || !stored.GetTracked() {
 		t.Fatalf("The set-up stored the folder %s on %s, want the clone in the machine's repository folder.",
-			filepath.Base(folder.GetResolvedPath()), folder.GetClientId())
+			filepath.Base(folder.GetResolvedPath()), folder.GetRunnerId())
 	}
 	if head := sprintSevenGit(t, clone, "rev-parse", "HEAD"); head != bareHead {
 		t.Fatal("The clone does not hold the remote's commit.")
@@ -140,7 +140,7 @@ func (f *s1RepoFixture) track(t *testing.T, link string) *webv1.Repository {
 func (f *s1RepoFixture) setUp(t *testing.T, repositoryID string) string {
 	t.Helper()
 	reply, err := f.projects.SetUpRepository(t.Context(), s1RepoKeyed(&webv1.SetUpRepositoryRequest{
-		RepositoryId: repositoryID, ClientId: f.id, Harness: new("claude")}))
+		RepositoryId: repositoryID, RunnerId: f.id, Harness: new("claude")}))
 	if err != nil {
 		t.Fatalf("SetUpRepository refused a tracked repository (%s).", connect.CodeOf(err))
 	}

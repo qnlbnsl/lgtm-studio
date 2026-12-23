@@ -18,7 +18,7 @@ func (s *Service) PrepareGeneration(ctx context.Context, tx *store.Tx, project, 
 	if err := Lock(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	if err := CheckClient(ctx, tx, machine, true); err != nil {
+	if err := CheckRunner(ctx, tx, machine, true); err != nil {
 		return nil, nil, err
 	}
 	if call, r, err := s.pendingGeneration(ctx, tx, project, repository, machine, path, prompt); err != nil || call != nil {
@@ -40,7 +40,7 @@ func (s *Service) PrepareGeneration(ctx context.Context, tx *store.Tx, project, 
 
 // A checkout-free review contains private report text. Retain only its
 // digest in the model policy ledger, so deleting reports removes the source.
-// The client still receives the original text after dispatch validation.
+// The runner still receives the original text after dispatch validation.
 func generationRecord(call *linkv1.MachineCall) *linkv1.MachineCall {
 	if call.CheckoutPath != "" || call.GetGenerateText() == nil {
 		return call
@@ -75,7 +75,7 @@ func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine 
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	if err := CheckClient(ctx, tx, machine, true); err != nil {
+	if err := CheckRunner(ctx, tx, machine, true); err != nil {
 		return err
 	}
 	var data, resolution []byte
@@ -109,7 +109,7 @@ func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine 
 }
 
 // GenerationHolds reports whether a generation that was dispatched to the machine runs with the
-// sign-in, so that the machine may fetch it. The client gives a generation one minute, and the attempt's
+// sign-in, so that the machine may fetch it. The runner gives a generation one minute, and the attempt's
 // time precedes the locks and checks of its dispatch, so the fetch may come up to 90 seconds after it.
 func (s *Service) GenerationHolds(ctx context.Context, tx *store.Tx, machine, signIn string) (bool, error) {
 	rows, err := tx.Query(ctx, `SELECT g.request FROM model_policy_generations g JOIN model_policy_attempts a ON a.resolution_id=g.resolution_id

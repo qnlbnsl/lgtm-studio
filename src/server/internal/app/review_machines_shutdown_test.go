@@ -24,8 +24,8 @@ func TestMachinesWatchReceivesFixedShutdownSentence(t *testing.T) {
 	client := appClient(t)
 	client.Timeout = storetest.ObservationTimeout
 	signIn(t, client, cfg)
-	machines := lgtmv1connect.NewClientServiceClient(client, cfg.PublicURL)
-	watch, err := machines.WatchClients(t.Context(), connect.NewRequest(&webv1.WatchClientsRequest{}))
+	machines := lgtmv1connect.NewRunnerServiceClient(client, cfg.PublicURL)
+	watch, err := machines.WatchRunners(t.Context(), connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatal("The signed-in Machines watch could not open.")
 	}

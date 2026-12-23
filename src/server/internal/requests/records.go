@@ -103,7 +103,7 @@ func (s stored) subject() (subject, error) {
 // public messages of the same names.
 func (s stored) public() (*webv1.Request, error) {
 	record := &webv1.Request{
-		Id: s.id, AgentId: s.agentID, ProjectId: s.projectID, ClientId: s.machineID,
+		Id: s.id, AgentId: s.agentID, ProjectId: s.projectID, RunnerId: s.machineID,
 		ThreadItem: uint64(s.threadItem), Turn: uint64(s.turn), AskedAt: timestamppb.New(s.askedAt),
 		State:   webv1.RequestState_REQUEST_STATE_CLOSED,
 		Outcome: webv1.RequestOutcome(s.outcome),

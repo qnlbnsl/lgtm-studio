@@ -18,7 +18,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// keeperBuffer stands in for the client's event buffer. It numbers every report and retires a
+// keeperBuffer stands in for the runner's event buffer. It numbers every report and retires a
 // start's hold with its release, as the link does.
 type keeperBuffer struct {
 	mu     sync.Mutex
@@ -59,7 +59,7 @@ func (b *keeperBuffer) wait(t *testing.T, ctx context.Context, what string, matc
 	t.Helper()
 	var found *linkv1.Event
 	if !guardFixtureWait(ctx, func() bool { found = b.find(match); return found != nil }) {
-		t.Fatalf("the client did not number %s", what)
+		t.Fatalf("the runner did not number %s", what)
 	}
 	return found
 }
@@ -71,9 +71,9 @@ type keeperFixture struct {
 	build  acpFixtureBuild
 	buffer *keeperBuffer
 	launch adapterLaunch
-	// clientWait is the keepers' wait without any client. Zero means the product's hour.
-	clientWait time.Duration
-	// checkpoint is the clients' checkpoint callback, or nil.
+	// runnerWait is the keepers' wait without any runner. Zero means the product's hour.
+	runnerWait time.Duration
+	// checkpoint is the runners' checkpoint callback, or nil.
 	checkpoint func(context.Context, string, string, string, uint64) error
 }
 
@@ -87,7 +87,7 @@ func newKeeperFixture(t *testing.T, script acpScript) *keeperFixture {
 	fixture := &runnerFixture{ctx: ctx, root: root}
 	f.dir = fixture.repo(t, "checkout")
 	f.launch = build.launch(t, root, "keeper-scenario.json", "fixture", script)
-	// The keepers of the test end before its folders go. A keeper outlives its client by design.
+	// The keepers of the test end before its folders go. A keeper outlives its runner by design.
 	t.Cleanup(func() {
 		if EndAgentsMain(root) != 0 {
 			t.Error("a keeper of the test did not end")
@@ -96,13 +96,13 @@ func newKeeperFixture(t *testing.T, script acpScript) *keeperFixture {
 	return f
 }
 
-// open opens a client's runner with keepers on the fixture's state folder, and recovers.
+// open opens a runner's agent supervisor with keepers on the fixture's state folder, and recovers.
 func (f *keeperFixture) open(t *testing.T, run string) (*Runner, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	r, err := New(ctx, Options{
 		StateDir: f.root, Env: []string{"HOME=" + f.root, "XDG_CONFIG_HOME=" + f.root, "PATH=/usr/bin:/bin"},
-		Limit: 4, HelperExecutable: f.build.helper, RunID: run, Keepers: true, KeeperClientWait: f.clientWait,
+		Limit: 4, HelperExecutable: f.build.helper, RunID: run, Keepers: true, KeeperClientWait: f.runnerWait,
 		Checkpoint: f.checkpoint,
 		Filter:     outputFixtureOptions(&outputEventRecorder{}).Filter,
 		Launch:     func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return f.launch, nil },
@@ -110,14 +110,14 @@ func (f *keeperFixture) open(t *testing.T, run string) (*Runner, context.CancelF
 	})
 	if err != nil {
 		cancel()
-		t.Fatal("the client's runner did not open")
+		t.Fatal("the runner's runner did not open")
 	}
 	f.buffer.mu.Lock()
 	f.buffer.runner = r
 	f.buffer.mu.Unlock()
 	if err := r.Recover(f.ctx); err != nil {
 		cancel()
-		t.Fatalf("the client's runner did not recover: %v", err)
+		t.Fatalf("the runner's runner did not recover: %v", err)
 	}
 	return r, cancel
 }
@@ -160,15 +160,15 @@ func run(t *testing.T, ctx context.Context, r *Runner, cmd *linkv1.Command) link
 	return outcome
 }
 
-// A client that ends leaves its agent running in the keeper. The next client attaches it, numbers
+// A runner that ends leaves its agent running in the keeper. The next runner attaches it, numbers
 // the rest of the turn with its own run, and its stop ends the agent once.
-func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
+func TestKeeperKeepsAgentAcrossRunnerRestart(t *testing.T) {
 	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
 		frame(runnerText("after the restart")).reply(acpFields{"stopReason": "end_turn"}).wait("stay")
 	f := newKeeperFixture(t, script)
 
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	start := runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)
 	if outcome := run(t, f.ctx, first, start); outcome != runnerDone {
 		f.buffer.mu.Lock()
@@ -179,8 +179,8 @@ func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
 		t.Fatalf("the start ended with %s", outcome)
 	}
 	started := f.buffer.wait(t, f.ctx, "the start", func(e *linkv1.Event) bool { return e.GetAgentStarted() != nil })
-	if started.GetAgentStarted().GetRunId() != "client-run-one" || started.GetAgentStarted().GetSessionId() != acpFixtureSession {
-		t.Fatal("the start was not numbered with the client's run and the session")
+	if started.GetAgentStarted().GetRunId() != "runner-run-one" || started.GetAgentStarted().GetSessionId() != acpFixtureSession {
+		t.Fatal("the start was not numbered with the runner's run and the session")
 	}
 	f.marker(t, "first-read")
 	record := f.record(t, first)
@@ -191,36 +191,36 @@ func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
 		t.Fatal("the keeper's socket is not in a short folder outside the state folder")
 	}
 
-	// The client ends. The agent stays in the middle of its turn.
+	// The runner ends. The agent stays in the middle of its turn.
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the client did not end: %v", err)
+		t.Fatalf("the runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
 	if !keeperAlive(record) {
-		t.Fatal("the keeper ended with the client")
+		t.Fatal("the keeper ended with the runner")
 	}
 	if f.buffer.find(func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil || e.GetAgentStartFailed() != nil }) != nil {
-		t.Fatal("the client's end ended the agent")
+		t.Fatal("the runner's end ended the agent")
 	}
 
-	second, cancelSecond := f.open(t, "client-run-two")
+	second, cancelSecond := f.open(t, "runner-run-two")
 	defer cancelSecond()
 	if err := os.WriteFile(filepath.Join(f.dir, "go"), nil, 0o600); err != nil {
 		t.Fatal("could not release the scripted agent")
 	}
 	ended := f.buffer.wait(t, f.ctx, "the end of the turn", func(e *linkv1.Event) bool { return e.GetTurnEnded() != nil })
-	if ended.GetTurnEnded().GetRunId() != "client-run-two" ||
+	if ended.GetTurnEnded().GetRunId() != "runner-run-two" ||
 		ended.GetTurnEnded().GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
-		t.Fatal("the turn did not end once with the new client's run")
+		t.Fatal("the turn did not end once with the new runner's run")
 	}
 	var text strings.Builder
 	f.buffer.mu.Lock()
 	for _, row := range f.buffer.rows {
 		if output := row.GetThreadOutput(); output != nil {
-			if output.GetRunId() != "client-run-two" {
-				t.Error("an output piece after the restart did not carry the new client's run")
+			if output.GetRunId() != "runner-run-two" {
+				t.Error("an output piece after the restart did not carry the new runner's run")
 			}
 			text.WriteString(output.GetText().GetText())
 		}
@@ -237,8 +237,8 @@ func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
 	}
 	var inventory []*linkv1.HeldAgentStart
 	if second.WithInventory(func(starts *linkv1.AgentStarts) error { inventory = starts.GetStarts(); return nil }) != nil ||
-		len(inventory) != 1 || !inventory[0].GetProcessAlive() || inventory[0].GetRunId() != "client-run-two" {
-		t.Fatal("the new client did not hold the kept start as living")
+		len(inventory) != 1 || !inventory[0].GetProcessAlive() || inventory[0].GetRunId() != "runner-run-two" {
+		t.Fatal("the new runner did not hold the kept start as living")
 	}
 
 	stop := &linkv1.Command{Id: "stop-kept", Action: &linkv1.Command_StopAgent{
@@ -248,8 +248,8 @@ func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
 		t.Fatalf("the stop ended with %s", outcome)
 	}
 	end := f.buffer.wait(t, f.ctx, "the end of the agent", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
-	if end.GetAgentEnded().GetReason() != reasonStopped || end.GetAgentEnded().GetRunId() != "client-run-two" {
-		t.Fatal("the stop did not end the agent with its reason and the new client's run")
+	if end.GetAgentEnded().GetReason() != reasonStopped || end.GetAgentEnded().GetRunId() != "runner-run-two" {
+		t.Fatal("the stop did not end the agent with its reason and the new runner's run")
 	}
 	if !guardFixtureWait(f.ctx, func() bool { return !keeperAlive(record) }) {
 		t.Fatal("the keeper did not end after its agent ended")
@@ -269,13 +269,13 @@ func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
 	}
 }
 
-// The removal of the client ends the agents that keepers hold, and the next client then reports
+// The removal of the runner ends the agents that keepers hold, and the next runner then reports
 // the end.
 func TestKeeperEndAgentsEndsKeptAgent(t *testing.T) {
-	// Serial. Ending the kept agent stops its process group across a client restart.
+	// Serial. Ending the kept agent stops its process group across a runner restart.
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay")
 	f := newKeeperFixture(t, script)
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	if outcome := run(t, f.ctx, first, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
 		t.Fatalf("the start ended with %s", outcome)
 	}
@@ -283,12 +283,12 @@ func TestKeeperEndAgentsEndsKeptAgent(t *testing.T) {
 	record := f.record(t, first)
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the client did not end: %v", err)
+		t.Fatalf("the runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
 	if !keeperAlive(record) {
-		t.Fatal("the keeper ended with the client")
+		t.Fatal("the keeper ended with the runner")
 	}
 
 	if EndAgentsMain(f.root) != 0 {
@@ -297,11 +297,11 @@ func TestKeeperEndAgentsEndsKeptAgent(t *testing.T) {
 	if keeperAlive(record) {
 		t.Fatal("the keeper still runs after end-agents")
 	}
-	second, cancelSecond := f.open(t, "client-run-two")
+	second, cancelSecond := f.open(t, "runner-run-two")
 	defer cancelSecond()
 	end := f.buffer.wait(t, f.ctx, "the end of the agent", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
 	if end.GetAgentEnded().GetStartId() != runnerStart {
-		t.Fatal("the next client did not report the end of the kept agent")
+		t.Fatal("the next runner did not report the end of the kept agent")
 	}
 	shutdown, done = context.WithTimeout(f.ctx, 10*time.Second)
 	defer done()
@@ -335,8 +335,8 @@ func TestKeeperFrameLimit(t *testing.T) {
 	}
 }
 
-// A keeper's report becomes an event of the link with the run of the client that numbers it.
-func TestKeeperReportTakesClientRun(t *testing.T) {
+// A keeper's report becomes an event of the link with the run of the runner that numbers it.
+func TestKeeperReportTakesRunnerRun(t *testing.T) {
 	t.Parallel()
 	event := &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
 		AgentId: "agent", StartId: "start", RunId: "keeper-run", Turn: 3,
@@ -345,10 +345,10 @@ func TestKeeperReportTakesClientRun(t *testing.T) {
 	if report.GetSequence() != 9 || report.GetTurnEnded().GetTurn() != 3 {
 		t.Fatal("the report did not keep its sequence and body")
 	}
-	back := keeperEvent(report, "client-run")
-	if back.GetTurnEnded().GetRunId() != "client-run" || back.GetTurnEnded().GetTurn() != 3 ||
+	back := keeperEvent(report, "runner-run")
+	if back.GetTurnEnded().GetRunId() != "runner-run" || back.GetTurnEnded().GetTurn() != 3 ||
 		report.GetTurnEnded().GetRunId() != "keeper-run" {
-		t.Fatal("the event did not take the client's run alone")
+		t.Fatal("the event did not take the runner's run alone")
 	}
 	if keeperReport(1, &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{}}}) != nil {
 		t.Fatal("the end of an agent became a report")
@@ -367,7 +367,7 @@ func TestKeeperFilterMasksAcrossPieces(t *testing.T) {
 	}
 }
 
-// A keeper started by a client on a checkout with a commit leads a session of its own.
+// A keeper started by a runner on a checkout with a commit leads a session of its own.
 func TestKeeperLeadsOwnSession(t *testing.T) {
 	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay")
@@ -376,7 +376,7 @@ func TestKeeperLeadsOwnSession(t *testing.T) {
 	fixture.git(t, f.dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
 		"commit", "--quiet", "--allow-empty", "-m", "Fixture commit.")
 	first := fixture.git(t, f.dir, "rev-list", "--max-parents=0", "HEAD")
-	r, cancel := f.open(t, "client-run-one")
+	r, cancel := f.open(t, "runner-run-one")
 	defer cancel()
 	if outcome := run(t, f.ctx, r, runnerStartCommand(runnerAgent, runnerStart, f.dir, &first)); outcome != runnerDone {
 		f.buffer.mu.Lock()
@@ -402,6 +402,6 @@ func TestKeeperLeadsOwnSession(t *testing.T) {
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	defer done()
 	if err := r.Shutdown(shutdown); err != nil {
-		t.Fatalf("the client did not end: %v", err)
+		t.Fatalf("the runner did not end: %v", err)
 	}
 }

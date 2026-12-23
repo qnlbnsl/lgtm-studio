@@ -7,7 +7,7 @@ The product's public site is [lgtmstudio.dev](https://lgtmstudio.dev).
 
 > [!WARNING]
 > LGTM Studio is under development. The owner decided on 2026-11-24 that the
-> server and the client are written again from scratch in Go, and that work is
+> server and the runner are written again from scratch in Go, and that work is
 > in progress. This is not a released or cleared build, and the capabilities
 > below still include planned work.
 
@@ -57,7 +57,7 @@ LGTM Studio is three parts that meet only through one contract.
 
 - **The website** is what the pictures above show. It is a static build in Preact, Vite and TypeScript, in `src/frontend/`.
 - **The server** keeps the projects, the board and the agents. It is written in Go, in `src/server/`. The local desktop uses SQLite and protected local storage. The dedicated server uses PostgreSQL and the OpenBao vault.
-- **The client** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/runner/`, and it runs on Linux and macOS.
+- **The runner** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/runner/`, and it runs on Linux and macOS.
 
 The contract is written in Protocol Buffers, in [`src/contracts/`](src/contracts/README.md).
 The design of the Go rewrite is [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md).
@@ -108,11 +108,11 @@ to do, are not part of LGTM Studio. They live elsewhere and are loaded into it.
 
 ### Start on one computer
 
-The [packaged desktop](src/desktop/README.md) starts its own server and client without Docker.
+The [packaged desktop](src/desktop/README.md) starts its own server and runner without Docker.
 On Linux, it needs an unlocked Secret Service keyring.
 Closing the window leaves the service running.
 Use the desktop icon to reopen it or quit.
-To add a second computer, enable client access in Machines while the host remains online.
+To add a second computer, enable runner access in Machines while the host remains online.
 
 The [release guide](scripts/release/README.md) describes how to build the desktop and server packages.
 For a checkout, follow the [desktop development instructions](src/desktop/README.md#run-the-desktop-from-a-checkout).
@@ -125,14 +125,14 @@ The [stack guide](deploy/README.md) describes every step.
 
 - The server, the website, PostgreSQL and OpenBao run as one Docker Compose stack on Linux.
 - On Linux, `deploy/stack-service.sh install` installs the stack as a service of your user.
-- `deploy/install-runner.sh` installs the client on each computer that runs agents, on Linux or macOS.
+- `deploy/install-runner.sh` installs the runner on each computer that runs agents, on Linux or macOS.
 - You sign in on the website with the password that the stack's settings file holds.
 
 ## Work on the code
 
 ### What a checkout needs
 
-- **Go** at the version that [`go.mod`](go.mod) names, for the server and the client.
+- **Go** at the version that [`go.mod`](go.mod) names, for the server and the runner.
 - **Docker**, for the stack and for the test database.
 - **Node.js 26**, as [`.nvmrc`](.nvmrc) names, for the website and its checks.
 - **pnpm** at the version that the field `packageManager` of [`package.json`](package.json) names, which is 12.16.1 on 2026-12-02.
@@ -183,7 +183,7 @@ A change to what the parts exchange starts in `src/contracts/proto/`.
 ## Documents
 
 - [AGENTS.md](AGENTS.md): rules for coding agents working in this repository.
-- [deploy/README.md](deploy/README.md): how to run the stack and install the client.
+- [deploy/README.md](deploy/README.md): how to run the stack and install the runner.
 - [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md):
   the design of the Go rewrite.
 - [src/contracts/README.md](src/contracts/README.md): the contract between the three parts.
@@ -191,7 +191,7 @@ A change to what the parts exchange starts in `src/contracts/proto/`.
 - [docs/features.md](docs/features.md): the feature list.
 - [docs/issues.md](docs/issues.md): the running list of problems found.
 - [docs/research/acp.md](docs/research/acp.md): research of 2026-10-30 on what
-  the Agent Client Protocol (ACP) is, which the client uses to drive the harnesses.
+  the Agent Client Protocol (ACP) is, which the runner uses to drive the harnesses.
 
 ## Licence
 

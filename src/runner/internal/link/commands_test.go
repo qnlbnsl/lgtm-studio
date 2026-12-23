@@ -974,7 +974,7 @@ func TestCommandRemovalKeepsHeartbeatsUntilVerifiedRefusal(t *testing.T) {
 					if err := stream.Send(s.challenge(hello, fixedServerNonce)); err != nil {
 						return err
 					}
-					// Let the client prove that it accepted the challenge before the refusal.
+					// Let the runner prove that it accepted the challenge before the refusal.
 					proof, err := s.readProof(stream)
 					if err != nil {
 						return err

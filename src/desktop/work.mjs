@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-const clients = '/lgtm.v1.ClientService/WatchClients';
+const runners = '/lgtm.v1.RunnerService/WatchRunners';
 const agents = '/lgtm.v1.AgentService/WatchAgents';
 const terminals = '/lgtm.v1.TerminalService/WatchTerminals';
 const repositories = '/lgtm.v1.ProjectService/WatchRepositories';
 const tests = '/lgtm.v1.TestService/WatchTestRuns';
-const hasClient = role => ['single', 'both', 'client'].includes(role);
+const hasRunner = role => ['single', 'both', 'client'].includes(role);
 const liveAgent = agent => ['AGENT_STATE_STARTING', 'AGENT_STATE_WORKING', 'AGENT_STATE_IDLE'].includes(agent.state);
 const livePart = part => ['TEST_PART_STATE_PREPARING', 'TEST_PART_STATE_RUNNING'].includes(part.state);
 
@@ -62,13 +62,13 @@ export async function watch(fetch, path, body = {}, signal = AbortSignal.timeout
 
 async function readRecord(path, limit = 64 * 1024) {
   const info = await lstat(path);
-  if (!info.isFile() || info.size > limit) throw new Error('Unexpected client record.');
+  if (!info.isFile() || info.size > limit) throw new Error('Unexpected runner record.');
   return JSON.parse(await readFile(path, 'utf8'));
 }
 
 async function machineId(dir, workerId) {
   // The Windows worker keeps its identity inside Linux. Its verified status
-  // supplied the public machine identifier before the client took its lock.
+  // supplied the public machine identifier before the runner took its lock.
   if (workerId !== undefined) {
     if (uuid.test(workerId)) return workerId;
     throw new Error('Studio could not identify the Linux worker.');
@@ -77,7 +77,7 @@ async function machineId(dir, workerId) {
     const { machineId } = await readRecord(join(dir, 'identity.json'), 4096);
     if (typeof machineId === 'string' && uuid.test(machineId)) return machineId;
   } catch { /* Do not expose enrollment details in an error. */ }
-  throw new Error('Studio could not identify this client.');
+  throw new Error('Studio could not identify this runner.');
 }
 
 // Keep the number of simultaneous watches small even for large workspaces.
@@ -118,13 +118,13 @@ async function snapshot(fetch, signal, stopping = false) {
     }).catch(() => { incomplete = true; });
   };
   const [machines, sessions, shells] = await Promise.all([
-    stopping ? null : list(clients, 'clients'), list(agents, 'agents'),
+    stopping ? null : list(runners, 'runners'), list(agents, 'agents'),
     stopping ? null : list(terminals, 'terminals'), readTests(),
   ]);
   return { machines, sessions: sessions?.filter(liveAgent), shells, runs, incomplete };
 }
 
-// Test list jobs do not expose their machine on the website. Client recovery
+// Test list jobs do not expose their machine on the website. Runner recovery
 // records can also outlive a crash, so describe them separately as unconfirmed.
 async function localRecords(dir, known) {
   const records = [];
@@ -154,7 +154,7 @@ async function localRecords(dir, known) {
   try {
     const previews = await readRecord(join(dir, 'previews.json'));
     for (const preview of previews) if (uuid.test(preview.id)) records.push('Preview ' + preview.id.slice(-8));
-  } catch { /* The client removes this file when the last preview stops. */ }
+  } catch { /* The runner removes this file when the last preview stops. */ }
   return records;
 }
 
@@ -169,8 +169,8 @@ function summary(items) {
 
 /** Describe the effects of Quit without changing any work. */
 export async function describeWork({ role, fetch, runnerDir, workerId }) {
-  if (role === 'viewer') return 'The server and its clients will keep running.';
-  const client = hasClient(role);
+  if (role === 'viewer') return 'The server and its runners will keep running.';
+  const client = hasRunner(role);
   const server = role !== 'client';
   const [id, status] = await Promise.all([
     client && machineId(runnerDir, workerId).catch(() => null),
@@ -180,9 +180,9 @@ export async function describeWork({ role, fetch, runnerDir, workerId }) {
   const lines = [];
   if (server) {
     if (machines) {
-      const others = machines.filter(m => m.id !== id && m.state !== 'CLIENT_STATE_WAITING_FOR_APPROVAL');
-      const online = others.filter(m => m.state === 'CLIENT_STATE_ONLINE' || m.state === 'CLIENT_STATE_JOINING');
-      const offline = others.filter(m => m.state === 'CLIENT_STATE_OFFLINE');
+      const others = machines.filter(m => m.id !== id && m.state !== 'RUNNER_STATE_WAITING_FOR_APPROVAL');
+      const online = others.filter(m => m.state === 'RUNNER_STATE_ONLINE' || m.state === 'RUNNER_STATE_JOINING');
+      const offline = others.filter(m => m.state === 'RUNNER_STATE_OFFLINE');
       if (online.length) lines.push(`The following machines will lose their connection to this server.\n${summary(online.map(label))}`);
       if (offline.length) lines.push(`These offline machines also depend on this server.\n${summary(offline.map(label))}`);
     } else {
@@ -196,20 +196,20 @@ export async function describeWork({ role, fetch, runnerDir, workerId }) {
     else if (server) coordinated.push(description);
   }
   for (const agent of sessions ?? []) {
-    if (agent.clientId === id) known.add(agent.id);
+    if (agent.runnerId === id) known.add(agent.id);
     const state = agent.state === 'AGENT_STATE_IDLE' ? ' (idle)' : '';
-    add(agent.clientId, 'Agent ' + label(agent) + state);
+    add(agent.runnerId, 'Agent ' + label(agent) + state);
   }
   for (const run of runs) {
     const parts = (run.legs ?? []).flatMap(leg => leg.parts ?? []).filter(livePart);
-    const here = parts.filter(part => part.clientId === id);
+    const here = parts.filter(part => part.runnerId === id);
     for (const part of here) known.add(part.id);
     const description = 'Tests in ' + label(run.repo);
     if (here.length) local.push(description);
     if (server && (!here.length || parts.length > here.length)) coordinated.push(description);
   }
   for (const shell of shells ?? []) {
-    if (!shell.agentId && shell.state === 'TERMINAL_STATE_OPEN') add(shell.clientId, 'Terminal ' + label(shell));
+    if (!shell.agentId && shell.state === 'TERMINAL_STATE_OPEN') add(shell.runnerId, 'Terminal ' + label(shell));
   }
   if (local.length) lines.push('Work on this computer\n' + summary(local));
   if (coordinated.length) lines.push('Work that depends on this server\n' + summary(coordinated));
@@ -218,8 +218,8 @@ export async function describeWork({ role, fetch, runnerDir, workerId }) {
     if (pending.length) lines.push('Local work that may still be running\n' + summary(pending));
   }
   if (incomplete || (client && !id)) lines.push('Studio could not check all running work. Other work may be interrupted.');
-  else if (client && !machines.some(m => m.id === id && m.state === 'CLIENT_STATE_ONLINE')) {
-    lines.push('The local client is offline. Its reported work may have changed.');
+  else if (client && !machines.some(m => m.id === id && m.state === 'RUNNER_STATE_ONLINE')) {
+    lines.push('The local runner is offline. Its reported work may have changed.');
   }
   if (!lines.length) lines.push('Studio found no active agents, test jobs or terminals.');
   return lines.join('\n\n');
@@ -227,11 +227,11 @@ export async function describeWork({ role, fetch, runnerDir, workerId }) {
 
 // StopTestRun cancels the whole run. A waiting or listing leg can involve a
 // machine that has no visible part yet. Leave those jobs and shared runs to
-// the client's shutdown so no other machine receives a stop request.
+// the runner's shutdown so no other machine receives a stop request.
 function localRun(run, id) {
   return run.legs?.some(leg => leg.parts?.some(livePart))
     && run.legs.every(leg => leg.state === 'TEST_LEG_STATE_RUNNING'
-      && leg.parts?.length && leg.parts.every(part => part.clientId === id));
+      && leg.parts?.length && leg.parts.every(part => part.runnerId === id));
 }
 
 async function stop(fetch, signal, path, body) {
@@ -244,13 +244,13 @@ async function stop(fetch, signal, path, body) {
   if (!response.ok) throw new Error('Studio could not request a stop.');
 }
 
-/** Only call after Quit is confirmed, while the client can still report its final status. */
+/** Only call after Quit is confirmed, while the runner can still report its final status. */
 export async function stopLocalWork({ role, fetch, runnerDir, workerId }) {
-  if (!hasClient(role)) return;
+  if (!hasRunner(role)) return;
   const id = await machineId(runnerDir, workerId);
   const signal = AbortSignal.timeout(6000);
   const { sessions, runs, incomplete } = await snapshot(fetch, AbortSignal.timeout(2000), true);
-  const localAgents = (sessions ?? []).filter(agent => agent.clientId === id);
+  const localAgents = (sessions ?? []).filter(agent => agent.runnerId === id);
   const localRuns = runs.filter(run => localRun(run, id));
   const requests = [
     ...localAgents.filter(agent => !agent.stopping).map(agent => ['/lgtm.v1.AgentService/StopAgent', { agentId: agent.id }]),
@@ -270,7 +270,7 @@ export async function stopLocalWork({ role, fetch, runnerDir, workerId }) {
     if (pending.size) {
       const { all } = await watch(fetch, agents, {}, signal);
       for (const agent of all.agents ?? []) {
-        if (agent.clientId === id && ['AGENT_STATE_STOPPED', 'AGENT_STATE_FAILED'].includes(agent.state)) pending.delete(agent.id);
+        if (agent.runnerId === id && ['AGENT_STATE_STOPPED', 'AGENT_STATE_FAILED'].includes(agent.state)) pending.delete(agent.id);
       }
     }
     await each([...repos], signal, async repositoryId => {

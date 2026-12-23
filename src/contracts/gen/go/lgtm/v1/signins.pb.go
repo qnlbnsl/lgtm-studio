@@ -292,7 +292,7 @@ const (
 	SignInMethod_SIGN_IN_METHOD_DEVICE_CODE SignInMethod = 2
 	// The machine takes the sign-in that a login folder already holds.
 	SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER SignInMethod = 3
-	// Resolve the registry agent on the client and negotiate its advertised login methods.
+	// Resolve the registry agent on the runner and negotiate its advertised login methods.
 	SignInMethod_SIGN_IN_METHOD_REGISTRY SignInMethod = 4
 )
 
@@ -704,7 +704,7 @@ func (x *SignIn) GetRegistryId() string {
 type SignInMachine struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The machine.
-	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// Whether the sign-in works there.
 	State SignInMachineState `protobuf:"varint,2,opt,name=state,proto3,enum=lgtm.v1.SignInMachineState" json:"state,omitempty"`
 	// When the server last checked it there.
@@ -713,7 +713,7 @@ type SignInMachine struct {
 	Account *string `protobuf:"bytes,4,opt,name=account,proto3,oneof" json:"account,omitempty"`
 	// True when the sign-in is the one for new agents of its harness on this machine.
 	Preferred bool `protobuf:"varint,5,opt,name=preferred,proto3" json:"preferred,omitempty"`
-	// The failed stage of the most recent registry check on this client.
+	// The failed stage of the most recent registry check on this runner.
 	CheckFailure RegistryCheckFailure `protobuf:"varint,6,opt,name=check_failure,json=checkFailure,proto3,enum=lgtm.v1.RegistryCheckFailure" json:"check_failure,omitempty"`
 	// Runtime choices checked with this account at its current revision.
 	Description *HarnessDescription `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
@@ -753,9 +753,9 @@ func (*SignInMachine) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *SignInMachine) GetClientId() string {
+func (x *SignInMachine) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -815,7 +815,7 @@ type SignInAttempt struct {
 	// The identifier, a lowercase UUID.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The machine.
-	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,2,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// Where the attempt is.
 	State SignInAttemptState `protobuf:"varint,3,opt,name=state,proto3,enum=lgtm.v1.SignInAttemptState" json:"state,omitempty"`
 	// The address of a device sign-in. Absent otherwise.
@@ -867,9 +867,9 @@ func (x *SignInAttempt) GetId() string {
 	return ""
 }
 
-func (x *SignInAttempt) GetClientId() string {
+func (x *SignInAttempt) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -1038,7 +1038,7 @@ func (x *SecretVariable) GetValue() string {
 // key uses api_key.
 type AddSignInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Store sessions created for this account in the server vault for use on approved clients.
+	// Store sessions created for this account in the server vault for use on approved runners.
 	SyncSession bool `protobuf:"varint,7,opt,name=sync_session,json=syncSession,proto3" json:"sync_session,omitempty"`
 	// Select the published ACP launcher for this account.
 	RegistryId string `protobuf:"bytes,8,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
@@ -1681,7 +1681,7 @@ type StartMachineSignInRequest struct {
 	// The identifier of the sign-in.
 	SignInId string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	// The machine.
-	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,2,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// How the machine signs in.
 	Method SignInMethod `protobuf:"varint,3,opt,name=method,proto3,enum=lgtm.v1.SignInMethod" json:"method,omitempty"`
 	// The absolute login folder for the method of an existing folder. Absent for the harness's own
@@ -1728,9 +1728,9 @@ func (x *StartMachineSignInRequest) GetSignInId() string {
 	return ""
 }
 
-func (x *StartMachineSignInRequest) GetClientId() string {
+func (x *StartMachineSignInRequest) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -2011,7 +2011,7 @@ type SendSignInInputRequest struct {
 	Rows uint32 `protobuf:"varint,5,opt,name=rows,proto3" json:"rows,omitempty"`
 	// Data holds a complete authorization code and one Return.
 	AuthorizationCode bool `protobuf:"varint,6,opt,name=authorization_code,json=authorizationCode,proto3" json:"authorization_code,omitempty"`
-	// A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+	// A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older runners.
 	RegistryChoice uint32 `protobuf:"varint,7,opt,name=registry_choice,json=registryChoice,proto3" json:"registry_choice,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -2139,7 +2139,7 @@ type SignInServiceSignOutRequest struct {
 	// The identifier of the sign-in.
 	SignInId string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	// The machine whose session ends, for a sign-in with sessions. Absent to remove the secret.
-	ClientId      *string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3,oneof" json:"client_id,omitempty"`
+	RunnerId      *string `protobuf:"bytes,2,opt,name=runner_id,json=runnerId,proto3,oneof" json:"runner_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2181,9 +2181,9 @@ func (x *SignInServiceSignOutRequest) GetSignInId() string {
 	return ""
 }
 
-func (x *SignInServiceSignOutRequest) GetClientId() string {
-	if x != nil && x.ClientId != nil {
-		return *x.ClientId
+func (x *SignInServiceSignOutRequest) GetRunnerId() string {
+	if x != nil && x.RunnerId != nil {
+		return *x.RunnerId
 	}
 	return ""
 }
@@ -2231,7 +2231,7 @@ type SetMachinePreferredRequest struct {
 	// The identifier of the sign-in.
 	SignInId string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	// The machine.
-	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,2,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// True to mark it, false to unmark it.
 	Preferred     bool `protobuf:"varint,3,opt,name=preferred,proto3" json:"preferred,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2275,9 +2275,9 @@ func (x *SetMachinePreferredRequest) GetSignInId() string {
 	return ""
 }
 
-func (x *SetMachinePreferredRequest) GetClientId() string {
+func (x *SetMachinePreferredRequest) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -2841,7 +2841,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\b_attemptB\v\n" +
 	"\t_platform\"\x8f\x03\n" +
 	"\rSignInMachine\x12\x1b\n" +
-	"\tclient_id\x18\x01 \x01(\tR\bclientId\x121\n" +
+	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.lgtm.v1.SignInMachineStateR\x05state\x129\n" +
 	"\n" +
 	"checked_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\x12\x1d\n" +
@@ -2854,7 +2854,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\b_account\"\xc4\x02\n" +
 	"\rSignInAttempt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\x121\n" +
+	"\trunner_id\x18\x02 \x01(\tR\brunnerId\x121\n" +
 	"\x05state\x18\x03 \x01(\x0e2\x1b.lgtm.v1.SignInAttemptStateR\x05state\x12.\n" +
 	"\x10verification_url\x18\x04 \x01(\tH\x00R\x0fverificationUrl\x88\x01\x01\x12 \n" +
 	"\tuser_code\x18\x05 \x01(\tH\x01R\buserCode\x88\x01\x01\x129\n" +
@@ -2918,7 +2918,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x19StartMachineSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12-\n" +
+	"\trunner_id\x18\x02 \x01(\tR\brunnerId\x12-\n" +
 	"\x06method\x18\x03 \x01(\x0e2\x15.lgtm.v1.SignInMethodR\x06method\x12&\n" +
 	"\flogin_folder\x18\x04 \x01(\tH\x00R\vloginFolder\x88\x01\x01B\x0f\n" +
 	"\r_login_folder\"N\n" +
@@ -2949,14 +2949,14 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x1bSignInServiceSignOutRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12 \n" +
-	"\tclient_id\x18\x02 \x01(\tH\x00R\bclientId\x88\x01\x01B\f\n" +
+	"\trunner_id\x18\x02 \x01(\tH\x00R\brunnerId\x88\x01\x01B\f\n" +
 	"\n" +
-	"_client_id\"\x1e\n" +
+	"_runner_id\"\x1e\n" +
 	"\x1cSignInServiceSignOutResponse\"u\n" +
 	"\x1aSetMachinePreferredRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x1c\n" +
+	"\trunner_id\x18\x02 \x01(\tR\brunnerId\x12\x1c\n" +
 	"\tpreferred\x18\x03 \x01(\bR\tpreferred\"\x1d\n" +
 	"\x1bSetMachinePreferredResponse\"\x1b\n" +
 	"\x19WatchSignInMethodsRequest\"\xe8\x01\n" +

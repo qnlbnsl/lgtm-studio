@@ -87,7 +87,7 @@ func (r *relay) Join(ctx context.Context, call *connect.Request[linkv1.JoinReque
 	return connect.NewResponse(reply.Msg), nil
 }
 
-// Serve forwards machine calls and replies between the real server and client.
+// Serve forwards machine calls and replies between the real server and runner.
 func (r *relay) Serve(ctx context.Context, down *connect.BidiStream[linkv1.ServeRequest, linkv1.ServeResponse]) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -252,7 +252,7 @@ func (r *relay) Open(ctx context.Context, downstream *connect.BidiStream[linkv1.
 	}
 	upstream := r.upstream.Open(ctx)
 	// Return the downstream status before joining the upstream reader. The
-	// client may still need that status to close its request side.
+	// runner may still need that status to close its request side.
 	defer cancel()
 	requests := make(chan *linkv1.OpenRequest)
 	r.workers.Go(func() {

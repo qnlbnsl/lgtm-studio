@@ -12,7 +12,7 @@ const frontend = join(root, 'src/frontend');
 const wait = 15_000;
 const getServer = '/lgtm.v1.SessionService/GetServer';
 const signIn = '/lgtm.v1.SessionService/SignIn';
-const watchClients = '/lgtm.v1.ClientService/WatchClients';
+const watchRunners = '/lgtm.v1.RunnerService/WatchRunners';
 const projectService = 'lgtm.v1.ProjectService';
 const watchRepositories = '/' + projectService + '/WatchRepositories';
 const sampleProject = 'console';
@@ -224,7 +224,7 @@ async function checkInPage(context, origin, website) {
   await showSample(page);
   const sample = await page.evaluate(() => window.sprintFourSample);
   requireObservation(reportsSample(sample.info) &&
-    [getServer, signIn, watchClients].every(path => sample.calls.includes(path)) &&
+    [getServer, signIn, watchRunners].every(path => sample.calls.includes(path)) &&
     !sample.calls.includes(watchRepositories) && calls.size === 0,
   'The in-page router did not discover, sign in, and watch machines locally.');
 }
@@ -234,7 +234,7 @@ async function checkMock(context, origin, website) {
   const info = await connectRemote(page, origin);
   await login(page, fixturePassword);
   await showSample(page);
-  requireObservation(reportsSample(info) && [getServer, signIn, watchClients].every(path => calls.has(path)) &&
+  requireObservation(reportsSample(info) && [getServer, signIn, watchRunners].every(path => calls.has(path)) &&
     !calls.has(watchRepositories), 'The mock did not discover, sign in, and watch machines without a repository watch.');
 }
 
@@ -262,7 +262,7 @@ async function modes(browser, origin, scratch, website) {
       return state?.server.synced && !state.server.sample && state.session.status === 'in' &&
         state.projects.length === 0;
     }, undefined, { timeout: wait });
-    requireObservation([signIn, watchClients, watchRepositories].every(path => calls.has(path) && answers.has(path)),
+    requireObservation([signIn, watchRunners, watchRepositories].every(path => calls.has(path) && answers.has(path)),
       'The browser did not sign in and open both watches on the real server.');
     return 0;
   } catch (error) {

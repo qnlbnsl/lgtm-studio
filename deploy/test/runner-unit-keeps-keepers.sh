@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set +x
 set +a
-# A check of item s1-surv-X1 on the user's own systemd manager: the kill mode of the client's unit
+# A check of item s1-surv-X1 on the user's own systemd manager: the kill mode of the runner's unit
 # keeps an agent's keeper when the service restarts or stops.
 #
 # The check starts a transient user service of its own name with the kill mode of the unit file,
 # deploy/lgtm-runner.service unless another file is named. The service's main process stands in
-# for the client. It starts a stand-in keeper in a session of its own, as the client does, and
+# for the runner. It starts a stand-in keeper in a session of its own, as the runner does, and
 # waits. The check restarts the service, then stops it, and the keeper must live through both.
 # It never touches lgtm-runner.service. It ends the keeper and its own service at the end.
 #
@@ -54,16 +54,16 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# The stand-in client starts one keeper, in a session of its own, only on its first start. It is a
+# The stand-in runner starts one keeper, in a session of its own, only on its first start. It is a
 # file, because systemd expands the dollar signs of a command line.
-cat >"$work/client.sh" <<'CLIENT' || skip 'the stand-in client could not be written'
+cat >"$work/runner.sh" <<'RUNNER' || skip 'the stand-in runner could not be written'
 work=$1
 if [[ ! -e $work/keeper.pid ]]; then
     setsid bash -c 'printf "%s\n" "$$" >"$1.tmp" && mv -- "$1.tmp" "$1" && exec sleep 600' _ "$work/keeper.pid" &
 fi
-printf '%s\n' "$$" >>"$work/client.pids"
+printf '%s\n' "$$" >>"$work/runner.pids"
 exec sleep 600
-CLIENT
+RUNNER
 
 wait_for() { # <seconds> <command...>
     local deadline=$((SECONDS + $1))
@@ -74,17 +74,17 @@ wait_for() { # <seconds> <command...>
     done
 }
 alive() { [[ -n $keeper_pid ]] && kill -0 "$keeper_pid" 2>/dev/null; }
-clients_started() { [[ $(wc -l <"$work/client.pids" 2>/dev/null) -ge $1 ]]; }
+runners_started() { [[ $(wc -l <"$work/runner.pids" 2>/dev/null) -ge $1 ]]; }
 
 systemd-run --user --quiet --unit="$name" "${properties[@]}" \
-    "$(command -v bash)" "$work/client.sh" "$work" >/dev/null 2>&1 || skip 'the transient user service could not start'
+    "$(command -v bash)" "$work/runner.sh" "$work" >/dev/null 2>&1 || skip 'the transient user service could not start'
 wait_for 10 test -s "$work/keeper.pid" || skip 'the stand-in keeper did not start'
 keeper_pid=$(<"$work/keeper.pid")
-wait_for 10 clients_started 1 || skip 'the stand-in client did not start'
+wait_for 10 runners_started 1 || skip 'the stand-in runner did not start'
 
 status=0
 systemctl --user restart "$name" >/dev/null 2>&1 || skip 'the transient user service could not restart'
-wait_for 10 clients_started 2 || skip 'the stand-in client did not start again'
+wait_for 10 runners_started 2 || skip 'the stand-in runner did not start again'
 if alive; then
     printf 'PASS a restart of the service keeps the keeper (KillMode=%s)\n' "${kill_mode:-default}"
 else

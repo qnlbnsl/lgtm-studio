@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 
 import type { DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService } from '@lgtm/api/agents';
-import type { WatchClientsResponseSchema } from '@lgtm/api/clients';
+import type { WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import type { WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentUnary, holdDelivery, serveAgentProbe, serveAgentServer } from './support/agent-server';
@@ -31,7 +31,7 @@ test.describe('discovery opens agents only with both real services', () => {
   for (const scenario of scenarios) {
     test(scenario.name, async ({ page, website }) => {
       const web = await serveWebsite(website);
-      const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+      const machines = controlledWatch<MessageInitShape<typeof WatchRunnersResponseSchema>>();
       const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
       try {
         const server = await serveRepositorySession({
@@ -64,7 +64,7 @@ test.describe('discovery opens agents only with both real services', () => {
             await page.getByLabel('Password', { exact: true }).fill('browser fixture input');
             await signIn.click();
             await expect.poll(() => machines.attempts.length).toBe(1);
-            machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [] } } });
+            machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [] } } });
             if (scenario.repositories) {
               await expect.poll(() => repositories.attempts.length).toBe(1);
               repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [watchedRepository] } } });

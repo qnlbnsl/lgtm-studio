@@ -32,7 +32,7 @@ func TestGitRemoteCapabilityFencesMachineCalls(t *testing.T) {
 	}
 	open("older-link", false)
 	if _, err := hub.Call(t.Context(), "m1", call()); connect.CodeOf(err) != connect.CodeUnimplemented {
-		t.Fatalf("An old client must not receive the call: %v.", err)
+		t.Fatalf("An old runner must not receive the call: %v.", err)
 	}
 	stream := open("current-link", true)
 	if !hub.SupportsGitRemote("m1", "current-link") || hub.SupportsGitRemote("m1", "older-link") {
@@ -41,7 +41,7 @@ func TestGitRemoteCapabilityFencesMachineCalls(t *testing.T) {
 	out := startCall(hub, t.Context(), "m1", call())
 	sent := stream.next(t).GetCall()
 	if sent.GetGitRemote() == nil {
-		t.Fatalf("The capable client did not receive the remote call: %v.", sent)
+		t.Fatalf("The capable runner did not receive the remote call: %v.", sent)
 	}
 	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{
 		CallId: sent.GetCallId(), Result: &linkv1.CallReply_GitRemote{GitRemote: &linkv1.GitRemoteResult{

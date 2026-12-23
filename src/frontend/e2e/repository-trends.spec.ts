@@ -6,7 +6,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectMergeState, ProjectService, type ProjectSchema, type RepositorySchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { UsageDimension, UsageService } from '@lgtm/api/usage';
@@ -21,13 +21,13 @@ type RepositoryRecord = MessageInitShape<typeof RepositorySchema>;
 type SprintRecord = MessageInitShape<typeof SprintSchema>;
 const exact = { exact: true };
 const DAY = 86_400_000;
-const machine = { id: 'trend-machine', name: 'Trend machine', state: ClientState.ONLINE, agentLimit: 6, workspace: '/checkouts' };
-const folder = { id: 'trend-folder', clientId: machine.id, resolvedPath: '/checkouts/shop' };
+const machine = { id: 'trend-machine', name: 'Trend machine', state: RunnerState.ONLINE, agentLimit: 6, workspace: '/checkouts' };
+const folder = { id: 'trend-folder', runnerId: machine.id, resolvedPath: '/checkouts/shop' };
 const repository: RepositoryRecord = { id: 'trend-repository', name: 'Shop', mainBranch: 'main', remote: 'github.com/acme/shop', folders: [folder] };
-const work = { repositoryId: repository.id!, folderId: folder.id, clientId: machine.id, kind: ProjectKind.WORK, mergeTarget: 'main' };
+const work = { repositoryId: repository.id!, folderId: folder.id, runnerId: machine.id, kind: ProjectKind.WORK, mergeTarget: 'main' };
 const repoProject: ProjectRecord = {
   id: 'repo-project', kind: ProjectKind.REPOSITORY, name: repository.name!, goal: 'Read the repository.', repositoryId: repository.id!,
-  folderId: folder.id, clientId: machine.id, leadAgentId: 'repo-agent',
+  folderId: folder.id, runnerId: machine.id, leadAgentId: 'repo-agent',
 };
 
 /** The projects of the repository, with their merges at times that the test sets relative to its own clock. */
@@ -50,7 +50,7 @@ function projectsAt(now: number): ProjectRecord[] {
 }
 const started = timestampFromMs(Date.UTC(2026, 11, 1, 8));
 const agent = (id: string, projectId: string, role: AgentRole): AgentRecord => ({
-  id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId, clientId: machine.id,
+  id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId, runnerId: machine.id,
   harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, startedAt: started,
 });
 const agents = [
@@ -91,8 +91,8 @@ async function servePeer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, UsageService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

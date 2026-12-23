@@ -88,10 +88,10 @@ func (p uiExchange) resource(ctx context.Context, id string, msg uiPacket) uiRes
 }
 
 var (
-	errUIRuntime    = errors.New("The interface capture runtime could not start. Check the client installation and temporary folder.")
-	errUINode       = errors.New("Interface capture needs a working Node.js executable. Install Node.js and npm and rerun the client installer.")
-	errUIPackage    = errors.New("Interface capture needs @playwright/test 1.64.1. Rerun the client installer with Node.js and npm or check LGTM_UI_NODE_MODULES.")
-	errUIBrowser    = errors.New("The Playwright Chromium executable is missing or cannot run. Rerun the client installer to install Chromium.")
+	errUIRuntime    = errors.New("The interface capture runtime could not start. Check the runner installation and temporary folder.")
+	errUINode       = errors.New("Interface capture needs a working Node.js executable. Install Node.js and npm and rerun the runner installer.")
+	errUIPackage    = errors.New("Interface capture needs @playwright/test 1.64.1. Rerun the runner installer with Node.js and npm or check LGTM_UI_NODE_MODULES.")
+	errUIBrowser    = errors.New("The Playwright Chromium executable is missing or cannot run. Rerun the runner installer to install Chromium.")
 	errUISandbox    = errors.New("Chromium could not start its sandbox. Install a system Chromium with a working sandbox or allow user namespaces for the capture browser in AppArmor.")
 	errUISize       = errors.New("The full page exceeds the capture limit of 4096 pixels wide, 16384 pixels tall or 8,388,608 pixels in total. Use a shorter or narrower sample page.")
 	errUICapture    = errors.New("The managed preview could not be captured. Check its sample data, route and selectors.")
@@ -197,7 +197,7 @@ func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMe
 			if msg.Library != "" {
 				missing = msg.Library
 			}
-			return nil, errors.New("Chromium needs " + missing + ". Install the Playwright system dependencies for Chromium and rerun the client installer.")
+			return nil, errors.New("Chromium needs " + missing + ". Install the Playwright system dependencies for Chromium and rerun the runner installer.")
 		case "launch":
 			return nil, errors.New("Chromium is installed but could not launch. Check the browser installation and execution permissions.")
 		}

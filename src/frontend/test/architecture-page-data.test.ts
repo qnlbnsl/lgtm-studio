@@ -303,7 +303,7 @@ describe('which view the page shows', () => {
 
   it('says why a job failed, by its kind, and what it cost', () => {
     const job = (init: Parameters<typeof create<typeof ArchitectureJobSchema>>[1]) => create(ArchitectureJobSchema, init);
-    expect(failureText(job({ state: ArchitectureJobState.FAILED, failure: ArchitectureFailureKind.CLIENT_OFFLINE, clientName: 'Laptop' }))).toBe('Laptop went offline while it read the checkout.');
+    expect(failureText(job({ state: ArchitectureJobState.FAILED, failure: ArchitectureFailureKind.RUNNER_OFFLINE, runnerName: 'Laptop' }))).toBe('Laptop went offline while it read the checkout.');
     expect(failureText(job({ state: ArchitectureJobState.FAILED, failure: ArchitectureFailureKind.AGENT, failureSentence: 'The turn ended without a plan.' })))
       .toBe('The Architecture agent did not finish its answer. The turn ended without a plan.');
     expect(failureText(job({ state: ArchitectureJobState.CANCELLED }))).toBe('You cancelled this analysis. Nothing was saved from it.');
@@ -314,32 +314,32 @@ describe('which view the page shows', () => {
 });
 
 describe('the freshness of a graph', () => {
-  const graph = create(ArchitectureGraphInfoSchema, { revision: '0123456789abcdef', branch: 'main', dirty: true, dirtyFiles: 2, agentReviewed: true, clientName: 'Laptop' });
+  const graph = create(ArchitectureGraphInfoSchema, { revision: '0123456789abcdef', branch: 'main', dirty: true, dirtyFiles: 2, agentReviewed: true, runnerName: 'Laptop' });
   it('names the revision, the dirty tree and the review', () => {
-    const view = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true }));
+    const view = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, runnerOnline: true }));
     expect(view.tone).toBe('fresh');
     expect(view.lines).toEqual([
       'Drawn from commit 01234567 on main.', 'The checkout had 2 uncommitted files then.', 'The agent reviewed the boundaries.', 'The checkout has not changed since.',
     ]);
   });
   it('says what changed in a stale checkout', () => {
-    const view = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210', compared: true, changedFiles: 3, paths: ['a.ts', 'b.ts'] }));
+    const view = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, runnerOnline: true, stale: true, revision: 'fedcba9876543210', compared: true, changedFiles: 3, paths: ['a.ts', 'b.ts'] }));
     expect(view.tone).toBe('stale');
     expect(view.lines.at(-1)).toBe('The checkout is now at fedcba98, and 3 files have changed.');
     expect(view.paths).toEqual(['a.ts', 'b.ts']);
   });
-  it('names no count of files that the client could not count', () => {
-    const moved = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210' }));
+  it('names no count of files that the runner could not count', () => {
+    const moved = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, runnerOnline: true, stale: true, revision: 'fedcba9876543210' }));
     expect(moved.tone).toBe('stale');
     expect(moved.lines.at(-1)).toBe('The checkout is now at fedcba98.');
     expect(moved.paths).toEqual([]);
-    const edited = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true, stale: true, revision: '0123456789abcdef' }));
+    const edited = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, runnerOnline: true, stale: true, revision: '0123456789abcdef' }));
     expect(edited.lines.at(-1)).toBe('The checkout has changed since.');
-    const offline = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: false, clientOnline: false, stale: true }));
+    const offline = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: false, runnerOnline: false, stale: true }));
     expect(offline.lines.at(-1)).toBe('At its last answer, the checkout had changed.');
   });
-  it('says that an offline client cannot be compared, and keeps the last answer', () => {
-    const view = freshnessView({ ...graph, agentReviewed: false }, create(ArchitectureFreshnessSchema, { checked: false, clientOnline: false, stale: true, compared: true, changedFiles: 1 }));
+  it('says that an offline runner cannot be compared, and keeps the last answer', () => {
+    const view = freshnessView({ ...graph, agentReviewed: false }, create(ArchitectureFreshnessSchema, { checked: false, runnerOnline: false, stale: true, compared: true, changedFiles: 1 }));
     expect(view.tone).toBe('offline');
     expect(view.lines).toContain('The boundaries follow the folders, and no agent reviewed them.');
     expect(view.lines).toContain('Laptop is offline, so the page cannot compare the checkout. The graph stays readable.');
@@ -496,8 +496,8 @@ describe('how far the agent got', () => {
     expect(freshnessView(info({ agentReviewed: true }), undefined).lines).toContain('The agent reviewed the boundaries.');
   });
   it('names a folder map and a partial map with the reason of the server', () => {
-    const folders = info({ analysis: ArchitectureAnalysis.FOLDERS, incompleteSentence: 'The agent could not start on the chosen client and account.' });
-    expect(incompleteView(folders)).toEqual({ title: 'Folder map available · Analysis incomplete', sentence: 'The agent could not start on the chosen client and account.' });
+    const folders = info({ analysis: ArchitectureAnalysis.FOLDERS, incompleteSentence: 'The agent could not start on the chosen runner and account.' });
+    expect(incompleteView(folders)).toEqual({ title: 'Folder map available · Analysis incomplete', sentence: 'The agent could not start on the chosen runner and account.' });
     const partial = info({ analysis: ArchitectureAnalysis.PARTIAL, agentReviewed: true, descriptionsDone: 120, descriptionsRequired: 450, incompleteSentence: '330 of 450 files and routes still have no accepted description.' });
     expect(incompleteView(partial)?.title).toBe('Map available · Descriptions incomplete');
     expect(freshnessView(partial, undefined).lines).toContain('The agent drew the boundaries and described 120 of 450 files and routes.');

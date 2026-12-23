@@ -45,7 +45,7 @@ func retireWorker(ctx context.Context, tx *store.Tx, worker string) error {
 
 // RetireCompleted runs outside the transaction accepting a verdict. Take the
 // machine lock before checking for a new assignment or messages. A slow stop
-// must never hold up another worker's verdict or the client's event queue.
+// must never hold up another worker's verdict or the runner's event queue.
 func (b *Board) RetireCompleted(ctx context.Context, stop func(context.Context, *store.Tx, string, string, string) error) error {
 	type target struct{ Machine, Lead, ID string }
 	var list []target

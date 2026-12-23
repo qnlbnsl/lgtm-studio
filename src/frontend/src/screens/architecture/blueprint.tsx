@@ -3,7 +3,7 @@
 // The parity work of 2026-12-18 adds blueprints after Floorplan. A blueprint is a map that the agent plans from a
 // specification before any code exists. It starts only when a person presses the button of this form. The agent reads
 // the specification that the form sends and nothing else: a file of the checkout is read here, by the website, and sent
-// as text. The checkout only names the client whose agent plans.
+// as text. The checkout only names the runner whose agent plans.
 //
 // A blueprint is kept apart from the scanned map of the repository. It never replaces the scanned map, and the scanned
 // map stays the default view when both exist.
@@ -42,7 +42,7 @@ interface PanelProps {
   onClose?: () => void;
 }
 
-/** The form of a blueprint. It asks for the text, the client whose agent plans, and the account of that agent. */
+/** The form of a blueprint. It asks for the text, the runner whose agent plans, and the account of that agent. */
 export function BlueprintPanel({ s, scope, repositoryId, mode, busy, error, onStart, onClose }: PanelProps) {
   const base = useMemo(() => uid('arch-blueprint'), []);
   const [checkouts, setCheckouts] = useState<Checkout[]>();
@@ -69,7 +69,7 @@ export function BlueprintPanel({ s, scope, repositoryId, mode, busy, error, onSt
     return () => stop.abort();
   }, [scope, repositoryId]);
   const checkout = checkouts?.find((c) => refKey(c.ref) === chosen);
-  const account = useAccount(s, scope, checkout?.clientId ?? '', checkout?.clientName ?? '', !!checkout);
+  const account = useAccount(s, scope, checkout?.runnerId ?? '', checkout?.runnerName ?? '', !!checkout);
   const limit = mode === 'change' ? CHANGE_LIMIT : SPECIFICATION_LIMIT;
   const long = bytes(text) > limit;
   const filled = mode === 'review' || (mode === 'new' && fromFile ? path.trim() !== '' : text.trim() !== '' && !long);
@@ -131,7 +131,7 @@ export function BlueprintPanel({ s, scope, repositoryId, mode, busy, error, onSt
       </div>}
 
     <fieldset class="arch-options" disabled={busy}>
-      <legend class="label">{t('architecture.blueprint.client')}</legend>
+      <legend class="label">{t('architecture.blueprint.runner')}</legend>
       {listError && <p class="arch-note error" role="alert">{listError}</p>}
       {!listError && !checkouts && <p class="arch-note" role="status">{t('app.app.loading')}</p>}
       {checkouts && !checkouts.length && <p class="arch-note warn" role="status">{t('architecture.start.no_checkout')}</p>}
@@ -142,7 +142,7 @@ export function BlueprintPanel({ s, scope, repositoryId, mode, busy, error, onSt
           <span>
             <strong>{c.label}{c.branch ? ' · ' + c.branch : ''}</strong>
             <span class={c.online ? 'muted' : 'warn-text'}>
-              {c.online ? t('architecture.start.on_client', { client: c.clientName }) : t('architecture.start.on_client_offline', { client: c.clientName })}
+              {c.online ? t('architecture.start.on_runner', { runner: c.runnerName }) : t('architecture.start.on_runner_offline', { runner: c.runnerName })}
             </span>
           </span>
         </label>;

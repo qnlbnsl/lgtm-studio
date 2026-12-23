@@ -80,8 +80,8 @@ func TestTestingPoolThreeRunners(t *testing.T) {
 	}
 }
 
-// T8. A real client reports macOS through the fixture option. Both Linux runners
-// run Linux items and the macOS runner runs the macOS leg.
+// T8. A real runner reports macOS through the fixture option. Both Linux agent supervisors
+// run Linux items and the macOS agent supervisor runs the macOS leg.
 func TestTestingPoolRoutesOperatingSystems(t *testing.T) {
 	t.Parallel()
 	f := newTestingFixture(t)
@@ -107,8 +107,8 @@ func TestTestingPoolRoutesOperatingSystems(t *testing.T) {
 	requireTestingPoolParts(t, matrix.GetRun(), "matrix", "macos", mac.id)
 }
 
-// T9. Keep a completed result, move the unfinished item as the real client stops,
-// then replay a contradictory result through that client's authenticated link.
+// T9. Keep a completed result, move the unfinished item as the real runner stops,
+// then replay a contradictory result through that runner's authenticated link.
 func TestTestingPoolMovesOfflinePart(t *testing.T) {
 	t.Parallel()
 	f := newTestingFixture(t)
@@ -138,7 +138,7 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 	backup := f.startRunner(t, "Replacement runner", testingRunnerOptions{})
 	setTestingPoolSlots(t, f, backup, 1)
 	f.runner.run.stop(t)
-	waitForClient(t, f.page, f.runner.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	waitForClient(t, f.page, f.runner.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	// The offline grace period has no fixture option. Advance the disconnected
 	// machine's recorded last contact to exercise the real sweep without sleeping.
 	execute(t, f.db, "UPDATE machines SET last_seen_at = clock_timestamp() - interval '2 minutes' WHERE id = $1", f.runner.id)
@@ -151,7 +151,7 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 		t.Fatalf("Moving the part changed the number of completed items to %d.", moved.GetRun().GetItemsDone())
 	}
 	late := queueTestingPoolLateResult(t, f, part.GetId())
-	startClient(t, f.runner.opts)
+	startRunner(t, f.runner.opts)
 	waitFor(t, testingWait, "the returning runner's late result to be acknowledged", func() bool {
 		return mark(t, f.db, f.runner.id) >= late
 	})
@@ -164,14 +164,14 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 	requireRunState(t, finished, poolPassed)
 	results := testingPoolResults(t, f, runID)
 	if len(results) != 2 ||
-		testingResult(results, "move", "01-complete").GetClientId() != f.runner.id ||
-		testingResult(results, "move", "02-move").GetClientId() != backup.id {
+		testingResult(results, "move", "01-complete").GetRunnerId() != f.runner.id ||
+		testingResult(results, "move", "02-move").GetRunnerId() != backup.id {
 		t.Fatalf("The original and replacement runners did not report one result each. Got %v.", results)
 	}
 }
 
-// Hold the old job open until the runner demonstrably stops it. Only then
-// release the replacement. Both clients stay connected throughout the move.
+// Hold the old job open until the agent supervisor demonstrably stops it. Only then
+// release the replacement. Both runners stay connected throughout the move.
 func TestTestingPoolStopsRunnerAfterRoleWithdrawal(t *testing.T) {
 	t.Parallel()
 	f := newTestingFixture(t)
@@ -190,10 +190,10 @@ func TestTestingPoolStopsRunnerAfterRoleWithdrawal(t *testing.T) {
 	}
 	backup := f.startRunner(t, "Replacement runner", testingRunnerOptions{})
 	setTestingPoolSlots(t, f, backup, 1)
-	if _, err := f.page.SetClientRoles(t.Context(), keyed(&webv1.SetClientRolesRequest{Id: f.runner.id, RunsAgents: true})); err != nil {
+	if _, err := f.page.SetRunnerRoles(t.Context(), keyed(&webv1.SetRunnerRolesRequest{Id: f.runner.id, RunsAgents: true})); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, testingWait, "the old client to acknowledge the stop and release its job", func() bool {
+	waitFor(t, testingWait, "the old runner to acknowledge the stop and release its job", func() bool {
 		_, err := os.Stat(marker)
 		return errors.Is(err, os.ErrNotExist) && scalar[bool](t, f.db, `SELECT EXISTS (
 			SELECT FROM link_commands WHERE machine_id=$1 AND action='stop_test_job' AND outcome='done')`, f.runner.id)
@@ -202,7 +202,7 @@ func TestTestingPoolStopsRunnerAfterRoleWithdrawal(t *testing.T) {
 	f.releaseItem(t, "finish-replacement")
 	requireRunState(t, f.ended(t, runID), poolPassed)
 	results := testingPoolResults(t, f, runID)
-	if len(results) != 1 || results[0].GetClientId() != backup.id {
+	if len(results) != 1 || results[0].GetRunnerId() != backup.id {
 		t.Fatalf("Only the replacement should have finished the item. Got %v.", results)
 	}
 }
@@ -228,7 +228,7 @@ func TestTestingPoolSelectsAffectedGoPackages(t *testing.T) {
 	runner := f.startRunner(t, "Go runner", testingRunnerOptions{env: map[string]string{
 		"PATH": strings.Join([]string{bin, "/usr/bin", "/bin"}, string(os.PathListSeparator)),
 	}})
-	f.row(t, runner.id, "the Go runner to report Go and the required uv", func(row *webv1.Client) bool {
+	f.row(t, runner.id, "the Go runner to report Go and the required uv", func(row *webv1.Runner) bool {
 		return slices.ContainsFunc(row.GetTestTools(), func(tool *webv1.InstalledHarness) bool {
 			return tool.GetHarness() == "go" && tool.GetVersion() != ""
 		}) && slices.ContainsFunc(row.GetTestTools(), func(tool *webv1.InstalledHarness) bool {
@@ -339,7 +339,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 		t.Fatalf("The run does not identify the uncommitted tree that became the new commit. Got %v.", run.GetRun())
 	}
 	// Issue 1173. A commit whose tree passed is refused once it is no longer the head of the
-	// worker's checkout, because the client names a tree only for the head.
+	// worker's checkout, because the runner names a tree only for the head.
 	if os.WriteFile(filepath.Join(where.Folder, "untested.txt"), []byte("This change was never tested.\n"), 0o600) != nil {
 		t.Fatal("Could not write the untested change.")
 	}
@@ -547,13 +547,13 @@ func TestTestingPoolProposesAndAcceptsABudget(t *testing.T) {
 
 func setTestingPoolSlots(t *testing.T, f *testingFixture, runner *testingRunner, slots uint32) {
 	t.Helper()
-	_, err := f.page.SetClientRoles(t.Context(), keyed(&webv1.SetClientRolesRequest{
+	_, err := f.page.SetRunnerRoles(t.Context(), keyed(&webv1.SetRunnerRolesRequest{
 		Id: runner.id, RunsTests: true, TestSlots: slots,
 	}))
 	if err != nil {
 		t.Fatalf("Could not set %d test slots on the runner: %v.", slots, err)
 	}
-	f.row(t, runner.id, "the test slots and tools to reach the machine page", func(row *webv1.Client) bool {
+	f.row(t, runner.id, "the test slots and tools to reach the machine page", func(row *webv1.Runner) bool {
 		return row.GetTestSlots() == slots && len(row.GetTestTools()) > 0
 	})
 }
@@ -586,7 +586,7 @@ func requireTestingPoolParts(t *testing.T, run *webv1.TestRun, suiteName, platfo
 			part.GetItemsDone() == 0 {
 			t.Errorf("The %s part did not finish its assigned items. Got %v.", platform, part)
 		}
-		got = append(got, part.GetClientId())
+		got = append(got, part.GetRunnerId())
 	}
 	slices.Sort(got)
 	slices.Sort(runnerIDs)
@@ -609,8 +609,8 @@ func testingPoolResults(t *testing.T, f *testingFixture, runID string) []*webv1.
 	return results.Msg.GetResults()
 }
 
-// The client's durable queue holds the report that would have been buffered
-// had an item finished just before disconnection. The real client numbers and
+// The runner's durable queue holds the report that would have been buffered
+// had an item finished just before disconnection. The real runner numbers and
 // replays it on return, and the server's persisted mark proves acknowledgement.
 func queueTestingPoolLateResult(t *testing.T, f *testingFixture, jobID string) uint64 {
 	t.Helper()
@@ -627,7 +627,7 @@ func queueTestingPoolLateResult(t *testing.T, f *testingFixture, jobID string) u
 		t.Fatal(err)
 	}
 	var number uint64
-	withClosedClientDB(t, f.runner.opts, true, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, f.runner.opts, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {
 			meta, events := tx.Bucket([]byte("meta")), tx.Bucket([]byte("events"))
 			if meta == nil || events == nil || len(meta.Get([]byte("next"))) != 8 {

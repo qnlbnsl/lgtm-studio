@@ -62,7 +62,7 @@ func TestStageTwoAttachmentsReachAgent(t *testing.T) {
 		return sprintSixItem(items, sprintSixAgentText(sent.GetTurn(), finished)) != nil || attachmentNotDelivered(items, sent)
 	})
 	if attachmentNotDelivered(items, sent) {
-		t.Errorf("The client did not deliver the four attachments to the stand-in.")
+		t.Errorf("The runner did not deliver the four attachments to the stand-in.")
 	}
 	read := fmt.Sprintf("Attachment digest %x.", sha256.Sum256(files[2].data))
 	if sprintSixItem(items, sprintSixAgentText(sent.GetTurn(), read)) == nil {
@@ -142,7 +142,7 @@ func TestStageTwoAttachmentsReachAgent(t *testing.T) {
 }
 
 // TestStageTwoAttachmentsRejectInvalid is the paired half of E7. The relay alters one byte on the
-// way to the real client, and a timestamp in the disposable database controls the sweep's age.
+// way to the real runner, and a timestamp in the disposable database controls the sweep's age.
 func TestStageTwoAttachmentsRejectInvalid(t *testing.T) {
 	t.Parallel()
 	f := newStageTwoAttachmentFixture(t)
@@ -200,7 +200,7 @@ func TestStageTwoAttachmentsRejectInvalid(t *testing.T) {
 	before := len(sprintSixCalls(f.journal(t, start), "session/prompt"))
 	sent, err := f.sendFiles(t, lead, "Reject the changed part.", corrupt.GetId())
 	if err != nil {
-		t.Errorf("The server refused the message before the client could check its part: %v.", err)
+		t.Errorf("The server refused the message before the runner could check its part: %v.", err)
 	} else {
 		items := f.waitThread(t, lead, "the corrupt attachment to fail or receive an answer", func(items []*webv1.ThreadItem) bool {
 			return attachmentNotDelivered(items, sent) || sprintSixItem(items, sprintSixAgentText(sent.GetTurn(), sprintSixAnswer)) != nil
@@ -281,7 +281,7 @@ func stageTwoSampleAttachments(t *testing.T) []stageTwoAttachmentFile {
 	}
 }
 
-// TestStageTwoAttachmentsStandIn checks the scripted reader without starting the client or database.
+// TestStageTwoAttachmentsStandIn checks the scripted reader without starting the runner or database.
 func TestStageTwoAttachmentsStandIn(t *testing.T) {
 	t.Parallel()
 	const finished = "The attachment turn finished."

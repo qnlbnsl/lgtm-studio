@@ -14,7 +14,7 @@ import (
 // The checks LA1 and LA2 of sprint A, and the owner's part of LA5 without the browser: a lead
 // plans on the board, workers take its tasks, and the owner moves, orders and adds to the work.
 //
-// The case starts a server, a client, a lead and two workers, so it takes longer than 20 seconds
+// The case starts a server, a runner, a lead and two workers, so it takes longer than 20 seconds
 // on a loaded host; it waits for no limit of the product.
 func TestPartThreeABoard(t *testing.T) {
 	t.Parallel()
@@ -101,7 +101,7 @@ func TestPartThreeABoard(t *testing.T) {
 		t.Fatalf("GetWorkflow did not name the shipped build loop as the project's workflow (%s).", connect.CodeOf(err))
 	}
 
-	// LA2. A lead's claim_task is refused, because a lead does not have the tool. The client refuses
+	// LA2. A lead's claim_task is refused, because a lead does not have the tool. The runner refuses
 	// a tool outside the start's set before the call leaves the machine (2026-12-19). The server's
 	// own refusal, "not a worker", is a check of its board and teams packages.
 	claim := f.called(t, leadStart, "lead-claim")
@@ -112,7 +112,7 @@ func TestPartThreeABoard(t *testing.T) {
 		request, ok := call.request.(*linkv1.CallToolRequest)
 		return ok && request.GetAgentId() == lead && request.GetClaimTask() != nil
 	}) {
-		t.Fatal("The lead's claim_task reached the server, want the client to refuse it.")
+		t.Fatal("The lead's claim_task reached the server, want the runner to refuse it.")
 	}
 
 	// LA2. start_worker with task 1.1 starts a builder that holds it, and whose first message is the

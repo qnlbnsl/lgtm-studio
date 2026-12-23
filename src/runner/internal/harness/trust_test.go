@@ -11,7 +11,7 @@ import (
 )
 
 // The tests of issue 1834: no executable in a checkout, or in a folder that a checkout or
-// another account can write, runs as the client, and a harness finds nothing there.
+// another account can write, runs as the runner, and a harness finds nothing there.
 
 const standinVersion = "echo '2.1.325 (Claude Code)'"
 

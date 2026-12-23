@@ -12,7 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// The repository agent supplies a real client session. Starting it and enrolling the second
+// The repository agent supplies a real runner session. Starting it and enrolling the second
 // machine can take more than 20 seconds on a loaded host.
 func TestGitHubPushCredentialsStayWithTheMachinesFolder(t *testing.T) {
 	t.Parallel()
@@ -41,7 +41,7 @@ func TestGitHubPushCredentialsStayWithTheMachinesFolder(t *testing.T) {
 		}
 	}
 	if sessionToken == "" {
-		t.Fatal("The running client sent no authenticated tool call.")
+		t.Fatal("The running runner sent no authenticated tool call.")
 	}
 	self := f.project(t, project, "the repository agent's folder", func(p *webv1.Project) bool {
 		return p.GetFolderId() != ""

@@ -20,7 +20,7 @@ import (
 // The checks M6, M7 and M8 of sprint 6: a tool call shows its kind, a preview and its whole
 // output; older items load in pages; an end names its real reason.
 //
-// Each case starts a server, a client and the stand-in, and waits for no limit of the product.
+// Each case starts a server, a runner and the stand-in, and waits for no limit of the product.
 // OlderPages carries 1,300 items through the link. On 2026-11-30 with the race detector it reached
 // its first page after 28 seconds, most of them spent by 1,298 tool calls crossing the link.
 func TestSprintSixOutput(t *testing.T) {

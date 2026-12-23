@@ -26,7 +26,7 @@ import (
 
 // The sign-ins of Codex, stage 2, part 6, sprint B: rules 5, 18 to 20, 25 to 27, 33 and 50 to 58.
 //
-// A Codex sign-in is one ChatGPT account with one session for each machine. The client keeps this
+// A Codex sign-in is one ChatGPT account with one session for each machine. The runner keeps this
 // machine's session as auth.json in the folder sign-ins/codex/<sign-in id>/ of its state folder,
 // with a file revision beside it. Each Codex agent runs with CODEX_HOME set to its own harness
 // folder, which holds a config.toml with the one key cli_auth_credentials_store = "file", and the
@@ -35,7 +35,7 @@ import (
 // for the write (codex-rs/login/src/auth/storage.rs and storage_file.rs of rust-v0.172.0). Every
 // agent of one sign-in on this machine therefore shares one session and one lock.
 //
-// When Codex renews the session, the client sends the new document with PutSignIn and the revision
+// When Codex renews the session, the runner sends the new document with PutSignIn and the revision
 // that it started from. The device sign-in runs the pinned app-server in a new harness folder and
 // asks it for a device code with account/login/start.
 
@@ -53,7 +53,7 @@ const (
 	codexKeyConfig  = "cli_auth_credentials_store = \"ephemeral\"\n"
 	// codexSessionLimit is the largest session document.
 	codexSessionLimit = 32768
-	// codexSessionInterval is how often the client looks for a session that Codex renewed.
+	// codexSessionInterval is how often the runner looks for a session that Codex renewed.
 	codexSessionInterval = 15 * time.Second
 
 	// codexDeviceHost is the host of the address that the pinned Codex 0.172.0 names for its device
@@ -67,7 +67,7 @@ const (
 	// codexAddressLimit and codexCodeLimit bound the address and the code of SignInCode.
 	codexAddressLimit = 512
 	codexCodeLimit    = 32
-	// codexCancelWait is how long the client waits for the answer of account/login/cancel.
+	// codexCancelWait is how long the runner waits for the answer of account/login/cancel.
 	codexCancelWait = 2 * time.Second
 )
 
@@ -230,7 +230,7 @@ func codexSessionSecrets(document []byte) ([]string, bool) {
 }
 
 // syncCodexSession fetches this machine's session of a Codex sign-in and returns its session
-// folder. The client keeps its own file while the server's revision is not newer (rule 20), so that
+// folder. The runner keeps its own file while the server's revision is not newer (rule 20), so that
 // a renewal that waits to be sent is never overwritten by an older document. A sign-in that cannot
 // be fetched, that the server refuses or whose material is not a session fails as signed out
 // (rule 30). A context that ended keeps its own error.
@@ -340,7 +340,7 @@ func (r *Runner) watchCodexSessions() {
 
 // sendRenewedCodexSessions sends each session file that Codex rewrote with PutSignIn and the
 // revision that the file started from. The filter learns the new tokens first (rule 33). When the
-// server stored it, the file has the new revision. When the server has a newer revision, the client
+// server stored it, the file has the new revision. When the server has a newer revision, the runner
 // fetches that document and replaces its file. A call that fails is tried again on the next pass.
 func (r *Runner) sendRenewedCodexSessions(ctx context.Context) {
 	store, fetcher := r.opts.SignInStore, r.opts.SignIns
@@ -459,7 +459,7 @@ func (r *Runner) codexSignIn(ctx context.Context, limit time.Duration, request *
 // codexDeviceSignIn runs the pinned Codex app-server under the guard, in a new harness folder that
 // goes with the attempt (rules 27 and 52), and signs it in with a device code. It reports the
 // address and the code in SignInCode (rule 54). After the app-server reported the completed sign-in,
-// the client reads auth.json of the harness folder, makes the filter mask its tokens, stores it with
+// the runner reads auth.json of the harness folder, makes the filter mask its tokens, stores it with
 // PutSignIn and the attempt (rule 55), and keeps it as this machine's session (rule 58).
 func (r *Runner) codexDeviceSignIn(ctx context.Context, limit time.Duration, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
 	launch, ok := r.codexAppServerLaunch(ctx)
@@ -531,7 +531,7 @@ func (r *Runner) codexAppServerLaunch(ctx context.Context) (adapterLaunch, bool)
 }
 
 // codexFolderSignIn takes the sign-in that a Codex login folder already holds: the owner's .codex
-// in the home folder, or the folder that the attempt names (rule 66). The client reads auth.json
+// in the home folder, or the folder that the attempt names (rule 66). The runner reads auth.json
 // once and keeps it as this machine's session.
 func (r *Runner) codexFolderSignIn(ctx context.Context, request *linkv1.BeginSignIn) linkv1.SignInOutcome {
 	folder := request.GetLoginFolder()

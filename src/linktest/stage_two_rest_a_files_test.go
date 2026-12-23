@@ -139,7 +139,7 @@ func (f *restAFixture) read(t *testing.T, ref *webv1.CheckoutRef, path string, o
 	return restARPC(t, "read "+path, f.files.ReadFile, &webv1.ReadFileRequest{Checkout: ref, Path: path, Offset: offset})
 }
 
-// A2 builds the real client helper and stand-in before starting a project lead.
+// A2 builds the real runner helper and stand-in before starting a project lead.
 func TestStageTwoRestA2SavesAndCommits(t *testing.T) {
 	t.Parallel()
 	const file, saved, newer = "subfolder/tracked", "The owner's edit.\n", "The agent's later edit.\n"

@@ -13,8 +13,8 @@ import (
 // keeperRedacted replaces a secret in the keeper's text, as the link's filter does.
 const keeperRedacted = "[redacted]"
 
-// keeperFilter masks every secret that a client gave the keeper. Text that the keeper takes while
-// no client is attached is masked with that list. The client's link screens every report again
+// keeperFilter masks every secret that a runner gave the keeper. Text that the keeper takes while
+// no runner is attached is masked with that list. The runner's link screens every report again
 // when it numbers it.
 type keeperFilter struct {
 	mu      sync.Mutex
@@ -32,14 +32,14 @@ type keeperFilter struct {
 	screenedSet     bool
 }
 
-// handoff adds the secrets of the keeper's handoff: frame 1 of the client that starts the keeper.
+// handoff adds the secrets of the keeper's handoff: frame 1 of the runner that starts the keeper.
 func (f *keeperFilter) handoff(values []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.needs = []int{f.addFrameLocked(0, stringBytes(values))}
 }
 
-// attach adds the secrets of a client's Attach. The first Attach of the client that started the
+// attach adds the secrets of a runner's Attach. The first Attach of the runner that started the
 // keeper continues the numbering of its handoff; any other starts a numbering of its own.
 // continued says which of the two happened.
 func (f *keeperFilter) attach(values [][]byte, continues bool) (continued bool) {
@@ -55,7 +55,7 @@ func (f *keeperFilter) attach(values [][]byte, continues bool) (continued bool) 
 }
 
 // addFrame adds one numbered frame of secrets. Only the next frame of the attached client counts;
-// a frame of a client that is gone only adds its secrets. conn says whether the frame came from the
+// a frame of a runner that is gone only adds its secrets. conn says whether the frame came from the
 // attached client.
 func (f *keeperFilter) addFrame(conn bool, frame uint64, values [][]byte) {
 	f.mu.Lock()
@@ -113,7 +113,7 @@ func (f *keeperFilter) framesHeld(length int) uint64 {
 }
 
 // add adds secrets to the list. The list never forgets a value, as the link's filter never does,
-// so a client can give it in several frames. An empty value is ignored.
+// so a runner can give it in several frames. An empty value is ignored.
 func (f *keeperFilter) add(values [][]byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

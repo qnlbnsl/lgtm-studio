@@ -17,23 +17,23 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 )
 
-// WithEnrollment adds installer metadata and, only on a local server, a client listener.
-func (s *Service) WithEnrollment(access *ClientAccess, digest string) *Service {
+// WithEnrollment adds installer metadata and, only on a local server, a runner listener.
+func (s *Service) WithEnrollment(access *RunnerAccess, digest string) *Service {
 	service := *s
 	service.access = access
 	service.installerDigest = digest
 	return &service
 }
 
-func (s *Service) GetClientEnrollment(ctx context.Context, _ *connect.Request[lgtmv1.GetClientEnrollmentRequest]) (*connect.Response[lgtmv1.GetClientEnrollmentResponse], error) {
-	info := &lgtmv1.GetClientEnrollmentResponse{InstallerSha256: s.installerDigest}
+func (s *Service) GetRunnerEnrollment(ctx context.Context, _ *connect.Request[lgtmv1.GetRunnerEnrollmentRequest]) (*connect.Response[lgtmv1.GetRunnerEnrollmentResponse], error) {
+	info := &lgtmv1.GetRunnerEnrollmentResponse{InstallerSha256: s.installerDigest}
 	if s.access != nil {
 		info.Local = true
 		addresses, active, configured, leaf := s.access.snapshot()
 		info.Addresses, info.ActiveAddress, info.ConfiguredAddress = addresses, active, configured
 		if leaf != nil {
 			info.CertificatePem = string(publicCertificate(leaf))
-			info.PublicKeyPin = base64.StdEncoding.EncodeToString(clientPin(leaf))
+			info.PublicKeyPin = base64.StdEncoding.EncodeToString(runnerPin(leaf))
 		}
 	} else {
 		info.HostAddress = s.tokens.hostAddress()
@@ -51,17 +51,17 @@ func (s *Service) GetClientEnrollment(ctx context.Context, _ *connect.Request[lg
 	return reply, nil
 }
 
-func (s *Service) SetClientAccess(_ context.Context, req *connect.Request[lgtmv1.SetClientAccessRequest]) (*connect.Response[lgtmv1.SetClientAccessResponse], error) {
+func (s *Service) SetRunnerAccess(_ context.Context, req *connect.Request[lgtmv1.SetRunnerAccessRequest]) (*connect.Response[lgtmv1.SetRunnerAccessResponse], error) {
 	if s.access == nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("Configure the dedicated server's published address on its host."))
 	}
 	if req.Msg.Address == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("Choose a network address or explicitly turn off client access."))
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("Choose a network address or explicitly turn off runner access."))
 	}
 	if err := s.access.set(req.Msg.GetAddress()); err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
-	return connect.NewResponse(&lgtmv1.SetClientAccessResponse{}), nil
+	return connect.NewResponse(&lgtmv1.SetRunnerAccessResponse{}), nil
 }
 
 // The dedicated stack keeps its original gateway port open for machine streams
@@ -100,7 +100,7 @@ func (s *Service) createInvitation(ctx context.Context, confirmed *string, sameH
 			s.access.leaf == nil || !strings.HasPrefix(*confirmed, "https://") || !slices.Contains(s.access.addresses(), *confirmed) {
 			return NewToken{}, errConfirmAddress
 		}
-		return s.tokens.issue(ctx, *confirmed, false, clientPin(s.access.leaf))
+		return s.tokens.issue(ctx, *confirmed, false, runnerPin(s.access.leaf))
 	}
 	page, _ := api.PlainPageOrigin(ctx)
 	address, err := s.tokens.joinAddress(ctx, page)

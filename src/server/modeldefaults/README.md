@@ -91,7 +91,7 @@ The pure core does not consume either grant.
 
 The caller must recheck all relationships, policy revisions, inventory, credentials, quota, and paired-task constraints in its command transaction.
 It must persist pair reservations, immutable resolutions, fallback attention history, and commands atomically.
-It must negotiate client enforcement separately for agent starts and text generation.
+It must negotiate runner enforcement separately for agent starts and text generation.
 It must persist and revalidate continuation bindings at enqueue and dispatch.
 Those operations belong to the later stages.
 
@@ -119,8 +119,8 @@ The inventory accepts an exact approved identifier at any adapter version.
 A verified alias supplies availability for its canonical registry entry.
 Both the alias and canonical identifier are checked against model-specific quota blocks.
 An alias without a mapping for its adapter version retains an unknown-identity refusal with a specific explanation.
-The launch contract supplies the approved versioned aliases to the client.
-The client selects an alias only when its live adapter version matches.
+The launch contract supplies the approved versioned aliases to the runner.
+The runner selects an alias only when its live adapter version matches.
 Its observation preserves both the raw option and the adapter version.
 The server rechecks that evidence against the registry.
 Native Claude launches use the canonical identifier directly.

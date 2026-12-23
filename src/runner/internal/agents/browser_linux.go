@@ -17,7 +17,7 @@ import (
 )
 
 // Exchange handles only a read from a development server launched by the
-// selected live start. An arbitrary listener on the client is never enough.
+// selected live start. An arbitrary listener on the runner is never enough.
 func (g *Generator) Exchange(ctx context.Context, req *linkv1.HttpExchange, body []byte) (*linkv1.HttpResponseHead, io.ReadCloser, *linkv1.CallError) {
 	denied := &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND}
 	site := req.GetDevelopmentSite()

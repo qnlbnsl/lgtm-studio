@@ -56,9 +56,9 @@ func requireNoAttachmentFile(t *testing.T, checkout string) {
 }
 
 // TestALeadStartsInTheAttachedRepositoryByItsGitInformation holds issue 2033 between the real
-// server and the real client: an attached folder is identified by its path and its root commits. A
+// server and the real runner: an attached folder is identified by its path and its root commits. A
 // fresh clone of the same repository at the same path starts a lead without any step, and a folder
-// at the path that holds another repository refuses the next lead's start with the client's
+// at the path that holds another repository refuses the next lead's start with the runner's
 // sentence. Nothing is written into the folder.
 func TestALeadStartsInTheAttachedRepositoryByItsGitInformation(t *testing.T) {
 	t.Parallel()
@@ -77,7 +77,7 @@ func TestALeadStartsInTheAttachedRepositoryByItsGitInformation(t *testing.T) {
 	f.log.wait(t, sprintSixWait, "the lead in another repository to fail", refused,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_FOLDER_CHANGED, true, false))
 	const sentence = "The folder at this path holds another repository."
-	waitFor(t, sprintSixWait, "the failure note with the client's sentence", func() bool {
+	waitFor(t, sprintSixWait, "the failure note with the runner's sentence", func() bool {
 		for _, item := range f.thread(t, refused) {
 			if item.GetNote().GetKind() == webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED &&
 				item.GetNote().GetSubject() == sentence {
@@ -90,9 +90,9 @@ func TestALeadStartsInTheAttachedRepositoryByItsGitInformation(t *testing.T) {
 }
 
 // TestATerminalOpensInTheAttachedRepositoryByItsGitInformation holds issue 2033 for a terminal
-// between the real server and the real client: a repository's terminal opens in a fresh clone of the
+// between the real server and the real runner: a repository's terminal opens in a fresh clone of the
 // attached folder at its path, and a folder there that holds another repository, or none, is
-// refused with the client's sentence of the fault, apart from a missing checkout, and no shell runs.
+// refused with the runner's sentence of the fault, apart from a missing checkout, and no shell runs.
 func TestATerminalOpensInTheAttachedRepositoryByItsGitInformation(t *testing.T) {
 	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0)
@@ -152,7 +152,7 @@ UPDATE repositories SET root_commits = '{}', first_commit = NULL WHERE id IN (SE
 }
 
 // TestAStartRecordsTheRootsOfAFolderAttachedWithoutThem holds rule 3 of issue 2033 between the real
-// server and the real client: a folder that the server holds without roots, as Make leaves it, gained
+// server and the real runner: a folder that the server holds without roots, as Make leaves it, gained
 // commits from a terminal. The next lead starts there, and its start report records the folder's
 // roots in the folder's and the repository's rows. A shallow clone at the path starts a lead without
 // roots, and its roots are recorded by the first start after it was deepened.

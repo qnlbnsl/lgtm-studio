@@ -11,7 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// Tests of the client's part of sprint B of the design of 2026-12-02 about the rest of the website
+// Tests of the runner's part of sprint B of the design of 2026-12-02 about the rest of the website
 // (s2-rest-B-C): the identity in an agent's environment, Claude Code's credit setting, the agent
 // limit of the machine's standing, and GenerateText.
 
@@ -38,12 +38,12 @@ func TestGitIdentityInTheAgentsEnvironment(t *testing.T) {
 		t.Error("a start without an identity changed the environment")
 	}
 
-	// A runner without a chosen environment passes the client's own, with the identity.
+	// An agent supervisor without a chosen environment passes the runner's own, with the identity.
 	t.Setenv("LGTM_TEST_IDENTITY_MARK", "kept")
 	own, ok := guardEnvironment(withGitIdentity(nil, identity, ""), adapterLaunch{})
 	if !ok || !slices.Contains(own, "GIT_COMMITTER_EMAIL=1+maya@users.noreply.github.com") ||
 		!slices.Contains(own, "PATH="+os.Getenv("PATH")) {
-		t.Fatalf("the client's own environment did not carry the identity: %q", own)
+		t.Fatalf("the runner's own environment did not carry the identity: %q", own)
 	}
 }
 

@@ -78,7 +78,7 @@ func TestCoordinatedClaudeRenewal(t *testing.T) {
 			doc, ok := registryhome.Decode(resp.GetSessionDocument())
 			session, valid := registryhome.ReadClaudeSession(doc.Files[registryhome.ClaudeProfile])
 			if !ok || !valid || session.AccessToken != "next" || session.RefreshToken != "" || resp.Revision != 2 || resp.LoginRevision != 1 || resp.RenewalId != "" {
-				t.Fatal("client did not get the rotated access-only profile")
+				t.Fatal("runner did not get the rotated access-only profile")
 			}
 		}
 	})

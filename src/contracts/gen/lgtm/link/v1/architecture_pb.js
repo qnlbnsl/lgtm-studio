@@ -1,14 +1,14 @@
-// The Architecture analysis between a server and a client.
+// The Architecture analysis between a server and a runner.
 //
-// The owner decided on 2026-12-15 that the client that holds a checkout scans it for Architecture,
+// The owner decided on 2026-12-15 that the runner that holds a checkout scans it for Architecture,
 // on demand and never at import. The scan reads tracked files of the working tree. It runs no
 // repository script, no build and no package manager, and it never reads a file that Git ignores.
-// It writes nothing into the checkout. It keeps its results in the client's state folder.
+// It writes nothing into the checkout. It keeps its results in the runner's state folder.
 //
 // A scan can take longer than a machine call may wait for its reply, and its result is larger than
 // one message. The server therefore starts a scan with one call that answers at once, asks for its
 // progress with further calls, and reads the finished result in parts. A scan belongs to the job
-// that the server names. A client that restarts forgets its running scans, and the server then
+// that the server names. A runner that restarts forgets its running scans, and the server then
 // fails the job so that the person can try again.
 //
 // The dedicated Architecture agent has the tool set AGENT_TOOL_SET_ARCHITECTURE. It has no folder
@@ -295,7 +295,7 @@ export const ArchitectureScanStateSchema = /*@__PURE__*/
   enumDesc(file_lgtm_link_v1_architecture, 0);
 
 /**
- * ArchitectureScanState is where a scan stands on its client.
+ * ArchitectureScanState is where a scan stands on its runner.
  *
  * @generated from enum lgtm.link.v1.ArchitectureScanState
  */

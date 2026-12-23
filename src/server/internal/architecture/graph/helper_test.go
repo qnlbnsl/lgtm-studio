@@ -91,8 +91,8 @@ func shopScan() *linkv1.ArchitectureScan {
 		scanSymbol("listOrders", "function", 12, 20, true, ""),
 		scanSymbol("charge", "function", 36, 44, true, ""),
 	}
-	clientTest := add(scanFile("web/src/api/client.test.ts", catTest, "typescript", "web", 30))
-	clientTest.Imports = []*linkv1.ArchitectureScanImport{scanImport("./client", 1, "web/src/api/client.ts")}
+	runnerTest := add(scanFile("web/src/api/client.test.ts", catTest, "typescript", "web", 30))
+	runnerTest.Imports = []*linkv1.ArchitectureScanImport{scanImport("./client", 1, "web/src/api/client.ts")}
 	add(scanFile("web/public/logo.png", catAsset, "", "", 0)).Skipped = "binary"
 
 	// The server.
@@ -224,7 +224,7 @@ func shopPlan() *lgtmv1.ArchitecturePlan {
 			{Id: "legacy", Label: "Old order code", Kind: feature, Status: statusLegacy, Summary: "The order code from before the rewrite.", Paths: []string{"server/legacy/**"}},
 			{Id: "web", Label: "Shop website", Kind: interfaceKind, Summary: "The screens that a customer uses.", Paths: []string{"web/**"}},
 			{Id: "web.screens", Parent: "web", Label: "Customer screens", Kind: interfaceKind, Summary: "The screens.", Paths: []string{"web/src/screens/*.tsx"}},
-			{Id: "web.api", Parent: "web", Label: "Server client", Kind: feature, Summary: "The calls of the server.", Paths: []string{"web/src/api/**"}},
+			{Id: "web.api", Parent: "web", Label: "Server runner", Kind: feature, Summary: "The calls of the server.", Paths: []string{"web/src/api/**"}},
 			{Id: "tooling", Label: "Build scripts", Kind: lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_TOOLING, Summary: "The scripts of the build.", Paths: []string{"scripts/**"}},
 		},
 		Links: []*lgtmv1.ArchitecturePlanLink{
@@ -259,7 +259,7 @@ func shopGraph(t testing.TB, corrections ...*lgtmv1.ArchitectureCorrection) *Gra
 	t.Helper()
 	g, err := Build(Input{
 		ID: "graph-1", RepositoryID: "repo-1", JobID: "job-1", CreatedAt: time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC),
-		Scan: shopScan(), Plan: shopPlan(), AgentReviewed: true, Corrections: corrections, ClientID: "client-1", ClientName: "laptop",
+		Scan: shopScan(), Plan: shopPlan(), AgentReviewed: true, Corrections: corrections, RunnerID: "runner-1", RunnerName: "laptop",
 	})
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)

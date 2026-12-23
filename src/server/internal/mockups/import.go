@@ -37,7 +37,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	}
 	inv := scan()
 	if inv == nil {
-		return "", "Studio could not scan the import checkout. Reconnect the client and retry.", nil
+		return "", "Studio could not scan the import checkout. Reconnect the runner and retry.", nil
 	}
 	if branch == "" || inv.Branch != branch || !validCommit(inv.Head) || inv.Changed {
 		return "", "Commit the import on its own branch and leave the working tree clean.", nil
@@ -166,7 +166,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		saved, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitSetup{CommitSetup: setup}}})
 		commit := saved.Reply.GetCommitSetup().GetCommit()
 		if err != nil || !validCommit(commit) {
-			return "", "Studio could not commit .lgtm/studio.json. Check the client version, Git identity and import worktree before retrying.", nil
+			return "", "Studio could not commit .lgtm/studio.json. Check the runner version, Git identity and import worktree before retrying.", nil
 		}
 		inv = scan()
 		if inv == nil || importscope.SetupProblem(inv) != "" || inv.Changed || inv.Head != commit || inv.Branch != branch || inv.Source != setup.Head || inv.Summary != summary {

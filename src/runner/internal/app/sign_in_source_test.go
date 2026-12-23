@@ -10,7 +10,7 @@ import (
 
 // TestSignInSourceReadsTheAgentsFile checks issue 1791: the guard takes CLAUDE_CONFIG_DIR away from
 // every agent, so an agent's Claude Code reads the sign-in file in the folder .claude of its home
-// folder. The output filter must screen that file, also when the client's service names another
+// folder. The output filter must screen that file, also when the runner's service names another
 // folder in CLAUDE_CONFIG_DIR.
 func TestSignInSourceReadsTheAgentsFile(t *testing.T) {
 	t.Parallel()

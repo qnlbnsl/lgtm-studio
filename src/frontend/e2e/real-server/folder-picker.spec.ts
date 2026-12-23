@@ -3,7 +3,7 @@ import { exact, signIn } from './support';
 
 // The normal real-server project has one desktop viewport. This spec also runs the complete walk on a phone.
 for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]] as const) {
- test(`the Go client folder picker navigates, adds and distinguishes missing paths on ${name}`, async ({ page, request }) => {
+ test(`the Go runner folder picker navigates, adds and distinguishes missing paths on ${name}`, async ({ page, request }) => {
   await page.setViewportSize({ width, height });
   await signIn(page, '/setup');
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
@@ -52,7 +52,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
  });
 }
 
-test('the Go client picker shows a disconnected client plainly', async ({ page, request }) => {
+test('the Go runner picker shows a disconnected runner plainly', async ({ page, request }) => {
  await page.setViewportSize({ width: 1440, height: 900 });
  await signIn(page, '/setup');
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();

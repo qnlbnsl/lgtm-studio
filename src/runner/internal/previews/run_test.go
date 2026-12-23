@@ -365,7 +365,7 @@ func TestPreviewStartRefusesWhileStopCleansUp(t *testing.T) {
 	}
 }
 
-// G2, the client's half: a preview goes from starting to running, answers on loopback, and its stop
+// G2, the runner's half: a preview goes from starting to running, answers on loopback, and its stop
 // ends its process group and reports it stopped.
 func TestPreviewRunsAndStops(t *testing.T) {
 	// Serial. Stopping the preview signals the server and its whole process group.

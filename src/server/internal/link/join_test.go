@@ -121,7 +121,7 @@ func (e *env) machineCount(t *testing.T) int64 {
 
 func (e *env) tokenState(t *testing.T) string {
 	t.Helper()
-	return storetest.Scalar[string](t, e.obs, "SELECT COALESCE(string_agg(row_to_json(c)::text, ';' ORDER BY id), '') FROM client_join_tokens c")
+	return storetest.Scalar[string](t, e.obs, "SELECT COALESCE(string_agg(row_to_json(c)::text, ';' ORDER BY id), '') FROM runner_join_tokens c")
 }
 
 func requireCode(t *testing.T, what string, err error, want connect.Code) *connect.Error {
@@ -225,11 +225,11 @@ func TestJoinRefusalMetadata(t *testing.T) {
 			return request(other, keyOf(0x31), "box")
 		}},
 		{"token_expired", func(t *testing.T, e *env, tok machines.NewToken, msg *linkv1.JoinToken) *connect.Request[linkv1.JoinRequest] {
-			storetest.Exec(t, e.obs, `UPDATE client_join_tokens SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, tok.ID)
+			storetest.Exec(t, e.obs, `UPDATE runner_join_tokens SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, tok.ID)
 			return request(msg, keyOf(0x31), "box")
 		}},
 		{"token_revoked", func(t *testing.T, e *env, tok machines.NewToken, msg *linkv1.JoinToken) *connect.Request[linkv1.JoinRequest] {
-			storetest.Exec(t, e.obs, `UPDATE client_join_tokens SET revoked_at = clock_timestamp() WHERE id = $1`, tok.ID)
+			storetest.Exec(t, e.obs, `UPDATE runner_join_tokens SET revoked_at = clock_timestamp() WHERE id = $1`, tok.ID)
 			return request(msg, keyOf(0x31), "box")
 		}},
 		{"token_used", func(t *testing.T, e *env, tok machines.NewToken, msg *linkv1.JoinToken) *connect.Request[linkv1.JoinRequest] {
@@ -370,7 +370,7 @@ func TestJoinValueRules(t *testing.T) {
 
 	// Every refusal comes before the host name: an expired token with a broken host name is expired.
 	_, expiredMsg := e.newToken(t)
-	storetest.Exec(t, e.obs, `UPDATE client_join_tokens SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, expiredMsg.GetTokenId())
+	storetest.Exec(t, e.obs, `UPDATE runner_join_tokens SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, expiredMsg.GetTokenId())
 	_, err = e.connect.Join(t.Context(), request(expiredMsg, keyOf(0x33), strings.Repeat("h", 256)))
 	ce := requireCode(t, "an expired token with a broken host name", err, connect.CodePermissionDenied)
 	if ce.Meta().Get(refusalKey) != "token_expired" {

@@ -3,7 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, type AgentSchema, type ThreadItemSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page, type Request } from '@playwright/test';
@@ -17,19 +17,19 @@ import { serveWebsite, test } from './support/repository-server';
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const machine = { id: 'connections-machine', name: 'Connections machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'connections-folder', clientId: machine.id, resolvedPath: '/fixture/connections' };
+const machine = { id: 'connections-machine', name: 'Connections machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'connections-folder', runnerId: machine.id, resolvedPath: '/fixture/connections' };
 const repository = { id: 'connections-repository', name: 'Connections repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'connections-project', name: 'Connections project', goal: 'Keep every watch open and still write.',
-  leadAgentId: 'connections-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'connections-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'Connections lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', holdsFolder: true, startedAt: timestampFromMs(Date.UTC(2026, 10, 29, 12)),
+  runnerId: machine.id, harness: 'claude', holdsFolder: true, startedAt: timestampFromMs(Date.UTC(2026, 10, 29, 12)),
 };
 const choice = {
-  id: 'connections-claude', clientId: machine.id, harness: lead.harness,
+  id: 'connections-claude', runnerId: machine.id, harness: lead.harness,
   result: { case: 'description', value: { signedIn: true } } as const,
 };
 const endResult = '/p/' + project.id + '/end-result';
@@ -46,7 +46,7 @@ const user = (value: string, threadRevision: bigint, turn: bigint): Item => ({
 const watchedGoal = user(project.goal, 1n, 1n);
 
 async function serveConnectionPeer(pageOrigin: string, tls: boolean) {
-  const machines = controlledAgentWatch(ClientService.method.watchClients);
+  const machines = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -132,7 +132,7 @@ async function openLead(page: Page, peer: Peer) {
   await expect.poll(() => [peer.machines, peer.repositories, peer.projects, peer.agents, peer['harness choices']]
     .map(({ attempts }) => attempts.length), { message: 'The tab opened its five workspace watches.' }).toEqual([1, 1, 1, 1, 1]);
   peer['harness choices'].attempts[0]!.send({ change: { case: 'all', value: { choices: [choice] } } });
-  peer.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
   peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [idle(2n)] } } });

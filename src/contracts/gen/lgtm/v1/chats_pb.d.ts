@@ -70,9 +70,9 @@ export declare type Chat = Message<"lgtm.v1.Chat"> & {
   signInId: string;
 
   /**
-   * @generated from field: string client_id = 11;
+   * @generated from field: string runner_id = 11;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * Present while the owner has a promotion request to answer.
@@ -231,9 +231,9 @@ export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
   /**
    * Global and explicit Studio workspace chats choose an account. Other chats inherit.
    *
-   * @generated from field: string client_id = 6;
+   * @generated from field: string runner_id = 6;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * @generated from field: string harness = 7;
@@ -272,7 +272,7 @@ export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
 
   /**
    * The owner selected a repository in Studio chat. Require a writable
-   * repository lead on the named client and enforce its permission ceiling.
+   * repository lead on the named runner and enforce its permission ceiling.
    *
    * @generated from field: bool studio_workspace = 13;
    */

@@ -10,12 +10,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-// TestKeptStartAdoption restarts the client of a machine whose keepers outlived it. The run
+// TestKeptStartAdoption restarts the runner of a machine whose keepers outlived it. The run
 // change fails no agent. The notices to a lead of the older run wait. The inventory adopts each
 // kept and living start that names the current run, so the agent keeps its state and its active
 // turn, its notices leave, and the reports of the new run apply to it. A kept start with another
 // run, a kept start whose processes are gone, and an absent start fail as "process not reported".
-// A living start that is not kept and names the agent's own older run waits for the client's
+// A living start that is not kept and names the agent's own older run waits for the runner's
 // report of its end.
 func TestKeptStartAdoption(t *testing.T) {
 	t.Parallel()
@@ -35,7 +35,7 @@ func TestKeptStartAdoption(t *testing.T) {
 		"keptDead": keptDead, "missing": missing, "endingByItself": endingByItself,
 	}
 
-	// The new client process is admitted, and its run becomes ready after the replay.
+	// The new runner process is admitted, and its run becomes ready after the replay.
 	f.admitRun(t, machine, newRun)
 	before := map[string]reportSnapshot{}
 	for name, lead := range leads {
@@ -64,7 +64,7 @@ func TestKeptStartAdoption(t *testing.T) {
 		keptHeld(keptWorking, newRun, true), keptHeld(keptIdle, newRun, true),
 		keptHeld(keptElsewhere, staleRun, true), keptHeld(keptDead, newRun, false),
 		endingByItself.held(oldRun, true),
-	), "The inventory of the restarted client did not commit.")
+	), "The inventory of the restarted runner did not commit.")
 
 	t.Run("Adopted", func(t *testing.T) {
 		// Serial. The cases share the agent fixture and its state.
@@ -103,7 +103,7 @@ SELECT state = 'failed' AND failure_reason = 'process_not_reported' AND run_id =
 			t.Error("The notice to a lead that was not kept did not wait for its resume.")
 		}
 		if f.snapshot(t, endingByItself).rows != before["endingByItself"].rows {
-			t.Error("The inventory changed a living start that was not kept, whose end the client reports.")
+			t.Error("The inventory changed a living start that was not kept, whose end the runner reports.")
 		}
 	})
 }
@@ -114,11 +114,11 @@ func keptHeld(lead reportLead, run string, alive bool) *linkv1.HeldAgentStart {
 	return held
 }
 
-// admitRun admits a stream of the given client run, as a new client process's connection does.
+// admitRun admits a stream of the given runner run, as a new runner process's connection does.
 func (f *inventoryFixture) admitRun(t *testing.T, machine, run string) {
 	t.Helper()
 	_, err := f.commands.BecomeCurrent(t.Context(), machine, recordsID(t), "127.0.0.1", link.RunAnnouncement{ID: run, FirstEventNumber: 1})
-	requireRecordsWrite(t, err, "Link could not admit the scripted client run.")
+	requireRecordsWrite(t, err, "Link could not admit the scripted runner run.")
 }
 
 func (f *inventoryFixture) deliveredNotices(t *testing.T, lead reportLead) int64 {

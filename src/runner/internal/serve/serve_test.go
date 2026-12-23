@@ -57,7 +57,7 @@ func (f *fakeStream) next(t *testing.T) *linkv1.ServeRequest {
 	case frame := <-f.up:
 		return frame
 	case <-time.After(10 * time.Second):
-		t.Fatal("no frame from the client")
+		t.Fatal("no frame from the runner")
 		return nil
 	}
 }
@@ -66,7 +66,7 @@ func (f *fakeStream) quiet(t *testing.T) {
 	t.Helper()
 	select {
 	case frame := <-f.up:
-		t.Fatalf("the client sent %v", frame)
+		t.Fatalf("the runner sent %v", frame)
 	case <-time.After(200 * time.Millisecond):
 	}
 }
@@ -134,7 +134,7 @@ func startWithOptions(t *testing.T, opts Options) (*fakeStream, string) {
 	return stream, worktree
 }
 
-// The client sends at most 8 chunks of a call that the server has not credited.
+// The runner sends at most 8 chunks of a call that the server has not credited.
 func TestBytesWaitForCredit(t *testing.T) {
 	t.Parallel()
 	stream, worktree := start(t)
@@ -203,7 +203,7 @@ func TestChangingCallsKeepReceipts(t *testing.T) {
 		break
 	}
 	if credits != 2 {
-		t.Errorf("the client credited %d chunks, want 2", credits)
+		t.Errorf("the runner credited %d chunks, want 2", credits)
 	}
 	if saved, _ := os.ReadFile(filepath.Join(worktree, "new.txt")); string(saved) != string(text) {
 		t.Error("the file does not hold the saved text")

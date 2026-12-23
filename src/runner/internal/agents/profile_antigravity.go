@@ -119,7 +119,7 @@ func writeAntigravitySettings(home, workspace, server string, level linkv1.Permi
 		for _, name := range toolNames {
 			allow = append(allow, "mcp("+server+"/"+name+")")
 		}
-		// Ask outranks the allow list. The client answers only exact calls from its grant.
+		// Ask outranks the allow list. The runner answers only exact calls from its grant.
 		ask = append(ask, "mcp(*)")
 	}
 	settings := map[string]any{}
@@ -131,7 +131,7 @@ func writeAntigravitySettings(home, workspace, server string, level linkv1.Permi
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// Owner settings can customize presentation. Launch policy and discovery sources belong to the client.
+	// Owner settings can customize presentation. Launch policy and discovery sources belong to the runner.
 	for key := range settings {
 		if !managedfiles.AntigravitySetting(key) {
 			delete(settings, key)

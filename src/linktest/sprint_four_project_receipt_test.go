@@ -117,7 +117,7 @@ func testPairedProjectRestart(t *testing.T, retryWhileOpen bool) {
 		return false
 	})
 	if newLeg.observe().hello != leg.observe().hello {
-		t.Fatal("The client did not reconnect with the original run pair after server restart.")
+		t.Fatal("The runner did not reconnect with the original run pair after server restart.")
 	}
 	held := waitForPairedFolderReport(t, newLeg, op)
 	var retry <-chan addResult
@@ -144,7 +144,7 @@ func testPairedProjectRestart(t *testing.T, retryWhileOpen bool) {
 	for _, observed := range newLeg.observe().reports {
 		if observed.folder.operationID == op.id && observed.folder.commandID == op.command {
 			if reportNumber != 0 {
-				t.Fatal("The reconnected client sent the original report more than once.")
+				t.Fatal("The reconnected runner sent the original report more than once.")
 			}
 			reportNumber = observed.folder.number
 		}
@@ -184,7 +184,7 @@ func testPairedProjectInterruption(t *testing.T) {
 		reportAppended <- number
 		select {
 		case <-interrupt:
-			return errors.New("The paired client stopped after the durable append.")
+			return errors.New("The paired runner stopped after the durable append.")
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -192,7 +192,7 @@ func testPairedProjectInterruption(t *testing.T) {
 
 	f.probe.arm(t)
 	approve(t, f.page, f.id, "Interruption fixture")
-	first := startClientExpecting(t, f.opts, 1)
+	first := startRunnerExpecting(t, f.opts, 1)
 	leg := receive(t, f.relay.legs, "the original stream with a held startup scan")
 	state := waitForCommand(t, leg, stateAction, 0)
 	waitForStoredResult(t, f.db, state, "done")
@@ -209,7 +209,7 @@ func testPairedProjectInterruption(t *testing.T) {
 	})
 	stopAtAppend()
 	first.expectExit(t, 1)
-	receive(t, leg.done, "the interrupted client's stream to close")
+	receive(t, leg.done, "the interrupted runner's stream to close")
 	if slices.Contains(leg.observe().events, number) || slices.ContainsFunc(leg.observe().results, func(result noticeResult) bool {
 		return result.id == op.command
 	}) {
@@ -224,8 +224,8 @@ func testPairedProjectInterruption(t *testing.T) {
 	for _, version := range []string{"2.0.0", "3.0.0"} {
 		drop.Store(version == "2.0.0")
 		f.probe.setVersion(t, version)
-		run := startClient(t, f.opts)
-		recoveryLeg := receive(t, f.relay.legs, "the recovering client after its append interruption")
+		run := startRunner(t, f.opts)
+		recoveryLeg := receive(t, f.relay.legs, "the recovering runner after its append interruption")
 		delivery := waitForCommand(t, recoveryLeg, folderAction, 0)
 		requireProjectCommand(t, op, delivery)
 		if delivery.attempt != command.attempt+1 {
@@ -238,7 +238,7 @@ func testPairedProjectInterruption(t *testing.T) {
 		waitFor(t, 3*time.Second, "the replayed result to pass the drop decision", func() bool { return !drop.Load() })
 		newMark := drainPairedInventory(t, &f.commandFixture, recoveryLeg, version)
 		if newMark <= watermark {
-			t.Fatal("The restarted client did not append fresh inventory beyond the original watermark.")
+			t.Fatal("The restarted runner did not append fresh inventory beyond the original watermark.")
 		}
 		final := readProjectOperation(t, f.db, "after-append")
 		if final.id != op.id || final.command != op.command || final.state != "succeeded" {
@@ -280,7 +280,7 @@ func testPairedProjectInterruption(t *testing.T) {
 func interruptedProjectWatermark(t *testing.T, f *projectFixture, op projectOperation, number uint64) uint64 {
 	t.Helper()
 	var watermark uint64
-	withClosedClientDB(t, f.opts, false, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, f.opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {
 			saved, err := commandReceipt(tx, op.command)
 			if err != nil || saved.Version != 2 || saved.State != "started" || saved.LastEventNumber != nil || len(saved.Result) != 0 {

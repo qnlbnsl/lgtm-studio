@@ -185,7 +185,7 @@ func TestSeatbeltProfile(t *testing.T) {
 	}
 	// Rows that the sandbox shows read-only: readable, and denied writing after the write deny.
 	for _, path := range []string{filepath.Join(l.home, ".ssh", "known_hosts"), filepath.Join(l.home, ".local", "bin"),
-		filepath.Join(l.home, ".cargo"), l.spec.Members[0], l.spec.ClientProgram} {
+		filepath.Join(l.home, ".cargo"), l.spec.Members[0], l.spec.RunnerProgram} {
 		at("(allow file-read* (subpath " + q(path) + "))")
 		at("(deny file-write* (subpath " + q(path) + "))")
 	}
@@ -196,7 +196,7 @@ func TestSeatbeltProfile(t *testing.T) {
 			t.Errorf("the deny of %s comes before the Git folder is allowed", name)
 		}
 	}
-	// Rule 42: the client writes .gitconfig into the agent home, and the profile denies writing it.
+	// Rule 42: the runner writes .gitconfig into the agent home, and the profile denies writing it.
 	gitconfig := filepath.Join(agentHome, ".gitconfig")
 	if data, err := os.ReadFile(gitconfig); err != nil || string(data) != "[user]\n" {
 		t.Errorf(".gitconfig in the agent home = %q, %v; want the Git settings file", data, err)
@@ -378,7 +378,7 @@ func seatbeltProbeOptions(t *testing.T) ProbeOptions {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ProbeOptions{StateFolder: state, Home: home, ClientProgram: self, SearchPath: "/usr/bin:/bin"}
+	return ProbeOptions{StateFolder: state, Home: home, RunnerProgram: self, SearchPath: "/usr/bin:/bin"}
 }
 
 // TestSeatbeltProbeWorks runs the probe under the real Seatbelt: the checks pass, the kind is

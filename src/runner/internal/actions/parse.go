@@ -1,7 +1,7 @@
 // Package actions reads and runs the GitHub Actions workflow files of a checkout. It is part 9 of
 // stage 2, sprint F, in docs/specs/2026-12-02-rest-of-the-website-design.md, "Actions".
 //
-// An action is a file in .github/workflows/ that ends in .yml or .yaml. The client reads each file
+// An action is a file in .github/workflows/ that ends in .yml or .yaml. The runner reads each file
 // with gopkg.in/yaml.v3 and returns its name, its trigger lines, its jobs with their steps, and the
 // keys that the machine does not run. A run goes through the pinned release of nektos/act on the
 // host, without containers, in a temporary worktree of the run's commit.
@@ -33,9 +33,9 @@ import (
 const (
 	// WorkflowsFolder is the folder of the action files, relative to the checkout's root.
 	WorkflowsFolder = ".github/workflows"
-	// maxFileBytes is the largest action file that the client reads.
+	// maxFileBytes is the largest action file that the runner reads.
 	maxFileBytes = 1 << 20
-	// maxFiles is the most action files of one checkout that the client reads.
+	// maxFiles is the most action files of one checkout that the runner reads.
 	maxFiles = 200
 	// maxTriggerLines is the most trigger lines of one file.
 	maxTriggerLines = 32

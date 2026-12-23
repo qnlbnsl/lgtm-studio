@@ -17,12 +17,12 @@ func TestJoinFrameDebugDoesNotLogCredentials(t *testing.T) {
 	const childOrigin = "LGTM_TEST_JOIN_FRAME_DEBUG_ORIGIN"
 	if url := os.Getenv(childOrigin); url != "" {
 		useFakeClock(t)
-		// The client may decline enrollment while payload diagnostics are enabled.
+		// The runner may decline enrollment while payload diagnostics are enabled.
 		_, _ = join(t, newFolder(t), url, goodSpec(url).text(t), "host", nil)
 		return
 	}
 
-	// Only the client runs in the child. Silence the fixture server's own frame logs
+	// Only the runner runs in the child. Silence the fixture server's own frame logs
 	// if the parent test process also inherited frame debugging.
 	previousLog := log.Writer()
 	log.SetOutput(io.Discard)

@@ -17,7 +17,7 @@ import (
 
 // The owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to host the
 // product. The plain client reaches a server at an address of the network over cleartext HTTP/2.
-func TestPlainClientReachesANetworkAddress(t *testing.T) {
+func TestPlainRunnerReachesANetworkAddress(t *testing.T) {
 	t.Parallel()
 	p := &probe{}
 	origin := servePlain(t, testnet.ListenLAN(t), p)

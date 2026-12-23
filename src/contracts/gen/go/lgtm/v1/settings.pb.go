@@ -1025,7 +1025,7 @@ type GetServerStatusResponse struct {
 	DataFolder string `protobuf:"bytes,8,opt,name=data_folder,json=dataFolder,proto3" json:"data_folder,omitempty"`
 	// The server's licence.
 	Licence string `protobuf:"bytes,9,opt,name=licence,proto3" json:"licence,omitempty"`
-	// True for SQLite with operating system protected secrets, regardless of client count.
+	// True for SQLite with operating system protected secrets, regardless of runner count.
 	LocalStorage  bool `protobuf:"varint,10,opt,name=local_storage,json=localStorage,proto3" json:"local_storage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2038,7 +2038,7 @@ type ListSessionReportsResponse struct {
 	// Total number of action groups in the selected view.
 	SuggestionCount uint32 `protobuf:"varint,8,opt,name=suggestion_count,json=suggestionCount,proto3" json:"suggestion_count,omitempty"`
 	// An empty identifier disables model review.
-	ReviewClientId string `protobuf:"bytes,9,opt,name=review_client_id,json=reviewClientId,proto3" json:"review_client_id,omitempty"`
+	ReviewRunnerId string `protobuf:"bytes,9,opt,name=review_runner_id,json=reviewRunnerId,proto3" json:"review_runner_id,omitempty"`
 	// Whether the latest optional model pass is queued, completed or unavailable.
 	ModelReviewState string `protobuf:"bytes,10,opt,name=model_review_state,json=modelReviewState,proto3" json:"model_review_state,omitempty"`
 	unknownFields    protoimpl.UnknownFields
@@ -2131,9 +2131,9 @@ func (x *ListSessionReportsResponse) GetSuggestionCount() uint32 {
 	return 0
 }
 
-func (x *ListSessionReportsResponse) GetReviewClientId() string {
+func (x *ListSessionReportsResponse) GetReviewRunnerId() string {
 	if x != nil {
-		return x.ReviewClientId
+		return x.ReviewRunnerId
 	}
 	return ""
 }
@@ -2153,7 +2153,7 @@ type ConfigureSessionReportsRequest struct {
 	// Whether to reconcile reports daily while recording is enabled.
 	AutomaticReview bool `protobuf:"varint,2,opt,name=automatic_review,json=automaticReview,proto3" json:"automatic_review,omitempty"`
 	// Explicit opt-in to run the configured text model on this machine.
-	ReviewClientId string `protobuf:"bytes,3,opt,name=review_client_id,json=reviewClientId,proto3" json:"review_client_id,omitempty"`
+	ReviewRunnerId string `protobuf:"bytes,3,opt,name=review_runner_id,json=reviewRunnerId,proto3" json:"review_runner_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2202,9 +2202,9 @@ func (x *ConfigureSessionReportsRequest) GetAutomaticReview() bool {
 	return false
 }
 
-func (x *ConfigureSessionReportsRequest) GetReviewClientId() string {
+func (x *ConfigureSessionReportsRequest) GetReviewRunnerId() string {
 	if x != nil {
-		return x.ReviewClientId
+		return x.ReviewRunnerId
 	}
 	return ""
 }
@@ -2894,13 +2894,13 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\bhas_more\x18\x06 \x01(\bR\ahasMore\x120\n" +
 	"\x14has_more_suggestions\x18\a \x01(\bR\x12hasMoreSuggestions\x12)\n" +
 	"\x10suggestion_count\x18\b \x01(\rR\x0fsuggestionCount\x12(\n" +
-	"\x10review_client_id\x18\t \x01(\tR\x0ereviewClientId\x12,\n" +
+	"\x10review_runner_id\x18\t \x01(\tR\x0ereviewRunnerId\x12,\n" +
 	"\x12model_review_state\x18\n" +
 	" \x01(\tR\x10modelReviewState\"\x8f\x01\n" +
 	"\x1eConfigureSessionReportsRequest\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12)\n" +
 	"\x10automatic_review\x18\x02 \x01(\bR\x0fautomaticReview\x12(\n" +
-	"\x10review_client_id\x18\x03 \x01(\tR\x0ereviewClientId\"!\n" +
+	"\x10review_runner_id\x18\x03 \x01(\tR\x0ereviewRunnerId\"!\n" +
 	"\x1fConfigureSessionReportsResponse\"\x98\x02\n" +
 	"\x17AddSessionReportRequest\x12\x18\n" +
 	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12&\n" +

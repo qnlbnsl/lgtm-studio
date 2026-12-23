@@ -22,7 +22,7 @@ import (
 
 // Check I10 of the isolation of agents (stage 2, part 12, sprint B), in
 // docs/specs/2026-12-02-isolation-of-agents-design.md, "How part 12 is proven done". The real
-// server and client run every agent in a real bubblewrap with the system's pasta joined to its own
+// server and runner run every agent in a real bubblewrap with the system's pasta joined to its own
 // network namespace (rules 52 to 57).
 //
 // The browser half, the row "Private network" on the Machines page, is the website item's spec
@@ -34,10 +34,10 @@ const isolationSystemPasta = "/usr/bin/pasta"
 
 // I10. The test opens a server on the machine's loopback, and a scripted agent's connection to it
 // fails. A second agent's server is unreachable from the first. A fetch of a server on another
-// address of the machine returns. The server shows the private network as "Works". A client whose
+// address of the machine returns. The server shows the private network as "Works". A runner whose
 // pasta is removed shows "Missing", and its agents still start, on the shared network of rule 24.
 //
-// The check restarts the client once and starts three agents, so it takes longer than 20 seconds.
+// The check restarts the runner once and starts three agents, so it takes longer than 20 seconds.
 func TestIsolationPrivateNetwork(t *testing.T) {
 	t.Parallel()
 	const goalA, goalB = "isolation network first goal", "isolation network second goal"
@@ -90,11 +90,11 @@ func TestIsolationPrivateNetwork(t *testing.T) {
 		return f.config(id, start)
 	}
 
-	probed := f.isolation(t, "a working private network of the machine", func(i *webv1.ClientIsolation) bool {
-		return i.GetState() == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS &&
-			i.GetPrivateNetwork() != webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_UNSPECIFIED
+	probed := f.isolation(t, "a working private network of the machine", func(i *webv1.RunnerIsolation) bool {
+		return i.GetState() == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS &&
+			i.GetPrivateNetwork() != webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_UNSPECIFIED
 	})
-	if probed.GetPrivateNetwork() != webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS {
+	if probed.GetPrivateNetwork() != webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS {
 		t.Fatalf("The machine's private network shows %s, want Works with the system's pasta.", probed.GetPrivateNetwork())
 	}
 
@@ -131,22 +131,30 @@ func TestIsolationPrivateNetwork(t *testing.T) {
 		f.stopAndWait(t, lead)
 	}
 
-	// A client whose pasta is removed probes "Missing" and runs its agents on the shared network.
+	// A runner whose pasta is removed probes "Missing" and runs its agents on the shared network.
 	f.run.stop(t)
 	f.opts.Runner.Pasta = filepath.Join(t.TempDir(), "pasta")
-	f.run = startClient(t, f.opts)
-	f.leg = f.nextWelcomed(t, "the stream of the client without pasta")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
-	missing := f.isolation(t, "the private network of the machine without pasta", func(i *webv1.ClientIsolation) bool {
-		return i.GetPrivateNetwork() == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_MISSING
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the stream of the runner without pasta")
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
+	missing := f.isolation(t, "the private network of the machine without pasta", func(i *webv1.RunnerIsolation) bool {
+		return i.GetPrivateNetwork() == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_MISSING
 	})
-	if missing.GetState() != webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS {
+	if missing.GetState() != webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS {
 		t.Fatalf("The machine without pasta shows its isolation as %s, want Works.", missing.GetState())
 	}
 	text := "isolation network resume"
-	if _, err := f.resume(t, leadA, &text); err != nil {
-		t.Fatalf("The resume of the first agent on the machine without pasta was refused (%s).", connect.CodeOf(err))
-	}
+	// The restarted machine checks its running agents before the server accepts a start.
+	waitFor(t, sprintSixWait, "the restarted machine to accept the resume", func() bool {
+		_, err := f.resume(t, leadA, &text)
+		if connect.CodeOf(err) == connect.CodeUnavailable {
+			return false
+		}
+		if err != nil {
+			t.Fatalf("The resume of the first agent on the machine without pasta was refused (%s).", connect.CodeOf(err))
+		}
+		return true
+	})
 	shared := f.outcomes(t, f.nextStart(t, leadA, 1), "shared")
 	requireOutcomes(t, shared, "")
 	if shared[0].Text != token {

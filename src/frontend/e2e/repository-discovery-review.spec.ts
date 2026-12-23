@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { ClientSchema, ClientState } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import {
@@ -20,8 +20,8 @@ const workspaceTest = test.extend<{
     const web = await serveWebsite(website);
     try {
       const server = await serveRepositoryDiscovery(web.origin, { services: [ProjectService.typeName] }, [
-        create(ClientSchema, {
-          id: workerId, name: 'Review worker', state: ClientState.ONLINE, agentLimit: 3,
+        create(RunnerSchema, {
+          id: workerId, name: 'Review worker', state: RunnerState.ONLINE, agentLimit: 3,
           harnessesScanned: true, harnesses: [{ harness: 'codex', version: watchedVersion }],
         }),
       ]);

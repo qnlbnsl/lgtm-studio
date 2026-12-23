@@ -9,7 +9,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -24,15 +24,15 @@ const exact = { exact: true };
 const hour = 3_600_000;
 const now = Date.now();
 
-const machine = { id: 'tg-machine', name: 'Gate machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'tg-folder', clientId: machine.id, resolvedPath: '/fixture/gates' };
+const machine = { id: 'tg-machine', name: 'Gate machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'tg-folder', runnerId: machine.id, resolvedPath: '/fixture/gates' };
 const repository = { id: 'tg-repo', name: 'Gate repository', folders: [folder] };
 const project = {
   id: 'tg-project', name: 'Gate project', goal: 'Name the teams and the gates.', leadAgentId: 'tg-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const root = `/p/${project.id}`;
-const agentBase = { projectId: project.id, clientId: machine.id, harness: 'claude', threadRevision: 1n };
+const agentBase = { projectId: project.id, runnerId: machine.id, harness: 'claude', threadRevision: 1n };
 // The server names a lead's team by the lead, and a worker's team by the lead that started it.
 const lead = { ...agentBase, id: project.leadAgentId, name: 'Project lead', role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, teamId: project.leadAgentId };
 const builder = { ...agentBase, id: 'tg-builder', name: 'Builder 1', role: AgentRole.BUILDER, state: AgentState.WORKING, startedByAgentId: lead.id, teamId: lead.id };
@@ -112,8 +112,8 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

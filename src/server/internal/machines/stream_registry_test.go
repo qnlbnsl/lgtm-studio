@@ -21,7 +21,7 @@ func TestApplyFactsAndHarnesses(t *testing.T) {
 	e := newRegEnv(t)
 	m := e.create(t, 1, "station", true)
 	other := e.create(t, 2, "other", false)
-	facts := &linkv1.Facts{Os: "Linux", Cores: 9, MemoryBytes: 12 << 30, ClientVersion: "1.2", Workspace: "~/work", AgentLimit: 3}
+	facts := &linkv1.Facts{Os: "Linux", Cores: 9, MemoryBytes: 12 << 30, RunnerVersion: "1.2", Workspace: "~/work", AgentLimit: 3}
 	inventory := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
 		{Name: "codex", Version: proto.String("")},
 		{Name: "claude"},

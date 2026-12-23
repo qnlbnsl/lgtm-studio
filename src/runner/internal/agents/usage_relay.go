@@ -28,22 +28,22 @@ import (
 // The usage relay of a Codex start.
 //
 // The pinned Codex adapter 2.12.1 merges Codex's account/rateLimits/updated into its own state and
-// sends no ACP event for it. The runner therefore points the adapter's CODEX_PATH at a small script
-// in a private folder of the start, which runs the client executable in the role usage-relay. The
+// sends no ACP event for it. The agent supervisor therefore points the adapter's CODEX_PATH at a small script
+// in a private folder of the start, which runs the runner executable in the role usage-relay. The
 // relay verifies the pinned Codex program by its digest and runs it with the adapter's arguments
 // and pipes. It copies every byte of Codex's output to the adapter unchanged, and reads only the
 // complete lines of two allowlisted notifications, each at most 64 kibibytes: a limit update and an
-// account update. It sends them to the runner over a socket in a private folder, after the start's
+// account update. It sends them to the agent supervisor over a socket in a private folder, after the start's
 // token. A failure to observe leaves the forwarding intact, and the relay logs no frame. The
 // socket's place and token are in a private file beside the script, and Codex receives none of
 // them.
 //
-// The runner turns a limit update into a sparse reading of the start's bound account. An account
+// The agent supervisor turns a limit update into a sparse reading of the start's bound account. An account
 // update means that Codex's sign-in changed under the session: later limit updates of that
-// process are dropped, because the runner cannot bind them again to a verified account.
+// process are dropped, because the agent supervisor cannot bind them again to a verified account.
 
 const (
-	// UsageRelayRole is the client executable's role of the usage relay.
+	// UsageRelayRole is the runner executable's role of the usage relay.
 	UsageRelayRole = "usage-relay"
 
 	usageRelayConfig     = "relay.json"
@@ -279,7 +279,7 @@ type usageRelayStart struct {
 }
 
 // prepareCodexRelay points a Codex start's adapter at the relay. A start without a bound account,
-// without a verified Codex program or without the client executable runs Codex directly. It
+// without a verified Codex program or without the runner executable runs Codex directly. It
 // returns the removal of the relay's folder, which the start calls when it ends.
 func (r *Runner) prepareCodexRelay(launch *adapterLaunch, limits func(*linkv1.AccountLimitReading)) func() {
 	if limits == nil || launch.CodexOverride == "" || !filepath.IsAbs(r.opts.HelperExecutable) {
@@ -338,7 +338,7 @@ func (r *Runner) prepareCodexRelay(launch *adapterLaunch, limits func(*linkv1.Ac
 		box := *launch.Sandbox
 		box.RelaySocket = socket
 		if box.GlobalChat {
-			box.ClientProgram = r.opts.HelperExecutable
+			box.RunnerProgram = r.opts.HelperExecutable
 		}
 		launch.Sandbox = &box
 	}

@@ -134,7 +134,7 @@ func repositoryExists(ctx context.Context, q machines.Querier, repositoryID stri
 type folder struct {
 	id, repositoryID, machineID, path string
 	// roots are the root commits that the server stored for the folder, which name it to its
-	// client (issue 2033).
+	// runner (issue 2033).
 	roots []string
 }
 

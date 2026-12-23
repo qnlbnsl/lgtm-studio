@@ -1,12 +1,12 @@
-// Stage 2, part 11, item s2-tests-web: the testing client on the website, against a scripted server that offers the
-// TestService. The roles and slots of a machine, a runner's facts, the project's Actions tab with real runs and a run's
+// Stage 2, part 11, item s2-tests-web: the testing runner on the website, against a scripted server that offers the
+// TestService. The roles and slots of a machine, an agent supervisor's facts, the project's Actions tab with real runs and a run's
 // page, "Waiting for tests", the repository's Tests view with the approved definition, proposals and budgets, and the
 // bell's entries of a proposal and of a failed run of the owner.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema, type SetClientRolesRequest } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, type ApproveRunnerRequest, type RunnerSchema, type SetRunnerRolesRequest } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -18,7 +18,7 @@ import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
-type ClientInit = MessageInitShape<typeof ClientSchema>;
+type RunnerInit = MessageInitShape<typeof RunnerSchema>;
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Run = MessageInitShape<typeof TestRunSchema>;
 const exact = { exact: true };
@@ -33,26 +33,26 @@ const OWNER_RUN = '0193a000-0000-7000-8000-000000000004';
 const PROPOSAL = '0193a000-0000-7000-8000-000000000005';
 const BROKEN = '0193a000-0000-7000-8000-000000000006';
 
-const desk: ClientInit = {
-  id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, os: 'linux', cores: 8, memoryGigabytes: 32,
+const desk: RunnerInit = {
+  id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE, agentLimit: 4, os: 'linux', cores: 8, memoryGigabytes: 32,
   harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }], runsAgents: true, runsTests: false,
 };
-const runner: ClientInit = {
-  id: 'runner', name: 'Test runner', state: ClientState.ONLINE, agentLimit: 4, os: 'linux', cores: 12, memoryGigabytes: 64,
+const runner: RunnerInit = {
+  id: 'runner', name: 'Test runner', state: RunnerState.ONLINE, agentLimit: 4, os: 'linux', cores: 12, memoryGigabytes: 64,
   harnessesScanned: true, harnesses: [], runsAgents: false, runsTests: true, testSlots: 6, arch: 'amd64',
   testTools: [{ harness: 'go', version: '1.25.4' }, { harness: 'node', version: '22.11.0' }], testMemoryCap: false,
 };
-const joiner: ClientInit = {
-  id: 'joiner', name: 'build-box.example', state: ClientState.WAITING_FOR_APPROVAL, os: 'linux', cores: 16, memoryGigabytes: 64, tokenId: 'token-1',
+const joiner: RunnerInit = {
+  id: 'joiner', name: 'build-box.example', state: RunnerState.WAITING_FOR_APPROVAL, os: 'linux', cores: 16, memoryGigabytes: 64, tokenId: 'token-1',
 };
-const folder = { id: 'tests-folder', clientId: desk.id, resolvedPath: '/fixture/tests' };
+const folder = { id: 'tests-folder', runnerId: desk.id, resolvedPath: '/fixture/tests' };
 const repository = { id: REPO, name: 'Tests repository', mainBranch: 'main', folders: [folder] };
 const project = {
   importRequestId: 'import-test-request', id: PROJECT, name: 'Tests project', goal: 'Run the tests.', leadAgentId: 'tests-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: desk.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: desk.id,
 };
 const lead: Agent = {
-  id: project.leadAgentId, name: 'Tests lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, clientId: desk.id,
+  id: project.leadAgentId, name: 'Tests lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, runnerId: desk.id,
   harness: 'claude', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, state: AgentState.WORKING, threadRevision: 1n, startedAt: ts(NOW - 30 * MIN),
 };
 const builder: Agent = {
@@ -63,24 +63,24 @@ const openRun: Run = {
   id: RUN, repositoryId: REPO, projectId: PROJECT, agentId: builder.id, scope: TestScope.CHANGED, commit: 'a1b2c3d4e5f6', treeId: 'f'.repeat(40),
   withChanges: true, state: TestRunState.RUNNING, createdAt: ts(NOW - 2 * MIN), items: 10, itemsDone: 3, itemsFailed: 0,
   legs: [
-    { suiteKey: 'go', os: 'linux', state: TestLegState.RUNNING, items: 10, parts: [{ id: 'part-1', clientId: runner.id, state: TestPartState.RUNNING, items: 10, itemsDone: 3 }] },
+    { suiteKey: 'go', os: 'linux', state: TestLegState.RUNNING, items: 10, parts: [{ id: 'part-1', runnerId: runner.id, state: TestPartState.RUNNING, items: 10, itemsDone: 3 }] },
     { suiteKey: 'go', os: 'macos', state: TestLegState.NO_MACHINE_FITS, unmet: [{ kind: TestNeedKind.OS, value: 'macos' }, { kind: TestNeedKind.TOOL, value: 'cargo' }] },
   ],
 };
 const failedRun: Run = {
   ...openRun, state: TestRunState.FAILED, finishedAt: ts(NOW - MIN), itemsDone: 10, itemsFailed: 1, testMilliseconds: 12_400n, wallMilliseconds: 8_100n,
   legs: [
-    { ...openRun.legs![0]!, state: TestLegState.FAILED, itemsFailed: 1, testMilliseconds: 12_400n, parts: [{ id: 'part-1', clientId: runner.id, state: TestPartState.FINISHED, items: 10, itemsDone: 10, wallMilliseconds: 8_100n }] },
+    { ...openRun.legs![0]!, state: TestLegState.FAILED, itemsFailed: 1, testMilliseconds: 12_400n, parts: [{ id: 'part-1', runnerId: runner.id, state: TestPartState.FINISHED, items: 10, itemsDone: 10, wallMilliseconds: 8_100n }] },
     openRun.legs![1]!,
   ],
 };
 const runPage: MessageInitShape<typeof GetTestRunResponseSchema> = {
   run: failedRun,
-  failed: [{ suiteKey: 'go', os: 'linux', item: 'example.com/app/store TestSaveTwice', outcome: TestResultOutcome.FAILED, durationMilliseconds: 1_300, output: 'store_test.go:41: expected 2 rows, got 3', clientId: runner.id }],
-  overBudget: [{ suiteKey: 'go', os: 'linux', item: 'example.com/app/web TestSlowPage', outcome: TestResultOutcome.PASSED, durationMilliseconds: 24_500, budgetMilliseconds: 20_000, clientId: runner.id }],
+  failed: [{ suiteKey: 'go', os: 'linux', item: 'example.com/app/store TestSaveTwice', outcome: TestResultOutcome.FAILED, durationMilliseconds: 1_300, output: 'store_test.go:41: expected 2 rows, got 3', runnerId: runner.id }],
+  overBudget: [{ suiteKey: 'go', os: 'linux', item: 'example.com/app/web TestSlowPage', outcome: TestResultOutcome.PASSED, durationMilliseconds: 24_500, budgetMilliseconds: 20_000, runnerId: runner.id }],
   slowest: [
-    { suiteKey: 'go', os: 'linux', item: 'example.com/app/web TestSlowPage', outcome: TestResultOutcome.PASSED, durationMilliseconds: 24_500, clientId: runner.id },
-    { suiteKey: 'go', os: 'linux', item: 'example.com/app/store TestSaveTwice', outcome: TestResultOutcome.FAILED, durationMilliseconds: 1_300, clientId: runner.id },
+    { suiteKey: 'go', os: 'linux', item: 'example.com/app/web TestSlowPage', outcome: TestResultOutcome.PASSED, durationMilliseconds: 24_500, runnerId: runner.id },
+    { suiteKey: 'go', os: 'linux', item: 'example.com/app/store TestSaveTwice', outcome: TestResultOutcome.FAILED, durationMilliseconds: 1_300, runnerId: runner.id },
   ],
 };
 const approved = '{"suites":[{"key":"go","kind":"go","go":{"race":true}}]}';
@@ -100,11 +100,11 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function peer(pageOrigin: string) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
-  const clients = controlledWatch<{ change: { case: 'all'; value: { clients: ClientInit[] } } }>();
+  const clients = controlledWatch<{ change: { case: 'all'; value: { runners: RunnerInit[] } } }>();
   const runs = controlledWatch<MessageInitShape<typeof WatchTestRunsResponseSchema>>();
   const bell = controlledWatch<MessageInitShape<typeof WatchTestBellResponseSchema>>();
   const calls = {
-    approve: [] as ApproveClientRequest[], roles: [] as SetClientRolesRequest[], watchRuns: [] as WatchTestRunsRequest[],
+    approve: [] as ApproveRunnerRequest[], roles: [] as SetRunnerRolesRequest[], watchRuns: [] as WatchTestRunsRequest[],
     stop: [] as { body: StopTestRunRequest; key: string | null }[], getRun: [] as string[], settings: 0,
     decide: [] as { body: DecideTestProposalRequest; key: string | null }[], budgets: [] as { body: SetTestBudgetsRequest; key: string | null }[],
   };
@@ -115,9 +115,9 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, TestService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));
-      router.rpc(ClientService.method.approveClient, (body) => { calls.approve.push(body); return {}; });
-      router.rpc(ClientService.method.setClientRoles, (body) => { calls.roles.push(body); return {}; });
+      router.rpc(RunnerService.method.watchRunners, (_, { signal }) => clients.read(signal));
+      router.rpc(RunnerService.method.approveRunner, (body) => { calls.approve.push(body); return {}; });
+      router.rpc(RunnerService.method.setRunnerRoles, (body) => { calls.roles.push(body); return {}; });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [repository] } } };
         await untilAborted(signal);
@@ -161,11 +161,11 @@ const testingTest = test.extend<{ rig: Rig }>({
 });
 testingTest.use({ ignoreHTTPSErrors: true });
 
-async function enter(page: Page, rig: Rig, path: string, agents: Agent[] = [lead, builder], machines: ClientInit[] = [desk, runner]) {
+async function enter(page: Page, rig: Rig, path: string, agents: Agent[] = [lead, builder], machines: RunnerInit[] = [desk, runner]) {
   await page.goto(`${rig.websiteOrigin}/#${path}`);
   // The website is built and started for each test, which takes longer than the default poll on a loaded machine.
   await expect.poll(() => rig.clients.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  rig.clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: machines } } });
+  rig.clients.attempts.at(-1)!.send({ change: { case: 'all', value: { runners: machines } } });
   await expect.poll(() => rig.agents.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
   rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents } } });
 }
@@ -196,7 +196,7 @@ testingTest('a machine joins for tests only, and a runner shows its processor ty
   await expect(waiting.getByRole('button', { name: 'Approve as Build-box', ...exact })).toBeDisabled();
   await testsSwitch.click();
   await waiting.getByRole('button', { name: 'Approve as Build-box', ...exact }).click();
-  const approval = await recorded(rig.calls.approve, 0, 'ApproveClient reached the server.');
+  const approval = await recorded(rig.calls.approve, 0, 'ApproveRunner reached the server.');
   expect(approval).toMatchObject({ id: joiner.id, name: 'Build-box', runsAgents: false, runsTests: true });
 
   // A runner's row says what it is. A machine for agents only says nothing of tests.

@@ -285,7 +285,7 @@ func TestOpenStoreCreatesSyncedPrivateFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if info.Mode().Perm() != 0o600 || !info.Mode().IsRegular() {
-		t.Errorf("client.db has mode %v", info.Mode())
+		t.Errorf("runner.db has mode %v", info.Mode())
 	}
 	if s.Next() != 1 {
 		t.Errorf("Next is %d", s.Next())

@@ -7,7 +7,7 @@ export LC_ALL=C
 
 # The server fills this line in when it hands the installer out: the SHA-256 of each file that the
 # installer then downloads from the same server. A copy in a checkout keeps it empty and builds the
-# client from the checkout (issue 1661).
+# runner from the checkout (issue 1661).
 served_sha256=''
 
 fail() {
@@ -190,8 +190,8 @@ download() {
     [[ $sum == "$want" ]] || fail "$name from $server did not match the checksum that this installer carries."
 }
 
-# The server hands out the client for these systems and processors.
-client_platform() {
+# The server hands out the runner for these systems and processors.
+runner_platform() {
     local arch
     arch=$(uname -m 2>/dev/null) || return 1
     case "$os/$arch" in
@@ -219,7 +219,7 @@ install_served_act() {
     tmp_act_bin=''
 }
 
-# The installed client finds its pinned runner beside its own program. deploy/act.sha256 pins the
+# The installed runner finds its pinned runner beside its own program. deploy/act.sha256 pins the
 # release archive of each platform in the layout of sha256sum, and the server's image reads the same
 # file (deploy/server.Dockerfile).
 install_act() {
@@ -263,7 +263,7 @@ usage() {
     exit 2
 }
 
-# The client refuses these names in agent_environment, and so does the installer: the search
+# The runner refuses these names in agent_environment, and so does the installer: the search
 # path, the home folder, and LGTM Studio's, the harnesses' and the model providers' own variables.
 check_agent_env_name() {
     local name=$1
@@ -271,7 +271,7 @@ check_agent_env_name() {
         fail "--agent-env $name: a name is a letter or an underscore, then letters, digits or underscores."
     case $name in
         PATH | HOME | LGTM_* | CLAUDE_* | CODEX_* | ANTHROPIC_* | OPENAI_*)
-            fail "--agent-env $name: the client keeps this variable away from its agents." ;;
+            fail "--agent-env $name: the runner keeps this variable away from its agents." ;;
     esac
     # The installer sees only exported variables, and jq reads them without the installer's own.
     jq -n -e --arg name "$name" '$ENV | has($name)' >/dev/null 2>&1 ||
@@ -285,17 +285,17 @@ check_agent_env_name() {
 save_settings() {
     local settings=$state_dir/settings.json base env_names='[]'
     tmp_settings=$(mktemp -- "${settings}.XXXXXX" 2>/dev/null) ||
-        fail 'A temporary client settings file could not be created.'
+        fail 'A temporary runner settings file could not be created.'
     if [[ -e $settings || -L $settings ]]; then
         base=$(jq -e -s 'select(length == 1) | .[0] | select(type == "object" and .version == 1)' \
-            "$settings" 2>/dev/null) || fail 'The client settings could not be updated.'
+            "$settings" 2>/dev/null) || fail 'The runner settings could not be updated.'
     else
         base='{"version": 1}'
     fi
     # The values come from the environment, so that no value appears in a command line.
     if (( ${#agent_env_names[@]} > 0 )); then
         env_names=$(printf '%s\n' "${agent_env_names[@]}" | jq -R . | jq -s -c .) ||
-            fail 'The client settings could not be prepared.'
+            fail 'The runner settings could not be prepared.'
     fi
     jq -e --arg folder "$repositories_folder" --arg limit "$agent_limit" --argjson names "$env_names" '
         (if $folder != "" then .repositories_folder = $folder else . end)
@@ -305,10 +305,10 @@ save_settings() {
                 ($names | map({key: ., value: $ENV[.]}) | from_entries))
           else . end)
         | select((.agent_environment // {}) | type == "object")
-    ' <<< "$base" >"$tmp_settings" 2>/dev/null || fail 'The client settings could not be updated.'
+    ' <<< "$base" >"$tmp_settings" 2>/dev/null || fail 'The runner settings could not be updated.'
     jq -e '(.agent_environment // {}) | length <= 32' "$tmp_settings" >/dev/null 2>&1 ||
         fail '--agent-env: agent_environment may hold at most 32 names.'
-    replace_file "$tmp_settings" "$settings" 2>/dev/null || fail 'The client settings could not be saved.'
+    replace_file "$tmp_settings" "$settings" 2>/dev/null || fail 'The runner settings could not be saved.'
     tmp_settings=''
 }
 
@@ -317,8 +317,8 @@ manage_unit() {
         fail "systemctl --user $1 lgtm-runner.service failed."
 }
 
-# A stop of the client leaves its agents running in their keepers. The removal therefore stops the
-# client, so that it starts no agent, and then ends every agent of the machine with the installed
+# A stop of the runner leaves its agents running in their keepers. The removal therefore stops the
+# runner, so that it starts no agent, and then ends every agent of the machine with the installed
 # program. When an agent could not be ended, the program and the service file stay, so that a
 # second removal can end it.
 end_agents() {
@@ -334,12 +334,12 @@ end_agents() {
     else
         dir=${LGTM_RUNNER_STATE_DIR:-$HOME/.local/state/lgtm-runner}
     fi
-    safe_absolute_path "$dir" || fail 'The state folder of the installed client could not be read.'
+    safe_absolute_path "$dir" || fail 'The state folder of the installed runner could not be read.'
     LGTM_RUNNER_STATE_DIR=$dir "$bin" end-agents ||
-        fail 'Some agents of this machine could not be ended. The client is stopped, and its program and service stay; run install-runner.sh --remove again.'
+        fail 'Some agents of this machine could not be ended. The runner is stopped, and its program and service stay; run install-runner.sh --remove again.'
 }
 
-remove_client() {
+remove_runner() {
     if ! systemctl --user disable --now lgtm-runner.service >/dev/null 2>&1 &&
         [[ -e $unit_file ]]; then
         fail 'systemctl --user disable lgtm-runner.service failed.'
@@ -437,7 +437,7 @@ join_stack() {
     unset token
 }
 
-# The installed service waits for join to publish its identity. The client locks
+# The installed service waits for join to publish its identity. The runner locks
 # its state and checks again before saving, even if another join races this one.
 join_invitation() {
     local invitation
@@ -450,10 +450,10 @@ join_invitation() {
     # Keep the invitation in a pipe. A here-string can use a temporary file on older Bash versions.
     if ! builtin printf '%s\n' "$invitation" |
         LGTM_RUNNER_STATE_DIR="$state_dir" "$bin" join "$server" - >/dev/null 2>&1; then
-        fail 'The client could not join. Check the server address and invitation on Machines before retrying.'
+        fail 'The runner could not join. Check the server address and invitation on Machines before retrying.'
     fi
     unset invitation
-    printf '%s\n' 'Approve this client on the Machines page.'
+    printf '%s\n' 'Approve this runner on the Machines page.'
 }
 
 install_systemd_unit() {
@@ -514,7 +514,7 @@ enable_linger() {
     if command -v sudo >/dev/null 2>&1 && ( : </dev/tty ) 2>/dev/null && sudo loginctl enable-linger "$user"; then
         return 0
     fi
-    printf 'The client stops at logout until you run the following command.\n  sudo loginctl enable-linger %q\n' "$user" >&2
+    printf 'The runner stops at logout until you run the following command.\n  sudo loginctl enable-linger %q\n' "$user" >&2
 }
 
 wait_for_service() {
@@ -600,7 +600,7 @@ main() {
     if (( remove )) && [[ -n $server || -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
         usage
     fi
-    # The installer that the server hands out downloads the client from that server; a copy in a
+    # The installer that the server hands out downloads the runner from that server; a copy in a
     # checkout builds it. The address is the server's address as the website shows it.
     if [[ -n $served_sha256 ]]; then
         (( remove )) || [[ -n $server ]] || usage
@@ -642,7 +642,7 @@ main() {
         *) fail 'install-runner.sh supports Linux and macOS only.' ;;
     esac
     if [[ -n $server ]]; then
-        platform=$(client_platform) || fail "$server hands out no lgtm-runner for this system and processor."
+        platform=$(runner_platform) || fail "$server hands out no lgtm-runner for this system and processor."
         [[ -z $requested_platform || $requested_platform == "$platform" ]] ||
             fail "This machine requires the $platform installer. Select it on Machines."
     fi
@@ -658,9 +658,9 @@ main() {
     local lock_path=${HOME%/}/.lgtm-runner-install.lock
     if ! mkdir -m 0700 -- "$lock_path" 2>/dev/null; then
         if [[ -d $lock_path && ! -L $lock_path ]]; then
-            fail 'The client installer is already running or left a lock after an interruption.'
+            fail 'The runner installer is already running or left a lock after an interruption.'
         fi
-        fail 'Could not create the client installer lock.'
+        fail 'Could not create the runner installer lock.'
     fi
     install_lock=$lock_path
 
@@ -684,7 +684,7 @@ main() {
         if [[ $os == Darwin ]]; then
             remove_launch_agent
         else
-            remove_client
+            remove_runner
         fi
         exit 0
     fi
@@ -714,7 +714,7 @@ main() {
     check_install_folder "$state_dir"
     if (( enroll )); then
         [[ ! -e $state_dir/identity.json && ! -L $state_dir/identity.json ]] ||
-            fail 'This client already has an enrollment. Its identity and installation were left unchanged.'
+            fail 'This runner already has an enrollment. Its identity and installation were left unchanged.'
         ( test -t 0 </dev/tty ) 2>/dev/null ||
             fail 'Run this command in a terminal to enter the invitation privately.'
     fi

@@ -81,9 +81,9 @@ exit 2
   assert.doesNotMatch(progress.join(' '), /private-fixture-value/);
 });
 
-test('an unexpected local client exit reports the same status to the desktop and the logger', async t => {
+test('an unexpected local runner exit reports the same status to the desktop and the logger', async t => {
   const log = t.mock.method(console, 'error', () => {});
-  const dir = await mkdtemp(join(tmpdir(), 'studio client '));
+  const dir = await mkdtemp(join(tmpdir(), 'studio runner '));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, 'bin'));
   await writeFile(join(dir, 'single-node.sh'), 'exit 0\n');
@@ -92,7 +92,7 @@ test('an unexpected local client exit reports the same status to the desktop and
   const message = await new Promise((resolve, reject) => {
     startSingleNode(dir, dir, new AbortController().signal, resolve).catch(reject);
   });
-  assert.equal(message, 'The local client stopped. Exit code 19.');
+  assert.equal(message, 'The local runner stopped. Exit code 19.');
   assert.deepEqual(log.mock.calls.map(call => call.arguments), [[message]]);
 });
 

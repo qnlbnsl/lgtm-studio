@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { DesignFileSchema, DesignGroup, MockupService } from '@lgtm/api/mockups';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -9,10 +9,10 @@ import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const repositoryId = 'drawing-repository';
-const machine = { id: 'drawing-machine', name: 'Drawing machine', state: ClientState.ONLINE };
+const machine = { id: 'drawing-machine', name: 'Drawing machine', state: RunnerState.ONLINE };
 const repository = {
   id: repositoryId, name: 'Drawing repository', mainBranch: 'main',
-  folders: [{ id: 'drawing-folder', clientId: machine.id, resolvedPath: '/fixture/drawing' }],
+  folders: [{ id: 'drawing-folder', runnerId: machine.id, resolvedPath: '/fixture/drawing' }],
 };
 const url = 'https://127.0.0.1:18443/imported-flow';
 const commit = 'a'.repeat(40);
@@ -39,8 +39,8 @@ test('an existing design can be imported and its flow opens from repository Scre
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, MockupService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAbort(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

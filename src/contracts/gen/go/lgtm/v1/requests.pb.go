@@ -154,8 +154,8 @@ const (
 	RequestOutcome_REQUEST_OUTCOME_TURN_ENDED RequestOutcome = 9
 	// The request's start ended, or its machine was removed.
 	RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED RequestOutcome = 10
-	// The client restarted and its keeper did not keep the request.
-	RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED RequestOutcome = 11
+	// The runner restarted and its keeper did not keep the request.
+	RequestOutcome_REQUEST_OUTCOME_RUNNER_RESTARTED RequestOutcome = 11
 	// The answer could not be delivered to the machine.
 	RequestOutcome_REQUEST_OUTCOME_NOT_DELIVERED RequestOutcome = 12
 	// The request named no active turn of its start, and the server denied it at once.
@@ -176,7 +176,7 @@ var (
 		8:  "REQUEST_OUTCOME_WITHDRAWN",
 		9:  "REQUEST_OUTCOME_TURN_ENDED",
 		10: "REQUEST_OUTCOME_AGENT_ENDED",
-		11: "REQUEST_OUTCOME_CLIENT_RESTARTED",
+		11: "REQUEST_OUTCOME_RUNNER_RESTARTED",
 		12: "REQUEST_OUTCOME_NOT_DELIVERED",
 		13: "REQUEST_OUTCOME_NO_ACTIVE_TURN",
 	}
@@ -192,7 +192,7 @@ var (
 		"REQUEST_OUTCOME_WITHDRAWN":        8,
 		"REQUEST_OUTCOME_TURN_ENDED":       9,
 		"REQUEST_OUTCOME_AGENT_ENDED":      10,
-		"REQUEST_OUTCOME_CLIENT_RESTARTED": 11,
+		"REQUEST_OUTCOME_RUNNER_RESTARTED": 11,
 		"REQUEST_OUTCOME_NOT_DELIVERED":    12,
 		"REQUEST_OUTCOME_NO_ACTIVE_TURN":   13,
 	}
@@ -619,7 +619,7 @@ type Request struct {
 	// The agent's project.
 	ProjectId string `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The machine that runs the agent.
-	ClientId string `protobuf:"bytes,4,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,4,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The thread item that shows the card.
 	ThreadItem uint64 `protobuf:"varint,5,opt,name=thread_item,json=threadItem,proto3" json:"thread_item,omitempty"`
 	// The turn in which the agent asked.
@@ -720,9 +720,9 @@ func (x *Request) GetProjectId() string {
 	return ""
 }
 
-func (x *Request) GetClientId() string {
+func (x *Request) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -3112,7 +3112,7 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x03 \x01(\tR\tprojectId\x12\x1b\n" +
-	"\tclient_id\x18\x04 \x01(\tR\bclientId\x12\x1f\n" +
+	"\trunner_id\x18\x04 \x01(\tR\brunnerId\x12\x1f\n" +
 	"\vthread_item\x18\x05 \x01(\x04R\n" +
 	"threadItem\x12\x12\n" +
 	"\x04turn\x18\x06 \x01(\x04R\x04turn\x125\n" +
@@ -3321,7 +3321,7 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x1aREQUEST_OUTCOME_TURN_ENDED\x10\t\x12\x1f\n" +
 	"\x1bREQUEST_OUTCOME_AGENT_ENDED\x10\n" +
 	"\x12$\n" +
-	" REQUEST_OUTCOME_CLIENT_RESTARTED\x10\v\x12!\n" +
+	" REQUEST_OUTCOME_RUNNER_RESTARTED\x10\v\x12!\n" +
 	"\x1dREQUEST_OUTCOME_NOT_DELIVERED\x10\f\x12\"\n" +
 	"\x1eREQUEST_OUTCOME_NO_ACTIVE_TURN\x10\r*\xa1\x01\n" +
 	"\x0fRequestAnswerer\x12 \n" +

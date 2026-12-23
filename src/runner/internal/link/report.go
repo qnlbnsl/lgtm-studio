@@ -27,7 +27,7 @@ import (
 
 type reportProbes struct {
 	now       func() time.Time
-	readFacts func(clientVersion string) (sysinfo.Facts, error)
+	readFacts func(runnerVersion string) (sysinfo.Facts, error)
 	readLoad  func() (sysinfo.Load, error)
 	scan      func(context.Context, harness.ScanOptions) []harness.Found
 }
@@ -115,11 +115,11 @@ func newReporterWithEventAppend(settings config.Settings, version string, option
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	// The scan logs each failed probe and its cause to the client's own log (issue 1848).
+	// The scan logs each failed probe and its cause to the runner's own log (issue 1848).
 	if options.Logger == nil {
 		options.Logger = logger
 	}
-	// The pinned parts in the client's cache count as an installed harness (stage 2, part 10,
+	// The pinned parts in the runner's cache count as an installed harness (stage 2, part 10,
 	// rule 51).
 	if options.Pinned == nil && options.AdapterCache != "" {
 		cache := options.AdapterCache
@@ -160,7 +160,7 @@ func (r *reporter) factsEvent(ctx context.Context) (*linkv1.Event, error) {
 			Os:             r.factsOS(facts.OS),
 			Cores:          max(facts.Cores, 1),
 			MemoryBytes:    facts.MemoryBytes,
-			ClientVersion:  facts.ClientVersion,
+			RunnerVersion:  facts.RunnerVersion,
 			Workspace:      reportWorkspace(r.settings.RepositoriesFolder, r.options.Home),
 			AgentLimit:     r.settings.AgentLimit,
 			RepositoryRoot: root,

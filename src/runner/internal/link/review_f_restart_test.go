@@ -25,7 +25,7 @@ func TestReviewFRestartHalfClosesBeforeCancel(t *testing.T) {
 		defer cancel()
 		leg := f.next(t, 0)
 		f.welcome(t, leg, runWelcome(approvedApproval, 1, 0))
-		serveCtx := receiveNow(t, serving, "the client did not enter the live session")
+		serveCtx := receiveNow(t, serving, "the runner did not enter the live session")
 		cmd := scanCommand(1, 1, time.Now().Add(time.Minute))
 		cmd.Action = &linkv1.Command_Restart{Restart: &linkv1.Restart{}}
 
@@ -58,15 +58,15 @@ func TestReviewFRestartHalfClosesBeforeCancel(t *testing.T) {
 		}
 		wantCommandResult(t, end.result, cmd, commandDone)
 		requireEmpty(t, leg.closed, "the response closed before the peer ended it")
-		requireEmpty(t, done, "the client restarted while the peer held the response open")
+		requireEmpty(t, done, "the runner restarted while the peer held the response open")
 		if serveCtx.Err() != nil {
-			t.Fatal("the client cancelled the stream while the peer held the response open")
+			t.Fatal("the runner cancelled the stream while the peer held the response open")
 		}
 
 		leg.refuse <- nil
-		result := receiveNow(t, done, "the client did not restart after the peer ended its response")
+		result := receiveNow(t, done, "the runner did not restart after the peer ended its response")
 		if result.outcome != RunRestart || result.err != nil {
-			t.Fatal("the client did not return a successful restart outcome")
+			t.Fatal("the runner did not return a successful restart outcome")
 		}
 	})
 }

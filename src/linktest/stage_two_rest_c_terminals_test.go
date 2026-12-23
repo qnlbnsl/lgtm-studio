@@ -33,7 +33,7 @@ import (
 )
 
 // The paired checks C1 to C6 of stage 2, part 9, sprint C: terminals. They run the real server,
-// the real client with its terminal keepers, real shells under pseudo-terminals and a real
+// the real runner with its terminal keepers, real shells under pseudo-terminals and a real
 // PostgreSQL database. The test plays the pages: it calls TerminalService as the website does.
 // The browser half of each check is in src/frontend/e2e/terminals.spec.ts.
 
@@ -51,12 +51,12 @@ type restCFixture struct {
 	*restAFixture
 	terminals lgtmv1connect.TerminalServiceClient
 	settings  lgtmv1connect.SettingsServiceClient
-	clientLog *diagnostics
+	runnerLog *diagnostics
 	serverLog *restCLog
 }
 
 // newRestCFixture is the fixture of sprint A with scripted agents, a server log that the test
-// keeps, and an optional idle limit of terminals. The scripted runner builds the real client
+// keeps, and an optional idle limit of terminals. The scripted agent supervisor builds the real runner
 // program, which runs the terminal keepers.
 func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFixture {
 	t.Helper()
@@ -73,9 +73,9 @@ func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFi
 	wire := startRestCRelay(t, life.server.Link(), life.beforeReply)
 	life.relay = wire.relay
 	life.collectLegs(t)
-	clientLog := new(diagnostics)
-	clientLog.marker = restCMarker
-	life.opts = newClient(t, clientLog)
+	runnerLog := new(diagnostics)
+	runnerLog.marker = restCMarker
+	life.opts = newClient(t, runnerLog)
 	life.id = join(t, life.page, life.opts, wire.address)
 	home := life.opts.Getenv("HOME")
 	life.root = filepath.Join(home, "repositories")
@@ -100,7 +100,7 @@ func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFi
 	life.log = startLifecycleAgentLog(t, life.agents)
 	t.Cleanup(func() { life.cleanupGroups(t) })
 	life.db = openObserver(t, life.server)
-	// The shells inherit the client's process environment. A plain /bin/sh with the client's
+	// The shells inherit the runner's process environment. A plain /bin/sh with the runner's
 	// disposable home keeps the owner's own shell files out of the checks. The tools above were
 	// built before, so the Go build cache keeps its home.
 	t.Setenv("SHELL", "/bin/sh")
@@ -113,15 +113,15 @@ func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFi
 			t.Fatal(err)
 		}
 	}
-	// The client stops when the check's context ends, before any cleanup could close a terminal
-	// through it, and a keeper without a client keeps its shell for an hour. This cleanup ends the
-	// keepers after the client stopped.
+	// The runner stops when the check's context ends, before any cleanup could close a terminal
+	// through it, and a keeper without a runner keeps its shell for an hour. This cleanup ends the
+	// keepers after the runner stopped.
 	t.Cleanup(func() { restCEndKeepers(life.opts.StateDir) })
 	approve(t, life.page, life.id, "Terminals machine")
-	life.run = startClient(t, life.opts)
+	life.run = startRunner(t, life.opts)
 	life.leg = life.nextWelcomed(t, "the terminals machine's Welcome")
 	terminalHTTP := *life.server.HTTPClient
-	// An attachment lives as long as its page, so the client of the pages has no time limit.
+	// An attachment lives as long as its page, so the runner of the pages has no time limit.
 	terminalHTTP.Timeout = 0
 	f := &restCFixture{
 		restAFixture: &restAFixture{
@@ -133,11 +133,11 @@ func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFi
 		},
 		terminals: lgtmv1connect.NewTerminalServiceClient(&terminalHTTP, life.server.URL),
 		settings:  restBSettings(life.server),
-		clientLog: clientLog,
+		runnerLog: runnerLog,
 		serverLog: serverLog,
 	}
 	f.waitService(t)
-	waitForClient(t, life.page, life.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, life.page, life.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	checkout, _, _ := gitCheckout(t)
 	life.checkout = filepath.Join(life.root, "checkout")
 	if err := os.Rename(checkout, life.checkout); err != nil {
@@ -229,7 +229,7 @@ func (f *restCFixture) close(t *testing.T, id string) {
 // restCRelay is the relay of sprint A with a service stream that a check can cut while a
 // terminal's long call is quiet. The relay of sprint A reads the server in its handler, and that
 // read does not end when the relay's context ends, so its cut waits for the next frame of the
-// server. Here the handler returns at once, which ends the client's service stream.
+// server. Here the handler returns at once, which ends the runner's service stream.
 type restCRelay struct{ *restARelay }
 
 func startRestCRelay(t *testing.T, upstream linkv1connect.LinkServiceClient, beforeReply func(context.Context, *linkv1.OpenResponse) bool) *restARelay {
@@ -260,7 +260,7 @@ func (r restCRelay) Serve(ctx context.Context, down *connect.BidiStream[linkv1.S
 	defer cancel()
 	up := r.upstream.Serve(ctx)
 	up.RequestHeader().Set("Lgtm-Link-Token", down.RequestHeader().Get("Lgtm-Link-Token"))
-	// The client's frames go up until the client's stream ends, which the handler's return
+	// The runner's frames go up until the runner's stream ends, which the handler's return
 	// causes. Closing the request lets the server's side end too.
 	go func() {
 		defer up.CloseRequest()
@@ -317,7 +317,7 @@ func (r restCRelay) Serve(ctx context.Context, down *connect.BidiStream[linkv1.S
 	}
 }
 
-// dropService cuts the service stream and waits for the client's next one.
+// dropService cuts the service stream and waits for the runner's next one.
 func (f *restCFixture) dropService(t *testing.T) {
 	t.Helper()
 	f.cutService()
@@ -332,7 +332,7 @@ func restCRepository(repository string) *webv1.TerminalPlace {
 	return &webv1.TerminalPlace{Place: &webv1.TerminalPlace_RepositoryId{RepositoryId: repository}}
 }
 
-// restCEndKeepers ends the terminal keepers that the client of stateDir left, by their records.
+// restCEndKeepers ends the terminal keepers that the runner of stateDir left, by their records.
 func restCEndKeepers(stateDir string) {
 	records, _ := filepath.Glob(filepath.Join(stateDir, "terminals", "*.json"))
 	for _, path := range records {
@@ -584,7 +584,7 @@ func TestStageTwoRestC1RealShell(t *testing.T) {
 
 	f.setTerminals(t, true)
 	terminal := f.mustOpen(t, restCProject(project), "")
-	if terminal.GetName() != "Terminal 1" || terminal.GetClientId() != f.id || terminal.GetPlace().GetProjectId() != project {
+	if terminal.GetName() != "Terminal 1" || terminal.GetRunnerId() != f.id || terminal.GetPlace().GetProjectId() != project {
 		t.Errorf("The first terminal is %v, want Terminal 1 of the project on the machine.", terminal)
 	}
 	page := f.attach(t, terminal.GetId())
@@ -640,7 +640,7 @@ func TestStageTwoRestC2Sessions(t *testing.T) {
 	f.setTerminals(t, true)
 
 	main := &webv1.TerminalPlace{Place: &webv1.TerminalPlace_ProjectId{ProjectId: project}, Checkout: f.main}
-	machine := &webv1.TerminalPlace{Place: &webv1.TerminalPlace_ClientId{ClientId: f.id}}
+	machine := &webv1.TerminalPlace{Place: &webv1.TerminalPlace_RunnerId{RunnerId: f.id}}
 	opened := []*webv1.Terminal{
 		f.mustOpen(t, restCProject(project), ""),
 		f.mustOpen(t, main, ""),
@@ -702,7 +702,7 @@ func TestStageTwoRestC2Sessions(t *testing.T) {
 }
 
 // C3: a reload, a second page with "Take over", and the same shell after a restart of the server,
-// a dropped service stream and a restart of the client. It restarts both programs, which can
+// a dropped service stream and a restart of the runner. It restarts both programs, which can
 // exceed 20 seconds on a loaded host.
 func TestStageTwoRestC3ReattachAndTakeOver(t *testing.T) {
 	// Serial. This case changes the process environment.
@@ -766,15 +766,15 @@ func TestStageTwoRestC3ReattachAndTakeOver(t *testing.T) {
 		page.wait(t, "c3-server-"+restCMarker+"kept", "the same shell after the server's restart")
 	}
 
-	// A restart of the client keeps the shell in its keeper.
+	// A restart of the runner keeps the shell in its keeper.
 	f.run.stop(t)
-	f.run = startClient(t, f.opts)
-	f.cutService = receive(t, f.wire.ready, "the service stream of the restarted client")
-	second.typeLine(t, "printf 'c3-%s\\n' \"client-$RESTC\"\r")
+	f.run = startRunner(t, f.opts)
+	f.cutService = receive(t, f.wire.ready, "the service stream of the restarted runner")
+	second.typeLine(t, "printf 'c3-%s\\n' \"runner-$RESTC\"\r")
 	for _, page := range []*restCPage{reloaded, second} {
-		page.wait(t, "c3-client-"+restCMarker+"kept", "the same shell after the client's restart")
+		page.wait(t, "c3-runner-"+restCMarker+"kept", "the same shell after the runner's restart")
 		if _, done := page.ended(); done {
-			t.Error("A page's attachment ended while only the client restarted.")
+			t.Error("A page's attachment ended while only the runner restarted.")
 		}
 	}
 	if f.find(t, terminal.GetId()).GetState() != webv1.TerminalState_TERMINAL_STATE_OPEN {
@@ -809,7 +809,7 @@ func TestStageTwoRestC3ShellWithoutPageEnds(t *testing.T) {
 }
 
 // C4: nothing that was typed or shown reaches a table of the database, a log line of the server
-// or the client, or a file of the client's state folder. The checks of C1 and C3 type and show
+// or the runner, or a file of the runner's state folder. The checks of C1 and C3 type and show
 // restCMarker.
 func (f *restCFixture) requireNothingStored(t *testing.T) {
 	t.Helper()
@@ -849,18 +849,18 @@ func (f *restCFixture) requireNothingStored(t *testing.T) {
 	if f.serverLog.contains(restCMarker) {
 		t.Error("A log line of the server holds bytes of a terminal.")
 	}
-	f.clientLog.mu.Lock()
-	marked := f.clientLog.marked
-	f.clientLog.mu.Unlock()
+	f.runnerLog.mu.Lock()
+	marked := f.runnerLog.marked
+	f.runnerLog.mu.Unlock()
 	if marked {
-		t.Error("A log line of the client holds bytes of a terminal.")
+		t.Error("A log line of the runner holds bytes of a terminal.")
 	}
 	_ = filepath.WalkDir(f.opts.StateDir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
 			return nil
 		}
 		if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), restCMarker) {
-			t.Errorf("The client's state file %s holds bytes of a terminal.", strings.TrimPrefix(path, f.opts.StateDir))
+			t.Errorf("The runner's state file %s holds bytes of a terminal.", strings.TrimPrefix(path, f.opts.StateDir))
 		}
 		return nil
 	})
@@ -921,7 +921,7 @@ func TestStageTwoRestC5PasteFromAMessage(t *testing.T) {
 
 // Check C6 is TestInteractiveC6AgentSession in interactive_session_c6_test.go.
 
-// The browser, database and real client build can take longer than 20 seconds on the host.
+// The browser, database and real runner build can take longer than 20 seconds on the host.
 func TestFinalGapsG11OwnerTerminalBrowser(t *testing.T) {
 	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0, "/bin/bash")
@@ -1016,7 +1016,7 @@ func TestSuperChatClipboardImage(t *testing.T) {
 	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0)
 	f.setTerminals(t, true)
-	machine := &webv1.TerminalPlace{Place: &webv1.TerminalPlace_ClientId{ClientId: f.id}}
+	machine := &webv1.TerminalPlace{Place: &webv1.TerminalPlace_RunnerId{RunnerId: f.id}}
 	shell := f.mustOpen(t, machine, "Super chat")
 	first := f.attach(t, shell.Id)
 	second := f.attach(t, shell.Id)

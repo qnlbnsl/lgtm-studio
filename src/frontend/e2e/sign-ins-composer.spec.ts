@@ -9,7 +9,7 @@ import {
   AgentFailureReason, AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInMachineState, SignInService, type SignInSchema, type WatchSignInsResponseSchema } from '@lgtm/api/signins';
@@ -27,16 +27,16 @@ const NOW = Date.parse('2026-12-02T09:00:00Z');
 const MIN = 60_000;
 const ts = (ms: number) => timestampFromMs(ms);
 
-const desk = { id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
-const laptop = { id: 'laptop', name: 'Laptop machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
-const folder = { id: 'composer-folder', clientId: desk.id, resolvedPath: '/fixture/composer' };
+const desk = { id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
+const laptop = { id: 'laptop', name: 'Laptop machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
+const folder = { id: 'composer-folder', runnerId: desk.id, resolvedPath: '/fixture/composer' };
 const repository = { id: 'composer-repo', name: 'Composer repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'composer-project', name: 'Composer project', goal: 'Pick the account of the lead.', leadAgentId: 'composer-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: desk.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: desk.id,
 };
 const choice = {
-  id: 'desk-claude', clientId: desk.id, harness: 'claude',
+  id: 'desk-claude', runnerId: desk.id, harness: 'claude',
   result: { case: 'description' as const, value: { signedIn: true, models: [{ id: 'opus', label: 'Opus 5.5', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }] } },
 };
 
@@ -46,16 +46,16 @@ const SPARE = '33333333-3333-4333-8333-333333333333';
 const OFF = '55555555-5555-4555-8555-555555555555';
 const max: SignInInit = {
   id: MAX, harness: 'claude', name: 'Max', enabled: true, position: 0,
-  machines: [{ clientId: desk.id, state: SignInMachineState.WORKS, preferred: true }, { clientId: laptop.id, state: SignInMachineState.REFUSED }],
+  machines: [{ runnerId: desk.id, state: SignInMachineState.WORKS, preferred: true }, { runnerId: laptop.id, state: SignInMachineState.REFUSED }],
 };
-const team: SignInInit = { id: TEAM, harness: 'claude', name: 'Team', enabled: true, position: 1, machines: [{ clientId: desk.id, state: SignInMachineState.SIGNED_OUT }] };
+const team: SignInInit = { id: TEAM, harness: 'claude', name: 'Team', enabled: true, position: 1, machines: [{ runnerId: desk.id, state: SignInMachineState.SIGNED_OUT }] };
 const spare: SignInInit = { id: SPARE, harness: 'claude', name: 'Spare', enabled: true, position: 2,
-  machines: [{ clientId: desk.id, state: SignInMachineState.WORKS, description: choice.result.value }] };
-const off: SignInInit = { id: OFF, harness: 'claude', name: 'Old', enabled: false, position: 3, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }] };
+  machines: [{ runnerId: desk.id, state: SignInMachineState.WORKS, description: choice.result.value }] };
+const off: SignInInit = { id: OFF, harness: 'claude', name: 'Old', enabled: false, position: 3, machines: [{ runnerId: desk.id, state: SignInMachineState.WORKS }] };
 const codex: SignInInit = { id: '66666666-6666-4666-8666-666666666666', harness: 'codex', name: 'Codex work', enabled: true, position: 0 };
 
 const lead: Agent = {
-  id: project.leadAgentId, name: 'Composer lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, clientId: desk.id,
+  id: project.leadAgentId, name: 'Composer lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, runnerId: desk.id,
   harness: 'claude', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, state: AgentState.IDLE, threadRevision: 1n,
   modelId: 'opus', effortId: 'high', signInId: MAX, startedAt: ts(NOW - 30 * MIN),
 };
@@ -79,8 +79,8 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, UsageService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [desk, laptop] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [desk, laptop] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -191,7 +191,7 @@ composerTest('the Subscription menu lists the sign-ins of the harness and sends 
 });
 
 const separate: SignInInit = { ...spare, registryId: 'claude-acp', machines: [{
-  clientId: desk.id, state: SignInMachineState.WORKS,
+  runnerId: desk.id, state: SignInMachineState.WORKS,
   description: { signedIn: true, models: [{ id: 'sonnet', label: 'Sonnet', efforts: [{ id: 'medium', label: 'Medium' }] }] },
 }] };
 
@@ -222,7 +222,7 @@ composerTest('a new account with different models waits for an explicit choice i
 });
 
 composerTest('the composer omits the old effort when the new account offers only another effort', async ({ page, rig }) => {
-  await openLead(page, rig, lead, [max, { ...spare, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS,
+  await openLead(page, rig, lead, [max, { ...spare, machines: [{ runnerId: desk.id, state: SignInMachineState.WORKS,
     description: { signedIn: true, models: [{ id: 'opus', efforts: [{ id: 'medium' }] }] } }] }]);
   await subscription(page).click();
   await option(page, 'Spare').click();
@@ -267,8 +267,8 @@ composerTest('an account row of live usage is named after its sign-in', async ({
   rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
   await expect.poll(() => rig.accounts.attempts.length, { timeout: 20_000 }).toBe(1);
   rig.accounts.attempts[0]!.send({ change: { case: 'all', value: { accounts: [
-    { id: 'desk/claude', accountId: 'a'.repeat(64), clientId: desk.id, harness: 'claude', signedIn: true, signInId: MAX, observedAt: ts(NOW - MIN) },
-    { id: 'laptop/claude', accountId: 'b'.repeat(64), clientId: laptop.id, harness: 'claude', signedIn: true, observedAt: ts(NOW - MIN) },
+    { id: 'desk/claude', accountId: 'a'.repeat(64), runnerId: desk.id, harness: 'claude', signedIn: true, signInId: MAX, observedAt: ts(NOW - MIN) },
+    { id: 'laptop/claude', accountId: 'b'.repeat(64), runnerId: laptop.id, harness: 'claude', signedIn: true, observedAt: ts(NOW - MIN) },
   ] } } });
   await expect.poll(() => rig.signIns.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
   rig.signIns.attempts.at(-1)!.send({ change: { case: 'all', value: { signIns: [max, team, spare] } } });

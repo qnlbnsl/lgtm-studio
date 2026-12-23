@@ -95,7 +95,7 @@ func TestWebsiteAccessAppliesOnlyTheCurrentRequest(t *testing.T) {
 	save(pending.Revision, "off", &lgtmv1.ServiceSettings{SiteEnabled: proto.Bool(false)})
 	off := read()
 	if off.Port != 18887 {
-		t.Fatalf("An older client erased the saved port, got %+v.", off)
+		t.Fatalf("An older runner erased the saved port, got %+v.", off)
 	}
 	if err := service.ApplyWebsiteAccess(ctx, settings.WebsiteReceipt{Revision: pending.Revision, Action: "apply", Port: 18887}); err == nil {
 		t.Fatal("A stale receipt applied a newer request.")

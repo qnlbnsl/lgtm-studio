@@ -78,7 +78,7 @@ func (FileLabel) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_labels_proto_rawDescGZIP(), []int{0}
 }
 
-// FileLabels sends every label of a repository. Done means the client stored the revision and
+// FileLabels sends every label of a repository. Done means the runner stored the revision and
 // wrote info/exclude.
 type FileLabels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -92,7 +92,7 @@ type FileLabels struct {
 	// no folder identifiers, so it writes info/exclude and finds the repository's worktrees through
 	// this path. Added on 2026-12-02 for item s2-rest-J-C.
 	CheckoutPath string `protobuf:"bytes,4,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
-	// The attached folder at checkout_path. The client writes info/exclude only after the check,
+	// The attached folder at checkout_path. The runner writes info/exclude only after the check,
 	// and fails the command otherwise. Issue 1718.
 	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields

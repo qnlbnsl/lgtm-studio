@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The marker words of rule 35 that the client reports from the root of a source, so that the
+// The marker words of rule 35 that the runner reports from the root of a source, so that the
 // server can choose its shipped settings.
 var rootMarkers = map[string]bool{
 	"go.mod": true, "package.json": true, "pnpm-lock.yaml": true, "package-lock.json": true,
@@ -21,7 +21,7 @@ var playwrightConfigs = map[string]bool{
 	"playwright.config.cjs": true, "playwright.config.mts": true, "playwright.config.cts": true,
 }
 
-// packageJSONLimit bounds the package.json that the client reads for the marker playwright.
+// packageJSONLimit bounds the package.json that the runner reads for the marker playwright.
 const packageJSONLimit = 1 << 20
 
 // ImportMarkers shares preset detection between import and execution.

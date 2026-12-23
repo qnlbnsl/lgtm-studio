@@ -8,7 +8,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, MessageOrigin, ThreadItemKind } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ModelRejectionCode } from '@lgtm/api/model_defaults';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -24,11 +24,11 @@ const exact = { exact: true };
 const minute = 60_000;
 const now = Date.now();
 
-const machine = { id: 'mb-machine', name: 'Message machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'mb-folder', clientId: machine.id, resolvedPath: '/fixture/messages' };
+const machine = { id: 'mb-machine', name: 'Message machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'mb-folder', runnerId: machine.id, resolvedPath: '/fixture/messages' };
 const repository = { id: 'mb-repo', name: 'Message repository', folders: [folder] };
-const project = { id: 'mb-project', name: 'Message project', leadAgentId: 'mb-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const project = { id: 'mb-project', name: 'Message project', leadAgentId: 'mb-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const builderBinding = { recipientAgentId: 'mb-builder', assignmentId: 'mb-assignment', classificationRevision: 2n, assignmentResolutionId: 'mb-resolution', activeLaunchId: 'mb-launch' };
 const builder = { ...lead, modelSelection: { continuationBinding: builderBinding }, id: 'mb-builder', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id };
 const root = `/p/${project.id}`;
@@ -96,8 +96,8 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

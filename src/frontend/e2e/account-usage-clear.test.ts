@@ -8,7 +8,7 @@ import type {} from './support/account-usage-clear.probe';
 test('only current limits that block ordinary selection offer a clear', async ({ page }) => {
   const now = Date.parse('2026-12-02T09:00:00Z');
   const row: AccountView = {
-    id: 'host/claude', accountId: 'a'.repeat(64), clientId: 'host', harness: 'claude', signedIn: true,
+    id: 'host/claude', accountId: 'a'.repeat(64), runnerId: 'host', harness: 'claude', signedIn: true,
     signInId: undefined, observationRevision: '1', observedAt: 0, ordinaryUsageAllowed: undefined, limits: [],
   };
   const window: LimitView = {

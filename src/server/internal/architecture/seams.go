@@ -2,11 +2,11 @@
 //
 // The owner decided on 2026-12-15 that Architecture is built into Studio, that it owns a dedicated
 // agent and conversation, and that nothing analyses a repository until a person asks for it on the
-// Architecture page. The server owns the job and the history of graphs. The client that holds the
+// Architecture page. The server owns the job and the history of graphs. The runner that holds the
 // checkout scans it. The dedicated agent chooses the boundaries from the scan.
 //
-// The modes differ only in where the client runs. In the personal mode the local client scans and
-// the local server saves. In the connected modes the remote client that the person chose scans its
+// The modes differ only in where the runner runs. In the personal mode the local runner scans and
+// the local server saves. In the connected modes the remote runner that the person chose scans its
 // own checkout, and the server keeps the job and the graphs across reloads and disconnects.
 package architecture
 
@@ -18,8 +18,8 @@ import (
 
 // AgentChoice is what the person chose for the dedicated agent.
 type AgentChoice struct {
-	// ClientID is the client that runs the agent. It is the client that holds the checkout.
-	ClientID string
+	// RunnerID is the client that runs the agent. It is the client that holds the checkout.
+	RunnerID string
 	// Harness is the harness, such as claude or codex. SignInID is the account.
 	Harness, SignInID string
 	// ModelID and EffortID are empty for the defaults.
@@ -53,7 +53,7 @@ type Conversations interface {
 	// conversation that is already gone needs nothing and gives no error.
 	Interrupt(ctx context.Context, tx *store.Tx, chatID string) error
 	// Ended reports whether the agent of a conversation failed or stopped, for example because an
-	// older client refused to start it. A conversation that is gone has ended.
+	// older runner refused to start it. A conversation that is gone has ended.
 	Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error)
 }
 

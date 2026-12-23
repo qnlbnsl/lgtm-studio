@@ -50,7 +50,7 @@ func TestDirectScreeningWaitsBeforeHeartbeat(t *testing.T) {
 		select {
 		case <-read:
 		default:
-			t.Error("the waiting client did not read the sign-in file before its first heartbeat")
+			t.Error("the waiting runner did not read the sign-in file before its first heartbeat")
 		}
 		select {
 		case <-heartbeat:
@@ -108,7 +108,7 @@ func TestDirectScreeningOverlappingReportsDoNotWaitForHeartbeat(t *testing.T) {
 		close(release)
 
 		first, second := eventOnLeg(t, leg), eventOnLeg(t, leg)
-		if first.GetNumber() != 1 || first.GetFacts().GetClientVersion() != "before-[redacted]-after" ||
+		if first.GetNumber() != 1 || first.GetFacts().GetRunnerVersion() != "before-[redacted]-after" ||
 			second.GetNumber() != 2 || second.GetHarnessesFound() == nil {
 			t.Error("the signed peer did not receive the masked facts followed by the inventory")
 		}
@@ -262,9 +262,9 @@ func TestDirectScreeningRestartDrainsQueuedResults(t *testing.T) {
 			wantCommandResult(t, result, commands[i], commandDone)
 		}
 		leg.refuse <- nil
-		run := receiveNow(t, done, "the client did not stop after handing off the Restart result")
+		run := receiveNow(t, done, "the runner did not stop after handing off the Restart result")
 		if run.outcome != RunRestart || run.err != nil {
-			t.Errorf("the client did not return a successful Restart outcome: %v", run)
+			t.Errorf("the runner did not return a successful Restart outcome: %v", run)
 		}
 	})
 }

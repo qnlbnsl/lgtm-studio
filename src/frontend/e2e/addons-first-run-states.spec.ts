@@ -15,7 +15,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AddonService, type AddonSchema } from '@lgtm/api/addons';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -36,7 +36,7 @@ const guided = test.extend<{ web: string }>({
 });
 guided.use({ ignoreHTTPSErrors: true });
 
-const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, workspace: '~/studio-test' };
+const machine = { id: 'machine', name: 'Build machine', state: RunnerState.ONLINE, workspace: '~/studio-test' };
 
 function addon(id: string, name: string, extra: Partial<Init> = {}): Init {
   return { id, listed: true, manifest: { id, name, kind: 'widget', line: 'Shows ' + name + '.', by: 'LGTM Studio' }, ...extra };
@@ -54,8 +54,8 @@ async function stepOn(page: Page, web: string, served: Served) {
   const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, ...(served.offered === false ? [] : [AddonService.typeName])] }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

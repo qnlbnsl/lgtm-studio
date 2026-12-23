@@ -29,13 +29,13 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
-import { AddClient, offeredName } from './add-client';
-export { offeredName } from './add-client';
+import { AddRunner, offeredName } from './add-runner';
+export { offeredName } from './add-runner';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { RequestAction, type PermissionRule } from '@lgtm/api/requests';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import { RunMode } from '@lgtm/api/harness_settings';
-import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
+import { RunnerIsolationKind, RunnerIsolationState, type RunnerIsolation } from '@lgtm/api/runners';
 import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
 import { agentChoiceMenus, currentMachine, repositoryAgentOf, retainedAgent } from '../server/agent-records';
@@ -62,7 +62,7 @@ import { deleteTeam as deleteServerTeam, teamsOfProject, useTeams } from '../ser
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { LeadGrantSchema, LeadGrantSetting, type LeadGrant } from '@lgtm/api/projects';
 import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact';
-import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, Repo, Route, Settings, State, Subscription, Team } from '../types';
+import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningRunner, Loose, Machine, Ms, Notification, Project, Repo, Route, Settings, State, Subscription, Team } from '../types';
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
@@ -246,19 +246,19 @@ function reportedInstallations(m: Machine) {
   return Object.entries(m.harnesses ?? {}).filter(([, version]) => version !== null);
 }
 
-const ISOLATION_STATES: Partial<Record<ClientIsolationState, string>> = {
-  [ClientIsolationState.WORKS]: tx('service.machine_detail.isolation_works'),
-  [ClientIsolationState.MISSING]: tx('service.machine_detail.isolation_missing'),
-  [ClientIsolationState.REFUSED]: tx('service.machine_detail.isolation_refused'),
+const ISOLATION_STATES: Partial<Record<RunnerIsolationState, string>> = {
+  [RunnerIsolationState.WORKS]: tx('service.machine_detail.isolation_works'),
+  [RunnerIsolationState.MISSING]: tx('service.machine_detail.isolation_missing'),
+  [RunnerIsolationState.REFUSED]: tx('service.machine_detail.isolation_refused'),
 };
 const memoryShare = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 
-function MachineIsolationRows({ isolation }: { isolation: ClientIsolation }) {
+function MachineIsolationRows({ isolation }: { isolation: RunnerIsolation }) {
   const state = ISOLATION_STATES[isolation.state];
   if (!state) return null;
-  const kind = isolation.kind === ClientIsolationKind.SEATBELT ? tx('service.machine_detail.isolation_seatbelt')
-    : isolation.kind === ClientIsolationKind.BUBBLEWRAP ? tx('service.machine_detail.isolation_bubblewrap') : undefined;
-  const implementation = kind && isolation.version && isolation.kind === ClientIsolationKind.BUBBLEWRAP
+  const kind = isolation.kind === RunnerIsolationKind.SEATBELT ? tx('service.machine_detail.isolation_seatbelt')
+    : isolation.kind === RunnerIsolationKind.BUBBLEWRAP ? tx('service.machine_detail.isolation_bubblewrap') : undefined;
+  const implementation = kind && isolation.version && isolation.kind === RunnerIsolationKind.BUBBLEWRAP
     ? tx('service.isolation.version', { kind, version: isolation.version }) : kind;
   const bytes = isolation.limits?.memoryHigh;
   // A probe that names no private network, such as one from before sprint B, shows no row.
@@ -285,7 +285,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
   const linkedAgents = agentMode ? ags : ags.filter(running);
   const details = s.machineDetails;
   const folders = s.repos.flatMap((r) => {
-    if (repositoryMode) return (r.folderRecords ?? []).filter((f) => f.clientId === m.id)
+    if (repositoryMode) return (r.folderRecords ?? []).filter((f) => f.runnerId === m.id)
       .map((f) => ({ key: f.id, repo: r, path: f.resolvedPath }));
     const path = r.folders[m.id];
     return path ? [{ key: r.id, repo: r, path }] : [];
@@ -455,14 +455,14 @@ export function Machines({ s }: ScreenProps) {
     } : pairingBody;
     act.confirm({ title: tx('service.machines.remove_name', { name: m.name }), body, action: tx('service.machines.remove_machine'),
       lost: repositoryMode ? [] : [ags.length ? tx('service.machines.stop_agents', { count: ags.length }) : null, subs.length ? tx('service.machines.remove_subscriptions', { count: subs.length }) : null, s.projects.some((p) => p.machine === m.id && !p.archived) ? tx('service.machines.projects_that_run_here_need_another') : null].filter(Boolean) as string[],
-      onConfirm: () => machineAction(scope, (scope) => server.removeClient(scope, m.id), () => {
+      onConfirm: () => machineAction(scope, (scope) => server.removeRunner(scope, m.id), () => {
         if (!store.state.server.repositoryMode) update((st) => { st.subscriptions = st.subscriptions.filter((x) => x.machine !== m.id);
           for (const a of st.agents) if (projectOf(st, a.project)?.machine === m.id && running(a)) { a.prevState = a.state; a.state = 'stopped'; a.activity = tx('service.machines.stopped_name_was_removed', { name: m.name }); } });
         act.toast(tx('service.machines.removed_name', { name: m.name })); }) }); };
   const rename = (m: Machine) => {
     const scope = server.captureSession();
     act.openDialog({ type: 'rename', title: `Rename ${m.name}`, value: m.name, taken: s.machines.map((x) => x.name),
-      onRename: (name: string) => machineAction(scope, (scope) => server.renameClient(scope, m.id, name), () => act.toast('Machine renamed')) });
+      onRename: (name: string) => machineAction(scope, (scope) => server.renameRunner(scope, m.id, name), () => act.toast('Machine renamed')) });
   };
   return <div class="view-body">
     <div class="page">
@@ -552,7 +552,7 @@ export function Machines({ s }: ScreenProps) {
                 { label: tx('service.machines.scan_harnesses_again'), icon: 'scan-search', disabled: off || live.on && mocks.busy('read-machines'), why: off ? `${m.name} is offline.` : null,
                   onSelect: () => live.on ? mocks.loadMachines() : rescanHarnesses(m) },
                 runsAgents(m) && { label: tx('service.machines.add_repository'), icon: 'folder-git-2', disabled: off, why: off ? `${m.name} is offline.` : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
-                off && !s.server.repositoryMode && { label: tx('service.machines.try_to_reconnect'), icon: 'refresh-cw', onSelect: () => { if (act.refused()) return; act.toast(`Calling ${m.name}…`); machineAction(server.captureSession(), (scope) => server.reconnectClient(scope, m.id)); } },
+                off && !s.server.repositoryMode && { label: tx('service.machines.try_to_reconnect'), icon: 'refresh-cw', onSelect: () => { if (act.refused()) return; act.toast(`Calling ${m.name}…`); machineAction(server.captureSession(), (scope) => server.reconnectRunner(scope, m.id)); } },
                 { sep: true },
                 { label: tx('service.machines.remove_machine'), icon: 'trash-2', danger: true, disabled: removalBlocked, why: removalBlocked ? 'The master runs the service and cannot be removed.' : null, onSelect: () => live.on ? refuse() : remove(m) },
               ].filter(Boolean)} />
@@ -570,7 +570,7 @@ export function Machines({ s }: ScreenProps) {
 
 // Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
 /** The machines that wait for approval, each with its name, its roles, Approve and Remove. */
-export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { joining?: JoiningClient[] }) {
+export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { joining?: JoiningRunner[] }) {
   return <section class="svc-section" aria-labelledby="waiting-machines" style="max-width:none">
     <div class="section-head"><h2 id="waiting-machines">{tx('service.machines.waiting_for_approval')}</h2></div>
     <ul style="display:grid;gap:6px;padding-top:6px">
@@ -579,7 +579,7 @@ export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { join
   </section>;
 }
 
-function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
+function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
   const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const [roles, setRoles] = useState(BOTH_ROLES);
   const name = (typed ?? offeredName(j.host)).trim();
@@ -589,7 +589,7 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
     const scope = server.captureSession();
     if (!name || taken || busy || !rolesChosen(roles) || !scope?.isCurrent()) return;
     setBusy(true);
-    void server.approveClient(scope, j.id, name, roles).then(() => {
+    void server.approveRunner(scope, j.id, name, roles).then(() => {
       if (!scope.isCurrent()) return;
       update((st) => { st.expanded['machine:' + j.id] = true; });
       act.toast(tx('service.machines.name_is_approved', { name }));
@@ -598,7 +598,7 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
   const remove = () => {
     const scope = server.captureSession();
     act.confirm({ title: tx('service.machines.remove_name', { name: j.host }), body: tx('service.machines.name_is_forgotten_it_joins_again', { name: j.host }), action: tx('service.machines.remove_machine'), lost: [],
-      onConfirm: () => machineAction(scope, (scope) => server.removeClient(scope, j.id), () => act.toast(tx('service.machines.removed_name', { name: j.host }))) });
+      onConfirm: () => machineAction(scope, (scope) => server.removeRunner(scope, j.id), () => act.toast(tx('service.machines.removed_name', { name: j.host }))) });
   };
   return <li class="svc-found" style="flex-wrap:wrap">
     <Icon name="server" size={16} />
@@ -618,7 +618,7 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
   </li>;
 }
 
-registerDialog('pair-machine', AddClient);
+registerDialog('pair-machine', AddRunner);
 
 // ---- add repository ------------------------------------------------------------
 function AddRepository({ s, d }: DialogProps) {
@@ -649,19 +649,19 @@ function WatchedAddRepository({ s, d }: DialogProps) {
   // A machine without the role "Agents" is never offered for a repository (stage 2, part 11, rule 5).
   const agentMachines = s.machines.filter(runsAgents);
   const [input, setInput] = useState(() => {
-    const clientId = defaultFolderMachine(agentMachines, d.machine);
-    const machine = byId(s.machines, clientId);
-    return { clientId, path: machine?.workspace && known ? `${machine.workspace}/${known.name}` : '' };
+    const runnerId = defaultFolderMachine(agentMachines, d.machine);
+    const machine = byId(s.machines, runnerId);
+    return { runnerId, path: machine?.workspace && known ? `${machine.workspace}/${known.name}` : '' };
   });
-  const { clientId, path } = input;
+  const { runnerId, path } = input;
   const [browsing, setBrowsing] = useState(false);
-  const m = byId(s.machines, clientId);
+  const m = byId(s.machines, runnerId);
   const online = m?.status === 'online';
   const valid = path.startsWith('/') || path === '~' || path.startsWith('~/');
   const [facts, setFacts] = useState<FolderFacts | null>(null);
   const [checking, setChecking] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const [removedClient, setRemovedClient] = useState('');
+  const [removedRunner, setRemovedRunner] = useState('');
   const inspection = useRef<FolderInspection | null>(null);
   const addProgress = useRef<AddProgress | null>(null);
   const [progress, renderProgress] = useState<AddProgress | null>(null);
@@ -688,17 +688,17 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     setChecking(false);
   };
   const edit = (next: typeof input) => {
-    if (!isCurrent() || (next.clientId === clientId && next.path === path)) return;
+    if (!isCurrent() || (next.runnerId === runnerId && next.path === path)) return;
     clearInspection();
     setProgress(null);
     setFeedback('');
-    setRemovedClient('');
+    setRemovedRunner('');
     setInput(next);
   };
   const settleRemoval = (id: string) => {
     setProgress(null);
     clearInspection();
-    setRemovedClient(id);
+    setRemovedRunner(id);
     setFeedback(folderMachineRemoved);
   };
   const close = () => {
@@ -715,24 +715,24 @@ function WatchedAddRepository({ s, d }: DialogProps) {
 
   useLayoutEffect(() => {
     if (m || !isCurrent()) return;
-    if (clientId && addProgress.current) settleRemoval(clientId);
-    else if (clientId) {
+    if (runnerId && addProgress.current) settleRemoval(runnerId);
+    else if (runnerId) {
       clearInspection();
-      if (!removedClient) setFeedback('');
+      if (!removedRunner) setFeedback('');
     }
     const fallback = defaultFolderMachine(agentMachines, d.machine);
-    if (fallback !== clientId) setInput({ clientId: fallback, path });
+    if (fallback !== runnerId) setInput({ runnerId: fallback, path });
   });
 
   useLayoutEffect(() => {
-    if (!scope || !isCurrent() || !online || !valid || inspection.current || removedClient === clientId) return;
-    const intent = folderIntent({ procedure: 'inspect', clientId, path });
+    if (!scope || !isCurrent() || !online || !valid || inspection.current || removedRunner === runnerId) return;
+    const intent = folderIntent({ procedure: 'inspect', runnerId, path });
     const controller = new AbortController();
-    const current = () => !controller.signal.aborted && isCurrent() && !!registered(intent.clientId);
+    const current = () => !controller.signal.aborted && isCurrent() && !!registered(intent.runnerId);
     setChecking(true);
     const timer = setTimeout(async () => {
       if (!current()) return;
-      if (registered(intent.clientId)?.status !== 'online') {
+      if (registered(intent.runnerId)?.status !== 'online') {
         cancelInspection();
         setChecking(false);
         return;
@@ -748,12 +748,12 @@ function WatchedAddRepository({ s, d }: DialogProps) {
             started.facts = reply.facts;
             setFacts(reply.facts);
           }
-          else if (!removedClient) setFeedback(folderRejected);
+          else if (!removedRunner) setFeedback(folderRejected);
         } catch (error) {
           if (!current() || server.expireSession(scope, error)) return;
           const failure = folderFailure(error);
           if (attempt === 0 && failure.retry) continue;
-          if (!removedClient) setFeedback(failure.text);
+          if (!removedRunner) setFeedback(failure.text);
         }
         setChecking(false);
         return;
@@ -766,8 +766,8 @@ function WatchedAddRepository({ s, d }: DialogProps) {
   const reconcile = (join: Extract<AddProgress, { phase: 'joining' }>) => {
     if (!isCurrent() || addProgress.current !== join) return;
     const { save, saved, startedAt } = join;
-    const machine = registered(save.intent.clientId);
-    if (!machine) return settleRemoval(save.intent.clientId);
+    const machine = registered(save.intent.runnerId);
+    if (!machine) return settleRemoval(save.intent.runnerId);
     if (performance.now() - startedAt >= repositoryJoinDeadline) {
       setProgress({ phase: 'recheck', save, saved });
       setFeedback(folderNetwork);
@@ -776,7 +776,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     const snapshot = server.currentRepositorySnapshot();
     if (!snapshot) return;
     const repo = byId(snapshot.repos, saved.repositoryId);
-    if (repo?.folderRecords?.some((folder) => folder.id === saved.folderId && folder.clientId === machine.id)) {
+    if (repo?.folderRecords?.some((folder) => folder.id === saved.folderId && folder.runnerId === machine.id)) {
       setProgress(null);
       // The machine that was just added is the checkout the repository page works on.
       chooseCheckout(repo.id, machine.id);
@@ -812,10 +812,10 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     reconcile(join);
   };
   const add = async () => {
-    if (!scope || !isCurrent() || !registered(clientId)) return;
+    if (!scope || !isCurrent() || !registered(runnerId)) return;
     const previous = addProgress.current;
     if (previous?.phase === 'sending' || previous?.phase === 'joining') return;
-    if (!previous && (!inspection.current?.facts || registered(clientId)?.status !== 'online')) return;
+    if (!previous && (!inspection.current?.facts || registered(runnerId)?.status !== 'online')) return;
     setFeedback('');
     if (previous?.phase === 'recheck') return checkWatch(previous.save, previous.saved);
     if (previous?.phase === 'replay' && Math.max(
@@ -823,25 +823,25 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     ) >= addReplayWindow) {
       setProgress(null);
       clearInspection();
-      setInput({ clientId, path });
+      setInput({ runnerId, path });
       return;
     }
-    setRemovedClient('');
+    setRemovedRunner('');
     const save = previous?.save ?? {
-      intent: folderIntent({ procedure: 'add', clientId, path, repositoryId: d.repo }),
+      intent: folderIntent({ procedure: 'add', runnerId, path, repositoryId: d.repo }),
       firstWall: Date.now(), firstElapsed: performance.now(),
     };
     const controller = new AbortController();
     const sending = { phase: 'sending', save, controller } as const;
     setProgress(sending);
-    const current = () => isCurrent() && addProgress.current === sending && !!registered(save.intent.clientId);
+    const current = () => isCurrent() && addProgress.current === sending && !!registered(save.intent.runnerId);
     try {
       const reply = await addRepository(save.intent, {
         client: scope.clients.projects, isCurrent: current,
         signal: AbortSignal.any([controller.signal, scope.signal]),
       });
       if (!reply || !current()) return;
-      if (!reply.repository?.id || !reply.folder?.id || reply.folder.clientId !== save.intent.clientId) {
+      if (!reply.repository?.id || !reply.folder?.id || reply.folder.runnerId !== save.intent.runnerId) {
         setProgress({ phase: 'replay', save });
         setFeedback(folderRejected);
         return;
@@ -850,7 +850,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     } catch (error) {
       if (!current() || server.expireSession(scope, error)) return;
       const failure = folderFailure(error);
-      if (failure.text === folderMachineRemoved) return settleRemoval(save.intent.clientId);
+      if (failure.text === folderMachineRemoved) return settleRemoval(save.intent.runnerId);
       setProgress(failure.retry ? { phase: 'replay', save } : null);
       setFeedback(failure.text);
     }
@@ -872,7 +872,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     </>}>
     <div class="field">
       <label for="ar-machine">{tx('service.watched_add_repository.machine')}</label>
-      <select id="ar-machine" class="select" value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value, path })}>
+      <select id="ar-machine" class="select" value={runnerId} onChange={(e) => edit({ runnerId: e.currentTarget.value, path })}>
         {!m && <option value="" />}
         {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>
           {x.name}
@@ -882,12 +882,12 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     </div>
     <div class="field">
       <label for="ar-path">{m ? tx('service.watched_add_repository.folder_on_name', { name: m.name }) : tx('service.watched_add_repository.folder')}</label>
-      <input id="ar-path" class="input mono" value={path} onInput={(e) => edit({ clientId, path: e.currentTarget.value })}
+      <input id="ar-path" class="input mono" value={path} onInput={(e) => edit({ runnerId, path: e.currentTarget.value })}
         placeholder={m ? tx('service.watched_add_repository.workspace_my_repository', { workspace: m.workspace }) : undefined} autofocus spellcheck={false} />
     </div>
     <button type="button" class="btn" onClick={() => setBrowsing(true)}>{tx('folder_picker.browse')}</button>
     {browsing && <FolderPickerDialog title={tx('folder_picker.browse')} machine={m} scope={scope} initialPath={path || m?.workspace}
-      onPick={(path) => { edit({ clientId, path }); return ''; }} onClose={() => setBrowsing(false)} />}
+      onPick={(path) => { edit({ runnerId, path }); return ''; }} onClose={() => setBrowsing(false)} />}
     <dl class="dl svc-detected">
       <dt>{tx('service.watched_add_repository.base_branch')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.mainBranch || '—' : pendingFact}</dd>
@@ -1262,7 +1262,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   const cloning = setup?.state === 'cloning';
   // A machine without the role "Agents" takes no repository (stage 2, part 11, rule 5).
   const agentMachines = s.machines.filter(runsAgents);
-  const [clientId, setClientId] = useState(() => (agentMachines.find((m) => m.status === 'online') ?? agentMachines[0])?.id ?? '');
+  const [runnerId, setRunnerId] = useState(() => (agentMachines.find((m) => m.status === 'online') ?? agentMachines[0])?.id ?? '');
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | 'stopping'>('idle');
   const [feedback, setFeedback] = useState('');
   const sentFrom = useRef<typeof setup>(undefined);
@@ -1270,9 +1270,9 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   // A sent set-up waits until the repositories watch shows its clone.
   useEffect(() => { if (phase === 'sent' && setup !== sentFrom.current) setPhase('idle'); }, [phase, setup]);
   // Clone first. Every import opens the same editable start form in the repository.
-  const m = byId(agentMachines, clientId);
+  const m = byId(agentMachines, runnerId);
   const busy = cloning || phase !== 'idle';
-  const on = setup ? byId(s.machines, setup.clientId) : undefined;
+  const on = setup ? byId(s.machines, setup.runnerId) : undefined;
   const onName = on?.name ?? tx('repositories.tracking.the_machine');
   const state = cloning ? tx('service.repo_setup.cloning_on_name', { name: onName })
     : setup?.state === 'failed' ? cloneFailure(setup.failure, r.name, onName) : tx('service.repo_setup.tracked_on_no_machine');
@@ -1287,7 +1287,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
     sentFrom.current = setup;
     setPhase('sending'); setFeedback('');
     try {
-      await setUpRepository(scope, { repositoryId: r.id, clientId });
+      await setUpRepository(scope, { repositoryId: r.id, runnerId });
       if (scope.isCurrent()) setPhase('sent');
     } catch (e) {
       if (!scope.isCurrent() || server.expireSession(scope, e)) return;
@@ -1324,8 +1324,8 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
       </dl>
       {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
       <div class="rs-act">
-        <select class="select" aria-label={tx('service.repo_setup.machine')} value={cloning ? setup!.clientId : clientId} disabled={busy}
-          onChange={(e) => { const value = e.currentTarget.value; setFeedback(''); setClientId(value); }}>
+        <select class="select" aria-label={tx('service.repo_setup.machine')} value={cloning ? setup!.runnerId : runnerId} disabled={busy}
+          onChange={(e) => { const value = e.currentTarget.value; setFeedback(''); setRunnerId(value); }}>
           {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + tx('service.repo_setup.offline')) : ''}</option>)}
         </select>
         <button type="submit" class="btn primary" disabled={busy || m?.status !== 'online'} aria-busy={busy && phase !== 'stopping'}>
@@ -1713,7 +1713,7 @@ const EVENTS: [string, string, string][] = [
 const EXTRA_EVENTS: [string, string][] = [
   ['account', tx('service.extra_events.account_attention')],
   ['other', tx('service.extra_events.other_attention')],
-  ['client.web-down', tx('service.extra_events.web_server_down')],
+  ['runner.web-down', tx('service.extra_events.web_server_down')],
   ['board.post', tx('service.extra_events.board_post_awaiting_reply')],
   ['board.no-answer', tx('service.extra_events.unanswered_board_post')],
   ['roles.stall', tx('service.extra_events.stalled_agent')],
@@ -2428,7 +2428,7 @@ function ServerCredits() {
   </div>;
 }
 // The workspace folder of new repositories, and the need-to-know of new teams, in the settings of the service. Stage 2,
-// part 9, sprint I. The folder is empty, absolute, or relative to the home folder of a client.
+// part 9, sprint I. The folder is empty, absolute, or relative to the home folder of a runner.
 const WORKSPACE_BYTES = 4096;
 function workspaceProblem(value: string): string | null {
   if (!value) return null;
@@ -3776,7 +3776,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
   const choicesBusy = !!scope && !!lead && agentChoicesPending(scope, lead.id);
   const choicesDisabled = choicesBusy || !!storedMenus?.readOnly;
   const harness = record?.harness ?? '';
-  const machineId = record?.clientId ?? '';
+  const machineId = record?.runnerId ?? '';
   const signIns = useSignIns(SIGN_IN_HARNESSES.includes(harness) ? scope : null);
   const showSignIns = signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
   const subscriptions = ofHarness(signIns.rows, harness);
@@ -3951,14 +3951,14 @@ async function saveSprintI(edit: (n: settings.ProjectSettings) => void, projectI
 function ServerRunsOn({ s, project: p }: { s: State; project: Project }) {
   const Row = ProjectSettingRow;
   const record = settings.projectSettings(p.id);
-  const chosen = record.newAgentsClientId ?? p.machine;
+  const chosen = record.newAgentsRunnerId ?? p.machine;
   const [busy, setBusy] = useState(false);
   const repo = s.repos.find((r) => r.id === p.repo);
   const m = s.machines.find((x) => x.id === chosen);
   const choose = async (id: string) => {
     if (busy || id === chosen) return;
     setBusy(true);
-    await saveSprintI((n) => { if (id === p.machine) delete n.newAgentsClientId; else n.newAgentsClientId = id; }, p.id);
+    await saveSprintI((n) => { if (id === p.machine) delete n.newAgentsRunnerId; else n.newAgentsRunnerId = id; }, p.id);
     setBusy(false);
   };
   return <div class="svc-rows">

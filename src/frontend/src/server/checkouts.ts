@@ -72,7 +72,7 @@ export function failure(error: unknown): string {
     if (error.code === Code.Unavailable) return t('checkouts.not_connected');
     if (error.code === Code.DeadlineExceeded) return t('checkouts.no_answer');
     if (SENTENCES.has(error.rawMessage)) return error.rawMessage;
-    // A machine's own error kind becomes an internal error that carries the client's fixed sentence.
+    // A machine's own error kind becomes an internal error that carries the runner's fixed sentence.
     if (error.code === Code.Internal && error.rawMessage && error.rawMessage.length <= 256) return error.rawMessage;
     if (error.code === Code.NotFound) return t('checkouts.not_found');
   }
@@ -152,7 +152,7 @@ function viewOf(key: string): CheckoutView {
 /** The checkout's records. Reading starts nothing. */
 export function checkoutView(key: string): CheckoutView { session(); return viewOf(key); }
 
-// A read: the session's clients, and the lost machine marked on the checkout.
+// A read: the session's runners, and the lost machine marked on the checkout.
 async function read<T>(key: string | null, call: (scope: SessionScope, options: CallOptions) => Promise<T>): Promise<T> {
   const scope = session();
   if (!scope) throw new ConnectError(t('server.checkouts.labels.the_website_has_no_session'), Code.Unauthenticated);

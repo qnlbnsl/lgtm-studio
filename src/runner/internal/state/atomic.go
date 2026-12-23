@@ -33,7 +33,7 @@ func CreateExclusive(dir, name string, data []byte) error {
 
 func writeAtomic(dir, name string, data []byte, exclusive bool) error {
 	// The lock and the store keep their own files: a rename over the lock would leave the running
-	// client holding a lock on a file without a name (issue 1644).
+	// runner holding a lock on a file without a name (issue 1644).
 	if !validStateName(name) || name == "" || name == "." || name == ".." || name == LockFile || name == StoreFile ||
 		filepath.Base(name) != name || !filepath.IsLocal(name) || strings.ContainsRune(name, filepath.Separator) || strings.HasPrefix(name, TempPrefix) {
 		return fmt.Errorf("%w: %q", ErrBadName, name)

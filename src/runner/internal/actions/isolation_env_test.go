@@ -73,7 +73,7 @@ jobs:
 		t.Fatalf("step log = %q", log)
 	}
 	if r.opts.Env[0] != search {
-		t.Fatal("the run changed the client's search path")
+		t.Fatal("the run changed the runner's search path")
 	}
 }
 

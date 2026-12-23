@@ -27,9 +27,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
 )
 
-// The tests of item 9 drive Run with the production runner composed through
+// The tests of item 9 drive Run with the production agent supervisor composed through
 // RunOptions.NewRunner. Each stream has its own receiver, so the fixture can send
-// while the client still has frames on the way.
+// while the runner still has frames on the way.
 
 const sprint5HeldLimit = 4
 
@@ -127,7 +127,7 @@ func sprint5StartCommand(n, agent int, path string) *linkv1.Command {
 	cmd.Action = &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
 		AgentId: sprint5ID(agent), Harness: "claude", ResolvedPath: path, Goal: "Inspect the café.\n",
 		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
-		// The fixture's folder is not attached, so the start runs there as in a client's worktree.
+		// The fixture's folder is not attached, so the start runs there as in a runner's worktree.
 		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 	}}
 	return cmd
@@ -177,12 +177,12 @@ func (f *sprint5InventoryFixture) open(t *testing.T, native bool, first, last ui
 	t.Helper()
 	var leg *wireLeg
 	if native {
-		leg = receiveWithin(t, f.peer.opens, 40*time.Second, "the client did not open the expected stream")
+		leg = receiveWithin(t, f.peer.opens, 40*time.Second, "the runner did not open the expected stream")
 	} else {
 		leg = f.next(t, 20*time.Second)
 	}
 	w := newSprint5Wire(t, leg, native)
-	frame, err := w.read("the client did not send Hello")
+	frame, err := w.read("the runner did not send Hello")
 	hello := frame.GetHello()
 	if err != nil || hello == nil || hello.GetLinkRevision() != linkRevision {
 		t.Fatal("the first frame was not a Hello of the active revision")
@@ -193,7 +193,7 @@ func (f *sprint5InventoryFixture) open(t *testing.T, native bool, first, last ui
 	}
 	s := scene{keys: f.peer.keys}
 	w.send(s.challenge(hello, fixedServerNonce))
-	frame, err = w.read("the client did not send its proof")
+	frame, err = w.read("the runner did not send its proof")
 	if err != nil || !s.verifiesProof(hello, fixedServerNonce, frame.GetProof()) {
 		t.Fatal("the machine did not send a valid proof")
 	}
@@ -209,7 +209,7 @@ func (w *sprint5Wire) read(missing string) (*linkv1.OpenRequest, error) {
 func (w *sprint5Wire) readBy(deadline time.Time, missing string) (*linkv1.OpenRequest, error) {
 	w.t.Helper()
 	if !w.native {
-		// The fake clock may advance less than a heartbeat interval while the client works.
+		// The fake clock may advance less than a heartbeat interval while the runner works.
 		budget := time.Now().Add(5 * time.Second)
 		for {
 			synctest.Wait()
@@ -588,7 +588,7 @@ func testSprint5HigherMarkInventory(t *testing.T) {
 	receiveNow(t, adopted, "Welcome did not reconcile the higher mark")
 	synctest.Wait()
 	if len(w.frames) != 0 {
-		t.Fatal("the client sent a frame before the higher mark was adopted and handed over")
+		t.Fatal("the runner sent a frame before the higher mark was adopted and handed over")
 	}
 	close(resume)
 	inventory := requireSprint5Fresh(t, w.events(3, true, "the stream did not send fresh reports above the higher mark"), 10)
@@ -624,7 +624,7 @@ func testSprint5LostWelcomeInventory(t *testing.T) {
 	defer cancel()
 	first, hello := f.open(t, false, 1, 0)
 	first.leg.refuse <- peerError(connect.CodeUnavailable, "", "")
-	first.closedWithoutFrames("the client sent a frame after a lost Welcome")
+	first.closedWithoutFrames("the runner sent a frame after a lost Welcome")
 	second, retry := f.open(t, false, 1, 0)
 	if retry.GetRunId() != hello.GetRunId() {
 		t.Fatal("losing Welcome changed the process run")
@@ -671,17 +671,17 @@ func testSprint5FactsRoot(t *testing.T) {
 		case test.publish && facts.GetRepositoryRoot() != test.root:
 			t.Errorf("%s: Facts did not publish the canonical repository root", test.name)
 		case !test.publish && facts.RepositoryRoot != nil:
-			t.Errorf("%s: Facts published a root the client cannot safely use", test.name)
+			t.Errorf("%s: Facts published a root the runner cannot safely use", test.name)
 		}
 		if _, err := os.Lstat(filepath.Join(base, "absent")); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s: the client created a configured root other than the default", test.name)
+			t.Errorf("%s: the runner created a configured root other than the default", test.name)
 		}
 		cancel()
 		f.stop(t, done, nil)
 	}
 }
 
-// testSprint5DefaultRoot configures the default repositories folder. The client prepares
+// testSprint5DefaultRoot configures the default repositories folder. The runner prepares
 // a missing default as a private folder of its own, and withholds a default it cannot trust.
 func testSprint5DefaultRoot(t *testing.T) {
 	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
@@ -740,7 +740,7 @@ func testSprint5DefaultRoot(t *testing.T) {
 			}
 			var stat unix.Stat_t
 			if unix.Lstat(root, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
-				t.Errorf("%s: the client did not make the default repositories folder", test.name)
+				t.Errorf("%s: the runner did not make the default repositories folder", test.name)
 			} else if os.FileMode(stat.Mode).Perm() != want || int(stat.Uid) != os.Geteuid() {
 				t.Errorf("%s: the default folder had mode %#o and owner %d, want %#o and the effective user",
 					test.name, stat.Mode&0o777, stat.Uid, want)
@@ -750,7 +750,7 @@ func testSprint5DefaultRoot(t *testing.T) {
 				t.Errorf("%s: Facts did not publish the canonical default root", test.name)
 			}
 		} else if facts.RepositoryRoot != nil {
-			t.Errorf("%s: Facts published a default root the client cannot trust", test.name)
+			t.Errorf("%s: Facts published a default root the runner cannot trust", test.name)
 		}
 		cancel()
 		f.stop(t, done, nil)
@@ -1177,7 +1177,7 @@ func buildSprint5Tools(t *testing.T) *sprint5Tools {
 		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-o", target.path, target.pkg)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off")
 		if cmd.Run() != nil || os.Chmod(target.path, 0o500) != nil {
-			t.Fatal("could not build the scripted agent or the real client helper")
+			t.Fatal("could not build the scripted agent or the real runner helper")
 		}
 	}
 	data, err := os.ReadFile(tools.agent)
@@ -1243,7 +1243,7 @@ func sprint5LiveChild(t *testing.T, dir string) sprint5Child {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// Never leave the managed group behind, even when the client under test fails to end it.
+	// Never leave the managed group behind, even when the runner under test fails to end it.
 	t.Cleanup(func() {
 		if group, err := unix.Getpgid(child.PID); err == nil && group == child.PGID && sprint5Alive(child) {
 			_ = unix.Kill(-child.PGID, unix.SIGKILL)
@@ -1457,7 +1457,7 @@ func testSprint5UnrecordedGroupEnd(t *testing.T, tools *sprint5Tools) {
 		t.Fatal("the journal did not hold the living group and its supervisor")
 	}
 	supervisor := record.SupervisorPID
-	sprint5WaitProcess(t, "the supervisor of the group was not a child of the client", func(table []sprint5Process) bool {
+	sprint5WaitProcess(t, "the supervisor of the group was not a child of the runner", func(table []sprint5Process) bool {
 		for _, p := range table {
 			if p.pid == supervisor {
 				return p.parent == os.Getpid()
@@ -1553,7 +1553,7 @@ func startSprint5Native(t *testing.T, tools *sprint5Tools) (*sprint5InventoryFix
 	}()
 	stop := sync.OnceFunc(func() {
 		cancel()
-		receiveWithin(t, done, 40*time.Second, "the client did not return after it was stopped")
+		receiveWithin(t, done, 40*time.Second, "the runner did not return after it was stopped")
 	})
 	t.Cleanup(stop)
 	w, hello := f.open(t, true, 1, 0)

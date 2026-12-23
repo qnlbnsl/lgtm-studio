@@ -20,10 +20,10 @@ import (
 // with the tool set AGENT_TOOL_SET_ARCHITECTURE and nothing else. It has ten tools. The server
 // answers all of them from the scan and the saved graph. The agent has no folder of the checkout,
 // so it cannot run repository code or read an untracked file. For architecture_read_source the
-// server returns a grant, and the client reads the lines itself (architecture_source.go).
+// server returns a grant, and the runner reads the lines itself (architecture_source.go).
 //
-// The modes do not differ here. In every mode the agent runs on the client that holds the
-// checkout, and that client reads the source lines.
+// The modes do not differ here. In every mode the agent runs on the runner that holds the
+// checkout, and that runner reads the source lines.
 
 // The names of the ten tools of the dedicated Architecture agent. Since 2026-12-18 the agent of a
 // design review submits its findings with architecture_submit_review; the server takes that tool

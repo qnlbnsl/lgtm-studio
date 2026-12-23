@@ -79,7 +79,7 @@ test('installed apps use bundled programs and do not convert a saved Compose wor
   assert.equal(readSettings(options).role, 'server');
 });
 
-test('Windows stores new workspaces, client enrollments and worker imports in Local AppData', t => {
+test('Windows stores new workspaces, runner enrollments and worker imports in Local AppData', t => {
   const options = fixture(t);
   options.platform = 'win32';
   const root = join(options.userData, 'local');

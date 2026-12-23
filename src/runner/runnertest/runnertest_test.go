@@ -38,7 +38,7 @@ const (
 
 var runIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-type testClientPeer struct {
+type testRunnerPeer struct {
 	linkv1connect.UnimplementedLinkServiceHandler
 	public         ed25519.PublicKey
 	private        ed25519.PrivateKey
@@ -52,12 +52,12 @@ type testClientPeer struct {
 	described      chan *linkv1.HarnessDescribed
 	// mark is the durable replay mark of the machine. A real server advances it
 	// before it acknowledges an event and welcomes every later stream with it, so
-	// the subtests that share one state folder see the history the client holds.
+	// the subtests that share one state folder see the history the runner holds.
 	mark atomic.Uint64
 }
 
 // advanceMark raises the durable replay mark to through and never lowers it.
-func (p *testClientPeer) advanceMark(through uint64) {
+func (p *testRunnerPeer) advanceMark(through uint64) {
 	for {
 		current := p.mark.Load()
 		if through <= current || p.mark.CompareAndSwap(current, through) {
@@ -66,7 +66,7 @@ func (p *testClientPeer) advanceMark(through uint64) {
 	}
 }
 
-func (p *testClientPeer) Join(_ context.Context, request *connect.Request[linkv1.JoinRequest]) (*connect.Response[linkv1.JoinResponse], error) {
+func (p *testRunnerPeer) Join(_ context.Context, request *connect.Request[linkv1.JoinRequest]) (*connect.Response[linkv1.JoinResponse], error) {
 	p.joins.Add(1)
 	if request.Msg.GetTokenId() != tokenID || !bytes.Equal(request.Msg.GetTokenSecret(), p.secret) ||
 		len(request.Msg.GetMachinePublicKey()) != ed25519.PublicKeySize {
@@ -81,7 +81,7 @@ func (p *testClientPeer) Join(_ context.Context, request *connect.Request[linkv1
 	return connect.NewResponse(&linkv1.JoinResponse{MachineId: machineID, ServerPublicKey: p.public}), nil
 }
 
-func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
+func (p *testRunnerPeer) Open(ctx context.Context, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 	frame, err := stream.Receive()
 	if err != nil {
 		return err
@@ -176,7 +176,7 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 	return ctx.Err()
 }
 
-func TestClienttestSharesApp(t *testing.T) {
+func TestRunnertestSharesApp(t *testing.T) {
 	// Serial. This case installs the process-wide archive observer.
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
@@ -184,7 +184,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	if err != nil {
 		t.Fatal("could not generate the fixture key")
 	}
-	p := &testClientPeer{
+	p := &testRunnerPeer{
 		public: public, private: private, secret: make([]byte, 32), open: make(chan struct{}, 1),
 		folderAnswered: make(chan struct{}, 1), described: make(chan *linkv1.HarnessDescribed, 1),
 	}
@@ -232,7 +232,7 @@ func TestClienttestSharesApp(t *testing.T) {
 			if err == nil {
 				t.Error("Join accepted a missing or relative state directory")
 			} else {
-				assertClienttestRedaction(t, p, token, err.Error())
+				assertRunnertestRedaction(t, p, token, err.Error())
 			}
 			if code := runnertest.Run(ctx, bad); code != 1 {
 				t.Errorf("Run returned %d for a missing or relative state directory, want 1", code)
@@ -246,7 +246,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	t.Run("enrollment and cancellation", func(t *testing.T) {
 		// Serial. The parent cancels the shared context when it returns.
 		if err := runnertest.Join(ctx, opts, server.URL, token); err != nil {
-			assertClienttestRedaction(t, p, token, err.Error())
+			assertRunnertestRedaction(t, p, token, err.Error())
 			t.Fatal("the in-process entry did not join the fixture endpoint")
 		}
 		if p.joins.Load() != 1 {
@@ -290,7 +290,7 @@ func TestClienttestSharesApp(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("Run did not return after cancellation")
 		}
-		assertClienttestRedaction(t, p, token, log.String())
+		assertRunnertestRedaction(t, p, token, log.String())
 		if f, err := state.Open(opts.StateDir); err != nil {
 			t.Error("Run did not release its state lock before returning")
 		} else if f.Close() != nil {
@@ -342,7 +342,7 @@ func TestClienttestSharesApp(t *testing.T) {
 			stop()
 			select {
 			case <-done:
-				assertClienttestRedaction(t, p, token, folderLog.String())
+				assertRunnertestRedaction(t, p, token, folderLog.String())
 			case <-ctx.Done():
 				t.Error("the folder callback run did not return after cancellation")
 			}
@@ -350,9 +350,9 @@ func TestClienttestSharesApp(t *testing.T) {
 		select {
 		case <-done:
 		case <-p.folderAnswered:
-			t.Error("the real client answered the folder command despite the interruption callback")
+			t.Error("the real runner answered the folder command despite the interruption callback")
 		case <-ctx.Done():
-			t.Error("the folder append callback did not stop the real client")
+			t.Error("the folder append callback did not stop the real runner")
 		}
 		select {
 		case got := <-starts:
@@ -385,15 +385,15 @@ func TestClienttestSharesApp(t *testing.T) {
 		if err == nil {
 			t.Error("Join accepted an expired token")
 		} else {
-			assertClienttestRedaction(t, p, token, err.Error())
+			assertRunnertestRedaction(t, p, token, err.Error())
 		}
-		assertClienttestRedaction(t, p, token, log.String())
+		assertRunnertestRedaction(t, p, token, log.String())
 		decoder := json.NewDecoder(bytes.NewReader(log.Bytes()))
 		refusals := 0
 		for decoder.More() {
 			var line struct{ Msg, Code, Message string }
 			if decoder.Decode(&line) != nil {
-				t.Fatal("a client diagnostic is not valid JSON")
+				t.Fatal("a runner diagnostic is not valid JSON")
 			}
 			if line.Msg == "join_refused" && line.Code == "token_expired" && line.Message != "" {
 				refusals++
@@ -404,7 +404,7 @@ func TestClienttestSharesApp(t *testing.T) {
 		}
 	})
 
-	// A client without a runner fixture never fetches the adapter. Its description
+	// A runner without an agent supervisor fixture never fetches the adapter. Its description
 	// reports the adapter missing at once instead of waiting on a release download.
 	t.Run("a description without a runner fixture fetches no adapter", func(t *testing.T) {
 		// Serial. This case installs the process-wide archive observer.
@@ -432,7 +432,7 @@ func TestClienttestSharesApp(t *testing.T) {
 			select {
 			case <-done:
 				restore()
-				assertClienttestRedaction(t, p, token, describeLog.String())
+				assertRunnertestRedaction(t, p, token, describeLog.String())
 			case <-ctx.Done():
 				t.Error("the description run did not return after cancellation")
 			}
@@ -440,7 +440,7 @@ func TestClienttestSharesApp(t *testing.T) {
 		select {
 		case <-p.open:
 		case <-done:
-			t.Fatal("the client exited before it kept a live link")
+			t.Fatal("the runner exited before it kept a live link")
 		case <-ctx.Done():
 			t.Fatal("the listener did not receive a heartbeat")
 		}
@@ -453,7 +453,7 @@ func TestClienttestSharesApp(t *testing.T) {
 				t.Error("the description without a runner fixture did not report the adapter missing")
 			}
 		case <-done:
-			t.Fatal("the client exited before it described the harness")
+			t.Fatal("the runner exited before it described the harness")
 		case <-limit.C:
 			t.Fatal("the description without a runner fixture did not report within three seconds")
 		}
@@ -463,7 +463,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	})
 }
 
-func assertClienttestRedaction(t *testing.T, p *testClientPeer, token, text string) {
+func assertRunnertestRedaction(t *testing.T, p *testRunnerPeer, token, text string) {
 	t.Helper()
 	if strings.Contains(text, token) || strings.Contains(text, folderConnectionToken) {
 		t.Error("the in-process entry exposed the token")

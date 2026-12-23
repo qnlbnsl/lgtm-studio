@@ -13,8 +13,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The tests of item s1-perm-C1: the runner holds and reports permission requests. The frames
-// below follow the shapes that the pinned adapters send to the runner, an AIR client: Claude Code
+// The tests of item s1-perm-C1: the agent supervisor holds and reports permission requests. The frames
+// below follow the shapes that the pinned adapters send to the agent supervisor, an AIR runner: Claude Code
 // 0.113.0 and Codex 2.12.1. The section on request shapes of the permissions design records them.
 
 // requestTestPermission reads one permission request as the session's reader reads it in a proven

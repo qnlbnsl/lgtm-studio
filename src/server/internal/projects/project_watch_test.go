@@ -89,7 +89,7 @@ func watchedProjectSeed(t *testing.T, name string) (*webv1.Project, *webv1.Repos
 		Id:           projectMigrationID(t),
 		RepositoryId: repository.Id,
 		FolderId:     projectMigrationID(t),
-		ClientId:     projectMigrationID(t),
+		RunnerId:     projectMigrationID(t),
 		LeadAgentId:  projectMigrationID(t),
 		Name:         name,
 		Code:         "A01",
@@ -104,7 +104,7 @@ func insertWatchedProject(ctx context.Context, tx *store.Tx, project *webv1.Proj
 	_, err := tx.Exec(ctx, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, project.Id, project.RepositoryId, project.FolderId,
-		project.ClientId, project.LeadAgentId, project.Name, project.Goal, project.Branch)
+		project.RunnerId, project.LeadAgentId, project.Name, project.Goal, project.Branch)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func TestWatchProjectsSnapshotAndChanges(t *testing.T) {
 		created := requireCreatedProject(t, runCreateProject(guarded, service, request, "watch-project-create-fixture"))
 		want := &webv1.Project{
 			Id: created.GetProjectId(), RepositoryId: repositoryID, FolderId: folder.id,
-			ClientId: f.machine, LeadAgentId: created.GetLeadAgentId(), Name: "Track this project", Goal: request.Goal,
+			RunnerId: f.machine, LeadAgentId: created.GetLeadAgentId(), Name: "Track this project", Goal: request.Goal,
 			// From stage 1 a work project has the server's branch and a merge target from its creation.
 			Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: "main", Code: "A01",
 			Branch: proto.String(wantProjectBranch("Track this project", created.GetProjectId())),

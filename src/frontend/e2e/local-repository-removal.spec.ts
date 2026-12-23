@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -9,23 +9,23 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 test('Remove detaches the folders of a local repository after its agent stops', async ({ page, website }) => {
-  const machine = { id: 'workstation', name: 'Workstation', state: ClientState.ONLINE };
+  const machine = { id: 'workstation', name: 'Workstation', state: RunnerState.ONLINE };
   const repository = {
     id: 'local-sample', name: 'Local sample', mainBranch: 'main', tracked: false,
     folders: [
-      { id: 'first-folder', clientId: machine.id, resolvedPath: '/fixture/first' },
-      { id: 'second-folder', clientId: machine.id, resolvedPath: '/fixture/second' },
+      { id: 'first-folder', runnerId: machine.id, resolvedPath: '/fixture/first' },
+      { id: 'second-folder', runnerId: machine.id, resolvedPath: '/fixture/second' },
     ],
   };
   const project = {
-    id: 'sample-work', name: 'Sample work', repositoryId: repository.id, clientId: machine.id,
+    id: 'sample-work', name: 'Sample work', repositoryId: repository.id, runnerId: machine.id,
     folderId: repository.folders[0]!.id, leadAgentId: 'sample-lead', kind: ProjectKind.WORK,
   };
   const lead = {
-    id: project.leadAgentId, name: 'Project lead', clientId: machine.id, projectId: project.id,
+    id: project.leadAgentId, name: 'Project lead', runnerId: machine.id, projectId: project.id,
     role: AgentRole.PROJECT_LEAD, state: AgentState.STOPPED,
   };
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -61,7 +61,7 @@ test('Remove detaches the folders of a local repository after its agent stops', 
       await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
       await page.goto(`${web.origin}/#/r/${repository.id}/settings`);
       await expect.poll(() => clients.attempts.length).toBeGreaterThan(0);
-      clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [machine] } }, position: { value: 1n } });
+      clients.attempts.at(-1)!.send({ change: { case: 'all', value: { runners: [machine] } }, position: { value: 1n } });
       await expect.poll(() => repositories.attempts.length).toBeGreaterThan(0);
       repositories.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: [repository] } }, position: { value: 1n } });
       await expect.poll(() => projects.attempts.length).toBeGreaterThan(0);

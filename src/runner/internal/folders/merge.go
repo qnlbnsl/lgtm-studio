@@ -20,7 +20,7 @@ import (
 // MergeLimit is how long one merge may run before it is undone and refused.
 const MergeLimit = 60 * time.Second
 
-// mergesFolder is the folder of the client's workspace that holds the temporary worktrees of
+// mergesFolder is the folder of the runner's workspace that holds the temporary worktrees of
 // merges. Each is the folder named after its operation inside it.
 const mergesFolder = "merges"
 
@@ -41,13 +41,13 @@ var ErrMergeUnknown = errors.New("folders: the merge could not be confirmed undo
 
 // MergeOptions supplies the workspace, screening and the limit of a merge.
 type MergeOptions struct {
-	// Workspace is the client's workspace. Temporary worktrees go into its folder merges.
+	// Workspace is the runner's workspace. Temporary worktrees go into its folder merges.
 	Workspace string
 	// SafeKey reports whether a conflicted path holds no known secret.
 	SafeKey func(string) bool
 	// Limit bounds the merge. Zero means MergeLimit.
 	Limit time.Duration
-	// Git is the Git program. Empty means the one on the client's search path.
+	// Git is the Git program. Empty means the one on the runner's search path.
 	Git string
 	// SigningKey is the machine's SSH signing key. A merge whose identity asks for signing signs
 	// with it through the environment (2026-12-07). Empty leaves the checkout's own setting.
@@ -90,7 +90,7 @@ func MergeFolderRefusal(err error) linkv1.MergeRefusal {
 // another worktree, it refuses. Otherwise it merges in a temporary worktree of the target in the
 // folder merges/<operation> of the workspace, which it removes in every case without force.
 //
-// Git merges without fast-forward and without the repository's hooks, with the client's own Git
+// Git merges without fast-forward and without the repository's hooks, with the runner's own Git
 // settings. A conflict is undone and its paths are listed. A merge that takes longer than the limit
 // is undone and refused. Nothing is pushed.
 //
@@ -388,12 +388,12 @@ func (m *merge) abort(ctx context.Context) bool {
 	return true
 }
 
-// undo undoes a merge that its limit or the client's stop cut off, or that failed, and removes the
+// undo undoes a merge that its limit or the runner's stop cut off, or that failed, and removes the
 // temporary worktree. It runs under its own short limit, and reports whether the merge is undone:
 // the target holds its commit again, and nothing of the merge is left.
 //
 // A Git process that the limit killed leaves its index lock and the temporary files of its merge
-// drivers. In a temporary worktree, which only the client uses, the client removes them and resets
+// drivers. In a temporary worktree, which only the runner uses, the runner removes them and resets
 // the target. In the main checkout, where an agent may run Git too, it only checks that the
 // checkout holds no lock and no change, and that its HEAD is the target's commit.
 func (m *merge) undo() bool {
@@ -427,7 +427,7 @@ func (m *merge) mainUndone(ctx context.Context) bool {
 	return err == nil && head == m.targetHead
 }
 
-// resetTemporary undoes a merge in the client's own temporary worktree: it removes the worktree's
+// resetTemporary undoes a merge in the runner's own temporary worktree: it removes the worktree's
 // index lock, resets the target to its commit before the merge, and reports whether it holds it.
 func (m *merge) resetTemporary(ctx context.Context) bool {
 	if !removeGitLock(ctx, m.git, m.dir) {
@@ -548,7 +548,7 @@ func gitPathExists(ctx context.Context, git, dir, name string) bool {
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// removeGitLock removes the index lock of a worktree that only the client uses, and reports whether
+// removeGitLock removes the index lock of a worktree that only the runner uses, and reports whether
 // none is left.
 func removeGitLock(ctx context.Context, git, dir string) bool {
 	path, code, err := runRepositoryGit(ctx, git, dir, true, nil, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
@@ -559,8 +559,8 @@ func removeGitLock(ctx context.Context, git, dir string) bool {
 	return err == nil || errors.Is(err, fs.ErrNotExist)
 }
 
-// RemoveCutMerges removes the temporary worktree of every merge that a stop of the client cut off,
-// at the client's start: the folders of the folder merges of the workspace. It aborts an unfinished
+// RemoveCutMerges removes the temporary worktree of every merge that a stop of the runner cut off,
+// at the runner's start: the folders of the folder merges of the workspace. It aborts an unfinished
 // merge there and removes the worktree without force. A merge commit that Git made before the stop
 // stays on the target: the server refused the merge as unknown, and the repository agent checks
 // the target. It returns the first error.
@@ -635,7 +635,7 @@ func ValidIdentity(identity *linkv1.GitIdentity) bool {
 }
 
 // IdentityArgs returns the settings of Git that make the identity the author and the committer of
-// a commit. They replace user.*, author.* and committer.* of every settings file; the client runs
+// a commit. They replace user.*, author.* and committer.* of every settings file; the runner runs
 // Git without its variables GIT_AUTHOR_* and GIT_COMMITTER_*.
 func IdentityArgs(identity *linkv1.GitIdentity) []string {
 	name, email := identity.GetName(), identity.GetEmail()

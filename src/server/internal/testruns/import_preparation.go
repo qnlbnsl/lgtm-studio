@@ -27,9 +27,9 @@ func baselinePreparation(ctx context.Context, tx *store.Tx, machine string, req 
 		case "too_large":
 			reason = "The packed source exceeds 256 MiB."
 		case "unreadable":
-			reason = "The client could not read the source."
+			reason = "The runner could not read the source."
 		case "upload_failed":
-			reason = "The client could not upload the source."
+			reason = "The runner could not upload the source."
 		default:
 			return nil, denied
 		}

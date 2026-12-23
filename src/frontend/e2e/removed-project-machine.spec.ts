@@ -1,19 +1,19 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-const machine = { id: 'service-host', name: 'Service machine', state: ClientState.ONLINE, hostsServer: true };
+const machine = { id: 'service-host', name: 'Service machine', state: RunnerState.ONLINE, hostsServer: true };
 const repository = { id: 'reports', name: 'Reports' };
 const project = {
   id: 'weekly', name: 'Weekly reports', repositoryId: repository.id, folderId: 'removed-folder',
-  clientId: 'removed-machine', leadAgentId: 'lead', removedMachineName: 'Retired build machine',
+  runnerId: 'removed-machine', leadAgentId: 'lead', removedMachineName: 'Retired build machine',
 };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: project.clientId, role: AgentRole.PROJECT_LEAD, state: AgentState.FAILED };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: project.runnerId, role: AgentRole.PROJECT_LEAD, state: AgentState.FAILED };
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
   else signal.addEventListener('abort', () => done(), { once: true });
@@ -30,8 +30,8 @@ test('a fresh All projects visit shows the removed machine name in muted text', 
         router.rpc(SessionService.method.getServer, () => ({
           product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
         }));
-        router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-          yield { change: { case: 'all', value: { clients: [machine] } } };
+        router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+          yield { change: { case: 'all', value: { runners: [machine] } } };
           await untilAborted(signal);
         });
         router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

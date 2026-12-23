@@ -8,7 +8,7 @@ import (
 )
 
 // The rule of issue 1834: no executable inside a checkout, or in a folder that a checkout
-// or another account can write, runs as the client, and a harness that the scan runs
+// or another account can write, runs as the runner, and a harness that the scan runs
 // finds nothing in such a folder.
 
 // systemFolders are the fallback folders where a harness finds tools during the version
@@ -18,7 +18,7 @@ var systemFolders = []string{"/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", 
 // packageManagerPrefixes are the installation folders of package managers that are Git
 // work trees themselves. Below them a .git entry does not make a folder untrusted; a folder
 // planted inside a checkout below such a prefix is outside the rule (decision of 2026-11-30).
-// The folder .nvm is taken in the home of the client.
+// The folder .nvm is taken in the home of the runner.
 //
 // The prefix of Homebrew on Linux is joined from parts, because scripts/check-private.mjs
 // reads a literal folder under /home as the home folder of a person.
@@ -54,7 +54,7 @@ type trustPolicy struct {
 	// sticky accepts a folder that others may write when its sticky bit is set.
 	sticky bool
 	// privateGroup, when set, is the one group whose write bit is accepted anywhere:
-	// the primary group of the client's user, when no other account belongs to it.
+	// the primary group of the runner's user, when no other account belongs to it.
 	privateGroup *uint32
 	// groupRules accept the write bit of other groups below a prefix.
 	groupRules []groupRule
@@ -66,7 +66,7 @@ type trustPolicy struct {
 // inspection, every entry belongs to root and nobody else can write it.
 var rootPolicy = trustPolicy{owners: func(uid uint32) bool { return uid == 0 }}
 
-// servicePolicy returns the policy of harness installations for the client's effective
+// servicePolicy returns the policy of harness installations for the runner's effective
 // user, whose home is home.
 func servicePolicy(goos, home string, book accountBook) trustPolicy {
 	euid := uint32(os.Geteuid())

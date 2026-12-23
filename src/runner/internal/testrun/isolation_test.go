@@ -167,6 +167,6 @@ func TestPlaywrightReportStaysInJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := readPlaywrightFiles(folders, "redirect/report.json"); err == nil {
-		t.Fatal("The client opened another folder's report.")
+		t.Fatal("The runner opened another folder's report.")
 	}
 }

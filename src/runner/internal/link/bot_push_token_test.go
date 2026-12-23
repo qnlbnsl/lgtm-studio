@@ -32,17 +32,17 @@ func TestPushCredentialsAllowLongTokensAndMachineCredentials(t *testing.T) {
 	calls.setToken("current-stream")
 	folder := sprint5ID(25)
 	if reply, err := calls.GetPushToken(t.Context(), folder); err != nil || len(reply.GetToken()) != len(token) {
-		t.Fatal("The client refused an 8,192-byte credential.")
+		t.Fatal("The runner refused an 8,192-byte credential.")
 	}
 	if !filter.ContainsSecret(token) || !filter.ContainsSecret(publish.BasicSecret(token)) {
-		t.Fatal("The client did not register both spellings of the credential.")
+		t.Fatal("The runner did not register both spellings of the credential.")
 	}
 	peer.reply.Token += "b"
 	if _, err := calls.GetPushToken(t.Context(), folder); !errors.Is(err, ErrCallRefused) {
-		t.Fatal("The client accepted a credential larger than 8,192 bytes.")
+		t.Fatal("The runner accepted a credential larger than 8,192 bytes.")
 	}
 	peer.reply = &linkv1.GetPushTokenResponse{MachineCredentials: true, PushPath: linkv1.PushPath_PUSH_PATH_GIT}
 	if reply, err := calls.GetPushToken(t.Context(), folder); err != nil || !reply.GetMachineCredentials() {
-		t.Fatal("The client refused a credential-free machine push.")
+		t.Fatal("The runner refused a credential-free machine push.")
 	}
 }

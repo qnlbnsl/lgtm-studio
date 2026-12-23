@@ -19,12 +19,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
-// The tests of finding m2 of the second conformance review of full survival. The client sends
+// The tests of finding m2 of the second conformance review of full survival. The runner sends
 // EndNow as soon as it takes HandedOver, and the keeper that handed over then ends. The pending
-// record of the keeper of the current build follows only later. A client that stops in between
-// left a record that said nothing of the handover, and the next client reported the agent as
-// "client restarted", which the server does not resume by itself. A handover that fails ends the
-// agent with "client updated", and the server resumes it in its saved session.
+// record of the keeper of the current build follows only later. A runner that stops in between
+// left a record that said nothing of the handover, and the next runner reported the agent as
+// "runner restarted", which the server does not resume by itself. A handover that fails ends the
+// agent with "runner updated", and the server resumes it in its saved session.
 
 // readRawJournal reads a journal as raw JSON, so that the test reads the fields that the keeper
 // writes, whatever the struct calls them.
@@ -61,10 +61,10 @@ func TestKeeperJournalNamesTheHandedSession(t *testing.T) {
 	}
 }
 
-// A client that stopped after the keeper that handed over ended, and before the keeper of the
+// A runner that stopped after the keeper that handed over ended, and before the keeper of the
 // current build wrote its record, leaves the old keeper's record or the pending record of the
-// handover. The next client reports both as AgentEnded with "client updated".
-func TestRecoveryReportsAnInterruptedHandoverAsClientUpdated(t *testing.T) {
+// handover. The next runner reports both as AgentEnded with "runner updated".
+func TestRecoveryReportsAnInterruptedHandoverAsRunnerUpdated(t *testing.T) {
 	t.Parallel()
 	root := claimTestRoot(t)
 	folders := map[string]string{}
@@ -97,14 +97,14 @@ func TestRecoveryReportsAnInterruptedHandoverAsClientUpdated(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := r.Recover(ctx); err != nil {
-		t.Fatalf("the client did not recover: %v", err)
+		t.Fatalf("the runner did not recover: %v", err)
 	}
 	for _, start := range []string{"start-handed", "start-moving"} {
 		report := buffer.wait(t, ctx, "the end of "+start, func(e *linkv1.Event) bool {
 			return e.GetAgentEnded().GetStartId() == start || e.GetAgentStartFailed().GetStartId() == start
 		})
-		if report.GetAgentEnded().GetReason() != survivalClientUpdated {
-			t.Errorf("the interrupted handover of %s was reported as %v, want AgentEnded with client updated", start, report.GetReport())
+		if report.GetAgentEnded().GetReason() != survivalRunnerUpdated {
+			t.Errorf("the interrupted handover of %s was reported as %v, want AgentEnded with runner updated", start, report.GetReport())
 		}
 	}
 }
@@ -133,7 +133,7 @@ func handoverLead(t *testing.T, r *Runner, request *linkv1.StartAgent) *lead {
 	return l
 }
 
-// A client that restarted for an update holds neither the sign-in nor the agent files of a start whose
+// A runner that restarted for an update holds neither the sign-in nor the agent files of a start whose
 // keeper hands over. It prepares both for the keeper of the current build, whose launch is refused
 // without the receipt of the files. It does not restore the backup of the start over the live session.
 // The server refuses the first call, because it has not applied the inventory of the new run yet. The
@@ -150,7 +150,7 @@ func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
 		return nil
 	}
 	// The spawn of the keeper refuses a relative program, after the launch was resolved.
-	r.opts.HelperExecutable = "no-client"
+	r.opts.HelperExecutable = "no-runner"
 	request := filesStart(claudeHarness, files)
 	request.RestoreSessionBackup = true
 	l := handoverLead(t, r, request)
@@ -174,7 +174,7 @@ func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
 }
 
 // The owner stops an agent, for example by removing its sign-in, while its handover waits for the
-// server to adopt the new run. The handover gives up at once and starts no keeper. A client that
+// server to adopt the new run. The handover gives up at once and starts no keeper. A runner that
 // restarts then removes the old keeper's files, which it knows by the start alone.
 func TestStopEndsAHandoverThatWaits(t *testing.T) {
 	t.Parallel()
@@ -182,7 +182,7 @@ func TestStopEndsAHandoverThatWaits(t *testing.T) {
 	r, _ := newSignInRunner(t, &signInFetcherDouble{})
 	waiting := &unadoptedFiles{called: make(chan struct{}, 1)}
 	r.opts.StartFiles, r.opts.Keepers = waiting, true
-	r.opts.HelperExecutable = "no-client"
+	r.opts.HelperExecutable = "no-runner"
 	l := handoverLead(t, r, filesStart(claudeHarness, files))
 	old := l.record
 	session := "session-moving"
@@ -230,7 +230,7 @@ func TestStopEndsAHandoverThatWaits(t *testing.T) {
 	r.removeLeadKeeperFiles(restarted)
 	for _, path := range []string{old.KeeperDir, r.startPath(l.id), r.takenPath(l.id)} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("the restarted client left %s behind (%v)", filepath.Base(path), err)
+			t.Errorf("the restarted runner left %s behind (%v)", filepath.Base(path), err)
 		}
 	}
 }

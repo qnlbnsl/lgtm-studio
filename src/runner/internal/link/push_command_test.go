@@ -100,7 +100,7 @@ func testPushCommand(t *testing.T, status int, signing bool, outcome linkv1.Comm
 
 	// The store's parent-ownership gate is tested separately. This fixture exercises the command
 	// and its durable receipt against an isolated database even in a user namespace.
-	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "client.db"), bolt.Options{})
+	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "runner.db"), bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

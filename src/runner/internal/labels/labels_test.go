@@ -77,7 +77,7 @@ func scratch(path string) *linkv1.LabeledPath {
 }
 
 // TestScratchStaysOutOfGitInEveryWorktree checks the rule "Scratch keeps a path out of Git": the
-// client writes each scratch path into info/exclude of the common Git folder, so that no worktree
+// runner writes each scratch path into info/exclude of the common Git folder, so that no worktree
 // lists a file below it, and the owner's own lines of that file stay.
 func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 	t.Parallel()
@@ -155,8 +155,8 @@ func TestApplyRefusesInvalidLabels(t *testing.T) {
 }
 
 // TestCommandNamesItsCheckout checks the command FileLabels: it names the folder's path on the
-// machine, because the client knows no folder identifiers, and the attached folder there (issue
-// 1718). The client writes info/exclude only into that folder. A command without a target, or for
+// machine, because the runner knows no folder identifiers, and the attached folder there (issue
+// 1718). The runner writes info/exclude only into that folder. A command without a target, or for
 // a folder that holds another repository than the target's roots (issue 2033), keeps nothing and
 // writes nothing.
 func TestCommandNamesItsCheckout(t *testing.T) {
@@ -254,7 +254,7 @@ func TestSandboxHidesPersonalPaths(t *testing.T) {
 	if got := labels.Personal(state, common, worktree); !slices.Equal(got, []string{"keys", "linked", "missing.txt", "notes/private.md"}) {
 		t.Fatalf("Personal = %q", got)
 	}
-	// An agent can rewrite the .git file of its worktree, and the client then trusts no Git folder of
+	// An agent can rewrite the .git file of its worktree, and the runner then trusts no Git folder of
 	// it. The main checkout's own record of the worktree still names the labels.
 	if got := labels.Personal(state, "", worktree); len(got) != 4 {
 		t.Fatalf("Personal of a worktree without a trusted Git folder = %q, want the four labels", got)
@@ -308,7 +308,7 @@ func TestSandboxHidesPersonalPaths(t *testing.T) {
 	}
 }
 
-// TestCopyPersonalFile checks "Allow once": the client copies the file into the agent's folder of
+// TestCopyPersonalFile checks "Allow once": the runner copies the file into the agent's folder of
 // attached files and returns the copy's path, and a path that a link leads out of the checkout is
 // refused.
 func TestCopyPersonalFile(t *testing.T) {

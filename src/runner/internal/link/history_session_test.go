@@ -153,16 +153,16 @@ func testHistoryFirstFrame(t *testing.T, mark uint64) {
 	releaseCommit()
 	receiveNow(t, committed, "the Welcome history transaction did not commit")
 	receiveNow(t, callback, "the adoption callback did not run after the durable Welcome")
-	requireEmpty(t, pending, "the client sent a frame while the adoption callback was held")
+	requireEmpty(t, pending, "the runner sent a frame while the adoption callback was held")
 	requireEmpty(t, captured, "fresh Facts began while the adoption callback was held")
 	if handoffs.Load() != 0 {
 		t.Fatal("the adoption callback did not hold post-Welcome handoff")
 	}
 	releaseCallback()
 
-	read := receiveNow(t, pending, "the client remained silent after saving Welcome")
+	read := receiveNow(t, pending, "the runner remained silent after saving Welcome")
 	if read.err != nil {
-		t.Fatal("the client closed the stream after saving Welcome")
+		t.Fatal("the runner closed the stream after saving Welcome")
 	}
 	var facts, inventory, result bool
 	next := mark + 1
@@ -183,7 +183,7 @@ func testHistoryFirstFrame(t *testing.T, mark uint64) {
 				if !proto.Equal(event.GetHarnessesFound(), oldInventory.GetHarnessesFound()) {
 					t.Fatal("the in-range mark changed the retained inventory")
 				}
-			case !facts && event.GetFacts().GetClientVersion() == f.opts.Version:
+			case !facts && event.GetFacts().GetRunnerVersion() == f.opts.Version:
 				facts = true
 			case !inventory && hasFixtureInventory(event.GetHarnessesFound()):
 				inventory = true
@@ -240,7 +240,7 @@ func TestHistoryWelcomeRetries(t *testing.T) {
 					started := time.Now()
 					leg.send(t, welcomeFrame(runWelcome(waitingApproval, 1, mark)))
 					receiveNow(t, leg.closed, "the invalid mark did not close its stream")
-					requireEmpty(t, done, "an invalid Welcome stopped the client process")
+					requireEmpty(t, done, "an invalid Welcome stopped the runner process")
 					delay := time.Second << i
 					time.Sleep(delay - time.Nanosecond)
 					requireEmpty(t, f.peer.opens, "an invalid Welcome skipped the failed-connect delay")
@@ -328,7 +328,7 @@ func TestHistoryWelcomeCoveredDamage(t *testing.T) {
 				leg := f.next(t, 0)
 				requireHistoryHello(t, f, leg, uint64(tc.damagedRow)+1, 0, uint64(tc.damagedRow))
 				leg.send(t, welcomeFrame(runWelcome(approvedApproval, 1, tc.mark)))
-				read := receiveNow(t, leg.read(), "the client did not close the stream after detecting covered damage")
+				read := receiveNow(t, leg.read(), "the runner did not close the stream after detecting covered damage")
 				if read.err == nil {
 					t.Fatal("the peer received a post-Welcome frame before the damage stop")
 				}
@@ -337,7 +337,7 @@ func TestHistoryWelcomeCoveredDamage(t *testing.T) {
 				for _, line := range f.diagnostics(t) {
 					if line.Msg == "link_stopped" {
 						stops++
-						const damageMessage = "Restore the original client.db history or remove this machine and enroll again with fresh state."
+						const damageMessage = "Restore the original runner.db history or remove this machine and enroll again with fresh state."
 						if line.Level != "ERROR" || line.Code != "store_failed" || line.Message != damageMessage {
 							t.Error("the covered damage did not use the existing damage diagnostic")
 						}
@@ -424,7 +424,7 @@ func TestHistoryWelcomeRestartsAtCommit(t *testing.T) {
 					result := resultOnReceiptLeg(t, leg)
 					wantCommandResult(t, result, repeat, outcomeInterrupted)
 					if result.GetLastEventNumber() != 4 {
-						t.Fatal("the restarted client did not replay the inherited receipt at the original process boundary")
+						t.Fatal("the restarted runner did not replay the inherited receipt at the original process boundary")
 					}
 				}
 				cancel()
@@ -474,7 +474,7 @@ func TestHistoryLiveAckRetries(t *testing.T) {
 		if writes.Load() != 0 {
 			t.Fatal("the premature acknowledgement opened a history write")
 		}
-		requireEmpty(t, done, "the premature acknowledgement stopped the client process")
+		requireEmpty(t, done, "the premature acknowledgement stopped the runner process")
 		second := f.next(t, 0)
 		retry := requireHistoryHello(t, f, second, 3, 0, 2)
 		if retry.GetRunId() != hello.GetRunId() {
@@ -526,7 +526,7 @@ func TestHistoryWelcomeSequenceCeiling(t *testing.T) {
 				leg.send(t, welcomeFrame(runWelcome(approvedApproval, 1, mark)))
 				if mark < math.MaxInt64 {
 					event := eventOnLeg(t, leg)
-					if event.GetNumber() != math.MaxInt64 || event.GetFacts().GetClientVersion() != f.opts.Version {
+					if event.GetNumber() != math.MaxInt64 || event.GetFacts().GetRunnerVersion() != f.opts.Version {
 						t.Fatal("the one remaining report did not use the last legal number")
 					}
 					leg.send(t, ackEvent(math.MaxInt64))
@@ -698,7 +698,7 @@ func testHistoryRetiresCaptures(t *testing.T, folderCalls <-chan *folderReadCall
 		payload := receiveNow(t, suffixPayload, "the second late write did not commit")
 		var err error
 		oldSuffix, err = decodeNumberedReport(mark+1, payload)
-		if err != nil || oldSuffix.GetFacts().GetClientVersion() != "before reconciliation" {
+		if err != nil || oldSuffix.GetFacts().GetRunnerVersion() != "before reconciliation" {
 			t.Fatal("the late numbered suffix was not the expected outage Facts")
 		}
 	}
@@ -718,7 +718,7 @@ func testHistoryRetiresCaptures(t *testing.T, folderCalls <-chan *folderReadCall
 		next++
 	}
 	resumeFacts()
-	if event := eventOnLeg(t, leg); event.GetNumber() != next || event.GetFacts().GetClientVersion() != "current facts" {
+	if event := eventOnLeg(t, leg); event.GetNumber() != next || event.GetFacts().GetRunnerVersion() != "current facts" {
 		t.Fatal("a pending Facts capture was published ahead of the current Facts")
 	}
 	leg.send(t, ackEvent(next))

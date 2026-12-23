@@ -77,7 +77,7 @@ func TestNativeBackupDispatch(t *testing.T) {
 }
 
 // Exercise the real streams and encrypted store with three live fixture links.
-func TestNativeBackupAcrossClients(t *testing.T) {
+func TestNativeBackupAcrossRunners(t *testing.T) {
 	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	f.svc.backupKeys = backupTestKeys{}
@@ -229,7 +229,7 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 				return string(data), stream.Err()
 			}
 			if _, err := get(first, next, start); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-				t.Fatalf("wrong client: %v", err)
+				t.Fatalf("wrong runner: %v", err)
 			}
 			if _, err := get(second, next, fixtureStreamID(t)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 				t.Fatalf("wrong start: %v", err)
@@ -269,7 +269,7 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got, err := get(third, last, restart); err != nil || got != latest {
-				t.Fatalf("third client got %d bytes: %v", len(got), err)
+				t.Fatalf("third runner got %d bytes: %v", len(got), err)
 			}
 			// A failed launch releases the reservation for the second writer.
 			storetest.Exec(t, f.obs, `UPDATE agents SET state='failed',holds_folder=false WHERE id=$1`, last)

@@ -36,7 +36,7 @@ func mergeCheckout(t *testing.T) (checkoutFixture, string, string) {
 	t.Helper()
 	f := newCheckoutFixture(t)
 	useCheckoutHome(t, f)
-	// The client's own Git settings name the author of a merge commit.
+	// The runner's own Git settings name the author of a merge commit.
 	if err := os.WriteFile(filepath.Join(f.home, ".gitconfig"), []byte("[user]\n\tname = Owner\n\temail = owner@example.invalid\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestMergeCutOffInsideGit(t *testing.T) {
 	})
 }
 
-// cloneFixture is a bare remote that an HTTPS link reaches through a rewrite in the client's own
+// cloneFixture is a bare remote that an HTTPS link reaches through a rewrite in the runner's own
 // Git settings, and a repository folder.
 func cloneFixture(t *testing.T) (checkoutFixture, string, string, string) {
 	t.Helper()
@@ -459,7 +459,7 @@ func TestCloneRepository(t *testing.T) {
 		if _, refusal, _ := CloneRepository(t.Context(), repositories, command, opts); refusal != linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE {
 			t.Errorf("another expected root: refusal = %s, want PATH_NOT_USABLE", refusal)
 		}
-		// The client keeps the temporary worktrees of merges and the worktrees of agents in these
+		// The runner keeps the temporary worktrees of merges and the worktrees of agents in these
 		// folders of its repositories folder, so a clone never takes their names (m3 of the second
 		// conformance review of repositories in full).
 		for _, name := range []string{"merges", "worktrees", "Merges", "WORKTREES"} {
@@ -478,7 +478,7 @@ func TestCloneRepository(t *testing.T) {
 		// Serial. This case changes the process environment.
 		_, repositories, state, _ := cloneFixture(t)
 
-		// A stop of the client between the note and the end of the clone leaves both behind.
+		// A stop of the runner between the note and the end of the clone leaves both behind.
 		stage := filepath.Join(repositories, cloneStagePrefix+"left")
 		makeCheckoutDir(t, stage)
 		makeCheckoutDir(t, filepath.Join(stage, ".git"))

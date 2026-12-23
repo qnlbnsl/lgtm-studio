@@ -8,7 +8,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -27,15 +27,15 @@ const hour = 60 * minute;
 const now = Date.now();
 const at = (msAgo: number) => timestampFromMs(now - msAgo);
 
-const machine = { id: 'rv-machine', name: 'Review machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'rv-folder', clientId: machine.id, resolvedPath: '/fixture/reviews' };
+const machine = { id: 'rv-machine', name: 'Review machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'rv-folder', runnerId: machine.id, resolvedPath: '/fixture/reviews' };
 const repository = { id: 'rv-repo', name: 'Review repository', folders: [folder] };
 const project = {
   id: 'rv-project', name: 'Review project', goal: 'Review the work.', leadAgentId: 'rv-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const root = `/p/${project.id}`;
-const agentBase = { projectId: project.id, clientId: machine.id, threadRevision: 1n };
+const agentBase = { projectId: project.id, runnerId: machine.id, threadRevision: 1n };
 const lead = { ...agentBase, harness: 'claude', id: project.leadAgentId, name: 'Project lead', role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE };
 const reviewerOne = { ...agentBase, harness: 'claude', id: 'rv-reviewer-1', name: 'Reviewer 1', role: AgentRole.REVIEWER, state: AgentState.IDLE, startedByAgentId: lead.id };
 const reviewerTwo = { ...agentBase, harness: 'codex', id: 'rv-reviewer-2', name: 'Reviewer 2', role: AgentRole.REVIEWER, state: AgentState.IDLE, startedByAgentId: lead.id };
@@ -169,8 +169,8 @@ async function peer(pageOrigin: string, importing: boolean) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

@@ -64,7 +64,7 @@ func ScanTools(ctx context.Context, env []string) []Tool {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
-	// Probes run on the client itself. Neither a checkout nor another
+	// Probes run on the runner itself. Neither a checkout nor another
 	// account may supply their executables or helper commands.
 	home := envValue(env, "HOME")
 	trusted := harness.ToolCheck(home)
@@ -109,7 +109,7 @@ func probeVersion(ctx context.Context, path string, args, env []string) string {
 	ctx, cancel := context.WithTimeout(ctx, toolProbeLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
-	// Ignore the client's current checkout. A version scan must not switch
+	// Ignore the runner's current checkout. A version scan must not switch
 	// toolchains or fetch a package manager on its behalf.
 	cmd.Dir = "/"
 	cmd.Env = append(slices.Clone(env), "GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off",

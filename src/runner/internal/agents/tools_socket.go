@@ -44,9 +44,9 @@ const (
 	browserToolBudget = 15 * time.Second
 	// toolsReplySlack is the time that a reply may take beyond the budget of the link's tries.
 	toolsReplySlack = 15 * time.Second
-	// toolsRequestLimit bounds the reading of one request on the client's side.
+	// toolsRequestLimit bounds the reading of one request on the runner's side.
 	toolsRequestLimit = 10 * time.Second
-	// toolsConnections bounds the calls that the client relays at the same time.
+	// toolsConnections bounds the calls that the runner relays at the same time.
 	toolsConnections = 64
 	// toolsSecretBytes is the size of a start's secret before its hexadecimal encoding.
 	toolsSecretBytes = 32
@@ -60,17 +60,17 @@ const (
 // Sentences that the agent reads when a call does not reach a result.
 var (
 	errBrowserLost           = errors.New("The browser action was not confirmed. Check the tab before trying again.")
-	errToolsUnreachable      = errors.New("The LGTM Studio client could not be reached, so the call did not run.")
+	errToolsUnreachable      = errors.New("The LGTM Studio runner could not be reached, so the call did not run.")
 	errToolsNoAnswer         = errors.New("LGTM Studio's server did not answer the call within 10 minutes.")
 	errToolsRefused          = errors.New("Studio could not confirm the tool result. Check the current state before repeating an action.")
 	errToolScope             = errors.New("This tool is not available to this agent. Check the session's tool list and send any missing capability to the lead.")
-	ErrToolFilterBlocked     = errors.New("The client blocked the request before sending it. Check for sensitive text or an unsupported field. Do not retry the same arguments.")
-	ErrToolFilterUnavailable = errors.New("The client could not refresh its privacy filter. The request was not sent.")
-	ErrToolLinkLimit         = errors.New("The client could not send the request because it exceeds the link limit. Split the request.")
+	ErrToolFilterBlocked     = errors.New("The runner blocked the request before sending it. Check for sensitive text or an unsupported field. Do not retry the same arguments.")
+	ErrToolFilterUnavailable = errors.New("The runner could not refresh its privacy filter. The request was not sent.")
+	ErrToolLinkLimit         = errors.New("The runner could not send the request because it exceeds the link limit. Split the request.")
 	errToolsTooLarge         = errors.New("The call is larger than the 64-kibibyte limit of LGTM Studio's link, so it did not run.")
 	errToolsReplyLarge       = errors.New("The call ran, but its reply is larger than the 64-kibibyte limit of LGTM Studio's link, so it cannot be shown.")
 	errToolsEnded            = errors.New("This agent's start has ended, so its tools no longer work.")
-	errToolsNoLink           = errors.New("The LGTM Studio client has no link for tools.")
+	errToolsNoLink           = errors.New("The LGTM Studio runner has no link for tools.")
 )
 
 type toolKey [sha256.Size]byte
@@ -214,7 +214,7 @@ func (r *Runner) openToolSocket() (string, error) {
 	if r.opts.toolsSocket != "" {
 		path = r.opts.toolsSocket
 	}
-	// A socket of an earlier run of this client is stale: the state folder has one client.
+	// A socket of an earlier run of this runner is stale: the state folder has one runner.
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {
 			return "", errGuardJournal
@@ -419,22 +419,22 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		// The server verifies the repository and, for the chat tools, the caller's own chat.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_FinishTask:
-		// The client names the tree of the finish's commit, for the gate of rule 57 of the testing
-		// client. A commit that the checkout does not hold has no tree, and the server decides.
+		// The runner names the tree of the finish's commit, for the gate of rule 57 of the testing
+		// runner. A commit that the checkout does not hold has no tree, and the server decides.
 		finish := proto.CloneOf(tool.FinishTask)
 		if err := observeFinish(ctx, folder, finish); err != nil {
 			return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 		}
 		request.Tool = &linkv1.CallToolRequest_FinishTask{FinishTask: finish}
 	case *linkv1.CallToolRequest_RunTests:
-		// The client packs the source of the agent's checkout before the call leaves, by rules 15
-		// to 19 of the testing client. The agent's turn waits for the call, so no edit lands
+		// The runner packs the source of the agent's checkout before the call leaves, by rules 15
+		// to 19 of the testing runner. The agent's turn waits for the call, so no edit lands
 		// between the call and the snapshot.
 		tests := proto.CloneOf(tool.RunTests)
 		if tests.GetScope() == linkv1.TestScope_TEST_SCOPE_UNSPECIFIED {
 			tests.Scope = linkv1.TestScope_TEST_SCOPE_CHANGED
 		}
-		// A keeper has no link of its own. It passes the call on without a source, and its client
+		// A keeper has no link of its own. It passes the call on without a source, and its runner
 		// packs the source before the call leaves the machine (answerKeeperTool).
 		tests.Source = nil
 		tests.SourcePreparationFailure = ""
@@ -456,11 +456,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		// The server checks whether this agent may ask the owner.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_RequestPersonalFile:
-		// The server asks the owner; the client copies the file after "Allow once" (sprint J).
+		// The server asks the owner; the runner copies the file after "Allow once" (sprint J).
 		request.Tool = tool
 	case *linkv1.CallToolRequest_Architecture:
 		// The server answers from the scan and the graph. For source lines it returns a grant, and
-		// the client reads them after the answer (architectureSourceResult).
+		// the runner reads them after the answer (architectureSourceResult).
 		if tool.Architecture.GetAction() == nil {
 			return nil, errToolsRefused
 		}
@@ -490,7 +490,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 }
 
 // Observe the worktree even if the agent left out both optional fields.
-// A keeper without Git forwards the request to the client for this check.
+// A keeper without Git forwards the request to the runner for this check.
 func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
@@ -508,7 +508,7 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 }
 
 // finishTree returns the tree of a finish's commit, which the server's gate looks up among the
-// passing test runs (rule 57 of the testing client). The client names a tree only when the commit
+// passing test runs (rule 57 of the testing runner). The runner names a tree only when the commit
 // is the head of the worker's checkout, so that a task finishes with the tested head of its branch
 // and not with an older commit whose tree once passed (issue 1173). Without a tree the server
 // refuses the finish of a sprint with tests.
@@ -620,14 +620,14 @@ func toolRelayError(err error) error {
 	case connect.CodeInternal:
 		return errors.New("Studio could not finish the tool handler. Check the resulting state and report the failed tool to the lead.")
 	case connect.CodeUnimplemented:
-		return errors.New("This server does not support the requested tool. Check the server and client versions.")
+		return errors.New("This server does not support the requested tool. Check the server and runner versions.")
 	case connect.CodeAlreadyExists:
 		return errors.New("The call conflicts with an existing record. Read the current state before retrying.")
 	}
 	return errToolsRefused
 }
 
-// toolsRefusal is a refusal of the client in the shape of the server's refusal, so that the agent
+// toolsRefusal is a refusal of the runner in the shape of the server's refusal, so that the agent
 // reads its sentence on every path of a call.
 func toolsRefusal(kind linkv1.ToolRefusalKind, sentence error) *linkv1.CallToolResponse {
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
@@ -649,7 +649,7 @@ func toolCallBegan(id string) (time.Time, bool) {
 	return time.UnixMilli(millis), true
 }
 
-// dialToolRelay sends one call to the client and waits for its reply. A connection that fails
+// dialToolRelay sends one call to the runner and waits for its reply. A connection that fails
 // before the reply is tried again with the same call identifier until the budget ends, so that a
 // repeated call that already reached the server returns its first reply.
 func dialToolRelay(ctx context.Context, socket, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
@@ -696,7 +696,7 @@ func dialToolRelay(ctx context.Context, socket, secret string, call *linkv1.Call
 	}
 }
 
-// dialToolSet asks the client which set of tools the start of secret offers. A connection that
+// dialToolSet asks the runner which set of tools the start of secret offers. A connection that
 // fails is tried again until toolsSetBudget ends.
 func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) {
 	frame, err := json.Marshal(toolSocketRequest{Secret: secret, ToolSet: true})
@@ -773,7 +773,7 @@ func toolRelayOnce(ctx context.Context, socket string, frame []byte) (toolSocket
 	}
 	var reply toolSocketReply
 	if json.Unmarshal(line, &reply) != nil {
-		return toolSocketReply{}, true, fmt.Errorf("runner: the client's reply could not be read")
+		return toolSocketReply{}, true, fmt.Errorf("runner: the runner's reply could not be read")
 	}
 	return reply, true, nil
 }

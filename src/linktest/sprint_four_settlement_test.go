@@ -112,7 +112,7 @@ func testPairedUndeliveredFolder(t *testing.T) {
 		cmd := frame.GetCommand()
 		if cmd.GetLookAtFolder() != nil && cut.CompareAndSwap(false, true) {
 			// Refuse new legs before the cut. A welcomed stream that ends reconnects without a delay, so a leg
-			// of the first client would otherwise wait in the relay's queue and stand in for the retry leg.
+			// of the first runner would otherwise wait in the relay's queue and stand in for the retry leg.
 			f.relay.blockNew.Store(true)
 			tripped <- commandDelivery{id: cmd.GetId(), operationID: cmd.GetLookAtFolder().GetOperationId(),
 				attempt: cmd.GetAttempt(), expiry: cmd.GetExpiresAt().AsTime()}
@@ -146,11 +146,11 @@ func testPairedUndeliveredFolder(t *testing.T) {
 	}
 	requireOpenProject(t, readProjectOperation(t, f.db, "undelivered"))
 	if len(f.relay.legs) != 0 {
-		t.Fatal("The first client opened another leg after the cut.")
+		t.Fatal("The first runner opened another leg after the cut.")
 	}
 	f.relay.blockNew.Store(false)
-	run = startClient(t, f.opts)
-	retryLeg := receive(t, f.relay.legs, "the reconnected client after folder expiry")
+	run = startRunner(t, f.opts)
+	retryLeg := receive(t, f.relay.legs, "the reconnected runner after folder expiry")
 	retry := waitForCommand(t, retryLeg, folderAction, 0)
 	requireProjectCommand(t, op, retry)
 	if !retry.expiry.Equal(expiry) || retry.attempt < first.attempt {
@@ -275,7 +275,7 @@ FROM link_commands WHERE id=$1`, op.command, number, command.attempt) {
 		assigned := scalar[string](t, f.db, "SELECT sent_stream_id FROM link_commands WHERE id=$1", op.command)
 		leg.cut()
 		receive(t, leg.done, "the staged command's original stream to close")
-		reconnect := receive(t, f.relay.legs, "the same client process to reconnect")
+		reconnect := receive(t, f.relay.legs, "the same runner process to reconnect")
 		welcome := waitForWelcome(t, reconnect)
 		if welcome.hello != leg.observe().hello || welcome.mark != baseline {
 			t.Fatal("The same-process reconnect did not preserve its run pair and resume before the held report.")
@@ -287,7 +287,7 @@ FROM link_commands WHERE id=$1`, op.command, number, command.attempt) {
 			t.Fatal("The staged command fell outside the retry window before the writer turn.")
 		}
 		// Renaming queues a standing command while the reconnect's fresh reports are held.
-		if _, err := f.page.RenameClient(t.Context(), connect.NewRequest(&webv1.RenameClientRequest{
+		if _, err := f.page.RenameRunner(t.Context(), connect.NewRequest(&webv1.RenameRunnerRequest{
 			Id: f.id, Name: "Staged reconnect fixture",
 		})); err != nil {
 			t.Fatalf("Could not queue the independent standing command: %v.", err)
@@ -349,7 +349,7 @@ SELECT outcome='removed' AND staged_event_number IS NULL FROM link_commands WHER
 	requireStaged()
 
 	failReplay.Store(true)
-	faultRun := startClient(t, f.opts)
+	faultRun := startRunner(t, f.opts)
 	faultLeg := receive(t, f.relay.legs, "the replay stream with a commit fault")
 	if receive(t, faulted, "the report to reach the pre-commit fault") != number {
 		t.Fatal("The report fault intercepted a different event.")
@@ -366,10 +366,10 @@ SELECT outcome='removed' AND staged_event_number IS NULL FROM link_commands WHER
 			return false
 		}
 	})
-	// The client numbers a Facts report when a stream ends. Let it do so before it stops. Without that
+	// The runner numbers a Facts report when a stream ends. Let it do so before it stops. Without that
 	// report, the held report would be the last one of the next run's replay, and it would promote that
 	// run in its own write, which publishes the save as a refresh.
-	waitFor(t, 8*time.Second, "the client to number its Facts after the interrupted stream", func() bool {
+	waitFor(t, 8*time.Second, "the runner to number its Facts after the interrupted stream", func() bool {
 		return len(f.opts.Stderr.(*diagnostics).bufferedAfter(number)) != 0
 	})
 	faultRun.stop(t)
@@ -380,10 +380,10 @@ SELECT outcome='removed' AND staged_event_number IS NULL FROM link_commands WHER
 
 	f.relay.blockNew.Store(false)
 	retry := beginAdd(t, f.projects, f.id, "staged-report", root)
-	run = startClient(t, f.opts)
+	run = startRunner(t, f.opts)
 	recoveredLeg := receive(t, f.relay.legs, "the recovered staged stream")
 	if waitForWelcome(t, recoveredLeg).lastEventNumber <= number {
-		t.Fatal("The recovered client did not announce a report after the held one.")
+		t.Fatal("The recovered runner did not announce a report after the held one.")
 	}
 	reply := requireAddReply(t, finishAdd(t, retry), f.id, root)
 	waitForAck(t, recoveredLeg, number)

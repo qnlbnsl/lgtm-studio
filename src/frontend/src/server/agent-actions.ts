@@ -1,7 +1,7 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
 import { AgentFailureReason, AgentState, type MessageReferenceSchema, type PermissionLevel } from '@lgtm/api/agents';
-import { ClientState } from '@lgtm/api/clients';
+import { RunnerState } from '@lgtm/api/runners';
 import type { RunMode } from '@lgtm/api/harness_settings';
 import type {
   CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequest, CreateRepositoryResponse,
@@ -40,7 +40,7 @@ export function actionOptions(scope: SessionScope, key: string, signal: AbortSig
 interface Retained { readonly key: string; readonly firstWall: number; readonly firstElapsed: number }
 
 /** One frozen CreateRepository request and its key. */
-export type RepositoryIntent = Retained & { readonly body: Readonly<Pick<CreateRepositoryRequest, 'clientId' | 'name'>> };
+export type RepositoryIntent = Retained & { readonly body: Readonly<Pick<CreateRepositoryRequest, 'runnerId' | 'name'>> };
 /** One frozen CreateProject request and its key. */
 export type ProjectIntent = Retained & { readonly body: Readonly<MessageInitShape<typeof CreateProjectRequestSchema>> };
 
@@ -49,7 +49,7 @@ function retained(): Retained {
 }
 
 export function repositoryIntent(body: RepositoryIntent['body']): RepositoryIntent {
-  return Object.freeze({ ...retained(), body: Object.freeze({ clientId: body.clientId, name: body.name }) });
+  return Object.freeze({ ...retained(), body: Object.freeze({ runnerId: body.runnerId, name: body.name }) });
 }
 
 export function projectIntent(body: ProjectIntent['body']): ProjectIntent {
@@ -322,7 +322,7 @@ export function bindRealLeadActions(
     const showStop = record?.state === AgentState.STARTING || record?.state === AgentState.WORKING || record?.state === AgentState.IDLE;
     const active = visible();
     const exactTurnReady = active && view.ready && !!agent && shown === agent &&
-      currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE;
+      currentMachine(scope, agent.runnerId)?.state === RunnerState.ONLINE;
     const cancelTurn = active && (shown?.activeTurn ?? 0n) > 0n ? shown?.activeTurn : undefined;
     const localStop = state.stop?.pending || replayable(state.stop) || state.stopAcknowledged;
     // From sprint 6 a message to a working lead joins its active turn, so Send stays open while the lead works.
@@ -336,7 +336,7 @@ export function bindRealLeadActions(
     const canStop = active && !!record && showStop && !record.stopping && !state.stop?.pending && !state.stopAcknowledged;
     // Resume needs the current record, because only it says whether the server would accept a resume now.
     const resumeReady = active && !!agent && (agent.state === AgentState.STOPPED || agent.state === AgentState.FAILED) &&
-      currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE;
+      currentMachine(scope, agent.runnerId)?.state === RunnerState.ONLINE;
     const canResume = resumeReady && agent.canResume && !state.resume?.pending && state.resumeAcknowledged === undefined;
     // A compaction by hand is a turn of an idle agent, so it waits for any message or compaction already on its way.
     const canCompact = exactTurnReady && agent.state === AgentState.IDLE && agent.activeTurn === undefined &&

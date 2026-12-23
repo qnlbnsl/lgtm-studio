@@ -2,7 +2,7 @@
 //
 // The website is the real build. A fixture server answers the watches that a project needs, and FileService and
 // GitService from files and a Git state in memory, so each check sees what the website sent and what it drew.
-// The paired checks A1 to A8 run the real server and client; these checks cover the website's half of them.
+// The paired checks A1 to A8 run the real server and runner; these checks cover the website's half of them.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { createHash } from 'node:crypto';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -12,7 +12,7 @@ import {
   CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileMark, FileService, GitMergeOutcome, GitService,
   type CheckoutRef, type FileEntry,
 } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
@@ -21,21 +21,21 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'fg-machine', name: 'Files machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'fg-folder', clientId: machine.id, resolvedPath: '/fixture/fg' };
+const machine = { id: 'fg-machine', name: 'Files machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'fg-folder', runnerId: machine.id, resolvedPath: '/fixture/fg' };
 const repository = { id: 'fg-repo', name: 'Files repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'fg-project', name: 'Files project', leadAgentId: 'fg-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
-const teamLead = { id: 'fg-team-lead', name: 'Team lead', projectId: project.id, clientId: machine.id, role: AgentRole.TEAM_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, teamId: 'fg-team', startedByAgentId: lead.id };
+const project = { id: 'fg-project', name: 'Files project', leadAgentId: 'fg-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const teamLead = { id: 'fg-team-lead', name: 'Team lead', projectId: project.id, runnerId: machine.id, role: AgentRole.TEAM_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, teamId: 'fg-team', startedByAgentId: lead.id };
 const root = `/p/${project.id}`;
 
 const leadRef = { place: { case: 'agentId', value: lead.id } } as const;
 const teamRef = { place: { case: 'agentId', value: teamLead.id } } as const;
 const mainRef = { place: { case: 'folderId', value: folder.id } } as const;
 const checkouts = [
-  { ref: mainRef, label: 'main', kind: CheckoutKind.MAIN, branch: 'main', clientId: machine.id, clientName: machine.name, readOnly: true, online: true },
-  { ref: leadRef, label: 'lgtm/files-project', kind: CheckoutKind.PROJECT, branch: 'lgtm/files-project', clientId: machine.id, clientName: machine.name, agentId: lead.id, parentRef: 'main', online: true, projectId: project.id },
-  { ref: teamRef, label: 'lgtm/files-project-team', kind: CheckoutKind.TEAM, branch: 'lgtm/files-project-team', clientId: machine.id, clientName: machine.name, agentId: teamLead.id, parentRef: 'lgtm/files-project', online: true, projectId: project.id },
+  { ref: mainRef, label: 'main', kind: CheckoutKind.MAIN, branch: 'main', runnerId: machine.id, runnerName: machine.name, readOnly: true, online: true },
+  { ref: leadRef, label: 'lgtm/files-project', kind: CheckoutKind.PROJECT, branch: 'lgtm/files-project', runnerId: machine.id, runnerName: machine.name, agentId: lead.id, parentRef: 'main', online: true, projectId: project.id },
+  { ref: teamRef, label: 'lgtm/files-project-team', kind: CheckoutKind.TEAM, branch: 'lgtm/files-project-team', runnerId: machine.id, runnerName: machine.name, agentId: teamLead.id, parentRef: 'lgtm/files-project', online: true, projectId: project.id },
 ];
 
 // A small PNG picture: one pixel.
@@ -61,7 +61,7 @@ function fixture() {
   for (const c of checkouts) files.set(keyOf(c.ref), seed());
   const calls: Call[] = [];
   const state = {
-    machine: ClientState.ONLINE as ClientState, offline: false, merge: false, conflictResolved: false,
+    machine: RunnerState.ONLINE as RunnerState, offline: false, merge: false, conflictResolved: false,
     blockers: ['An agent of the team is working.'], commits: 0,
   };
   const machineListeners = new Set<() => void>();
@@ -92,13 +92,13 @@ function fixture() {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
       let wake = () => {};
       const listener = () => wake();
       machineListeners.add(listener);
       try {
         while (!signal.aborted) {
-          yield { change: { case: 'all', value: { clients: [{ ...machine, state: state.machine }] } } };
+          yield { change: { case: 'all', value: { runners: [{ ...machine, state: state.machine }] } } };
           await Promise.race([new Promise<void>((done) => { wake = done; }), untilAborted(signal)]);
         }
       } finally { machineListeners.delete(listener); }
@@ -240,7 +240,7 @@ function fixture() {
   }
   return {
     routes, calls, state, files,
-    setMachine(value: ClientState) { state.machine = value; for (const l of machineListeners) l(); },
+    setMachine(value: RunnerState) { state.machine = value; for (const l of machineListeners) l(); },
     callsOf: (method: string) => calls.filter((c) => c.method === method),
   };
 }
@@ -489,13 +489,13 @@ filesTest('Git updates into a conflict, resolves it per block, continues, and in
 filesTest('a machine that is not connected leaves the listing in place and says so', async ({ page, site }) => {
   await openFiles(page, site.origin);
   site.server.state.offline = true;
-  site.server.setMachine(ClientState.OFFLINE);
+  site.server.setMachine(RunnerState.OFFLINE);
   await expect(page.locator('.fx-note')).toHaveText('The machine is not connected.');
   await expect(row(page, 'README.md'), 'The last listing stays.').toBeVisible();
   await page.goto(`${site.origin}/#${root}/git`);
   await expect(page.locator('.git-bar')).toContainText('The machine is not connected.');
   site.server.state.offline = false;
-  site.server.setMachine(ClientState.ONLINE);
+  site.server.setMachine(RunnerState.ONLINE);
   await expect(page.locator('.git-bar')).not.toContainText('The machine is not connected.');
   await page.goto(`${site.origin}/#${root}/files`);
   await expect(page.locator('.fx-note')).toHaveCount(0);

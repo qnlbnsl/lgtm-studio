@@ -171,7 +171,7 @@ func TestArchitectureCallMeasuresScansAndServesTheResult(t *testing.T) {
 		answered = answered || endpoint.GetAddress() == "/api/things" && endpoint.GetPath() == "main.go"
 	}
 	for _, call := range scan.GetRemoteCalls() {
-		// The analyzer of TypeScript is registered with the client, so the website's call is found.
+		// The analyzer of TypeScript is registered with the runner, so the website's call is found.
 		called = called || call.GetPath() == "web/app.ts" && call.GetEndpointId() != ""
 	}
 	for _, store := range scan.GetStores() {
@@ -193,7 +193,7 @@ func TestArchitectureCallMeasuresScansAndServesTheResult(t *testing.T) {
 		t.Error("the result holds text of the environment file")
 	}
 
-	// The probe compares the checkout with the scan that the client holds.
+	// The probe compares the checkout with the scan that the runner holds.
 	compare := &linkv1.ArchitectureCall{Action: &linkv1.ArchitectureCall_Probe{Probe: &linkv1.ArchitectureProbe{Fingerprint: scan.GetFingerprint()}}}
 	if same := architectureAsk(t, stream, callID(6), worktree, compare).GetArchitecture().GetProbe(); !same.GetCompared() || same.GetChangedFiles() != 0 || same.GetFilesCached() == 0 {
 		t.Errorf("the probe of the unchanged checkout answered %v", same)
@@ -249,7 +249,7 @@ func TestArchitectureCallWithoutAStateFolder(t *testing.T) {
 	t.Parallel()
 	stream, worktree := start(t)
 	architectureCheckout(t, worktree)
-	// A client without a state folder still measures a checkout.
+	// A runner without a state folder still measures a checkout.
 	probe := architectureAsk(t, stream, callID(1), worktree, &linkv1.ArchitectureCall{Action: &linkv1.ArchitectureCall_Probe{Probe: &linkv1.ArchitectureProbe{}}}).GetArchitecture().GetProbe()
 	if probe.GetFiles() != 7 || probe.GetCompared() {
 		t.Errorf("the probe answered %v", probe)
@@ -274,6 +274,6 @@ func TestNoScanStartsBeforeACall(t *testing.T) {
 		t.Fatalf("the listing answered %v", listed)
 	}
 	if _, err := os.Stat(filepath.Join(state, "architecture")); !os.IsNotExist(err) {
-		t.Errorf("the client made a cache for Architecture without an Architecture call: %v", err)
+		t.Errorf("the runner made a cache for Architecture without an Architecture call: %v", err)
 	}
 }

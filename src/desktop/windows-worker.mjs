@@ -1,4 +1,4 @@
-// The signed Windows client owns registration, image verification, isolation
+// The signed Windows runner owns registration, image verification, isolation
 // and guest identity. Electron never invokes a shell or wsl.exe itself.
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -76,14 +76,14 @@ export async function prepareWorker({ settings, prompt, run, progress, signal })
     try {
       let current = await status(run);
       if (existsSync(join(settings.runnerDir, 'identity.json'))) {
-        problem = 'This profile already has a Windows client enrollment. Studio will preserve it. Use the original client or a separate installation for the Linux worker.';
+        problem = 'This profile already has a Windows runner enrollment. Studio will preserve it. Use the original runner or a separate installation for the Linux worker.';
       } else if (current.state === 'setup_required' || current.state === 'upgrade_required') {
         const upgrade = current.state === 'upgrade_required';
         if (!upgrade && !dir) throw new Error(locationError);
         if (!upgrade && (existsSync(dir) || existsSync(join(settings.data, 'worker')))) throw new Error(repair);
         if (!existsSync(image) || !existsSync(image + '.sha256')) throw new Error(upgrade ? upgradeError : setupError);
         const consent = upgrade ? await ask(prompt, signal, 'Update the Linux worker for this version of Studio?',
-          'Studio will verify the bundled image and replace only the worker client executable. It will keep the existing distribution, enrollment, repositories and Linux home.',
+          'Studio will verify the bundled image and replace only the worker runner executable. It will keep the existing distribution, enrollment, repositories and Linux home.',
           'Update Linux worker') : await ask(prompt, signal, 'Set up a Linux worker for agents and tests?',
           'Studio will verify the bundled Linux image and import a distribution named LGTM-Studio into your local app data. ' +
           'Its repositories and tools will live in a private Linux home. The worker cannot open Windows drives or launch Windows programs.\n\n' +

@@ -11,7 +11,7 @@ import (
 )
 
 // Bound the watch payload independently of the machine. A poll without a
-// preview (including after a client restart) keeps the last good sample.
+// preview (including after a runner restart) keeps the last good sample.
 func (j *jobRow) keepPreview(status *link.ArchitectureScanStatus) {
 	p := status.Preview
 	if status.JobId != j.id || len(p.GetFiles()) == 0 || len(p.Files) > 12 || proto.Size(p) > 8192 {

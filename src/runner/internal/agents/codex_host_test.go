@@ -123,7 +123,7 @@ func TestCodexEntryCarriesBubblewrapOnLinux(t *testing.T) {
 	}
 }
 
-// Issue 1856: a Codex agent expects rg, which Codex's own package ships. The client pins the same
+// Issue 1856: a Codex agent expects rg, which Codex's own package ships. The runner pins the same
 // ripgrep archives as Codex 0.172.0 (scripts/codex_package/rg), in an entry that holds only rg.
 func TestCodexPinsCarryRipgrep(t *testing.T) {
 	t.Parallel()

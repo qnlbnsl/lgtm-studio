@@ -42,9 +42,9 @@ func TestClonePushTokenNamesTheOperation(t *testing.T) {
 	}
 	peer.reply = &linkv1.GetPushTokenResponse{MachineCredentials: true}
 	if reply, err := calls.GetClonePushToken(t.Context(), operation); err != nil || !reply.GetMachineCredentials() {
-		t.Fatalf("The client refused machine credentials for a clone: %v", err)
+		t.Fatalf("The runner refused machine credentials for a clone: %v", err)
 	}
 	if _, err := calls.GetClonePushToken(t.Context(), "not-an-operation"); !errors.Is(err, ErrCallRefused) {
-		t.Fatal("The client asked for a clone without a canonical operation.")
+		t.Fatal("The runner asked for a clone without a canonical operation.")
 	}
 }

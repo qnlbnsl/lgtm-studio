@@ -65,7 +65,7 @@ func repositoryExists(ctx context.Context, q querier, repositoryID string) (bool
 	return exists, err
 }
 
-// folder is a saved folder of a repository on its client.
+// folder is a saved folder of a repository on its runner.
 type folder struct {
 	id, machineID, machineName, path string
 }
@@ -88,7 +88,7 @@ type repoRow struct {
 	repositoryID       string
 	chatID, agentID    string
 	questionGraphID    string
-	clientID           string
+	runnerID           string
 	harness, signInID  string
 	modelID, effortID  string
 	correctionsVersion int64
@@ -100,7 +100,7 @@ type repoRow struct {
 }
 
 func (r repoRow) choice() AgentChoice {
-	return AgentChoice{ClientID: r.clientID, Harness: r.harness, SignInID: r.signInID, ModelID: r.modelID, EffortID: r.effortID}
+	return AgentChoice{RunnerID: r.runnerID, Harness: r.harness, SignInID: r.signInID, ModelID: r.modelID, EffortID: r.effortID}
 }
 
 func (r repoRow) historical(ctx context.Context, q querier) (bool, error) {
@@ -111,12 +111,12 @@ func (r repoRow) historical(ctx context.Context, q querier) (bool, error) {
 	return latest.id != r.questionGraphID, err
 }
 
-const repoColumns = `repository_id, chat_id, agent_id, client_id, harness, sign_in_id, model_id, effort_id,
+const repoColumns = `repository_id, chat_id, agent_id, runner_id, harness, sign_in_id, model_id, effort_id,
     corrections_version, freshness, freshness_graph_id, discard_plans, question_graph_id, map_for_agents`
 
 func scanRepo(row pgx.Row) (repoRow, error) {
 	var r repoRow
-	err := row.Scan(&r.repositoryID, &r.chatID, &r.agentID, &r.clientID, &r.harness, &r.signInID, &r.modelID,
+	err := row.Scan(&r.repositoryID, &r.chatID, &r.agentID, &r.runnerID, &r.harness, &r.signInID, &r.modelID,
 		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans, &r.questionGraphID, &r.mapForAgents)
 	return r, err
 }
@@ -157,9 +157,9 @@ func repoOfAgent(ctx context.Context, q querier, agentID string) (repoRow, bool,
 // saveConversation records the dedicated conversation of a repository and the person's choice.
 func saveConversation(ctx context.Context, tx *store.Tx, repositoryID string, conversation Conversation, choice AgentChoice, graphID string) error {
 	_, err := tx.Exec(ctx, `
-UPDATE architecture_repositories SET chat_id = $2, agent_id = $3, client_id = $4, harness = $5, sign_in_id = $6,
+UPDATE architecture_repositories SET chat_id = $2, agent_id = $3, runner_id = $4, harness = $5, sign_in_id = $6,
     model_id = $7, effort_id = $8, discard_plans = false, question_graph_id = $9
-WHERE repository_id = $1`, repositoryID, conversation.ChatID, conversation.AgentID, choice.ClientID, choice.Harness,
+WHERE repository_id = $1`, repositoryID, conversation.ChatID, conversation.AgentID, choice.RunnerID, choice.Harness,
 		choice.SignInID, choice.ModelID, choice.EffortID, graphID)
 	return err
 }
@@ -216,7 +216,7 @@ type jobRow struct {
 	describeDoneAtRound            int64
 	describingStartedAt            *time.Time
 	// turnOutcome is the outcome of the agent's last turn that did not finish: refused, out of
-	// usage, signed out or errored. toolsRefused counts the calls of tools that the client refused
+	// usage, signed out or errored. toolsRefused counts the calls of tools that the runner refused
 	// during the job, and refusedTool names the last one.
 	turnOutcome  linkv1.TurnOutcome
 	toolsRefused int64
@@ -412,7 +412,7 @@ func jobView(j jobRow) *lgtmv1.ArchitectureJob {
 	view := &lgtmv1.ArchitectureJob{
 		Id: j.id, RepositoryId: j.repositoryID, State: j.state,
 		Checkout: &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: j.folderID}},
-		ClientId: j.machineID, ClientName: j.machineName, UseAgent: j.useAgent, Refresh: j.refresh,
+		RunnerId: j.machineID, RunnerName: j.machineName, UseAgent: j.useAgent, Refresh: j.refresh,
 		Harness: j.harness, SignInId: j.signInID, ModelId: j.modelID, EffortId: j.effortID,
 		FilesDone: clamp32(j.filesDone), FilesTotal: clamp32(j.filesTotal), FilesReused: clamp32(j.filesReused),
 		Activity: j.activity, StartedAt: timestamppb.New(j.startedAt), UpdatedAt: timestamppb.New(j.updatedAt),

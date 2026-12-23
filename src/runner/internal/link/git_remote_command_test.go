@@ -42,7 +42,7 @@ func TestCheckoutPushCommandReplaysBusyReceipt(t *testing.T) {
 	git(main, "remote", "add", "upstream", main)
 	git(main, "update-ref", "refs/remotes/upstream/main", head)
 	git(path, "branch", "--set-upstream-to=upstream/main")
-	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "client.db"), bolt.Options{})
+	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "runner.db"), bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

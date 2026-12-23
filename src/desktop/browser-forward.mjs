@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer, validateHeaderValue } from 'node:http';
 
 const rpc = '/lgtm.v1.BrowserForwardService/ReadBrowserPage';
-const unavailable = () => new Error('The remote client could not verify the development page.');
+const unavailable = () => new Error('The remote runner could not verify the development page.');
 
 // The guest never handles a Studio header, the lease, or the relay grant.
 // Its HTTP origin lives only for this tab. A separate random host prevents

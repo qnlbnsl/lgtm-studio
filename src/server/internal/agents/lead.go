@@ -63,14 +63,14 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 	var mode webv1.RunMode
 	if c.ownerDefault {
 		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
-		account, err := s.chooseLeadSignIn(ctx, tx, lead.ClientId, lead.Harness, lead.SignInId)
+		account, err := s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
 		if err != nil {
 			return err
 		}
 		if account == nil || account.ID != lead.GetSignInId() || account.Revision <= 0 {
 			return projects.ErrLeadSignInUnavailable
 		}
-		description, err := readOwnerHarnessDescription(ctx, tx, lead.ClientId, lead.Harness, account.ID)
+		description, err := readOwnerHarnessDescription(ctx, tx, lead.RunnerId, lead.Harness, account.ID)
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if !leadHarness(lead.GetHarness()) {
 			return projects.ErrLeadChoiceUnavailable
 		}
-		signIn, err := s.chooseLeadSignIn(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.SignInId)
+		signIn, err := s.chooseLeadSignIn(ctx, tx, lead.GetRunnerId(), lead.GetHarness(), lead.SignInId)
 		if err != nil {
 			return err
 		}
@@ -107,7 +107,7 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 			return projects.ErrLeadChoiceUnavailable
 		}
 		lead.SignInId = startSignInID(signIn)
-		description, err := readStartHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetSignInId())
+		description, err := readStartHarnessDescription(ctx, tx, lead.GetRunnerId(), lead.GetHarness(), lead.GetSignInId())
 		if err != nil {
 			return err
 		}
@@ -148,7 +148,7 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if signIn != nil {
 			signInRevision = &signIn.Revision
 		}
-		mode, err = leadRunMode(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetRunMode())
+		mode, err = leadRunMode(ctx, tx, lead.GetRunnerId(), lead.GetHarness(), lead.GetRunMode())
 		if err != nil {
 			if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
 				return projects.ErrLeadInteractiveUnavailable
@@ -168,7 +168,7 @@ INSERT INTO agents (
     sign_in_id, sign_in_revision, owner_harness_default, role, chat_id, chat_opening, started_by_agent_id,
     owner_model_id, owner_effort_id
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
-		lead.GetId(), lead.GetProjectId(), lead.GetClientId(), lead.GetName(), lead.GetHarness(),
+		lead.GetId(), lead.GetProjectId(), lead.GetRunnerId(), lead.GetName(), lead.GetHarness(),
 		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
 		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent, ownerModel, ownerEffort)
 	if err != nil {

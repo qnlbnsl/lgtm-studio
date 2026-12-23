@@ -93,7 +93,7 @@ func TestPoolUsesMeasuredItemTimes(t *testing.T) {
 	}
 	planned := map[string]uint64{}
 	for _, part := range parts {
-		planned[part.GetClientId()] = part.GetPlannedMilliseconds()
+		planned[part.GetRunnerId()] = part.GetPlannedMilliseconds()
 	}
 	if planned[lister] != 120000 || planned[other] != 100000 {
 		t.Fatalf("Planned times were %v. Want 120 seconds on the lister and 100 seconds on the other runner.", planned)

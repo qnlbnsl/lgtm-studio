@@ -334,9 +334,9 @@ function ServerFirstRun({ s }: ScreenProps) {
   // The machine of the repository step.
   const allowedMachines = s.machines.filter(runsAgents);
   const [chosenMachine, setChosenMachine] = useState(place?.machine ?? '');
-  const clientId = allowedMachines.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(allowedMachines);
-  useEffect(() => { if (clientId !== chosenMachine) setChosenMachine(clientId); }, [clientId, chosenMachine]);
-  const machine = s.machines.find((m) => m.id === clientId);
+  const runnerId = allowedMachines.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(allowedMachines);
+  useEffect(() => { if (runnerId !== chosenMachine) setChosenMachine(runnerId); }, [runnerId, chosenMachine]);
+  const machine = s.machines.find((m) => m.id === runnerId);
   // Match the server's default clone root when no parent folder is requested.
   const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/studio-test';
   const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories', initialTab: place?.tab });
@@ -345,9 +345,9 @@ function ServerFirstRun({ s }: ScreenProps) {
     // The final summary depends on the current batch of imports. After a
     // reload, show the repository list instead of an empty summary.
     const studioSetup = { server: scope.url, step: step === 'done' ? 'repositories' : step,
-      reach: Math.min(reach, 3), tab: picker.tab, machine: clientId };
+      reach: Math.min(reach, 3), tab: picker.tab, machine: runnerId };
     try { history.replaceState({ ...history.state, studioSetup }, ''); } catch { /* Setup still works without history. */ }
-  }, [scope, step, reach, picker.tab, clientId]);
+  }, [scope, step, reach, picker.tab, runnerId]);
   const adding = useAdding({ s, scope, machine, workspace });
   const [working, setWorking] = useState(false);
   const finish = async (repositoryId?: string) => {
@@ -388,7 +388,7 @@ function ServerFirstRun({ s }: ScreenProps) {
   } else if (step === 'repositories') {
     const machines = allowedMachines.length > 1 && <div class="field gs-machine">
       <label for="setup-machine">{t('auth.first_run.machine')}</label>
-      <select id="setup-machine" class="select" value={clientId} onChange={(e) => setChosenMachine(e.currentTarget.value)}>
+      <select id="setup-machine" class="select" value={runnerId} onChange={(e) => setChosenMachine(e.currentTarget.value)}>
         {allowedMachines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' · Offline' : ''}</option>)}
       </select>
     </div>;

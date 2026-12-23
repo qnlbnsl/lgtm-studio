@@ -82,7 +82,7 @@ func TestWorktreeStartChecksTheLeadsCheckoutFirst(t *testing.T) {
 	}
 	request.FirstCommit = &f.first
 	for name, target := range map[string]*linkv1.FolderTarget{
-		// The lead's checkout is not a worktree that the client made.
+		// The lead's checkout is not a worktree that the runner made.
 		"a worktree target": {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 		"a workspace":       {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE},
 		"no target":         nil,

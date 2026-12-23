@@ -30,7 +30,7 @@ const (
 	requestOwner    = "owner"
 	permissionKind  = "permission"
 	questionKind    = "question"
-	clientRestarted = "client_restarted"
+	runnerRestarted = "runner_restarted"
 )
 
 // CommandLink stores commands for a machine and tells whether its stream is held.

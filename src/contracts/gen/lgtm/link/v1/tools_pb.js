@@ -1,8 +1,8 @@
 // LGTM Studio's tools for an agent, carried by the call LinkService.CallTool from revision 4.
 //
-// The client runs a small tool server beside each agent that the server offers tools to. The
+// The runner runs a small tool server beside each agent that the server offers tools to. The
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
-// the client over a local socket. The client sends the call to the server beside the stream.
+// the runner over a local socket. The runner sends the call to the server beside the stream.
 //
 // From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
 // the set of a worker, or the set of the agent of a repository. The tool server lists only the
@@ -30,7 +30,7 @@
 //   living worker's worktree already holds is refused.
 //
 // A value that the agent chose and that breaks a rule, such as a blank task or a branch that Git
-// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the client
+// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the runner
 // made and that breaks a rule, such as a malformed call identifier, gets `invalid_argument`.
 // Every identifier is a canonical version 7 UUID. A string is valid UTF-8 and holds no zero byte.
 

@@ -16,11 +16,11 @@ import (
 // The checks M3, M4 and M5 of sprint 6: "Resume" continues the conversation, and a failed start
 // resumes once its account is ready.
 //
-// Each case starts a server, a client and the stand-in, and waits for no limit of the product.
+// Each case starts a server, a runner and the stand-in, and waits for no limit of the product.
 func TestSprintSixResume(t *testing.T) {
 	t.Parallel()
 	t.Run("StoppedLead", parallel(testSprintSixResumeStopped))
-	t.Run("ClientRestarted", parallel(testSprintSixResumeAfterRestart))
+	t.Run("RunnerRestarted", parallel(testSprintSixResumeAfterRestart))
 	t.Run("SignedOutStart", parallel(testSprintSixResumeSignedOut))
 	t.Run("SessionMissing", parallel(testSprintSixResumeSessionMissing))
 }
@@ -140,14 +140,14 @@ func testSprintSixResumeStopped(t *testing.T) {
 	}
 }
 
-// M4. The client is killed in the middle of a turn. After its restart the lead is failed with
-// "client restarted". "Resume" with an empty box writes the carry-on message into the same
-// session. The stand-in offers only load, so the runner loads and discards the replay.
+// M4. The runner is killed in the middle of a turn. After its restart the lead is failed with
+// "runner restarted". "Resume" with an empty box writes the carry-on message into the same
+// session. The stand-in offers only load, so the agent supervisor loads and discards the replay.
 //
-// Since stage 1, part 1, the lead lives in a keeper that outlives the client ("A keeper per agent
-// holds the harness session, and it outlives the client" in
+// Since stage 1, part 1, the lead lives in a keeper that outlives the runner ("A keeper per agent
+// holds the harness session, and it outlives the runner" in
 // docs/specs/2026-12-01-full-survival-design.md). The check therefore kills the lead's keeper with
-// the client, as a crash of both does, so that the lead is lost and "Resume" is offered.
+// the runner, as a crash of both does, so that the lead is lost and "Resume" is offered.
 func testSprintSixResumeAfterRestart(t *testing.T) {
 	const goal, replayed = "sprint six restart goal", "sprint six replayed answer"
 	f := newSprintSixFixture(t, lifecycleOptions{process: true})
@@ -168,11 +168,11 @@ func testSprintSixResumeAfterRestart(t *testing.T) {
 
 	f.proc.kill(t)
 	killSurvivalKeeper(t, f.opts.StateDir, first)
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the restarted client's stream")
+	f.leg = f.nextWelcomed(t, "the restarted runner's stream")
 	f.log.wait(t, sprintSixWait, "the lead to fail as restarted and offer a resume", lead, func(agent *webv1.Agent) bool {
-		return lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED, false, false)(agent) &&
+		return lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_RUNNER_RESTARTED, false, false)(agent) &&
 			sprintSixResumable(false)(agent)
 	})
 
@@ -232,7 +232,7 @@ func testSprintSixResumeSignedOut(t *testing.T) {
 	if err := writeLifecycleFile(description, signedIn); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: f.id})); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), keyed(&webv1.ScanRunnerHarnessesRequest{Id: f.id})); err != nil {
 		t.Fatal(err)
 	}
 	f.log.wait(t, sprintSixWait, "the resume to open a new session once signed in", lead, sprintSixResumable(true))

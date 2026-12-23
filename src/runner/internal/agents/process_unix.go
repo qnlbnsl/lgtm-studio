@@ -37,7 +37,7 @@ const nativeAgentExecution = true
 
 const worktreeGitNull = os.DevNull
 
-// findWorktreeGit returns the resolved absolute path of the Git program on the client's search
+// findWorktreeGit returns the resolved absolute path of the Git program on the runner's search
 // path, or an empty string.
 func findWorktreeGit() string {
 	path, err := exec.LookPath("git")

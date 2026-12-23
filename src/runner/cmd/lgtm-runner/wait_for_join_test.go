@@ -19,7 +19,7 @@ func TestRunWaitsForJoinWithItsFlag(t *testing.T) {
 	if code != 0 {
 		t.Errorf("run %s: return code %d, want 0 after its stop; stderr %q", WaitForJoinFlag, code, errOut.String())
 	}
-	if !strings.Contains(errOut.String(), "client_waiting_for_join") || strings.Contains(errOut.String(), "client_start_failed") {
+	if !strings.Contains(errOut.String(), "runner_waiting_for_join") || strings.Contains(errOut.String(), "runner_start_failed") {
 		t.Errorf("run %s: stderr %q, want only the wait", WaitForJoinFlag, errOut.String())
 	}
 }

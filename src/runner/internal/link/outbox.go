@@ -19,7 +19,7 @@ type Event struct {
 	Payload []byte
 }
 
-var errSaveCheckout = errors.New("link: could not save the checkout in client state")
+var errSaveCheckout = errors.New("link: could not save the checkout in runner state")
 
 // Append stores a payload and returns its number after the commit.
 func (s *Store) Append(payload []byte) (uint64, error) {

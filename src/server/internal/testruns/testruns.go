@@ -1,14 +1,14 @@
 // Package testruns runs the tests of a repository on the machines that have the role "Tests".
 //
-// An agent calls run_tests, and its client adds a packed source of the agent's folder. The server
+// An agent calls run_tests, and its runner adds a packed source of the agent's folder. The server
 // keeps the source in PostgreSQL, makes a run with one leg for each suite and operating system of
-// the approved test definition, and gives each leg to a fitting runner: first a list job, then
+// the approved test definition, and gives each leg to a fitting agent supervisor: first a list job, then
 // one part with every listed item. Runners report their results, and when every leg has ended the
 // run's outcome reaches the agent as a message. The owner approves test definitions, sets budgets
 // and sees the runs and the bell's entries through TestService. Stage 2, part 11, sprint 1.
 //
 // A hook of the link runs in the write of one machine and never locks another machine. So a job
-// reaches its runner, and a notice its agent, through the part's loop, which takes one machine's
+// reaches its agent supervisor, and a notice its agent, through the part's loop, which takes one machine's
 // lock in each write.
 package testruns
 

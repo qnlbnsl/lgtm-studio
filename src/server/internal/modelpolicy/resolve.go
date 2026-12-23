@@ -182,13 +182,13 @@ func (s *Service) request(ctx context.Context, q Querier, req md.Request) (md.Re
 		req.Scopes = append(req.Scopes, scope(v))
 	}
 	req.Inventory = inv.Placements
-	if s.options.RequireClientPolicy {
+	if s.options.RequireRunnerPolicy {
 		req.Inventory = slices.Clone(req.Inventory)
 		supported := map[string]bool{}
 		checked := map[string]bool{}
 		for i, p := range req.Inventory {
 			if !checked[p.MachineID] {
-				supported[p.MachineID] = CheckClient(ctx, q, p.MachineID, req.Key.Kind == md.GitMessages) == nil
+				supported[p.MachineID] = CheckRunner(ctx, q, p.MachineID, req.Key.Kind == md.GitMessages) == nil
 				checked[p.MachineID] = true
 			}
 			req.Inventory[i].EligibleMachine = req.Inventory[i].EligibleMachine && supported[p.MachineID]
@@ -230,7 +230,7 @@ func capabilitiesPB(req md.Request) []v1.ModelCapability {
 	return out
 }
 
-// ImportArchitecture selects the configured high planning model on the client
+// ImportArchitecture selects the configured high planning model on the runner
 // that owns the import checkout. The Architecture chat owns its own session.
 func (s *Service) ImportArchitecture(ctx context.Context, tx *store.Tx, project, machine string) (*v1.ModelResolution, error) {
 	req, src, err := s.request(ctx, tx, md.Request{Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, ImportPlanning: true, ProjectID: project, TargetMachine: machine, RunMode: "acp"})

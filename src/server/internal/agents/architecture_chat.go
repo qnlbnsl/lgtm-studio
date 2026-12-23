@@ -13,7 +13,7 @@ import (
 )
 
 // The owner decided on 2026-12-15 that Architecture owns a dedicated agent for each repository.
-// The agent is a global chat: read-only, without a folder of the checkout, on the client, the
+// The agent is a global chat: read-only, without a folder of the checkout, on the runner, the
 // harness, the account and the model that the person chose. It differs from every other global
 // chat in one thing: its start carries the tool set AGENT_TOOL_SET_ARCHITECTURE.
 //
@@ -24,7 +24,7 @@ import (
 // two places read it: the start, which sends the tool set, and the tool route, which admits the
 // agent to the Architecture tools and to no other tool.
 //
-// The modes do not differ. In every mode the agent runs on the client that holds the checkout.
+// The modes do not differ. In every mode the agent runs on the runner that holds the checkout.
 
 // architectureAgentName begins the name of every dedicated Architecture agent.
 const architectureAgentName = "Architecture"
@@ -58,14 +58,14 @@ func architectureChat(ctx context.Context, q machines.Querier, agentID string) (
 }
 
 // StartArchitectureChat starts the dedicated Architecture agent of a repository for the chat
-// chatID, in the caller's transaction. The request names the client, the harness, the account,
+// chatID, in the caller's transaction. The request names the runner, the harness, the account,
 // and optionally the model and the effort. Its text is the opening message. The start carries the
 // tool set AGENT_TOOL_SET_ARCHITECTURE, and every rule of a global chat applies to it.
 //
 // It reads no web session, so a job can call it after its scan arrives.
 func (s *Service) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest) (string, error) {
 	start := &webv1.CreateChatRequest{
-		Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: req.GetText(), ClientId: req.GetClientId(), Harness: req.GetHarness(),
+		Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: req.GetText(), RunnerId: req.GetRunnerId(), Harness: req.GetHarness(),
 		SignInId: req.GetSignInId(), ModelId: req.GetModelId(), EffortId: req.GetEffortId(),
 	}
 	return s.startChat(ctx, tx, chatID, start, "", true)

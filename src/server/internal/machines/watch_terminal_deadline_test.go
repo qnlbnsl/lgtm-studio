@@ -49,8 +49,8 @@ type observedWatchService struct {
 	ended chan watchServiceEnd
 }
 
-func (s observedWatchService) WatchClients(ctx context.Context, req *connect.Request[lgtmv1.WatchClientsRequest], stream *connect.ServerStream[lgtmv1.WatchClientsResponse]) error {
-	err := s.Service.WatchClients(ctx, req, stream)
+func (s observedWatchService) WatchRunners(ctx context.Context, req *connect.Request[lgtmv1.WatchRunnersRequest], stream *connect.ServerStream[lgtmv1.WatchRunnersResponse]) error {
+	err := s.Service.WatchRunners(ctx, req, stream)
 	s.ended <- watchServiceEnd{at: time.Now(), code: connect.CodeOf(err)}
 	return err
 }
@@ -91,7 +91,7 @@ func appendUnrelatedWatchChanges(t *testing.T, s *store.Store) {
 	}
 }
 
-func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
+func TestWatchRunnersTerminalWriteDeadline(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
@@ -102,16 +102,16 @@ func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newClientsWatchFixture(t)
+			f := newRunnersWatchFixture(t)
 			initial := f.create(t, strings.Repeat("x", 60))[0]
 			head, err := f.store.Snapshot(t.Context(), func(context.Context, *store.ReadTx) error { return nil })
 			if err != nil {
 				t.Fatal("Reading the snapshot position failed.")
 			}
-			expected := &lgtmv1.WatchClientsResponse{
+			expected := &lgtmv1.WatchRunnersResponse{
 				Position: &lgtmv1.FeedPosition{Value: uint64(head)},
-				Change: &lgtmv1.WatchClientsResponse_All{
-					All: &lgtmv1.ClientList{Clients: []*lgtmv1.Client{withRoles(initial, Project(initial))}},
+				Change: &lgtmv1.WatchRunnersResponse_All{
+					All: &lgtmv1.RunnerList{Runners: []*lgtmv1.Runner{withRoles(initial, Project(initial))}},
 				},
 			}
 			const envelopeHeader = 5
@@ -128,14 +128,14 @@ func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
 			handlerDone := make(chan watchServiceEnd, 1)
 			outerDone := make(chan time.Time, 1)
 			router := api.NewHandler(api.Options{Sessions: f.sessions, Origins: origins, Clients: observedWatchService{service, handlerDone}})
-			client, baseURL := serveClientsWatchTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			client, baseURL := serveRunnersWatchTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				router.ServeHTTP(shortWatchDeadline{w}, r)
 				outerDone <- time.Now()
 			}), window)
 
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			url := baseURL + lgtmv1connect.ClientServiceWatchClientsProcedure
+			url := baseURL + lgtmv1connect.RunnerServiceWatchRunnersProcedure
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(make([]byte, envelopeHeader)))
 			if err != nil {
 				t.Fatal("Building the watch request failed.")
@@ -154,7 +154,7 @@ func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
 			if size := int(watchFrameSize(t, res.Body, "snapshot")); window-envelopeHeader-size != 4 {
 				t.Fatalf("The first frame has %d payload bytes. It must fit and leave four bytes of the initial window.", size)
 			}
-			// The client leaves the snapshot payload unread, with too little credit for the closing envelope.
+			// The runner leaves the snapshot payload unread, with too little credit for the closing envelope.
 			if tc.code == connect.CodeUnauthenticated {
 				if err := f.sessions.Revoke(ctx, f.verifier); err != nil {
 					t.Fatal("Revoking the watch session failed.")
@@ -191,7 +191,7 @@ func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
 	}
 }
 
-func serveClientsWatchTest(t *testing.T, handler http.Handler, window int) (*http.Client, string) {
+func serveRunnersWatchTest(t *testing.T, handler http.Handler, window int) (*http.Client, string) {
 	t.Helper()
 	protocols := new(http.Protocols)
 	protocols.SetUnencryptedHTTP2(true)

@@ -122,7 +122,7 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     await expect(running.locator('[data-measure="tests_mapped"]')).toContainText('20');
     await expect(running.locator('[data-measure="tests_run"]')).toContainText('12 of 20 (60%)');
     await expect(running.getByRole('progressbar', { name: /Tests run on at least one platform/ })).toHaveAttribute('aria-valuenow', '60');
-    await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Test suites · Client');
+    await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Test suites · Runner');
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Included as work reaches it.');
   } finally {
     await web.stop();

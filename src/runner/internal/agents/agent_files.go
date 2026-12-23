@@ -19,7 +19,7 @@ import (
 
 // The agent files of a start, stage 2, part 10. The server composes the guardrail files and the
 // settings of every level into the files of each start, and stores them with the start. The
-// client fetches them with GetStartFiles, checks them against StartAgent.files_sha256, and writes
+// runner fetches them with GetStartFiles, checks them against StartAgent.files_sha256, and writes
 // them into the agent's harness folder before the harness starts (rules 18 to 27).
 
 // StartFiles is the link's caller of GetStartFiles and GetStartSecrets. The process gives the
@@ -42,8 +42,8 @@ const (
 	maxSkillPathBytes  = 256
 )
 
-// agentFileOwned names the paths of each harness's folder that the client owns (rule 25). At each
-// start the client replaces each of them with the start's files and removes those the start lacks.
+// agentFileOwned names the paths of each harness's folder that the runner owns (rule 25). At each
+// start the runner replaces each of them with the start's files and removes those the start lacks.
 // The lists are sorted.
 var agentFileOwned = map[string][]string{
 	claudeHarness:      {"mcp.json", "settings.json", "skills"},
@@ -282,7 +282,7 @@ func codexTopKey(text string) string {
 // harness starts (rules 24 and 25). It validates every path before removing old files or planted
 // links. A name under the folder of skills that begins with a dot is kept. Each file has mode 0600,
 // and a program 0700. Every write goes through a root of the folder, so no link leads it outside.
-// The client never writes the folder of a running agent (rule 36).
+// The runner never writes the folder of a running agent (rule 36).
 func writeAgentFiles(home, harness string, files []*linkv1.AgentFile) error {
 	owned := agentFileOwned[harness]
 	if owned == nil {

@@ -5,7 +5,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
-# Load the provisioning function without joining a client or managing a service.
+# Load the provisioning function without joining a runner or managing a service.
 source <(sed -n '/^install_act() {$/,/^}$/p' "$root/deploy/install-runner.sh")
 repo=$root
 

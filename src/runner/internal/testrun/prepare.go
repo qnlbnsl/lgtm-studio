@@ -15,7 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
 )
 
-// The limits of a test definition, from rules 24 and 25 of the design of the testing client.
+// The limits of a test definition, from rules 24 and 25 of the design of the testing runner.
 const (
 	definitionLimit   = 16 << 10
 	suiteLimit        = 16

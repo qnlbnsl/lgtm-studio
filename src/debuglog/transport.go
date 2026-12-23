@@ -49,7 +49,7 @@ func CertificatePin(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.Raw)
 	return "sha256/" + base64.StdEncoding.EncodeToString(sum[:])
 }
-func PinnedClient(dest, pin string, public bool) (*http.Client, error) {
+func PinnedRunner(dest, pin string, public bool) (*http.Client, error) {
 	raw, e := base64.StdEncoding.DecodeString(strings.TrimPrefix(pin, "sha256/"))
 	if e != nil || len(raw) != 32 || !strings.HasPrefix(pin, "sha256/") {
 		return nil, errors.New("invalid certificate pin")

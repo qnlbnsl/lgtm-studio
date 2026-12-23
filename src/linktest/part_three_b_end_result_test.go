@@ -14,7 +14,7 @@ import (
 // it cannot plan, and the owner agrees it, which moves the project to 2 Design and teams. The
 // browser's End result view belongs to the website item s1-loop-B-W1.
 //
-// The case starts a server, a client and a lead; it waits for no limit of the product.
+// The case starts a server, a runner and a lead; it waits for no limit of the product.
 func TestPartThreeBEndResult(t *testing.T) {
 	t.Parallel()
 	const (

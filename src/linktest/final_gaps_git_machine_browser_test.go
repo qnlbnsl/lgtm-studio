@@ -10,8 +10,8 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// G6 drives a rejected push from the website through the real server, client and Git.
-// The paired client and its stand-in agent can take more than 20 seconds to start under load.
+// G6 drives a rejected push from the website through the real server, runner and Git.
+// The paired runner and its stand-in agent can take more than 20 seconds to start under load.
 func TestFinalGapsG6GitMachineBrowser(t *testing.T) {
 	t.Parallel()
 	f := newRestAFixture(t, true)
@@ -54,7 +54,7 @@ func TestFinalGapsG6GitMachineBrowser(t *testing.T) {
 	}
 
 	botCommit(t, path, "follow-up.txt", "Follow up on the delivery.")
-	// The client keeps the machine's global Git settings, so the remote's receive-pack reads them too.
+	// The runner keeps the machine's global Git settings, so the remote's receive-pack reads them too.
 	// A global hooks folder there would skip this remote's hook, so the remote names its own folder.
 	sprintSevenGit(t, remote, "config", "core.hooksPath", filepath.Join(remote, "hooks"))
 	if err := os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"),

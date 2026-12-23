@@ -30,7 +30,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/transport"
 )
 
-// openCeiling is a ceiling for one call, so that a broken client fails a test and does not
+// openCeiling is a ceiling for one call, so that a broken runner fails a test and does not
 // hang it. It is never a delay that a test waits for.
 const openCeiling = 20 * time.Second
 
@@ -258,7 +258,7 @@ var protocols = []protocol{
 }
 
 // startScene serves the scene on a loopback listener over cleartext HTTP/2 and returns a
-// client that is built the way the product builds it.
+// runner that is built the way the product builds it.
 func startScene(t *testing.T, p protocol, script func(*scene, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error) (*scene, linkv1connect.LinkServiceClient, enroll.Server, *enroll.Credential) {
 	t.Helper()
 	keys := fixtureKeysOf(t)
@@ -287,7 +287,7 @@ func startScene(t *testing.T, p protocol, script func(*scene, *connect.BidiStrea
 	client := linkv1connect.NewLinkServiceClient(httpClient, srv.URL, opts...)
 	server := enroll.Server{
 		Address: srv.URL, MachineID: keys.machineID,
-		ClientPublicKey: keys.machineKey.Public().(ed25519.PublicKey),
+		RunnerPublicKey: keys.machineKey.Public().(ed25519.PublicKey),
 		PublicKey:       keys.serverKey.Public().(ed25519.PublicKey),
 	}
 	return s, client, server, credentialOf(t, keys.machineKey)
@@ -426,7 +426,7 @@ func TestOpenProofFixture(t *testing.T) {
 				}
 				note("welcome")
 				close(welcomeRecorded)
-				// Keep the stream open until the client has sent one more frame.
+				// Keep the stream open until the runner has sent one more frame.
 				_, err = stream.Receive()
 				return err
 			})
@@ -533,7 +533,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 	type attempt struct {
 		name   string
 		script func(*scene, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error
-		// proofAllowed is true when the client may send a proof before the case ends.
+		// proofAllowed is true when the runner may send a proof before the case ends.
 		proofAllowed bool
 		// mismatch is true when the cause is a signature that the saved key did not make.
 		mismatch bool
@@ -550,7 +550,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 			if err := stream.Send(build(s, hello)); err != nil {
 				return err
 			}
-			// A well-behaved client sends no proof. Wait for the stream to end.
+			// A well-behaved runner sends no proof. Wait for the stream to end.
 			if _, err := s.readProof(stream); err != nil {
 				return nil
 			}
@@ -691,7 +691,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 				if hellos, _, _ := s.seen.counts(); hellos != 1 {
 					t.Fatalf("the server saw %d hellos, want 1", hellos)
 				}
-				// The server finishes its script once the client closes the stream.
+				// The server finishes its script once the runner closes the stream.
 				select {
 				case <-s.done:
 				case <-time.After(openCeiling):
@@ -699,10 +699,10 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 				}
 				_, proofs, others := s.seen.counts()
 				if !c.proofAllowed && proofs != 0 {
-					t.Fatalf("the client sent %d proofs to a server that did not prove itself", proofs)
+					t.Fatalf("the runner sent %d proofs to a server that did not prove itself", proofs)
 				}
 				if others != 0 {
-					t.Fatalf("the client sent %d unexpected frames", others)
+					t.Fatalf("the runner sent %d unexpected frames", others)
 				}
 				if c.mismatch && !errors.Is(err, errServerKeyMismatch) {
 					t.Fatalf("error %v is not errServerKeyMismatch", err)
@@ -799,7 +799,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 					if _, err := s.readHello(stream); err != nil {
 						return err
 					}
-					_, err := stream.Receive() // blocks until the client gives up
+					_, err := stream.Receive() // blocks until the runner gives up
 					return err
 				},
 				"no welcome after the proof": func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
@@ -975,7 +975,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 				}
 			})
 
-			for _, revision := range []uint32{0, 1, 2, 1 << 31} {
+			for _, revision := range []uint32{0, 1, 2, linkRevision - 1, linkRevision + 1, 1 << 31} {
 				t.Run("a welcome of another revision", func(t *testing.T) {
 					t.Parallel()
 					w := goodWelcome()

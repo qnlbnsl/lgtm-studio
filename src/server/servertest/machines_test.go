@@ -20,23 +20,23 @@ var (
 	_ func(*servertest.Server, testing.TB)                    = (*servertest.Server).Stop
 )
 
-func TestMachinesFixtureClientsAndLink(t *testing.T) {
+func TestMachinesFixtureRunnersAndLink(t *testing.T) {
 	t.Parallel()
 	const password = "fake-machines-fixture-password"
 	s := servertest.Start(t, servertest.Options{Password: password})
 	session := lgtmv1connect.NewSessionServiceClient(s.HTTPClient, s.URL)
 	requireGetServer(t, session, false)
 
-	t.Run("Clients signs in through the fixture jar", func(t *testing.T) {
+	t.Run("Runners signs in through the fixture jar", func(t *testing.T) {
 		// Serial. The cases share a running server and its state.
 		clients := s.Clients(t)
 		if clients == nil {
-			t.Fatal("Clients did not return a ClientService client.")
+			t.Fatal("Runners did not return a RunnerService runner.")
 		}
 		requireGetServer(t, session, true)
 		ctx, cancel := contextWithRequestBudget(t)
 		defer cancel()
-		watch, err := clients.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		watch, err := clients.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		if err != nil {
 			t.Fatalf("The fixture's signed-in watch did not open: %v", err)
 		}
@@ -48,11 +48,11 @@ func TestMachinesFixtureClientsAndLink(t *testing.T) {
 
 	t.Run("Link leaves the website cookie in the jar", func(t *testing.T) {
 		// Serial. The cases share a running server and its state.
-		// The jar must contain a live session even if the Clients assertion failed.
+		// The jar must contain a live session even if the Runners assertion failed.
 		signInFixture(t, session, password)
 		link := s.Link()
 		if link == nil {
-			t.Fatal("Link did not return a LinkService client.")
+			t.Fatal("Link did not return a LinkService runner.")
 		}
 		var sentCookie atomic.Bool
 		ctx, cancel := contextWithRequestBudget(t)

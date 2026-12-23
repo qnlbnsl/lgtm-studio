@@ -19,7 +19,7 @@ import (
 )
 
 // The checks T1 to T6, T15 and T17 of "How part 11 is proven done" in
-// docs/specs/2026-12-02-testing-client-design.md. Each check starts the real server, the machine of
+// docs/specs/2026-12-02-testing-runner-design.md. Each check starts the real server, the machine of
 // the agents and a machine for tests, so each takes longer than 20 seconds; none waits for a limit
 // of the product. The fixture is in testing_client_fixture_test.go.
 
@@ -27,11 +27,11 @@ import (
 // memory, slots, and the tools of the fixture's search path. It runs no harness program at start.
 // A repository on it is refused, and turning "Agents" off for the agents' machine, which holds a
 // repository, is refused.
-func TestTestingClientMachineForTests(t *testing.T) {
+func TestTestingRunnerMachineForTests(t *testing.T) {
 	t.Parallel()
 	f := newTestingFixture(t)
 	r := f.runner
-	row := f.row(t, r.id, "the row of the machine for tests with its tools", func(c *webv1.Client) bool {
+	row := f.row(t, r.id, "the row of the machine for tests with its tools", func(c *webv1.Runner) bool {
 		return c.GetRunsTests() && c.Arch != nil && len(c.GetTestTools()) > 0
 	})
 	if row.GetRunsAgents() {
@@ -60,10 +60,10 @@ func TestTestingClientMachineForTests(t *testing.T) {
 	}
 
 	// The owner sets the slots, and the row shows them.
-	if _, err := f.page.SetClientRoles(t.Context(), keyed(&webv1.SetClientRolesRequest{Id: r.id, RunsTests: true, TestSlots: 1})); err != nil {
-		t.Fatalf("SetClientRoles of the slots failed (%s): %v", connect.CodeOf(err), err)
+	if _, err := f.page.SetRunnerRoles(t.Context(), keyed(&webv1.SetRunnerRolesRequest{Id: r.id, RunsTests: true, TestSlots: 1})); err != nil {
+		t.Fatalf("SetRunnerRoles of the slots failed (%s): %v", connect.CodeOf(err), err)
 	}
-	f.row(t, r.id, "the row to show one test slot", func(c *webv1.Client) bool { return c.GetTestSlots() == 1 && !c.GetRunsAgents() })
+	f.row(t, r.id, "the row to show one test slot", func(c *webv1.Runner) bool { return c.GetTestSlots() == 1 && !c.GetRunsAgents() })
 
 	// No repository on a machine without "Agents".
 	checkout, _, _ := gitCheckout(t)
@@ -71,11 +71,11 @@ func TestTestingClientMachineForTests(t *testing.T) {
 		t.Errorf("AddRepository on the machine for tests answered %v, want failed_precondition.", added.err)
 	}
 	// "Agents" stays on for a machine that holds a repository.
-	_, err := f.page.SetClientRoles(t.Context(), keyed(&webv1.SetClientRolesRequest{Id: f.id, RunsAgents: false, RunsTests: true}))
+	_, err := f.page.SetRunnerRoles(t.Context(), keyed(&webv1.SetRunnerRolesRequest{Id: f.id, RunsAgents: false, RunsTests: true}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("Turning Agents off for the machine with a repository answered %v, want failed_precondition.", err)
 	}
-	if agents := f.row(t, f.id, "the agents' machine row", func(*webv1.Client) bool { return true }); !agents.GetRunsAgents() {
+	if agents := f.row(t, f.id, "the agents' machine row", func(*webv1.Runner) bool { return true }); !agents.GetRunsAgents() {
 		t.Error("The agents' machine lost the role Agents after a refused change.")
 	}
 }
@@ -85,9 +85,9 @@ func TestTestingClientMachineForTests(t *testing.T) {
 // open run is what the website shows as "Waiting for tests". The builder's machine starts no test
 // process. The builder receives one message with the outcome and the slowest tests. The builder's
 // index and HEAD are unchanged. A second run of the same tree sends no new source.
-func TestTestingClientBuilderCheck(t *testing.T) {
+func TestTestingRunnerBuilderCheck(t *testing.T) {
 	t.Parallel()
-	const goal = "testing client builder check"
+	const goal = "testing runner builder check"
 	f := newTestingFixture(t)
 	definition := f.commitSuites(t, f.suiteOf("unit", map[string][]testingStep{
 		"hold":  {{Wait: "release"}, {Sleep: "300ms"}},
@@ -138,7 +138,7 @@ func TestTestingClientBuilderCheck(t *testing.T) {
 			run.GetCommit(), run.GetWithChanges(), run.GetAgentId(), head)
 	}
 	leg := testingLeg(run, "unit", "linux")
-	if leg == nil || len(leg.GetParts()) == 0 || leg.GetParts()[0].GetClientId() != f.runner.id {
+	if leg == nil || len(leg.GetParts()) == 0 || leg.GetParts()[0].GetRunnerId() != f.runner.id {
 		t.Errorf("The run's leg %v does not name the machine for tests.", leg)
 	}
 
@@ -196,9 +196,9 @@ func TestTestingClientBuilderCheck(t *testing.T) {
 
 // T3. Exercise the restricted suite login. TestPartDatabase checks storage
 // and cleanup from the runner, without giving a job host file access.
-func TestTestingClientDatabase(t *testing.T) {
+func TestTestingRunnerDatabase(t *testing.T) {
 	t.Parallel()
-	const goal = "testing client database"
+	const goal = "testing runner database"
 	f := newTestingFixture(t)
 	definition := f.commitSuites(t, f.suiteOf("database", map[string][]testingStep{
 		"connect": {{Postgres: "DATABASE_URL"}},
@@ -225,9 +225,9 @@ func TestTestingClientDatabase(t *testing.T) {
 // item that runs past the stop limit ends "Stopped at the limit". The run lists the slowest tests
 // with their times. No tool of an agent sets a budget, and a file with a key budget becomes a
 // proposal with its error.
-func TestTestingClientBudgets(t *testing.T) {
+func TestTestingRunnerBudgets(t *testing.T) {
 	t.Parallel()
-	const goal = "testing client budgets"
+	const goal = "testing runner budgets"
 	f := newTestingFixture(t)
 	unit := f.suiteOf("unit", map[string][]testingStep{
 		"quick":    {{Print: "quick passes"}},
@@ -317,9 +317,9 @@ func TestTestingClientBudgets(t *testing.T) {
 
 // T5. A leg on macOS and a leg that needs the tool cargo end "No machine fits", with macOS and
 // cargo. The suite on Linux runs and passes. The run ends "No machine fits".
-func TestTestingClientNoMachineFits(t *testing.T) {
+func TestTestingRunnerNoMachineFits(t *testing.T) {
 	t.Parallel()
-	const goal = "testing client no machine fits"
+	const goal = "testing runner no machine fits"
 	f := newTestingFixture(t)
 	items := map[string][]testingStep{"pass": {{Print: "passes"}}}
 	definition := f.commitSuites(t,
@@ -363,9 +363,9 @@ func TestTestingClientNoMachineFits(t *testing.T) {
 // {item} is not valid (rule 25, the object of the kind). The run uses the approved definition, fails
 // on the failing item, and the owner sees the new file as a proposal. After "Approve", the next run
 // uses the new file. After "Reject", the proposal is gone.
-func TestTestingClientDefinitionWaitsForOwner(t *testing.T) {
+func TestTestingRunnerDefinitionWaitsForOwner(t *testing.T) {
 	t.Parallel()
-	const goal = "testing client definition waits"
+	const goal = "testing runner definition waits"
 	f := newTestingFixture(t)
 	items := map[string][]testingStep{"good": {{Print: "passes"}}, "bad": {{Fail: "the bad item fails"}}}
 	script := testingScripts + "/unit.json"
@@ -424,9 +424,9 @@ func TestTestingClientDefinitionWaitsForOwner(t *testing.T) {
 // T15. One runner holds a long part. The owner starts a full run, and then an agent calls run_tests.
 // When the long part ends, the runner's next job belongs to the agent's check. The long part was
 // not stopped.
-func TestTestingClientChecksBeforeFullRuns(t *testing.T) {
+func TestTestingRunnerChecksBeforeFullRuns(t *testing.T) {
 	t.Parallel()
-	const goal = "testing client checks first"
+	const goal = "testing runner checks first"
 	f := newTestingFixture(t)
 	definition := f.commitSuites(t, f.suiteOf("unit", map[string][]testingStep{
 		"long":  {{Wait: "release-long"}},
@@ -474,12 +474,12 @@ func TestTestingClientChecksBeforeFullRuns(t *testing.T) {
 	}
 }
 
-// T17. A runner with a systemd user session runs a part whose item allocates past the slice's
-// MemoryMax, set small by a client option. The item fails with "Ended at the memory cap", and the
-// other item passes. A runner without a session reports no cap.
-func TestTestingClientMemoryCap(t *testing.T) {
+// T17. An agent supervisor with a systemd user session runs a part whose item allocates past the slice's
+// MemoryMax, set small by a runner option. The item fails with "Ended at the memory cap", and the
+// other item passes. An agent supervisor without a session reports no cap.
+func TestTestingRunnerMemoryCap(t *testing.T) {
 	t.Parallel()
-	const goal = "testing client memory cap"
+	const goal = "testing runner memory cap"
 	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")
 	if runtime.GOOS != "linux" || runtimeDir == "" || exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("The cap of memory needs a systemd user session on Linux.")
@@ -491,11 +491,11 @@ func TestTestingClientMemoryCap(t *testing.T) {
 		"XDG_RUNTIME_DIR":                   runtimeDir,
 		"LGTM_RUNNER_TEST_MEMORY_CAP_BYTES": strconv.Itoa(64 << 20),
 	}})
-	plain := f.row(t, f.runner.id, "the row of the runner without a session", func(c *webv1.Client) bool { return len(c.GetTestTools()) > 0 })
+	plain := f.row(t, f.runner.id, "the row of the runner without a session", func(c *webv1.Runner) bool { return len(c.GetTestTools()) > 0 })
 	if plain.GetTestMemoryCap() {
 		t.Error("The runner without a systemd user session reports a cap of memory.")
 	}
-	f.row(t, capped.id, "the capped runner's row to report its cap", func(c *webv1.Client) bool { return c.GetTestMemoryCap() })
+	f.row(t, capped.id, "the capped runner's row to report its cap", func(c *webv1.Runner) bool { return c.GetTestMemoryCap() })
 
 	definition := f.commitSuites(t, f.suiteOf("memory", map[string][]testingStep{
 		"hog":  {{AllocateMiB: 400}},
@@ -507,8 +507,8 @@ func TestTestingClientMemoryCap(t *testing.T) {
 	requireRunState(t, ended, webv1.TestRunState_TEST_RUN_STATE_FAILED)
 	leg := testingLeg(ended.GetRun(), "memory", "linux")
 	for _, part := range leg.GetParts() {
-		if part.GetClientId() != capped.id {
-			t.Errorf("A part of the suite ran on %s, want the capped runner.", part.GetClientId())
+		if part.GetRunnerId() != capped.id {
+			t.Errorf("A part of the suite ran on %s, want the capped runner.", part.GetRunnerId())
 		}
 	}
 	hog := testingResult(ended.GetFailed(), "memory", "hog")

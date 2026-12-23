@@ -14,7 +14,7 @@ import (
 // An agent's run takes its title, its event, its concurrency group and its dispatch defaults from
 // the kept listing of its place. The tool run_action runs in the write of the agent's machine, which
 // cannot wait for the machine. So when no listing keeps the file, the tool asks the loop to list the
-// agent's checkout and answers `unavailable`; the client tries the call again, and the next call
+// agent's checkout and answers `unavailable`; the runner tries the call again, and the next call
 // finds the file in the new listing. The second rehearsal of the move found an agent's first run
 // without a title and without an event, because no one had opened the Actions tab before it.
 

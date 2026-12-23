@@ -106,9 +106,9 @@ func (o retireOperation) requireConflicts(t *testing.T, f *operationFixture, s *
 	changed = o.call
 	changed.add = true
 	requireOperationRefusal(t, changed.run(t.Context(), s, changed.key), connect.CodeAlreadyExists, operationConflict)
-	request := connect.NewRequest(&webv1.RenameClientRequest{Id: f.machine, Name: "Renamed fixture"})
+	request := connect.NewRequest(&webv1.RenameRunnerRequest{Id: f.machine, Name: "Renamed fixture"})
 	request.Header().Set(store.RequestKeyHeader, o.call.key)
-	response, err := machines.NewService(f.db, nil, f.registry, nil).RenameClient(t.Context(), request)
+	response, err := machines.NewService(f.db, nil, f.registry, nil).RenameRunner(t.Context(), request)
 	if response != nil {
 		t.Error("A Machines action reused a key held by a folder operation.")
 	}

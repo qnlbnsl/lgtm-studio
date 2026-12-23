@@ -1,6 +1,6 @@
 // What a server and a machine say to each other.
 //
-// A machine is a computer that runs the client program. It dials the server, and the server
+// A machine is a computer that runs the runner program. It dials the server, and the server
 // never dials it. The machine joins once with a token, and from then on it keeps one two-way
 // stream open. Both ends prove themselves at the start of every stream.
 //
@@ -56,13 +56,13 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/li
 // not touch it, and no outcome of the command ledger applies to it. A request and a reply are each
 // at most 65,536 bytes. The server decides in this order:
 //   unauthenticated      The header is missing, or its token is not the connection token of the
-//                        machine's current stream. The client waits for its next Welcome.
+//                        machine's current stream. The runner waits for its next Welcome.
 //   invalid_argument     The request breaks a value rule of its comment.
 //   failed_precondition  The agent is not an agent of the token's machine, or the call names a
-//                        start or a run that is not the agent's current one. The client does not
+//                        start or a run that is not the agent's current one. The runner does not
 //                        try the call again.
 //   unavailable          CallTool names a start whose AgentStarted the server has not applied
-//                        yet, or the server cannot read its database. The client tries again.
+//                        yet, or the server cannot read its database. The runner tries again.
 //   unimplemented        No part of the server answers the call. Sprint 6 registers none.
 // A tool's own refusal is a reply of CallTool and not an error code. See tools.proto.
 //
@@ -166,7 +166,7 @@ service LinkService {
   // - The server compares history after the run identity and the fixed boundary of a known run
   //   pass validation. In the admitting write the server first raises the mark to the acknowledged
   //   number if the server is behind. It settles covered waiting results with their own outcomes.
-  // - The client is behind, and the server resets, when the client's last number is below the
+  // - The runner is behind, and the server resets, when the runner's last number is below the
   //   mark, below the number of a waiting result, or below the earlier pending run's boundary
   //   minus one. For a run new to the server, starting at or below the mark also causes a reset
   //   unless the mark was raised in this admission. Starting at or below the number of a waiting
@@ -176,7 +176,7 @@ service LinkService {
   //   It drops the pending boundary of the earlier run. See commands.proto for settlement.
   //   Otherwise the stream uses ordinary replay. The server logs the advance once with the
   //   machine and the old and new marks. It logs the reset once with the machine, the mark and
-  //   the client's last number.
+  //   the runner's last number.
   // - At a tie between unseen runs, the later successful admission takes precedence.
   //   The server saves the admitted run and its own boundary together.
   // - The run becomes ready once when the durable mark reaches first_event_number - 1. The
@@ -207,11 +207,11 @@ service LinkService {
   // - The complete Protocol Buffers message, including the outer wrapper, is limited to
   //   65,536 bytes on the wire and to 65,536 bytes after decompression.
   //   Transport framing is outside both measurements. AgentStarts uses the limits in agents.proto.
-  // - After a reset the server waits for the first client frame after Welcome before sending
-  //   any command other than SetState. The client sends no frame after Welcome before it has
+  // - After a reset the server waits for the first runner frame after Welcome before sending
+  //   any command other than SetState. The runner sends no frame after Welcome before it has
   //   saved what the Welcome asks of its history.
   //   After a reset, when its Welcome is lost, the server carries the pending first-frame wait
-  //   to the succeeding stream until it has received a qualifying client frame after that
+  //   to the succeeding stream until it has received a qualifying runner frame after that
   //   stream's Welcome. SetState retains its standing exception.
   //   Repeating the reset after a lost Welcome causes no additional failures.
   // - Heartbeats and retained events can travel while the run drains. Events keep the order
@@ -269,11 +269,11 @@ service LinkService {
   rpc GetStartInstructions(GetStartInstructionsRequest) returns (GetStartInstructionsResponse);
 
   // CallTool runs one of LGTM Studio's tools for an agent, a call beside the stream from
-  // revision 4. The client's tool process relays the call of an agent's harness through the
-  // client. The server checks every call against its records, not against the caller's words, and
+  // revision 4. The runner's tool process relays the call of an agent's harness through the
+  // runner. The server checks every call against its records, not against the caller's words, and
   // keeps a receipt for each call identifier of a start. A repeated call identifier with the same
   // request returns the first reply and acts once. The same identifier with another request gets
-  // `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
+  // `already_exists`. The runner tries a call that gets `unavailable` again for up to 30 seconds.
   rpc CallTool(CallToolRequest) returns (CallToolResponse);
 
   // GetSignIn returns the secret of a sign-in for this machine, a call beside the stream from
@@ -298,7 +298,7 @@ service LinkService {
   // GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
   // The token comes from a connected GitHub App, a personal access token, or, from 2026-12-07, the
   // person's sign-in through the device flow of the shared LGTM Studio GitHub App, whose user token
-  // the server holds. The client asks for each Git operation that reaches GitHub, including the
+  // the server holds. The runner asks for each Git operation that reaches GitHub, including the
   // clone of a new repository, and gives the token to Git through a credential helper that reads
   // standard input, for that one Git command only. No command carries a token.
   rpc GetPushToken(GetPushTokenRequest) returns (GetPushTokenResponse);
@@ -394,7 +394,7 @@ message GetPushTokenResponse {
   GitIdentity identity = 3;
   // True when the push uses the machine's own Git credentials.
   bool machine_credentials = 4;
-  // How the client pushes the branch.
+  // How the runner pushes the branch.
   PushPath push_path = 5;
   // The GitHub repository as owner/name. Empty for other forges.
   string repository = 6;
@@ -402,7 +402,7 @@ message GetPushTokenResponse {
   string api_base = 7;
 }
 
-// PushPath specifies how the client updates the remote branch.
+// PushPath specifies how the runner updates the remote branch.
 enum PushPath {
   PUSH_PATH_UNSPECIFIED = 0;
   // Push the branch with Git.
@@ -471,7 +471,7 @@ message StartSecret {
 // JoinToken is what the owner copies from the Machines page to a new machine.
 //
 // The token's text is the prefix `lgtm1_` followed by the binary encoding of this message in
-// unpadded base64url. The server makes it, the client reads it, and the website only shows it.
+// unpadded base64url. The server makes it, the runner reads it, and the website only shows it.
 // The text is a secret: no log, board or page other than the one that made it holds it.
 message JoinToken {
   // The id of the token. It is safe to show and to store.
@@ -508,7 +508,7 @@ message JoinResponse {
   // The id the server gave the machine. The machine names itself with it in Hello.
   string machine_id = 1;
   // The server's Ed25519 public key. Its SHA-256 equals the token's server_key_sha256, or the
-  // client refuses the server. The client keeps it and trusts no other server key.
+  // runner refuses the server. The runner keeps it and trusts no other server key.
   bytes server_public_key = 2;
 }
 
@@ -546,21 +546,21 @@ message OpenResponse {
   }
 }
 
-// Hello names the machine, gives the server a value to sign and reports the client's event history.
+// Hello names the machine, gives the server a value to sign and reports the runner's event history.
 message Hello {
   // The id from JoinResponse.machine_id.
   string machine_id = 1;
   // 32 random bytes, new for each stream.
   bytes machine_nonce = 2;
-  // The revision of this package that the client speaks, which is 6. A server refuses a
+  // The revision of this package that the runner speaks, which is 7. A server refuses a
   // revision it does not speak with `failed_precondition`.
   uint32 link_revision = 3;
-  // The client chooses a canonical version 7 UUID once per process and repeats it on reconnect.
+  // The runner chooses a canonical version 7 UUID once per process and repeats it on reconnect.
   string run_id = 4;
-  // The client records the next number, in [1, 2^63], before appending any event of this run.
+  // The runner records the next number, in [1, 2^63], before appending any event of this run.
   // It repeats this immutable boundary on reconnect.
   uint64 first_event_number = 5;
-  // The retained floor minus one. The client reads both counters from one durable snapshot
+  // The retained floor minus one. The runner reads both counters from one durable snapshot
   // for each attempt. The omitted counters decode as zero and mean empty history.
   uint64 acknowledged_event_number = 6;
   // The next number minus one. An empty retained queue can have nonzero counters.
@@ -571,9 +571,9 @@ message Hello {
   // The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
   uint32 generate_text_model_policy_version = 9;
   // Managed installations report their installed artifact and SHA-256 digest.
-  string client_artifact = 10;
-  // The SHA-256 of the client binary running at this managed installation.
-  bytes client_digest = 11;
+  string runner_artifact = 10;
+  // The SHA-256 of the runner binary running at this managed installation.
+  bytes runner_digest = 11;
   // True when the runner verifies the approved workflow digest before executing an action.
   bool verifies_action_workflow = 12;
 }
@@ -612,26 +612,26 @@ message Welcome {
   // The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
   // says how the machine uses it.
   google.protobuf.Timestamp server_time = 4;
-  // The revision of this package that the server speaks, which is 6.
+  // The revision of this package that the server speaks, which is 7.
   uint32 link_revision = 5;
   // True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
-  // 2026-12-08. An absent or false value requires the client to send the older
+  // 2026-12-08. An absent or false value requires the runner to send the older
   // FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
-  // replay, without rewriting the retained report. Older clients ignore this capability.
+  // replay, without rewriting the retained report. Older runners ignore this capability.
   bool missing_folder_refusal = 6;
   // True when this server accepts AGENT_REPORT_REASON_QUOTA_EXHAUSTED and
   // AGENT_REPORT_REASON_ACCOUNT_BLOCKED. Added on 2026-12-08. An absent or false value
-  // requires the client to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
-  // including replay, without rewriting the retained report. Older clients ignore this field.
+  // requires the runner to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
+  // including replay, without rewriting the retained report. Older runners ignore this field.
   bool model_attempt_refusals = 7;
   // An enrolled server can authorize replacement of the reported artifact.
-  ClientUpdate client_update = 8;
+  RunnerUpdate runner_update = 8;
   // The digest of the registry snapshot admitted by this server release.
   string registry_sha256 = 9;
 }
 
-// ClientUpdate selects an artifact from the current server release for this handshake.
-message ClientUpdate {
+// RunnerUpdate selects an artifact from the current server release for this handshake.
+message RunnerUpdate {
   // The required SHA-256 of the complete replacement binary.
   bytes digest = 1;
   // An Ed25519 signature by the enrolled server, bound to both nonces and digests.

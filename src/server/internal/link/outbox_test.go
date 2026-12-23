@@ -142,7 +142,7 @@ func outboxPartBRecords(t *testing.T, f *presenceFixture) string {
 		(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM machines m),
 		(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.machine_id) FROM link_machines m),
 		(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.machine_id) FROM link_connections c),
-		(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM client_join_tokens t),
+		(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM runner_join_tokens t),
 		(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.principal_hash, r.request_key) FROM receipts r),
 		(SELECT jsonb_agg(to_jsonb(f) ORDER BY f.position) FROM feed f)
 	)::text)`)

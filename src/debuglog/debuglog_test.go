@@ -203,7 +203,7 @@ func TestDestinationAndPinnedTLS(t *testing.T) {
 	server := httptest.NewTLSServer(c)
 	defer server.Close()
 	dest := strings.TrimPrefix(server.URL, "https://")
-	client, e := PinnedClient(dest, CertificatePin(server.Certificate()), false)
+	client, e := PinnedRunner(dest, CertificatePin(server.Certificate()), false)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -214,7 +214,7 @@ func TestDestinationAndPinnedTLS(t *testing.T) {
 		t.Fatal(e)
 	}
 	resp.Body.Close()
-	client, e = PinnedClient(dest, "sha256/"+strings.Repeat("A", 43)+"=", false)
+	client, e = PinnedRunner(dest, "sha256/"+strings.Repeat("A", 43)+"=", false)
 	if e != nil {
 		t.Fatal(e)
 	}

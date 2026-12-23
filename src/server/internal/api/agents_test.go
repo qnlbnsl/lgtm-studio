@@ -192,8 +192,8 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 					t.Fatalf("GetServer returned HTTP %d or an invalid reply.", res.Code)
 				}
 				slices.Sort(reply.Services)
-				if reply.Contract != 2 || reply.Sample || !slices.Equal(reply.Services, tc.want) {
-					t.Errorf("GetServer must return revision 2, sample false and exactly the mounted service names. Got revision %d, sample %t and %d names, want %d names.", reply.Contract, reply.Sample, len(reply.Services), len(tc.want))
+				if reply.Contract != 3 || reply.Sample || !slices.Equal(reply.Services, tc.want) {
+					t.Errorf("GetServer must return revision 3, sample false and exactly the mounted service names. Got revision %d, sample %t and %d names, want %d names.", reply.Contract, reply.Sample, len(reply.Services), len(tc.want))
 				}
 			})
 		}
@@ -377,9 +377,9 @@ func agentRouterTextRequest(procedure, text string) proto.Message {
 	case webrpc.AgentServiceCreateModelProjectIntentProcedure:
 		return &webv1.CreateModelProjectIntentRequest{RepositoryId: projectRepositoryID, Goal: text}
 	case webrpc.AgentServiceSendMessageProcedure:
-		return &webv1.SendMessageRequest{AgentId: projectClientID, Text: text}
+		return &webv1.SendMessageRequest{AgentId: projectRunnerID, Text: text}
 	case webrpc.ProjectServiceCreateProjectProcedure:
-		return &webv1.CreateProjectRequest{ClientId: projectClientID, RepositoryId: projectRepositoryID, Harness: "claude", Goal: text}
+		return &webv1.CreateProjectRequest{RunnerId: projectRunnerID, RepositoryId: projectRepositoryID, Harness: "claude", Goal: text}
 	default:
 		return nil
 	}

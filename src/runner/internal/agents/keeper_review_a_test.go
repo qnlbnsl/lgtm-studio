@@ -69,7 +69,7 @@ func largeAddTasks(t *testing.T, id string, size int) *linkv1.CallToolRequest {
 }
 
 // Finding 1: one frame that the writer refuses no longer closes the connection. The frames behind
-// it still arrive, so the client is not cut off from its keeper.
+// it still arrive, so the runner is not cut off from its keeper.
 func TestKeeperConnDropsOneOversizeFrame(t *testing.T) {
 	t.Parallel()
 	client, keeperSide := net.Pipe()
@@ -102,7 +102,7 @@ func TestKeeperRefusesToolCallAboveTheFrameLimit(t *testing.T) {
 	defer cancel()
 	response, err := k.CallTool(ctx, request)
 	if err != nil {
-		t.Fatalf("the call waited for a client instead of being refused: %v", err)
+		t.Fatalf("the call waited for a runner instead of being refused: %v", err)
 	}
 	if sentence := response.GetRefusal().GetSentence(); sentence != errToolsTooLarge.Error() {
 		t.Fatalf("the agent read %q", sentence)
@@ -111,15 +111,15 @@ func TestKeeperRefusesToolCallAboveTheFrameLimit(t *testing.T) {
 	held := len(k.tools) + len(k.toolOrder)
 	k.mu.Unlock()
 	if held != 0 {
-		t.Fatal("the keeper holds the oversize call for the next client")
+		t.Fatal("the keeper holds the oversize call for the next runner")
 	}
 
-	// A call within the limit still waits for its client.
+	// A call within the limit still waits for its runner.
 	small := largeAddTasks(t, newToolCallID(), 32<<10)
 	short, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer stop()
 	if _, err := k.CallTool(short, small); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("a call within the limit did not wait for a client: %v", err)
+		t.Fatalf("a call within the limit did not wait for a runner: %v", err)
 	}
 }
 
@@ -140,13 +140,13 @@ func (f *fakeTools) CallTool(ctx context.Context, request *linkv1.CallToolReques
 	return f.call(ctx, request)
 }
 
-// keeperToolClient is a client's runner with one kept start, whose keeper is the other end of a
+// keeperToolClient is a runner's agent supervisor with one kept start, whose keeper is the other end of a
 // pipe.
 func keeperToolClient(t *testing.T, ctx context.Context, tools ToolCaller) (*Runner, *lead, *keeperLink, net.Conn) {
 	t.Helper()
-	keeperSide, clientSide := net.Pipe()
+	keeperSide, runnerSide := net.Pipe()
 	t.Cleanup(func() { _ = keeperSide.Close() })
-	link := newKeeperLink(newKeeperConn(clientSide), &keeperv1.Attached{}, 0)
+	link := newKeeperLink(newKeeperConn(runnerSide), &keeperv1.Attached{}, 0)
 	t.Cleanup(link.conn.close)
 	go link.conn.write()
 	l := newLead("agent-tools", "start-tools", "run-tools")
@@ -219,14 +219,14 @@ func TestKeeperToolRefusalKeepsItsMeaning(t *testing.T) {
 		t.Fatalf("the agent read %v", err)
 	}
 	if link.quiet() != true {
-		t.Fatal("the client still counts a tool call that it answered")
+		t.Fatal("the runner still counts a tool call that it answered")
 	}
 }
 
-// Finding 13: a client that takes a call late, after a restart, ends it when the keeper stops
+// Finding 13: a runner that takes a call late, after a restart, ends it when the keeper stops
 // waiting for it, which the call's identifier dates. A call whose wait is over never reaches the
-// server, so it cannot run after the agent read that it did not. A client that stops answers
-// nothing, and the keeper keeps the call for the next client.
+// server, so it cannot run after the agent read that it did not. A runner that stops answers
+// nothing, and the keeper keeps the call for the next runner.
 func TestKeeperToolCallEndsWithTheKeepersWait(t *testing.T) {
 	t.Parallel()
 	tools := &fakeTools{call: func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
@@ -245,7 +245,7 @@ func TestKeeperToolCallEndsWithTheKeepersWait(t *testing.T) {
 		t.Fatal("a call past the keeper's wait reached the server")
 	}
 
-	// The call began nine minutes ago: the client tries for the rest of the keeper's wait only.
+	// The call began nine minutes ago: the runner tries for the rest of the keeper's wait only.
 	began := time.Now().Add(-9 * time.Minute)
 	if answer := answerOnce(t, r, l, link, keeperSide, toolCallIDAt(began)); answer.GetResponse().GetListWorkers() == nil {
 		t.Fatalf("a call within the keeper's wait reached the keeper as %v", answer)
@@ -254,10 +254,10 @@ func TestKeeperToolCallEndsWithTheKeepersWait(t *testing.T) {
 	deadline := tools.deadlines[len(tools.deadlines)-1]
 	tools.mu.Unlock()
 	if want := began.Add(toolsRelayBudget - keeperToolMargin); deadline.Sub(want).Abs() > time.Second {
-		t.Fatalf("the client tried until %s, want %s", deadline.Format(time.TimeOnly), want.Format(time.TimeOnly))
+		t.Fatalf("the runner tried until %s, want %s", deadline.Format(time.TimeOnly), want.Format(time.TimeOnly))
 	}
 
-	// The client stops while the server is away.
+	// The runner stops while the server is away.
 	ctx, stop := context.WithCancel(t.Context())
 	tools.call = func(ctx context.Context, _ *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 		<-ctx.Done()
@@ -277,15 +277,15 @@ func TestKeeperToolCallEndsWithTheKeepersWait(t *testing.T) {
 	stop()
 	<-done
 	if frame, err := readFrameWithin(t, keeperSide, 300*time.Millisecond); err == nil {
-		t.Fatalf("a client that stops answered %v", frame)
+		t.Fatalf("a runner that stops answered %v", frame)
 	}
 	if !link.quiet() {
-		t.Fatal("the client still counts the call that it left to the keeper")
+		t.Fatal("the runner still counts the call that it left to the keeper")
 	}
 }
 
-// attachInProcess attaches a client to a keeper that serves the other end of a pipe, and returns
-// the client's end after the Attached frame.
+// attachInProcess attaches a runner to a keeper that serves the other end of a pipe, and returns
+// the runner's end after the Attached frame.
 func attachInProcess(t *testing.T, k *keeper, taken uint64) (net.Conn, *keeperv1.Attached) {
 	t.Helper()
 	client, keeperSide := net.Pipe()
@@ -295,7 +295,7 @@ func attachInProcess(t *testing.T, k *keeper, taken uint64) (net.Conn, *keeperv1
 	if err := writeKeeperFrame(client, &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attach{Attach: &keeperv1.Attach{
 		ProtocolVersion: keeperProtocolVersion, Secret: k.secret, ReportsTaken: taken,
 	}}}); err != nil {
-		t.Fatalf("the client could not attach: %v", err)
+		t.Fatalf("the runner could not attach: %v", err)
 	}
 	frame, err := readFrameWithin(t, client, 5*time.Second)
 	if err != nil || frame.GetAttached() == nil {
@@ -314,10 +314,10 @@ func inProcessKeeper() *keeper {
 	}
 }
 
-// Finding 5: a command that the keeper finished while no client took the reports before its
-// outcome is named as running when the next client attaches. The client hands it again, and the
+// Finding 5: a command that the keeper finished while no runner took the reports before its
+// outcome is named as running when the next runner attaches. The runner hands it again, and the
 // keeper answers it behind those reports, so the link's result follows the events before it. A
-// client that took the reports gets the outcome at the attach.
+// runner that took the reports gets the outcome at the attach.
 func TestKeeperAttachedNamesAnOutcomeAfterItsReports(t *testing.T) {
 	t.Parallel()
 	k := inProcessKeeper()
@@ -337,7 +337,7 @@ func TestKeeperAttachedNamesAnOutcomeAfterItsReports(t *testing.T) {
 		t.Fatalf("the keeper named %v", attached.GetCommands())
 	}
 	if attached.GetCommands()[0].Outcome != nil {
-		t.Fatal("the keeper named the command's outcome before the client took the reports before it")
+		t.Fatal("the keeper named the command's outcome before the runner took the reports before it")
 	}
 	if frame, err := readFrameWithin(t, client, 5*time.Second); err != nil || frame.GetReport().GetSequence() != 1 {
 		t.Fatalf("the keeper did not push the held report: %v", err)
@@ -346,7 +346,7 @@ func TestKeeperAttachedNamesAnOutcomeAfterItsReports(t *testing.T) {
 	if err := writeKeeperFrame(client, &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_AgentCommand{
 		AgentCommand: &keeperv1.AgentCommand{CommandId: "prompt-kept"},
 	}}); err != nil {
-		t.Fatalf("the client could not hand the command again: %v", err)
+		t.Fatalf("the runner could not hand the command again: %v", err)
 	}
 	frame, err := readFrameWithin(t, client, 5*time.Second)
 	if err != nil || frame.GetCommandDone().GetCommandId() != "prompt-kept" || frame.GetCommandDone().GetOutcome() != actionDone {
@@ -355,7 +355,7 @@ func TestKeeperAttachedNamesAnOutcomeAfterItsReports(t *testing.T) {
 
 	_, attached = attachInProcess(t, k, 1)
 	if commands := attached.GetCommands(); len(commands) != 1 || commands[0].Outcome == nil || commands[0].GetOutcome() != actionDone {
-		t.Fatalf("a client that took the reports was not given the outcome: %v", commands)
+		t.Fatalf("a runner that took the reports was not given the outcome: %v", commands)
 	}
 }
 
@@ -434,7 +434,7 @@ func TestExpiredAnswerDeniesTheHeldRequest(t *testing.T) {
 		for _, frame := range link.conn.queue {
 			if command := frame.GetAgentCommand(); command != nil {
 				if denial != nil || command.GetCommandId() == "answer-late" {
-					t.Fatalf("the client handed the keeper %v", link.conn.queue)
+					t.Fatalf("the runner handed the keeper %v", link.conn.queue)
 				}
 				denial = command
 			}
@@ -447,16 +447,16 @@ func TestExpiredAnswerDeniesTheHeldRequest(t *testing.T) {
 	})
 }
 
-// Finding 4: an agent that ends while no client is attached keeps its held reports and its real
-// end. Its keeper lets go of the lease and waits for a client; the next client attaches it, numbers
+// Finding 4: an agent that ends while no runner is attached keeps its held reports and its real
+// end. Its keeper lets go of the lease and waits for a runner; the next runner attaches it, numbers
 // the rest of the turn with its own run, and reports the end with the keeper's reason instead of
-// "client restarted". The keeper then ends.
-func TestKeeperEndWithoutClientReachesTheNextClient(t *testing.T) {
+// "runner restarted". The keeper then ends.
+func TestKeeperEndWithoutRunnerReachesTheNextRunner(t *testing.T) {
 	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
-		frame(runnerText("written while no client was attached")).reply(acpFields{"stopReason": "end_turn"})
+		frame(runnerText("written while no runner was attached")).reply(acpFields{"stopReason": "end_turn"})
 	f := newKeeperFixture(t, script)
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	if outcome := run(t, f.ctx, first, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
 		t.Fatalf("the start ended with %s", outcome)
 	}
@@ -465,12 +465,12 @@ func TestKeeperEndWithoutClientReachesTheNextClient(t *testing.T) {
 	path := first.journalPath(runnerStart)
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the client did not end: %v", err)
+		t.Fatalf("the runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
 
-	// The agent finishes its turn and exits while no client is attached.
+	// The agent finishes its turn and exits while no runner is attached.
 	if err := os.WriteFile(filepath.Join(f.dir, "go"), nil, 0o600); err != nil {
 		t.Fatal("could not release the scripted agent")
 	}
@@ -478,26 +478,26 @@ func TestKeeperEndWithoutClientReachesTheNextClient(t *testing.T) {
 		held, err := keeperLeaseHeld(path)
 		return err == nil && !held
 	}) || !keeperAlive(record) {
-		t.Fatal("the keeper did not hold the agent's end for the next client")
+		t.Fatal("the keeper did not hold the agent's end for the next runner")
 	}
 
-	second, cancelSecond := f.open(t, "client-run-two")
+	second, cancelSecond := f.open(t, "runner-run-two")
 	defer cancelSecond()
 	end := f.buffer.wait(t, f.ctx, "the end of the agent", func(e *linkv1.Event) bool {
 		return e.GetAgentEnded() != nil || e.GetAgentStartFailed() != nil
 	}).GetAgentEnded()
-	if end.GetReason() != reasonExited || end.GetRunId() != "client-run-two" {
-		t.Fatalf("the next client reported the end as %v", end)
+	if end.GetReason() != reasonExited || end.GetRunId() != "runner-run-two" {
+		t.Fatalf("the next runner reported the end as %v", end)
 	}
 	turn := f.buffer.find(func(e *linkv1.Event) bool { return e.GetTurnEnded() != nil }).GetTurnEnded()
 	f.buffer.mu.Lock()
 	text := runnerTurnText(f.buffer.rows, turn.GetTurn())
 	f.buffer.mu.Unlock()
-	if turn.GetRunId() != "client-run-two" || !strings.Contains(text, "written while no client was attached") {
-		t.Fatalf("the held reports did not arrive with the next client's run: %v, %q", turn, text)
+	if turn.GetRunId() != "runner-run-two" || !strings.Contains(text, "written while no runner was attached") {
+		t.Fatalf("the held reports did not arrive with the next runner's run: %v, %q", turn, text)
 	}
 	if !guardFixtureWait(f.ctx, func() bool { return !keeperAlive(record) }) {
-		t.Fatal("the keeper did not end after the next client took the end")
+		t.Fatal("the keeper did not end after the next runner took the end")
 	}
 	shutdown, done = context.WithTimeout(f.ctx, 10*time.Second)
 	defer done()
@@ -527,7 +527,7 @@ func TestInventoryNamesAKeptStartWithAHeldEnd(t *testing.T) {
 
 // Finding 15: the removal of the machine during a handover leaves no agent running. A keeper that
 // was told to end while its adapter's input was closed reports the end and hands nothing over. The
-// client marks every agent, including one in its handover, before it waits for the keepers, and it
+// runner marks every agent, including one in its handover, before it waits for the keepers, and it
 // starts no keeper of the current build for an agent that was stopped.
 func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 	t.Parallel()
@@ -554,7 +554,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 		t.Helper()
 		var mu sync.Mutex
 		r, err := New(t.Context(), Options{
-			StateDir: t.TempDir(), Limit: 4, RunID: "client-run", Keepers: true,
+			StateDir: t.TempDir(), Limit: 4, RunID: "runner-run", Keepers: true,
 			Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
 			Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
 				mu.Lock()
@@ -564,7 +564,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 			},
 		})
 		if err != nil {
-			t.Fatalf("the client's runner did not open: %v", err)
+			t.Fatalf("the runner's runner did not open: %v", err)
 		}
 		t.Cleanup(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -576,14 +576,14 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 	// inHandover is a lead whose keeper of the older build handed its session over and ended.
 	inHandover := func(t *testing.T, r *Runner) (*lead, *keeperLink) {
 		t.Helper()
-		keeperSide, clientSide := net.Pipe()
+		keeperSide, runnerSide := net.Pipe()
 		t.Cleanup(func() { _ = keeperSide.Close() })
-		old := newKeeperLink(newKeeperConn(clientSide), &keeperv1.Attached{AgentId: "agent-moving", StartId: "start-moving"}, 0)
+		old := newKeeperLink(newKeeperConn(runnerSide), &keeperv1.Attached{AgentId: "agent-moving", StartId: "start-moving"}, 0)
 		session := "session-moving"
 		old.handed, old.handover, old.older = &session, make(chan struct{}), true
 		close(old.gone)
 		old.conn.close()
-		l := newLead("agent-moving", "start-moving", "client-run")
+		l := newLead("agent-moving", "start-moving", "runner-run")
 		l.held, l.kept, l.keeper = true, true, old
 		done := &releaseJob{done: make(chan struct{})}
 		close(done.done)
@@ -594,7 +594,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 		return l, old
 	}
 
-	t.Run("the client marks an agent in its handover", func(t *testing.T) {
+	t.Run("the runner marks an agent in its handover", func(t *testing.T) {
 		t.Parallel()
 		var launches int
 		r := newClient(t, &launches)
@@ -610,11 +610,11 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 		if err != nil || bootErr != nil {
 			t.Fatal("could not read the stand-in's identity")
 		}
-		keeperSide, clientSide := net.Pipe()
+		keeperSide, runnerSide := net.Pipe()
 		t.Cleanup(func() { _ = keeperSide.Close() })
-		other := newLead("agent-other", "start-other", "client-run")
+		other := newLead("agent-other", "start-other", "runner-run")
 		other.held, other.kept = true, true
-		other.keeper = newKeeperLink(newKeeperConn(clientSide), &keeperv1.Attached{}, 0)
+		other.keeper = newKeeperLink(newKeeperConn(runnerSide), &keeperv1.Attached{}, 0)
 		other.record = guardJournal{AgentID: "agent-other", StartID: "start-other", KeeperPID: holder.Process.Pid,
 			KeeperStartTime: process.start, KeeperBoot: boot, KeeperDir: "/k", KeeperSocket: "/k/k.sock"}
 		r.mu.Lock()
@@ -637,7 +637,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 		}
 	})
 
-	t.Run("the client resumes no stopped agent", func(t *testing.T) {
+	t.Run("the runner resumes no stopped agent", func(t *testing.T) {
 		t.Parallel()
 		var launches int
 		r := newClient(t, &launches)
@@ -662,7 +662,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 		r.mu.Unlock()
 		r.resumeHandover(l, old)
 		if launches != 0 {
-			t.Fatal("the client started a keeper of the current build for a stopped agent")
+			t.Fatal("the runner started a keeper of the current build for a stopped agent")
 		}
 		r.mu.Lock()
 		reason := l.endReason
@@ -708,7 +708,7 @@ func (m *memoryTaken) emit(buffer *keeperBuffer) func(context.Context, *linkv1.E
 	}
 }
 
-// Finding 8: a client that ends after it numbered a keeper's report, but before any later write of
+// Finding 8: a runner that ends after it numbered a keeper's report, but before any later write of
 // its own, never numbers that report again. The keeper's sequence is in the write of the report.
 func TestKeeperReportNumberedOnceAcrossAnEndBetweenWrites(t *testing.T) {
 	t.Parallel()
@@ -728,23 +728,23 @@ func TestKeeperReportNumberedOnceAcrossAnEndBetweenWrites(t *testing.T) {
 		})
 		if err != nil {
 			cancel()
-			t.Fatal("the client's runner did not open")
+			t.Fatal("the runner's runner did not open")
 		}
 		f.buffer.mu.Lock()
 		f.buffer.runner = r
 		f.buffer.mu.Unlock()
 		if err := r.Recover(f.ctx); err != nil {
 			cancel()
-			t.Fatalf("the client's runner did not recover: %v", err)
+			t.Fatalf("the runner's runner did not recover: %v", err)
 		}
 		return r, cancel
 	}
 
-	// The first client stops right after it numbered the turn's text, before it writes anything
+	// The first runner stops right after it numbered the turn's text, before it writes anything
 	// else: the checkpoint holds it there until its end.
 	accepted := make(chan struct{})
 	var once sync.Once
-	first, cancelFirst := open("client-run-one", func(ctx context.Context, name, _, _ string, _ uint64) error {
+	first, cancelFirst := open("runner-run-one", func(ctx context.Context, name, _, _ string, _ uint64) error {
 		if name != "output-accepted" {
 			return nil
 		}
@@ -762,16 +762,16 @@ func TestKeeperReportNumberedOnceAcrossAnEndBetweenWrites(t *testing.T) {
 	select {
 	case <-accepted:
 	case <-f.ctx.Done():
-		t.Fatal("the client did not number the turn's text")
+		t.Fatal("the runner did not number the turn's text")
 	}
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the client did not end: %v", err)
+		t.Fatalf("the runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
 
-	second, cancelSecond := open("client-run-two", nil)
+	second, cancelSecond := open("runner-run-two", nil)
 	defer cancelSecond()
 	f.buffer.wait(t, f.ctx, "the end of the turn", func(e *linkv1.Event) bool { return e.GetTurnEnded() != nil })
 	f.buffer.mu.Lock()

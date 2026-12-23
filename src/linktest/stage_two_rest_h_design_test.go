@@ -50,7 +50,7 @@ func (e *restHEditor) seen() []*http.Request {
 // H4 and H5: the repository agent records the repository's mockups and its design file, the owner
 // reads them and asks for the file, and the owner opens and saves the file in the stack's editor.
 // The server reads the editor's address at its start, so the check sets it before the fixture
-// starts the server and runs no case beside it in its process. A real client, two agents and three
+// starts the server and runs no case beside it in its process. A real runner, two agents and three
 // records take more than 20 seconds on a loaded host.
 func TestStageTwoRestHRepositoryDesign(t *testing.T) {
 	// Serial. This case changes the process environment.

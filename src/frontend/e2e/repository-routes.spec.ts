@@ -1,6 +1,6 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { ClientSchema, ClientState, InstalledHarnessSchema, type Client, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState, InstalledHarnessSchema, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import {
@@ -9,14 +9,14 @@ import {
 } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
-type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
+type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 
-const worker = create(ClientSchema, {
-  id: 'routes-worker', name: 'Route fixture worker', state: ClientState.ONLINE, hostsServer: false,
+const worker = create(RunnerSchema, {
+  id: 'routes-worker', name: 'Route fixture worker', state: RunnerState.ONLINE, hostsServer: false,
   workspace: '/checkouts', os: 'Linux', version: '0.42.7-fixture', agentLimit: 13, cores: 6, memoryGigabytes: 24,
 });
-const scannedWorker = create(ClientSchema, {
+const scannedWorker = create(RunnerSchema, {
   ...worker, harnessesScanned: true, harnesses: [create(InstalledHarnessSchema, { harness: 'codex', version: '7.8.9-fixture' })],
 });
 const firstPath = '/checkouts/first-copy';
@@ -25,13 +25,13 @@ const otherPath = '/checkouts/other-machine';
 const checkout = create(RepositorySchema, {
   id: '018f2ad2-bcde-7456-8123-000000000401', name: 'Route fixture repository', mainBranch: 'trunk',
   folders: [
-    { id: '018f2ad2-bcde-7456-8123-000000000413', clientId: 'another-worker', resolvedPath: otherPath },
-    { id: '018f2ad2-bcde-7456-8123-000000000412', clientId: worker.id, resolvedPath: secondPath },
-    { id: '018f2ad2-bcde-7456-8123-000000000411', clientId: worker.id, resolvedPath: firstPath },
+    { id: '018f2ad2-bcde-7456-8123-000000000413', runnerId: 'another-worker', resolvedPath: otherPath },
+    { id: '018f2ad2-bcde-7456-8123-000000000412', runnerId: worker.id, resolvedPath: secondPath },
+    { id: '018f2ad2-bcde-7456-8123-000000000411', runnerId: worker.id, resolvedPath: firstPath },
   ],
 });
 const survivingCheckout = create(RepositorySchema, {
-  ...checkout, folders: checkout.folders.filter(({ clientId }) => clientId !== worker.id),
+  ...checkout, folders: checkout.folders.filter(({ runnerId }) => runnerId !== worker.id),
 });
 
 const tries = { timeout: 1800 };
@@ -102,8 +102,8 @@ async function start(page: Page, rig: Rig, address: string) {
   return trace;
 }
 
-function machinesSnapshot(clients: Client[], value = 1n): MachineFrame {
-  return { change: { case: 'all', value: { clients } }, position: { value } };
+function machinesSnapshot(clients: Runner[], value = 1n): MachineFrame {
+  return { change: { case: 'all', value: { runners: clients } }, position: { value } };
 }
 
 function repositoriesSnapshot(repositories: Repository[], value = 1n): RepositoryFrame {
@@ -116,7 +116,7 @@ async function bothWatches(rig: Rig, index: number) {
   return { machines: rig.machines.attempts[index]!, repositories: rig.repositories.attempts[index]! };
 }
 
-async function signedIn(page: Page, rig: Rig, clients: Client[]) {
+async function signedIn(page: Page, rig: Rig, clients: Runner[]) {
   const trace = await start(page, rig, '/home');
   await signIn(page);
   const watches = await bothWatches(rig, 0);
@@ -126,7 +126,7 @@ async function signedIn(page: Page, rig: Rig, clients: Client[]) {
   return { trace, watches };
 }
 
-async function reloadAt(page: Page, rig: Rig, address: string, clients: Client[], repositories: Repository[] = []) {
+async function reloadAt(page: Page, rig: Rig, address: string, clients: Runner[], repositories: Repository[] = []) {
   const index = rig.machines.attempts.length;
   // Reload the requested hash before the current document can handle its alias.
   await page.evaluate((path) => history.replaceState(history.state, '', '#' + path), address);
@@ -364,7 +364,7 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   await shellLink(page, '/settings');
   await settings(page).getByRole('link', { name: /^Machines/ }).click();
   await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add client', ...exact })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add runner', ...exact })).toBeEnabled();
   const machines = page.locator('.svc-machines');
   const details = page.locator('.svc-detail');
   const openDetails = () => machines.getByRole('button', { name: 'Show details for ' + worker.name, ...exact }).click();
@@ -414,7 +414,7 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   watches.machines.send({ change: { case: 'removedId', value: worker.id }, position: { value: 3n } });
   await expect(machines.locator('tbody > tr')).toHaveCount(0);
   await expect(details).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add client', ...exact })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add runner', ...exact })).toBeEnabled();
 
   const reverse = await reloadAt(page, rig, '/machines', [scannedWorker], [checkout]);
   await openDetails();
@@ -432,7 +432,7 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   await reloadAt(page, rig, '/machines', []);
   await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
   await expect(machines.locator('tbody > tr')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add client', ...exact })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add runner', ...exact })).toBeEnabled();
   await assertReadOnly(trace, [...readProcedures, sessionProcedure.scan]);
 });
 
@@ -460,8 +460,8 @@ routeTest('machines-only routes have no sample data in the connection readout', 
 
 routeTest('machines-only routes have no sample data on direct setup and after expiry', async ({ page, rig, browser, viewport }) => {
   await routeTest.step('Compatibility setup keeps its exemption and steps', async () => {
-    const host = create(ClientSchema, {
-      id: 'compat-host', name: 'Compatibility host', hostsServer: true, state: ClientState.ONLINE, workspace: '/checkouts',
+    const host = create(RunnerSchema, {
+      id: 'compat-host', name: 'Compatibility host', hostsServer: true, state: RunnerState.ONLINE, workspace: '/checkouts',
     });
     const older = await serveRepositoryDiscovery(rig.web, { services: [] }, [host]);
     try {
@@ -560,14 +560,14 @@ routeTest('machines-only routes have no sample data on direct setup and after ex
 });
 
 routeTest('watched machine folder paths wrap without hiding either suffix', async ({ page, rig }) => {
-  const machine = create(ClientSchema, { ...worker, name: 'Worker' });
+  const machine = create(RunnerSchema, { ...worker, name: 'Worker' });
   const directory = '/checkouts/' + 'repository'.repeat(20) + '/shared/workspace/';
   const copies = [directory + 'first-copy', directory + 'second-copy'];
   const shortPath = '/checkouts/short';
   const repository = create(RepositorySchema, {
     id: checkout.id, name: 'Wrap', mainBranch: 'trunk',
     folders: [shortPath, ...copies].map((resolvedPath, index) => ({
-      id: '018f2ad2-bcde-7456-8123-00000000042' + index, clientId: machine.id, resolvedPath,
+      id: '018f2ad2-bcde-7456-8123-00000000042' + index, runnerId: machine.id, resolvedPath,
     })),
   });
 

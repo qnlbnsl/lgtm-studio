@@ -1,5 +1,5 @@
 # This workflow starts only by hand through workflow_dispatch.
-name: Client tests
+name: Runner tests
 on:
   workflow_dispatch:
     inputs:
@@ -40,7 +40,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lgtm-act"
           tar -xzf "$archive" -C "$RUNNER_TEMP/lgtm-act" act
           printf '%s\n' "$RUNNER_TEMP/lgtm-act" >> "$GITHUB_PATH"
-      - name: Run the client test pool
+      - name: Run the runner test pool
         shell: bash scripts/ci-shell.sh {0}
         env:
           PACKAGES: ${{ inputs.packages }}

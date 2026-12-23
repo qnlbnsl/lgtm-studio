@@ -18,7 +18,7 @@ type Presence struct {
 	CPUPercent, MemoryPercent        *uint32
 	FactsReceived, HarnessesReceived bool
 	Held                             bool
-	FailedRequests                   []*lgtmv1.FailedClientRequest
+	FailedRequests                   []*lgtmv1.FailedRunnerRequest
 }
 
 type Link interface {

@@ -100,7 +100,7 @@ VALUES ($1, $2, $3, $4, $5, 'The brief.', $6, $7, $7, '', 1, 'done', $8, $9, fal
 	return id
 }
 
-// TestRecentWorkFollowsTheCommitsOfATeamsTasks checks that a refresh asks the client for the
+// TestRecentWorkFollowsTheCommitsOfATeamsTasks checks that a refresh asks the runner for the
 // commits since the graph before it, and groups a changed file under the task of the repository
 // whose recorded commit touched it. A file that no such task explains stays without a task: an
 // uncommitted file, a file of a commit that no task recorded, and a file of a commit that only a
@@ -133,7 +133,7 @@ func TestRecentWorkFollowsTheCommitsOfATeamsTasks(t *testing.T) {
 		refund := &linkv1.ArchitectureScanFile{Path: "server/orders/refund.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
 			Language: "go", Process: "server", Lines: 10, Bytes: 200, Hash: "new"}
 		next := realScan(strings.Repeat("2", 40), refund)
-		// Only the added file, the store, the client and the server's entry differ from the first scan.
+		// Only the added file, the store, the runner and the server's entry differ from the first scan.
 		for _, file := range next.GetFiles() {
 			switch file.GetPath() {
 			case "server/orders/refund.go":

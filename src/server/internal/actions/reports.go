@@ -18,7 +18,7 @@ type Parts interface {
 }
 
 // Register installs the settlements of RunAction and CancelActionRun, the three reports of a run,
-// the removal of a machine and the restart of a client.
+// the removal of a machine and the restart of a runner.
 func (p *Part) Register(parts Parts) error {
 	return parts.RegisterPart(link.PartHooks{
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
@@ -168,8 +168,8 @@ func (p *Part) machineRemoved(ctx context.Context, tx *store.Tx, machineID strin
 	return p.endMachineRuns(ctx, tx, machineID, `state <= 2`, sentenceMachineRemoved)
 }
 
-// runChanged errors the runs that a client held when it restarted: a run that started cannot go on
-// in a new run of the client. A run that was only sent is followed by its command's settlement.
+// runChanged errors the runs that a runner held when it restarted: a run that started cannot go on
+// in a new run of the runner. A run that was only sent is followed by its command's settlement.
 func (p *Part) runChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.PreviousRunID == "" {
 		return nil

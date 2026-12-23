@@ -31,7 +31,7 @@ func guestFiles(kernel, mounts string, interop bool) bool {
 }
 
 // Prepare checks the guest itself before reading a join token or opening
-// any persistent state. The normal client still rechecks isolation on each
+// any persistent state. The normal runner still rechecks isolation on each
 // scan and verifies the selected program again at launch.
 func Prepare(ctx context.Context, version string, args []string) error {
 	if len(args) < 2 || args[0] != version || !validArgs(args[1:]) {
@@ -63,7 +63,7 @@ func Prepare(ctx context.Context, version string, args []string) error {
 	}
 	exe, err := os.Executable()
 	if err != nil || exe != client || state.CheckParents(filepath.Dir(client)) != nil {
-		return errors.New("the Linux client must be installed in a trusted location")
+		return errors.New("the Linux runner must be installed in a trusted location")
 	}
 	info, err := os.Lstat(home)
 	if err != nil || !info.IsDir() || !platform.PrivatePath(home, info) || state.CheckParents(home) != nil {
@@ -80,7 +80,7 @@ func Prepare(ctx context.Context, version string, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(scratch)
-	result := sandbox.Probe(ctx, sandbox.ProbeOptions{Home: home, StateFolder: scratch, ClientProgram: client, SearchPath: search})
+	result := sandbox.Probe(ctx, sandbox.ProbeOptions{Home: home, StateFolder: scratch, RunnerProgram: client, SearchPath: search})
 	if result.Kind != sandbox.KindBubblewrap || result.State != sandbox.StateWorks {
 		return errors.New("the Linux worker failed the bubblewrap isolation probe")
 	}
@@ -154,7 +154,7 @@ func readStatus(dir string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if _, err := enroll.LoadVerified(paths.Key, server.ClientPublicKey, nil); err != nil {
+	if _, err := enroll.LoadVerified(paths.Key, server.RunnerPublicKey, nil); err != nil {
 		return Status{}, err
 	}
 	info, err := os.Lstat(paths.Store)

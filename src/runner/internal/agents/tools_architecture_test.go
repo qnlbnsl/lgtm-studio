@@ -330,7 +330,7 @@ func TestArchitecturePlanConversion(t *testing.T) {
 			webv1.ArchitectureStatus_ARCHITECTURE_STATUS_UNSPECIFIED, webv1.ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_RPC},
 	} {
 		got, refusal := plan(head + `"areas":[{"id":"api","label":"Order server",` + tc.word + `,"summary":"Saves orders.","paths":["server/**"]}],
-			"links":[{"from":"api","to":"web","kind":"rpc","reason":"Generated client."}]}`)
+			"links":[{"from":"api","to":"web","kind":"rpc","reason":"Generated runner."}]}`)
 		if refusal != "" {
 			t.Errorf("%s was refused: %s", tc.word, refusal)
 			continue
@@ -540,10 +540,10 @@ func TestArchitectureDescribeLimitsMatchTheContract(t *testing.T) {
 		return n
 	}
 	if got := bound(`// At most (\d+) descriptions\.`); got != architectureDescribeBatch {
-		t.Errorf("The contract allows %d descriptions in one call, the client %d.", got, architectureDescribeBatch)
+		t.Errorf("The contract allows %d descriptions in one call, the runner %d.", got, architectureDescribeBatch)
 	}
 	if got := bound(`// At most (\d+) notes on changed cards`); got != architectureNotes {
-		t.Errorf("The contract allows %d notes in one call, the client %d.", got, architectureNotes)
+		t.Errorf("The contract allows %d notes in one call, the runner %d.", got, architectureNotes)
 	}
 	for _, definition := range toolDefinitions() {
 		if name, _ := definition["name"].(string); name != architectureDescribeTool {

@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -13,7 +13,7 @@ import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
 const machine = {
-  id: 'desk', name: 'Desk', state: ClientState.ONLINE, harnessesScanned: true,
+  id: 'desk', name: 'Desk', state: RunnerState.ONLINE, harnessesScanned: true,
   harnesses: [{ harness: 'claude', version: 'fixture' }, { harness: 'codex', version: 'fixture' }],
 };
 const methods: Pick<HarnessSignInMethods, 'harness' | 'kinds' | 'platforms'>[] = [
@@ -40,8 +40,8 @@ async function peer(pageOrigin: string) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -67,9 +67,9 @@ async function peer(pageOrigin: string) {
     router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { signIns: [
         { id: 'codex-key', harness: 'codex', name: 'Codex work', kind: SignInKind.KEY, enabled: true,
-          machines: [{ clientId: machine.id, state: SignInMachineState.SIGNED_OUT }] },
+          machines: [{ runnerId: machine.id, state: SignInMachineState.SIGNED_OUT }] },
         { id: 'claude-cloud', harness: 'claude', name: 'Claude work', kind: SignInKind.PLATFORM, platform: 'vertex', enabled: true,
-          machines: [{ clientId: machine.id, state: SignInMachineState.WORKS }] },
+          machines: [{ runnerId: machine.id, state: SignInMachineState.WORKS }] },
       ] } } };
       await untilAborted(signal);
     });

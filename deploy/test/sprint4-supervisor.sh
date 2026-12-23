@@ -153,7 +153,7 @@ native_reduce_observation() {
             | {service_uid: .service.uid, checkout: {path: .checkout}, machine_before: .service.machine,
              git: ((.probe | del(.invocations)) + {service_path: .service.path,
                    planted_invocations: ([.probe.invocations[] | select(. == $decoy)] | length)}),
-             inspection: {http_status: .request.status, client_id: .request.client_id, facts: $facts}}
+             inspection: {http_status: .request.status, runner_id: .request.runner_id, facts: $facts}}
         else error("Unknown native observation.")
         end'
 }
@@ -197,7 +197,7 @@ JSON
   "probe":{"uid":501,"probe_path":"/fixture/repo-b/decoy:/usr/bin","path":"/usr/bin/git",
            "canonical_path":"/usr/bin/git","version":"git version 2.0","planted_path":"/fixture/repo-b/decoy/git",
            "invocations":["/usr/bin/git"]},
-  "request":{"status":200,"client_id":"fixture-machine"},
+  "request":{"status":200,"runner_id":"fixture-machine"},
   "response":{"facts":{"resolvedPath":"/fixture/repo-b","checkedOutBranch":"topic"}}
 }
 JSON
@@ -342,7 +342,7 @@ trusted_git_inspects_as_service_user() {
         and (.git.planted_path | endswith("/git")) and .git.planted_invocations == 0' &&
     native_check 'InspectFolder did not return the disposable checkout through the installed machine.' '
         .inspection.http_status == 200 and (.machine_before | type == "string" and length > 0)
-        and .inspection.client_id == .machine_before and .inspection.facts.resolvedPath == .checkout.path
+        and .inspection.runner_id == .machine_before and .inspection.facts.resolvedPath == .checkout.path
         and .inspection.facts.checkedOutBranch == "topic" and .inspection.facts.clean == false'
 }
 

@@ -46,7 +46,7 @@ const (
 
 var (
 	// ErrCallRefused says that the server gave a final answer to a call beside the stream, or that
-	// the client would not send it. The error also holds the server's error, whose code
+	// the runner would not send it. The error also holds the server's error, whose code
 	// connect.CodeOf reads.
 	ErrCallRefused = errors.New("link: the call was refused")
 	// ErrCallUnavailable says that no current stream or no answer came before the call's time
@@ -54,7 +54,7 @@ var (
 	ErrCallUnavailable = errors.New("link: the server could not be reached for the call")
 )
 
-// newCallLinkClient makes the client of the calls beside the stream for one run. Tests replace it.
+// newCallLinkClient makes the runner of the calls beside the stream for one run. Tests replace it.
 var newCallLinkClient = func(server enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
 	httpClient, err := transport.NewHTTPClient(server.Address, server.CertificateKeySHA256)
 	if err != nil {
@@ -73,7 +73,7 @@ const (
 	attachmentReadLimit = attachmentPartLimit + 4<<10
 )
 
-// newAttachmentLinkClient makes the client of ReadAttachment for one run, whose read limit takes a
+// newAttachmentLinkClient makes the runner of ReadAttachment for one run, whose read limit takes a
 // part of 1 MiB. Tests replace it.
 var newAttachmentLinkClient = func(server enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
 	httpClient, err := transport.NewHTTPClient(server.Address, server.CertificateKeySHA256)
@@ -104,7 +104,7 @@ type Calls struct {
 	wanted  chan struct{}
 	// toolBudget bounds the tries of one CallTool. Tests shorten it.
 	toolBudget time.Duration
-	// attachments is the client of ReadAttachment, with a read limit of its own.
+	// attachments is the runner of ReadAttachment, with a read limit of its own.
 	attachments linkv1connect.LinkServiceClient
 }
 
@@ -131,7 +131,7 @@ func (c *Calls) waitingForToken() bool {
 	return c.waiters > 0
 }
 
-// bindRun gives the caller the client, the run and the filter of one Run. The returned function
+// bindRun gives the caller the runner, the run and the filter of one Run. The returned function
 // unbinds them.
 func (c *Calls) bindRun(server enroll.Server, runID string, filter *OutgoingFilter) func() {
 	if c == nil {
@@ -305,9 +305,9 @@ const (
 )
 
 // GetStartFiles returns one page of the agent files of a start (stage 2, part 10, rule 23). A page
-// holds whole files of at most 256 KiB together, so the reply goes through the client of
-// ReadAttachment, whose read limit takes it. It tries until ctx ends; the runner bounds it by the
-// start's 120 seconds. Checking the files and their hash is the runner's work.
+// holds whole files of at most 256 KiB together, so the reply goes through the runner of
+// ReadAttachment, whose read limit takes it. It tries until ctx ends; the agent supervisor bounds it by the
+// start's 120 seconds. Checking the files and their hash is the agent supervisor's work.
 func (c *Calls) GetStartFiles(ctx context.Context, request *linkv1.GetStartFilesRequest) (*linkv1.GetStartFilesResponse, error) {
 	if c == nil || !validLinkCommandID(request.GetAgentId()) || !validLinkCommandID(request.GetStartId()) {
 		return nil, fmt.Errorf("%w: the agent or the start is not a canonical identifier", ErrCallRefused)
@@ -696,7 +696,7 @@ func call[Req, Res any, Message interface {
 // cannot be tried again from where it stopped. The caller sees ErrCallUnavailable.
 var errStreamCut = errors.New("link: the stream broke after it began")
 
-// withToken runs attempt with the client and the current token until a final answer or the end
+// withToken runs attempt with the runner and the current token until a final answer or the end
 // of ctx. It waits while the machine has no current stream, and tries again on `unavailable` and
 // after `unauthenticated`. An error of attempt that already says ErrCallRefused is final as it is.
 func (c *Calls) withToken(ctx context.Context, attempt func(context.Context, linkv1connect.LinkServiceClient, string) error) error {

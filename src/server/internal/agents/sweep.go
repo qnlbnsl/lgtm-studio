@@ -323,7 +323,7 @@ type waitingNotice struct {
 	// AnsweredRequestID identifies an owner's answer to a tool request.
 	AnsweredRequestID string
 	// OlderRun is true while the lead is bound to a run that the machine announced before the run
-	// of its current stream: its client restarted, and the inventory has not adopted or failed it.
+	// of its current stream: its runner restarted, and the inventory has not adopted or failed it.
 	OlderRun bool
 }
 

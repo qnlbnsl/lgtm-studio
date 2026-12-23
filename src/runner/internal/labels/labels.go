@@ -1,9 +1,9 @@
-// Package labels keeps the labels of files of each repository on the client: "Personal" hides a
+// Package labels keeps the labels of files of each repository on the runner: "Personal" hides a
 // path from agents, and "Scratch" keeps a path out of Git and ages it out. It is sprint J of part 9
 // of stage 2, in docs/specs/2026-12-02-rest-of-the-website-design.md, "Labels on files".
 //
 // The server sends every label of a repository in the command FileLabels, with a revision. The
-// client keeps the newest revision of each repository in its state folder, writes the scratch paths
+// runner keeps the newest revision of each repository in its state folder, writes the scratch paths
 // into info/exclude of the repository's common Git folder (exclude.go), hides the personal paths in
 // the sandbox of each start (sandbox.NewPlan reads Personal), copies a personal file into an agent's
 // folder of attached files after the owner allowed it (CopyPersonal), and archives and deletes
@@ -40,7 +40,7 @@ const (
 	maxFolderID = 64
 	// gitLimit bounds one run of Git.
 	gitLimit = 10 * time.Second
-	// personalCopyLimit is the largest personal file that the client copies, as the largest file
+	// personalCopyLimit is the largest personal file that the runner copies, as the largest file
 	// that the owner attaches to a message (part 8).
 	personalCopyLimit = 100 << 20
 )
@@ -51,7 +51,7 @@ const (
 	wordScratch  = "scratch"
 )
 
-// ErrNoCheckout says that the client stored the labels of a repository but knows no main checkout of
+// ErrNoCheckout says that the runner stored the labels of a repository but knows no main checkout of
 // it, so it could not write info/exclude. It happens only for a command without checkout_path.
 var ErrNoCheckout = errors.New("labels: the machine knows no main checkout of the repository")
 
@@ -71,9 +71,9 @@ type Record struct {
 	// FolderID is the folder of the repository's main checkout on the server.
 	FolderID string `json:"folder_id"`
 	Revision uint64 `json:"revision"`
-	// Checkout is the resolved path of the main checkout, when the client knows it.
+	// Checkout is the resolved path of the main checkout, when the runner knows it.
 	Checkout string `json:"checkout,omitempty"`
-	// GitFolder is the resolved common Git folder of the main checkout, when the client knows it.
+	// GitFolder is the resolved common Git folder of the main checkout, when the runner knows it.
 	GitFolder string `json:"git_folder,omitempty"`
 	// Roots are the root commits of the repository that the main checkout held when its labels
 	// arrived, or when the first sweep found them. The sweep touches the checkout only while the
@@ -94,7 +94,7 @@ func (r Record) paths(label string) []string {
 	return out
 }
 
-// Store keeps the records of a client's state folder. One Store serves the process.
+// Store keeps the records of a runner's state folder. One Store serves the process.
 type Store struct {
 	state string
 	// Git is the Git program. Empty finds git on the search path.
@@ -114,7 +114,7 @@ func recordPath(state, folderID string) string {
 }
 
 // ApplyCommand applies the command FileLabels at the folder's path that the command names
-// (checkout_path), because the client knows no folder identifiers. The folder must be the attached
+// (checkout_path), because the runner knows no folder identifiers. The folder must be the attached
 // folder that the command's target names, or nothing is kept or written (issue 1718).
 //
 // The roots that the accepted folder holds bind the record to its repository (review of issue
@@ -238,7 +238,7 @@ func records(state string) []Record {
 // each of them in the agent's folder.
 //
 // The last match does not trust the agent's folder: an agent can rewrite the .git file of its
-// worktree, and the client then trusts no Git folder of it, but the main checkout's record of the
+// worktree, and the runner then trusts no Git folder of it, but the main checkout's record of the
 // worktree lies outside the agent's reach.
 func Personal(stateDir, gitFolder, agentFolder string) []string {
 	git, agent := resolved(gitFolder), resolved(agentFolder)
@@ -306,7 +306,7 @@ func (s *Store) commonGitFolder(ctx context.Context, path string) (string, error
 	return git, nil
 }
 
-// git runs Git in dir without the Git variables of the client's environment and returns its first
+// git runs Git in dir without the Git variables of the runner's environment and returns its first
 // line of output.
 func (s *Store) git(ctx context.Context, dir string, args ...string) (string, error) {
 	program := s.Git
@@ -323,7 +323,7 @@ func (s *Store) git(ctx context.Context, dir string, args ...string) (string, er
 	return strings.TrimSpace(line), nil
 }
 
-// execGit returns a run of Git in dir, without the Git variables of the client's environment and
+// execGit returns a run of Git in dir, without the Git variables of the runner's environment and
 // without a file system monitor.
 func execGit(ctx context.Context, program, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, program, append([]string{"-C", dir, "-c", "core.fsmonitor=false"}, args...)...)
@@ -331,7 +331,7 @@ func execGit(ctx context.Context, program, dir string, args ...string) *exec.Cmd
 	return cmd
 }
 
-// gitEnvironment is the client's environment without the variables that point Git elsewhere.
+// gitEnvironment is the runner's environment without the variables that point Git elsewhere.
 func gitEnvironment() []string {
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		return strings.HasPrefix(entry, "GIT_") || runtime.GOOS == "windows" && len(entry) >= 4 && strings.EqualFold(entry[:4], "GIT_")

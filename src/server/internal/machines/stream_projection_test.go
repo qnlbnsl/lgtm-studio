@@ -103,7 +103,7 @@ func newStreamRecordsFixture(t *testing.T) *streamRecordsFixture {
 	return &streamRecordsFixture{
 		recordsFixture: &recordsFixture{
 			regEnv: &regEnv{s: s, reg: reg}, tokens: tokens, http: client, url: server.URL,
-			clients: lgtmv1connect.NewClientServiceClient(client, server.URL),
+			clients: lgtmv1connect.NewRunnerServiceClient(client, server.URL),
 			link:    linkv1connect.NewLinkServiceClient(client, server.URL),
 			cookie:  &http.Cookie{Name: auth.CookieName, Value: cookie},
 		}, obs: obs, hub: hub, presence: presence,
@@ -168,9 +168,9 @@ func (f *streamRecordsFixture) admit(t *testing.T, machine string, gen int64) (l
 	return result, cancel
 }
 
-func (f *streamRecordsFixture) approve(t *testing.T, id, key string) (*webv1.ApproveClientResponse, error) {
+func (f *streamRecordsFixture) approve(t *testing.T, id, key string) (*webv1.ApproveRunnerResponse, error) {
 	t.Helper()
-	r, err := f.clients.ApproveClient(t.Context(), recordRequest(f.recordsFixture, &webv1.ApproveClientRequest{Id: id, Name: "Fixture machine"}, key))
+	r, err := f.clients.ApproveRunner(t.Context(), recordRequest(f.recordsFixture, &webv1.ApproveRunnerRequest{Id: id, Name: "Fixture machine"}, key))
 	if err != nil {
 		return nil, err
 	}
@@ -182,23 +182,23 @@ func (f *streamRecordsFixture) head(t *testing.T) int64 {
 	return storetest.Scalar[int64](t, f.obs, "SELECT COALESCE(max(position), 0) FROM feed")
 }
 
-func (f *streamRecordsFixture) snapshot(t *testing.T) *webv1.Client {
+func (f *streamRecordsFixture) snapshot(t *testing.T) *webv1.Runner {
 	t.Helper()
 	stream := f.watch(t)
 	defer stream.Close()
-	rows := stream.Msg().GetAll().GetClients()
+	rows := stream.Msg().GetAll().GetRunners()
 	if len(rows) != 1 {
 		t.Fatalf("The Machines snapshot had %d rows, want one.", len(rows))
 	}
 	return rows[0]
 }
 
-func requireProjectedState(t *testing.T, c *webv1.Client, state webv1.ClientState) {
+func requireProjectedState(t *testing.T, c *webv1.Runner, state webv1.RunnerState) {
 	t.Helper()
 	if c == nil || c.State != state {
 		t.Fatalf("The Machines projection showed %s, want %s.", c.GetState(), state)
 	}
-	if state != webv1.ClientState_CLIENT_STATE_ONLINE && (c.CpuPercent != nil || c.MemoryPercent != nil) {
+	if state != webv1.RunnerState_RUNNER_STATE_ONLINE && (c.CpuPercent != nil || c.MemoryPercent != nil) {
 		t.Fatal("The Machines projection showed load outside Online.")
 	}
 }
@@ -226,7 +226,7 @@ func TestProjectStreamPresence(t *testing.T) {
 		t.Fatal("The fixture could not save waiting load.")
 	}
 	c := f.snapshot(t)
-	requireProjectedState(t, c, webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL)
+	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL)
 	if c.GetAddress() != "10.2.3.4" || c.GetConnectedAt() == nil || c.GetLastSeen() == nil {
 		t.Fatal("Waiting did not project the current address and contact times.")
 	}
@@ -234,21 +234,21 @@ func TestProjectStreamPresence(t *testing.T) {
 		t.Fatal("The fixture could not approve the waiting machine.")
 	}
 	c = f.snapshot(t)
-	requireProjectedState(t, c, webv1.ClientState_CLIENT_STATE_JOINING)
+	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_JOINING)
 	f.apply(t, id, row.ID, 1, true)
 	f.apply(t, id, row.ID, 2, false)
 	if f.presence.Heartbeat(t.Context(), id, row.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(0)}) != nil {
 		t.Fatal("The fixture could not save present zero load.")
 	}
 	c = f.snapshot(t)
-	requireProjectedState(t, c, webv1.ClientState_CLIENT_STATE_ONLINE)
+	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	if c.CpuPercent == nil || *c.CpuPercent != 0 || c.MemoryPercent != nil || c.Os != "Fixture OS" || !c.HarnessesScanned {
 		t.Fatal("The online projection lost present zero, absent memory or committed report fields.")
 	}
 	last := c.GetLastSeen().AsTime()
 	cancel(nil)
 	c = f.snapshot(t)
-	requireProjectedState(t, c, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	if c.GetConnectedAt() != nil {
 		t.Fatal("A canceled handle with a retained connection row still looked connected.")
 	}
@@ -256,13 +256,13 @@ func TestProjectStreamPresence(t *testing.T) {
 		t.Fatal("The fixture could not clear the closed stream.")
 	}
 	c = f.snapshot(t)
-	requireProjectedState(t, c, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	if c.GetConnectedAt() != nil || c.Address != "10.2.3.4" || !c.GetLastSeen().AsTime().Equal(last) {
 		t.Fatal("Offline did not keep the last saved address and contact time.")
 	}
 }
 
-func TestWatchClientsStreamPresence(t *testing.T) {
+func TestWatchRunnersStreamPresence(t *testing.T) {
 	t.Parallel()
 	t.Run("watch and snapshot agree", func(t *testing.T) {
 		t.Parallel()
@@ -272,8 +272,8 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 			t.Fatal("The watch fixture could not approve its machine.")
 		}
 		w := f.watch(t)
-		requireProjectedState(t, w.Msg().GetAll().GetClients()[0], webv1.ClientState_CLIENT_STATE_OFFLINE)
-		check := func(want webv1.ClientState) {
+		requireProjectedState(t, w.Msg().GetAll().GetRunners()[0], webv1.RunnerState_RUNNER_STATE_OFFLINE)
+		check := func(want webv1.RunnerState) {
 			t.Helper()
 			if !w.Receive() {
 				t.Fatal("The watch ended before its next saved record.")
@@ -285,17 +285,17 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 			}
 		}
 		a, _ := f.admit(t, id, 1)
-		check(webv1.ClientState_CLIENT_STATE_JOINING)
+		check(webv1.RunnerState_RUNNER_STATE_JOINING)
 		f.apply(t, id, a.ID, 1, true)
-		check(webv1.ClientState_CLIENT_STATE_JOINING)
+		check(webv1.RunnerState_RUNNER_STATE_JOINING)
 		f.apply(t, id, a.ID, 2, false)
-		check(webv1.ClientState_CLIENT_STATE_ONLINE)
+		check(webv1.RunnerState_RUNNER_STATE_ONLINE)
 		b, _ := f.admit(t, id, 2)
-		check(webv1.ClientState_CLIENT_STATE_JOINING)
+		check(webv1.RunnerState_RUNNER_STATE_JOINING)
 		if deleted, err := f.presence.Disconnect(t.Context(), id, b.ID); err != nil || !deleted {
 			t.Fatal("The watch fixture could not disconnect its replacement.")
 		}
-		check(webv1.ClientState_CLIENT_STATE_OFFLINE)
+		check(webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	})
 	t.Run("presence uses the machine snapshot", func(t *testing.T) {
 		t.Parallel()
@@ -335,8 +335,8 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		watch := storetest.Start(t, func() *connect.ServerStreamForClient[webv1.WatchClientsResponse] {
-			w, err := f.clients.WatchClients(ctx, recordRequest(f.recordsFixture, &webv1.WatchClientsRequest{}, ""))
+		watch := storetest.Start(t, func() *connect.ServerStreamForClient[webv1.WatchRunnersResponse] {
+			w, err := f.clients.WatchRunners(ctx, recordRequest(f.recordsFixture, &webv1.WatchRunnersRequest{}, ""))
 			if err != nil {
 				return nil
 			}
@@ -362,14 +362,14 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 			t.Fatal("The staged watch did not open.")
 		}
 		defer w.Close()
-		if !w.Receive() || len(w.Msg().GetAll().GetClients()) != 1 {
+		if !w.Receive() || len(w.Msg().GetAll().GetRunners()) != 1 {
 			t.Fatal("The staged watch did not receive its original snapshot.")
 		}
-		requireProjectedState(t, w.Msg().GetAll().GetClients()[0], webv1.ClientState_CLIENT_STATE_ONLINE)
+		requireProjectedState(t, w.Msg().GetAll().GetRunners()[0], webv1.RunnerState_RUNNER_STATE_ONLINE)
 		if !w.Receive() {
 			t.Fatal("The staged watch did not observe the replacement.")
 		}
-		requireProjectedState(t, w.Msg().GetSaved(), webv1.ClientState_CLIENT_STATE_JOINING)
+		requireProjectedState(t, w.Msg().GetSaved(), webv1.RunnerState_RUNNER_STATE_JOINING)
 		if !proto.Equal(w.Msg().GetSaved(), f.snapshot(t)) {
 			t.Fatal("The replacement save disagreed with a fresh snapshot.")
 		}
@@ -408,8 +408,8 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 			return f.presence.State.Presence(ctx, q, ids)
 		}
 		const key = "stream-keyed-approval"
-		request := recordRequest(f.recordsFixture, &webv1.ApproveClientRequest{Id: id, Name: "Fixture machine"}, key)
-		call := storetest.Start(t, func() error { _, err := f.clients.ApproveClient(t.Context(), request); return err })
+		request := recordRequest(f.recordsFixture, &webv1.ApproveRunnerRequest{Id: id, Name: "Fixture machine"}, key)
+		call := storetest.Start(t, func() error { _, err := f.clients.ApproveRunner(t.Context(), request); return err })
 		o := storetest.ReceiveFrom(t, call, "the approval presence read", observed)
 		if !o.inWrite || o.revision != 2 || storetest.Scalar[int64](t, f.obs, "SELECT state_revision FROM machines WHERE id = $1", id) != 1 {
 			t.Fatal("The presence loader did not see the uncommitted new revision while the observer saw the original.")
@@ -429,8 +429,8 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 		if !o.inWrite || o.revision != 2 {
 			t.Fatal("Successful approval bypassed its write transaction.")
 		}
-		requireProjectedState(t, first.GetClient(), webv1.ClientState_CLIENT_STATE_JOINING)
-		if first.GetClient().Os != "Fixture OS" {
+		requireProjectedState(t, first.GetRunner(), webv1.RunnerState_RUNNER_STATE_JOINING)
+		if first.GetRunner().Os != "Fixture OS" {
 			t.Fatal("Approval omitted the waiting machine's applied facts.")
 		}
 		f.apply(t, id, a.ID, 2, false)

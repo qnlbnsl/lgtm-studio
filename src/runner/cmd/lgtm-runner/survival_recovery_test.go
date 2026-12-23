@@ -19,14 +19,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 )
 
-// Since stage 1, part 1, each agent runs under a keeper that outlives the client ("A keeper per
-// agent holds the harness session, and it outlives the client" in
-// docs/specs/2026-12-01-full-survival-design.md). The client's record of a start names the keeper
+// Since stage 1, part 1, each agent runs under a keeper that outlives the runner ("A keeper per
+// agent holds the harness session, and it outlives the runner" in
+// docs/specs/2026-12-01-full-survival-design.md). The runner's record of a start names the keeper
 // with the phase "kept", and the journal of the start's guard lies in the keeper's folder. The
-// recovery checks of sprint 5 kill the keeper with the client, as a crash of both does, so that the
-// next client must still prove the agent's group gone before it dials (issue 1860).
+// recovery checks of sprint 5 kill the keeper with the runner, as a crash of both does, so that the
+// next runner must still prove the agent's group gone before it dials (issue 1860).
 
-// sprint5KeptRecord is the part of the client's record of a kept start that the checks read.
+// sprint5KeptRecord is the part of the runner's record of a kept start that the checks read.
 type sprint5KeptRecord struct {
 	Phase     string `json:"phase"`
 	KeeperPID int    `json:"keeper_pid"`
@@ -37,7 +37,7 @@ func sprint5JournalName(start string) string {
 	return fmt.Sprintf("%x.json", sha256.Sum256([]byte(start)))
 }
 
-// kept waits for the client's record of a start to name its keeper, and requires the keeper alive.
+// kept waits for the runner's record of a start to name its keeper, and requires the keeper alive.
 func (e *sprint5Env) kept(t *testing.T, start string) sprint5KeptRecord {
 	t.Helper()
 	path := filepath.Join(e.state, "runner", sprint5JournalName(start))
@@ -47,12 +47,12 @@ func (e *sprint5Env) kept(t *testing.T, start string) sprint5KeptRecord {
 		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &record) == nil &&
 			record.Phase == "kept" && record.KeeperPID > 1 {
 			if !sprint5IsKeeper(record.KeeperPID, e.tools.helper) || filepath.Dir(record.KeeperDir) != filepath.Join(e.state, "runner") {
-				t.Fatal("the kept record of the start names no living keeper in the client's state folder")
+				t.Fatal("the kept record of the start names no living keeper in the runner's state folder")
 			}
 			return record
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the client did not record the keeper of the start")
+			t.Fatal("the runner did not record the keeper of the start")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -77,7 +77,7 @@ func (e *sprint5Env) innerJournal(t *testing.T, start string) sprint5Journal {
 }
 
 // killKeeper kills the keeper of a start without warning. Its supervisor then sees its control
-// pipe close and ends the agent's group, as it did when a client died before stage 1. Only the
+// pipe close and ends the agent's group, as it did when a runner died before stage 1. Only the
 // process that the start's record names, and that runs as a keeper, is signalled.
 func (e *sprint5Env) killKeeper(t *testing.T, start string) {
 	t.Helper()
@@ -94,7 +94,7 @@ func (e *sprint5Env) killKeeper(t *testing.T, start string) {
 	}
 }
 
-// sprint5IsKeeper reports whether a living process runs a client program with the keeper's role.
+// sprint5IsKeeper reports whether a living process runs a runner program with the keeper's role.
 // A zombie has ended.
 func sprint5IsKeeper(pid int, helper string) bool {
 	if pid <= 1 {

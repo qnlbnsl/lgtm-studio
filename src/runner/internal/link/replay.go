@@ -260,7 +260,7 @@ func isUnnumberedReport(event *linkv1.Event) bool {
 		}
 		facts := report.Facts
 		return facts.GetCores() > 0 && validReportString(facts.GetOs(), 64) &&
-			validReportString(facts.GetClientVersion(), 64) && validReportString(facts.GetWorkspace(), 256) &&
+			validReportString(facts.GetRunnerVersion(), 64) && validReportString(facts.GetWorkspace(), 256) &&
 			validOptionalReportString(facts.Arch, testArchLimit) && validIsolation(facts.Isolation)
 	case *linkv1.Event_HarnessesFound:
 		if report == nil || report.HarnessesFound == nil {
@@ -580,10 +580,10 @@ func validEndReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
-		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
-		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true

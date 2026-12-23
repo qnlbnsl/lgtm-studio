@@ -25,10 +25,10 @@ function frame(data) {
 
 test('a watch reads one fragmented Connect snapshot and cancels the stream', async () => {
   let cancelled = false;
-  const reply = { all: { clients: [{ id: local, name: 'Office' }] } };
+  const reply = { all:{runners: [{ id: local, name: 'Office' }] } };
   const bytes = Buffer.concat([frame(reply), frame({ saved: {} })]);
   const fetch = async (path, options) => {
-    assert.equal(path, '/lgtm.v1.ClientService/WatchClients');
+    assert.equal(path, '/lgtm.v1.RunnerService/WatchRunners');
     assert.deepEqual(options.body, frame({}));
     assert.equal(options.headers['content-type'], 'application/connect+json');
     assert.equal(options.headers['connect-protocol-version'], '1');
@@ -43,7 +43,7 @@ test('a watch reads one fragmented Connect snapshot and cancels the stream', asy
       cancel() { cancelled = true; },
     }));
   };
-  assert.deepEqual(await watch(fetch, '/lgtm.v1.ClientService/WatchClients'), reply);
+  assert.deepEqual(await watch(fetch, '/lgtm.v1.RunnerService/WatchRunners'), reply);
   assert.ok(cancelled);
 });
 
@@ -58,27 +58,27 @@ test('invalid, truncated, oversized and error envelopes are never treated as emp
 });
 
 function run(id, ...machines) {
-  const parts = machines.map(clientId => ({ clientId, id: job, state: 'TEST_PART_STATE_RUNNING' }));
+  const parts = machines.map(runnerId => ({ runnerId, id: job, state: 'TEST_PART_STATE_RUNNING' }));
   return { id, state: 'TEST_RUN_STATE_RUNNING', legs: [{ state: 'TEST_LEG_STATE_RUNNING', parts }] };
 }
 
 function fixture() {
   const replies = {
-    'ClientService/WatchClients': { clients: [
-      { id: local, name: 'Laptop', state: 'CLIENT_STATE_ONLINE' },
-      { id: other, name: 'Builder', state: 'CLIENT_STATE_ONLINE' },
-      { id: 'asleep', name: 'Lab', state: 'CLIENT_STATE_OFFLINE' },
-      { id: 'pending', name: 'Waiting', state: 'CLIENT_STATE_WAITING_FOR_APPROVAL' },
+    'RunnerService/WatchRunners': { runners: [
+      { id: local, name: 'Laptop', state: 'RUNNER_STATE_ONLINE' },
+      { id: other, name: 'Builder', state: 'RUNNER_STATE_ONLINE' },
+      { id: 'asleep', name: 'Lab', state: 'RUNNER_STATE_OFFLINE' },
+      { id: 'pending', name: 'Waiting', state: 'RUNNER_STATE_WAITING_FOR_APPROVAL' },
     ] },
     'AgentService/WatchAgents': { agents: [
-      { id: 'writer', clientId: local, name: 'Writer', state: 'AGENT_STATE_WORKING' },
-      { id: 'assistant', clientId: local, name: 'Assistant', state: 'AGENT_STATE_IDLE' },
-      { id: 'reader', clientId: other, name: 'Reader', state: 'AGENT_STATE_STARTING' },
-      { id: 'finished', clientId: local, name: 'Finished', state: 'AGENT_STATE_STOPPED' },
+      { id: 'writer', runnerId: local, name: 'Writer', state: 'AGENT_STATE_WORKING' },
+      { id: 'assistant', runnerId: local, name: 'Assistant', state: 'AGENT_STATE_IDLE' },
+      { id: 'reader', runnerId: other, name: 'Reader', state: 'AGENT_STATE_STARTING' },
+      { id: 'finished', runnerId: local, name: 'Finished', state: 'AGENT_STATE_STOPPED' },
     ] },
     'TerminalService/WatchTerminals': { terminals: [
-      { id: 'one', clientId: local, name: 'Shell', state: 'TERMINAL_STATE_OPEN' },
-      { id: 'two', clientId: other, name: 'Remote', state: 'TERMINAL_STATE_OPEN' },
+      { id: 'one', runnerId: local, name: 'Shell', state: 'TERMINAL_STATE_OPEN' },
+      { id: 'two', runnerId: other, name: 'Remote', state: 'TERMINAL_STATE_OPEN' },
     ] },
     'ProjectService/WatchRepositories': { repositories: [{ id: 'repo', name: 'Library' }] },
     'TestService/WatchTestRuns': { runs: [run('only', local)] },
@@ -115,7 +115,7 @@ test('a local host checks actual dependants, including in the single profile, wi
   }
 });
 
-test('a client sees its own work and a server-only host treats every client as dependent', async t => {
+test('a runner sees its own work and a server-only host treats every runner as dependent', async t => {
   const runnerDir = await enrolled(t);
   const { fetch, writes } = fixture();
   const client = await describeWork({ role: 'client', fetch, runnerDir });

@@ -15,7 +15,7 @@ import (
 // millisecond in a paired run on 2026-11-30; the tests hold it longer, so that a single try always meets it.
 const guardLeaseCopyHold = 150 * time.Millisecond
 
-// holdGuardLeaseCopy locks the lease of path, closes the client's own handle and keeps the lock in a
+// holdGuardLeaseCopy locks the lease of path, closes the runner's own handle and keeps the lock in a
 // duplicate of the same open file. A process that another goroutine forks holds such a duplicate of every
 // open file until it runs its program. The copy lets go after hold, or at the end of the test when hold is zero.
 func holdGuardLeaseCopy(t *testing.T, path string, hold time.Duration) {
@@ -32,7 +32,7 @@ func holdGuardLeaseCopy(t *testing.T, path string, hold time.Duration) {
 		t.Fatal("could not copy the fixture lease")
 	}
 	if lease.Close() != nil {
-		t.Fatal("could not close the client's handle of the fixture lease")
+		t.Fatal("could not close the runner's handle of the fixture lease")
 	}
 	release := func() { _ = unix.Close(copied) }
 	if hold == 0 {

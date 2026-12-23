@@ -26,10 +26,10 @@ import (
 // BeginSignIn for one sign-in on this machine, and the attempt ends with SignInFinished.
 //
 // The terminal method runs the harness's own sign-in program under the guard, in a new harness
-// folder, in a pseudo-terminal. For Claude Code the program is `claude setup-token`. The client
+// folder, in a pseudo-terminal. For Claude Code the program is `claude setup-token`. The runner
 // relays the program's output in SignInOutput, masked, and writes the owner's keys of SignInInput to
 // it. When the output holds the token, the output filter learns the token before any output that
-// holds it is relayed, and the client stores the token with PutSignIn.
+// holds it is relayed, and the runner stores the token with PutSignIn.
 //
 // The method of an existing folder reads the sign-in that a login folder already holds, which is
 // `.credentials.json` for Claude Code, and stores it with PutSignIn as this machine's session.
@@ -39,7 +39,7 @@ const (
 	signInAttemptLimit = 15 * time.Minute
 	// signInAttemptsAtOnce bounds the attempts that run at the same time on one machine.
 	signInAttemptsAtOnce = 4
-	// signInOutputLimit is the most output of one attempt that the client relays (rule 74).
+	// signInOutputLimit is the most output of one attempt that the runner relays (rule 74).
 	signInOutputLimit = 64 << 10
 	// signInPieceLimit is the most output in one SignInOutput.
 	signInPieceLimit = 16384
@@ -52,9 +52,9 @@ const (
 	// takes a long code and its Enter in one read as a paste, and keeps the Enter as text, so the
 	// code was never submitted (2026-12-10).
 	signInEnterPause = 500 * time.Millisecond
-	// signInTokenGrace is how long the program may still run after the client stored its token.
+	// signInTokenGrace is how long the program may still run after the runner stored its token.
 	signInTokenGrace = 5 * time.Second
-	// signInReaderWait is how long the client waits for the reader of the terminal after the
+	// signInReaderWait is how long the runner waits for the reader of the terminal after the
 	// program's group ended, before it closes the terminal.
 	signInReaderWait = 2 * time.Second
 	// The initial size applies until the website opens its terminal and sends its dimensions.
@@ -83,7 +83,7 @@ var errSignInCancelled = errors.New("runner: the sign-in attempt was cancelled")
 // SignInStore is the link's caller of PutSignIn. The process gives the runner one that registers
 // with the output filter each secret that MaskSignIn names, in every form that the filter masks.
 type SignInStore interface {
-	// MaskSignIn makes the output filter mask the values from now on. The client calls it for a
+	// MaskSignIn makes the output filter mask the values from now on. The runner calls it for a
 	// secret that it read on this machine, before anything that holds the secret is relayed.
 	MaskSignIn(values ...string)
 	// PutSignIn stores a sign-in that the machine read. The request holds a secret.
@@ -171,7 +171,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 		attempts.mu.Unlock()
 		cancel(nil)
 		if r.ctx.Err() != nil {
-			// The client stops. The server ends the attempt at its expiry.
+			// The runner stops. The server ends the attempt at its expiry.
 			return
 		}
 		_, _ = emit(r.ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInFinished{
@@ -195,7 +195,7 @@ func (r *Runner) SignInInput(request *linkv1.SignInInput) linkv1.CommandOutcome 
 	return actionDone
 }
 
-// ValidSignInInput checks the ordered input shape at both the client link and the runner.
+// ValidSignInInput checks the ordered input shape at both the runner link and the agent supervisor.
 func ValidSignInInput(request *linkv1.SignInInput) bool {
 	if !registryhome.ValidChoice(request.GetRegistryChoice(), request.GetData(), request.GetAuthorizationCode()) {
 		return false
@@ -439,7 +439,7 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 				home = spec.Launch.SignIn.Home
 			}
 			process, err := start(ctx, spec)
-			// The program holds its own copy. Without the client's, the terminal reports the end of
+			// The program holds its own copy. Without the runner's, the terminal reports the end of
 			// the program to its reader.
 			_ = terminal.Close()
 			return process, err
@@ -476,7 +476,7 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 	return outcome, ""
 }
 
-// signInConversation is the client's side of the terminal of one attempt.
+// signInConversation is the runner's side of the terminal of one attempt.
 type signInConversation struct {
 	runner  *Runner
 	request *linkv1.BeginSignIn
@@ -654,7 +654,7 @@ func (c *signInConversation) close() {
 }
 
 // signInRelay numbers the masked output of an attempt in pieces, at most signInOutputLimit bytes in
-// all. The client keeps no other copy of it. A piece that cannot be numbered ends the relay.
+// all. The runner keeps no other copy of it. A piece that cannot be numbered ends the relay.
 type signInRelay struct {
 	methods []string
 	attempt string
@@ -744,7 +744,7 @@ func signInProgramLaunch(env []string) (adapterLaunch, bool) {
 }
 
 // folderSignIn takes the sign-in that a login folder holds: the owner's `.claude` in the home
-// folder, or the folder that the attempt names (rule 66). The client reads `.credentials.json` once,
+// folder, or the folder that the attempt names (rule 66). The runner reads `.credentials.json` once,
 // makes the filter mask its tokens, and stores the document as this machine's session.
 func (r *Runner) folderSignIn(ctx context.Context, request *linkv1.BeginSignIn) linkv1.SignInOutcome {
 	folder := request.GetLoginFolder()

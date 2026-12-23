@@ -50,7 +50,7 @@ import { requestSegments, route, score } from './web-address.ts';
 type Time = ReturnType<typeof timestampFromMs>;
 /** One analysis, in the fields of the generated ArchitectureJob. */
 export interface Job {
-  id: string; repositoryId: string; state: JobState; stage: Stage; checkout?: unknown; clientId: string; clientName: string; useAgent: boolean;
+  id: string; repositoryId: string; state: JobState; stage: Stage; checkout?: unknown; runnerId: string; runnerName: string; useAgent: boolean;
   refresh: boolean; harness: string; signInId: string; modelId: string; effortId: string; filesDone: number; filesTotal: number; activity: string;
   startedAt: Time; updatedAt: Time; finishedAt?: Time; tokens: bigint; estimatedUsdMicros: bigint; priced: boolean; failure: FailureKind;
   failureSentence: string; graphId: string; warnings: string[]; revision: string; filesReused: number;
@@ -60,13 +60,13 @@ export interface Job {
   review: boolean;
 }
 export interface Answer { id: string; chatId: string; graphId: string; text: string; items: { itemId: string; note: string }[]; walkthrough: boolean; createdAt: Time; unknownItems: string[]; title: string; followUps: string[] }
-export interface Account { harness: string; signInId: string; modelId: string; effortId: string; clientId: string }
+export interface Account { harness: string; signInId: string; modelId: string; effortId: string; runnerId: string }
 
 /** One repository that the service knows from the start. Any other repository starts empty. */
 export interface ArchitectureRepository {
   id: string; name: string;
-  /** The saved folder that holds the checkout, and its client. */
-  checkout?: unknown; clientId?: string; clientName?: string;
+  /** The saved folder that holds the checkout, and its runner. */
+  checkout?: unknown; runnerId?: string; runnerName?: string;
   /** The model that an analysis of the repository draws. A small made-up program when not set. */
   model?: () => GraphModel;
   /** True when the repository holds a saved graph of its model from the start. */
@@ -89,7 +89,7 @@ export interface ArchitectureOptions {
   /** Told when a switch changed, so that the records around the module can follow. */
   onSwitch?: (switches: Switches) => void;
 }
-export interface Switches { stepMs: number; unpriced: boolean; clientOffline: boolean; describing: boolean }
+export interface Switches { stepMs: number; unpriced: boolean; runnerOffline: boolean; describing: boolean }
 
 /** How far the agent got with a saved graph. A graph without it is an older graph, which the page reads by its flag. */
 interface Analysed { analysis: Analysis; incompleteSentence: string; descriptionsDone: number; descriptionsRequired: number }
@@ -123,7 +123,7 @@ interface ReviewFinding { kind: FindingKind; itemId: string; toItemId: string; t
 /** One saved design review, newest first in `Repo.reviews`. It names the version of the blueprint that it read. */
 interface Reviewed { blueprintId: string; version: number; summary: string; findings: ReviewFinding[]; createdAt: Time; jobId: string }
 interface Repo {
-  id: string; name: string; checkout?: unknown; clientId: string; clientName: string; model: () => GraphModel; fixture?: GraphFixture;
+  id: string; name: string; checkout?: unknown; runnerId: string; runnerName: string; model: () => GraphModel; fixture?: GraphFixture;
   graphs: Saved[]; job?: Job; plan?: Step[]; corrections: Correction[]; version: number; answers: Answer[]; chatId: string; agentId: string;
   head: string; changed: string[]; checkedAt: number; watchers: Set<() => void>; built: number;
   /** The tasks of the teams that finished since the newest graph, oldest first. */
@@ -141,8 +141,8 @@ interface Step { stage: Stage; activity: string; files?: number; tokens?: number
 
 const KEY = 'Lgtm-Request-Key';
 const FAILURES: Record<number, { at: Stage; sentence: string }> = {
-  [FailureKind.CLIENT_OFFLINE]: { at: Stage.SCANNING, sentence: 'The client went offline while it scanned the checkout.' },
-  [FailureKind.SCAN]: { at: Stage.SCANNING, sentence: 'The client could not read the checkout: the folder is not a Git checkout any more.' },
+  [FailureKind.RUNNER_OFFLINE]: { at: Stage.SCANNING, sentence: 'The runner went offline while it scanned the checkout.' },
+  [FailureKind.SCAN]: { at: Stage.SCANNING, sentence: 'The runner could not read the checkout: the folder is not a Git checkout any more.' },
   [FailureKind.TOO_LARGE]: { at: Stage.TRANSFERRING, sentence: 'The scan is larger than the server accepts.' },
   [FailureKind.AGENT]: { at: Stage.PLANNING, sentence: 'The agent ended its turn without a plan.' },
   [FailureKind.INTERRUPTED]: { at: Stage.BUILDING, sentence: 'The server stopped while the job ran.' },
@@ -228,7 +228,7 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /** The mock Architecture service. `register` has the shape of the other mock modules. */
 export function sampleArchitecture(options: ArchitectureOptions = {}) {
-  const switches: Switches = { stepMs: options.stepMs ?? 600, unpriced: false, clientOffline: false, describing: false };
+  const switches: Switches = { stepMs: options.stepMs ?? 600, unpriced: false, runnerOffline: false, describing: false };
   const repos = new Map<string, Repo>();
   const graphs = new Map<string, { repo: Repo; saved: Saved }>();
   const jobs: Job[] = [];
@@ -285,7 +285,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     const model = repo.model();
     const meta = {
       id, repositoryId: repo.id, jobId: job?.id ?? '', createdAt: at, revision: repo.head, agentReviewed: job?.useAgent ?? true,
-      checkout: job?.checkout ?? repo.checkout, clientId: repo.clientId, clientName: repo.clientName, changes, work,
+      checkout: job?.checkout ?? repo.checkout, runnerId: repo.runnerId, runnerName: repo.runnerName, changes, work,
     };
     return keep(repo, meta.id, (corrections) => buildGraph(model, meta, corrections));
   };
@@ -294,7 +294,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     if (repo) return repo;
     if (!id) throw new ConnectError('Name the repository.', Code.InvalidArgument);
     repo = {
-      id, name: known?.name ?? id, checkout: known?.checkout, clientId: known?.clientId ?? '', clientName: known?.clientName ?? '',
+      id, name: known?.name ?? id, checkout: known?.checkout, runnerId: known?.runnerId ?? '', runnerName: known?.runnerName ?? '',
       model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '', mapForAgents: false, blueprints: [], reviews: [],
       head: revisionOf(id + ':head:0'), changed: [], finished: [], checkedAt: Date.now(), watchers: new Set(), built: 0,
     };
@@ -320,8 +320,8 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   }
 
   const freshness = (repo: Repo) => repo.graphs.length === 0 ? undefined : {
-    checked: !switches.clientOffline, checkedAt: timestampFromMs(switches.clientOffline ? repo.checkedAt : (repo.checkedAt = Date.now())),
-    stale: repo.changed.length > 0, revision: repo.head, changedFiles: repo.changed.length, paths: repo.changed.slice(0, 20), compared: repo.changed.length > 0, clientOnline: !switches.clientOffline,
+    checked: !switches.runnerOffline, checkedAt: timestampFromMs(switches.runnerOffline ? repo.checkedAt : (repo.checkedAt = Date.now())),
+    stale: repo.changed.length > 0, revision: repo.head, changedFiles: repo.changed.length, paths: repo.changed.slice(0, 20), compared: repo.changed.length > 0, runnerOnline: !switches.runnerOffline,
   };
   const infoOf = (saved: Saved) => ({ ...saved.reader().info(), ...saved.analysed });
   const stateOf = (repo: Repo) => ({
@@ -357,7 +357,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     const version = (repo.blueprints[0]?.version ?? 0) + 1;
     const id = `blueprint-${repo.id}-${version}-${++serial}`;
     const model = blueprintModel(before?.model.title ?? (asked.specification.match(/^#\s+(.+)$/m)?.[1]?.trim() || repo.name), before?.specification ?? asked.specification, asked.change, before?.model);
-    const reader = buildGraph(model, { id, repositoryId: repo.id, jobId: job.id, createdAt: Date.now(), revision: '', agentReviewed: true, clientId: '', clientName: '', blueprint: true });
+    const reader = buildGraph(model, { id, repositoryId: repo.id, jobId: job.id, createdAt: Date.now(), revision: '', agentReviewed: true, runnerId: '', runnerName: '', blueprint: true });
     repo.blueprints.unshift({ id, version, specification: before?.specification ?? asked.specification, specificationPath: before?.specificationPath ?? asked.specificationPath, change: asked.change, model, reader });
     repo.blueprints.length = Math.min(repo.blueprints.length, KEPT_BLUEPRINTS);
     repo.planning = undefined;
@@ -405,7 +405,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   };
   const tick = (repo: Repo, job: Job) => {
     if (repo.job !== job || job.state !== JobState.RUNNING) return;
-    if (switches.clientOffline && job.stage === Stage.SCANNING) return fail(repo, job, FailureKind.CLIENT_OFFLINE, FAILURES[FailureKind.CLIENT_OFFLINE]!.sentence);
+    if (switches.runnerOffline && job.stage === Stage.SCANNING) return fail(repo, job, FailureKind.RUNNER_OFFLINE, FAILURES[FailureKind.RUNNER_OFFLINE]!.sentence);
     const step = repo.plan!.shift();
     if (!step && job.review) {
       if (!saveReview(repo, job)) return fail(repo, job, FailureKind.AGENT, 'The reviewed version of the blueprint is no longer kept.');
@@ -471,7 +471,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     soon(1, () => tick(repo, job));
   };
   const openChat = (repo: Repo, account: { harness: string; signInId: string; modelId: string; effortId: string }) => {
-    const about = { harness: account.harness, signInId: account.signInId, modelId: account.modelId, effortId: account.effortId, clientId: repo.clientId };
+    const about = { harness: account.harness, signInId: account.signInId, modelId: account.modelId, effortId: account.effortId, runnerId: repo.runnerId };
     return options.chat?.open(repo.id, about) ?? { chatId: `architecture-chat-${repo.id}`, agentId: `architecture-agent-${repo.id}` };
   };
   const shape = (repo: Repo) => {
@@ -585,7 +585,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         note('EstimateArchitectureAnalysis', req.repositoryId);
         const repo = repoOf(req.repositoryId);
         if (!req.checkout) throw new ConnectError('Choose the checkout to measure.', Code.InvalidArgument);
-        if (switches.clientOffline) throw new ConnectError('The client that holds this checkout is offline.', Code.Unavailable);
+        if (switches.runnerOffline) throw new ConnectError('The runner that holds this checkout is offline.', Code.Unavailable);
         const { files, lines } = shape(repo);
         return out({ estimate: {
           files, bytes: BigInt(lines * 34 + files * 210), revision: repo.head, dirty: false, scanSecondsLow: Math.max(2, Math.round(files / 150)), scanSecondsHigh: Math.max(6, Math.round(files / 40)),
@@ -602,14 +602,14 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (repo.job?.state === JobState.RUNNING) return out({ job: { ...repo.job }, alreadyRunning: true });
         if (!req.checkout) throw new ConnectError('Choose the checkout to scan.', Code.InvalidArgument);
         if (req.useAgent && (!req.harness || !req.signInId)) throw new ConnectError('Choose the account that the agent uses.', Code.InvalidArgument);
-        if (switches.clientOffline) throw new ConnectError('The client that holds this checkout is offline.', Code.FailedPrecondition);
+        if (switches.runnerOffline) throw new ConnectError('The runner that holds this checkout is offline.', Code.FailedPrecondition);
         const refresh = req.refresh && repo.graphs.length > 0;
         const { files } = shape(repo);
         const now = timestampFromMs(Date.now());
         const job: Job = {
-          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.SCANNING, checkout: req.checkout, clientId: repo.clientId, clientName: repo.clientName,
+          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.SCANNING, checkout: req.checkout, runnerId: repo.runnerId, runnerName: repo.runnerName,
           useAgent: req.useAgent, refresh, harness: req.useAgent ? req.harness : '', signInId: req.useAgent ? req.signInId : '', modelId: req.useAgent ? req.modelId : '',
-          effortId: req.useAgent ? req.effortId : '', filesDone: 0, filesTotal: files, activity: 'Waiting for the client to start the scan.', startedAt: now, updatedAt: now, tokens: 0n,
+          effortId: req.useAgent ? req.effortId : '', filesDone: 0, filesTotal: files, activity: 'Waiting for the runner to start the scan.', startedAt: now, updatedAt: now, tokens: 0n,
           estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED, failureSentence: '', graphId: '', warnings: [], revision: repo.head,
           filesReused: refresh ? Math.max(0, files - Math.max(repo.changed.length, 2)) : 0,
           analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false, descriptionsDone: 0, descriptionsRequired: 0, blueprint: false, review: false,
@@ -653,17 +653,17 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         const repeated = startKeys.get(key);
         if (repeated) return out({ job: { ...repeated }, alreadyRunning: false });
         const repo = repoOf(req.repositoryId);
-        if (!req.checkout) throw new ConnectError('Choose the checkout whose client runs the agent.', Code.InvalidArgument);
+        if (!req.checkout) throw new ConnectError('Choose the checkout whose runner runs the agent.', Code.InvalidArgument);
         if (!req.harness || !req.signInId) throw new ConnectError('Choose the account that the agent uses.', Code.InvalidArgument);
         const specification = req.specification.trim(), change = req.change.trim(), specificationPath = req.specificationPath.trim().replace(/^\.\//, '');
         if (bytes(req.change) > 2000 || (change && (specification || specificationPath))) throw new ConnectError('A change holds at most 2,000 bytes and comes without a specification.', Code.InvalidArgument);
         if (!change && (!specification || bytes(req.specification) > 16_000)) throw new ConnectError('The specification is empty or longer than 16,000 bytes.', Code.InvalidArgument);
         if (change && !repo.blueprints.length) throw new ConnectError('The repository has no blueprint to change.', Code.NotFound);
         if (repo.job?.state === JobState.RUNNING) return out({ job: { id: repo.job.id }, alreadyRunning: true });
-        if (switches.clientOffline) throw new ConnectError('The client that holds this checkout is offline.', Code.FailedPrecondition);
+        if (switches.runnerOffline) throw new ConnectError('The runner that holds this checkout is offline.', Code.FailedPrecondition);
         const now = timestampFromMs(Date.now());
         const job: Job = {
-          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.PLANNING, checkout: req.checkout, clientId: repo.clientId, clientName: repo.clientName,
+          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.PLANNING, checkout: req.checkout, runnerId: repo.runnerId, runnerName: repo.runnerName,
           useAgent: true, refresh: false, harness: req.harness, signInId: req.signInId, modelId: req.modelId, effortId: req.effortId, filesDone: 0, filesTotal: 0,
           activity: 'Starting the agent.', startedAt: now, updatedAt: now, tokens: 0n, estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED,
           failureSentence: '', graphId: '', warnings: [], revision: '', filesReused: 0, analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false,
@@ -691,16 +691,16 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         const repeated = startKeys.get(key);
         if (repeated) return out({ job: { ...repeated } });
         const repo = repoOf(req.repositoryId);
-        if (!req.checkout) throw new ConnectError('Choose the checkout whose client runs the agent.', Code.InvalidArgument);
+        if (!req.checkout) throw new ConnectError('Choose the checkout whose runner runs the agent.', Code.InvalidArgument);
         if (!req.harness || !req.signInId) throw new ConnectError('Choose the account that the agent uses.', Code.InvalidArgument);
         if (repo.job?.state === JobState.RUNNING) throw new ConnectError('Another analysis, blueprint or review is running. A review starts after it ends.', Code.FailedPrecondition);
         const newest = repo.blueprints[0];
         if (!newest) throw new ConnectError('The repository has no blueprint yet.', Code.NotFound);
         if (req.version && req.version !== newest.version) throw new ConnectError('The blueprint has a newer version than the one shown. Review the newest version.', Code.FailedPrecondition);
-        if (switches.clientOffline) throw new ConnectError('The client that holds this checkout is offline.', Code.FailedPrecondition);
+        if (switches.runnerOffline) throw new ConnectError('The runner that holds this checkout is offline.', Code.FailedPrecondition);
         const now = timestampFromMs(Date.now());
         const job: Job = {
-          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.PLANNING, checkout: req.checkout, clientId: repo.clientId, clientName: repo.clientName,
+          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.PLANNING, checkout: req.checkout, runnerId: repo.runnerId, runnerName: repo.runnerName,
           useAgent: true, refresh: false, harness: req.harness, signInId: req.signInId, modelId: req.modelId, effortId: req.effortId, filesDone: 0, filesTotal: 0,
           activity: 'Starting the agent.', startedAt: now, updatedAt: now, tokens: 0n, estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED,
           failureSentence: '', graphId: '', warnings: [], revision: '', filesReused: 0, analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false,
@@ -878,10 +878,10 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (req.itemIds.length > 12) throw new ConnectError('A question names at most 12 items.', Code.InvalidArgument);
         if (!repo.graphs.length) throw new ConnectError('The repository has no saved graph to ask about.', Code.FailedPrecondition);
         if (req.graphId && repo.blueprints.some((one) => one.id === req.graphId)) throw new ConnectError('A blueprint has no code to ask about. Ask about the scanned map.', Code.FailedPrecondition);
-        // The agent runs on the client of the checkout, as on the real server, so an offline client refuses the question and is named.
-        if (switches.clientOffline) {
-          throw new ConnectError(repo.clientName ? `The client ${repo.clientName} is offline, so the Architecture agent cannot answer.`
-            : 'The client that holds the checkout is offline, so the Architecture agent cannot answer.', Code.Unavailable);
+        // The agent runs on the runner of the checkout, as on the real server, so an offline runner refuses the question and is named.
+        if (switches.runnerOffline) {
+          throw new ConnectError(repo.runnerName ? `The runner ${repo.runnerName} is offline, so the Architecture agent cannot answer.`
+            : 'The runner that holds the checkout is offline, so the Architecture agent cannot answer.', Code.Unavailable);
         }
         if (!repo.agentId) {
           if (!req.harness || !req.signInId) throw new ConnectError('Choose the account of the Architecture conversation.', Code.InvalidArgument);
@@ -913,11 +913,11 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
 
   /** The switches for tests. */
   const control = {
-    /** Changes the speed of jobs, the pricing of tokens, or whether the client of every checkout is online. */
+    /** Changes the speed of jobs, the pricing of tokens, or whether the runner of every checkout is online. */
     set(change: Partial<Switches>) {
       Object.assign(switches, change);
       if (change.stepMs !== undefined) for (const entry of pending) { clearTimeout(entry.timer); entry.timer = undefined; arm(entry); }
-      if (change.clientOffline !== undefined) tellAll();
+      if (change.runnerOffline !== undefined) tellAll();
       options.onSwitch?.({ ...switches });
     },
     /** Makes the next job that starts fail with this kind, at the stage where such a failure happens. */
@@ -959,15 +959,15 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     switches: () => ({ ...switches }),
     /** Applies switches written as text, for the control address of serve.ts. It returns one sentence on what is set now. */
     steer(query: Record<string, string | undefined>): string {
-      const kinds: Record<string, FailureKind> = { offline: FailureKind.CLIENT_OFFLINE, scan: FailureKind.SCAN, large: FailureKind.TOO_LARGE, agent: FailureKind.AGENT, interrupted: FailureKind.INTERRUPTED, other: FailureKind.OTHER };
+      const kinds: Record<string, FailureKind> = { offline: FailureKind.RUNNER_OFFLINE, scan: FailureKind.SCAN, large: FailureKind.TOO_LARGE, agent: FailureKind.AGENT, interrupted: FailureKind.INTERRUPTED, other: FailureKind.OTHER };
       if (query.step !== undefined) control.set({ stepMs: Math.max(0, Number(query.step) || 0) });
       if (query.unpriced !== undefined) control.set({ unpriced: query.unpriced === '1' });
-      if (query.offline !== undefined) control.set({ clientOffline: query.offline === '1' });
+      if (query.offline !== undefined) control.set({ runnerOffline: query.offline === '1' });
       if (query.describing !== undefined) control.set({ describing: query.describing === '1' });
       if (query.fail !== undefined) { if (kinds[query.fail]) control.failNext(kinds[query.fail]!); else failNext = undefined; }
       if (query.stale) control.stale(query.stale, query.paths ? query.paths.split(',') : undefined);
       if (query.advance !== undefined) control.advance(Number(query.advance) || 1);
-      return `stepMs ${switches.stepMs}, unpriced ${switches.unpriced}, clientOffline ${switches.clientOffline}, failNext ${failNext ? FailureKind[failNext.kind] : 'none'}, jobs started ${jobs.length}.`;
+      return `stepMs ${switches.stepMs}, unpriced ${switches.unpriced}, runnerOffline ${switches.runnerOffline}, failNext ${failNext ? FailureKind[failNext.kind] : 'none'}, jobs started ${jobs.length}.`;
     },
   };
 

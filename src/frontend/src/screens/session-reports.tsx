@@ -75,8 +75,8 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
       if (scope.isCurrent() && !expireSession(scope, e)) { setError(reason(e)); setBusy(false); }
     }
   }
-  const configure = (enabled: boolean, automaticReview: boolean, reviewClientId = result?.reviewClientId ?? '') => {
-    void change('configure:' + enabled + automaticReview, o => api.configureSessionReports({ enabled, automaticReview, reviewClientId: enabled ? reviewClientId : '' }, o));
+  const configure = (enabled: boolean, automaticReview: boolean, reviewRunnerId = result?.reviewRunnerId ?? '') => {
+    void change('configure:' + enabled + automaticReview, o => api.configureSessionReports({ enabled, automaticReview, reviewRunnerId: enabled ? reviewRunnerId : '' }, o));
   };
   const search = (query: string) => {
     if (bytes(query) > 256) { setError(t('reports.querylong')); return; }
@@ -102,10 +102,10 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
         {!result.enabled && <p class="muted">{t('reports.disabled')}</p>}
         <a class="link" href={href('/home?view=recommendations')}>{t('recommend.actionlink')}</a>
         {result.enabled && <label class="review-machine">{t('recommend.model_label')}
-          <select class="input" value={result.reviewClientId} onChange={e => configure(true, result.automaticReview, e.currentTarget.value)}>
+          <select class="input" value={result.reviewRunnerId} onChange={e => configure(true, result.automaticReview, e.currentTarget.value)}>
             <option value="">{t('recommend.off_model')}</option>
-            {result.reviewClientId && !s.machines.some(m => m.id === result.reviewClientId && runsAgents(m)) &&
-              <option value={result.reviewClientId} disabled>{t('recommend.unlisted')}</option>}
+            {result.reviewRunnerId && !s.machines.some(m => m.id === result.reviewRunnerId && runsAgents(m)) &&
+              <option value={result.reviewRunnerId} disabled>{t('recommend.unlisted')}</option>}
             {s.machines.filter(runsAgents).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
           <span class="muted">{t('recommend.model_hint')}</span>

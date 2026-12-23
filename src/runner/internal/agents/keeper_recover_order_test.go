@@ -12,11 +12,11 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// TestKeeperRecoverClaimsKeptWorkerFirst checks finding 2 of the review of the client's runner in
+// TestKeeperRecoverClaimsKeptWorkerFirst checks finding 2 of the review of the runner's agent supervisor in
 // stage 1. A lead works in its worktree, and a worker works beside it in the same worktree, each
-// in a keeper. While no client runs, the lead's keeper ends. The next client ends the lead's start
-// with "client restarted", and its release would remove the clean worktree. The worker's keeper
-// still runs, so the client must claim the worker's folder before it seals the lead's start,
+// in a keeper. While no runner runs, the lead's keeper ends. The next runner ends the lead's start
+// with "runner restarted", and its release would remove the clean worktree. The worker's keeper
+// still runs, so the runner must claim the worker's folder before it seals the lead's start,
 // whatever the order of the journals. The lead's start identifier is chosen so that its journal
 // comes first.
 func TestKeeperRecoverClaimsKeptWorkerFirst(t *testing.T) {
@@ -70,14 +70,14 @@ func TestKeeperRecoverClaimsKeptWorkerFirst(t *testing.T) {
 		})
 		if err != nil {
 			stop()
-			t.Fatal("the client's runner did not open")
+			t.Fatal("the runner's runner did not open")
 		}
 		buffer.mu.Lock()
 		buffer.runner = r
 		buffer.mu.Unlock()
 		if err := r.Recover(ctx); err != nil {
 			stop()
-			t.Fatalf("the client's runner did not recover: %v", err)
+			t.Fatalf("the runner's runner did not recover: %v", err)
 		}
 		return r, stop
 	}
@@ -92,16 +92,16 @@ func TestKeeperRecoverClaimsKeptWorkerFirst(t *testing.T) {
 		done, end := context.WithTimeout(ctx, 10*time.Second)
 		defer end()
 		if err := r.Shutdown(done); err != nil {
-			t.Fatalf("the client did not end: %v", err)
+			t.Fatalf("the runner did not end: %v", err)
 		}
 		stop()
 	}
 
-	firstClient, stopFirst := open("client-run-one")
+	firstRunner, stopFirst := open("runner-run-one")
 	branch, point := "lgtm/project-hhhhhh", "main"
 	lead := runnerStartCommand("lead", leadStart, main, &first)
 	lead.GetStartAgent().WorktreeBranch, lead.GetStartAgent().WorktreeStartPoint = &branch, &point
-	if outcome := run(t, ctx, firstClient, lead); outcome != runnerDone {
+	if outcome := run(t, ctx, firstRunner, lead); outcome != runnerDone {
 		t.Fatalf("the lead's start ended with %s", outcome)
 	}
 	path := filepath.Join(workspace, worktreesFolder, "lead")
@@ -109,21 +109,21 @@ func TestKeeperRecoverClaimsKeptWorkerFirst(t *testing.T) {
 	worker := runnerStartCommand("worker-1", workerStart, path, &first)
 	shared := "lead"
 	worker.GetStartAgent().SharedClaimAgentId = &shared
-	if outcome := run(t, ctx, firstClient, worker); outcome != runnerDone {
+	if outcome := run(t, ctx, firstRunner, worker); outcome != runnerDone {
 		t.Fatalf("the worker's start ended with %s", outcome)
 	}
 	marker(path, "worker-started")
-	leadRecord, err := readGuardJournal(firstClient.journalPath(leadStart))
+	leadRecord, err := readGuardJournal(firstRunner.journalPath(leadStart))
 	if err != nil || !leadRecord.kept() {
 		t.Fatal("the lead's start has no keeper")
 	}
-	workerRecord, err := readGuardJournal(firstClient.journalPath(workerStart))
+	workerRecord, err := readGuardJournal(firstRunner.journalPath(workerStart))
 	if err != nil || !workerRecord.kept() {
 		t.Fatal("the worker's start has no keeper")
 	}
-	shutdown(firstClient, stopFirst)
+	shutdown(firstRunner, stopFirst)
 
-	// The lead's keeper ends while no client runs. The worker's keeper stays.
+	// The lead's keeper ends while no runner runs. The worker's keeper stays.
 	if !endKeeperProcess(leadRecord) || !guardFixtureWait(ctx, func() bool { return !keeperAlive(leadRecord) }) {
 		t.Fatal("the lead's keeper did not end")
 	}
@@ -131,8 +131,8 @@ func TestKeeperRecoverClaimsKeptWorkerFirst(t *testing.T) {
 		t.Fatal("the worker's keeper ended with the lead's")
 	}
 
-	secondClient, stopSecond := open("client-run-two")
-	defer shutdown(secondClient, stopSecond)
+	secondRunner, stopSecond := open("runner-run-two")
+	defer shutdown(secondRunner, stopSecond)
 	ended := buffer.wait(t, ctx, "the end of the lead", func(e *linkv1.Event) bool {
 		return e.GetAgentEnded().GetStartId() == leadStart || e.GetAgentStartFailed().GetStartId() == leadStart
 	})
@@ -141,7 +141,7 @@ func TestKeeperRecoverClaimsKeptWorkerFirst(t *testing.T) {
 	}
 	requireFolder(t, path, true)
 	var inventory []*linkv1.HeldAgentStart
-	if secondClient.WithInventory(func(starts *linkv1.AgentStarts) error { inventory = starts.GetStarts(); return nil }) != nil {
+	if secondRunner.WithInventory(func(starts *linkv1.AgentStarts) error { inventory = starts.GetStarts(); return nil }) != nil {
 		t.Fatal("read the second client's inventory")
 	}
 	living := false

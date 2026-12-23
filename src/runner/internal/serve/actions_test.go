@@ -71,7 +71,7 @@ func startActions(t *testing.T) (*fakeStream, string, string) {
 	return stream, worktree, logs
 }
 
-// F1 and F2, the client's half on the stream: ListActions returns the screened action files of a
+// F1 and F2, the runner's half on the stream: ListActions returns the screened action files of a
 // checkout, ReadActionLog returns a part of a step's log after its facts, and GitDiffStat counts a
 // branch against its base.
 func TestActionCallsOnTheStream(t *testing.T) {

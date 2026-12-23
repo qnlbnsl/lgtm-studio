@@ -27,7 +27,7 @@ const CloneLimit = 30 * time.Minute
 // start removes only a folder whose name starts with it.
 const cloneStagePrefix = ".lgtm-clone-"
 
-// cloneNotesFolder is the folder in the client's state folder that holds one note for each clone
+// cloneNotesFolder is the folder in the runner's state folder that holds one note for each clone
 // that runs. A note is named after the clone's operation and holds the path of its temporary folder.
 const cloneNotesFolder = "clones"
 
@@ -43,11 +43,11 @@ type CloneOptions struct {
 	SafeKey func(string) bool
 	// Home is the home folder that Inspect uses for the facts of the clone.
 	Home string
-	// StateDir is the client's state folder. The note of the temporary folder goes into it.
+	// StateDir is the runner's state folder. The note of the temporary folder goes into it.
 	StateDir string
 	// Limit bounds the run of Git. Zero means CloneLimit.
 	Limit time.Duration
-	// Git is the Git program. Empty means the one on the client's search path.
+	// Git is the Git program. Empty means the one on the runner's search path.
 	Git string
 	// Credentials asks the server for the credentials of a clone of a link on GitHub, with
 	// GetPushToken and the operation as clone_operation_id. Nil, a failed call or a reply with
@@ -55,19 +55,19 @@ type CloneOptions struct {
 	Credentials func(context.Context) (*linkv1.GetPushTokenResponse, error)
 }
 
-// CloneNoteFolder returns the folder of the notes of clones in the client's state folder.
+// CloneNoteFolder returns the folder of the notes of clones in the runner's state folder.
 func CloneNoteFolder(stateDir string) string { return filepath.Join(stateDir, cloneNotesFolder) }
 
 // CloneRepository clones the command's link into the folder named after the repository in the
 // configured repository folder, as MakeRepository uses that folder, or in the command's parent
-// folder when it names one. A parent folder must exist, be a folder the client's user can write
+// folder when it names one. A parent folder must exist, be a folder the runner's user can write
 // to, and not hold the name already; the owner decided on 2026-12-07 that a clone may go there.
 //
 // For a link on GitHub the clone first asks opts.Credentials. A token that it returns reaches Git
 // through gitenv.LendToken, for the one clone command, and the origin of the clone is the
 // command's link, which holds no token.
 //
-// Git clones into a temporary folder beside the target, with the client's own Git settings and
+// Git clones into a temporary folder beside the target, with the runner's own Git settings and
 // keys, and the folder is renamed into place when the clone is whole. The temporary folder is noted
 // in the state folder until it is gone, so that RemoveCutClones removes it at the next start when a
 // clone was cut off. Git never asks a question, and its standard error output stays on the machine.
@@ -247,7 +247,7 @@ func cloneFactsSafe(facts *linkv1.FolderFacts, safe func(string) bool) bool {
 	return true
 }
 
-// RemoveCutClones removes the temporary folder of every clone that a stop of the client cut off,
+// RemoveCutClones removes the temporary folder of every clone that a stop of the runner cut off,
 // and the note that names it. It removes only the exact folder that a note names, and only when
 // that folder is a temporary folder of a clone. It returns the first error.
 func RemoveCutClones(stateDir string) error {
@@ -380,14 +380,14 @@ func validCloneLink(link string) bool {
 
 const maxRepositoryGitOutput = 1 << 20
 
-var errRepositoryGitOutput = errors.New("Git wrote more output than the client reads.")
+var errRepositoryGitOutput = errors.New("Git wrote more output than the runner reads.")
 
 // runRepositoryGit runs one Git command in dir and returns its standard output and exit status.
 //
-// own selects the client's own Git settings and keys: the user's configuration, credential
+// own selects the runner's own Git settings and keys: the user's configuration, credential
 // helpers and SSH keys stay in use. Without it Git reads no global or system configuration.
 // Either way the repository's hooks and file system monitor are off, Git asks no question, and its
-// standard error output is dropped. Variables of Git in the client's environment never reach it,
+// standard error output is dropped. Variables of Git in the runner's environment never reach it,
 // so no command is pointed at another repository.
 //
 // The error is the context's error when the context ended, and another error when Git could not run
@@ -433,7 +433,7 @@ func runRepositoryGitWith(ctx context.Context, git, dir string, own bool, stdin 
 	return stdout.String(), 0, nil
 }
 
-// repositoryGitEnvironment returns the environment of Git. The client's own environment keeps its
+// repositoryGitEnvironment returns the environment of Git. The runner's own environment keeps its
 // search path, home folder and SSH agent, without any variable of Git or of an askpass program.
 func repositoryGitEnvironment(own bool) []string {
 	fixed := []string{"LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_MERGE_AUTOEDIT=no", "SSH_ASKPASS_REQUIRE=never"}

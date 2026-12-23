@@ -29,7 +29,7 @@ CREATE TABLE machines (
     CONSTRAINT machines_owner_agent_limit_check CHECK (owner_agent_limit BETWEEN 1 AND 8192)
 ) STRICT;
 
-CREATE TABLE client_join_tokens (
+CREATE TABLE runner_join_tokens (
     id TEXT PRIMARY KEY,
     secret_sha256 BLOB NOT NULL CHECK (octet_length(secret_sha256) = 32),
     created_at TEXT NOT NULL,
@@ -39,7 +39,7 @@ CREATE TABLE client_join_tokens (
     used_at TEXT,
     used_key BLOB CHECK (used_key IS NULL OR octet_length(used_key) = 32),
     used_by TEXT,
-    CONSTRAINT client_join_tokens_use_together CHECK (
+    CONSTRAINT runner_join_tokens_use_together CHECK (
     (used_at IS NULL) = (used_key IS NULL) AND (used_key IS NULL) = (used_by IS NULL))
 ) STRICT;
 

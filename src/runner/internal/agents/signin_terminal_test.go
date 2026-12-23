@@ -341,7 +341,7 @@ IFS= read -r code
 	})
 }
 
-// TestExistingFolderSignIn checks rule 66: the client reads `.credentials.json` of the owner's folder
+// TestExistingFolderSignIn checks rule 66: the runner reads `.credentials.json` of the owner's folder
 // or of a login folder once, masks its tokens first, and stores the document as this machine's
 // session with the attempt.
 func TestExistingFolderSignIn(t *testing.T) {

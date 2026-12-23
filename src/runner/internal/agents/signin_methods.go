@@ -48,7 +48,7 @@ func methodEnvironment(launch adapterLaunch) ([]string, bool) {
 
 const platformFileLimit = 32768
 
-// Claude Code's documented authentication settings. The client owns the method selector and
+// Claude Code's documented authentication settings. The runner owns the method selector and
 // the credential path. Local credential profiles and gateway overrides are not shared secrets.
 var cloudMethods = map[string]struct {
 	selector string

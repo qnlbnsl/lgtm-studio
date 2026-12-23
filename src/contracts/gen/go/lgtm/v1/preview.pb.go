@@ -248,9 +248,9 @@ type Preview struct {
 	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
 	// The port the product answers on, on that machine.
 	Port uint32 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
-	// The machine that runs the command. It is a client of the server.
-	ClientId   string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	ClientName string `protobuf:"bytes,7,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	// The machine that runs the command. It is a runner of the server.
+	RunnerId   string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	RunnerName string `protobuf:"bytes,7,opt,name=runner_name,json=runnerName,proto3" json:"runner_name,omitempty"`
 	// The branch of the worktree the command runs in.
 	Branch string       `protobuf:"bytes,8,opt,name=branch,proto3" json:"branch,omitempty"`
 	State  PreviewState `protobuf:"varint,9,opt,name=state,proto3,enum=lgtm.v1.PreviewState" json:"state,omitempty"`
@@ -330,16 +330,16 @@ func (x *Preview) GetPort() uint32 {
 	return 0
 }
 
-func (x *Preview) GetClientId() string {
+func (x *Preview) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
 
-func (x *Preview) GetClientName() string {
+func (x *Preview) GetRunnerName() string {
 	if x != nil {
-		return x.ClientName
+		return x.RunnerName
 	}
 	return ""
 }
@@ -995,7 +995,7 @@ type SavePreviewRequest struct {
 	// A port from 1 to 65535.
 	Port uint32 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
 	// The machine that runs the command. Empty keeps the machine, or takes the project's machine for a new preview.
-	ClientId string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// Set in place of `project_id` to add a preview to a repository's main checkout.
 	RepositoryId  string `protobuf:"bytes,7,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1067,9 +1067,9 @@ func (x *SavePreviewRequest) GetPort() uint32 {
 	return 0
 }
 
-func (x *SavePreviewRequest) GetClientId() string {
+func (x *SavePreviewRequest) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -1223,9 +1223,9 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
 	"\acommand\x18\x04 \x01(\tR\acommand\x12\x12\n" +
 	"\x04port\x18\x05 \x01(\rR\x04port\x12\x1b\n" +
-	"\tclient_id\x18\x06 \x01(\tR\bclientId\x12\x1f\n" +
-	"\vclient_name\x18\a \x01(\tR\n" +
-	"clientName\x12\x16\n" +
+	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12\x1f\n" +
+	"\vrunner_name\x18\a \x01(\tR\n" +
+	"runnerName\x12\x16\n" +
 	"\x06branch\x18\b \x01(\tR\x06branch\x12+\n" +
 	"\x05state\x18\t \x01(\x0e2\x15.lgtm.v1.PreviewStateR\x05state\x12\x14\n" +
 	"\x05error\x18\n" +
@@ -1272,7 +1272,7 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
 	"\acommand\x18\x04 \x01(\tR\acommand\x12\x12\n" +
 	"\x04port\x18\x05 \x01(\rR\x04port\x12\x1b\n" +
-	"\tclient_id\x18\x06 \x01(\tR\bclientId\x12#\n" +
+	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12#\n" +
 	"\rrepository_id\x18\a \x01(\tR\frepositoryId\"A\n" +
 	"\x13SavePreviewResponse\x12*\n" +
 	"\apreview\x18\x01 \x01(\v2\x10.lgtm.v1.PreviewR\apreview\"&\n" +

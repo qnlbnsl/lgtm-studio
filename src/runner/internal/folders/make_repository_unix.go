@@ -220,7 +220,7 @@ func initLongRepository(git, scratch string) error {
 	})
 }
 
-// RunRepositoryInit passes a held directory to the absolute client helper executable.
+// RunRepositoryInit passes a held directory to the absolute runner helper executable.
 //
 // It also makes the helper's scratch folder for a long path and removes it after the helper
 // has exited or was stopped, so that a stopped helper leaves no folder behind.

@@ -22,7 +22,7 @@ const maps = () => engine.connection().mocks!;
 const valid = (state: State, connection: engine.Connection) => live.on && S() === state && engine.connection() === connection && state.session.status === 'in';
 export async function readMocks(projectId: Id): Promise<Mocks> {
   const items: MockRevision[] = [], cursors = new Set<string>(); let after: string | undefined, approval: unknown;
-  const first = await engine.request('client.sequence', {});
+  const first = await engine.request('runner.sequence', {});
   for (;;) {
     const reply = await engine.request('project.mocks.read', { projectId, limit: 200, ...(after ? { after } : {}) });
     if (!Array.isArray(reply.items)) throw new Error(t('live.mocks.labels.mock_history_is_unavailable'));
@@ -32,7 +32,7 @@ export async function readMocks(projectId: Id): Promise<Mocks> {
     if (!reply.items.length || cursors.has(reply.next)) throw new Error(t('live.mocks.labels.mock_history_did_not_advance'));
     cursors.add(reply.next); after = reply.next;
   }
-  const final = await engine.request('client.sequence', {});
+  const final = await engine.request('runner.sequence', {});
   if (first.sequence !== final.sequence) throw new Error(t('live.mocks.labels.mock_history_changed_while_loading_refresh_it'));
   return maps().mapMocks(items, approval);
 }

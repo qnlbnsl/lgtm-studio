@@ -1,14 +1,14 @@
-// The Architecture analysis between a server and a client.
+// The Architecture analysis between a server and a runner.
 //
-// The owner decided on 2026-12-15 that the client that holds a checkout scans it for Architecture,
+// The owner decided on 2026-12-15 that the runner that holds a checkout scans it for Architecture,
 // on demand and never at import. The scan reads tracked files of the working tree. It runs no
 // repository script, no build and no package manager, and it never reads a file that Git ignores.
-// It writes nothing into the checkout. It keeps its results in the client's state folder.
+// It writes nothing into the checkout. It keeps its results in the runner's state folder.
 //
 // A scan can take longer than a machine call may wait for its reply, and its result is larger than
 // one message. The server therefore starts a scan with one call that answers at once, asks for its
 // progress with further calls, and reads the finished result in parts. A scan belongs to the job
-// that the server names. A client that restarts forgets its running scans, and the server then
+// that the server names. A runner that restarts forgets its running scans, and the server then
 // fails the job so that the person can try again.
 //
 // The dedicated Architecture agent has the tool set AGENT_TOOL_SET_ARCHITECTURE. It has no folder
@@ -88,13 +88,13 @@ message ArchitectureProbeReply {
   // the scan still describes every tracked file.
   string fingerprint = 6;
   // The tracked files that differ from the earlier scan: added, changed or deleted. Zero when the
-  // request named no scan or the client no longer holds it.
+  // request named no scan or the runner no longer holds it.
   uint32 changed_files = 7;
   // Some of those paths, at most 20.
   repeated string changed_paths = 8;
-  // True when the client still holds the file records of the earlier scan.
+  // True when the runner still holds the file records of the earlier scan.
   bool compared = 9;
-  // The files that the client holds in its cache and would not read again.
+  // The files that the runner holds in its cache and would not read again.
   uint32 files_cached = 10;
   // Local history only. Uncommitted edits never invalidate an import.
   repeated ArchitectureScanCommit import_commits = 11;
@@ -104,7 +104,7 @@ message ArchitectureProbeReply {
   bool import_compared = 13;
 }
 
-// ArchitectureLimits bounds one scan. Zero means the client's default.
+// ArchitectureLimits bounds one scan. Zero means the runner's default.
 message ArchitectureLimits {
   // The most files to read, at most 60,000.
   uint32 max_files = 1;
@@ -155,10 +155,10 @@ message ArchitectureScanPart {
   uint64 size = 1;
 }
 
-// ArchitectureScanState is where a scan stands on its client.
+// ArchitectureScanState is where a scan stands on its runner.
 enum ArchitectureScanState {
   ARCHITECTURE_SCAN_STATE_UNSPECIFIED = 0;
-  // The client does not know the job. It never started, or the client restarted.
+  // The runner does not know the job. It never started, or the runner restarted.
   ARCHITECTURE_SCAN_STATE_UNKNOWN = 1;
   ARCHITECTURE_SCAN_STATE_RUNNING = 2;
   // The result is ready to read.
@@ -188,7 +188,7 @@ message ArchitectureScanStatus {
   lgtm.v1.ArchitecturePreview preview = 11;
 }
 
-// ArchitectureScan is the result of a scan. The client sends it as one message in the binary
+// ArchitectureScan is the result of a scan. The runner sends it as one message in the binary
 // encoding of Protocol Buffers, compressed with gzip.
 //
 // It holds facts that the source shows, each with its path and line. It holds no file content, no
@@ -388,7 +388,7 @@ message ArchitectureScanProcess {
   // A short stable identifier, made from the folder of its entry.
   string id = 1;
   string name = 2;
-  // The kind in lower case: website, server, client, command, worker, desktop or library.
+  // The kind in lower case: website, server, runner, command, worker, desktop or library.
   string kind = 3;
   // The file where the process starts, and the line.
   string entry_path = 4;
@@ -639,7 +639,7 @@ message ArchitectureChangeNote {
 message ArchitectureToolResult {
   // What the agent reads, at most 48 KiB.
   string text = 1;
-  // Set for read_source when the server allows the read. The client then reads the lines from the
+  // Set for read_source when the server allows the read. The runner then reads the lines from the
   // checkout itself, screens them for secrets, and gives them to the agent in place of the text.
   // The server allows only a tracked file that the scan lists and did not mark private.
   ArchitectureSourceGrant source = 2;
@@ -647,9 +647,9 @@ message ArchitectureToolResult {
   bool accepted = 3;
 }
 
-// ArchitectureSourceGrant names the lines that the client may read for the agent.
+// ArchitectureSourceGrant names the lines that the runner may read for the agent.
 message ArchitectureSourceGrant {
-  // The resolved path of the checkout on this client.
+  // The resolved path of the checkout on this runner.
   string checkout_path = 1;
   string path = 2;
   uint32 start_line = 3;

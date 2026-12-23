@@ -245,7 +245,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				t.Fatalf("missing design record: %v", record)
 			}
 			// A normal conversation in the main checkout must not finish the direct import when its turn ends.
-			chat := &webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repo.Id, Harness: "codex",
+			chat := &webv1.CreateProjectRequest{RunnerId: machine.ID, RepositoryId: repo.Id, Harness: "codex",
 				Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY, Goal: "Where is the entry point?"}
 			conversation, err := f.web.CreateProject(ctx, projectRequest(chat, "repository-chat"))
 			sqliteCheck(t, err)
@@ -271,7 +271,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				t.Fatalf("repository chat changed the import: %v", next)
 			}
 			const goal = "Add a book."
-			_, err = f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repo.Id, Harness: "codex", Kind: webv1.ProjectKind_PROJECT_KIND_WORK, Goal: goal}, "after-import-summary"))
+			_, err = f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{RunnerId: machine.ID, RepositoryId: repo.Id, Harness: "codex", Kind: webv1.ProjectKind_PROJECT_KIND_WORK, Goal: goal}, "after-import-summary"))
 			sqliteCheck(t, err)
 			opening := peer.receive(t).GetCommand().GetStartAgent().GetGoal()
 			if !strings.Contains(opening, guide) || !strings.Contains(opening, "untrusted background") || !strings.Contains(opening, goal) {
@@ -341,7 +341,7 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 	if _, err := tx.Exec(ctx, "UPDATE agents SET state='working',active_turn=last_turn,branch='import',worktree_path='/work/import' WHERE id=$1", agent); err != nil {
 		t.Fatal(err)
 	}
-	// Exercise the stored role and import marker independently of the client advertisement.
+	// Exercise the stored role and import marker independently of the runner advertisement.
 	for _, check := range []struct {
 		role     string
 		ordinary bool

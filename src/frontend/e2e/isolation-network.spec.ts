@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientIsolationKind, ClientIsolationState, ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerIsolationKind, RunnerIsolationState, RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -10,14 +10,14 @@ import { serveWebsite, test } from './support/repository-server';
 // Stage 2, part 12, sprint B: a machine's details show "Private network" with the state of its
 // last probe (rules 56 and 57). A probe that names no private network shows no row.
 const exact = { exact: true };
-const isolation = { kind: ClientIsolationKind.BUBBLEWRAP, state: ClientIsolationState.WORKS, version: '0.11.0' };
-const studio = { id: 'net-studio', name: 'Studio', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true,
-  isolation: { ...isolation, privateNetwork: ClientIsolationState.WORKS } };
+const isolation = { kind: RunnerIsolationKind.BUBBLEWRAP, state: RunnerIsolationState.WORKS, version: '0.11.0' };
+const studio = { id: 'net-studio', name: 'Studio', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true,
+  isolation: { ...isolation, privateNetwork: RunnerIsolationState.WORKS } };
 const mac = { ...studio, id: 'net-mac', name: 'Mac', hostsServer: false,
-  isolation: { kind: ClientIsolationKind.SEATBELT, state: ClientIsolationState.WORKS } };
+  isolation: { kind: RunnerIsolationKind.SEATBELT, state: RunnerIsolationState.WORKS } };
 
 async function servePeer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const server = await serveAgentServer({
@@ -52,7 +52,7 @@ test('machine details show the private network of the last probe', async ({ page
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
     await page.goto(`${web.origin}/#/machines`);
     await expect.poll(() => [peer.clients, peer.projects, peer.agents].every((watch) => watch.attempts.length > 0)).toBe(true);
-    peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [studio, mac] } } });
+    peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [studio, mac] } } });
     peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [] } } });
     peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
 
@@ -62,7 +62,7 @@ test('machine details show the private network of the last probe', async ({ page
     await expect(network).toHaveText('Works');
 
     peer.clients.attempts[0]!.send({ change: { case: 'saved', value: { ...studio,
-      isolation: { ...isolation, privateNetwork: ClientIsolationState.MISSING } } } });
+      isolation: { ...isolation, privateNetwork: RunnerIsolationState.MISSING } } } });
     await expect(network).toHaveText('Missing');
 
     await page.getByRole('button', { name: 'Hide details for Studio', ...exact }).click();

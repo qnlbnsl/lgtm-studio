@@ -14,7 +14,7 @@ import * as chat from './live/chat';
 // The application shell: sidebar, top bar, the project tab row, the lead panel, and routing.
 import { render, type ComponentChildren, type ComponentType } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { FailedClientRequestKind } from '@lgtm/api/clients';
+import { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import {
   Icon, cx, clamp, store, update, useStore, useRoute, useQuery, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
 } from './lib';
@@ -514,20 +514,20 @@ function Bell({ s }: { s: State }) {
   const now = useNow();
   const open = ownerDecisions(s);
   const scope = server.captureSession();
-  // Agents that a restart of the client ended, one entry for each project, above the failed requests.
+  // Agents that a restart of the runner ended, one entry for each project, above the failed requests.
   const lost = lostAgents(s, now).map(({ projectId, projectName, machineName, count, lostAt, repoId }) => {
     const age = ago(lostAt, now);
     return {
       id: `lost:${projectId}`,
       label: tx('app.bell.count_agents_of_project_ended', { count, project: projectName }),
       hint: age === 'now'
-        ? tx('app.bell.the_client_on_machine_restarted_just_now', { machine: machineName })
-        : tx('app.bell.the_client_on_machine_restarted_ago', { machine: machineName, ago: age }),
+        ? tx('app.bell.the_runner_on_machine_restarted_just_now', { machine: machineName })
+        : tx('app.bell.the_runner_on_machine_restarted_ago', { machine: machineName, ago: age }),
       onSelect: () => (repoId ? go('/r/' + repoId) : openLeadColumn(store.state, projectId)),
     };
   });
   const failed = s.machines.flatMap((m) => (m.failedRequests ?? []).map(({ id, kind, failedAt }) => {
-    const scan = kind === FailedClientRequestKind.SCAN_HARNESSES;
+    const scan = kind === FailedRunnerRequestKind.SCAN_HARNESSES;
     const age = ago(failedAt, now);
     return {
       id: `failed:${JSON.stringify([m.id, id])}`,
@@ -536,7 +536,7 @@ function Bell({ s }: { s: State }) {
       onSelect: () => {
         const current = store.state.machines.find((machine) => machine.id === m.id);
         if (!current?.failedRequests?.some((request) => request.id === id && request.kind === kind)) return;
-        const retry = scan ? server.scanClientHarnesses : server.reconnectClient;
+        const retry = scan ? server.scanRunnerHarnesses : server.reconnectRunner;
         machineAction(scope, (scope) => retry(scope, m.id));
       },
     };

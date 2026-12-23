@@ -46,7 +46,7 @@ func testPairedStandingReplay(t *testing.T) {
 	f := newCommandFixture(t, relayControls{})
 	f.dropNext.Store(true)
 	approve(t, f.page, f.id, "Standing receipt fixture")
-	run := startClient(t, f.opts)
+	run := startRunner(t, f.opts)
 	leg := receive(t, f.relay.legs, "the original standing stream")
 	first := waitForCommand(t, leg, stateAction, 0)
 	original := waitForResult(t, leg, first, commandDone)
@@ -58,7 +58,7 @@ func testPairedStandingReplay(t *testing.T) {
 	requireAcknowledgedOutbox(t, f.opts, previousMark)
 	requirePending(t, f.db, first)
 
-	// Age only the server deadline. The client must replay the standing receipt
+	// Age only the server deadline. The runner must replay the standing receipt
 	// it actually wrote, including its original watermark.
 	agedExpiry := scalar[time.Time](t, f.db, `
 UPDATE link_commands SET expires_at=clock_timestamp()-interval '25 hours'
@@ -69,7 +69,7 @@ WHERE id=$1 RETURNING expires_at`, first.id)
 		drop := version == "2.0.0"
 		f.dropNext.Store(drop)
 		f.probe.setVersion(t, version)
-		run := startClient(t, f.opts)
+		run := startRunner(t, f.opts)
 		leg := receive(t, f.relay.legs, "the next standing replay stream")
 		retry := waitForCommand(t, leg, stateAction, 0)
 		if retry.id != first.id || retry.attempt != previous.attempt+1 || !retry.expiry.Equal(agedExpiry) ||
@@ -176,7 +176,7 @@ func waitForFreshAgentStarts(t *testing.T, leg *relayLeg, after uint64) uint64 {
 
 func writePairedReceipt(t *testing.T, opts runnertest.Options, id, raw string) {
 	t.Helper()
-	withClosedClientDB(t, opts, true, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, opts, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {
 			return tx.Bucket([]byte("receipts")).Put([]byte(id), []byte(raw))
 		})
@@ -208,15 +208,15 @@ func testPairedDamagedReceipt(t *testing.T, watermark string) {
 	writePairedReceipt(t, f.opts, id, fmt.Sprintf(
 		`{"version":2,"expires_at":%q,"state":"finished","standing":false,"result":"AQ=="%s}`,
 		time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano), watermark))
-	filename := filepath.Join(f.opts.StateDir, "client.db")
+	filename := filepath.Join(f.opts.StateDir, "runner.db")
 	before, err := os.ReadFile(filename)
 	if err != nil {
 		t.Fatal(err)
 	}
-	startClient(t, f.opts).expectCleanExit(t)
+	startRunner(t, f.opts).expectCleanExit(t)
 	requireSingleHistoryStop(t, f.opts.Stderr.(*diagnostics), "store_failed")
 	after, err := os.ReadFile(filename)
 	if len(f.relay.legs) != 0 || err != nil || !bytes.Equal(before, after) {
-		t.Fatal("A damaged receipt did not stop the client before dial or preserve its bytes.")
+		t.Fatal("A damaged receipt did not stop the runner before dial or preserve its bytes.")
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/statetest"
 )
 
-// A client that waits for its join leaves the state folder's lock to lgtm-runner join, logs one
+// A runner that waits for its join leaves the state folder's lock to lgtm-runner join, logs one
 // line, and starts once the identity is saved and the join has let go of the folder (issue 1661).
 func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 	// Serial. This case changes the shared joinCheckInterval setting.
@@ -37,10 +37,10 @@ func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 		}
 	}
 	quiet("without an identity")
-	// The join takes the folder while the client waits.
+	// The join takes the folder while the runner waits.
 	join, err := statetest.Folder(t, opts.StateDir)
 	if err != nil {
-		t.Fatalf("the join could not take the state folder while the client waited: %v", err)
+		t.Fatalf("the join could not take the state folder while the runner waited: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(opts.StateDir, state.IdentityFile), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -55,9 +55,9 @@ func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 			t.Fatal("the wait reported an end instead of a start")
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the client did not start after the join")
+		t.Fatal("the runner did not start after the join")
 	}
-	if lines := strings.Count(strings.TrimSpace(log.String()), "\n") + 1; lines != 1 || !strings.Contains(log.String(), "client_waiting_for_join") {
+	if lines := strings.Count(strings.TrimSpace(log.String()), "\n") + 1; lines != 1 || !strings.Contains(log.String(), "runner_waiting_for_join") {
 		t.Errorf("the wait logged %d lines, want one: %q", lines, log.String())
 	}
 }

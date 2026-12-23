@@ -60,7 +60,7 @@ const startupSteps = new Set([
   'connecting to PostgreSQL', 'preparing the OpenBao seal', 'starting OpenBao', 'initializing OpenBao',
   'preparing the OpenPencil editor image', 'building missing Studio images', 'waiting for the local services to become healthy',
   'downloading the prebuilt OpenPencil editor', 'verifying and loading the OpenPencil editor',
-  'starting the local client',
+  'starting the local runner',
 ]);
 
 function prepareStack(here, data, signal, onProgress) {
@@ -143,7 +143,7 @@ export async function startSingleNode(here, data, signal, onExit, runnerEnv = pr
     const login = await exchange(ca, '/lgtm.v1.SessionService/SignIn', { password });
     const cookie = login.cookies?.map(value => value.split(';')[0]).join('; ');
     if (!cookie || !identity.machineId) throw new Error('Studio could not authorize its local runner.');
-    await exchange(ca, '/lgtm.v1.ClientService/ApproveClient', {
+    await exchange(ca, '/lgtm.v1.RunnerService/ApproveRunner', {
       id: identity.machineId, name: 'This computer', runsAgents: true, runsTests: true,
     }, cookie, 'desktop-local-' + identity.machineId);
     await unlink(approval);
@@ -155,7 +155,7 @@ export async function startSingleNode(here, data, signal, onExit, runnerEnv = pr
   client.once('error', () => { spawnFailed = true; });
   client.once('close', (code, reason) => {
     if (signal.aborted) return;
-    const message = spawnFailed ? 'The local client could not start.' : `The local client stopped. ${exitDetail(code, reason)}`;
+    const message = spawnFailed ? 'The local runner could not start.' : `The local runner stopped. ${exitDetail(code, reason)}`;
     console.error(message);
     onExit(message);
   });

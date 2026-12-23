@@ -65,7 +65,7 @@ const service = http.createServer(async (req,res) => {
     res.setHeader('Set-Cookie', 'lgtm_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict');
     return res.end('{}');
   }
-  if (req.url.endsWith('/ApproveClient') && req.headers['lgtm-request-key']) {
+  if (req.url.endsWith('/ApproveRunner') && req.headers['lgtm-request-key']) {
     if (require('node:fs').existsSync('delay-approval')) return res.writeHead(503).end();
     record('approved');
     return res.end('{}');
@@ -78,7 +78,7 @@ const service = http.createServer(async (req,res) => {
     return res.end('{}');
   }
   if (req.url.endsWith('/WatchRepositories')) {
-    const body = Buffer.from(JSON.stringify({all:{repositories:[{folders:[{clientId:'local',id:'one'}]}]}}));
+    const body = Buffer.from(JSON.stringify({all:{repositories:[{folders:[{runnerId:'local',id:'one'}]}]}}));
     const header = Buffer.alloc(5);
     header.writeUInt32BE(body.length, 1);
     return res.end(Buffer.concat([header,body]));
@@ -87,8 +87,8 @@ const service = http.createServer(async (req,res) => {
     record('checked Git');
     return res.end('{}');
   }
-  if (req.url.endsWith('/WatchClients')) {
-    const body = Buffer.from(JSON.stringify({all:{clients:[{id:'local',state:'CLIENT_STATE_ONLINE'}]}}));
+  if (req.url.endsWith('/WatchRunners')) {
+    const body = Buffer.from(JSON.stringify({all:{runners:[{id:'local',state:'RUNNER_STATE_ONLINE'}]}}));
     const header = Buffer.alloc(5);
     header.writeUInt32BE(body.length, 1);
     return res.end(Buffer.concat([header,body]));
@@ -113,8 +113,8 @@ if (op === 'join') {
   if (process.argv[4] !== '-' || fs.readFileSync(0,'utf8').trim() !== 'lgtm1_private_fixture') process.exit(4);
   fs.writeFileSync(env.LGTM_RUNNER_STATE_DIR + '/identity.json', JSON.stringify({machineId:'local',address:process.argv[3]}),{mode:0o600});
 } else if (op === 'run') {
-  console.error(JSON.stringify({msg:'client_starting'}));
-  process.stdin.resume().on('end', () => setTimeout(() => {record('client stopped'); process.exit(0);}, 50));
+  console.error(JSON.stringify({msg:'runner_starting'}));
+  process.stdin.resume().on('end', () => setTimeout(() => {record('runner stopped'); process.exit(0);}, 50));
 } else if (op !== 'end-agents') process.exit(8);
 `;
 
@@ -174,7 +174,7 @@ async function fixture(t, role = 'single') {
   return { settings, safeStorage, cookies, removed, auth, start, log, secrets };
 }
 
-test('native launch signs in, approves once and waits for client shutdown before stopping the server', async t => {
+test('native launch signs in, approves once and waits for runner shutdown before stopping the server', async t => {
   const f = await fixture(t);
   const screened = [];
   const launched = await f.start({ registerSecret: value => screened.push(value) });
@@ -190,7 +190,7 @@ test('native launch signs in, approves once and waits for client shutdown before
   assert.equal(f.cookies[0].httpOnly, true);
   assert.match(f.cookies[0].value, /^[0-9a-f]{64}$/);
   await Promise.all([launched.stop(), launched.stop()]);
-  assert.deepEqual(await f.log(), ['server', 'signed in', 'token', 'join', 'approved', 'run', 'end-agents', 'client stopped', 'server stopped']);
+  assert.deepEqual(await f.log(), ['server', 'signed in', 'token', 'join', 'approved', 'run', 'end-agents', 'runner stopped', 'server stopped']);
   await assert.rejects(fetch(f.settings.url));
   const saved = f.secrets.get('cipher');
   await (await f.start()).stop();
@@ -198,7 +198,7 @@ test('native launch signs in, approves once and waits for client shutdown before
   assert.equal((await f.log()).filter(line => line === 'join').length, 1);
 });
 
-test('a host without a client never enrolls or stops a client', async t => {
+test('a host without a runner never enrolls or stops a runner', async t => {
   const f = await fixture(t, 'server');
   await (await f.start()).stop();
   assert.deepEqual(await f.log(), ['server', 'signed in', 'server stopped']);
@@ -225,17 +225,17 @@ if (process.argv.slice(2).join(' ') !== 'check-private-file' ||
   await assert.rejects(privateFile(tokenFile, 4098, resources), /private file/);
 });
 
-test('a remote client starts without server resources and keeps its own enrollment', async t => {
+test('a remote runner starts without server resources and keeps its own enrollment', async t => {
   const f = await fixture(t, 'client');
   await (await f.start()).stop();
   await rm(f.settings.tokenFile);
   await (await f.start()).stop();
-  assert.deepEqual(await f.log(), ['join', 'run', 'end-agents', 'client stopped', 'run', 'end-agents', 'client stopped']);
+  assert.deepEqual(await f.log(), ['join', 'run', 'end-agents', 'runner stopped', 'run', 'end-agents', 'runner stopped']);
   f.settings.runnerURL = 'https://different.test';
   await assert.rejects(f.start(), /enrollment/);
 });
 
-async function clientWithInheritedPipes(t, linger) {
+async function runnerWithInheritedPipes(t, linger) {
   const f = await fixture(t, 'client');
   const { runnerDir, runnerURL, resources } = f.settings;
   await mkdir(runnerDir, { recursive: true });
@@ -243,7 +243,7 @@ async function clientWithInheritedPipes(t, linger) {
   await writeFile(join(resources, 'bin/lgtm-runner'), `#!/usr/bin/env node
 const fs = require('node:fs');
 if (process.argv[2] === 'end-agents') process.exit(0);
-fs.writeSync(2, '{"msg":"client_starting"}\\n');
+fs.writeSync(2, '{"msg":"runner_starting"}\\n');
 fs.readFileSync(0);
 require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'],
   { stdio: ['ignore', 'inherit', 'inherit'] }).unref();
@@ -256,15 +256,15 @@ if (${linger}) {
   return f;
 }
 
-test('shutdown finishes when the client exits even if a descendant holds its output pipes', { timeout: 2000 }, async t => {
-  const f = await clientWithInheritedPipes(t, false);
+test('shutdown finishes when the runner exits even if a descendant holds its output pipes', { timeout: 2000 }, async t => {
+  const f = await runnerWithInheritedPipes(t, false);
   const launched = await f.start();
   await launched.stop();
   assert.deepEqual(await f.log(), ['received EOF']);
 });
 
-test('shutdown reports a forced stop even if a descendant holds the client pipes', { timeout: 2000 }, async t => {
-  const f = await clientWithInheritedPipes(t, true);
+test('shutdown reports a forced stop even if a descendant holds the runner pipes', { timeout: 2000 }, async t => {
+  const f = await runnerWithInheritedPipes(t, true);
   const waiting = Promise.withResolvers();
   const launched = await f.start({ expectStopFailure: true, diagnostic: (_, line) => {
     if (line === 'still running') waiting.resolve();
@@ -311,9 +311,9 @@ test('an interrupted approval retries with the existing enrollment', async t => 
   assert.equal((await f.log()).filter(line => line === 'approved').length, 1);
 });
 
-test('changing client access updates the existing tray without restarting either service', async t => {
+test('changing runner access updates the existing tray without restarting either service', async t => {
   const f = await fixture(t);
-  const access = join(f.settings.data, 'server/client-access');
+  const access = join(f.settings.data, 'server/runner-access');
   const roles = [];
   const launched = await f.start({ setRole: role => roles.push(role) });
   assert.equal(roles.at(-1), 'single');
@@ -380,7 +380,7 @@ if (action === 'status') {
   fs.writeFileSync('guest',JSON.stringify({state:'ready', enrolled:true, address:args[0],machineId:'00000000-0000-7000-8000-000000000007'}));
 } else if (action === 'run') {
   if (process.env.LGTM_STOP_ON_STDIN_EOF !== 'true') process.exit(4);
-  console.error(JSON.stringify({msg:'client_starting'}));
+  console.error(JSON.stringify({msg:'runner_starting'}));
   process.stdin.resume().on('end',()=>{record('worker stopped');process.exit(0);});
 } else if (action !== 'end-agents') process.exit(5);
 `;
@@ -428,7 +428,7 @@ test('Windows cancellation leaves no worker, token or running server', async t =
   assert.deepEqual(await f.log(), ['server','signed in','status','server stopped']);
 });
 
-test('unavailable Windows prerequisites allow an explicit server-only launch without a host client', async t => {
+test('unavailable Windows prerequisites allow an explicit server-only launch without a host runner', async t => {
   const f = await windowsFixture(t);
   await writeFile(join(f.settings.data,'unavailable'), '');
   const roles = [];
@@ -549,7 +549,7 @@ test('expired management renews once for concurrent watches while window sign-in
   const f = await fixture(t, 'server');
   const launched = await f.start();
   await writeFile(join(f.settings.data, 'expire'), '');
-  const watch = () => launched.fetch('/lgtm.v1.ClientService/WatchClients', post);
+  const watch = () => launched.fetch('/lgtm.v1.RunnerService/WatchRunners', post);
   for (const reply of await Promise.all([watch(), watch()])) assert.equal(reply.status, 200);
   assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'issue 3']);
   assert.equal(f.cookies.length, 1);

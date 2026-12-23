@@ -20,7 +20,7 @@ test('the folder picker browses the selected machine and adds an opened folder',
   await picker.getByLabel('Show hidden folders', exact).check();
   await expect(picker.getByRole('button', { name: 'Open .config', ...exact })).toBeVisible();
   await picker.getByRole('button', { name: 'Open code', ...exact }).click();
-  await picker.getByRole('button', { name: 'Open clients', ...exact }).click();
+  await picker.getByRole('button', { name: 'Open runners', ...exact }).click();
   await picker.getByRole('navigation', { name: 'Folder breadcrumbs', ...exact }).getByRole('button', { name: 'code', ...exact }).click();
   await picker.getByLabel('Folder on Workstation', exact).fill('~/missing');
   await picker.getByRole('button', { name: 'Go', ...exact }).click();
@@ -47,7 +47,7 @@ test('the folder picker browses the selected machine and adds an opened folder',
 // A server fixture exercises remote machine choice, refusals, truncation and a live disconnect.
 // Sample data above exercises the same picker against the in-page mock server.
 test('the picker follows machine choice, reports a cut and refusals, and retains a disconnected machine', async ({ page, website }) => {
- const { ClientService, ClientState } = await import('@lgtm/api/clients');
+ const { RunnerService, RunnerState } = await import('@lgtm/api/runners');
  const { ProjectService, FolderScanRefusal } = await import('@lgtm/api/projects');
  const { SessionService } = await import('@lgtm/api/session');
  const { SettingsService } = await import('@lgtm/api/settings');
@@ -55,10 +55,10 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
  const { untilAborted } = await import('./support/final-gaps-pages');
  const { startSetup } = await import('./support/welcome');
  const served = await serveWebsite(website);
- const clients = controlledAgentWatch(ClientService.method.watchClients);
- const first = { id: 'first', name: 'First computer', state: ClientState.ONLINE, workspace: '~/work', agentLimit: 4 };
+ const clients = controlledAgentWatch(RunnerService.method.watchRunners);
+ const first = { id: 'first', name: 'First computer', state: RunnerState.ONLINE, workspace: '~/work', agentLimit: 4 };
  const second = { ...first, id: 'second', name: 'Remote computer' };
- const calls: { clientId: string; path: string }[] = [];
+ const calls: { runnerId: string; path: string }[] = [];
  let releaseListing!: () => void;
  const listingGate = new Promise<void>((resolve) => { releaseListing = resolve; });
  const server = await serveAgentServer({ pageOrigin: served.origin, routes(router) {
@@ -76,19 +76,19 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   });
   router.rpc(ProjectService.method.scanFolders, (body) => ({ folders: body.folders.map((path) => ({ path, resolvedPath: '/work', repositories: [] })) }));
   router.rpc(ProjectService.method.listFolders, async (body) => {
-   calls.push({ clientId: body.clientId, path: body.path });
+   calls.push({ runnerId: body.runnerId, path: body.path });
    if (calls.length === 1) await listingGate;
    if (body.path === '/denied') return { refusal: FolderScanRefusal.NOT_READABLE };
    if (body.path === '/file') return { refusal: FolderScanRefusal.NOT_A_FOLDER };
    if (body.path === '/missing') return { refusal: FolderScanRefusal.NOT_FOUND };
-   return { resolvedPath: '/work', cut: true, folders: [{ name: body.clientId === 'first' ? 'local-repo' : 'remote-repo', isRepository: true }] };
+   return { resolvedPath: '/work', cut: true, folders: [{ name: body.runnerId === 'first' ? 'local-repo' : 'remote-repo', isRepository: true }] };
   });
  } });
  try {
   await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
   await page.goto(served.origin + '/#/setup');
   await expect.poll(() => clients.attempts.length).toBeGreaterThan(0);
-  clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [first, second] } } });
+  clients.attempts.at(-1)!.send({ change: { case: 'all', value: { runners: [first, second] } } });
   await startSetup(page);
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
   await expect(page.getByText('Sign in to an agent to choose models.', exact)).toBeVisible();
@@ -104,7 +104,7 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   await expect(shortcut).toHaveValue('/later-shortcut');
   await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeDisabled();
   await expect(picker.getByRole('status')).toContainText('Only the first 1,000 folders are shown.');
-  expect(calls).toEqual([{ clientId: 'second', path: '~/work' }]);
+  expect(calls).toEqual([{ runnerId: 'second', path: '~/work' }]);
   for (const [path, sentence] of [
    ['/denied', 'Studio cannot read that folder.'],
    ['/file', '/file is not a folder on Remote computer.'],
@@ -119,7 +119,7 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   await picker.getByRole('button', { name: 'Go', ...exact }).click();
   const addFolder = picker.getByRole('button', { name: 'Add this folder', ...exact });
   await expect(addFolder).toBeEnabled();
-  clients.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...second, state: ClientState.OFFLINE } } });
+  clients.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...second, state: RunnerState.OFFLINE } } });
   await expect(picker.getByRole('alert')).toHaveText('Remote computer is disconnected. Reconnect the machine to browse its folders.');
   await expect(addFolder).toBeDisabled();
   await picker.getByRole('button', { name: 'Cancel', ...exact }).click();

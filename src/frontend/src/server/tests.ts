@@ -1,4 +1,4 @@
-// The testing client on the website (stage 2, part 11, item s2-tests-web).
+// The testing runner on the website (stage 2, part 11, item s2-tests-web).
 //
 // A machine has two roles, "Agents" and "Tests". A machine with the role "Tests" runs the tests of the server's runs
 // and reports its processor type, its tools and whether a cap of memory holds there. The website reads the runs of a
@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { CallOptions } from '@connectrpc/connect';
-import type { Client } from '@lgtm/api/clients';
+import type { Runner } from '@lgtm/api/runners';
 import {
   TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope, TestService,
   type GetTestRunResponse, type GetTestSettingsResponse, type TestBellEntry, type TestBudget, type TestLeg, type TestNeed,
@@ -39,8 +39,8 @@ export interface MachineRoles {
   /** Whether a cap of memory holds on the runner. Null until the runner reported it. */
   memoryCap: boolean | null;
 }
-/** The roles of a client record, kept on its machine under `roles`. */
-export const rolesOf = (c: Client): MachineRoles => ({
+/** The roles of a runner record, kept on its machine under `roles`. */
+export const rolesOf = (c: Runner): MachineRoles => ({
   runsAgents: c.runsAgents, runsTests: c.runsTests, testSlots: c.testSlots, arch: c.arch ?? null,
   tools: c.testTools.map((x) => ({ name: x.harness, version: x.version ?? null })), memoryCap: c.testMemoryCap ?? null,
 });

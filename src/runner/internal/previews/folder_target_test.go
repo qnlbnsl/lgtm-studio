@@ -10,14 +10,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
-// inWorktree names the fixture's folder as a worktree that the client made.
+// inWorktree names the fixture's folder as a worktree that the runner made.
 func inWorktree() *linkv1.FolderTarget {
 	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
 }
 
 // TestPreviewRunsOnlyInTheFolderThatItNames holds issues 1718 and 2033 for a preview: a preview
 // without a folder target, or whose attached folder holds another repository, fails with the
-// client's sentence and never starts its command.
+// runner's sentence and never starts its command.
 func TestPreviewRunsOnlyInTheFolderThatItNames(t *testing.T) {
 	t.Parallel()
 	runner := newRunner(t, t.TempDir())

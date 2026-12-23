@@ -15,7 +15,7 @@ import (
 )
 
 // The paired check E6 of sprint 10 (item X10-3): an agent's environment holds what the owner
-// listed. The real server and the real client run against a real PostgreSQL, with the stand-in as
+// listed. The real server and the real runner run against a real PostgreSQL, with the stand-in as
 // the lead's adapter. The stand-in writes down its environment, which its agent's commands
 // inherit.
 
@@ -50,7 +50,7 @@ func TestSprintTenAgentEnvironment(t *testing.T) {
 	}
 	lifecycle.mu.Unlock()
 
-	// The client of the fixture started without the owner's pairs. It stops, so that the next
+	// The runner of the fixture started without the owner's pairs. It stops, so that the next
 	// starts read the settings of this check and the environment of a systemd user service.
 	f.run.stop(t)
 	runtime := t.TempDir()
@@ -68,13 +68,13 @@ func TestSprintTenAgentEnvironment(t *testing.T) {
 		return getenv(name)
 	}
 
-	// A refused name stops the client before it connects, and its log names the name.
+	// A refused name stops the runner before it connects, and its log names the name.
 	writeSprintTenSettings(t, f.opts.StateDir, f.root, map[string]string{"ANTHROPIC_API_KEY": "placeholder"})
 	refused := f.opts
 	var log bytes.Buffer
 	refused.Stderr = &log
 	if code := runnertest.Run(t.Context(), refused); code != 1 {
-		t.Fatalf("A client whose settings name ANTHROPIC_API_KEY exited with status %d, want 1.", code)
+		t.Fatalf("A runner whose settings name ANTHROPIC_API_KEY exited with status %d, want 1.", code)
 	}
 	if !strings.Contains(log.String(), "ANTHROPIC_API_KEY") || strings.Contains(log.String(), "placeholder") {
 		t.Fatal("The refusal did not name the refused variable, or it showed the variable's value.")
@@ -82,9 +82,9 @@ func TestSprintTenAgentEnvironment(t *testing.T) {
 
 	owner := filepath.Join(runtime, "ssh-agent.socket")
 	writeSprintTenSettings(t, f.opts.StateDir, f.root, map[string]string{"SSH_AUTH_SOCK": owner, "SPRINT_TEN_OWNER": "listed"})
-	f.run = startClient(t, f.opts)
-	f.leg = f.nextWelcomed(t, "the stream of the client with the owner's pairs")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the stream of the runner with the owner's pairs")
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 
 	lead, startID, _ := f.createLead(t, goal)
 	f.waitMarker(t, startID, marker)
@@ -104,17 +104,17 @@ func TestSprintTenAgentEnvironment(t *testing.T) {
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
 		if name == "SPRINT_TEN_SERVICE_ONLY" || name == "LGTM_AGENT_ENVIRONMENT" || entry == "SSH_AUTH_SOCK="+service["SSH_AUTH_SOCK"] {
-			t.Errorf("The agent's environment holds %s from the service or the client.", name)
+			t.Errorf("The agent's environment holds %s from the service or the runner.", name)
 		}
 	}
 	f.log.wait(t, sprintSixWait, "the lead to finish its turn", lead, sprintFiveIdle)
 }
 
-// writeSprintTenSettings writes the client's settings of the fixture with the owner's pairs.
+// writeSprintTenSettings writes the runner's settings of the fixture with the owner's pairs.
 func writeSprintTenSettings(t *testing.T, stateDir, root string, pairs map[string]string) {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{"version": 1, "repositories_folder": root, "agent_limit": 4, "agent_environment": pairs})
 	if err != nil || os.WriteFile(filepath.Join(stateDir, "settings.json"), body, 0o600) != nil {
-		t.Fatal("Could not write the client settings of the check.")
+		t.Fatal("Could not write the runner settings of the check.")
 	}
 }

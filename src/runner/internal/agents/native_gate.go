@@ -44,7 +44,7 @@ import (
 //   - The hook after a tool call adds waiting messages to the conversation, and the hook at the end
 //     of a turn hands over what waits and lets the turn continue (rule 11, native_inbox.go).
 
-// HookRole is the client's role that a hook of an interactive start runs.
+// HookRole is the runner's role that a hook of an interactive start runs.
 const HookRole = "hook"
 
 // The limits of the hook channel.
@@ -221,7 +221,7 @@ type nativeVerdict struct {
 	message string
 }
 
-// hookProgram returns the client program that the hooks run.
+// hookProgram returns the runner program that the hooks run.
 func (r *Runner) hookProgram() (string, error) {
 	program := r.opts.HelperExecutable
 	if program == "" {
@@ -236,8 +236,8 @@ func (r *Runner) hookProgram() (string, error) {
 	return program, nil
 }
 
-// bindNativeHooks gives an interactive start its hook channel: the runner's socket, opened at the
-// first such start, and a token of the start. The plan's hooks run the client program with both,
+// bindNativeHooks gives an interactive start its hook channel: the agent supervisor's socket, opened at the
+// first such start, and a token of the start. The plan's hooks run the runner program with both,
 // and a sandboxed launch shows the socket. The caller closes the state when the start does not run.
 func (r *Runner) bindNativeHooks(l *lead, plan *nativePlan) (*nativeHookState, error) {
 	program, err := r.hookProgram()
@@ -367,7 +367,7 @@ func (r *Runner) openHookSocket() (string, error) {
 	if r.opts.toolsSocket != "" {
 		path = filepath.Join(filepath.Dir(r.opts.toolsSocket), keeperHookSocketName)
 	}
-	// A socket of an earlier run of this client is stale: the state folder has one client.
+	// A socket of an earlier run of this runner is stale: the state folder has one runner.
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {
 			return "", errGuardJournal

@@ -236,7 +236,7 @@ func TestMakeSigningKeyReportsThePublicKey(t *testing.T) {
 	f.finish(t)
 	f.reply(t, cmd, commandDone)
 	if made.GetCommandId() != cmd.GetId() || made.GetPublicKey() != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample" ||
-		state == "" || filepath.Join(state, "client.db") != f.store.db.Path() {
+		state == "" || filepath.Join(state, "runner.db") != f.store.db.Path() {
 		t.Fatalf("report = %v from the state folder %q", made, state)
 	}
 
@@ -267,7 +267,7 @@ func TestMakeSigningKeyMakesTheKeyInTheStateFolder(t *testing.T) {
 	if made.GetRefusal() == linkv1.SigningKeyRefusal_SIGNING_KEY_REFUSAL_FAILED {
 		t.Skip("ssh-keygen is not installed.")
 	}
-	if !strings.HasPrefix(made.GetPublicKey(), "ssh-ed25519 ") || signing.ReadyKey(f.handler.clientStateDir()) == "" {
+	if !strings.HasPrefix(made.GetPublicKey(), "ssh-ed25519 ") || signing.ReadyKey(f.handler.runnerStateDir()) == "" {
 		t.Fatalf("report = %v; want a public key and a ready key in the state folder", made)
 	}
 }

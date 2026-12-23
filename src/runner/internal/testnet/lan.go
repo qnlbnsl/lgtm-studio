@@ -1,4 +1,4 @@
-// Package testnet supplies network listeners for client tests.
+// Package testnet supplies network listeners for runner tests.
 package testnet
 
 import (
@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// ListenLAN listens on a non-loopback IPv4 address for a client integration test.
+// ListenLAN listens on a non-loopback IPv4 address for a runner integration test.
 func ListenLAN(t *testing.T) net.Listener {
 	t.Helper()
 	addresses, err := net.InterfaceAddrs()

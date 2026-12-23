@@ -103,7 +103,7 @@ func TestReviewFImmediateAcksSurviveOwnerStall(t *testing.T) {
 		f.stop(t, done, nil)
 		store := mustOpen(t, f.opts.Folder, StoreOptions{})
 		if count := store.Len(); count != 0 {
-			t.Errorf("the client kept %d events after the peer acknowledged them", count)
+			t.Errorf("the runner kept %d events after the peer acknowledged them", count)
 		}
 	})
 }

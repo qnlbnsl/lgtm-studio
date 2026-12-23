@@ -19,7 +19,7 @@ type approvedReports struct {
 	numbered bool
 }
 
-func (r *clientRun) publishApprovedReports(generation *approvedReports) error {
+func (r *runnerRun) publishApprovedReports(generation *approvedReports) error {
 	ctx := generation.ctx
 	var facts *linkv1.Event
 	for facts == nil {
@@ -61,7 +61,7 @@ func (r *clientRun) publishApprovedReports(generation *approvedReports) error {
 // and they are retired before a later stream's generation begins.
 var errInventoryOvertaken = errors.New("link: a newer inventory committed first")
 
-func (r *clientRun) publishApprovedReport(generation *approvedReports, event *linkv1.Event, order uint64) error {
+func (r *runnerRun) publishApprovedReport(generation *approvedReports, event *linkv1.Event, order uint64) error {
 	ctx := generation.ctx
 	for ctx.Err() == nil {
 		// Subscribe before attempting the append so a concurrent acknowledgement cannot be missed.
@@ -104,7 +104,7 @@ func waitForReportRetry(ctx context.Context) error {
 // observation order and commits under the publication lock of the reporter, so that it takes
 // part in the committed order of requested and periodic scans. The publication lock comes
 // before the numbering gate, as in (*reporter).publish.
-func (r *clientRun) tryApprovedReport(generation *approvedReports, event *linkv1.Event, order uint64) (uint64, error) {
+func (r *runnerRun) tryApprovedReport(generation *approvedReports, event *linkv1.Event, order uint64) (uint64, error) {
 	if err := r.opts.Filter.Refresh(); err != nil {
 		return 0, err
 	}
@@ -164,7 +164,7 @@ func (r *clientRun) tryApprovedReport(generation *approvedReports, event *linkv1
 // number of its own, because a newer committed inventory stands for it.
 const noNumber = ^uint64(0)
 
-func (r *clientRun) retireApprovedReports(generation *approvedReports) {
+func (r *runnerRun) retireApprovedReports(generation *approvedReports) {
 	r.numbering.Lock()
 	defer r.numbering.Unlock()
 	generation.cancel()
@@ -173,14 +173,14 @@ func (r *clientRun) retireApprovedReports(generation *approvedReports) {
 
 // clearInventoryPriority wakes ordinary writers that yielded to the inventory.
 // The caller holds the numbering gate.
-func (r *clientRun) clearInventoryPriority(generation *approvedReports) {
+func (r *runnerRun) clearInventoryPriority(generation *approvedReports) {
 	if r.priority == generation {
 		r.priority = nil
 		r.store.notifySpace()
 	}
 }
 
-func (r *clientRun) emitRunner(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) emitRunner(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	if linkRevision < 3 {
 		return 0, ctx.Err()
 	}
@@ -202,7 +202,7 @@ func (r *clientRun) emitRunner(ctx context.Context, event *linkv1.Event) (uint64
 	return number, err
 }
 
-func (r *clientRun) appendRunnerRequired(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) appendRunnerRequired(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	for ctx.Err() == nil {
 		space := r.store.spaceAvailable()
 		number, err := r.tryRunnerReport(ctx, event)
@@ -217,7 +217,7 @@ func (r *clientRun) appendRunnerRequired(ctx context.Context, event *linkv1.Even
 	return 0, ctx.Err()
 }
 
-func (r *clientRun) tryRunnerReport(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) tryRunnerReport(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -252,7 +252,7 @@ func (r *clientRun) tryRunnerReport(ctx context.Context, event *linkv1.Event) (u
 	}
 }
 
-func (r *clientRun) tryScreenedReport(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) tryScreenedReport(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	number, err := r.appendScreenedReport(ctx, event)
 	if errors.Is(err, ErrOutboxFull) {
 		return 0, nil
@@ -262,14 +262,14 @@ func (r *clientRun) tryScreenedReport(ctx context.Context, event *linkv1.Event) 
 
 // appendScreenedReport uses the latest registered credentials through the commit.
 // Its caller refreshes the external source before acquiring the numbering gate.
-func (r *clientRun) appendScreenedReport(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) appendScreenedReport(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	filter, unlock := r.lockRegisteredFilter()
 	defer unlock()
 	return r.store.appendFilteredReport(ctx, filter, event)
 }
 
 // lockRegisteredFilter borrows the registrations without rereading the external source.
-func (r *clientRun) lockRegisteredFilter() (*OutgoingFilter, func()) {
+func (r *runnerRun) lockRegisteredFilter() (*OutgoingFilter, func()) {
 	filter := r.opts.Filter
 	filter.mu.Lock()
 	return &OutgoingFilter{secrets: filter.secrets, refreshErr: filter.refreshErr}, filter.mu.Unlock

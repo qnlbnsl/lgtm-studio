@@ -59,8 +59,8 @@ type runnerCommandOptions struct {
 	// agentLimit applies the owner's limit of agents of the machine's standing to new starts
 	// (stage 2, part 9). Nil leaves the machine's own limit.
 	agentLimit func(*uint32)
-	// fetch writes the files of a Prompt or a Steer into the client's folder of the message and
-	// checks them, before the link hands the message to the runner (stage 2, part 8). Nil fails a
+	// fetch writes the files of a Prompt or a Steer into the runner's folder of the message and
+	// checks them, before the link hands the message to the agent supervisor (stage 2, part 8). Nil fails a
 	// message with files.
 	fetch func(context.Context, *linkv1.Command) error
 	// messages orders the messages of each agent while the files of one of them are fetched. The
@@ -88,7 +88,7 @@ type actionRunner interface {
 const actionBranchLimit = 255
 
 // LabelsApplier keeps the labels of a repository. An error fails the command: done means that the
-// client stored the revision and wrote info/exclude.
+// runner stored the revision and wrote info/exclude.
 type LabelsApplier interface {
 	ApplyCommand(context.Context, *linkv1.FileLabels) error
 }
@@ -733,7 +733,7 @@ type queuedDescription struct {
 }
 
 // Keep the order for each harness. A stalled installer must not block an
-// unrelated login. Bound the number of simultaneous probes on small clients.
+// unrelated login. Bound the number of simultaneous probes on small runners.
 const maxDescriptions = 4
 
 func (h *commandHandler) startQueuedDescription(ctx context.Context) {
@@ -897,7 +897,7 @@ func appendRequired(ctx context.Context, emit requiredEmitter, event *linkv1.Eve
 // appendRequiredEvent is the one fenced emitter of required action reports. It takes the space
 // broadcast before each nonblocking attempt, so a release of the Hello fence, an acknowledgement
 // or an adoption after a refusal still wakes it. It waits with no lock held.
-func (r *clientRun) appendRequiredEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) appendRequiredEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	for {
 		space := r.store.spaceAvailable()
 		number, err := r.tryAppendEvent(ctx, event)
@@ -958,7 +958,7 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 
 // tryAppendEvent numbers one runner report without waiting. It returns zero while the
 // handshake fence holds numbering or the outbox is full, and a number only after commit.
-func (r *clientRun) tryAppendEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) tryAppendEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	r.numbering.Lock()
 	defer r.numbering.Unlock()
 	if r.helloHeld {
@@ -979,7 +979,7 @@ func (r *clientRun) tryAppendEvent(ctx context.Context, event *linkv1.Event) (ui
 }
 
 // holdNumbering fences runner appends before Hello samples the history bounds.
-func (r *clientRun) holdNumbering() {
+func (r *runnerRun) holdNumbering() {
 	r.numbering.Lock()
 	defer r.numbering.Unlock()
 	r.helloHeld = true
@@ -987,7 +987,7 @@ func (r *clientRun) holdNumbering() {
 
 // releaseNumbering ends the fence after durable reconciliation or a failed attempt and
 // wakes appenders that found it closed.
-func (r *clientRun) releaseNumbering() {
+func (r *runnerRun) releaseNumbering() {
 	r.numbering.Lock()
 	defer r.numbering.Unlock()
 	if r.helloHeld {
@@ -997,9 +997,9 @@ func (r *clientRun) releaseNumbering() {
 }
 
 // messageFetches orders the messages of each agent while the files of one of them are fetched
-// (stage 2, part 8). The client fetches a message's files before it hands the message to the
-// runner, which can take minutes; a later Prompt or Steer of the same agent waits for that hand-over,
-// so that the runner receives an agent's messages in the server's order.
+// (stage 2, part 8). The runner fetches a message's files before it hands the message to the
+// agent supervisor, which can take minutes; a later Prompt or Steer of the same agent waits for that hand-over,
+// so that the agent supervisor receives an agent's messages in the server's order.
 type messageFetches struct {
 	mu sync.Mutex
 	// tails is the latest message of each agent that was not handed over yet.
@@ -1162,8 +1162,8 @@ func (h *commandHandler) runMessage(ctx, fetchCtx context.Context, id string, ms
 }
 
 // fetchMessageFiles is the link's fetch of a message's files: it reads each file with
-// ReadAttachment into the message's folder of the client's state folder, and checks it there.
-func (r *clientRun) fetchMessageFiles(ctx context.Context, msg *linkv1.Command) error {
+// ReadAttachment into the message's folder of the runner's state folder, and checks it there.
+func (r *runnerRun) fetchMessageFiles(ctx context.Context, msg *linkv1.Command) error {
 	calls := r.opts.Calls
 	if calls == nil {
 		return ErrCallUnavailable

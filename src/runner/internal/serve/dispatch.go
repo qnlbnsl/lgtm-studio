@@ -42,7 +42,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 	return false
 }
 
-// sprintA says whether the client of sprint A answers a call's kind.
+// sprintA says whether the runner of sprint A answers a call's kind.
 func sprintA(machineCall *linkv1.MachineCall) bool {
 	switch machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_RepositoryScan, *linkv1.MachineCall_ListFolder, *linkv1.MachineCall_SearchFiles, *linkv1.MachineCall_ReadFile,
@@ -134,7 +134,7 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 }
 
 // readOwnSettings answers ReadOwnSettings (stage 2, part 10, rule 53d): the owner's own settings
-// file of a harness in the home folder of the client's user, read outside any sandbox. It changes
+// file of a harness in the home folder of the runner's user, read outside any sandbox. It changes
 // nothing, so it keeps no receipt. The document leaves the machine screened.
 func (s *Server) readOwnSettings(id string, request *linkv1.ReadOwnSettings) *linkv1.CallReply {
 	failed := func(kind linkv1.CallErrorKind, detail string) *linkv1.CallReply {
@@ -170,7 +170,7 @@ type Archive interface {
 const archiveLimit = 65536 - 1024
 
 // archiveCall answers ListArchive and RestoreArchived, and reports whether the call was one of them.
-// Each names the main checkout of a repository that the client knows. A restore changes the
+// Each names the main checkout of a repository that the runner knows. A restore changes the
 // checkout, so it keeps a receipt like every change.
 func (s *Server) archiveCall(c *call, machineCall *linkv1.MachineCall) bool {
 	id := machineCall.GetCallId()
@@ -605,7 +605,7 @@ func (c *call) finishBytes(offset uint64, data []byte) {
 	_ = c.session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_End{End: end}})
 }
 
-// screen masks a text with the client's outgoing filter.
+// screen masks a text with the runner's outgoing filter.
 func (s *Server) screen(text []byte) ([]byte, error) {
 	if s.opts.Screen == nil || len(text) == 0 {
 		return text, nil
@@ -673,7 +673,7 @@ const (
 	maxRequestBody = 8 << 20
 	// maxResponseBody is the most bytes of a response's body.
 	maxResponseBody = 64 << 20
-	// responseBlock is the most bytes of a response that the client reads at once.
+	// responseBlock is the most bytes of a response that the runner reads at once.
 	responseBlock = 8 * ChunkBytes
 	// detailResponseTooLarge refuses a response above its limit.
 	detailResponseTooLarge = "The response is larger than 64 MiB."
@@ -682,7 +682,7 @@ const (
 )
 
 // exchange answers HttpExchange. The server sends the request's body as CallBytes and always ends
-// it with CallEnd, also when the body is empty. The client then passes the request to the preview,
+// it with CallEnd, also when the body is empty. The runner then passes the request to the preview,
 // replies with the head of the response, sends its body as CallBytes, and ends the call with
 // CallEnd. A response body is passed as it is: the owner decided on 2026-12-02 that what a product
 // serves is not screened.
@@ -856,8 +856,8 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 
 // terminalFolder checks the folder of a new terminal against the call's folder target (issue
 // 1718). A workspace target, which only a terminal of the machine names, must resolve to the
-// client's workspace folder. Any other target must pass CheckTarget, and the folder must be a
-// checkout that the client knows. An attached folder that is gone, is not a Git repository or
+// runner's workspace folder. Any other target must pass CheckTarget, and the folder must be a
+// checkout that the runner knows. An attached folder that is gone, is not a Git repository or
 // holds another repository is refused as a changed folder whose detail is the sentence that says
 // which (issue 2033).
 func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.FolderTarget) (string, *linkv1.CallError) {
@@ -1017,7 +1017,7 @@ const detailActionCall = "The machine could not complete the call."
 
 // actionCall answers ListActions, ReadActionLog and GitDiffStat (stage 2, part 9, sprint F), and
 // says whether the call was one of them. Each only reads. The texts of the action files and of a log
-// leave the machine through the client's outgoing filter.
+// leave the machine through the runner's outgoing filter.
 func (s *Server) actionCall(c *call, machineCall *linkv1.MachineCall) bool {
 	id := machineCall.GetCallId()
 	send := func(result *linkv1.CallReply) { result.CallId = id; _ = c.session.send(reply(result)) }

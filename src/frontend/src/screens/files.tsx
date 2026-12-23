@@ -550,8 +550,8 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
     : list.find((x) => co.refKey(x.ref) === s.inspecting[co.placeKey(place)]) || list[0];
   const key = c ? co.refKey(c.ref) : '';
   const view = key ? co.checkoutView(key) : undefined;
-  const m = c && machineOf(s, c.clientId);
-  const machineName = m?.name || c?.clientName || '';
+  const m = c && machineOf(s, c.runnerId);
+  const machineName = m?.name || c?.runnerName || '';
   const watchOnline = m ? m.status === 'online' : !!c?.online;
   const offline = !!c && (!watchOnline || !!view?.offline);
   const readOnly = !c || c.readOnly || offline;
@@ -731,7 +731,7 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
             <Icon name="chevrons-up-down" size={12} class="faint" />
           </>} items={[...list.map((x): MenuItem => ({
             label: <span class="mono">{x.branch ?? x.label}</span>, checked: co.refKey(x.ref) === key,
-            sub: [machineOf(s, x.clientId)?.name || x.clientName, KIND_WORDS[x.kind]].filter(Boolean).join(' · '),
+            sub: [machineOf(s, x.runnerId)?.name || x.runnerName, KIND_WORDS[x.kind]].filter(Boolean).join(' · '),
             onSelect: () => {
               const next = co.refKey(x.ref);
               update((st) => { st.inspecting[co.placeKey(place)] = next; });

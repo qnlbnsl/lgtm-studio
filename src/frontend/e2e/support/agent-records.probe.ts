@@ -1,7 +1,7 @@
 import { create, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, createClient, createRouterTransport } from '@connectrpc/connect';
 import { AgentService, WatchAgentsResponseSchema, WatchHarnessChoicesResponseSchema } from '@lgtm/api/agents';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { MapService } from '@lgtm/api/map';
 import { PreviewService } from '@lgtm/api/preview';
 import { ProjectService, RepositorySchema, WatchProjectsResponseSchema } from '@lgtm/api/projects';
@@ -65,7 +65,7 @@ function standalone(repository: MessageInitShape<typeof RepositorySchema>) {
     clients: {
       agents: { ...createClient(AgentService, unused), watchAgents: agents.watch, watchHarnessChoices: choices.watch },
       projects: { ...createClient(ProjectService, unused), watchProjects: projects.watch },
-      clients: createClient(ClientService, unused),
+      clients: createClient(RunnerService, unused),
       session: createClient(SessionService, unused),
       maps: createClient(MapService, unused),
       previews: createClient(PreviewService, unused),
@@ -162,11 +162,11 @@ const probe = {
       state.pending['fixture-pending' + suffix] = true;
     });
   },
-  workspace(clientId: string, projectId: string, leadId: string) {
+  workspace(runnerId: string, projectId: string, leadId: string) {
     const scope = captureSession();
     const { server, session, conn, projects, agents, repos, machines, drafts, threads, pending } = store.state;
     const lead = scope && currentLead(scope, leadId);
-    const machine = scope && currentMachine(scope, clientId);
+    const machine = scope && currentMachine(scope, runnerId);
     return {
       sync: server.synced, status: session.status, connection: conn.status,
       projects: projects.map(({ name }) => name), agents: agents.map(({ id }) => id),
@@ -177,7 +177,7 @@ const probe = {
       leadInitialized: !!lead, machine: machine?.state ?? null,
       choices: scope ? currentChoices(scope)?.map(({ id }) => id) ?? null : null,
       retired: rememberedScope ? [
-        rememberedScope.isCurrent(), !!currentLead(rememberedScope, leadId), !!currentMachine(rememberedScope, clientId),
+        rememberedScope.isCurrent(), !!currentLead(rememberedScope, leadId), !!currentMachine(rememberedScope, runnerId),
         !!currentChoices(rememberedScope),
       ] : null,
       ready: projectReady(projectId, leadId), awaiting: projectAwaitingJoin(projectId),

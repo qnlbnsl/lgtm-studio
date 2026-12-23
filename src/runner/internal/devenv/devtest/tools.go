@@ -1,4 +1,4 @@
-// Package devtest provides synthetic tool installations for client tests.
+// Package devtest provides synthetic tool installations for runner tests.
 package devtest
 
 import (

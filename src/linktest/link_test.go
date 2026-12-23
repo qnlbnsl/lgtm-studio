@@ -33,27 +33,27 @@ func TestLinkJoinReplay(t *testing.T) {
 
 	ctx, cancel := fixtureContext(t, 9*time.Second)
 	defer cancel()
-	watch, err := page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+	watch, err := page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatal("The watch could not open before enrollment.")
 	}
 	defer watch.Close()
-	if !watch.Receive() || watch.Msg().GetAll() == nil || len(watch.Msg().GetAll().GetClients()) != 0 {
+	if !watch.Receive() || watch.Msg().GetAll() == nil || len(watch.Msg().GetAll().GetRunners()) != 0 {
 		t.Fatal("The open watch did not begin with an empty snapshot.")
 	}
 
 	if runnertest.Join(ctx, opts, r.address, token) != nil {
-		t.Fatalf("The client did not retry the lost committed reply successfully (%s).", logs.joinFailureCode())
+		t.Fatalf("The runner did not retry the lost committed reply successfully (%s).", logs.joinFailureCode())
 	}
 	first := receive(t, r.joins, "the committed join whose reply was dropped")
 	second := receive(t, r.joins, "the committed join retry")
 	select {
 	case <-r.joins:
-		t.Fatal("The client reached the server more than twice for one enrollment.")
+		t.Fatal("The runner reached the server more than twice for one enrollment.")
 	default:
 	}
 	saved := readIdentity(t, opts)
-	if first != second || saved.MachineID != first.id || sha256.Sum256(saved.ClientPublicKey) != first.keyDigest {
+	if first != second || saved.MachineID != first.id || sha256.Sum256(saved.RunnerPublicKey) != first.keyDigest {
 		t.Fatal("The retry did not replay the committed machine and enroll with the original key.")
 	}
 	if !bytes.Equal(saved.ServerPublicKey, server.SigningPublicKey) {
@@ -67,7 +67,7 @@ func TestLinkJoinReplay(t *testing.T) {
 		t.Fatal("The open watch did not receive the committed waiting row.")
 	}
 	row := watch.Msg().GetSaved()
-	if row.GetId() != first.id || row.GetState() != webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL {
+	if row.GetId() != first.id || row.GetState() != webv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL {
 		t.Fatal("The open watch did not project the enrolled identity as waiting.")
 	}
 	rows, ok := snapshot(t, page)
@@ -92,25 +92,25 @@ func TestLinkPresenceAcrossRestart(t *testing.T) {
 	id := join(t, page, opts, server.URL)
 	approve(t, page, id, "Presence fixture")
 
-	run := startClient(t, opts)
-	first := waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	run := startRunner(t, opts)
+	first := waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	if first.GetConnectedAt() == nil {
 		t.Fatal("The first online row had no connection time.")
 	}
 	run.stop(t)
-	offline := waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	offline := waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	if offline.GetConnectedAt() != nil {
 		t.Fatal("The offline row still carried a current connection time.")
 	}
 
-	run = startClient(t, opts)
-	before := waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	run = startRunner(t, opts)
+	before := waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	db := openObserver(t, server)
 	generation := scalar[int64](t, db, "SELECT generation FROM link_connections WHERE machine_id=$1", id)
 	signingKey := bytes.Clone(server.SigningPublicKey)
 	server.Restart(t)
 	page = server.Clients(t)
-	after := waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	after := waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	newGeneration := scalar[int64](t, db, "SELECT generation FROM link_connections WHERE machine_id=$1", id)
 	if newGeneration <= generation || after.GetConnectedAt() == nil ||
 		!after.GetConnectedAt().AsTime().After(before.GetConnectedAt().AsTime()) ||
@@ -134,14 +134,14 @@ func TestLinkKeysAndRemoval(t *testing.T) {
 	removed := newClient(t, removedLog)
 	id := join(t, page, removed, r.address)
 	approve(t, page, id, "Removal fixture")
-	run := startClient(t, removed)
-	live := receive(t, r.legs, "the approved client's first connection")
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	run := startRunner(t, removed)
+	live := receive(t, r.legs, "the approved runner's first connection")
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	run.stop(t)
 	receive(t, live.done, "the first link to close")
 	remove(t, page, id)
 
-	run = startClient(t, removed)
+	run = startRunner(t, removed)
 	removedLeg := receive(t, r.legs, "the removed machine's connection attempt")
 	receive(t, removedLeg.done, "the removed machine's terminal reply")
 	run.expectCleanExit(t)
@@ -158,15 +158,15 @@ func TestLinkKeysAndRemoval(t *testing.T) {
 	wrongKey := newClient(t, wrongKeyLog)
 	id = join(t, page, wrongKey, r.address)
 	approve(t, page, id, "Wrong-key fixture")
-	run = startClient(t, wrongKey)
+	run = startRunner(t, wrongKey)
 	working := receive(t, r.legs, "the machine's connection before changing its saved key")
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	run.stop(t)
 	receive(t, working.done, "the machine's working link to close")
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 
 	replaceSavedServerKey(t, wrongKey)
-	run = startClient(t, wrongKey)
+	run = startRunner(t, wrongKey)
 	for range 2 {
 		wrong := receive(t, r.legs, "a connection attempt with the wrong saved key")
 		receive(t, wrong.done, "the wrong-key link to close")
@@ -176,7 +176,7 @@ func TestLinkKeysAndRemoval(t *testing.T) {
 		}
 	}
 	if !wrongKeyLog.has("link_refused", "server_key_mismatch") {
-		t.Fatal("The wrong-key client did not record server_key_mismatch.")
+		t.Fatal("The wrong-key runner did not record server_key_mismatch.")
 	}
 	run.stop(t)
 }
@@ -184,7 +184,7 @@ func TestLinkKeysAndRemoval(t *testing.T) {
 func replaceSavedServerKey(t *testing.T, opts runnertest.Options) {
 	t.Helper()
 	identity := readIdentity(t, opts)
-	if len(identity.ClientPublicKey) == 0 || bytes.Equal(identity.ClientPublicKey, identity.ServerPublicKey) {
+	if len(identity.RunnerPublicKey) == 0 || bytes.Equal(identity.RunnerPublicKey, identity.ServerPublicKey) {
 		t.Fatal("The wrong-key fixture did not have distinct signing keys.")
 	}
 	path := filepath.Join(opts.StateDir, "identity.json")
@@ -193,13 +193,13 @@ func replaceSavedServerKey(t *testing.T, opts runnertest.Options) {
 	if err != nil || json.Unmarshal(body, &fields) != nil {
 		t.Fatal("Could not load the fixture identity to replace its saved pin.")
 	}
-	fields["serverPublicKey"] = fields["clientPublicKey"]
+	fields["serverPublicKey"] = fields["runnerPublicKey"]
 	body, err = json.Marshal(fields)
 	if err != nil || os.WriteFile(path, body, 0o600) != nil {
 		t.Fatal("Could not replace the saved server key.")
 	}
 	saved := readIdentity(t, opts)
-	if !bytes.Equal(saved.ServerPublicKey, identity.ClientPublicKey) {
+	if !bytes.Equal(saved.ServerPublicKey, identity.RunnerPublicKey) {
 		t.Fatal("The replacement key was not saved correctly.")
 	}
 }
@@ -214,9 +214,9 @@ func TestLinkRemovalNoticeAndRefusal(t *testing.T) {
 	opts := newClient(t, logs)
 	id := join(t, page, opts, r.address)
 	approve(t, page, id, "Notice fixture")
-	run := startClient(t, opts)
+	run := startRunner(t, opts)
 	first := receive(t, r.legs, "the connection before a removal notice")
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	waitFor(t, 5*time.Second, "a heartbeat before the notice", func() bool {
 		return first.observe().heartbeats > 0
 	})
@@ -251,7 +251,7 @@ func TestLinkRemovalNoticeAndRefusal(t *testing.T) {
 		}
 	}
 	if !verified || !logs.has("link_refused", "unknown_machine") {
-		t.Fatal("Only the verified removal refusal should end the client run.")
+		t.Fatal("Only the verified removal refusal should end the runner run.")
 	}
 }
 

@@ -62,16 +62,16 @@ export const signInKind = (signIn: SignIn): SignInKind =>
 
 // ---- what a sign-in is on each machine --------------------------------------------------------
 /** The state of a sign-in on a machine. A machine without an entry has not been checked. */
-export function machineEntry(signIn: SignIn, clientId: string): SignInMachine | undefined {
-  return signIn.machines.find((m) => m.clientId === clientId);
+export function machineEntry(signIn: SignIn, runnerId: string): SignInMachine | undefined {
+  return signIn.machines.find((m) => m.runnerId === runnerId);
 }
-export function stateOn(signIn: SignIn, clientId: string): SignInMachineState {
-  return machineEntry(signIn, clientId)?.state ?? SignInMachineState.NOT_CHECKED;
+export function stateOn(signIn: SignIn, runnerId: string): SignInMachineState {
+  return machineEntry(signIn, runnerId)?.state ?? SignInMachineState.NOT_CHECKED;
 }
 /** Session delivery and a verified chat profile are separate for registry accounts with a Studio chat adapter. */
-export function registryIssue(signIn: SignIn, clientId: string): 'auth' | 'profile' | 'check' | 'preparing' | undefined {
+export function registryIssue(signIn: SignIn, runnerId: string): 'auth' | 'profile' | 'check' | 'preparing' | undefined {
   if (!signIn.registryId) return;
-  const entry = machineEntry(signIn, clientId);
+  const entry = machineEntry(signIn, runnerId);
   if (entry?.state === SignInMachineState.REFUSED) {
     return entry.checkFailure === RegistryCheckFailure.AUTH_REQUIRED ? 'auth' : 'check';
   }
@@ -79,28 +79,28 @@ export function registryIssue(signIn: SignIn, clientId: string): 'auth' | 'profi
   if (entry?.state === SignInMachineState.WORKS && SIGN_IN_HARNESSES.includes(signIn.harness) && !entry.description?.signedIn) return 'profile';
 }
 
-export function needsRecheck(signIn: SignIn, clientId: string): boolean {
-  const issue = registryIssue(signIn, clientId);
+export function needsRecheck(signIn: SignIn, runnerId: string): boolean {
+  const issue = registryIssue(signIn, runnerId);
   return issue === 'profile' || issue === 'check';
 }
 
-export function verifiedOn(signIn: SignIn, clientId: string): boolean {
-  return stateOn(signIn, clientId) === SignInMachineState.WORKS && !registryIssue(signIn, clientId);
+export function verifiedOn(signIn: SignIn, runnerId: string): boolean {
+  return stateOn(signIn, runnerId) === SignInMachineState.WORKS && !registryIssue(signIn, runnerId);
 }
 
 /** Use the current account check in preference to an older machine scan for the same registry sign-in. */
-export function registryProblemOn(rows: readonly SignIn[], harness: string, clientId: string, choiceId?: string): SignIn | undefined {
+export function registryProblemOn(rows: readonly SignIn[], harness: string, runnerId: string, choiceId?: string): SignIn | undefined {
   const accounts = rows.filter((x) => x.enabled && x.harness === harness && x.registryId);
-  return accounts.find((x) => registryIssue(x, clientId) === 'preparing')
-    ?? accounts.find((x) => registryIssue(x, clientId) === 'auth')
-    ?? accounts.find((x) => needsRecheck(x, clientId))
-    ?? rows.find((x) => x.id === choiceId && x.harness === harness && x.registryId && (!x.enabled || !verifiedOn(x, clientId)));
+  return accounts.find((x) => registryIssue(x, runnerId) === 'preparing')
+    ?? accounts.find((x) => registryIssue(x, runnerId) === 'auth')
+    ?? accounts.find((x) => needsRecheck(x, runnerId))
+    ?? rows.find((x) => x.id === choiceId && x.harness === harness && x.registryId && (!x.enabled || !verifiedOn(x, runnerId)));
 }
 
 /** Registry sign-ins need verification. Legacy accounts can be retried after refusal. */
-export function usableOn(signIn: SignIn, clientId: string): boolean {
-  if (signIn.registryId) return verifiedOn(signIn, clientId);
-  const state = stateOn(signIn, clientId);
+export function usableOn(signIn: SignIn, runnerId: string): boolean {
+  if (signIn.registryId) return verifiedOn(signIn, runnerId);
+  const state = stateOn(signIn, runnerId);
   return state !== SignInMachineState.NO_SESSION && state !== SignInMachineState.SIGNED_OUT;
 }
 /** The sign-ins of one harness in their order. */
@@ -111,13 +111,13 @@ export function ofHarness(list: readonly SignIn[], harness: string): SignIn[] {
  * The preferred sign-in of a harness on a machine (rule 8): the one marked for new agents there while it is enabled and
  * usable, and otherwise the first enabled sign-in in the order that can be used there.
  */
-export function preferredOn(list: readonly SignIn[], harness: string, clientId: string): SignIn | undefined {
-  const own = ofHarness(list, harness).filter((x) => x.enabled && usableOn(x, clientId));
-  return own.find((x) => machineEntry(x, clientId)?.preferred) ?? own[0];
+export function preferredOn(list: readonly SignIn[], harness: string, runnerId: string): SignIn | undefined {
+  const own = ofHarness(list, harness).filter((x) => x.enabled && usableOn(x, runnerId));
+  return own.find((x) => machineEntry(x, runnerId)?.preferred) ?? own[0];
 }
 /** How many sign-ins of a harness work on a machine. */
-export const workingOn = (list: readonly SignIn[], harness: string, clientId: string): number =>
-  list.filter((x) => x.enabled && x.harness === harness && verifiedOn(x, clientId)).length;
+export const workingOn = (list: readonly SignIn[], harness: string, runnerId: string): number =>
+  list.filter((x) => x.enabled && x.harness === harness && verifiedOn(x, runnerId)).length;
 
 /** The time of the last check on a machine, or zero. */
 export const checkedAt = (entry: SignInMachine | undefined): number => (entry?.checkedAt ? timestampMs(entry.checkedAt) : 0);
@@ -133,10 +133,10 @@ let feed: Feed | null = null;
 export function registrySignIn(scope: SessionScope, id: string | undefined): boolean {
   return !!id && feed?.scope === scope && !!feed.rows.get(id)?.registryId;
 }
-export function verifiedAccountChoices(scope: SessionScope, clientId: string) {
+export function verifiedAccountChoices(scope: SessionScope, runnerId: string) {
   if (!feed?.ready || feed.scope !== scope) return [];
   return [...feed.rows.values()].flatMap((account) => {
-    const machine = machineEntry(account, clientId);
+    const machine = machineEntry(account, runnerId);
     return account.enabled && machine?.state === SignInMachineState.WORKS && machine.description?.signedIn
       ? [{ harness: account.harness, account: account.id, preferred: machine.preferred, description: machine.description }] : [];
   });
@@ -344,24 +344,24 @@ export async function checkSignIn(scope: SessionScope, signInId: string): Promis
 }
 
 /** Removes the secret of a sign-in, or the session of one machine. The record stays. */
-export async function signOut(scope: SessionScope, signInId: string, clientId?: string): Promise<void> {
-  await keyed(scope, JSON.stringify(['sign-out', signInId, clientId ?? '']), (options) =>
-    scope.clients.signIns.signOut({ signInId, ...(clientId !== undefined && { clientId }) }, options));
+export async function signOut(scope: SessionScope, signInId: string, runnerId?: string): Promise<void> {
+  await keyed(scope, JSON.stringify(['sign-out', signInId, runnerId ?? '']), (options) =>
+    scope.clients.signIns.signOut({ signInId, ...(runnerId !== undefined && { runnerId }) }, options));
 }
 
 /** Marks or unmarks a sign-in as the one for new agents of its harness on a machine. */
-export async function setPreferred(scope: SessionScope, signInId: string, clientId: string, preferred: boolean): Promise<void> {
-  await keyed(scope, JSON.stringify(['preferred', signInId, clientId, preferred]), (options) =>
-    scope.clients.signIns.setMachinePreferred({ signInId, clientId, preferred }, options));
+export async function setPreferred(scope: SessionScope, signInId: string, runnerId: string, preferred: boolean): Promise<void> {
+  await keyed(scope, JSON.stringify(['preferred', signInId, runnerId, preferred]), (options) =>
+    scope.clients.signIns.setMachinePreferred({ signInId, runnerId, preferred }, options));
 }
 
 /** Starts a sign-in attempt on a machine: its own sign-in program in the terminal, or the sign-in of a login folder. */
 export async function startMachineSignIn(
-  scope: SessionScope, signInId: string, clientId: string, method: SignInMethod, loginFolder?: string,
+  scope: SessionScope, signInId: string, runnerId: string, method: SignInMethod, loginFolder?: string,
 ): Promise<SignInAttempt | undefined> {
-  const intent = JSON.stringify(['attempt', signInId, clientId, method, loginFolder ?? '', Date.now()]);
+  const intent = JSON.stringify(['attempt', signInId, runnerId, method, loginFolder ?? '', Date.now()]);
   const reply = await keyed(scope, intent, (options) => scope.clients.signIns.startMachineSignIn(
-    { signInId, clientId, method, ...(loginFolder !== undefined && { loginFolder }) }, options));
+    { signInId, runnerId, method, ...(loginFolder !== undefined && { loginFolder }) }, options));
   return reply.attempt;
 }
 

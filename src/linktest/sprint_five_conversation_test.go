@@ -63,7 +63,7 @@ func openPairedConversation(t *testing.T, f *lifecycleFixture, request *webv1.Cr
 	f.mu.Unlock()
 	f.waitChoice(t)
 
-	request.ClientId, request.RepositoryId, request.Harness = f.id, f.repositoryID, "claude"
+	request.RunnerId, request.RepositoryId, request.Harness = f.id, f.repositoryID, "claude"
 	req := connect.NewRequest(request)
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
 	reply, err := f.projects.CreateProject(t.Context(), req)
@@ -323,10 +323,10 @@ func testPairedGrowingAnswer(t *testing.T) {
 		t.Fatal("Could not resolve the private repository root.")
 	}
 	checkout = filepath.Join(checkout, repositoryName)
-	req := connect.NewRequest(&webv1.CreateRepositoryRequest{ClientId: f.id, Name: repositoryName})
+	req := connect.NewRequest(&webv1.CreateRepositoryRequest{RunnerId: f.id, Name: repositoryName})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
 	repo, err := f.projects.CreateRepository(t.Context(), req)
-	if err != nil || repo.Msg.GetFolder().GetResolvedPath() != checkout || repo.Msg.GetFolder().GetClientId() != f.id ||
+	if err != nil || repo.Msg.GetFolder().GetResolvedPath() != checkout || repo.Msg.GetFolder().GetRunnerId() != f.id ||
 		repo.Msg.GetRepository().GetFirstCommit() != "" || checkItemSevenUnbornMain(checkout) != nil {
 		t.Fatal("The protected repository call did not create the expected unborn checkout.")
 	}
@@ -352,7 +352,7 @@ func testPairedGrowingAnswer(t *testing.T) {
 	if revision := f.leg.observeSprintFive().welcomeRevision; revision != linkRevision {
 		t.Fatalf("The conversation received Welcome at revision %d, want %d.", revision, linkRevision)
 	}
-	if project.GetClientId() != f.id || project.GetRepositoryId() != f.repositoryID || project.GetFolderId() != repo.Msg.GetFolder().GetId() ||
+	if project.GetRunnerId() != f.id || project.GetRepositoryId() != f.repositoryID || project.GetFolderId() != repo.Msg.GetFolder().GetId() ||
 		project.GetLeadAgentId() != p.agent || project.GetGoal() != pairedFirstGoal {
 		t.Fatal("The watched project did not match the current route, selected checkout and lead.")
 	}
@@ -427,9 +427,9 @@ func advertisePairedEffort(t *testing.T, f *lifecycleFixture, model, effort stri
 	if writeLifecycleFile(filepath.Join(f.scripts, "describe.json"), script.encode()) != nil {
 		t.Fatal("Could not advertise the chosen model's effort in the description scenario.")
 	}
-	req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: f.id})
+	req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: f.id})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
-	if _, err := f.page.ScanClientHarnesses(t.Context(), req); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), req); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 
@@ -441,7 +441,7 @@ func advertisePairedEffort(t *testing.T, f *lifecycleFixture, model, effort stri
 	}
 	defer watch.Close()
 	offered := func(choice *webv1.HarnessChoice) bool {
-		return choice.GetClientId() == f.id && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() &&
+		return choice.GetRunnerId() == f.id && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() &&
 			slices.ContainsFunc(choice.GetDescription().GetModels(), func(option *webv1.HarnessModel) bool {
 				return option.GetId() == model && slices.ContainsFunc(option.GetEfforts(), func(value *webv1.HarnessOption) bool {
 					return value.GetId() == effort

@@ -267,7 +267,7 @@ func TestSprintFiveCutoverShape(t *testing.T) {
 
 // cutoverTarget is the server that the cutover test admits a machine to.
 type cutoverTarget struct {
-	page   lgtmv1connect.ClientServiceClient
+	page   lgtmv1connect.RunnerServiceClient
 	link   linkv1connect.LinkServiceClient
 	server *servertest.Server
 	db     *pgx.Conn
@@ -288,7 +288,7 @@ func openCutoverTarget(t *testing.T) cutoverTarget {
 	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
-		t.Fatal("Could not create the cookie jar of the website client.")
+		t.Fatal("Could not create the cookie jar of the website runner.")
 	}
 	website := &http.Client{Jar: jar, Timeout: 15 * time.Second}
 	session := lgtmv1connect.NewSessionServiceClient(website, origin)
@@ -300,7 +300,7 @@ func openCutoverTarget(t *testing.T) cutoverTarget {
 	protocols.SetUnencryptedHTTP2(true)
 	stream := &http.Client{Transport: &http.Transport{Protocols: &protocols, Proxy: nil}}
 	return cutoverTarget{
-		page: lgtmv1connect.NewClientServiceClient(website, origin),
+		page: lgtmv1connect.NewRunnerServiceClient(website, origin),
 		link: linkv1connect.NewLinkServiceClient(stream, origin),
 	}
 }
@@ -362,12 +362,12 @@ func cutoverMark(t *testing.T, db *pgx.Conn, id string) uint64 {
 	return scalar[uint64](t, db, "SELECT coalesce((SELECT event_mark FROM link_machines WHERE machine_id=$1), 0)", id)
 }
 
-// readOutboxNumbers lists the numbers of the stopped client's unacknowledged events.
+// readOutboxNumbers lists the numbers of the stopped runner's unacknowledged events.
 func readOutboxNumbers(t *testing.T, opts runnertest.Options) []uint64 {
 	t.Helper()
-	db, err := bolt.Open(filepath.Join(opts.StateDir, "client.db"), 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+	db, err := bolt.Open(filepath.Join(opts.StateDir, "runner.db"), 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 	if err != nil {
-		t.Fatal("Could not open the stopped client's client.db for inspection.")
+		t.Fatal("Could not open the stopped runner's runner.db for inspection.")
 	}
 	defer db.Close()
 	var numbers []uint64
@@ -385,7 +385,7 @@ func readOutboxNumbers(t *testing.T, opts runnertest.Options) []uint64 {
 		})
 	})
 	if err != nil {
-		t.Fatal("Could not read the stopped client's sequenced outbox.")
+		t.Fatal("Could not read the stopped runner's sequenced outbox.")
 	}
 	return numbers
 }
@@ -428,7 +428,7 @@ func freshInventoryAbove(t *testing.T, leg *relayLeg, after uint64, stage string
 
 // TestSprintFiveCutoverAdmission runs the revision boundary of the joint
 // cutover: a signed peer on the preceding revision gets a refusal, and the real
-// client gets a Welcome on the current revision, replays a retained report and only then
+// runner gets a Welcome on the current revision, replays a retained report and only then
 // sends its fresh inventory above both marks.
 func TestSprintFiveCutoverAdmission(t *testing.T) {
 	t.Parallel()
@@ -488,10 +488,10 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	approve(t, target.page, id, "Cutover fixture")
 	serverKey := ed25519.PublicKey(readIdentity(t, opts).ServerPublicKey)
 	if len(serverKey) != ed25519.PublicKeySize {
-		t.Fatal("The enrolled client did not save the server's signing key.")
+		t.Fatal("The enrolled runner did not save the server's signing key.")
 	}
 	if target.server != nil && !serverKey.Equal(target.server.SigningPublicKey) {
-		t.Fatal("The enrolled client saved another signing key than the server's.")
+		t.Fatal("The enrolled runner saved another signing key than the server's.")
 	}
 
 	refusal := signedOldRevisionExchange(t, target.link, serverKey, opts, id, linkRevision-1, 1)
@@ -499,8 +499,8 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	record.Refusal.Code, record.Refusal.Reason, record.Refusal.Message = refusal.code, refusal.reason, refusal.message
 
 	phase.Store(1)
-	run := startClient(t, opts)
-	first := receive(t, r.legs, "the first leg of the cutover client")
+	run := startRunner(t, opts)
+	first := receive(t, r.legs, "the first leg of the cutover runner")
 	firstInventory := freshInventoryAbove(t, first, 0, "held")
 	if trace := first.observe(); !trace.welcomed || first.observeSprintFive().welcomeRevision != linkRevision ||
 		trace.hello.revision != linkRevision || len(trace.acks) != 0 {
@@ -513,7 +513,7 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	run.stop(t)
 	if numbers := readOutboxNumbers(t, opts); !slices.Equal(numbers, retained) ||
 		numbers[len(numbers)-1] != firstInventory {
-		t.Fatalf("The stopped client retained events %v, want the held events %v.", numbers, retained)
+		t.Fatalf("The stopped runner retained events %v, want the held events %v.", numbers, retained)
 	}
 	if target.db != nil && cutoverMark(t, target.db, id) != 0 {
 		t.Fatal("A held report of the cut leg reached the server.")
@@ -522,8 +522,8 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	cutoff.Store(firstInventory)
 	phase.Store(2)
 	r.blockNew.Store(false)
-	run = startClient(t, opts)
-	second := receive(t, r.legs, "the reconnect of the cutover client")
+	run = startRunner(t, opts)
+	second := receive(t, r.legs, "the reconnect of the cutover runner")
 	waitForAck(t, second, firstInventory)
 	replay := second.observe()
 	if !replay.welcomed || second.observeSprintFive().welcomeRevision != linkRevision ||
@@ -551,7 +551,7 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	releaseFresh()
 	fresh := freshInventoryAbove(t, second, firstInventory, "forwarded")
 	waitForAck(t, second, fresh)
-	waitForClient(t, target.page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, target.page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	welcome := second.observe()
 	if fresh <= welcome.mark || fresh <= welcome.lastEventNumber {
 		t.Fatalf("The fresh report %d is not above both the Welcome mark %d and the retained cutoff %d.",

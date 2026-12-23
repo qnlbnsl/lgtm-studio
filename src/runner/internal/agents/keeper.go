@@ -29,14 +29,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/state"
 )
 
-// The keeper of an agent is a process of the client program, started with the role agent-keeper.
-// It holds the agent's session in a runner of its own, which starts the agent under the guard of
+// The keeper of an agent is a process of the runner program, started with the role agent-keeper.
+// It holds the agent's session in an agent supervisor of its own, which starts the agent under the guard of
 // sprint 9 as before: keeper, supervisor, the guard's leader and the adapter. The keeper leads a
-// session of its own, so neither the client's end nor a signal to the client's group reaches it.
+// session of its own, so neither the runner's end nor a signal to the runner's group reaches it.
 // It serves the keeper protocol on a socket in its folder, and it ends its agent only on EndNow, on
-// SIGTERM, or after an hour without any client.
+// SIGTERM, or after an hour without any runner.
 
-// keeperHandoff is what the client gives a new keeper, on a pipe.
+// keeperHandoff is what the runner gives a new keeper, on a pipe.
 type keeperHandoff struct {
 	MachineID   string
 	ParentPID   int
@@ -52,28 +52,28 @@ type keeperHandoff struct {
 	Checkout  string
 	Branch    *string `json:",omitempty"`
 	Unborn    bool    `json:",omitempty"`
-	// Roots are the root commits of the attached folder that the client opened for the start, which
+	// Roots are the root commits of the attached folder that the runner opened for the start, which
 	// the keeper's start report carries (issue 2033).
 	Roots        []string      `json:",omitempty"`
 	StartupLimit time.Duration `json:",omitempty"`
-	// ClientWait is how long the keeper waits without any client. Zero means one hour.
-	ClientWait time.Duration `json:",omitempty"`
-	// SocketDir is the short private folder of the keeper's sockets, made by the client.
+	// RunnerWait is how long the keeper waits without any runner. Zero means one hour.
+	RunnerWait time.Duration `json:",omitempty"`
+	// SocketDir is the short private folder of the keeper's sockets, made by the runner.
 	SocketDir string
-	// Attachments is the client's folder of attached files. The keeper's runner checks a message's
+	// Attachments is the runner's folder of attached files. The keeper's agent supervisor checks a message's
 	// files in it before it writes the prompt, and names the agent's folder in it to the session.
 	Attachments string `json:",omitempty"`
-	// Checkpoints says that the client runs with checkpoints, which only tests do. The keeper then
-	// relays the checkpoints that only its own runner reaches.
+	// Checkpoints says that the runner runs with checkpoints, which only tests do. The keeper then
+	// relays the checkpoints that only its own agent supervisor reaches.
 	Checkpoints bool `json:",omitempty"`
-	// TerminalRecords is the client's folder of the terminals' records, in which the keeper of an
+	// TerminalRecords is the runner's folder of the terminals' records, in which the keeper of an
 	// interactive start registers its program's terminal (interactive.go).
 	TerminalRecords string `json:",omitempty"`
-	// A keeper has no search path. Only a repository chat needs the client's
+	// A keeper has no search path. Only a repository chat needs the runner's
 	// resolved Git executable to verify edits against the index and blobs.
 	PromotionGit string `json:",omitempty"`
-	// Secrets are the secrets of the client's filter when it started the keeper, so that the keeper
-	// never screens its agent's output with an empty list. They are the client's frame 1 (issue
+	// Secrets are the secrets of the runner's filter when it started the keeper, so that the keeper
+	// never screens its agent's output with an empty list. They are the runner's frame 1 (issue
 	// 1876).
 	Secrets []string `json:",omitempty"`
 }
@@ -96,13 +96,13 @@ const (
 	// keeperAttachedBudget bounds the commands that Attached names, below the frame limit.
 	keeperAttachedBudget = keeperFrameLimit - 8<<10
 	// keeperSelfEndLimit bounds the wait for the agent's end after the keeper ended the agent by
-	// itself, on SIGTERM or after its wait without any client. The keeper then ends anyway, and its
-	// runner's shutdown ends what is left of the agent.
+	// itself, on SIGTERM or after its wait without any runner. The keeper then ends anyway, and its
+	// agent supervisor's shutdown ends what is left of the agent.
 	keeperSelfEndLimit = acpCleanupLimit + 2*time.Second
 )
 
-// A client waits keeperEndLimit for a keeper to end. This constant does not compile when the
-// keeper's own wait and its runner's shutdown no longer fit inside.
+// A runner waits keeperEndLimit for a keeper to end. This constant does not compile when the
+// keeper's own wait and its agent supervisor's shutdown no longer fit inside.
 const _ = uint64(keeperEndLimit - keeperSelfEndLimit - acpCleanupLimit)
 
 var errKeeperStart = errors.New("runner: the keeper could not start")
@@ -127,8 +127,8 @@ type keeper struct {
 	ctx      context.Context
 	stop     context.CancelFunc
 
-	// gitIdentity is the Git association of the checkout that the client's start saw, from the
-	// prepared record. The release of the keeper's runner requires it (issue 1783).
+	// gitIdentity is the Git association of the checkout that the runner's start saw, from the
+	// prepared record. The release of the keeper's agent supervisor requires it (issue 1783).
 	gitIdentity *folders.GitIdentity
 
 	mu          sync.Mutex
@@ -151,10 +151,10 @@ type keeper struct {
 	changed       chan struct{}
 
 	// settledAt is the sequence of the last report before each command's outcome. Attached names an
-	// outcome only when the client took every report up to it.
+	// outcome only when the runner took every report up to it.
 	settledAt map[string]uint64
 
-	// The handover to a keeper of the client's current build. handing says that a client asked for
+	// The handover to a keeper of the runner's current build. handing says that a runner asked for
 	// it. inputClosed says that the keeper closed the adapter's input at an idle moment, with the
 	// session handSession. forced says that the adapter did not end in time and was stopped.
 	// handed is the frame that names the saved session once the group is gone.
@@ -167,13 +167,13 @@ type keeper struct {
 	// RequestAsked of this keeper's session.
 	requests uint64
 
-	// The checkpoints of the keeper's runner that wait for a client's CheckpointPassed, in order.
+	// The checkpoints of the keeper's agent supervisor that wait for a runner's CheckpointPassed, in order.
 	checkpoints     map[uint64]*keeperWait[*keeperv1.CheckpointPassed]
 	checkpointOrder []uint64
 	checkpointID    uint64
 }
 
-// keeperWait is one question of the keeper that waits for the client's answer.
+// keeperWait is one question of the keeper that waits for the runner's answer.
 type keeperWait[T any] struct {
 	frame  *keeperv1.KeeperFrame
 	done   chan struct{}
@@ -218,7 +218,7 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 		return nil, errors.New("the keeper state or socket folder is invalid")
 	}
 	if startToolScope(request).repositoryChat {
-		// The leased journal is in the client's runner directory. Do not
+		// The leased journal is in the runner's agent supervisor directory. Do not
 		// accept a separate writable path from the start or the adapter.
 		root := filepath.Dir(journalDir)
 		if filepath.Base(journalDir) != "runner" || !privateKeeperFolder(journalDir) ||
@@ -296,7 +296,7 @@ func (k *keeper) close() {
 	k.stop()
 }
 
-// run starts the agent and serves clients until the agent is gone and a client took the end.
+// run starts the agent and serves runners until the agent is gone and a runner took the end.
 func (k *keeper) run() int {
 	defer k.close()
 	// A hangup or an interrupt changes nothing. They are caught rather than ignored, so the agent's
@@ -354,7 +354,7 @@ func (k *keeper) run() int {
 	go func() { _, _ = start(k.ctx) }()
 	go k.accept()
 
-	wait := k.clientWait()
+	wait := k.runnerWait()
 	detached := time.Now()
 	// endBy is set once the keeper ended the agent by itself. The agent's end may never arrive, for
 	// example when the state folder is gone, so the keeper waits for it only until endBy.
@@ -389,7 +389,7 @@ func (k *keeper) run() int {
 			if gone || !endBy.IsZero() {
 				break
 			}
-			// An hour without any client: the agent ends as a stop ends it. endNow runs once, and
+			// An hour without any runner: the agent ends as a stop ends it. endNow runs once, and
 			// the next pass waits until endBy.
 			selfEnd()
 			continue
@@ -413,9 +413,9 @@ func (k *keeper) run() int {
 	return k.finish()
 }
 
-func (k *keeper) clientWait() time.Duration {
-	if k.handoff.ClientWait > 0 {
-		return k.handoff.ClientWait
+func (k *keeper) runnerWait() time.Duration {
+	if k.handoff.RunnerWait > 0 {
+		return k.handoff.RunnerWait
 	}
 	return keeperClientWait
 }
@@ -442,9 +442,9 @@ func (k *keeper) wake() {
 	}
 }
 
-// endNow ends the agent at once, as a stop does. The keeper keeps the end as the client's ack. Once
-// the agent is gone or handed over, EndNow is only the client's word that it took that end: a stop
-// then would release the start a second time and report a second end, which a client could read
+// endNow ends the agent at once, as a stop does. The keeper keeps the end as the runner's ack. Once
+// the agent is gone or handed over, EndNow is only the runner's word that it took that end: a stop
+// then would release the start a second time and report a second end, which a runner could read
 // before the keeper ends and take for a failed handover (issue 1882).
 func (k *keeper) endNow() {
 	k.mu.Lock()
@@ -516,8 +516,8 @@ func (k *keeper) serve(raw net.Conn) {
 	k.mu.Lock()
 	previous := k.conn
 	k.conn = conn
-	// The filter's frames switch to the new client together with the connection, so that a frame of
-	// the previous client counts for neither (issue 1876).
+	// The filter's frames switch to the new runner together with the connection, so that a frame of
+	// the previous runner counts for neither (issue 1876).
 	k.filter.attach(attach.GetSecrets().GetSecrets(), attach.GetContinuesHandoff())
 	k.dropReportsLocked(attach.GetReportsTaken())
 	attached := &keeperv1.Attached{
@@ -530,7 +530,7 @@ func (k *keeper) serve(raw net.Conn) {
 	conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attached{Attached: attached}})
 	for _, report := range k.reports {
 		if length, ok := k.screenLengths[report.GetSequence()]; ok {
-			// The report names the frames of this client that screened it (issue 1876).
+			// The report names the frames of this runner that screened it (issue 1876).
 			report = proto.CloneOf(report)
 			report.SecretFrames = k.filter.framesHeld(length)
 		}
@@ -538,7 +538,7 @@ func (k *keeper) serve(raw net.Conn) {
 	}
 	for _, id := range k.toolOrder {
 		frame := k.tools[id].frame
-		// A replacement client must not repeat an action on a live page.
+		// A replacement runner must not repeat an action on a live page.
 		if frame.GetToolCall().GetRequest().GetBrowserTab() == nil {
 			conn.push(frame)
 		}
@@ -601,8 +601,8 @@ func (k *keeper) serve(raw net.Conn) {
 }
 
 // innerState reads the session's identifier, whether the agent is idle, and the numbers of the
-// requests that wait in the session. The client names those numbers in its inventory, so that the
-// server keeps them open across the client's restart (permissions design, "Where this part meets
+// requests that wait in the session. The runner names those numbers in its inventory, so that the
+// server keeps them open across the runner's restart (permissions design, "Where this part meets
 // the other parts").
 func (k *keeper) innerState() (*string, bool, []uint64) {
 	if k.inner == nil {
@@ -630,8 +630,8 @@ func (k *keeper) innerState() (*string, bool, []uint64) {
 }
 
 // attachedCommandsLocked names the newest commands that fit into one Attached frame, as copies. A
-// command's outcome is named only when the client took every report before it: taken is the
-// client's last report. Otherwise the command is named as running, and the client hands it again.
+// command's outcome is named only when the runner took every report before it: taken is the
+// runner's last report. Otherwise the command is named as running, and the runner hands it again.
 // The keeper then answers with CommandDone behind the reports that it pushes at the attach, so a
 // result still follows the events before it.
 func (k *keeper) attachedCommandsLocked(taken uint64) []*keeperv1.TakenCommand {
@@ -653,7 +653,7 @@ func (k *keeper) attachedCommandsLocked(taken uint64) []*keeperv1.TakenCommand {
 	return named
 }
 
-// dropReportsLocked forgets the reports that a client wrote into its buffer.
+// dropReportsLocked forgets the reports that a runner wrote into its buffer.
 func (k *keeper) dropReportsLocked(through uint64) {
 	dropped := 0
 	for dropped < len(k.reports) && k.reports[dropped].GetSequence() <= through {
@@ -675,8 +675,8 @@ func (k *keeper) spaceAvailable() <-chan struct{} {
 	return k.space
 }
 
-// emit keeps one report of the session for a client. The end of the session is not a report: the
-// keeper retires its start and tells the client that the group is gone.
+// emit keeps one report of the session for a runner. The end of the session is not a report: the
+// keeper retires its start and tells the runner that the group is gone.
 func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	switch report := event.GetReport().(type) {
 	case *linkv1.Event_AgentEnded:
@@ -703,7 +703,7 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	report.Sequence = k.sequence
 	if screened {
 		// The piece names the frames of the attached client that screened it, under the lock that
-		// changes the client (issue 1876).
+		// changes the runner (issue 1876).
 		report.SecretFrames = k.filter.framesHeld(length)
 		if k.screenLengths == nil {
 			k.screenLengths = make(map[uint64]int)
@@ -722,17 +722,17 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 func (k *keeper) emitEnd(event *linkv1.Event, reason linkv1.AgentReportReason, before bool) (uint64, error) {
 	number, err := k.inner.CommitRelease(event, func() (uint64, error) { return 1, nil })
 	if err == nil && number != 0 {
-		// The client reads the guard's journal under its lease after hearing the end.
+		// The runner reads the guard's journal under its lease after hearing the end.
 		// CommitRelease must finish writing and release that lease before we tell it.
 		k.ended(reason, before, event.GetAgentStartFailed().GetErrorMessage())
 	}
 	return number, err
 }
 
-// ended tells the client how the agent ended, after the proof that its group is gone. An adapter
+// ended tells the runner how the agent ended, after the proof that its group is gone. An adapter
 // that exited after the keeper closed its input for a handover saved its session, and the keeper
-// names it. Any other end after that close is a failed handover: the agent ends with "client
-// updated". An end that a client or a signal asked for while the input was closed comes first: the
+// names it. Any other end after that close is a failed handover: the agent ends with "runner
+// updated". An end that a runner or a signal asked for while the input was closed comes first: the
 // agent was stopped, and no keeper resumes it.
 func (k *keeper) ended(reason linkv1.AgentReportReason, before bool, message string) {
 	k.mu.Lock()
@@ -750,7 +750,7 @@ func (k *keeper) ended(reason linkv1.AgentReportReason, before bool, message str
 	case closed && !forced && reason == reasonExited && session != "" && k.saveHandover(session) == nil:
 		k.handedOver(session)
 	case closed:
-		k.groupGone(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED, false, "")
+		k.groupGone(linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED, false, "")
 	default:
 		k.groupGone(reason, before, message)
 	}
@@ -758,9 +758,9 @@ func (k *keeper) ended(reason linkv1.AgentReportReason, before bool, message str
 
 // saveHandover writes the handed session and the start's highest request number into its journal
 // while the keeper still holds the lease. The keeper that resumes the session after a handover
-// numbers its requests after it. A client that stops before the keeper of the current build wrote
-// its record finds the handed session in the journal, and the next client reports the agent as
-// "client updated" (finding m2 of the second conformance review of full survival).
+// numbers its requests after it. A runner that stops before the keeper of the current build wrote
+// its record finds the handed session in the journal, and the next runner reports the agent as
+// "runner updated" (finding m2 of the second conformance review of full survival).
 func (k *keeper) saveHandover(session string) error {
 	k.mu.Lock()
 	requests := k.requests
@@ -774,7 +774,7 @@ func (k *keeper) saveHandover(session string) error {
 	return writeGuardJournal(k.handoff.JournalPath, record)
 }
 
-// handedOver names the saved session to the client. Like groupGone, it lets go of the lease first.
+// handedOver names the saved session to the runner. Like groupGone, it lets go of the lease first.
 func (k *keeper) handedOver(session string) {
 	closeGuardFiles(k.lease)
 	k.mu.Lock()
@@ -787,7 +787,7 @@ func (k *keeper) handedOver(session string) {
 }
 
 // handOver ends the agent at its next idle moment with its session saved, so that a keeper of the
-// client's current build can resume the session. A second request changes nothing.
+// runner's current build can resume the session. A second request changes nothing.
 func (k *keeper) handOver() {
 	k.mu.Lock()
 	if k.handing || k.ending || k.gone != nil {
@@ -880,7 +880,7 @@ func (k *keeper) closeWhenIdle() bool {
 }
 
 // groupGone records the end of the agent after the proof that its group is gone. The keeper lets
-// go of the journal's lease first, so the client can seal its own evidence at once.
+// go of the journal's lease first, so the runner can seal its own evidence at once.
 func (k *keeper) groupGone(reason linkv1.AgentReportReason, before bool, message string) {
 	closeGuardFiles(k.lease)
 	k.mu.Lock()
@@ -963,8 +963,8 @@ func commandDone(id string, outcome linkv1.CommandOutcome) *keeperv1.KeeperFrame
 	}}
 }
 
-// CallTool relays one call of the session's tools to the client. The keeper holds the call while
-// no client is attached. A repeated try of the same call waits for the same answer.
+// CallTool relays one call of the session's tools to the runner. The keeper holds the call while
+// no runner is attached. A repeated try of the same call waits for the same answer.
 func (k *keeper) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	id := request.GetCallId()
 	if !acpIdentifier(id, 128) {
@@ -975,7 +975,7 @@ func (k *keeper) CallTool(ctx context.Context, request *linkv1.CallToolRequest) 
 	frame := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolCall{
 		ToolCall: &keeperv1.ToolCall{CallId: id, Request: call},
 	}}
-	// A frame above the limit would never reach a client, so the call is refused at once, as the
+	// A frame above the limit would never reach a runner, so the call is refused at once, as the
 	// link refuses a call larger than one of its messages. The agent reads the sentence.
 	if proto.Size(frame) > keeperFrameLimit {
 		return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, errToolsTooLarge), nil
@@ -1037,8 +1037,8 @@ func (k *keeper) answerTool(answer *keeperv1.ToolAnswer) {
 // that fetchInstructions does not try again.
 var errKeeperEnding = connect.NewError(connect.CodeFailedPrecondition, errors.New("runner: the keeper ends its agent"))
 
-// GetStartInstructions asks the client for the start's instructions. The keeper holds the
-// question while no client is attached, until it ends its agent.
+// GetStartInstructions asks the runner for the start's instructions. The keeper holds the
+// question while no runner is attached, until it ends its agent.
 func (k *keeper) GetStartInstructions(ctx context.Context, _ *linkv1.GetStartInstructionsRequest) (*linkv1.GetStartInstructionsResponse, error) {
 	k.mu.Lock()
 	if k.ending {
@@ -1079,16 +1079,16 @@ func (k *keeper) GetStartInstructions(ctx context.Context, _ *linkv1.GetStartIns
 	return nil, connect.NewError(connect.CodeUnavailable, errInstructionsMissing)
 }
 
-// keeperCheckpoints are the checkpoints that only the keeper's runner reaches. The client reaches
+// keeperCheckpoints are the checkpoints that only the keeper's agent supervisor reaches. The runner reaches
 // the others of a kept start itself, so the keeper does not relay them twice.
 var keeperCheckpoints = map[string]bool{
 	"before-prompt-write": true, "before-startup-teardown": true, "stop-latched": true,
 	"native-prompt-waits-for-editor": true, "native-steer-admitted": true,
 }
 
-var errKeeperCheckpoint = errors.New("runner: the client refused a checkpoint of the keeper")
+var errKeeperCheckpoint = errors.New("runner: the runner refused a checkpoint of the keeper")
 
-// innerCheckpoint returns the checkpoint of the keeper's runner: nil unless the client runs with
+// innerCheckpoint returns the checkpoint of the keeper's agent supervisor: nil unless the runner runs with
 // checkpoints.
 func (k *keeper) innerCheckpoint() func(context.Context, string, string, string, uint64) error {
 	if !k.handoff.Checkpoints {
@@ -1097,8 +1097,8 @@ func (k *keeper) innerCheckpoint() func(context.Context, string, string, string,
 	return k.checkpoint
 }
 
-// checkpoint relays one checkpoint of the keeper's runner to the client and waits for its answer.
-// The keeper holds the checkpoint while no client is attached, as it holds a tool call.
+// checkpoint relays one checkpoint of the keeper's agent supervisor to the runner and waits for its answer.
+// The keeper holds the checkpoint while no runner is attached, as it holds a tool call.
 func (k *keeper) checkpoint(ctx context.Context, name, agent, start string, number uint64) error {
 	if !keeperCheckpoints[name] {
 		return nil
@@ -1154,7 +1154,7 @@ func (k *keeper) forgetCheckpoint(id uint64) *keeperWait[*keeperv1.CheckpointPas
 	return wait
 }
 
-// passCheckpoint takes a client's answer to a checkpoint. A second answer changes nothing.
+// passCheckpoint takes a runner's answer to a checkpoint. A second answer changes nothing.
 func (k *keeper) passCheckpoint(passed *keeperv1.CheckpointPassed) {
 	if wait := k.forgetCheckpoint(passed.GetId()); wait != nil {
 		wait.answer = passed
@@ -1212,7 +1212,7 @@ func (c *keeperConn) write() {
 			if errors.Is(err, errKeeperFrame) {
 				// A frame that cannot be encoded within the limit never went out. It is dropped, and
 				// the connection keeps the frames behind it: one frame must never cut a keeper off
-				// from its client. Each sender bounds the frames that an agent's data can grow.
+				// from its runner. Each sender bounds the frames that an agent's data can grow.
 				continue
 			}
 			if err != nil {
@@ -1243,7 +1243,7 @@ func (c *keeperConn) done() bool {
 	}
 }
 
-// withRoots gives a reopened checkout the root commits that the client read when it opened the
+// withRoots gives a reopened checkout the root commits that the runner read when it opened the
 // folder, so that the keeper's start report carries them (issue 2033).
 func withRoots(checkout *folders.Reserved, roots []string) *folders.Reserved {
 	if checkout != nil {

@@ -24,7 +24,7 @@ func renamedIn(t *testing.T, scan *linkv1.ArchitectureScan, from, to string) *li
 	return out
 }
 
-// signedShop is the shop's scan with a signature for each file, as the client's scan gives one.
+// signedShop is the shop's scan with a signature for each file, as the runner's scan gives one.
 func signedShop() *linkv1.ArchitectureScan {
 	scan := shopScan()
 	for _, f := range scan.Files {

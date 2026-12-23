@@ -1,4 +1,4 @@
-// The test runs that the testing client carries out on runners. Stage 2, part 11.
+// The test runs that runners carry out. Stage 2, part 11.
 syntax = "proto3";
 
 package lgtm.v1;
@@ -240,7 +240,7 @@ message TestPart {
   // The identifier of the part.
   string id = 1;
   // The runner.
-  string client_id = 2;
+  string runner_id = 2;
   // The part's state.
   TestPartState state = 3;
   // The items of the part.
@@ -328,7 +328,7 @@ message TestResult {
   // The item's output. Absent for an item that passed.
   optional string output = 7;
   // The runner.
-  string client_id = 8;
+  string runner_id = 8;
 }
 
 // TestResultOutcome is how one item ended. It mirrors the link's TestItemOutcome.

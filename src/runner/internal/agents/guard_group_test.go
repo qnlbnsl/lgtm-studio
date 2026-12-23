@@ -11,11 +11,11 @@ import (
 )
 
 // TestSprint9GuardClientGroupKill checks item C9-2 (issue 1804) with real processes. A kill of
-// the client's whole process group leaves the supervisor, which ends the agent's group and writes
-// the proof. When every process dies at once, the next client proves the group gone by counting.
-// When only the supervisor and the client die, the next client names the agent that still runs.
+// the runner's whole process group leaves the supervisor, which ends the agent's group and writes
+// the proof. When every process dies at once, the next runner proves the group gone by counting.
+// When only the supervisor and the runner die, the next runner names the agent that still runs.
 //
-// Each case starts a real client, supervisor, guard, adapter and child from this binary, and
+// Each case starts a real runner, supervisor, guard, adapter and child from this binary, and
 // waits for real process exits, so it takes a few seconds.
 func TestSprint9GuardClientGroupKill(t *testing.T) {
 	// Serial. Each case kills whole process groups and checks the host process table for survivors.
@@ -28,17 +28,17 @@ func TestSprint9GuardClientGroupKill(t *testing.T) {
 	start := func(t *testing.T) (guardFixture, guardFixtureRecord, int, int, int) {
 		t.Helper()
 		fixture := newGuardFixture(t)
-		client := fixture.startClient(t)
+		client := fixture.startRunner(t)
 		fixture.awaitStartup(t)
 		record := fixture.guardedRecord(t)
 		adapter, child := fixture.requireGroup(t, record, client)
 		own, err := unix.Getpgid(client)
 		if err != nil || own != client || own == unix.Getpgrp() {
-			t.Fatal("the fixture client must lead a process group of its own")
+			t.Fatal("the fixture runner must lead a process group of its own")
 		}
 		supervisor, err := unix.Getpgid(record.SupervisorPID)
 		if err != nil || supervisor != record.SupervisorPID {
-			t.Fatal("the supervisor must lead a process group of its own, not the client's")
+			t.Fatal("the supervisor must lead a process group of its own, not the runner's")
 		}
 		return fixture, record, client, adapter, child
 	}
@@ -55,12 +55,12 @@ func TestSprint9GuardClientGroupKill(t *testing.T) {
 		return err
 	}
 
-	t.Run("the client's whole group", func(t *testing.T) {
+	t.Run("the runner's whole group", func(t *testing.T) {
 		fixture, record, client, adapter, child := start(t)
 		kill(t, -client)
 		fixture.requireRecovery(t, adapter, child, record.GuardPID)
 		if !fixture.readRecord(t).GroupGone {
-			t.Fatal("the supervisor must write the proof after its client died")
+			t.Fatal("the supervisor must write the proof after its runner died")
 		}
 	})
 
@@ -70,15 +70,15 @@ func TestSprint9GuardClientGroupKill(t *testing.T) {
 		kill(t, -record.GroupID)
 		kill(t, -client)
 		if err := recovered(t, fixture); err != nil {
-			t.Fatalf("the next client must prove the empty group gone by counting, got %v", err)
+			t.Fatalf("the next runner must prove the empty group gone by counting, got %v", err)
 		}
 		fixture.requireGone(t, adapter, child, record.GuardPID)
 		if !fixture.readRecord(t).GroupGone {
-			t.Fatal("the next client must save the proof that it counted")
+			t.Fatal("the next runner must save the proof that it counted")
 		}
 	})
 
-	t.Run("only the supervisor and the client", func(t *testing.T) {
+	t.Run("only the supervisor and the runner", func(t *testing.T) {
 		fixture, record, client, adapter, _ := start(t)
 		defer kill(t, -record.GroupID)
 		kill(t, record.SupervisorPID)
@@ -90,10 +90,10 @@ func TestSprint9GuardClientGroupKill(t *testing.T) {
 		var running *EarlierAgentRunning
 		if !errors.As(err, &running) || running.AgentID != record.AgentID || running.StartID != record.StartID ||
 			running.Group != record.GroupID || !errors.Is(err, errGuardUnproved) {
-			t.Fatalf("the next client must name the agent, the start and the group that still run, got %v", err)
+			t.Fatalf("the next runner must name the agent, the start and the group that still run, got %v", err)
 		}
 		if !fixture.live(adapter) || fixture.readRecord(t).GroupGone {
-			t.Fatal("the next client must leave the running group alone and write no proof")
+			t.Fatal("the next runner must leave the running group alone and write no proof")
 		}
 	})
 }
@@ -134,7 +134,7 @@ func TestSprint9GuardGroupEmpty(t *testing.T) {
 }
 
 // TestSprint9RecoverNamesEarlierAgent checks that Runner.Recover returns the named error, so the
-// client's output can name the agent, its start and its group.
+// runner's output can name the agent, its start and its group.
 func TestSprint9RecoverNamesEarlierAgent(t *testing.T) {
 	// Serial. This case changes the shared guardCensus setting.
 	boot, err := nativeGuardBoot()
@@ -153,7 +153,7 @@ func TestSprint9RecoverNamesEarlierAgent(t *testing.T) {
 		SupervisorPID: 2_000_001, SupervisorStartTime: 1, GuardPID: 2_000_002, GroupID: 2_000_002,
 		GuardStartTime: 1, BootIdentity: boot}
 	if r.saveJournal(record) != nil {
-		t.Fatal("save the earlier client's record")
+		t.Fatal("save the earlier runner's record")
 	}
 	previous := guardCensus
 	guardCensus = func(group int) ([]guardMember, error) {

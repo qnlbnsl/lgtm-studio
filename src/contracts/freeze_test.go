@@ -89,7 +89,7 @@ func TestLinkIsFrozenAtItsRevision(t *testing.T) {
 	link := strings.Join(readLines(t, "link.proto"), "\n")
 	named := regexp.MustCompile(`speaks, which is (\d+)\.`).FindAllStringSubmatch(link, -1)
 	if len(named) != 2 {
-		t.Errorf("link.proto names the revision of the client and of the server %d times with \"which is N\", want 2", len(named))
+		t.Errorf("link.proto names the revision of the runner and of the server %d times with \"which is N\", want 2", len(named))
 	}
 	for _, m := range named {
 		if n, _ := strconv.Atoi(m[1]); n != last.Revision {
@@ -203,7 +203,7 @@ func newFreezeCheck(t *testing.T) (
 	git("init", "-q")
 	write("go.mod", "module example.test/scratch\n\n"+goLine+"\n", 0o644)
 	write("scratch.go", "package scratch\n", 0o644)
-	// The gate also checks the scripted agent of the client, which the pattern ./... skips.
+	// The gate also checks the scripted agent of the runner, which the pattern ./... skips.
 	write("src/runner/runnertest/testdata/scripted-agent/main.go", "package main\n\nfunc main() {}\n", 0o644)
 	write("scripts/check-go.sh", string(script), 0o755)
 	write("scripts/go-test-pool.sh", string(pool), 0o755)

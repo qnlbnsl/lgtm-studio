@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentRole, AgentService, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, type ThreadItemSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -10,11 +10,11 @@ import { serveWebsite, test } from './support/repository-server';
 
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const machine = { id: 'team-machine', name: 'Team machine', state: ClientState.ONLINE, agentLimit: 6 };
-const folder = { id: 'team-folder', clientId: machine.id, resolvedPath: '/fixture/team' };
+const machine = { id: 'team-machine', name: 'Team machine', state: RunnerState.ONLINE, agentLimit: 6 };
+const folder = { id: 'team-folder', runnerId: machine.id, resolvedPath: '/fixture/team' };
 const repository = { id: 'team-repo', name: 'Team repository', folders: [folder] };
-const project = { id: 'team-project', name: 'Team project', leadAgentId: 'team-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Team lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 2n };
+const project = { id: 'team-project', name: 'Team project', leadAgentId: 'team-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Team lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 2n };
 const worker = { ...lead, id: 'team-worker', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id, state: AgentState.WORKING,
   activeTurn: 1n, threadRevision: 1n, assignmentLabel: 'Build the file view', task: 'Apply the operating rules.\n\nBuild the file view.', branch: 'build/file-view' };
 const reviewer = { ...lead, id: 'team-reviewer', name: 'Reviewer 1', role: AgentRole.REVIEWER, startedByAgentId: lead.id, state: AgentState.STOPPED, task: 'Review the file view.' };
@@ -62,8 +62,8 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

@@ -66,15 +66,15 @@ func TestRevisionTwoRunAnnouncement(t *testing.T) {
 			}
 
 			leg.refuse <- peerError(connect.CodeFailedPrecondition, refusalKey, "link_revision_mismatch")
-			result := receiveNow(t, done, "the client did not return after the revision refusal")
+			result := receiveNow(t, done, "the runner did not return after the revision refusal")
 			if result.outcome != RunRecoveryStop || result.err != nil {
-				t.Error("the client did not return RunRecoveryStop without an error after the revision refusal")
+				t.Error("the runner did not return RunRecoveryStop without an error after the revision refusal")
 			}
 			if result.err != nil {
 				f.checkOutput(t, result.err.Error())
 			}
 			time.Sleep(15 * time.Second)
-			requireEmpty(t, f.peer.opens, "the client retried a signed revision refusal")
+			requireEmpty(t, f.peer.opens, "the runner retried a signed revision refusal")
 			refusals := 0
 			for _, line := range f.diagnostics(t) {
 				if line.Msg == "link_refused" && line.Code == "link_revision_mismatch" {
@@ -82,13 +82,13 @@ func TestRevisionTwoRunAnnouncement(t *testing.T) {
 				}
 			}
 			if refusals != 1 {
-				t.Fatal("the client did not report exactly one signed revision refusal")
+				t.Fatal("the runner did not report exactly one signed revision refusal")
 			}
 
 			store := mustOpen(t, f.opts.Folder, StoreOptions{})
 			wantNext := store.Next()
 			if err := store.Close(); err != nil {
-				t.Fatal("could not close the store before restarting the client")
+				t.Fatal("could not close the store before restarting the runner")
 			}
 			if wantNext <= 4 {
 				t.Fatal("the first run did not append a fresh report")
@@ -226,7 +226,7 @@ func TestRevisionTwoWaitingPrefix(t *testing.T) {
 			requireRevisionTwoBareHeartbeat(t, first, 0)
 			requireRevisionTwoRetainedEvent(t, first, 1)
 			first.send(t, ackEvent(1))
-			if receiveNow(t, acked, "the client did not persist the first acknowledgement") != 1 {
+			if receiveNow(t, acked, "the runner did not persist the first acknowledgement") != 1 {
 				t.Fatal("the first acknowledgement discarded the wrong event")
 			}
 			requireRevisionTwoRetainedEvent(t, first, 2)
@@ -320,7 +320,7 @@ func requireRevisionTwoRetainedEvent(t *testing.T, leg *wireLeg, want uint64) {
 	t.Helper()
 	read := receiveNow(t, leg.read(), "the waiting stream did not replay the next retained event")
 	event := read.frame.GetEvent()
-	if read.err != nil || event.GetNumber() != want || event.GetFacts().GetClientVersion() != "retained" {
+	if read.err != nil || event.GetNumber() != want || event.GetFacts().GetRunnerVersion() != "retained" {
 		t.Fatalf("the waiting stream replayed event %d, want retained event %d", event.GetNumber(), want)
 	}
 }
@@ -343,7 +343,7 @@ func requireRevisionTwoApprovalReports(t *testing.T, f *runPeerFixture, leg *wir
 			t.Fatalf("approval sent event %d, want fresh event %d", event.GetNumber(), next)
 		}
 		switch {
-		case !facts && event.GetFacts().GetClientVersion() == f.opts.Version:
+		case !facts && event.GetFacts().GetRunnerVersion() == f.opts.Version:
 			facts = true
 		case !inventory && event.GetHarnessesFound() != nil && hasFixtureInventory(event.GetHarnessesFound()):
 			inventory = true

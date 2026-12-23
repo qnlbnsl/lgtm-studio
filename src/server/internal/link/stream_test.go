@@ -45,7 +45,7 @@ type streamTestOptions struct {
 	wrap          func(http.Handler) http.Handler
 	clientOptions []connect.ClientOption
 	timeout       time.Duration
-	clientWindow  int
+	runnerWindow  int
 }
 
 func steadyWire(t *testing.T, f *handshakeFixture, opts streamTestOptions) linkv1connect.LinkServiceClient {
@@ -75,8 +75,8 @@ func steadyWire(t *testing.T, f *handshakeFixture, opts streamTestOptions) linkv
 	server.Start()
 	t.Cleanup(server.Close)
 	client := handshakeHTTPClient(t)
-	if opts.clientWindow > 0 {
-		client.Transport.(*http.Transport).HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: opts.clientWindow}
+	if opts.runnerWindow > 0 {
+		client.Transport.(*http.Transport).HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: opts.runnerWindow}
 	}
 	return linkv1connect.NewLinkServiceClient(client, server.URL, opts.clientOptions...)
 }
@@ -740,7 +740,7 @@ func TestBlockedMachineEndsStream(t *testing.T) {
 		return err == nil, err
 	}})
 	f.startRunner(t)
-	openSteady(t, f, steadyWire(t, f, streamTestOptions{controls: controls, timeout: 200 * time.Millisecond, clientWindow: 65535}), m.ID, key, 1)
+	openSteady(t, f, steadyWire(t, f, streamTestOptions{controls: controls, timeout: 200 * time.Millisecond, runnerWindow: 65535}), m.ID, key, 1)
 	p := f.current(t, m.ID)
 	releaseWriter()
 	storetest.Receive(t, "the blocked HTTP/2 command write hitting its deadline", failed)

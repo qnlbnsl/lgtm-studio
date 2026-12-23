@@ -49,7 +49,7 @@ type adapterLaunch struct {
 	// Tools holds the runner's tool-server definition for the profiles that use it at launch.
 	Tools *acpToolServer `json:",omitempty"`
 	// SignIn is the harness folder and the secret of a start's or a description's sign-in, which
-	// the guard takes only from here (harness_home.go). Only the client's runner sets it.
+	// the guard takes only from here (harness_home.go). Only the runner's agent supervisor sets it.
 	SignIn *harnessSignIn `json:",omitempty"`
 	// Sandbox is the sandbox of the launch (sandbox_launch.go).
 	Sandbox *sandboxLaunch `json:",omitempty"`
@@ -268,7 +268,7 @@ func readAdapterDirectory(path string, limit int) ([]string, error) {
 
 func (c *adapterCache) prepareRoot() error {
 	// The cache of the pinned bubblewrap or of Codex is a folder of the adapter cache, which a new
-	// client has not made yet when its first probe finds no system bubblewrap (rule 7).
+	// runner has not made yet when its first probe finds no system bubblewrap (rule 7).
 	if err := os.Mkdir(filepath.Dir(c.root), 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
@@ -602,13 +602,13 @@ type adapterCacheHooks struct {
 }
 
 // WithAdapterCacheHooks supplies a local transport and a resolution observer to the adapter
-// cache of a runner constructed with the returned context. Tests use it; the client does not.
+// cache of an agent supervisor constructed with the returned context. Tests use it; the runner does not.
 func WithAdapterCacheHooks(ctx context.Context, openArchive func(context.Context, string) (io.ReadCloser, error), onResolve func(install bool)) context.Context {
 	return context.WithValue(ctx, adapterCacheHooksKey{}, adapterCacheHooks{openArchive: openArchive, onResolve: onResolve})
 }
 
 // AdapterFixturePin names a local archive and its two members in place of the release pin of
-// this host. Tests use it; the client does not.
+// this host. Tests use it; the runner does not.
 type AdapterFixturePin struct {
 	Asset, Version                                string
 	ArchiveSHA256, AdapterSHA256, CompanionSHA256 [32]byte

@@ -50,7 +50,7 @@ func newRunPeerFixture(t *testing.T, p protocol) *runPeerFixture {
 	peer, client, server, credential := newWirePeer(t, p)
 	folder, _ := newState(t)
 	log := new(reportLog)
-	oldClient, oldProbes := newRunLinkClient, runReportProbes
+	oldRunner, oldProbes := newRunLinkClient, runReportProbes
 	newRunLinkClient = func(enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
 		return client, func() {}, nil
 	}
@@ -60,7 +60,7 @@ func newRunPeerFixture(t *testing.T, p protocol) *runPeerFixture {
 		return sysinfo.Load{CPUPercent: 17, MemoryPercent: 31}, nil
 	}
 	t.Cleanup(func() {
-		newRunLinkClient, runReportProbes = oldClient, oldProbes
+		newRunLinkClient, runReportProbes = oldRunner, oldProbes
 	})
 	return &runPeerFixture{
 		peer: peer, log: log,
@@ -82,16 +82,16 @@ func (f *runPeerFixture) start(t *testing.T) (context.CancelFunc, <-chan runResu
 func (f *runPeerFixture) next(t *testing.T, limit time.Duration) *wireLeg {
 	t.Helper()
 	if limit == 0 {
-		return receiveNow(t, f.peer.opens, "the client did not start the expected stream")
+		return receiveNow(t, f.peer.opens, "the runner did not start the expected stream")
 	}
-	return receiveWithin(t, f.peer.opens, limit, "the client did not reconnect within the expected window")
+	return receiveWithin(t, f.peer.opens, limit, "the runner did not reconnect within the expected window")
 }
 
 func (f *runPeerFixture) stop(t *testing.T, done <-chan runResult, wantErr error) runResult {
 	t.Helper()
-	result := receiveNow(t, done, "the client did not return after it was stopped")
+	result := receiveNow(t, done, "the runner did not return after it was stopped")
 	if result.outcome != RunStopped || !errors.Is(result.err, wantErr) {
-		t.Error("the client did not return RunStopped with the expected error")
+		t.Error("the runner did not return RunStopped with the expected error")
 	}
 	if result.err != nil {
 		f.checkOutput(t, result.err.Error())
@@ -194,7 +194,7 @@ func wantCommandResult(t *testing.T, result *linkv1.CommandResult, cmd *linkv1.C
 func fixtureFactsPayload(t *testing.T, version string) []byte {
 	t.Helper()
 	raw, err := encodeReport(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_Facts{
-		Facts: &linkv1.Facts{Cores: 2, ClientVersion: version},
+		Facts: &linkv1.Facts{Cores: 2, RunnerVersion: version},
 	}})
 	if err != nil {
 		t.Fatal("could not encode the fixture facts")
@@ -210,7 +210,7 @@ func eventOnLeg(t *testing.T, leg *wireLeg) *linkv1.Event {
 			return event
 		}
 		if msg.GetHeartbeat() == nil {
-			t.Fatal("the client sent an unexpected frame before its next event")
+			t.Fatal("the runner sent an unexpected frame before its next event")
 		}
 		leg.send(t, ackHeartbeat())
 	}
@@ -237,7 +237,7 @@ func TestRetryStopsForVerifiedRemoval(t *testing.T) {
 					challenge := signer.challenge(leg.hello(t), fixedServerNonce)
 					challenge.GetChallenge().ServerSignature[0] ^= 1
 					leg.send(t, challenge)
-					read := receiveNow(t, leg.read(), "the client kept open a stream with a wrong server key")
+					read := receiveNow(t, leg.read(), "the runner kept open a stream with a wrong server key")
 					if read.err == nil || read.frame != nil {
 						t.Errorf("wrong-key attempt %d disclosed a frame after the invalid challenge", i+1)
 					}
@@ -250,7 +250,7 @@ func TestRetryStopsForVerifiedRemoval(t *testing.T) {
 				leg = f.next(t, 15*time.Second)
 				for _, line := range f.diagnostics(t) {
 					if line.Msg == "link_refused" && line.Code == "unknown_machine" {
-						t.Error("the client reported removal before verifying a challenge")
+						t.Error("the runner reported removal before verifying a challenge")
 					}
 				}
 				f.welcome(t, leg, runWelcome(approvedApproval, 3, 0))
@@ -266,7 +266,7 @@ func TestRetryStopsForVerifiedRemoval(t *testing.T) {
 				leg.refuse <- peerError(connect.CodeFailedPrecondition, refusalKey, "unknown_machine", keyText)
 				f.stop(t, done, nil)
 				time.Sleep(15 * time.Second)
-				requireEmpty(t, f.peer.opens, "the client dialled again after the verified removal")
+				requireEmpty(t, f.peer.opens, "the runner dialled again after the verified removal")
 
 				var wrongKey, removed int
 				for _, line := range f.diagnostics(t) {
@@ -281,7 +281,7 @@ func TestRetryStopsForVerifiedRemoval(t *testing.T) {
 					}
 				}
 				if wrongKey != 1 || removed != 1 {
-					t.Errorf("the client logged %d server-key mismatches and %d verified removals, want one each", wrongKey, removed)
+					t.Errorf("the runner logged %d server-key mismatches and %d verified removals, want one each", wrongKey, removed)
 				}
 			})
 		})
@@ -299,14 +299,14 @@ func removalNoticeContinues(t *testing.T, leg *wireLeg, revision uint64) {
 			break
 		}
 		if frame.GetEvent() == nil && frame.GetHeartbeat() == nil {
-			t.Fatal("the client did not answer the removal notice")
+			t.Fatal("the runner did not answer the removal notice")
 		}
 	}
 	time.Sleep(10 * time.Second)
 	frame := leg.next(t)
 	beat := frame.GetHeartbeat()
 	if beat == nil || beat.CpuPercent != nil || beat.MemoryPercent != nil {
-		t.Fatal("the client did not continue with a bare heartbeat after the notice")
+		t.Fatal("the runner did not continue with a bare heartbeat after the notice")
 	}
 	leg.send(t, ackHeartbeat())
 }
@@ -334,7 +334,7 @@ func TestRetryResumesAfterEventGap(t *testing.T) {
 				for i, version := range []string{"two", "three"} {
 					n := uint64(i + 2)
 					event := eventOnLeg(t, second)
-					if event.GetNumber() != n || event.GetFacts().GetClientVersion() != version {
+					if event.GetNumber() != n || event.GetFacts().GetRunnerVersion() != version {
 						t.Errorf("the new stream did not replay saved event %d from the server's committed prefix", n)
 					}
 					second.send(t, ackEvent(n))
@@ -370,7 +370,7 @@ func TestRetryReportsOnApprovalAndOutage(t *testing.T) {
 		firstBeat := time.Now()
 		first.send(t, ackHeartbeat())
 		saved := eventOnLeg(t, first)
-		if saved.GetNumber() != 1 || saved.GetFacts().GetClientVersion() != "standing backlog" {
+		if saved.GetNumber() != 1 || saved.GetFacts().GetRunnerVersion() != "standing backlog" {
 			t.Fatal("the waiting stream did not send the saved event")
 		}
 		first.send(t, ackEvent(1))
@@ -391,7 +391,7 @@ func TestRetryReportsOnApprovalAndOutage(t *testing.T) {
 			}
 			switch {
 			case event.GetFacts() != nil:
-				seenFacts = event.GetFacts().GetClientVersion() == f.opts.Version
+				seenFacts = event.GetFacts().GetRunnerVersion() == f.opts.Version
 			case event.GetHarnessesFound() != nil:
 				seenInventory = hasFixtureInventory(event.GetHarnessesFound())
 			}
@@ -400,7 +400,7 @@ func TestRetryReportsOnApprovalAndOutage(t *testing.T) {
 		}
 		approvedBeat := first.read()
 		time.Sleep(10*time.Second - time.Nanosecond)
-		requireEmpty(t, approvedBeat, "the client sent another heartbeat before its 10-second cadence")
+		requireEmpty(t, approvedBeat, "the runner sent another heartbeat before its 10-second cadence")
 		time.Sleep(time.Nanosecond)
 		read := receiveNow(t, approvedBeat, "the approved stream missed its heartbeat")
 		beat = read.frame.GetHeartbeat()
@@ -413,10 +413,10 @@ func TestRetryReportsOnApprovalAndOutage(t *testing.T) {
 
 		// Withhold every response after the event acknowledgements.
 		time.Sleep(20*time.Second - time.Nanosecond)
-		requireEmpty(t, first.closed, "the client closed the silent stream before 30 seconds")
+		requireEmpty(t, first.closed, "the runner closed the silent stream before 30 seconds")
 		requireEmpty(t, f.peer.opens, "the silent stream overlapped a new attempt")
 		time.Sleep(time.Nanosecond)
-		receiveNow(t, first.closed, "the client did not close the stream after 30 seconds of silence")
+		receiveNow(t, first.closed, "the runner did not close the stream after 30 seconds of silence")
 		outage := time.Now()
 		for range 4 {
 			leg := f.next(t, 15*time.Second)
@@ -434,7 +434,7 @@ func TestRetryReportsOnApprovalAndOutage(t *testing.T) {
 			}
 		}
 		if len(buffered) != 3 {
-			t.Fatalf("the client buffered %d events during the outage, want 3 facts", len(buffered))
+			t.Fatalf("the runner buffered %d events during the outage, want 3 facts", len(buffered))
 		}
 		f.peer.prove(t, recovery, hello)
 		recovery.send(t, welcomeFrame(runWelcome(approvedApproval, 2, 3)))
@@ -454,7 +454,7 @@ func TestRetryReportsOnApprovalAndOutage(t *testing.T) {
 			if event.GetNumber() != n {
 				t.Errorf("the recovered stream sent event %d, want %d", event.GetNumber(), n)
 			}
-			freshFacts = freshFacts || event.GetFacts().GetClientVersion() == f.opts.Version
+			freshFacts = freshFacts || event.GetFacts().GetRunnerVersion() == f.opts.Version
 			freshInventory = freshInventory || hasFixtureInventory(event.GetHarnessesFound())
 			recovery.send(t, ackEvent(n))
 		}
@@ -547,7 +547,7 @@ func TestRetryFailureExitsAndKeepsStore(t *testing.T) {
 					f.stop(t, done, tc.wantErr)
 				}
 				time.Sleep(15 * time.Second)
-				requireEmpty(t, f.peer.opens, "the client dialled after a store fault")
+				requireEmpty(t, f.peer.opens, "the runner dialled after a store fault")
 				if !bytes.Equal(readBytes(t, f.file()), before) {
 					t.Error("the fault changed the saved store")
 				}
@@ -558,7 +558,7 @@ func TestRetryFailureExitsAndKeepsStore(t *testing.T) {
 					}
 				}
 				if len(errorsLogged) != 1 {
-					t.Fatalf("the client logged %d errors for a store fault, want one", len(errorsLogged))
+					t.Fatalf("the runner logged %d errors for a store fault, want one", len(errorsLogged))
 				}
 				line := errorsLogged[0]
 				if tc.finalCode != "" && (line.Msg != "link_stopped" || line.Code != tc.finalCode) {
@@ -736,15 +736,15 @@ func TestSessionAcceptsImmediateAck(t *testing.T) {
 		receiveNow(t, held, "the receive worker did not hold the delayed acknowledgement")
 		close(failSecond)
 		receiveWithin(t, retired, 30*time.Second, "the send failure did not cancel the first stream")
-		requireEmpty(t, f.peer.opens, "the client dialled while the retired receive worker was still running")
+		requireEmpty(t, f.peer.opens, "the runner dialled while the retired receive worker was still running")
 		close(releaseRetired)
 		synctest.Wait()
-		requireEmpty(t, acked, "the client applied an acknowledgement from a retired stream")
+		requireEmpty(t, acked, "the runner applied an acknowledgement from a retired stream")
 
 		second := f.next(t, time.Second)
 		f.welcome(t, second, runWelcome(approvedApproval, 2, 1))
 		event := eventOnLeg(t, second)
-		if event.GetNumber() != 2 || event.GetFacts().GetClientVersion() != "two" {
+		if event.GetNumber() != 2 || event.GetFacts().GetRunnerVersion() != "two" {
 			t.Fatal("the second stream did not replay the failed unacknowledged event")
 		}
 		second.send(t, ackEvent(2))

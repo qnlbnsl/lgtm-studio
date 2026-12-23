@@ -12,7 +12,7 @@ import (
 )
 
 // The gate runs through the lead's tools and the owner's existing design approval.
-// The paired client, its checkout and three mockup records can take more than 20 seconds.
+// The paired runner, its checkout and three mockup records can take more than 20 seconds.
 func TestSprintPlanningWaitsForDesignApproval(t *testing.T) {
 	t.Parallel()
 	f := newRestHFixture(t)

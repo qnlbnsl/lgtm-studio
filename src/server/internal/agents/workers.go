@@ -374,7 +374,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	var accountID string
 	var sameVendor bool
 	if s.modelPolicy != nil {
-		if err = modelpolicy.CheckClient(ctx, tx, machineID, false); err != nil {
+		if err = modelpolicy.CheckRunner(ctx, tx, machineID, false); err != nil {
 			return StartedWorker{}, errWorkerChoice
 		}
 		req, e := modelpolicy.WorkRequest(request.Role, request.WorkArea, request.Complexity, request.RequiredCapabilities)
@@ -1496,7 +1496,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	}
 	if branch != nil {
 		if worktree != nil {
-			// Carry the original attachment separately. The client may recover
+			// Carry the original attachment separately. The runner may recover
 			// only this agent's own saved worktree on the recorded branch.
 			start.CheckoutRecovery = &linkv1.CheckoutRecovery{
 				AgentId: agentID, Branch: *branch, WorktreePath: *worktree,

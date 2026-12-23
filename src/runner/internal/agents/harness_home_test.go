@@ -58,7 +58,7 @@ func signInEnvValue(env []string, name string) (string, bool) {
 }
 
 // TestGuardTakesSignInNamesOnlyFromTheLaunch checks rule 28: the guard takes CLAUDE_CONFIG_DIR,
-// CODEX_HOME and CLAUDE_CODE_OAUTH_TOKEN only from the client's launch, never from the service's
+// CODEX_HOME and CLAUDE_CODE_OAUTH_TOKEN only from the runner's launch, never from the service's
 // environment, not even when the environment declares them.
 func TestGuardTakesSignInNamesOnlyFromTheLaunch(t *testing.T) {
 	t.Parallel()
@@ -142,7 +142,7 @@ func TestGuardTakesSignInNamesOnlyFromTheLaunch(t *testing.T) {
 }
 
 // TestAgentHarnessHomeStaysPerAgent checks rules 22 to 24: each agent gets harness-homes/<agent id>
-// in the state folder with mode 0700, the same folder at every start, and the client writes nothing
+// in the state folder with mode 0700, the same folder at every start, and the runner writes nothing
 // into it.
 func TestAgentHarnessHomeStaysPerAgent(t *testing.T) {
 	t.Parallel()
@@ -170,7 +170,7 @@ func TestAgentHarnessHomeStaysPerAgent(t *testing.T) {
 	}
 	entries, err := os.ReadDir(home)
 	if err != nil || len(entries) != 1 {
-		t.Fatalf("the client wrote into the harness folder: %v", entries)
+		t.Fatalf("the runner wrote into the harness folder: %v", entries)
 	}
 	for _, agent := range []string{"", "..", "../escape", "0190a0b0/0000", "describe-1234", "agent\x00"} {
 		if _, err := agentHarnessHome(state, agent); err == nil {

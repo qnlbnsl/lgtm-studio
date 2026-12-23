@@ -4,7 +4,7 @@
 import { HomeService } from '@lgtm/api/addons';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -15,17 +15,17 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'cc-machine', name: 'Center machine', state: ClientState.ONLINE, agentLimit: 6 };
-const folder = { id: 'cc-folder', clientId: machine.id, resolvedPath: '/fixture/center-alpha' };
-const otherFolder = { id: 'cc-other-folder', clientId: machine.id, resolvedPath: '/fixture/center-beta' };
+const machine = { id: 'cc-machine', name: 'Center machine', state: RunnerState.ONLINE, agentLimit: 6 };
+const folder = { id: 'cc-folder', runnerId: machine.id, resolvedPath: '/fixture/center-alpha' };
+const otherFolder = { id: 'cc-other-folder', runnerId: machine.id, resolvedPath: '/fixture/center-beta' };
 const repository = { id: 'cc-repo', name: 'Center repository', folders: [folder, otherFolder] };
-const project = { id: 'cc-project', name: 'Center project', leadAgentId: 'cc-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const project = { id: 'cc-project', name: 'Center project', leadAgentId: 'cc-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
 // A second project of the repository has its own folder, lead and workers, and the repository has an agent with a worker.
-const other = { id: 'cc-other', name: 'Second project', leadAgentId: 'cc-other-lead', repositoryId: repository.id, folderId: otherFolder.id, clientId: machine.id };
-const archived = { id: 'cc-archived', name: 'Archived project', leadAgentId: 'cc-archived-lead', clientId: machine.id,
+const other = { id: 'cc-other', name: 'Second project', leadAgentId: 'cc-other-lead', repositoryId: repository.id, folderId: otherFolder.id, runnerId: machine.id };
+const archived = { id: 'cc-archived', name: 'Archived project', leadAgentId: 'cc-archived-lead', runnerId: machine.id,
   repositoryId: 'cc-removed', removedRepositoryName: 'Former repository', folderId: 'former-folder', archived: true, kind: ProjectKind.WORK };
-const repositoryProject = { id: 'cc-repo-project', name: 'Center repository', leadAgentId: 'cc-repo-agent', repositoryId: repository.id, folderId: folder.id, clientId: machine.id, kind: ProjectKind.REPOSITORY };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const repositoryProject = { id: 'cc-repo-project', name: 'Center repository', leadAgentId: 'cc-repo-agent', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id, kind: ProjectKind.REPOSITORY };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 // Sixty workers: one works, two are idle, and the rest have stopped. The one at work is far down the server's order.
 const workers = Array.from({ length: 60 }, (_, i) => ({
   ...lead, id: `cc-worker-${i + 1}`, name: `Builder ${i + 1}`, role: AgentRole.BUILDER, startedByAgentId: lead.id,
@@ -40,7 +40,7 @@ const teams = [lead, otherLead].map((agent, i) => ({
   id: agent.id, leadAgentId: agent.id, projectId: agent.projectId, name: i === 0 ? 'Alpha team' : 'Beta team',
 }));
 const requests = [workers[7]!, otherWorkers[1]!].map((agent, i) => ({
-  id: `cc-question-${i}`, agentId: agent.id, projectId: agent.projectId, clientId: machine.id, state: RequestState.OPEN,
+  id: `cc-question-${i}`, agentId: agent.id, projectId: agent.projectId, runnerId: machine.id, state: RequestState.OPEN,
   body: { case: 'question' as const, value: { message: i === 0 ? 'Alpha release date' : 'Beta rollout region' } },
 }));
 const usageGroups = [{ key: project.id, amount: { tokens: 12000n } }, { key: other.id, amount: { tokens: 40000n } }];
@@ -92,8 +92,8 @@ async function peer(pageOrigin: string) {
         ] } } };
         await untilAborted(signal);
       });
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

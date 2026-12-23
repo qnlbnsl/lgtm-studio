@@ -12,7 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// countReconnects runs an enrolled client against a peer that refuses every stream before Welcome, for the
+// countReconnects runs an enrolled runner against a peer that refuses every stream before Welcome, for the
 // window, and returns the number of connection attempts the peer saw.
 func countReconnects(t *testing.T, delays []time.Duration, window time.Duration) int64 {
 	t.Helper()
@@ -31,14 +31,14 @@ func countReconnects(t *testing.T, delays []time.Duration, window time.Duration)
 	case <-time.After(window):
 	case <-done:
 		cancel()
-		t.Fatal("the client stopped while the server refused its streams")
+		t.Fatal("the runner stopped while the server refused its streams")
 	}
 	seen := attempts.Load()
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("the client did not stop after cancellation")
+		t.Fatal("the runner did not stop after cancellation")
 	}
 	return seen
 }
@@ -51,14 +51,14 @@ func TestAppReconnectDelays(t *testing.T) {
 		t.Parallel()
 		// With a delay of 50 milliseconds, two seconds hold about forty attempts. The production delays allow two.
 		if seen := countReconnects(t, []time.Duration{50 * time.Millisecond}, 2*time.Second); seen < 8 {
-			t.Fatalf("the client made %d connection attempts in two seconds with a delay of 50 milliseconds, want at least 8", seen)
+			t.Fatalf("the runner made %d connection attempts in two seconds with a delay of 50 milliseconds, want at least 8", seen)
 		}
 	})
 	t.Run("nil keeps the production delays", func(t *testing.T) {
 		t.Parallel()
 		// The production attempts start at 0, 1 and 3 seconds, so a window of 2.2 seconds sees exactly two.
 		if seen := countReconnects(t, nil, 2200*time.Millisecond); seen != 2 {
-			t.Fatalf("the client made %d connection attempts in 2.2 seconds with the production delays, want 2", seen)
+			t.Fatalf("the runner made %d connection attempts in 2.2 seconds with the production delays, want 2", seen)
 		}
 	})
 }

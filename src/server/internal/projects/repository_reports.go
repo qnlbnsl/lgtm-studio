@@ -11,8 +11,8 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -108,23 +108,23 @@ func creationFolderFacts(facts *linkv1.FolderFacts, name, root string) *webv1.Fo
 	return translated
 }
 
-// A home-relative workspace is expanded by the authenticated client. Its reported folder must
+// A home-relative workspace is expanded by the authenticated runner. Its reported folder must
 // still be a direct child of the workspace, with the relative components requested by the owner.
 func reportedCreationPath(resolved, root, name string) bool {
-	if !clientpath.CleanAbsolute(resolved) || clientpath.Base(resolved) != name {
+	if !runnerpath.CleanAbsolute(resolved) || runnerpath.Base(resolved) != name {
 		return false
 	}
 	if root == "~" {
 		return true
 	}
 	if relative, ok := strings.CutPrefix(root, "~/"); ok {
-		parent := clientpath.Dir(resolved)
-		if clientpath.Windows(resolved) {
+		parent := runnerpath.Dir(resolved)
+		if runnerpath.Windows(resolved) {
 			parent = strings.ReplaceAll(parent, "\\", "/")
 		}
 		return strings.HasSuffix(parent, "/"+relative)
 	}
-	return clientpath.Dir(resolved) == root
+	return runnerpath.Dir(resolved) == root
 }
 
 func repositoryReportFailure(refusal linkv1.RepositoryRefusal) string {

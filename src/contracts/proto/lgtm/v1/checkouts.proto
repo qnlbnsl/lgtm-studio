@@ -110,9 +110,9 @@ message Checkout {
   // The checked-out branch. Absent for a detached head.
   optional string branch = 4;
   // The machine that holds the checkout.
-  string client_id = 5;
+  string runner_id = 5;
   // The machine's name.
-  string client_name = 6;
+  string runner_name = 6;
   // The agent that works in the checkout. Absent without one.
   optional string agent_id = 7;
   // The ref that the branch compares with. Absent without one.
@@ -920,11 +920,11 @@ message RepositoryInventory {
   RepositorySetupRead setup_read = 17;
   reserved 18;
   reserved "basic_setup";
-  // True when the client supports the isolated import branch.
+  // True when the runner supports the isolated import branch.
   bool isolated_setup = 19;
   // Existing local branch, if present. Never adopt a branch by name alone.
   string import_tip = 20;
-  // The client supports checked local delivery and found no Git remotes.
+  // The runner supports checked local delivery and found no Git remotes.
   bool local_import_delivery = 21;
   // The validated owner/name of a matching GitHub fetch and push destination.
   string import_github_repository = 22;
@@ -941,7 +941,7 @@ message RepositoryInventory {
   // Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
   uint32 tests = 28;
   uint32 screen_files = 29;
-  // Set by the server on a reply to the website. The client does not send it.
+  // Set by the server on a reply to the website. The runner does not send it.
   repeated ImportPartEstimate estimates = 30;
 }
 

@@ -111,7 +111,7 @@ func TestNativePermissionEndsWhenItsToolCompletes(t *testing.T) {
 }
 
 // TestInteractiveHookDelivery checks the delivery of messages through hooks and the gate's edges
-// with the real guard, the built client program and the stand-in program. The test plays the
+// with the real guard, the built runner program and the stand-in program. The test plays the
 // program's hooks itself through the hook program while a typed turn runs (a WAIT prompt), and
 // interrupts the stand-in afterwards so that it draws its empty editor again.
 //

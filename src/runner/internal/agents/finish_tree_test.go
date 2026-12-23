@@ -11,7 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
 
-// TestFinishTreeOnlyForTheHead is issue 1173: the client names the tree of a finish's commit only
+// TestFinishTreeOnlyForTheHead is issue 1173: the runner names the tree of a finish's commit only
 // when the commit is the head of the worker's checkout. A commit that the checkout holds but that
 // is not its head gets no tree, so the server's gate refuses the finish, even when that older tree
 // passed its tests.

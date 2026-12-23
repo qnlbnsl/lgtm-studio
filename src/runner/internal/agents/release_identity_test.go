@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// TestReleaseAfterRestartRequiresTheStartsGitIdentity is issue 1783: a client that rebuilds a start
+// TestReleaseAfterRestartRequiresTheStartsGitIdentity is issue 1783: a runner that rebuilds a start
 // from its guard journal after a restart reports the first commit of the unborn checkout only when
 // the checkout still has the Git identity that the start saw. A changed device number alone does
 // not refuse after a restart of the machine, and still refuses without one.
@@ -72,7 +72,7 @@ func TestReleaseAfterRestartRequiresTheStartsGitIdentity(t *testing.T) {
 			if unix.Fstat(int(held.Dir.Fd()), &stat) != nil {
 				t.Fatal("could not read the checkout's folder")
 			}
-			// The record goes through the journal, as a restarted client reads it.
+			// The record goes through the journal, as a restarted runner reads it.
 			path := filepath.Join(t.TempDir(), "start.json")
 			if writeGuardJournal(path, guardJournal{
 				AgentID: "agent", StartID: "start", Phase: guardCleanupPending, CheckoutPath: held.Path,

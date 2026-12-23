@@ -94,14 +94,14 @@ export function stateWord(state: SignInMachineState): { word: string; tone: 'suc
     default: return { word: t('signins.state.not_checked'), tone: null, dot: 'idle' };
   }
 }
-export function accountStateWord(account: SignIn, clientId: string): ReturnType<typeof stateWord> {
+export function accountStateWord(account: SignIn, runnerId: string): ReturnType<typeof stateWord> {
   if (!account.enabled) return { word: t('service.sub_state.turned_off'), tone: null, dot: 'idle' };
-  switch (registryIssue(account, clientId)) {
+  switch (registryIssue(account, runnerId)) {
     case 'auth': return { word: t('signins.state.auth_required'), tone: 'error', dot: 'failed' };
     case 'check': return { word: t('signins.state.check_failed'), tone: 'warn', dot: 'waiting' };
     case 'preparing': return { word: t('signins.state.preparing_profile'), tone: null, dot: 'waiting' };
     case 'profile': return { word: t('signins.state.missing_chat_profile'), tone: 'warn', dot: 'waiting' };
-    default: return stateWord(stateOn(account, clientId));
+    default: return stateWord(stateOn(account, runnerId));
   }
 }
 
@@ -118,7 +118,7 @@ const ATTEMPT_WORD: Partial<Record<SignInAttemptState, string>> = {
 
 function describedHarness(m: Machine, harness: string): boolean {
   const scope = captureSession();
-  return !!scope && (currentChoices(scope) ?? []).some((c) => c.clientId === m.id && c.harness === harness);
+  return !!scope && (currentChoices(scope) ?? []).some((c) => c.runnerId === m.id && c.harness === harness);
 }
 
 /** True when a machine's scan found the harness, or the machine described it before a scan reported it missing. */
@@ -219,8 +219,8 @@ function limitWindows(limits: LimitView[]) {
 }
 
 function MachineAccountRow({ s, scope, account, now }: { s: State; scope: SessionScope; account: AccountView; now: number }) {
-  const name = machineName(s, account.clientId);
-  const machine = byId(s.machines, account.clientId);
+  const name = machineName(s, account.runnerId);
+  const machine = byId(s.machines, account.runnerId);
   const missing = machine && harnessMissing(machine, account.harness, describedHarness(machine, account.harness));
   const restriction = accountRestriction(account, now);
   const clear = useClearRestriction(scope, account, restriction);
@@ -381,7 +381,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
       </div>
       <div class="c-state">
         {x.enabled && restriction && <RestrictionStatus restriction={restriction} />}
-        {x.attempt && (!x.registryId || x.attempt.state !== SignInAttemptState.SIGNED_IN || verifiedOn(x, x.attempt.clientId)) && <AttemptSummary attempt={x.attempt} />}
+        {x.attempt && (!x.registryId || x.attempt.state !== SignInAttemptState.SIGNED_IN || verifiedOn(x, x.attempt.runnerId)) && <AttemptSummary attempt={x.attempt} />}
         {!x.enabled ? <span class="row" style="gap:6px"><i class="dot idle" /><span>{t('service.sub_state.turned_off')}</span></span>
           : machines.map((m) => { const w = machineWord(m);
             return <span key={m.id} class="row" style="gap:6px" data-machine={m.id}>
@@ -456,7 +456,7 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
   const own = started && attempt?.id === started.id ? attempt : started;
   const current = own ?? (device && attempt && attemptOpen(attempt) ? attempt : undefined);
   const running = !!current && attemptOpen(current);
-  const start = async (signInId: string, clientId: string) => {
+  const start = async (signInId: string, runnerId: string) => {
     if (!scope || starting.current || (running && !error)) return;
     starting.current = true;
     setPending(true);
@@ -469,7 +469,7 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
       setMethods([]);
       setOutput([]);
       sequence.current = 0;
-      const begun = await startMachineSignIn(scope, signInId, clientId, method);
+      const begun = await startMachineSignIn(scope, signInId, runnerId, method);
       if (!begun) return;
       // Closing the dialog does not end an attempt. A late start reply belongs to the sign-in
       // watch, which keeps the attempt and its eventual outcome visible after this hook unmounts.
@@ -524,7 +524,7 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
       if (mounted.current && scope.isCurrent()) setError(reason(e));
     });
   };
-  // Closing a dialog stops following its private terminal, but the client keeps exchanging the
+  // Closing a dialog stops following its private terminal, but the runner keeps exchanging the
   // sign-in. Its outcome arrives through the sign-in watch and remains visible in the list.
   const leave = () => { follow.current?.abort(); };
   const panel = own && !device ? { stop, write, output, running, resize: (cols: number, rows: number) => enqueue({ cols, rows }) } : undefined;
@@ -555,7 +555,7 @@ function TerminalAttempt({ terminal, harness, signIn, account, retry }: {
   </div>}<SignInPanel key={own?.id} terminal={terminal.panel} address={terminal.address}
     registry={harness === 'registry'} guided={usesAuthorizationCode(harness)} harness={harness === 'registry' ? account : harness === 'antigravity' ? t('signins.google') : harnessName(harness)} retry={retry} error={failure}
     success={own?.state === SignInAttemptState.SIGNED_IN}
-    account={(own && signIn && machineEntry(signIn, own.clientId)?.account) || account} /></>;
+    account={(own && signIn && machineEntry(signIn, own.runnerId)?.account) || account} /></>;
 }
 
 /** The button that ends a waiting device sign-in. */
@@ -680,7 +680,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
     if (made) setAdded(made.id);
     return made?.id;
   };
-  const attempt = signIn?.attempt?.clientId === machine ? signIn.attempt : undefined;
+  const attempt = signIn?.attempt?.runnerId === machine ? signIn.attempt : undefined;
   const verified = !!signIn && verifiedOn(signIn, machine);
   const inTerminal = !verified && !terminal.device && !!(terminal.own || terminal.error || terminal.pending);
   const attemptBusy = attemptOpen(attempt) || terminal.pending || terminal.running;
@@ -877,7 +877,7 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   for (let n = 2; nameProblem(suggested, harness, rows) === 'taken'; n++) suggested = `${name} ${n}`;
   const label = customName ?? suggested;
   const problem = registryId && !made && !signIn && nameProblem(label, harness, rows);
-  const own = signIn?.attempt?.clientId === machine ? signIn.attempt : undefined;
+  const own = signIn?.attempt?.runnerId === machine ? signIn.attempt : undefined;
   const terminal = useAttempt(scope, own, harness, registryId ? SignInMethod.REGISTRY : machineMethod(harness));
   const [pending, setPending] = useState<AgentWay | null>(null);
   const [error, setError] = useState('');
@@ -914,7 +914,7 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   };
   const where = d.thisComputer ? t('setup.agents.on_this_computer') : t('setup.agents.on_machine', { machine: m?.name ?? '' });
   // The sign-in on the computer is one account, so another account signs in anew. Claude Code's is left out until the
-  // client can give an agent the session without signing out the owner's login folder (issue 2099).
+  // runner can give an agent the session without signing out the owner's login folder (issue 2099).
   const existing = !registryId && !another && (harness === 'antigravity' || harness === 'codex');
   const way = (icon: string, title: string, detail: string, action: string, which: AgentWay) => <li class="gs-row">
     <span class="gs-tile"><Icon name={icon} size={15} /></span>
@@ -935,8 +935,8 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
     </button>
   </>}>
     {registryId && !inTerminal && s.machines.length > 1 && <div class="field">
-      <label for="registry-client">{t('service.add_subscription.machine')}</label>
-      <select class="select" id="registry-client" value={machine} disabled={busy}
+      <label for="registry-runner">{t('service.add_subscription.machine')}</label>
+      <select class="select" id="registry-runner" value={machine} disabled={busy}
         onChange={(event) => { setMachine(event.currentTarget.value); setError(''); }}>
         {s.machines.map((client) => <option key={client.id} value={client.id} disabled={client.status !== 'online'}>{client.name}</option>)}
       </select>
@@ -1041,7 +1041,7 @@ function SubscriptionSignIn({ s, d, scope, x }: { s: State; d: DialogState; scop
   const [error, setError] = useState('');
   const antigravity = x.harness === 'antigravity';
   // An attempt belongs to one machine, so the dialog of another machine does not take it up.
-  const own = x.attempt?.clientId === machine ? x.attempt : undefined;
+  const own = x.attempt?.runnerId === machine ? x.attempt : undefined;
   const terminal = useAttempt(scope, own, x.harness);
   const m = byId(candidates, machine);
   const close = () => { terminal.leave(); act.closeDialog(); };
@@ -1128,12 +1128,12 @@ registerDialog('sign-in-remove', RemoveSignIn);
  * The owner's pick holds while it is in the list, and otherwise the preferred one is chosen. Without the service, or
  * for a harness whose sign-ins the server does not hold yet, nothing is chosen.
  */
-export function useLeadSignIn(harness: string, clientId: string, picked: string | undefined): { rows: SignIn[]; id: string | undefined; shown: boolean } {
+export function useLeadSignIn(harness: string, runnerId: string, picked: string | undefined): { rows: SignIn[]; id: string | undefined; shown: boolean } {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
-  const own = useMemo(() => ofHarness(rows, harness).filter((x) => x.enabled && usableOn(x, clientId)), [rows, harness, clientId]);
+  const own = useMemo(() => ofHarness(rows, harness).filter((x) => x.enabled && usableOn(x, runnerId)), [rows, harness, runnerId]);
   const shown = !!scope && signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
-  const id = own.some((x) => x.id === picked) ? picked : preferredOn(rows, harness, clientId)?.id;
+  const id = own.some((x) => x.id === picked) ? picked : preferredOn(rows, harness, runnerId)?.id;
   return { rows: own, id: shown ? id : undefined, shown };
 }
 /** The menu of the lead's sign-in in New project. */
@@ -1148,16 +1148,16 @@ export function LeadSignInMenu({ lead, onPick, trigger }: {
 
 // ---- the note of a refused start ------------------------------------------------------------------------
 /** The note of a start that the harness refused: it names the sign-in and opens it, and offers "Sign in on {machine}". */
-export function RefusedStartNote({ s, signInId, clientId }: { s: State; signInId: string; clientId: string }) {
+export function RefusedStartNote({ s, signInId, runnerId }: { s: State; signInId: string; runnerId: string }) {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
   const x = rows.find((y) => y.id === signInId);
   if (!x) return null;
-  const machine = machineName(s, clientId);
+  const machine = machineName(s, runnerId);
   return <div class="callout warn" role="note" aria-label={t('signins.refused_note_label')}>
     <Icon name="key-round" size={15} />
     <span class="grow">{t('signins.refused_note', { name: <a class="link" href={href('/harnesses?sign-in=' + x.id)}>{x.name}</a>, machine })}</span>
-    <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: clientId })}>{t('signins.sign_in_on', { machine })}</button>
+    <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: runnerId })}>{t('signins.sign_in_on', { machine })}</button>
   </div>;
 }
 

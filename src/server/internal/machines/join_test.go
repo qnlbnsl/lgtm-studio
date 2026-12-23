@@ -58,7 +58,7 @@ func requireRefusal(t *testing.T, what string, err error, want machines.Refusal)
 // expire moves the token's expiry into the past.
 func (e *tokEnv) expire(t *testing.T, id string) {
 	t.Helper()
-	storetest.Exec(t, e.obs, `UPDATE client_join_tokens SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, id)
+	storetest.Exec(t, e.obs, `UPDATE runner_join_tokens SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, id)
 }
 
 // revoke revokes the token and leaves its machine alone.
@@ -89,7 +89,7 @@ type state struct {
 func (e *tokEnv) snapshot(t *testing.T, tokenID string) state {
 	t.Helper()
 	s := state{machines: e.machineCount(t), tokens: e.tokenCount(t), feedHead: e.feedHead(t)}
-	if storetest.Scalar[int64](t, e.obs, "SELECT count(*) FROM client_join_tokens WHERE id = $1", tokenID) == 1 {
+	if storetest.Scalar[int64](t, e.obs, "SELECT count(*) FROM runner_join_tokens WHERE id = $1", tokenID) == 1 {
 		row := e.row(t, tokenID)
 		s.row = &row
 	}
@@ -112,7 +112,7 @@ func (e *tokEnv) holdToken(t *testing.T, id string) (tx pgx.Tx, release func()) 
 	if err != nil {
 		t.Fatalf("beginning the hold failed: %v", err)
 	}
-	if _, err := tx.Exec(t.Context(), `SELECT 1 FROM client_join_tokens WHERE id = $1 FOR UPDATE`, id); err != nil {
+	if _, err := tx.Exec(t.Context(), `SELECT 1 FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, id); err != nil {
 		t.Fatalf("locking the token row failed: %v", err)
 	}
 	done := false
@@ -191,7 +191,7 @@ func TestRedeemCreatesWaitingMachine(t *testing.T) {
 	var machineSaved, tokenSaved bool
 	for _, entry := range e.feed(t) {
 		machineSaved = machineSaved || (entry.Topic == "machines" && entry.Key == joined.MachineID && entry.Change == "saved")
-		tokenSaved = tokenSaved || (entry.Topic == "client_join_tokens" && entry.Key == tok.ID && entry.Change == "saved")
+		tokenSaved = tokenSaved || (entry.Topic == "runner_join_tokens" && entry.Key == tok.ID && entry.Change == "saved")
 	}
 	if !machineSaved {
 		t.Error("the feed holds no saved row of the new machine")
@@ -296,7 +296,7 @@ func TestRedeemRefusals(t *testing.T) {
 		}},
 		{"expired at the very instant", machines.RefusalExpired, func(t *testing.T, e *tokEnv, tok machines.NewToken, msg *linkv1.JoinToken) machines.Redemption {
 			// "At or before the clock" is expired: an expiry of now is no longer valid.
-			storetest.Exec(t, e.obs, `UPDATE client_join_tokens SET expires_at = clock_timestamp() WHERE id = $1`, tok.ID)
+			storetest.Exec(t, e.obs, `UPDATE runner_join_tokens SET expires_at = clock_timestamp() WHERE id = $1`, tok.ID)
 			return use(msg, key)
 		}},
 		{"revoked", machines.RefusalRevoked, func(t *testing.T, e *tokEnv, tok machines.NewToken, msg *linkv1.JoinToken) machines.Redemption {
@@ -475,7 +475,7 @@ func TestRedeemConcurrentUses(t *testing.T) {
 		t.Parallel()
 		e := newTokEnv(t, loopbackURL)
 		tok, msg := e.create(t, machines.TokenOptions{})
-		storetest.Exec(t, e.obs, `UPDATE client_join_tokens SET expires_at = clock_timestamp() + interval '2 seconds' WHERE id = $1`, tok.ID)
+		storetest.Exec(t, e.obs, `UPDATE runner_join_tokens SET expires_at = clock_timestamp() + interval '2 seconds' WHERE id = $1`, tok.ID)
 		first := e.mustRedeem(t, msg, keyOf(0x31), "box")
 
 		tx, release := e.holdToken(t, tok.ID)
@@ -483,7 +483,7 @@ func TestRedeemConcurrentUses(t *testing.T) {
 		waitForWaiters(t, tx, 1)
 		storetest.Poll(t, "the expiry to pass", func() bool {
 			var passed bool
-			err := tx.QueryRow(t.Context(), `SELECT clock_timestamp() > expires_at FROM client_join_tokens WHERE id = $1`, tok.ID).Scan(&passed)
+			err := tx.QueryRow(t.Context(), `SELECT clock_timestamp() > expires_at FROM runner_join_tokens WHERE id = $1`, tok.ID).Scan(&passed)
 			return err == nil && passed
 		})
 		release()

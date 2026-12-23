@@ -407,7 +407,7 @@ func TestStopAllCancelsListAndWaitingPart(t *testing.T) {
 	}
 }
 
-// A client that restarts during a part reports it as interrupted (rule 47).
+// A runner that restarts during a part reports it as interrupted (rule 47).
 func TestInterruptedJobAfterRestart(t *testing.T) {
 	// Serial. Stopping the job can kill its running process group.
 	state := t.TempDir()
@@ -423,7 +423,7 @@ func TestInterruptedJobAfterRestart(t *testing.T) {
 	first.mu.Lock()
 	for _, event := range first.events {
 		if event.GetTestPartEnded() != nil {
-			t.Errorf("a stopping client reported the end of its part")
+			t.Errorf("a stopping runner reported the end of its part")
 		}
 	}
 	first.mu.Unlock()
@@ -432,7 +432,7 @@ func TestInterruptedJobAfterRestart(t *testing.T) {
 	fixtureRunner(t, state, source, second, nil)
 	ended := second.ended(t, job, 10*time.Second)
 	if ended.GetFault() != linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED {
-		t.Fatalf("the restarted client reported %v", ended.GetFault())
+		t.Fatalf("the restarted runner reported %v", ended.GetFault())
 	}
 	waitFor(t, func() bool {
 		_, err := os.Stat(filepath.Join(state, "tests", "jobs", job))

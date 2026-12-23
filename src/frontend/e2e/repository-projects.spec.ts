@@ -6,7 +6,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectMergeState, ProjectService, type ProjectSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInService } from '@lgtm/api/signins';
@@ -18,10 +18,10 @@ import { serveWebsite, test } from './support/repository-server';
 type ProjectRecord = MessageInitShape<typeof ProjectSchema>;
 type AgentRecord = MessageInitShape<typeof AgentSchema>;
 const exact = { exact: true };
-const machine = { id: 'worktree-machine', name: 'Worktree machine', state: ClientState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
-const folder = { id: 'worktree-folder', clientId: machine.id, resolvedPath: '/checkouts/shop' };
+const machine = { id: 'worktree-machine', name: 'Worktree machine', state: RunnerState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
+const folder = { id: 'worktree-folder', runnerId: machine.id, resolvedPath: '/checkouts/shop' };
 const repository = { id: 'worktree-repository', name: 'Shop', mainBranch: 'main', folders: [folder] };
-const base = { repositoryId: repository.id, folderId: folder.id, clientId: machine.id, kind: ProjectKind.WORK, mergeTarget: 'main' };
+const base = { repositoryId: repository.id, folderId: folder.id, runnerId: machine.id, kind: ProjectKind.WORK, mergeTarget: 'main' };
 const waiting: ProjectRecord = {
   ...base, id: 'waiting-project', name: 'Search page', goal: 'Add a search page.', leadAgentId: 'waiting-lead',
   branch: 'lgtm/search-page-a1b2c3',
@@ -36,7 +36,7 @@ const archived: ProjectRecord = {
   branch: 'lgtm/old-docs-0a0b0c', archived: true,
 };
 const lead = (project: ProjectRecord, state: AgentState, more: Partial<AgentRecord> = {}): AgentRecord => ({
-  id: project.leadAgentId!, name: 'Project lead', role: AgentRole.PROJECT_LEAD, projectId: project.id!, clientId: machine.id,
+  id: project.leadAgentId!, name: 'Project lead', role: AgentRole.PROJECT_LEAD, projectId: project.id!, runnerId: machine.id,
   harness: 'claude', state, threadRevision: 1n, startedAt: timestampFromMs(Date.UTC(2026, 11, 1, 8)), ...more,
 });
 const worktree = '/checkouts/worktrees/waiting-lead';
@@ -64,8 +64,8 @@ async function servePeer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -215,7 +215,7 @@ projectsTest('New project sends the merge target and names the branch of the new
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
   const call = peer.createProject.calls[0]!;
   expect(call.body).toMatchObject({
-    clientId: machine.id, repositoryId: repository.id, goal: 'Ship the wishlist.', mergeTarget: 'release/next', signInId: claude.signIn.id,
+    runnerId: machine.id, repositoryId: repository.id, goal: 'Ship the wishlist.', mergeTarget: 'release/next', signInId: claude.signIn.id,
   });
   const project: ProjectRecord = {
     ...base, id: 'wishlist-project', name: 'Ship the wishlist', goal: 'Ship the wishlist.', leadAgentId: 'wishlist-lead',

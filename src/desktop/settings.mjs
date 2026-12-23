@@ -65,7 +65,7 @@ export function readSettings({ here, userData, resources, packaged = false, env 
       passwordFile: env.LGTM_DESKTOP_PASSWORD_FILE || local.passwordFile || '',
     };
   }
-  if (configured) throw new Error('Use the client or dedicated profile to open an existing website.');
+  if (configured) throw new Error('Use the runner or dedicated profile to open an existing website.');
   if (profile === 'compose') {
     if (packaged && !existsSync(join(here, 'single-node.sh'))) {
       throw new Error('This profile uses Docker Compose. Open it with the development launcher or configure the dedicated website. Its saved data has been preserved.');
@@ -73,7 +73,7 @@ export function readSettings({ here, userData, resources, packaged = false, env 
     return { profile, role: 'single', url: desktopURL(), data: legacy, runnerDir: join(legacy, 'runner'),
       passwordFile: join(legacy, 'website.password') };
   }
-  if (profile !== 'local') throw new Error('Choose the local, client, dedicated or compose desktop profile.');
+  if (profile !== 'local') throw new Error('Choose the local, runner, dedicated or compose desktop profile.');
   const role = env.LGTM_DESKTOP_ROLE || local.role || 'single';
   if (!['single', 'server', 'both'].includes(role)) throw new Error('Choose the single, server or both role for a local host.');
   const data = stateDirectory('native');

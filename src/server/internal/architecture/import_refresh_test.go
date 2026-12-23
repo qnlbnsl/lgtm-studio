@@ -129,7 +129,7 @@ func TestImportRefreshSQLite(t *testing.T) {
 		if err := proto.Unmarshal(saved, got); err != nil || got.GetRemaining().GetRevision() != "later" || len(got.Remaining.Cells) != 0 || !got.Remaining.Delivery {
 			t.Fatal(got, err)
 		}
-		// The client has merged, but the server has not heard the result.
+		// The runner has merged, but the server has not heard the result.
 		if _, err := tx.Exec(ctx, `UPDATE projects SET import_status=2,import_checked_commit='';
  INSERT INTO link_commands VALUES('cmd',NULL,clock_timestamp() + interval '20 seconds');
  INSERT INTO project_merges(project_id,state,target,requested_at,machine_id,operation_id,command_id)

@@ -348,7 +348,7 @@ func runGitCommand(cmd *exec.Cmd, session bool) error {
 	return cmd.Run()
 }
 
-// FindGit returns the resolved absolute path of the Git program on the client's search path, or
+// FindGit returns the resolved absolute path of the Git program on the runner's search path, or
 // an empty string.
 func FindGit() string {
 	path, err := exec.LookPath("git")

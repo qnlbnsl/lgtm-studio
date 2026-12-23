@@ -64,7 +64,7 @@ type elicitationField struct {
 	choices bool
 	options []elicitationOption
 	// own says that the field is the owner's own text of the question named by question. Both
-	// pinned adapters mark it with _meta.jetbrains.air.customAnswer for an AIR client.
+	// pinned adapters mark it with _meta.jetbrains.air.customAnswer for an AIR runner.
 	own      bool
 	question string
 }

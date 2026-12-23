@@ -8,16 +8,16 @@
 // The order of events. The server alone decides what was applied.
 // - In replay the server writes the machine's mark in the same transaction as event effects and
 //   result settlements. Admission can also advance the mark under the rules in link.proto.
-// - Welcome.last_event_number is the durable replay mark. The client checks the mark's range
-//   before adding one or changing history. The client compares the Welcome mark with the
+// - Welcome.last_event_number is the durable replay mark. The runner checks the mark's range
+//   before adding one or changing history. The runner compares the Welcome mark with the
 //   counters it sent in Hello for that attempt and coordinates the write with any local appends.
-//   - From the acknowledged number through the last number, inclusive, the client validates
+//   - From the acknowledged number through the last number, inclusive, the runner validates
 //     needed retained rows, forgets the covered prefix and replays the suffix in order.
-//   - The client validates retained rows as a replay would before deleting them. If a retained
-//     row fails, the client stops and leaves the file unchanged. With a mark above the last
-//     number, the client deletes the retained events and sets next to the mark plus one in one
-//     write. The client keeps its receipts and credentials.
-//   - With a mark below the acknowledged number, the client ends the stream and dials again
+//   - The runner validates retained rows as a replay would before deleting them. If a retained
+//     row fails, the runner stops and leaves the file unchanged. With a mark above the last
+//     number, the runner deletes the retained events and sets next to the mark plus one in one
+//     write. The runner keeps its receipts and credentials.
+//   - With a mark below the acknowledged number, the runner ends the stream and dials again
 //     without applying the mark.
 // - The machine may hand over up to 32 events ahead of Welcome or the latest acknowledgement.
 // - Only the current stream's events count. The server ignores an event of another stream.
@@ -32,7 +32,7 @@
 //     that mark, whatever the report holds. Nothing is applied again.
 //   - A number above the next one is a gap and receives no acknowledgement. The server ends
 //     this stream with `failed_precondition` and the reason event_gap, whatever the report holds.
-//     After redial the client replays the retained suffix above the mark of a Welcome it can apply.
+//     After redial the runner replays the retained suffix above the mark of a Welcome it can apply.
 //   - At the next number, and only there, the server checks the report's value rules and applies
 //     a valid, eligible report. It consumes an absent, unknown, invalid or approval-blocked report
 //     without applying it. This covers a zero byte in a string, a value above its limit and an
@@ -41,7 +41,7 @@
 // - Bad numbers, undecodable frames, failed writes and obsolete streams receive no acknowledgement.
 // - There is one outbox per machine identifier. The retained floor is the first retained number,
 //   or next when the queue is empty. A missing history file starts empty when the key and identity
-//   are intact. Unreadable or damaged history still stops the client. The existing log line and
+//   are intact. Unreadable or damaged history still stops the runner. The existing log line and
 //   exit status for each case still apply.
 // - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts,
 //   HarnessesFound and AgentStarts as new events after the retained suffix when numbers are
@@ -188,7 +188,7 @@ func (IsolationState) EnumDescriptor() ([]byte, []int) {
 type Event struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Event numbers range from 1 through 2^63 - 1. Each ordinary append uses the next number,
-	// and reconciliation can advance the next number. A client never sends a number outside
+	// and reconciliation can advance the next number. A runner never sends a number outside
 	// that range, and the server refuses it with `invalid_argument`.
 	Number uint64 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
 	// When the machine made the report, by its own clock. The server orders nothing by it, and it
@@ -938,7 +938,7 @@ func (x *EventAck) GetThrough() uint64 {
 
 // Facts describe the machine, as the machine reports them. The server displays reported
 // facts and uses the root from fresh approved Facts as the expected root for creation.
-// The client and server check the root again under the rules of MakeRepository.
+// The runner and server check the root again under the rules of MakeRepository.
 type Facts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The operating system, such as "Linux" or "macOS". At most 64 bytes.
@@ -948,12 +948,12 @@ type Facts struct {
 	// The memory of the machine in bytes. The website shows it in gigabytes of 2^30 bytes,
 	// rounded to the nearest whole number.
 	MemoryBytes uint64 `protobuf:"varint,3,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	// The version of the client program. At most 64 bytes.
-	ClientVersion string `protobuf:"bytes,4,opt,name=client_version,json=clientVersion,proto3" json:"client_version,omitempty"`
+	// The version of the runner program. At most 64 bytes.
+	RunnerVersion string `protobuf:"bytes,4,opt,name=runner_version,json=runnerVersion,proto3" json:"runner_version,omitempty"`
 	// The display path of the workspace under the user's home, such as "~/projects".
 	// Empty for a workspace outside the home. At most 256 bytes.
 	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	// How many agents the machine may run at once, from 1 to 8,192. By default the client
+	// How many agents the machine may run at once, from 1 to 8,192. By default the runner
 	// reserves the first complete 256 mebibytes and counts two agents for each remaining
 	// complete block of that size. It uses four when the memory size is unknown.
 	AgentLimit uint32 `protobuf:"varint,6,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`
@@ -962,7 +962,7 @@ type Facts struct {
 	RepositoryRoot *string `protobuf:"bytes,7,opt,name=repository_root,json=repositoryRoot,proto3,oneof" json:"repository_root,omitempty"`
 	// The machine's processor architecture, such as amd64 or arm64. Stage 2, part 11.
 	Arch *string `protobuf:"bytes,8,opt,name=arch,proto3,oneof" json:"arch,omitempty"`
-	// The result of the probe of the machine's sandbox. Absent before the client probed.
+	// The result of the probe of the machine's sandbox. Absent before the runner probed.
 	// Stage 2, part 12.
 	Isolation     *Isolation `protobuf:"bytes,9,opt,name=isolation,proto3,oneof" json:"isolation,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1020,9 +1020,9 @@ func (x *Facts) GetMemoryBytes() uint64 {
 	return 0
 }
 
-func (x *Facts) GetClientVersion() string {
+func (x *Facts) GetRunnerVersion() string {
 	if x != nil {
-		return x.ClientVersion
+		return x.RunnerVersion
 	}
 	return ""
 }
@@ -1063,7 +1063,7 @@ func (x *Facts) GetIsolation() *Isolation {
 }
 
 // Isolation is the result of the probe of a machine's sandbox. The server refuses Facts whose
-// isolation has an unspecified kind or state, or names outside the bounds. The client sends Facts
+// isolation has an unspecified kind or state, or names outside the bounds. The runner sends Facts
 // again when memory_high changed by more than a tenth. Stage 2, part 12.
 type Isolation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1080,7 +1080,7 @@ type Isolation struct {
 	Limits *IsolationLimits `protobuf:"bytes,5,opt,name=limits,proto3,oneof" json:"limits,omitempty"`
 	// Whether the private network of each agent works.
 	PrivateNetwork IsolationState `protobuf:"varint,6,opt,name=private_network,json=privateNetwork,proto3,enum=lgtm.link.v1.IsolationState" json:"private_network,omitempty"`
-	// Whether the client can run Codex under Seatbelt at restricted permission levels
+	// Whether the runner can run Codex under Seatbelt at restricted permission levels
 	// without nesting a second sandbox. Only a working Seatbelt probe may report true.
 	CodexExternalSandbox bool `protobuf:"varint,7,opt,name=codex_external_sandbox,json=codexExternalSandbox,proto3" json:"codex_external_sandbox,omitempty"`
 	unknownFields        protoimpl.UnknownFields
@@ -1342,10 +1342,10 @@ type Harness struct {
 	// version could not be read.
 	Version *string `protobuf:"bytes,2,opt,name=version,proto3,oneof" json:"version,omitempty"`
 	// The path of the harness's program, at most 1,024 bytes. Absent when the harness runs from the
-	// client's cache of pinned parts. Stage 2, part 10.
+	// runner's cache of pinned parts. Stage 2, part 10.
 	Path *string `protobuf:"bytes,3,opt,name=path,proto3,oneof" json:"path,omitempty"`
-	// True when this client can hold the harness's own program in a keeper on this machine: the
-	// client's build has a proven native lifecycle for the pinned version, and the platform has
+	// True when this runner can hold the harness's own program in a keeper on this machine: the
+	// runner's build has a proven native lifecycle for the pinned version, and the platform has
 	// what the keeper needs. The server offers AGENT_RUN_MODE_INTERACTIVE only then. The
 	// interactive run mode slice.
 	Interactive   bool `protobuf:"varint,4,opt,name=interactive,proto3" json:"interactive,omitempty"`
@@ -1566,7 +1566,7 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\x02os\x18\x01 \x01(\tR\x02os\x12\x14\n" +
 	"\x05cores\x18\x02 \x01(\rR\x05cores\x12!\n" +
 	"\fmemory_bytes\x18\x03 \x01(\x04R\vmemoryBytes\x12%\n" +
-	"\x0eclient_version\x18\x04 \x01(\tR\rclientVersion\x12\x1c\n" +
+	"\x0erunner_version\x18\x04 \x01(\tR\rrunnerVersion\x12\x1c\n" +
 	"\tworkspace\x18\x05 \x01(\tR\tworkspace\x12\x1f\n" +
 	"\vagent_limit\x18\x06 \x01(\rR\n" +
 	"agentLimit\x12,\n" +

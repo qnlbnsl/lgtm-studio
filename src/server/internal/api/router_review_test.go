@@ -34,18 +34,18 @@ func TestFallbackSessionLookupHonoursProtocolDeadline(t *testing.T) {
 			t.Parallel()
 			fixture := newSessionDatabase(t)
 			token := issueTestSession(t, fixture.sessions)
-			// The Client service is absent, so ApproveClient takes the router's fallback.
+			// The Runner service is absent, so ApproveRunner takes the router's fallback.
 			server := startHTTP2(t, api.NewHandler(api.Options{
 				Sessions: fixture.sessions,
 				Origins:  testOriginPolicy(t, loopbackOrigin),
 			}))
 			server.Client().Timeout = 0
-			client := webrpc.NewClientServiceClient(server.Client(), server.URL, protocol.option)
-			req := connect.NewRequest(&webv1.ApproveClientRequest{})
+			client := webrpc.NewRunnerServiceClient(server.Client(), server.URL, protocol.option)
+			req := connect.NewRequest(&webv1.ApproveRunnerRequest{})
 			protocol.setHeaders(req.Header(), token)
 
 			err := callWithSessionTableLocked(t, fixture.observer, func(ctx context.Context) error {
-				_, err := client.ApproveClient(ctx, req)
+				_, err := client.ApproveRunner(ctx, req)
 				return err
 			})
 			requireRPCError(t, err, connect.CodeDeadlineExceeded, "The request timed out.")
@@ -71,9 +71,9 @@ func TestRefusedOriginReadsNoBody(t *testing.T) {
 	t.Parallel()
 	for _, route := range []struct {
 		name    string
-		clients webrpc.ClientServiceHandler
+		clients webrpc.RunnerServiceHandler
 	}{
-		{"Registered", &clientProbe{}},
+		{"Registered", &runnerProbe{}},
 		{"Fallback", nil},
 	} {
 		t.Run(route.name, func(t *testing.T) {
@@ -83,7 +83,7 @@ func TestRefusedOriginReadsNoBody(t *testing.T) {
 				Clients: route.clients,
 			})
 			body := &countingBody{data: bytes.NewReader([]byte("{}"))}
-			req := httptest.NewRequest(http.MethodPost, webrpc.ClientServiceApproveClientProcedure, body)
+			req := httptest.NewRequest(http.MethodPost, webrpc.RunnerServiceApproveRunnerProcedure, body)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Connect-Protocol-Version", "1")
 			req.Header.Set("Origin", projectDeniedOrigin)

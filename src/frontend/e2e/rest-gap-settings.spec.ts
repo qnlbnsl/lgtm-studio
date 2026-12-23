@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService, type ProjectSettings } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService, SiteApplyState, type ServiceSettings } from '@lgtm/api/settings';
@@ -12,24 +12,24 @@ import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const desk = { id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, runsAgents: true };
+const desk = { id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE, agentLimit: 4, runsAgents: true };
 const other = { ...desk, id: 'studio', name: 'Studio machine' };
-const folder = { id: 'desk-folder', clientId: desk.id, resolvedPath: '/work/repository' };
+const folder = { id: 'desk-folder', runnerId: desk.id, resolvedPath: '/work/repository' };
 const repo = { id: 'settings-repo', name: 'Settings repository', mainBranch: 'main',
-  folders: [folder, { id: 'studio-folder', clientId: other.id, resolvedPath: '/studio/repository' }] };
+  folders: [folder, { id: 'studio-folder', runnerId: other.id, resolvedPath: '/studio/repository' }] };
 const project = { id: 'settings-project', name: 'Settings project', goal: 'Build the parser.', repositoryId: repo.id,
-  folderId: folder.id, clientId: desk.id, leadAgentId: 'lead', kind: ProjectKind.WORK, branch: 'lgtm/parser', mergeTarget: 'main' };
-const lead = { id: project.leadAgentId, projectId: project.id, clientId: desk.id, name: 'Project lead',
+  folderId: folder.id, runnerId: desk.id, leadAgentId: 'lead', kind: ProjectKind.WORK, branch: 'lgtm/parser', mergeTarget: 'main' };
+const lead = { id: project.leadAgentId, projectId: project.id, runnerId: desk.id, name: 'Project lead',
   role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude', modelId: 'opus', effortId: 'high', threadRevision: 1n, worktreePath: '/work/parser' };
 const works = SignInMachineState.WORKS;
 const description = { signedIn: true, models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }] }] };
 const subscriptions = [
-  { id: 'main', name: 'Main', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: works }] },
-  { id: 'spare', name: 'Spare', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: works, description }] },
-  { id: 'unknown', name: 'Unknown', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: works }] },
-  { id: 'expired', name: 'Expired', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: SignInMachineState.SIGNED_OUT }] },
-  { id: 'disabled', name: 'Disabled', harness: 'claude', enabled: false, machines: [{ clientId: desk.id, state: works }] },
-  { id: 'codex', name: 'Other harness', harness: 'codex', enabled: true, machines: [{ clientId: desk.id, state: works }] },
+  { id: 'main', name: 'Main', harness: 'claude', enabled: true, machines: [{ runnerId: desk.id, state: works }] },
+  { id: 'spare', name: 'Spare', harness: 'claude', enabled: true, machines: [{ runnerId: desk.id, state: works, description }] },
+  { id: 'unknown', name: 'Unknown', harness: 'claude', enabled: true, machines: [{ runnerId: desk.id, state: works }] },
+  { id: 'expired', name: 'Expired', harness: 'claude', enabled: true, machines: [{ runnerId: desk.id, state: SignInMachineState.SIGNED_OUT }] },
+  { id: 'disabled', name: 'Disabled', harness: 'claude', enabled: false, machines: [{ runnerId: desk.id, state: works }] },
+  { id: 'codex', name: 'Other harness', harness: 'codex', enabled: true, machines: [{ runnerId: desk.id, state: works }] },
 ];
 const open = (signal: AbortSignal) => new Promise<void>((resolve) => {
   if (signal.aborted) resolve();
@@ -52,8 +52,8 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, SettingsService.typeName, WorkflowService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [desk, other] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [desk, other] } } };
         await open(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -73,7 +73,7 @@ async function peer(pageOrigin: string) {
         await open(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [{ id: 'desk-claude', clientId: desk.id, harness: 'claude', signInId: 'main', result: {
+        yield { change: { case: 'all', value: { choices: [{ id: 'desk-claude', runnerId: desk.id, harness: 'claude', signInId: 'main', result: {
           case: 'description', value: description,
         } }] } } };
         await open(signal);
@@ -160,7 +160,7 @@ settingsTest('project and service settings store the machine and workspace for n
   const runs = page.getByRole('combobox', { name: 'Runs on', ...exact });
   await expect(runs).toHaveValue(desk.id);
   await runs.selectOption(other.id);
-  await expect.poll(() => site.projectSettings()?.newAgentsClientId).toBe(other.id);
+  await expect.poll(() => site.projectSettings()?.newAgentsRunnerId).toBe(other.id);
   await page.reload();
   await expect(runs).toHaveValue(other.id);
   await page.goto(`${site.website}/#/settings?section=defaults`);

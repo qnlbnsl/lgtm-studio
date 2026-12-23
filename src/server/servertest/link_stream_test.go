@@ -110,7 +110,7 @@ func TestLinkSeamsReachTheService(t *testing.T) {
 	}))
 	server := servertest.Start(t, opts)
 	clients := server.Clients(t)
-	reply, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	reply, err := clients.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatal("The signed-in fixture could not issue a join token.")
 	}
@@ -118,7 +118,7 @@ func TestLinkSeamsReachTheService(t *testing.T) {
 	if err != nil || machine == nil {
 		t.Fatal("The scripted machine could not join the fixture.")
 	}
-	if _, err := clients.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: machine.ID, Name: "Seams machine"})); err != nil {
+	if _, err := clients.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: machine.ID, Name: "Seams machine"})); err != nil {
 		t.Fatal("The signed-in fixture could not approve the scripted machine.")
 	}
 	observer := fixtureLinkObserver(t, server)

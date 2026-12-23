@@ -24,7 +24,7 @@ def trusted(path, kind):
 
 
 def busy(current):
-    # A keeper can outlive the client that held the enrollment lock.
+    # A keeper can outlive the runner that held the enrollment lock.
     for pid in os.listdir("/proc"):
         if pid.isdecimal():
             try:
@@ -47,7 +47,7 @@ def protect_cleanup():
 
 def install(directory, old, new, size, digest, invoke, end_agents=False):
     # Keep the lock on the directory across the rename. Never run either
-    # client as root, including its version, status or isolation checks.
+    # runner as root, including its version, status or isolation checks.
     current = os.path.join(directory, "lgtm-runner")
     parent = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:

@@ -16,7 +16,7 @@ import (
 
 type Options struct {
 	SessionBackupKeys SessionBackupKeys
-	ClientArtifactSum func(string) (string, bool)
+	RunnerArtifactSum func(string) (string, bool)
 	PrivateStack      bool
 	Logger            *slog.Logger
 	Seams             Seams

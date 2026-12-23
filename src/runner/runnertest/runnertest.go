@@ -1,4 +1,4 @@
-// Package runnertest runs the client in process against a test server.
+// Package runnertest runs the runner in process against a test server.
 package runnertest
 
 import (
@@ -13,8 +13,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 )
 
-// errNoAdapterArchive refuses every adapter download of a client in a test.
-var errNoAdapterArchive = errors.New("runnertest: a client in a test fetches no adapter archive")
+// errNoAdapterArchive refuses every adapter download of a runner in a test.
+var errNoAdapterArchive = errors.New("runnertest: a runner in a test fetches no adapter archive")
 
 // refuseAdapterArchive stands in for the release transport of the adapter cache.
 // A test never fetches, so a description without a runner fixture reports the
@@ -23,7 +23,7 @@ var refuseAdapterArchive = func(context.Context, string) (io.ReadCloser, error) 
 	return nil, errNoAdapterArchive
 }
 
-// Options configures a client with an explicit disposable state folder.
+// Options configures a runner with an explicit disposable state folder.
 type Options struct {
 	// DebugOutput mirrors the temporary observer of app.Options.
 	DebugOutput func(*linkv1.Event, func() ([]string, bool))
@@ -34,7 +34,7 @@ type Options struct {
 	// OnFolderInspectionStart observes a read with its context, operation ID and command ID.
 	OnFolderInspectionStart func(context.Context, string, string)
 	// AfterFolderReport receives the durable event number before handoff or receipt completion.
-	// Returning an error stops the client and leaves the receipt started.
+	// Returning an error stops the runner and leaves the receipt started.
 	AfterFolderReport func(context.Context, uint64) error
 	// AfterHistoryAdoption runs after durable Welcome reconciliation and before any handoff or fresh report.
 	AfterHistoryAdoption func(context.Context)
@@ -48,10 +48,10 @@ type Options struct {
 	ReconnectDelays []time.Duration
 }
 
-// RunnerFixture is the scripted runner of the client.
+// RunnerFixture is the scripted agent supervisor of the runner.
 type RunnerFixture = app.RunnerFixture
 
-// Join enrolls a client using the supplied state folder.
+// Join enrolls a runner using the supplied state folder.
 func Join(ctx context.Context, opts Options, address, token string) error {
 	if !filepath.IsAbs(opts.StateDir) {
 		return errors.New("runnertest: provide an absolute path to a disposable state folder")
@@ -59,8 +59,8 @@ func Join(ctx context.Context, opts Options, address, token string) error {
 	return app.Join(ctx, app.Options(opts), address, token)
 }
 
-// Run blocks until the client stops and releases its state folder. A client
-// without a runner fixture uses the normal adapter cache, and every archive
+// Run blocks until the runner stops and releases its state folder. A runner
+// without an agent supervisor fixture uses the normal adapter cache, and every archive
 // download of that cache is refused.
 func Run(ctx context.Context, opts Options) int {
 	if !filepath.IsAbs(opts.StateDir) {
@@ -74,9 +74,9 @@ func Run(ctx context.Context, opts Options) int {
 	return app.Run(ctx, app.Options(opts))
 }
 
-// EndAgents ends every agent that a client of stateDir left in a keeper, as the command end-agents
-// does at the removal of a client, and returns its exit status. A keeper outlives its client, so a
-// test that started agents calls it after its client stopped.
+// EndAgents ends every agent that a runner of stateDir left in a keeper, as the command end-agents
+// does at the removal of a runner, and returns its exit status. A keeper outlives its runner, so a
+// test that started agents calls it after its runner stopped.
 func EndAgents(stateDir string) int {
 	return agents.EndAgentsMain(stateDir)
 }

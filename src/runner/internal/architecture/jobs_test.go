@@ -261,19 +261,19 @@ func TestANewManagerForgetsRunningJobsAndKeepsFinishedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-began
-	// The client stops while the second job runs.
+	// The runner stops while the second job runs.
 	first.Close()
 	if status := waitDone(t, first, jobID(8)); status.GetState() != stateCancelled {
-		t.Errorf("the job of a stopping client ended as %v", status)
+		t.Errorf("the job of a stopping runner ended as %v", status)
 	}
 	if status, err := first.Start(root, &linkv1.ArchitectureScanStart{JobId: jobID(10)}); err != nil || status.GetState() != stateFailed || status.GetError() == "" {
-		t.Errorf("a start on a stopping client: %v, %v", status, err)
+		t.Errorf("a start on a stopping runner: %v, %v", status, err)
 	}
 
 	second := NewManager(state)
 	defer second.Close()
 	if status, err := second.Poll(root, jobID(8)); err != nil || status.GetState() != stateUnknown {
-		t.Errorf("the job that ran when the client stopped: %v, %v", status, err)
+		t.Errorf("the job that ran when the runner stopped: %v, %v", status, err)
 	}
 	restored, err := second.Poll(root, jobID(7))
 	if err != nil || restored.GetState() != stateDone || restored.GetResultBytes() != finished.GetResultBytes() || !bytes.Equal(restored.GetResultSha256(), finished.GetResultSha256()) || restored.GetRevision() != finished.GetRevision() {

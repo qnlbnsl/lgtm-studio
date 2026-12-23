@@ -91,7 +91,7 @@ func TestLinkReservedCommandResult(t *testing.T) {
 	}
 	requireNoReservedResultMarker(t, reply)
 
-	watch, err := page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+	watch, err := page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatal("The website watch could not open after the result committed.")
 	}
@@ -99,7 +99,7 @@ func TestLinkReservedCommandResult(t *testing.T) {
 	if !watch.Receive() {
 		t.Fatal("The website watch did not return a snapshot after the result committed.")
 	}
-	rows := watch.Msg().GetAll().GetClients()
+	rows := watch.Msg().GetAll().GetRunners()
 	if len(rows) != 1 || rows[0].GetId() != id || rows[0].GetName() != machineName {
 		t.Fatal("The website watch did not show the fixture machine.")
 	}

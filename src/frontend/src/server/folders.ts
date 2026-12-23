@@ -56,7 +56,7 @@ export function folderFailure(error: unknown): { text: string; retry: boolean } 
   return { text: folderNetwork, retry: true };
 }
 
-type FolderInput = { procedure: 'inspect' | 'add'; clientId: string; path: string; repositoryId?: string };
+type FolderInput = { procedure: 'inspect' | 'add'; runnerId: string; path: string; repositoryId?: string };
 export type FolderIntent = Readonly<FolderInput & { key: string }>;
 
 type FolderAttempt = {
@@ -65,12 +65,12 @@ type FolderAttempt = {
   isCurrent: () => boolean;
 };
 
-export function folderIntent({ procedure, clientId, path, repositoryId }: FolderInput): FolderIntent {
+export function folderIntent({ procedure, runnerId, path, repositoryId }: FolderInput): FolderIntent {
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
   const target = procedure === 'add' && repositoryId !== undefined ? { repositoryId } : {};
-  return Object.freeze({ procedure, clientId, path, ...target, key });
+  return Object.freeze({ procedure, runnerId, path, ...target, key });
 }
 
 async function callFolder<T>(
@@ -90,27 +90,27 @@ async function callFolder<T>(
 }
 
 export function inspectFolder(intent: FolderIntent, attempt: FolderAttempt): Promise<InspectFolderResponse | undefined> {
-  const { clientId, path } = intent;
-  return callFolder(intent, attempt, (options) => attempt.client.inspectFolder({ clientId, path }, options));
+  const { runnerId, path } = intent;
+  return callFolder(intent, attempt, (options) => attempt.client.inspectFolder({ runnerId, path }, options));
 }
 
 export function addRepository(intent: FolderIntent, attempt: FolderAttempt): Promise<AddRepositoryResponse | undefined> {
-  const { clientId, path, repositoryId } = intent;
+  const { runnerId, path, repositoryId } = intent;
   const target = repositoryId === undefined ? {} : { repositoryId };
-  return callFolder(intent, attempt, (options) => attempt.client.addRepository({ clientId, path, ...target }, options));
+  return callFolder(intent, attempt, (options) => attempt.client.addRepository({ runnerId, path, ...target }, options));
 }
 
 // ---- scanning folders and listing a folder's children, for the first run ----------------------------
 type FolderReader = { client: Pick<Client<typeof ProjectService>, 'scanFolders' | 'listFolders'>; signal: AbortSignal };
 
 /** Looks for Git repositories in named folders of one machine. The call is read-only and needs no request key. */
-export function scanFolders(clientId: string, folders: string[], { client, signal }: FolderReader): Promise<ScanFoldersResponse> {
-  return client.scanFolders({ clientId, folders }, { signal, timeoutMs: folderAttemptTimeout });
+export function scanFolders(runnerId: string, folders: string[], { client, signal }: FolderReader): Promise<ScanFoldersResponse> {
+  return client.scanFolders({ runnerId, folders }, { signal, timeoutMs: folderAttemptTimeout });
 }
 
 /** Lists the child folders of one folder of a machine. */
-export function listFolders(clientId: string, path: string, { client, signal }: FolderReader): Promise<ListFoldersResponse> {
-  return client.listFolders({ clientId, path }, { signal, timeoutMs: folderAttemptTimeout });
+export function listFolders(runnerId: string, path: string, { client, signal }: FolderReader): Promise<ListFoldersResponse> {
+  return client.listFolders({ runnerId, path }, { signal, timeoutMs: folderAttemptTimeout });
 }
 
 /** The sentence of a folder that could not be scanned or listed. */

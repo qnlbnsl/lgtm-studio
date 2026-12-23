@@ -217,7 +217,7 @@ func upgrade(ctx context.Context, system, version string, options []string, stdo
 	}
 	defer archive.Close()
 	defer checksum.Close()
-	data, err := bundledClient(archive, checksum)
+	data, err := bundledRunner(archive, checksum)
 	if err != nil {
 		return err
 	}

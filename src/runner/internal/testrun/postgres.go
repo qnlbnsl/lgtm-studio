@@ -84,7 +84,7 @@ func (s postgresStarter) start(ctx context.Context, jobID string, folders partFo
 
 // forSuite gives tests a disposable database and a login that may create
 // databases, as in deploy/test/with-postgres.sh. The bootstrap superuser can
-// access the host when the client runs PostgreSQL outside a container.
+// access the host when the runner runs PostgreSQL outside a container.
 func (db *database) forSuite(ctx context.Context) (*database, error) {
 	ctx, cancel := context.WithTimeout(ctx, postgresReady)
 	defer cancel()
@@ -192,7 +192,7 @@ func (s postgresStarter) startDocker(ctx context.Context, jobID, password string
 		return nil, fmt.Errorf("testrun: docker did not name the container of the database")
 	}
 	if cap != nil {
-		// The Docker daemon starts PostgreSQL outside the client's process tree. Verify which
+		// The Docker daemon starts PostgreSQL outside the runner's process tree. Verify which
 		// group owns it before giving the suite the database.
 		pid, err := s.docker(ctx, "inspect", "--format", "{{.State.Pid}}", container)
 		if err != nil || !cap.databaseCapped(pid, s.databaseLimit) {
@@ -291,7 +291,7 @@ func stopPrograms(ctx context.Context, env []string, data string) {
 	_ = cmd.Run()
 }
 
-// removeJobContainers removes every container of a job, also one that a client before a restart
+// removeJobContainers removes every container of a job, also one that a runner before a restart
 // left behind.
 func removeJobContainers(ctx context.Context, env []string, jobID string) {
 	if lookPath("docker", env) == "" {

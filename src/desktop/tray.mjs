@@ -1,8 +1,8 @@
 const titles = {
   single: 'lgtm-studio',
   server: 'lgtm-studio · Server',
-  client: 'lgtm-studio · Client',
-  both: 'lgtm-studio · Server + Client',
+  client: 'lgtm-studio · Runner',
+  both: 'lgtm-studio · Server + Runner',
 };
 
 // A check mark in a speech bubble. macOS supplies the ink for its menu bar.
@@ -40,12 +40,12 @@ function studioIcon(nativeImage, template) {
 
 function impact(role, profile) {
   if (profile === 'compose') {
-    return 'Quitting stops the local client. The Compose server and other clients keep running.';
+    return 'Quitting stops the local runner. The Compose server and other runners keep running.';
   }
   if (role === 'client') {
-    return 'Quitting stops this client and interrupts its work. The remote server and other clients keep running.';
+    return 'Quitting stops this runner and interrupts its work. The remote server and other runners keep running.';
   }
-  const local = role === 'server' ? 'the local server' : 'the local client and server';
+  const local = role === 'server' ? 'the local server' : 'the local runner and server';
   return `Quitting stops ${local}. Any other machines using this server will lose their connection.`;
 }
 

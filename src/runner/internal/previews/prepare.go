@@ -18,7 +18,7 @@ var errTools = errors.New("Install the selected tool versions in Development too
 // remains a separate argument and runs only after setup succeeds in the sandbox.
 func preparePreview(ctx context.Context, cmd *exec.Cmd, state string) ([]string, error) {
 	if runtime.GOOS == "windows" {
-		return nil, errors.New("Use an isolated Linux client or prepare this preview manually on Windows.")
+		return nil, errors.New("Use an isolated Linux runner or prepare this preview manually on Windows.")
 	}
 	plan, err := packageSteps(cmd.Dir)
 	if err != nil {

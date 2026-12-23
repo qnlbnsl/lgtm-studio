@@ -142,7 +142,7 @@ func TestBrowserOriginGate(t *testing.T) {
 		wantStatus                               int
 	}{
 		{"allowed", browserOrigin, webrpc.SessionServiceSignInProcedure, "POST", strings.Join(allowedHeaders, ", "), http.StatusNoContent},
-		{"protected preflight without a cookie", browserOrigin, webrpc.ClientServiceWatchClientsProcedure, "POST", "content-type", http.StatusNoContent},
+		{"protected preflight without a cookie", browserOrigin, webrpc.RunnerServiceWatchRunnersProcedure, "POST", "content-type", http.StatusNoContent},
 		{"wrong port", "http://localhost:8787", webrpc.SessionServiceSignInProcedure, "POST", "content-type", http.StatusForbidden},
 		{"unlisted origin", "https://outside.example.test", webrpc.SessionServiceSignInProcedure, "POST", "content-type", http.StatusForbidden},
 		{"unexpected header", browserOrigin, webrpc.SessionServiceSignInProcedure, "POST", "content-type, X-Fixture-Unsupported", http.StatusForbidden},
@@ -283,30 +283,30 @@ type observedVerifier struct {
 	ok    bool
 }
 
-type clientProbe struct {
-	webrpc.UnimplementedClientServiceHandler
+type runnerProbe struct {
+	webrpc.UnimplementedRunnerServiceHandler
 	unaryCalls atomic.Int32
 	watchCalls atomic.Int32
 	seen       chan observedVerifier
 }
 
-func (p *clientProbe) record(ctx context.Context) {
+func (p *runnerProbe) record(ctx context.Context) {
 	if p.seen != nil {
 		value, ok := api.SessionVerifier(ctx)
 		p.seen <- observedVerifier{value, ok}
 	}
 }
 
-func (p *clientProbe) ApproveClient(ctx context.Context, _ *connect.Request[webv1.ApproveClientRequest]) (*connect.Response[webv1.ApproveClientResponse], error) {
+func (p *runnerProbe) ApproveRunner(ctx context.Context, _ *connect.Request[webv1.ApproveRunnerRequest]) (*connect.Response[webv1.ApproveRunnerResponse], error) {
 	p.unaryCalls.Add(1)
 	p.record(ctx)
-	return connect.NewResponse(&webv1.ApproveClientResponse{}), nil
+	return connect.NewResponse(&webv1.ApproveRunnerResponse{}), nil
 }
 
-func (p *clientProbe) WatchClients(ctx context.Context, _ *connect.Request[webv1.WatchClientsRequest], stream *connect.ServerStream[webv1.WatchClientsResponse]) error {
+func (p *runnerProbe) WatchRunners(ctx context.Context, _ *connect.Request[webv1.WatchRunnersRequest], stream *connect.ServerStream[webv1.WatchRunnersResponse]) error {
 	p.watchCalls.Add(1)
 	p.record(ctx)
-	return stream.Send(&webv1.WatchClientsResponse{})
+	return stream.Send(&webv1.WatchRunnersResponse{})
 }
 
 func TestProtectedStreamAndProtocolCodes(t *testing.T) {
@@ -315,7 +315,7 @@ func TestProtectedStreamAndProtocolCodes(t *testing.T) {
 	token := issueTestSession(t, fixture.sessions)
 	verifier := verifierOf(t, token)
 	cookie := (&http.Cookie{Name: auth.CookieName, Value: token}).String()
-	probe := &clientProbe{seen: make(chan observedVerifier, 32)}
+	probe := &runnerProbe{seen: make(chan observedVerifier, 32)}
 	handler := api.NewHandler(api.Options{
 		Sessions: fixture.sessions,
 		Origins:  testOriginPolicy(t, loopbackOrigin),
@@ -332,7 +332,7 @@ func TestProtectedStreamAndProtocolCodes(t *testing.T) {
 	} {
 		t.Run(transport.name, func(t *testing.T) {
 			// Serial. The cases share the session handler and its probes.
-			client := webrpc.NewClientServiceClient(server.Client(), server.URL, transport.options...)
+			client := webrpc.NewRunnerServiceClient(server.Client(), server.URL, transport.options...)
 			for _, tc := range []struct {
 				name    string
 				cookies []string
@@ -347,13 +347,13 @@ func TestProtectedStreamAndProtocolCodes(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					// Serial. The cases share the session handler and its probes.
 					beforeUnary, beforeWatch := probe.unaryCalls.Load(), probe.watchCalls.Load()
-					unary := connect.NewRequest(&webv1.ApproveClientRequest{})
+					unary := connect.NewRequest(&webv1.ApproveRunnerRequest{})
 					unary.Header()["Cookie"] = tc.cookies
-					_, unaryErr := client.ApproveClient(t.Context(), unary)
+					_, unaryErr := client.ApproveRunner(t.Context(), unary)
 
-					watch := connect.NewRequest(&webv1.WatchClientsRequest{})
+					watch := connect.NewRequest(&webv1.WatchRunnersRequest{})
 					watch.Header()["Cookie"] = tc.cookies
-					stream, watchErr := client.WatchClients(t.Context(), watch)
+					stream, watchErr := client.WatchRunners(t.Context(), watch)
 					var received bool
 					if watchErr == nil {
 						defer stream.Close()
@@ -396,11 +396,11 @@ func TestProtectedStreamAndProtocolCodes(t *testing.T) {
 	t.Run("store errors are sanitized", func(t *testing.T) {
 		// Serial. The cases share the session handler and its probes.
 		breakSessionReads(t, fixture.observer)
-		client := webrpc.NewClientServiceClient(server.Client(), server.URL, connect.WithProtoJSON())
-		req := connect.NewRequest(&webv1.ApproveClientRequest{})
+		client := webrpc.NewRunnerServiceClient(server.Client(), server.URL, connect.WithProtoJSON())
+		req := connect.NewRequest(&webv1.ApproveRunnerRequest{})
 		req.Header().Set("Cookie", cookie)
 		before := probe.unaryCalls.Load()
-		_, err := client.ApproveClient(t.Context(), req)
+		_, err := client.ApproveRunner(t.Context(), req)
 		requireRPCError(t, err, connect.CodeUnavailable, "Web session storage is unavailable.")
 		if strings.Contains(err.Error(), fixtureFailureDetail) || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), testPassword) {
 			t.Error("A protected call disclosed a fixture secret.")

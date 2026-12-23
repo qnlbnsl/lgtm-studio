@@ -2,7 +2,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { ActionService } from '@lgtm/api/actions';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { CheckoutKind, FileService, GitService } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectMergeState, ProjectService, type ProjectMergeSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import type { MessageInitShape } from '@bufbuild/protobuf';
@@ -13,9 +13,9 @@ import { serveWebsite, test } from './support/repository-server';
 const branch = 'lgtm/merge-delivery';
 const head = '2'.repeat(40);
 const url = 'https://github.com/Octo/shop/pull/12';
-const online = { id: 'machine', name: 'Machine', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
-const folder = { id: 'folder', clientId: online.id, resolvedPath: '/fixture/repository' };
-const lead = { id: 'lead', clientId: online.id, projectId: 'delivery', name: 'Lead', role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude' };
+const online = { id: 'machine', name: 'Machine', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
+const folder = { id: 'folder', runnerId: online.id, resolvedPath: '/fixture/repository' };
+const lead = { id: 'lead', runnerId: online.id, projectId: 'delivery', name: 'Lead', role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude' };
 const refusal = 'GitHub cannot merge this pull request. Check for conflicts or required checks.';
 const sync = 'The local base checkout was fast-forwarded.';
 
@@ -39,7 +39,7 @@ test('Git displays a pull request, keeps the merge refusal open, and shows the l
     for (const wake of listeners) wake(merge);
   };
   const project = (current: ProjectMerge) => ({
-    id: lead.projectId, name: 'Delivery', leadAgentId: lead.id, clientId: online.id, folderId: folder.id,
+    id: lead.projectId, name: 'Delivery', leadAgentId: lead.id, runnerId: online.id, folderId: folder.id,
     repositoryId: 'repository', kind: ProjectKind.WORK, mergeTarget: 'main', branch, merge: current,
   });
   try {
@@ -48,8 +48,8 @@ test('Git displays a pull request, keeps the merge refusal open, and shows the l
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, FileService.typeName, GitService.typeName, ActionService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [online] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [online] } } };
         await waitForClose(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -90,7 +90,7 @@ test('Git displays a pull request, keeps the merge refusal open, and shows the l
       router.rpc(AgentService.method.watchThread, async function* (_, { signal }) { await waitForClose(signal); });
       router.rpc(FileService.method.listCheckouts, () => ({ checkouts: [{
         ref: { place: { case: 'agentId', value: lead.id } }, label: branch, kind: CheckoutKind.PROJECT, branch,
-        clientId: online.id, clientName: online.name, agentId: lead.id, parentRef: 'main', online: true, projectId: lead.projectId,
+        runnerId: online.id, runnerName: online.name, agentId: lead.id, parentRef: 'main', online: true, projectId: lead.projectId,
       }] }));
       router.rpc(GitService.method.getGitStatus, () => ({ status: { branch, head, ahead: 1, changes: [] } }));
       router.rpc(GitService.method.listCommits, () => ({ commits: [] }));

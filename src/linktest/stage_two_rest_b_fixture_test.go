@@ -19,7 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// Sprint B exercises the website protocols, the paired client and real Git. Only the model
+// Sprint B exercises the website protocols, the paired runner and real Git. Only the model
 // adapter, the release document and the external GitHub account are stand-ins.
 func restBSettings(server *servertest.Server) lgtmv1connect.SettingsServiceClient {
 	return lgtmv1connect.NewSettingsServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)

@@ -12,14 +12,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/state"
 )
 
-// joinCheckInterval is how often a client that waits for its join looks at the state folder.
+// joinCheckInterval is how often a runner that waits for its join looks at the state folder.
 var joinCheckInterval = 2 * time.Second
 
 // WaitForJoin returns true once the state folder holds a saved identity and no other process holds
 // the folder, so that Run can start. It returns false when ctx ends first. While the identity is
 // missing it never takes the folder's lock, so lgtm-runner join can take it, and it logs one line
 // for the whole wait. The service of a machine that the installer from the server set up starts the
-// client this way before step 2 of "Add machine" has joined it (issue 1661).
+// runner this way before step 2 of "Add machine" has joined it (issue 1661).
 func WaitForJoin(ctx context.Context, opts Options) bool {
 	opts = withDefaults(opts)
 	dir := opts.StateDir
@@ -44,8 +44,8 @@ func WaitForJoin(ctx context.Context, opts Options) bool {
 				return true
 			}
 		} else if !logged {
-			newOutgoingLogger(opts.Stderr, link.NewOutgoingFilter()).Info("client_waiting_for_join",
-				"message", "No saved enrollment yet. The client starts once lgtm-runner join has enrolled this machine.")
+			newOutgoingLogger(opts.Stderr, link.NewOutgoingFilter()).Info("runner_waiting_for_join",
+				"message", "No saved enrollment yet. The runner starts once lgtm-runner join has enrolled this machine.")
 			logged = true
 		}
 		timer := time.NewTimer(joinCheckInterval)

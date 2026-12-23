@@ -32,7 +32,7 @@ func TestSprint5NormalStartUsesAdapterCache(t *testing.T) {
 	checkout := sprint5AppCheckout(t, filepath.Dir(opts.StateDir), "lead")
 	settings := link.RunOptions{Filter: link.NewOutgoingFilter(), Settings: config.Settings{AgentLimit: 1}}
 	if configureRunner(&settings, opts, opts.StateDir) != nil || settings.NewRunner == nil {
-		t.Fatal("normal client configuration did not compose the runner")
+		t.Fatal("normal runner configuration did not compose the runner")
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -82,10 +82,10 @@ func TestSprint5NormalStartUsesAdapterCache(t *testing.T) {
 	before := probes.Load()
 	outcome, err := r.Start(ctx, start.GetId(), start.GetStartAgent(), func() bool { return true })
 	if probes.Load() <= before {
-		t.Error("opening a start on the normal client did not reach the adapter cache")
+		t.Error("opening a start on the normal runner did not reach the adapter cache")
 	}
 	if installs.Load() != 0 || fetches.Load() != 0 {
-		t.Error("opening a start on the normal client enabled installation or tried to fetch an archive")
+		t.Error("opening a start on the normal runner enabled installation or tried to fetch an archive")
 	}
 	if err != nil || outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 		t.Fatal("the start with an empty adapter cache did not settle as failed")
@@ -102,9 +102,9 @@ func TestSprint5NormalStartUsesAdapterCache(t *testing.T) {
 	}
 }
 
-// TestSprint5NormalDescribeInstallsAdapter is the test of issue 1814. The normal client installs
+// TestSprint5NormalDescribeInstallsAdapter is the test of issue 1814. The normal runner installs
 // the pinned adapter from a local archive during Describe, and a later Start through the same
-// runner launches the installed entry without a second fetch.
+// agent supervisor launches the installed entry without a second fetch.
 func TestSprint5NormalDescribeInstallsAdapter(t *testing.T) {
 	t.Parallel()
 	opts, _ := appOptions(t)
@@ -145,7 +145,7 @@ func TestSprint5NormalDescribeInstallsAdapter(t *testing.T) {
 
 	settings := link.RunOptions{Filter: link.NewOutgoingFilter(), Settings: config.Settings{AgentLimit: 1}}
 	if configureRunner(&settings, opts, opts.StateDir) != nil || settings.NewRunner == nil {
-		t.Fatal("normal client configuration did not compose the runner")
+		t.Fatal("normal runner configuration did not compose the runner")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

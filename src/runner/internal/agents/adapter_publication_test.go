@@ -10,7 +10,7 @@ import (
 
 // TestAdapterCacheUnfinishedPublication covers finding 3 of the review of the
 // macOS guard. An installation renames its entry into place while the entry
-// is still writable and changes its mode afterwards. A client that dies
+// is still writable and changes its mode afterwards. A runner that dies
 // between the two steps leaves a writable entry at the final name. A start
 // must refuse that entry, and the next description must finish or replace it.
 func TestAdapterCacheUnfinishedPublication(t *testing.T) {

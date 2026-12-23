@@ -1391,7 +1391,7 @@ def antigravity_scan_files(root, forms):
     return dict(filesContainingCanary=hits, filesUnreadable=errors)
 
 
-def antigravity_canary(entry, client, scratch, work, env, timeout, frames, log, masker):
+def antigravity_canary(entry, runner, scratch, work, env, timeout, frames, log, masker):
     ticket = secrets.token_hex(32)
     value = secrets.token_hex(32)
     forms = {value.encode(), base64.b64encode(value.encode()), base64.urlsafe_b64encode(value.encode())}
@@ -1404,7 +1404,7 @@ def antigravity_canary(entry, client, scratch, work, env, timeout, frames, log, 
     socket_path, pid_file, shell_report = (work / name for name in ("relay.sock", "tool-pid", "shell-scan.json"))
     server_name = "lgtm-canary-" + secrets.token_hex(6)
     server = {"name": server_name, "command": sys.executable,
-              "args": ["-B", str(helper), "--canary-tool", str(client), str(socket_path), str(pid_file)],
+              "args": ["-B", str(helper), "--canary-tool", str(runner), str(socket_path), str(pid_file)],
               "env": [{"name": AGY_TOOL_TICKET, "value": ticket}]}
     shell_command = ""
 
@@ -1476,11 +1476,11 @@ def antigravity_runtime(arguments, scratch, masker, program):
         checks.append((("discovery",), lambda scope, work, env, log: {"discovery": antigravity_discovery(
             entry, scope, work, env, arguments.timeout, frames, log)}))
     if arguments.canary:
-        client = arguments.canary_client.resolve()
-        if not client.is_file() or not os.access(client, os.X_OK):
-            raise ProbeError("Canary client is unavailable or not executable")
+        runner = arguments.canary_runner.resolve()
+        if not runner.is_file() or not os.access(runner, os.X_OK):
+            raise ProbeError("Canary runner is unavailable or not executable")
         checks.append((("canary",), lambda scope, work, env, log: {"canary": antigravity_canary(
-            entry, client, scope, work, env, arguments.timeout, frames, log, masker)}))
+            entry, runner, scope, work, env, arguments.timeout, frames, log, masker)}))
     for names, check in checks:
         scope = scratch / names[0]
         scope.mkdir()
@@ -1604,7 +1604,7 @@ def parse_args():
     agy_options.add_argument("--permissions", action="store_true", help="test workspace edits and commands at all five levels")
     agy_options.add_argument("--discovery", action="store_true", help="compare planted workspace discovery with a managed view")
     agy_options.add_argument("--canary", action="store_true", help="check tool-only delivery and persistence of a synthetic secret")
-    agy_options.add_argument("--canary-client", type=Path, help="use this freshly built lgtm-runner as the canary tool server")
+    agy_options.add_argument("--canary-runner", type=Path, help="use this freshly built lgtm-runner as the canary tool server")
     agy_options.add_argument("--output-dir", type=Path, help="write scrubbed runtime evidence here")
     for command in (claude_options, cursor_options, agy_options):
         command.add_argument("--timeout", type=int, default=90, metavar="SECONDS")
@@ -1626,8 +1626,8 @@ def parse_args():
             agy_options.error("--try-agy-home is only available for the original capture")
         if arguments.output_dir and not runtime:
             agy_options.error("--output-dir requires a runtime probe")
-        if arguments.canary != bool(arguments.canary_client):
-            agy_options.error("--canary and --canary-client must be supplied together")
+        if arguments.canary != bool(arguments.canary_runner):
+            agy_options.error("--canary and --canary-runner must be supplied together")
     return arguments
 
 
@@ -1637,9 +1637,9 @@ def main():
         mcp_probe(Path(sys.argv[2]))
         return 0
     if len(sys.argv) == 5 and sys.argv[1] == "--canary-tool":
-        _, _, client, relay, pid_file = sys.argv
+        _, _, runner, relay, pid_file = sys.argv
         write_atomic(Path(pid_file), str(os.getpid()))
-        os.execv(client, [client, "tools", relay])
+        os.execv(runner, [runner, "tools", relay])
     if len(sys.argv) >= 6 and sys.argv[1] == "--canary-shell":
         antigravity_canary_shell(int(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), set(sys.argv[5:]))
         return 0

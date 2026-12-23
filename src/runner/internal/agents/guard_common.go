@@ -80,11 +80,11 @@ const (
 	// session to the proof that the group is gone.
 	guardCleanupLimit = guardTermGrace + guardKillLimit
 	// guardProofReserve is the time left after that budget, within the
-	// client's wait, to write and sync the proof and to exit.
+	// runner's wait, to write and sync the proof and to exit.
 	guardProofReserve = 2 * time.Second
 )
 
-// The client waits acpCleanupLimit for the proof. This constant does not
+// The runner waits acpCleanupLimit for the proof. This constant does not
 // compile when the supervisor's budget and its reserve no longer fit inside.
 const _ = uint64(acpCleanupLimit - guardCleanupLimit - guardProofReserve)
 
@@ -258,7 +258,7 @@ func withoutAgentEnvironmentDeclaration(env []string) []string {
 }
 
 // guardEnvironment returns the adapter's environment: the fixed names below, and the owner's pairs
-// that the runner's environment declares. The client's own environment, read when the runner
+// that the agent supervisor's environment declares. The runner's own environment, read when the agent supervisor
 // gives none, declares nothing. The variables that the guard sets for a harness are always its
 // own. The result keeps the declaration, so that the guard's leader passes the same list.
 func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
@@ -314,7 +314,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			continue
 		case "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "CURSOR_API_KEY":
-			// The harness folder and the token or key of a sign-in come only from the client's
+			// The harness folder and the token or key of a sign-in come only from the runner's
 			// launch, never from the service's environment (stage 2, part 6, rule 28, and part 7,
 			// rule 19).
 			continue
@@ -353,7 +353,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			return false
 		})
 	}
-	// The secrets of a start's tool servers come only from the client's launch (stage 2, part 10,
+	// The secrets of a start's tool servers come only from the runner's launch (stage 2, part 10,
 	// rule 15e).
 	if launch.Harness != antigravityHarness {
 		env = append(env, startSecretEnvironment(launch.SignIn)...)

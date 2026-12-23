@@ -21,7 +21,7 @@ message RunPreview {
   string command = 3;
   // The port on which the preview answers.
   uint32 port = 4;
-  // The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+  // The folder that checkout_path names: the attached folder, or an agent's worktree. The runner
   // checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
   FolderTarget folder_target = 5;
   // Owner approved isolated package preparation for this import worktree.
@@ -42,7 +42,7 @@ message PreviewObserved {
   PreviewRunState state = 2;
   // The error of a failed preview, at most 2 KiB. Empty otherwise.
   string error = 3;
-  // Required on failure. Only client launch reasons are valid.
+  // Required on failure. Only runner launch reasons are valid.
   lgtm.v1.PreviewFailureReason failure_reason = 4;
 }
 

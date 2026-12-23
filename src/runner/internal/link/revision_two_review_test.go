@@ -73,7 +73,7 @@ func TestRevisionTwoWaitingHoldsEventAtRunBoundary(t *testing.T) {
 
 		// Start at the stream attempt so the sender sees the queue and the earlier announcement.
 		ctx, cancel := context.WithCancel(t.Context())
-		r := &clientRun{
+		r := &runnerRun{
 			ctx: ctx, cancel: cancel, opts: f.opts, logger: f.opts.Logger,
 			store: store, announcement: announcement,
 		}
@@ -106,7 +106,7 @@ func TestRevisionTwoWaitingHoldsEventAtRunBoundary(t *testing.T) {
 			frame = leg.next(t)
 		}
 		event := frame.GetEvent()
-		if event.GetNumber() != boundary || event.GetFacts().GetClientVersion() != "queued at boundary" {
+		if event.GetNumber() != boundary || event.GetFacts().GetRunnerVersion() != "queued at boundary" {
 			t.Fatalf("approval sent event %d, want the queued boundary event %d", event.GetNumber(), boundary)
 		}
 	})

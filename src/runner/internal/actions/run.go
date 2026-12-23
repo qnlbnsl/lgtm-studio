@@ -39,13 +39,13 @@ const (
 	maxTimeoutMinutes = 360
 	// stopGrace is the time between the termination signal and the kill.
 	stopGrace = 10 * time.Second
-	// watchTick is how often the client checks the time limit of the running job.
+	// watchTick is how often the runner checks the time limit of the running job.
 	watchTick = time.Second
 	// maxReason bounds the reason of a run's end.
 	maxReason = 512
 	// maxPlanName bounds a name of the plan. The plan is cut further when it does not fit a message.
 	maxPlanName = 200
-	// maxLine is the longest line of the runner's output that the client reads whole.
+	// maxLine is the longest line of the agent supervisor's output that the runner reads whole.
 	maxLine = 4 << 20
 	// runsFolder is the folder of the state folder that holds the scratch folder and the record of
 	// each run.
@@ -57,7 +57,7 @@ const (
 // The fixed sentences of a run's end.
 const (
 	reasonCancelled      = "The run was cancelled."
-	reasonClientStopped  = "The client stopped during the run."
+	reasonRunnerStopped  = "The runner stopped during the run."
 	reasonOtherRun       = "The machine runs another action."
 	reasonUnknownFolder  = "The machine does not know this checkout."
 	reasonNoProgram      = "The machine has no runner of actions."
@@ -83,11 +83,11 @@ type Emit func(context.Context, *linkv1.Event) (uint64, error)
 
 // Options configure a Runner.
 type Options struct {
-	// StateDir is the client's state folder. It holds the action cache, run logs and records.
+	// StateDir is the runner's state folder. It holds the action cache, run logs and records.
 	StateDir string
 	// DisableToolInstall restricts tool selection to existing installations.
 	DisableToolInstall bool
-	// Workspace is the client's workspace. The temporary worktrees go into its folder actions.
+	// Workspace is the runner's workspace. The temporary worktrees go into its folder actions.
 	Workspace string
 	// Env is the agents' environment. The runner adds the variables of a run.
 	Env []string
@@ -97,7 +97,7 @@ type Options struct {
 	SandboxProgram func(context.Context) (string, error)
 	// Git is the Git program. Empty finds git on the search path.
 	Git string
-	// Check resolves the checkout of a run, which must be a checkout that the client knows. Nil
+	// Check resolves the checkout of a run, which must be a checkout that the runner knows. Nil
 	// takes an absolute folder as it is.
 	Check func(ctx context.Context, path string) (string, error)
 	// Token returns GITHUB_TOKEN for the registered folder: the token of the account that pushes.
@@ -130,7 +130,7 @@ type Runner struct {
 	program string
 }
 
-// New returns a Runner. A run that an earlier client left is stopped, its worktree removed, and its
+// New returns a Runner. A run that an earlier runner left is stopped, its worktree removed, and its
 // end is reported by Bind.
 func New(opts Options) (*Runner, error) {
 	if opts.StateDir == "" || !filepath.IsAbs(opts.StateDir) {
@@ -163,8 +163,8 @@ func New(opts Options) (*Runner, error) {
 	return r, nil
 }
 
-// Shutdown cancels the running action and waits for the runner's work. The end of a run that could
-// not be reported stays in its record for the next client.
+// Shutdown cancels the running action and waits for the agent supervisor's work. The end of a run that could
+// not be reported stays in its record for the next runner.
 func (r *Runner) Shutdown() {
 	if r == nil {
 		return
@@ -187,7 +187,7 @@ func (r *Runner) Shutdown() {
 	r.stop()
 }
 
-// Bind reports the end of each run that an earlier client left, and then forgets it. The reports run
+// Bind reports the end of each run that an earlier runner left, and then forgets it. The reports run
 // beside the caller, because emit waits until the link numbers them.
 func (r *Runner) Bind(ctx context.Context, emit Emit) {
 	if r == nil || emit == nil {
@@ -206,7 +206,7 @@ func (r *Runner) Bind(ctx context.Context, emit Emit) {
 		for _, rec := range earlier {
 			ended := &linkv1.ActionRunEnded{}
 			if err := proto.Unmarshal(rec.Ended, ended); err != nil || ended.GetRunId() != rec.RunID {
-				ended = &linkv1.ActionRunEnded{RunId: rec.RunID, Outcome: linkv1.RunState_RUN_STATE_ERRORED, Reason: reasonClientStopped}
+				ended = &linkv1.ActionRunEnded{RunId: rec.RunID, Outcome: linkv1.RunState_RUN_STATE_ERRORED, Reason: reasonRunnerStopped}
 			}
 			if _, err := emit(ctx, endedEvent(ended)); err != nil {
 				r.logger.Warn("action_report_failed", "run_id", rec.RunID, "message", err.Error())
@@ -246,7 +246,7 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 		return fail(reasonOtherRun)
 	}
 	r.mu.Unlock()
-	// The native Windows client has no job sandbox. Reject the request
+	// The native Windows runner has no job sandbox. Reject the request
 	// before probing act or reading a repository on behalf of this run.
 	if runtime.GOOS == "windows" {
 		return fail(reasonIsolation)
@@ -384,13 +384,13 @@ func (r *Runner) runsRoot() string { return filepath.Join(r.opts.StateDir, runsF
 func (r *Runner) recordPath(id string) string { return filepath.Join(r.runsRoot(), id+".json") }
 
 // record is the file of a run in the state folder. It lives from the start of the run until its end
-// is reported, so that the next client finds a run that a stop cut off.
+// is reported, so that the next runner finds a run that a stop cut off.
 type record struct {
 	RunID    string `json:"run_id"`
 	Main     string `json:"main"`
 	Worktree string `json:"worktree"`
 	Scratch  string `json:"scratch"`
-	// Ended is the end of the run, kept when the client stopped before the link numbered it.
+	// Ended is the end of the run, kept when the runner stopped before the link numbered it.
 	Ended []byte `json:"ended,omitempty"`
 }
 
@@ -407,7 +407,7 @@ func (r *Runner) saveRecord(rec *record) error {
 	return os.Rename(temporary, path)
 }
 
-// recoverRecords reads the records of runs that an earlier client left. A run that did not end is
+// recoverRecords reads the records of runs that an earlier runner left. A run that did not end is
 // stopped: every process of it receives a termination signal and a kill, and its worktree and scratch
 // folder are removed. Its end becomes errored.
 func (r *Runner) recoverRecords() []*record {
@@ -432,7 +432,7 @@ func (r *Runner) recoverRecords() []*record {
 		}
 		if len(rec.Ended) == 0 {
 			r.reap(id, 0, "")
-			ended, _ := proto.Marshal(&linkv1.ActionRunEnded{RunId: id, Outcome: linkv1.RunState_RUN_STATE_ERRORED, Reason: reasonClientStopped})
+			ended, _ := proto.Marshal(&linkv1.ActionRunEnded{RunId: id, Outcome: linkv1.RunState_RUN_STATE_ERRORED, Reason: reasonRunnerStopped})
 			rec.Ended = ended
 			_ = r.saveRecord(rec)
 		}
@@ -688,7 +688,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err != nil {
 		return errored(reasonNotWorkflow)
 	}
-	// Use the requested commit and the client's search path before fetching
+	// Use the requested commit and the runner's search path before fetching
 	// credentials or letting act apply any workflow variables.
 	selection, err := c.resolveTools()
 	if c.isCancelled() {
@@ -1320,7 +1320,7 @@ func (c *run) finish(waitErr error) *linkv1.ActionRunEnded {
 		out.Outcome = linkv1.RunState_RUN_STATE_FAILED
 		out.Reason = reasonFailedJobStart + failed.plan.GetName() + " errored."
 	case waitErr != nil:
-		// The runner's own last line can name folders of the machine, so it goes to the client's
+		// The agent supervisor's own last line can name folders of the machine, so it goes to the runner's
 		// log and the reason stays a fixed sentence.
 		out.Outcome, out.Reason = linkv1.RunState_RUN_STATE_ERRORED, reasonRunnerFailed
 		c.runner.logger.Warn("action_runner_failed", "run_id", c.id, "message", cut(c.last, maxReason))

@@ -9,7 +9,7 @@ import (
 )
 
 // The tests below check the findings of the review of x8, which the keeper's paired checks in
-// src/linktest drive through the client and the server together where the decision asks for it.
+// src/linktest drive through the runner and the server together where the decision asks for it.
 
 // TestNativeAdmitsANewerDispatchOfAWithheldItem checks finding 1. The keeper withheld item 9, which
 // the server sends again with a newer dispatch order: the keeper admits it once the earlier attempt

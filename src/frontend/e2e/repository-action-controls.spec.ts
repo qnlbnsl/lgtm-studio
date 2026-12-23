@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ActionService, RunState, type RunActionRequest, type WatchActionRunsResponseSchema } from '@lgtm/api/actions';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -10,7 +10,7 @@ import { serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test as base } from './support/repository-server';
 
 const repositoryId = 'action-controls';
-const machine = { id: 'machine', name: 'Machine', state: ClientState.ONLINE, hostsServer: true };
+const machine = { id: 'machine', name: 'Machine', state: RunnerState.ONLINE, hostsServer: true };
 const runs = sampleActionRuns.map((run) => ({ ...run, repositoryId, branch: 'main' }));
 const pending = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -30,12 +30,12 @@ const test = base.extend<{ calls: { started: RunActionRequest[]; stopped: string
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ActionService.typeName, ProjectService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await pending(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { repositories: [{ id: repositoryId, name: 'Example repository', mainBranch: 'main', folders: [{ id: 'main-folder', clientId: machine.id, resolvedPath: '/fixture/main' }] }] } } };
+        yield { change: { case: 'all', value: { repositories: [{ id: repositoryId, name: 'Example repository', mainBranch: 'main', folders: [{ id: 'main-folder', runnerId: machine.id, resolvedPath: '/fixture/main' }] }] } } };
         await pending(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {

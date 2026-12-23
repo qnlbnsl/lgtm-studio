@@ -68,9 +68,9 @@ func newSprintEightFixture(t *testing.T) *sprintEightFixture {
 	if os.WriteFile(filepath.Join(f.opts.Getenv("HOME"), "bin", "codex"), []byte(program), 0o700) != nil {
 		t.Fatal("Could not install the Codex version probe.")
 	}
-	req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: f.id})
+	req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: f.id})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
-	if _, err := f.page.ScanClientHarnesses(t.Context(), req); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), req); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "a signed-in description of Codex", func() bool {
@@ -85,7 +85,7 @@ func newSprintEightFixture(t *testing.T) *sprintEightFixture {
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == f.id && choice.GetHarness() == "codex" && choice.GetDescription().GetSignedIn()
+			return choice.GetRunnerId() == f.id && choice.GetHarness() == "codex" && choice.GetDescription().GetSignedIn()
 		})
 	})
 	return f
@@ -115,7 +115,7 @@ func (f *sprintEightFixture) createCodexLead(t *testing.T, goal string) (agentID
 	f.prepareProjectAccounts(t, false)
 	model := "gpt-6.1-sol"
 	waitFor(t, sprintSixWait, "the machine to accept the Codex project", func() bool {
-		req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "codex", ModelId: &model})
+		req := connect.NewRequest(&webv1.CreateProjectRequest{RunnerId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "codex", ModelId: &model})
 		req.Header().Set("Lgtm-Request-Key", newPairedID())
 		reply, err := f.projects.CreateProject(t.Context(), req)
 		if connect.CodeOf(err) == connect.CodeUnavailable {

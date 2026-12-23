@@ -78,7 +78,7 @@ func (t *Tokens) Redeem(ctx context.Context, in Redemption) (Joined, error) {
 		var usedBy string
 		err := tx.QueryRow(ctx, `
 SELECT secret_sha256, expires_at, revoked_at IS NOT NULL, used_key, COALESCE(used_by, ''), hosts_server
-FROM client_join_tokens WHERE id = $1 FOR UPDATE`, in.TokenID).
+FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, in.TokenID).
 			Scan(&verifier, &expiresAt, &revoked, &usedKey, &usedBy, &hostsServer)
 		if err == pgx.ErrNoRows {
 			return ErrTokenUnknown
@@ -128,7 +128,7 @@ FROM client_join_tokens WHERE id = $1 FOR UPDATE`, in.TokenID).
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE client_join_tokens SET used_at = clock_timestamp(), used_key = $2, used_by = $3
+UPDATE runner_join_tokens SET used_at = clock_timestamp(), used_key = $2, used_by = $3
 WHERE id = $1`, in.TokenID, in.PublicKey, machine.ID); err != nil {
 			return err
 		}

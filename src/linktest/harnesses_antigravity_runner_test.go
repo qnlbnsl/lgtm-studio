@@ -11,9 +11,9 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// TestAntigravityClientRecordedChoices pairs the real client and server, replaying
+// TestAntigravityRunnerRecordedChoices pairs the real runner and server, replaying
 // the version and session choices from the scrubbed Antigravity exchange.
-func TestAntigravityClientRecordedChoices(t *testing.T) {
+func TestAntigravityRunnerRecordedChoices(t *testing.T) {
 	t.Parallel()
 	f := newSignInFixture(t)
 	opts := newClient(t, new(diagnostics))
@@ -49,9 +49,9 @@ func TestAntigravityClientRecordedChoices(t *testing.T) {
 	attachSprintFiveRunner(&opts, fixture)
 	id := join(t, f.page, opts, f.server.URL)
 	writeItemSevenSettings(t, opts.StateDir, root, 8)
-	approve(t, f.page, id, "Antigravity client fixture")
-	startClient(t, opts)
-	waitForClient(t, f.page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	approve(t, f.page, id, "Antigravity runner fixture")
+	startRunner(t, opts)
+	waitForClient(t, f.page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	added, err := f.signIns.AddSignIn(t.Context(), keyed(&webv1.AddSignInRequest{
 		Harness: "antigravity", Name: "Fixture API key",
 		Secret: &webv1.AddSignInRequest_ApiKey{ApiKey: "synthetic-agy-key"},
@@ -59,7 +59,7 @@ func TestAntigravityClientRecordedChoices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adding the fixture key failed (%s).", connect.CodeOf(err))
 	}
-	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: id})); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), keyed(&webv1.ScanRunnerHarnessesRequest{Id: id})); err != nil {
 		t.Fatalf("Scanning the fixture harness failed (%s).", connect.CodeOf(err))
 	}
 
@@ -76,7 +76,7 @@ func TestAntigravityClientRecordedChoices(t *testing.T) {
 			choices = []*webv1.HarnessChoice{choice}
 		}
 		for _, choice := range choices {
-			if choice.GetClientId() != id || choice.GetHarness() != "antigravity" ||
+			if choice.GetRunnerId() != id || choice.GetHarness() != "antigravity" ||
 				choice.GetSignInId() != added.Msg.GetSignIn().GetId() || !choice.GetDescription().GetSignedIn() {
 				continue
 			}

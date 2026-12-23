@@ -157,7 +157,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			var exists bool
 			if s.options.ReadUsage != nil {
 				accountUsage, exists, err = s.options.ReadUsage(ctx, q, d.machine, d.harness, a.id)
-			} else if s.options.RequireClientPolicy {
+			} else if s.options.RequireRunnerPolicy {
 				return inv, ErrAssignment
 			}
 			if err != nil {

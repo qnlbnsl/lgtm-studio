@@ -122,9 +122,9 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   /**
    * The machine that runs the agent.
    *
-   * @generated from field: string client_id = 3;
+   * @generated from field: string runner_id = 3;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The agent's role in its project.
@@ -274,8 +274,8 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   worktreePath?: string | undefined;
 
   /**
-   * The server time at which a restart of the client ended the agent. From stage 1 also set for
-   * machine restarted and client updated. Absent otherwise. A resume, also an automatic one,
+   * The server time at which a restart of the runner ended the agent. From stage 1 also set for
+   * machine restarted and runner updated. Absent otherwise. A resume, also an automatic one,
    * clears it.
    *
    * @generated from field: optional google.protobuf.Timestamp lost_at = 24;
@@ -352,7 +352,7 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
 
   /**
    * The text of the dialog at which the program of an interactive agent waits in its terminal, at
-   * most 2,048 bytes, as the client screened it. Present only while the agent waits there, after
+   * most 2,048 bytes, as the runner screened it. Present only while the agent waits there, after
    * the terminal has waited without a break for the server's limit of a dialog. The owner answers
    * the dialog in the agent's terminal. Issue 1931, rule 18 of the interactive parity design.
    *
@@ -1110,9 +1110,9 @@ export declare type HarnessChoice = Message<"lgtm.v1.HarnessChoice"> & {
   /**
    * The machine that reported this result.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The harness the result describes: claude, codex, antigravity or cursor.
@@ -1224,7 +1224,7 @@ export declare type HarnessDescription = Message<"lgtm.v1.HarnessDescription"> &
   cut: boolean;
 
   /**
-   * The permission levels that the harness offers, in ascending order, from the client's profile
+   * The permission levels that the harness offers, in ascending order, from the runner's profile
    * of the harness. The level menus show only these, and the server refuses another level with
    * "This harness does not offer that permission level." (issue 272).
    *
@@ -2041,9 +2041,9 @@ export enum AgentFailureReason {
   CANCEL_IGNORED = 10,
 
   /**
-   * @generated from enum value: AGENT_FAILURE_REASON_CLIENT_RESTARTED = 11;
+   * @generated from enum value: AGENT_FAILURE_REASON_RUNNER_RESTARTED = 11;
    */
-  CLIENT_RESTARTED = 11,
+  RUNNER_RESTARTED = 11,
 
   /**
    * @generated from enum value: AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER = 12;
@@ -2104,11 +2104,11 @@ export enum AgentFailureReason {
   MACHINE_RESTARTED = 20,
 
   /**
-   * A new client program could not keep the agent. Shown as machine restarted is shown.
+   * A new runner program could not keep the agent. Shown as machine restarted is shown.
    *
-   * @generated from enum value: AGENT_FAILURE_REASON_CLIENT_UPDATED = 21;
+   * @generated from enum value: AGENT_FAILURE_REASON_RUNNER_UPDATED = 21;
    */
-  CLIENT_UPDATED = 21,
+  RUNNER_UPDATED = 21,
 
   /**
    * The account selected for the start could not be verified on the machine.
@@ -2466,9 +2466,9 @@ export enum ThreadNoteKind {
   OUTPUT_MISSING = 10,
 
   /**
-   * @generated from enum value: THREAD_NOTE_KIND_CLIENT_RESTARTED = 11;
+   * @generated from enum value: THREAD_NOTE_KIND_RUNNER_RESTARTED = 11;
    */
-  CLIENT_RESTARTED = 11,
+  RUNNER_RESTARTED = 11,
 
   /**
    * The machine's history was restored. This message may not have reached the agent.
@@ -2513,11 +2513,11 @@ export enum ThreadNoteKind {
   MACHINE_RESTARTED = 17,
 
   /**
-   * A new client program could not keep the agent.
+   * A new runner program could not keep the agent.
    *
-   * @generated from enum value: THREAD_NOTE_KIND_CLIENT_UPDATED = 18;
+   * @generated from enum value: THREAD_NOTE_KIND_RUNNER_UPDATED = 18;
    */
-  CLIENT_UPDATED = 18,
+  RUNNER_UPDATED = 18,
 
   /**
    * The agent's permission level changed.
@@ -2908,7 +2908,7 @@ export declare const AgentService: GenService<{
    * "The harness is not signed in on the machine."
    * From stage 1, an agent of an archived project returns `failed_precondition`.
    * From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
-   * its machine and after a new client program could not keep it. An agent that was working then
+   * its machine and after a new runner program could not keep it. An agent that was working then
    * resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
    * without a turn and becomes idle again.
    *

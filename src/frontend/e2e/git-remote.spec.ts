@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { CheckoutKind, FileService, GitRemoteOperation, GitRemoteState, GitService, type OperateGitRemoteRequest } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
@@ -15,11 +15,11 @@ import type {} from './support/git-remote.probe';
 
 const branch = 'lgtm/remote';
 const upstream = { remote: 'origin', ref: 'refs/heads/topic' };
-const machine = { id: 'git-machine', name: 'Git machine', state: ClientState.ONLINE };
-const folder = { id: 'git-folder', clientId: machine.id, resolvedPath: '/fixture/git' };
+const machine = { id: 'git-machine', name: 'Git machine', state: RunnerState.ONLINE };
+const folder = { id: 'git-folder', runnerId: machine.id, resolvedPath: '/fixture/git' };
 const repository = { id: 'git-repo', name: 'Git repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'git-project', name: 'Git project', repositoryId: repository.id, folderId: folder.id, leadAgentId: 'git-lead', clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE };
+const project = { id: 'git-project', name: 'Git project', repositoryId: repository.id, folderId: folder.id, leadAgentId: 'git-lead', runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE };
 const leadRef = { place: { case: 'agentId', value: lead.id } } as const;
 const mainRef = { place: { case: 'folderId', value: folder.id } } as const;
 
@@ -42,8 +42,8 @@ function fixture() {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -67,8 +67,8 @@ function fixture() {
     }
     router.rpc(FileService.method.listCheckouts, () => ({
       checkouts: [
-        { ref: leadRef, label: branch, branch, kind: CheckoutKind.PROJECT, clientId: machine.id, agentId: lead.id, projectId: project.id, online: true },
-        { ref: mainRef, label: 'main', branch: 'main', kind: CheckoutKind.MAIN, clientId: machine.id, online: true, readOnly: true },
+        { ref: leadRef, label: branch, branch, kind: CheckoutKind.PROJECT, runnerId: machine.id, agentId: lead.id, projectId: project.id, online: true },
+        { ref: mainRef, label: 'main', branch: 'main', kind: CheckoutKind.MAIN, runnerId: machine.id, online: true, readOnly: true },
       ],
     }));
     router.service(GitService, {

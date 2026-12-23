@@ -21,7 +21,7 @@ import (
 // turn, its answer follows in the same turn, and both turns have their usage. The stand-in writes
 // the second answer after three seconds of thinking records, which are progress and wake no stall.
 //
-// The case starts a real client and server beside the stand-in, whose interactive part is
+// The case starts a real runner and server beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_transcript.go.
 func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 	t.Parallel()

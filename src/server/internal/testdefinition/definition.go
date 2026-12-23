@@ -137,7 +137,7 @@ var (
 	goTag        = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 )
 
-// refusedEnvironmentPrefixes start the names that a suite may not set, as the client's
+// refusedEnvironmentPrefixes start the names that a suite may not set, as the runner's
 // agent_environment refuses them.
 var refusedEnvironmentPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_"}
 
@@ -419,7 +419,7 @@ func validText(text string, limit int) bool {
 	return text != "" && len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
 
-// refusedEnvironmentName reports whether a suite may not set the variable, under the client's rule
+// refusedEnvironmentName reports whether a suite may not set the variable, under the runner's rule
 // of agent_environment: PATH, HOME, a name that is not portable, or a refused prefix.
 func refusedEnvironmentName(name string) bool {
 	if name == "" || name == "PATH" || name == "HOME" || len(name) > variableNameBytes || !variableName.MatchString(name) {

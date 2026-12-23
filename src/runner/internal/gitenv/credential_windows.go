@@ -18,7 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// CredentialRole runs before normal client startup and diagnostic logging.
+// CredentialRole runs before normal runner startup and diagnostic logging.
 const CredentialRole = "git-credential"
 const pipePrefix = `\\.\pipe\lgtm-git-`
 
@@ -98,7 +98,7 @@ func imageMatches(process windows.Handle, expected string) bool {
 }
 
 // A local peer with the same account could enumerate pipe names. Require
-// the client executable below a live Git child of this service. Git can
+// the runner executable below a live Git child of this service. Git can
 // insert a remote transport and a shell between Git and its helper.
 func helperPeer(pid uint32, git, executable string) bool {
 	for depth := 0; depth < 16 && pid != 0; depth++ {
@@ -235,7 +235,7 @@ func CredentialMain(args []string, input io.Reader, output io.Writer) int {
 }
 
 // Windows environment names ignore case. Remove inherited prompt programs
-// and tracing even when they use a different spelling from the client's.
+// and tracing even when they use a different spelling from the runner's.
 func tokenCommandEnv(env []string) []string {
 	if env == nil {
 		env = os.Environ()

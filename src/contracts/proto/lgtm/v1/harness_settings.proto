@@ -20,8 +20,8 @@ service HarnessSettingsService {
   // INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
   // "Interactive is not available for this harness." A saved mode affects new agents only.
   rpc SetHarnessSettings(SetHarnessSettingsRequest) returns (SetHarnessSettingsResponse);
-  // InstallHarness installs or updates the parts pinned by the online machine's Studio client.
-  // An update requires an installed harness. The client leaves external programs untouched.
+  // InstallHarness installs or updates the parts pinned by the online machine's Studio runner.
+  // An update requires an installed harness. The runner leaves external programs untouched.
   rpc InstallHarness(InstallHarnessRequest) returns (InstallHarnessResponse);
   // FollowHarnessInstall sends the installation's retained output and state, then each change.
   // The stream ends after the terminal state and may be reopened with the same identifier.
@@ -64,7 +64,7 @@ message HarnessDefault {
   InteractiveSupport interactive_support = 5;
 }
 
-// RunMode is how the client runs a harness.
+// RunMode is how the runner runs a harness.
 enum RunMode {
   RUN_MODE_UNSPECIFIED = 0;
   // Through the Agent Client Protocol, the default.
@@ -164,7 +164,7 @@ message ModelChoice {
 // InstallHarnessRequest names a machine and a harness to install.
 message InstallHarnessRequest {
   // The machine.
-  string client_id = 1;
+  string runner_id = 1;
   // The harness slug.
   string harness = 2;
   // Verify or install the current Studio bundle for a harness the machine already has.
@@ -198,7 +198,7 @@ message FollowHarnessInstallResponse {
 // ReadOwnSettingsRequest names a machine and a harness.
 message ReadOwnSettingsRequest {
   // The machine.
-  string client_id = 1;
+  string runner_id = 1;
   // The harness slug.
   string harness = 2;
 }

@@ -51,7 +51,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const workspaces = s.repos.flatMap((repo) => {
     const agent = repositoryAgentOf(s, repo.id);
     if (!agent) return [];
-    const id = placeOf(agent).clientId;
+    const id = placeOf(agent).runnerId;
     const machine = machines.find((m) => m.id === id);
     const writable = PERMISSION_MODES.indexOf(agent.permission) >= 2;
     return [{ id: repo.id, client: id, permission: agent.permission, label: repo.name + ' · ' +
@@ -60,7 +60,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   });
   const workspace = workspaces.find((item) => item.id === repositoryId);
   const parentScope = repositoryId ? { scope: ChatScope.REPOSITORY, repositoryId } : parent;
-  const workspaceValid = !repositoryId || (!!workspace && !workspace.disabled && workspace.client === pick.clientId);
+  const workspaceValid = !repositoryId || (!!workspace && !workspace.disabled && workspace.client === pick.runnerId);
   const available = (id: string) => {
     if (!scope) return [];
     const verified = new Set(verifiedAccountChoices(scope, id).map((a) => a.account));
@@ -73,25 +73,25 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
     });
   };
   const online = machines.filter((m) => m.status === 'online');
-  const clientId = pick.clientId ?? (online.find((m) => available(m.id).length) ?? online[0])?.id ?? '';
-  const harnesses = available(clientId);
+  const runnerId = pick.runnerId ?? (online.find((m) => available(m.id).length) ?? online[0])?.id ?? '';
+  const harnesses = available(runnerId);
   const harness = pick.harness ?? harnesses[0]?.harness ?? '';
-  const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, clientId));
+  const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, runnerId));
   const signInId = pick.signInId ?? harnesses.find((c) => c.harness === harness)?.signInId;
-  const report = scope && signInId ? realLeadChoiceOptions(scope, clientId, signInId).find((c) => c.harness === harness) : undefined;
+  const report = scope && signInId ? realLeadChoiceOptions(scope, runnerId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
   const models = modelOptions(description?.models ?? []);
   const efforts = pick.modelId ? models.find((m) => m.id === pick.modelId)?.efforts ?? [] : description?.defaultModelEfforts ?? [];
-  const choices = { ...pick, clientId, harness, signInId };
-  const machine = machines.find((m) => m.id === clientId);
+  const choices = { ...pick, runnerId, harness, signInId };
+  const machine = machines.find((m) => m.id === runnerId);
   const valid = workspaceValid && scope && ready && machine?.status === 'online' && harnesses.some((c) => c.harness === harness)
     && accounts.some((a) => a.id === signInId)
-    && resolveRealLeadChoice(scope, clientId, choices);
+    && resolveRealLeadChoice(scope, runnerId, choices);
 
   // Pin the displayed defaults before the first input. A deferred effect could overwrite a manual selection.
   useLayoutEffect(() => {
-    if (valid && !pick.signInId) setPick({ ...pick, clientId, harness, signInId });
-  }, [!!valid, clientId, harness, signInId, pick.signInId]);
+    if (valid && !pick.signInId) setPick({ ...pick, runnerId, harness, signInId });
+  }, [!!valid, runnerId, harness, signInId, pick.signInId]);
 
   const problem = !online.length ? t('chats.global.machine')
     : machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
@@ -110,17 +110,17 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
           options={workspaces} fallback={t('chats.global.scratch')} onPick={(id) => {
             selectRepo(id);
             const client = workspaces.find((item) => item.id === id)?.client;
-            if (client && client !== pick.clientId) setPick({ clientId: client });
+            if (client && client !== pick.runnerId) setPick({ runnerId: client });
           }} />}
-        {!repositoryId && <StudioChoice label={t('chat.aside.machine')} value={clientId} onPick={(id) => setPick({ clientId: id })}
+        {!repositoryId && <StudioChoice label={t('chat.aside.machine')} value={runnerId} onPick={(id) => setPick({ runnerId: id })}
           options={machines.map((m) => ({ id: m.id, label: m.status === 'online' ? m.name : m.name + ' ' + t('dialogs.real_new_project.offline'),
             disabled: m.status !== 'online' }))} />}
-        <StudioChoice label={t('repositories.page.harness')} value={harness} onPick={(id) => setPick({ clientId, harness: id })}
+        <StudioChoice label={t('repositories.page.harness')} value={harness} onPick={(id) => setPick({ runnerId, harness: id })}
           options={harnesses.map((c) => ({ id: c.harness, label: HARNESSES[c.harness]?.name ?? c.harness }))} />
-        <StudioChoice label={t('signins.lead_account')} value={signInId} onPick={(id) => setPick({ clientId, harness, signInId: id })}
+        <StudioChoice label={t('signins.lead_account')} value={signInId} onPick={(id) => setPick({ runnerId, harness, signInId: id })}
           options={accounts.map((a) => ({ id: a.id, label: a.name }))} />
         <StudioChoice label={t('repositories.page.model')} value={pick.modelId} options={models} fallback={fallback}
-          onPick={(id) => setPick({ clientId, harness, signInId, modelId: id || undefined })} />
+          onPick={(id) => setPick({ runnerId, harness, signInId, modelId: id || undefined })} />
         <StudioChoice label={t('repositories.page.effort')} value={pick.effortId} options={efforts} fallback={fallback}
           onPick={(id) => setPick({ ...choices, effortId: id || undefined })} />
       </fieldset>
@@ -139,7 +139,7 @@ function StudioChats({ s, selected, history, choose, requested, focusId }: {
   const { chats: all, loading, error, refresh } = useChats({ ...parent, includeRepositoryChats: true });
   const locationLabel = (chat: Chat) => chat.scope === ChatScope.REPOSITORY
     ? [s.repos.find((r) => r.id === chat.repositoryId)?.name ?? t('chats.global.missing'),
-      s.machines.find((m) => m.id === chat.clientId)?.name, s.chatAgents?.get(chat.agentId)?.permission].filter(Boolean).join(' · ')
+      s.machines.find((m) => m.id === chat.runnerId)?.name, s.chatAgents?.get(chat.agentId)?.permission].filter(Boolean).join(' · ')
     : '';
   const chats = all.filter((chat) => !chat.skillsLevel);
   const now = useNow();

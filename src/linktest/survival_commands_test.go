@@ -16,14 +16,14 @@ import (
 // TestSurvivalCommandsAcrossRestart holds checks V2 and V3 of full survival
 // (docs/specs/2026-12-01-full-survival-design.md, "Paired checks").
 //
-//   - SteerHandedToKeeper (V2): a Steer is handed to the keeper, and the client is killed before its
+//   - SteerHandedToKeeper (V2): a Steer is handed to the keeper, and the runner is killed before its
 //     result. The message is delivered once, and the command is settled done ("Commands across a
-//     restart of the client are answered once").
-//   - ToolCallWhileClientDown (V2): a start_worker call is made while the client is down for 20
+//     restart of the runner are answered once").
+//   - ToolCallWhileRunnerDown (V2): a start_worker call is made while the runner is down for 20
 //     seconds. Exactly one worker starts, and the lead's call returns its answer ("LGTM Studio's
-//     tools across each restart": the keeper holds a tool call while no client is attached).
+//     tools across each restart": the keeper holds a tool call while no runner is attached).
 //   - ToolCallWhileServerAway (V3): the server is away while a lead's tool call waits. The call
-//     returns once after the server is back, and the turn goes on ("The client holds a tool call
+//     returns once after the server is back, and the turn goes on ("The runner holds a tool call
 //     while the server is away").
 //
 // The two waits of 20 and 40 seconds are the outages that these checks prove. Each is longer than
@@ -34,7 +34,7 @@ import (
 func TestSurvivalCommandsAcrossRestart(t *testing.T) {
 	t.Parallel()
 	t.Run("SteerHandedToKeeper", parallel(testSurvivalSteerHandedToKeeper))
-	t.Run("ToolCallWhileClientDown", parallel(func(t *testing.T) { testSurvivalToolCallOutage(t, true) }))
+	t.Run("ToolCallWhileRunnerDown", parallel(func(t *testing.T) { testSurvivalToolCallOutage(t, true) }))
 	t.Run("ToolCallWhileServerAway", parallel(func(t *testing.T) { testSurvivalToolCallOutage(t, false) }))
 }
 
@@ -70,21 +70,21 @@ func testSurvivalSteerHandedToKeeper(t *testing.T) {
 	}
 
 	f.proc.kill(t)
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	if !survivalIsKeeper(keeper.KeeperPID) {
-		t.Fatal("The keeper ended with the client.")
+		t.Fatal("The keeper ended with the runner.")
 	}
 	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the restarted client's stream")
+	f.leg = f.nextWelcomed(t, "the restarted runner's stream")
 	f.release(t, leadStart, "release-steer")
 	settled := func() bool {
 		return scalar[bool](t, f.db, "SELECT coalesce((SELECT outcome='done' AND finished_at IS NOT NULL FROM link_commands WHERE id=$1), false)", id)
 	}
 	for deadline := time.Now().Add(sprintSixWait); !settled(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("The Steer did not settle done. Its command: %s. The end of the restarted client's log: %s",
+			t.Fatalf("The Steer did not settle done. Its command: %s. The end of the restarted runner's log: %s",
 				scalar[string](t, f.db, "SELECT format('attempt %s, outcome %s, dispatched %s', attempt, coalesce(outcome, 'none'), dispatched) FROM link_commands WHERE id=$1", id),
-				survivalClientLog(f.proc))
+				survivalRunnerLog(f.proc))
 		}
 	}
 	f.idle(t, lead)
@@ -96,8 +96,8 @@ func testSurvivalSteerHandedToKeeper(t *testing.T) {
 	items := f.thread(t, lead)
 	if strings.Count(sprintFiveJoinedText(sprintFiveAgentItems(items, 1)), echo+message) != 1 {
 		// Issue 1879 saw the echoed text missing once and could not say where it went.
-		t.Fatalf("The lead's first turn does not hold the echoed message once. The thread: %s. The end of the restarted client's log: %s",
-			survivalThread(items), survivalClientLog(f.proc))
+		t.Fatalf("The lead's first turn does not hold the echoed message once. The thread: %s. The end of the restarted runner's log: %s",
+			survivalThread(items), survivalRunnerLog(f.proc))
 	}
 	survivalPieces(t, "lead's first turn", sprintFiveJoinedText(sprintFiveAgentItems(items, 1)), echo+message)
 	sent := sprintSixItem(items, sprintSixUser(message))
@@ -106,7 +106,7 @@ func testSurvivalSteerHandedToKeeper(t *testing.T) {
 	}
 	if !survivalNever(f.log.of(lead), webv1.AgentState_AGENT_STATE_FAILED, webv1.AgentState_AGENT_STATE_STOPPED) ||
 		len(f.startsOf(lead)) != 1 {
-		t.Fatal("The lead failed, stopped or started again across the restart of the client.")
+		t.Fatal("The lead failed, stopped or started again across the restart of the runner.")
 	}
 	for _, leg := range f.allLegs() {
 		for _, result := range leg.observe().results {
@@ -126,15 +126,15 @@ func survivalThread(items []*webv1.ThreadItem) string {
 	return strings.Join(lines, "; ")
 }
 
-// testSurvivalToolCallOutage lets a lead call start_worker while the client is down (V2) or while
+// testSurvivalToolCallOutage lets a lead call start_worker while the runner is down (V2) or while
 // the server is away (V3), keeps the outage, and then ends it.
-func testSurvivalToolCallOutage(t *testing.T, clientDown bool) {
+func testSurvivalToolCallOutage(t *testing.T, runnerDown bool) {
 	goal, task, outage := "survival server away goal", "survival server away builder task", 40*time.Second
-	if clientDown {
-		goal, task, outage = "survival client down goal", "survival client down builder task", 20*time.Second
+	if runnerDown {
+		goal, task, outage = "survival runner down goal", "survival runner down builder task", 20*time.Second
 	}
 	const after = "survival text after the call."
-	f := newSprintNineFixture(t, lifecycleOptions{process: clientDown})
+	f := newSprintNineFixture(t, lifecycleOptions{process: runnerDown})
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.base(id, start)
 		if !again && openingGoal(start) == goal {
@@ -149,12 +149,12 @@ func testSurvivalToolCallOutage(t *testing.T, clientDown bool) {
 	lead, leadStart, _ := f.createLead(t, goal)
 	f.waitMarker(t, leadStart, "ready")
 	keeper := survivalKeeperOf(t, f.opts.StateDir, leadStart)
-	if clientDown {
+	if runnerDown {
 		f.proc.kill(t)
-		receive(t, f.leg.done, "the killed client's stream to close")
+		receive(t, f.leg.done, "the killed runner's stream to close")
 	} else {
 		f.cut(t)
-		waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+		waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	}
 	f.release(t, leadStart, "go")
 	f.waitMarker(t, leadStart, "calling")
@@ -169,9 +169,9 @@ func testSurvivalToolCallOutage(t *testing.T, clientDown bool) {
 	if !survivalIsKeeper(keeper.KeeperPID) {
 		t.Fatal("The keeper ended during the outage.")
 	}
-	if clientDown {
+	if runnerDown {
 		f.proc = f.startProcess(t, nil)
-		f.leg = f.nextWelcomed(t, "the restarted client's stream")
+		f.leg = f.nextWelcomed(t, "the restarted runner's stream")
 	} else {
 		f.reopen(t)
 	}

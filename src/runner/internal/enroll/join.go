@@ -72,7 +72,7 @@ var (
 type Server struct {
 	Address              string
 	MachineID            string
-	ClientPublicKey      ed25519.PublicKey
+	RunnerPublicKey      ed25519.PublicKey
 	PublicKey            ed25519.PublicKey
 	CertificateKeySHA256 []byte
 }
@@ -86,7 +86,7 @@ type enrollmentFile struct {
 	Version              int    `json:"version"`
 	Address              string `json:"address"`
 	MachineID            string `json:"machineId"`
-	ClientPublicKey      string `json:"clientPublicKey"`
+	RunnerPublicKey      string `json:"runnerPublicKey"`
 	PublicKey            string `json:"serverPublicKey"`
 	CertificateKeySHA256 string `json:"certificateKeySHA256,omitempty"`
 }
@@ -114,15 +114,15 @@ func LoadServer(f *state.Folder) (Server, error) {
 	if err := json.Unmarshal(data, &saved); err != nil || saved.Version != 1 {
 		return Server{}, ErrEnrollmentInvalid
 	}
-	clientKey, clientOK := decodeBase64(base64.StdEncoding, saved.ClientPublicKey)
+	runnerKey, runnerOK := decodeBase64(base64.StdEncoding, saved.RunnerPublicKey)
 	serverKey, serverOK := decodeBase64(base64.StdEncoding, saved.PublicKey)
 	pin, pinOK := decodeBase64(base64.StdEncoding, saved.CertificateKeySHA256)
-	if !clientOK || !serverOK || !pinOK {
+	if !runnerOK || !serverOK || !pinOK {
 		return Server{}, ErrEnrollmentInvalid
 	}
 	return validateServer(Server{
 		Address: saved.Address, MachineID: saved.MachineID,
-		ClientPublicKey: clientKey, PublicKey: serverKey, CertificateKeySHA256: pin,
+		RunnerPublicKey: runnerKey, PublicKey: serverKey, CertificateKeySHA256: pin,
 	})
 }
 
@@ -131,7 +131,7 @@ func validateServer(server Server) (Server, error) {
 	if err != nil || !validCertificatePin(origin, server.CertificateKeySHA256) ||
 		!canonicalUUID.MatchString(server.MachineID) ||
 		len(server.PublicKey) != ed25519.PublicKeySize ||
-		len(server.ClientPublicKey) != ed25519.PublicKeySize {
+		len(server.RunnerPublicKey) != ed25519.PublicKeySize {
 		return Server{}, ErrEnrollmentInvalid
 	}
 	server.Address = origin
@@ -170,7 +170,7 @@ func SaveServer(f *state.Folder, server Server) error {
 		Version:              1,
 		Address:              server.Address,
 		MachineID:            server.MachineID,
-		ClientPublicKey:      base64.StdEncoding.EncodeToString(server.ClientPublicKey),
+		RunnerPublicKey:      base64.StdEncoding.EncodeToString(server.RunnerPublicKey),
 		PublicKey:            base64.StdEncoding.EncodeToString(server.PublicKey),
 		CertificateKeySHA256: base64.StdEncoding.EncodeToString(server.CertificateKeySHA256),
 	})
@@ -241,7 +241,7 @@ func Join(ctx context.Context, f *state.Folder, address, token, hostName string,
 	}
 	return Server{
 		Address: origin, MachineID: reply.GetMachineId(),
-		ClientPublicKey: request.GetMachinePublicKey(), PublicKey: reply.GetServerPublicKey(),
+		RunnerPublicKey: request.GetMachinePublicKey(), PublicKey: reply.GetServerPublicKey(),
 		CertificateKeySHA256: decoded.GetCertificateKeySha256(),
 	}, nil
 }

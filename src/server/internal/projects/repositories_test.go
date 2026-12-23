@@ -192,7 +192,7 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 		{"NoRootsOnEitherSide", repositoryOrigin{}, repositoryOrigin{}, true},
 		{"SavedOriginWithheld", withheld, configured, true},
 		{"ReportedOriginWithheld", configured, withheld, true},
-		// These are the facts sent after the client withholds home-relative origins from two
+		// These are the facts sent after the runner withholds home-relative origins from two
 		// accounts. Their roots decide.
 		{"TwoAccountsWithWithheldOrigins", withheld, repositoryOrigin{omitted: true, first: new("other-account-first-commit")}, false},
 	}

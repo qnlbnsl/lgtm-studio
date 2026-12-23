@@ -3,11 +3,11 @@
 //
 // The website is the real build. A fixture server answers the watches that the pages need, SettingsService and
 // WorkflowService, and keeps the overrides and their versions in memory, so each check sees what the website sent and
-// what it drew. The paired checks D1 to D5 run the real server and client; these checks cover the website's half.
+// what it drew. The paired checks D1 to D5 run the real server and runner; these checks cover the website's half.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { GithubAs, ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -19,12 +19,12 @@ import { controlledAgentWatch, serveAgentServer } from './agent-server';
 import { serveWebsite, test } from './repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'wf-machine', name: 'Studio host', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
-const folder = { id: 'wf-folder', clientId: machine.id, resolvedPath: '/fixture/wf' };
+const machine = { id: 'wf-machine', name: 'Studio host', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
+const folder = { id: 'wf-folder', runnerId: machine.id, resolvedPath: '/fixture/wf' };
 export const repository = { id: 'wf-repo', name: 'Workflow repository', mainBranch: 'main', folders: [folder] };
 const project = { id: 'wf-project', name: 'Workflow project', goal: 'Edit the build loop.', leadAgentId: 'wf-lead', repositoryId: repository.id, folderId: folder.id,
-  clientId: machine.id, branch: 'lgtm/workflow-project', kind: ProjectKind.WORK, archived: false, settings: { autoMergeFix: true, nightlyFullRun: true } };
-const lead = { id: 'wf-lead', name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.STOPPED, threadRevision: 1n };
+  runnerId: machine.id, branch: 'lgtm/workflow-project', kind: ProjectKind.WORK, archived: false, settings: { autoMergeFix: true, nightlyFullRun: true } };
+const lead = { id: 'wf-lead', name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.STOPPED, threadRevision: 1n };
 
 // The shipped workflow of the fixture: a phase of the project and three of a sprint, none with blocks.
 export const shipped = {
@@ -119,8 +119,8 @@ function fixture() {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SettingsService.typeName, WorkflowService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

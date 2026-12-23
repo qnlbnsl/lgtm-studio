@@ -20,10 +20,10 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -136,7 +136,7 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 	governed, _ := s.agents.(interface{ ModelPolicyEnabled() bool })
 	defaultsAvailable := governed != nil && governed.ModelPolicyEnabled()
 	permission := msg.GetPermissionLevel()
-	if msg == nil || !projectID.MatchString(msg.ClientId) || !projectID.MatchString(msg.RepositoryId) ||
+	if msg == nil || !projectID.MatchString(msg.RunnerId) || !projectID.MatchString(msg.RepositoryId) ||
 		(msg.Harness == "" && !defaultsAvailable) ||
 		len(msg.Harness) > 32 || (msg.Harness != "" && !validFolderFactText(msg.Harness)) ||
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
@@ -264,7 +264,7 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 		// A branch name is never empty, so a present target never encodes as absence.
 		mergeTarget = "=" + msg.GetMergeTarget()
 	}
-	fields := []string{msg.ClientId, msg.RepositoryId, msg.Goal, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission,
+	fields := []string{msg.RunnerId, msg.RepositoryId, msg.Goal, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission,
 		projectKind(msg.Kind), mergeTarget, msg.GetPlanGoalId()}
 	if msg.SignInId != nil {
 		// A sign-in is never empty, so a request with one never shares a fingerprint with one without.
@@ -312,20 +312,20 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	var sourceMachine string
 	if msg.RecoverDisconnectedStartId != "" {
 		err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id=$1 AND start_id=$2", msg.GetRecoverAgentId(), msg.RecoverDisconnectedStartId).Scan(&sourceMachine)
-		if errors.Is(err, pgx.ErrNoRows) || sourceMachine == msg.ClientId {
+		if errors.Is(err, pgx.ErrNoRows) || sourceMachine == msg.RunnerId {
 			return nil, sessionrecovery.ErrUnavailable
 		}
 		if err != nil {
 			return nil, err
 		}
-		if sourceMachine < msg.ClientId {
+		if sourceMachine < msg.RunnerId {
 			if _, err := s.registry.Lock(ctx, tx, sourceMachine); err != nil {
 				return nil, err
 			}
 		}
 	}
-	machine, err := s.registry.Lock(ctx, tx, msg.ClientId)
-	if err == nil && sourceMachine > msg.ClientId {
+	machine, err := s.registry.Lock(ctx, tx, msg.RunnerId)
+	if err == nil && sourceMachine > msg.RunnerId {
 		_, err = s.registry.Lock(ctx, tx, sourceMachine)
 	}
 	if err != nil {
@@ -505,7 +505,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 	}
 	resolved := folder.resolvedPath
 	if len(resolved) > maxResolvedPathBytes || !validFolderFactText(resolved) ||
-		!clientpath.CleanAbsolute(resolved) ||
+		!runnerpath.CleanAbsolute(resolved) ||
 		!validOptionalProjectText(folder.firstCommit, 128) {
 		return projectFolder{}, errProjectFolderUnusable
 	}
@@ -584,7 +584,7 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal,
     kind, branch, merge_target, plan_goal_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		id, msg.RepositoryId, folder.id, msg.ClientId, leadID, name, msg.Goal,
+		id, msg.RepositoryId, folder.id, msg.RunnerId, leadID, name, msg.Goal,
 		kind, branch, mergeTarget, msg.PlanGoalId)
 	if err != nil {
 		return nil, err
@@ -627,7 +627,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// The server stores the repository agent with the role of a lead. The public interface shows
 	// its role from the kind of its project.
 	lead := &webv1.Agent{
-		Id: leadID, ProjectId: id, ClientId: msg.ClientId, Name: leadName,
+		Id: leadID, ProjectId: id, RunnerId: msg.RunnerId, Name: leadName,
 		Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, State: webv1.AgentState_AGENT_STATE_STARTING,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
@@ -723,7 +723,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		}
 	}
 	if !ownerChat {
-		if offered, err := s.agents.OfferedLevels(ctx, tx, msg.ClientId, lead.Harness); err != nil {
+		if offered, err := s.agents.OfferedLevels(ctx, tx, msg.RunnerId, lead.Harness); err != nil {
 			return nil, err
 		} else if !offered.Offers(permission) {
 			return nil, selection.ErrLevelNotOffered
@@ -759,7 +759,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// The lead's start expects the account that the machine's harness is bound to now.
 	binding, binds := s.commands.(accountStartBinding)
 	if binds {
-		if err := binding.PrepareAgentStart(ctx, tx, msg.ClientId, start); err != nil {
+		if err := binding.PrepareAgentStart(ctx, tx, msg.RunnerId, start); err != nil {
 			return nil, err
 		}
 	}
@@ -772,7 +772,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		start.WorktreeStartPoint = &handoff.head
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
-	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
+	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.RunnerId, command, s.limits.ProjectStart)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
 		return nil, errProjectStartNotReady
 	}
@@ -780,12 +780,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		return nil, err
 	}
 	if binds {
-		if err := binding.AgentStartEnqueued(ctx, tx, msg.ClientId, startID, start); err != nil {
+		if err := binding.AgentStartEnqueued(ctx, tx, msg.RunnerId, startID, start); err != nil {
 			return nil, err
 		}
 	}
 	if s.roles != nil {
-		if err := roles.SaveStart(ctx, tx, instructions, plan, msg.ClientId, leadID, startID); err != nil {
+		if err := roles.SaveStart(ctx, tx, instructions, plan, msg.RunnerId, leadID, startID); err != nil {
 			return nil, err
 		}
 	}

@@ -18,11 +18,11 @@ import (
 )
 
 // The dedicated Architecture agent has no folder of the checkout. When it asks for source lines,
-// the server answers with a grant that names the checkout and the file, and the client reads the
-// lines itself, outside the agent's sandbox (decision of 2026-12-15). The client does not trust
+// the server answers with a grant that names the checkout and the file, and the runner reads the
+// lines itself, outside the agent's sandbox (decision of 2026-12-15). The runner does not trust
 // the grant. It checks every rule below by itself:
 //
-//   - The client holds the checkout: the same check as for a machine call of Files and Git.
+//   - The runner holds the checkout: the same check as for a machine call of Files and Git.
 //   - The path is relative and stays inside the checkout after its symbolic links are resolved.
 //   - The file is a regular file that Git tracks. An untracked or an ignored file is refused.
 //   - The name does not look private: no environment file, key, certificate or credential file.
@@ -30,7 +30,7 @@ import (
 //   - One call returns at most 400 lines and about 40 KiB.
 //   - Lines that look like secrets are replaced before the agent reads them.
 //
-// The modes do not differ. The client that runs the agent is the client that holds the checkout,
+// The modes do not differ. The runner that runs the agent is the runner that holds the checkout,
 // in the personal mode and in the connected modes alike.
 
 // Limits of one read.
@@ -62,11 +62,11 @@ var (
 )
 
 // architectureSourceResult finishes architecture_read_source after the server's answer. When the
-// answer carries a grant, the client reads the lines and returns them in place of the text. The
+// answer carries a grant, the runner reads the lines and returns them in place of the text. The
 // grant never reaches the agent, because it names a path of this machine. architecture says
 // whether the calling start is the dedicated Architecture agent's.
 //
-// A keeper holds no checkout and no Git. Its client reads the lines before the answer reaches the
+// A keeper holds no checkout and no Git. Its runner reads the lines before the answer reaches the
 // keeper (answerKeeperTool), so a grant that reaches a keeper is refused.
 func (r *Runner) architectureSourceResult(ctx context.Context, architecture bool, request *linkv1.CallToolRequest, response *linkv1.CallToolResponse) *linkv1.CallToolResponse {
 	result := response.GetArchitecture()
@@ -103,7 +103,7 @@ func (r *Runner) maskSourceLine(line string) string {
 
 // readArchitectureSource reads the granted lines of one tracked text file and returns them with
 // their line numbers. An error is the sentence that the agent reads. mask screens one line for the
-// secrets that the client knows; it may be nil.
+// secrets that the runner knows; it may be nil.
 func readArchitectureSource(ctx context.Context, locator checkout.Locator, grant *linkv1.ArchitectureSourceGrant, mask func(string) string) (string, error) {
 	name := grant.GetPath()
 	if checkout.ValidPath(name) != nil || strings.ContainsRune(name, '\\') || !filepath.IsLocal(filepath.FromSlash(name)) {
@@ -112,7 +112,7 @@ func readArchitectureSource(ctx context.Context, locator checkout.Locator, grant
 	if privateSourcePath(name) {
 		return "", errSourcePrivate
 	}
-	// The locator accepts only a checkout that this client holds: one in its repositories folder,
+	// The locator accepts only a checkout that this runner holds: one in its repositories folder,
 	// a saved repository, or a main checkout with a worktree of an agent.
 	held, err := locator.Open(ctx, grant.GetCheckoutPath())
 	if err != nil {

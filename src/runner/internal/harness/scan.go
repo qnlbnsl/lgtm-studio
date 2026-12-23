@@ -31,7 +31,7 @@ const (
 )
 
 // Found is the result of the scan for one harness. Only Harness, Version and Path leave the machine.
-// The path leaves it since stage 2, part 10, rule 50. A harness that runs from the client's cache of
+// The path leaves it since stage 2, part 10, rule 50. A harness that runs from the runner's cache of
 // pinned parts has no path.
 type Found struct {
 	Harness   Name
@@ -50,9 +50,9 @@ type ScanOptions struct {
 	Timeout    time.Duration
 	Retries    int
 	Logger     *slog.Logger
-	// AdapterCache is the client's cache of pinned parts, the folder adapter of its state folder.
+	// AdapterCache is the runner's cache of pinned parts, the folder adapter of its state folder.
 	AdapterCache string
-	// Pinned reports the version of a harness whose pinned parts are in the client's cache. A
+	// Pinned reports the version of a harness whose pinned parts are in the runner's cache. A
 	// harness without a program on the search path counts as installed when it reports one (stage 2,
 	// part 10, rule 51). The scan calls it from several goroutines at once. Nil looks only on the
 	// search path.
@@ -70,8 +70,8 @@ const (
 	RetryDelay = 250 * time.Millisecond
 )
 
-// DefaultScanOptions splits PATH, reads HOME, and names the cache of pinned parts in the client's
-// state folder, where the client's runner keeps it.
+// DefaultScanOptions splits PATH, reads HOME, and names the cache of pinned parts in the runner's
+// state folder, where the runner's agent supervisor keeps it.
 func DefaultScanOptions(getenv func(string) string) ScanOptions {
 	options := ScanOptions{
 		SearchPath: filepath.SplitList(getenv("PATH")),
@@ -87,7 +87,7 @@ func DefaultScanOptions(getenv func(string) string) ScanOptions {
 
 // Scan looks for the four harnesses and returns one result for each, in the order of Definitions.
 // It runs a harness only from a trusted folder (see walkTrusted), and the harness then finds
-// its tools in its own folder, the trusted folders on the client's search path, and the
+// its tools in its own folder, the trusted folders on the runner's search path, and the
 // trusted system folders. A harness found only in an untrusted folder is reported with ProblemUntrusted.
 func Scan(ctx context.Context, opts ScanOptions) []Found {
 	return scan(ctx, opts, servicePolicy(runtime.GOOS, opts.Home, loadAccounts()), trustedSystemFolders())

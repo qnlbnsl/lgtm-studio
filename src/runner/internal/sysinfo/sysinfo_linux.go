@@ -12,12 +12,12 @@ import (
 var procDir = "/proc"
 
 // ReadFacts reads the facts of this machine.
-func ReadFacts(clientVersion string) (Facts, error) {
+func ReadFacts(runnerVersion string) (Facts, error) {
 	total, _, err := readMeminfo()
 	if err != nil {
 		return Facts{}, err
 	}
-	return machineFacts(OSLinux, clientVersion, total)
+	return machineFacts(OSLinux, runnerVersion, total)
 }
 
 // ReadLoad reads the load of this machine.

@@ -271,7 +271,7 @@ func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgt
 		}
 		seen[machineID] = true
 		row, found := rows[machineID]
-		machine := &lgtmv1.SignInMachine{ClientId: machineID, State: machineState(r, row, found, hasSessions)}
+		machine := &lgtmv1.SignInMachine{RunnerId: machineID, State: machineState(r, row, found, hasSessions)}
 		if found {
 			currentDescription := r.registryID == "" || r.documentRevision > 0 && row.descriptionRevision == r.documentRevision
 			if machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS && currentDescription && len(row.description) > 0 {

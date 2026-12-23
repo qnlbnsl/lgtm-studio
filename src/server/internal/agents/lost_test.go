@@ -11,9 +11,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-// TestRunChangedLostAgents restarts the client while two leads and their workers run, and their
-// keepers are gone with it. The run change fails nothing. The new client's recovery then reports
-// each agent ended with "client restarted", a worker before its lead. A notice about a worker waits
+// TestRunChangedLostAgents restarts the runner while two leads and their workers run, and their
+// keepers are gone with it. The run change fails nothing. The new runner's recovery then reports
+// each agent ended with "runner restarted", a worker before its lead. A notice about a worker waits
 // while its lead belongs to the older run, and then for the lead's resume, even for a worker whose
 // identifier sorts before its lead's. Every lost agent carries the time of its loss until it is
 // resumed. A start that the restart interrupted is lost too.
@@ -56,17 +56,17 @@ func TestRunChangedLostAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oldRun, newRun := f.restartClient(t)
+	oldRun, newRun := f.restartRunner(t)
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: f.connected, PreviousRunID: oldRun, RunID: newRun, FirstEventNumber: 1})
 	})
 	if changes != 0 || f.record(t, lead.agent).GetState() != webv1.AgentState_AGENT_STATE_WORKING {
-		t.Fatal("The run change failed an agent before the client reported its end.")
+		t.Fatal("The run change failed an agent before the runner reported its end.")
 	}
 	// The recovery proves each keeper gone. The early worker ends while its lead still works.
 	for _, ended := range []reportLead{early, worker, later, lead} {
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.ApplyAgentEnded(ctx, tx, f.connected, ended.ended(newRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED))
+			return f.service.ApplyAgentEnded(ctx, tx, f.connected, ended.ended(newRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED))
 		})
 	}
 	if changes != 2 {
@@ -75,8 +75,8 @@ func TestRunChangedLostAgents(t *testing.T) {
 	for _, agent := range []string{lead.agent, worker.agent, early.agent, later.agent} {
 		record := f.record(t, agent)
 		if record.GetState() != webv1.AgentState_AGENT_STATE_FAILED ||
-			record.GetFailure().GetReason() != webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED || record.LostAt == nil {
-			t.Fatalf("Agent %s was not failed with client restarted and a time of loss.", agent)
+			record.GetFailure().GetReason() != webv1.AgentFailureReason_AGENT_FAILURE_REASON_RUNNER_RESTARTED || record.LostAt == nil {
+			t.Fatalf("Agent %s was not failed with runner restarted and a time of loss.", agent)
 		}
 	}
 	notices := func(leadID string) int64 {
@@ -102,7 +102,7 @@ func TestRunChangedLostAgents(t *testing.T) {
 		t.Fatal("The interrupted start did not carry a time of loss.")
 	}
 
-	// The new client's inventory arrives and opens the start gate. The resume clears the mark,
+	// The new runner's inventory arrives and opens the start gate. The resume clears the mark,
 	// and the started lead hears of its worker after the carry-on message.
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		if err := f.service.AgentStartsApplied(ctx, tx, f.connected, &linkv1.AgentStarts{}); err != nil {
@@ -135,14 +135,14 @@ SELECT EXISTS (SELECT FROM thread_items n JOIN thread_items c ON c.agent_id = n.
 	}
 }
 
-// restartClient admits a new client process on the fixture's machine. Every agent of the machine
+// restartRunner admits a new runner process on the fixture's machine. Every agent of the machine
 // that is bound to a run is bound to the older run, which the machine announced before.
-func (f *workersFixture) restartClient(t *testing.T) (oldRun, newRun string) {
+func (f *workersFixture) restartRunner(t *testing.T) (oldRun, newRun string) {
 	t.Helper()
 	admit := func(run string) {
 		stream := recordsID(t)
 		_, err := f.commands.BecomeCurrent(t.Context(), f.connected, stream, "127.0.0.1", link.RunAnnouncement{ID: run, FirstEventNumber: 1})
-		requireRecordsWrite(t, err, "Link could not admit the scripted client run.")
+		requireRecordsWrite(t, err, "Link could not admit the scripted runner run.")
 		f.commands.mu.Lock()
 		f.commands.streams[f.connected] = stream
 		f.commands.mu.Unlock()

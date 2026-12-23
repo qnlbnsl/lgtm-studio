@@ -81,7 +81,7 @@ func TestStageTwoRestF1ListsAndOpensActions(t *testing.T) {
 // which is gone afterwards. Each step's state and log grow while it runs. The run ends passed with the
 // counts of its JUnit report, its commit, branch and times.
 //
-// The check starts a server, a client and a lead, and runs the pinned runner, so it can take longer than 20
+// The check starts a server, a runner and a lead, and runs the pinned agent runner, so it can take longer than 20
 // seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
 	t.Parallel()
@@ -100,7 +100,7 @@ func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
 	asked := f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFCheck,
 		Inputs: map[string]*structpb.Value{"hold": structpb.NewBoolValue(true)}})
 	if asked.GetCommit() != head || asked.GetBranch() != branch || asked.GetRole() != webv1.ActionRole_ACTION_ROLE_CHECK ||
-		asked.GetName() != "Check" || asked.GetClientId() != f.id || asked.GetCreatedAt() == nil {
+		asked.GetName() != "Check" || asked.GetRunnerId() != f.id || asked.GetCreatedAt() == nil {
 		t.Errorf("RunAction returned the run %v, want Check on %s of %s as the check, on the lead's machine.", asked, head, branch)
 	}
 	running := runs.wait(t, "the step Run the tests to run", func(run *webv1.ActionRun) bool {
@@ -165,10 +165,10 @@ func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
 
 // F3, first half. A failing test gives a failed run with its failures. A file with a matrix runs each of
 // its jobs, and a job with services is refused at its start, naming the key. A second run on the machine
-// waits as queued. Cancel stops a running step's process group. A client that never takes the run gives an
+// waits as queued. Cancel stops a running step's process group. A runner that never takes the run gives an
 // errored run.
 //
-// The check starts a server, a client and a lead, and runs the pinned runner five times, so it takes
+// The check starts a server, a runner and a lead, and runs the pinned agent runner five times, so it takes
 // longer than 20 seconds; it waits 2 seconds to see that a queued run stays queued.
 func TestStageTwoRestF3FailuresRefusalsAndCancellation(t *testing.T) {
 	t.Parallel()
@@ -251,21 +251,21 @@ func TestStageTwoRestF3FailuresRefusalsAndCancellation(t *testing.T) {
 		t.Errorf("The queued run ended as %v after the cancellation, want passed.", next)
 	}
 
-	// A run that the client never takes.
+	// A run that the runner never takes.
 	untaken := restFSlow
 	f.untaken.Store(&untaken)
 	refused := runs.ended(t, f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFSlow}).GetId())
 	f.untaken.Store(nil)
 	if refused.GetState() != webv1.RunState_RUN_STATE_ERRORED || refused.GetStartedAt() != nil ||
 		!slices.Contains([]string{"The machine did not take the run.", "The machine does not know this checkout."}, refused.GetReason()) {
-		t.Errorf("The run that the client did not take ended as %v, want errored without a start and with the reason of the refusal.", refused)
+		t.Errorf("The run that the runner did not take ended as %v, want errored without a start and with the reason of the refusal.", refused)
 	}
 }
 
 // F3, second half. A push through LGTM Studio starts the action whose trigger names the branch, and an
 // agent's run_action starts a run that names the agent, and the agent hears its outcome.
 //
-// The check starts a server, a client, a repository agent and a lead, so it can take longer than 20 seconds
+// The check starts a server, a runner, a repository agent and a lead, so it can take longer than 20 seconds
 // on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 	t.Parallel()
@@ -365,7 +365,7 @@ func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 // F4. Runs filter by action. A failed full run on the project's branch marks the view, and a passed one
 // clears it. Status shows the newest check and full run.
 //
-// The check starts a server, a client and a lead, and runs the pinned runner three times, so it can take
+// The check starts a server, a runner and a lead, and runs the pinned agent runner three times, so it can take
 // longer than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF4PastRunsMarkAndStatus(t *testing.T) {
 	t.Parallel()
@@ -441,7 +441,7 @@ func restFNewest(runs []*webv1.ActionRun, role webv1.ActionRole, branch string) 
 // F5. A merge that waits for the owner shows the full run on its head, the newest review's verdict and
 // grade, and the size of the change.
 //
-// The check starts a server, a client, a repository agent, a lead and a reviewer, so it can take longer
+// The check starts a server, a runner, a repository agent, a lead and a reviewer, so it can take longer
 // than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF5MergeEvidence(t *testing.T) {
 	t.Parallel()

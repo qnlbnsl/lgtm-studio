@@ -12,8 +12,8 @@ import (
 
 // TestGuardEarlierBootProofNeedsTheNamedLease covers issue 1749. A record of an earlier boot
 // proves that its group is gone, and recovery writes that proof. It writes it only while the
-// lease that it holds is still the lease that the journal names. When a newer client replaced the
-// named lease, the record is that client's to settle, and recovery leaves it without proof.
+// lease that it holds is still the lease that the journal names. When a newer runner replaced the
+// named lease, the record is that runner's to settle, and recovery leaves it without proof.
 func TestGuardEarlierBootProofNeedsTheNamedLease(t *testing.T) {
 	t.Parallel()
 	boot, err := nativeGuardBoot()

@@ -3,13 +3,13 @@
 //
 // The website is the real build. A fixture server answers the watches that the pages need, SettingsService, the calls
 // of a project and of a machine, and Git's generated message, so each check sees what the website sent and what it
-// drew. The paired checks B1 to B6 run the real server and client; these checks cover the website's half of them.
+// drew. The paired checks B1 to B6 run the real server and runner; these checks cover the website's half of them.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { CheckoutKind, FileService, GitService } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { GithubAs, ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService, UpdateCheck, VaultState } from '@lgtm/api/settings';
@@ -19,12 +19,12 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'st-machine', name: 'Studio host', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
-const folder = { id: 'st-folder', clientId: machine.id, resolvedPath: '/fixture/st' };
+const machine = { id: 'st-machine', name: 'Studio host', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
+const folder = { id: 'st-folder', runnerId: machine.id, resolvedPath: '/fixture/st' };
 const repository = { id: 'st-repo', name: 'Settings repository', mainBranch: 'main', folders: [folder] };
 const newSettings = { autoMergeFix: true, nightlyFullRun: true };
 const lead = (id: string, projectId: string) => ({
-  id, name: 'Project lead', projectId, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.STOPPED, threadRevision: 1n,
+  id, name: 'Project lead', projectId, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.STOPPED, threadRevision: 1n,
 });
 const leadRef = { place: { case: 'agentId', value: 'st-lead' } } as const;
 
@@ -54,7 +54,7 @@ function feed<F>() {
 }
 
 interface Call { method: string; key: string | null; body: Record<string, unknown> }
-type ProjectRow = { id: string; name: string; goal: string; leadAgentId: string; repositoryId: string; folderId: string; clientId: string; branch: string;
+type ProjectRow = { id: string; name: string; goal: string; leadAgentId: string; repositoryId: string; folderId: string; runnerId: string; branch: string;
   kind: ProjectKind; archived: boolean; settings: Record<string, unknown> };
 
 function fixture() {
@@ -72,11 +72,11 @@ function fixture() {
     generateRefused: false,
     projects: new Map<string, ProjectRow>([
       ['st-project', { id: 'st-project', name: 'Settings project', goal: 'Make the settings real.', leadAgentId: 'st-lead', repositoryId: repository.id, folderId: folder.id,
-        clientId: machine.id, branch: 'lgtm/settings-project', kind: ProjectKind.WORK, archived: false, settings: { ...newSettings } }],
+        runnerId: machine.id, branch: 'lgtm/settings-project', kind: ProjectKind.WORK, archived: false, settings: { ...newSettings } }],
       ['st-old', { id: 'st-old', name: 'Old project', goal: 'An earlier goal.', leadAgentId: 'st-old-lead', repositoryId: repository.id, folderId: folder.id,
-        clientId: machine.id, branch: 'lgtm/old-project', kind: ProjectKind.WORK, archived: true, settings: { ...newSettings } }],
+        runnerId: machine.id, branch: 'lgtm/old-project', kind: ProjectKind.WORK, archived: true, settings: { ...newSettings } }],
       ['st-older', { id: 'st-older', name: 'Older project', goal: 'The oldest goal.', leadAgentId: 'st-older-lead', repositoryId: repository.id, folderId: folder.id,
-        clientId: machine.id, branch: 'lgtm/older-project', kind: ProjectKind.WORK, archived: true, settings: { ...newSettings } }],
+        runnerId: machine.id, branch: 'lgtm/older-project', kind: ProjectKind.WORK, archived: true, settings: { ...newSettings } }],
     ]),
   };
   const settingsFeed = feed<object>();
@@ -93,11 +93,11 @@ function fixture() {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName, SettingsService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine, { id: 'st-laptop', name: 'Laptop', state: ClientState.OFFLINE, agentLimit: 2 }] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine, { id: 'st-laptop', name: 'Laptop', state: RunnerState.OFFLINE, agentLimit: 2 }] } } };
       await untilAborted(signal);
     });
-    router.rpc(ClientService.method.setClientAgentLimit, (request, context) => { record('setClientAgentLimit', context, { id: request.id, limit: request.limit }); return {}; });
+    router.rpc(RunnerService.method.setRunnerAgentLimit, (request, context) => { record('setRunnerAgentLimit', context, { id: request.id, limit: request.limit }); return {}; });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { repositories: [repository] } } };
       await untilAborted(signal);
@@ -109,7 +109,7 @@ function fixture() {
     });
     router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { choices: [{
-        id: 'st-choice', clientId: machine.id, harness: 'claude',
+        id: 'st-choice', runnerId: machine.id, harness: 'claude',
         result: { case: 'description', value: { signedIn: true, models: [
           { id: 'claude-haiku-5-5', label: 'Haiku 5.5', efforts: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
           { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: [] },
@@ -176,7 +176,7 @@ function fixture() {
 
     router.service(FileService, {
       listCheckouts: () => ({ checkouts: [{ ref: leadRef, label: 'lgtm/settings-project', kind: CheckoutKind.PROJECT, branch: 'lgtm/settings-project',
-        clientId: machine.id, clientName: machine.name, agentId: 'st-lead', parentRef: 'main', online: true, projectId: 'st-project' }] }),
+        runnerId: machine.id, runnerName: machine.name, agentId: 'st-lead', parentRef: 'main', online: true, projectId: 'st-project' }] }),
     });
     router.service(GitService, {
       getGitStatus: () => ({ status: { branch: 'lgtm/settings-project', head: 'a'.repeat(40), ahead: 1, behind: 0,
@@ -344,7 +344,7 @@ settingsTest('a machine’s agent limit is set and cleared on Machines', async (
   await expect(toast(page)).toContainText('Studio host runs at most 1 agent at once.');
   await page.getByRole('button', { name: 'Use the machine\'s own', ...exact }).click();
   await expect(toast(page)).toContainText('Studio host uses its own agent limit.');
-  expect(site.server.callsOf('setClientAgentLimit').map((c) => c.body)).toEqual([{ id: machine.id, limit: 126 }, { id: machine.id, limit: 1 }, { id: machine.id, limit: 0 }]);
+  expect(site.server.callsOf('setRunnerAgentLimit').map((c) => c.body)).toEqual([{ id: machine.id, limit: 126 }, { id: machine.id, limit: 1 }, { id: machine.id, limit: 0 }]);
 });
 
 settingsTest('composing a project name keeps the draft until the owner confirms the rename', async ({ page, site }) => {

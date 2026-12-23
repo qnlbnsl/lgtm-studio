@@ -19,8 +19,8 @@ message lgtm.keeper.v1.KeeperFrame
 message lgtm.keeper.v1.Attach
   1 protocol_version uint32
   2 secret bytes
-  3 client_run_id string
-  4 client_program_sha256 bytes
+  3 runner_run_id string
+  4 runner_program_sha256 bytes
   5 reports_taken uint64
   6 secrets lgtm.keeper.v1.FilterSecrets
   7 continues_handoff bool

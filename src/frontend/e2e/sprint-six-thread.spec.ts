@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, ToolKind, ToolStatus, type ThreadItemSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -9,16 +9,16 @@ import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 type Item = MessageInitShape<typeof ThreadItemSchema>;
-const machine = { id: 'history-machine', name: 'History machine', state: ClientState.ONLINE };
-const folder = { id: 'history-folder', clientId: machine.id, resolvedPath: '/fixture/history' };
+const machine = { id: 'history-machine', name: 'History machine', state: RunnerState.ONLINE };
+const folder = { id: 'history-folder', runnerId: machine.id, resolvedPath: '/fixture/history' };
 const repository = { id: 'history-repository', name: 'History repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'history-project', name: 'History project', leadAgentId: 'history-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'History lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', state: AgentState.IDLE,
+  runnerId: machine.id, harness: 'claude', state: AgentState.IDLE,
 };
 const preview = 'Compile the fixture\nLast line of preview';
 const output = 'Full output starts here\n' + 'x'.repeat(300 * 1024) + '\n<fixture> Full output ends here';
@@ -40,8 +40,8 @@ async function openThread(
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

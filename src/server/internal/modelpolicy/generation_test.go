@@ -32,7 +32,7 @@ func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testin
 		})
 	}
 	if prepare() == nil {
-		t.Fatal("start-only client accepted generation policy")
+		t.Fatal("start-only runner accepted generation policy")
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE link_connections SET generate_text_policy_version=2")

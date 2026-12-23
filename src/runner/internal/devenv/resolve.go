@@ -71,7 +71,7 @@ func joinPath(prefix, rest []string) string {
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
-// Options names the client's state folder and its installation setting.
+// Options names the runner's state folder and its installation setting.
 type Options struct {
 	StateDir       string
 	DisableInstall bool
@@ -80,7 +80,7 @@ type Options struct {
 }
 
 // Resolve reads the checkout requirements and selects installed tools from the trusted
-// client environment. Apply its result separately to the scrubbed child environment.
+// runner environment. Apply its result separately to the scrubbed child environment.
 func Resolve(ctx context.Context, checkout string, env []string, opts ...Options) (Selection, error) {
 	return ResolveForTest(ctx, checkout, env, nil, opts...)
 }
@@ -181,7 +181,7 @@ func resolve(ctx context.Context, checkout string, env []string, minimum map[str
 			}
 		}
 		if options.DisableInstall {
-			lines = append(lines, "Automatic installation is disabled on this client.")
+			lines = append(lines, "Automatic installation is disabled on this runner.")
 		}
 		return Selection{}, fmt.Errorf("development environment requires these tools:\n%s", strings.Join(lines, "\n"))
 	}

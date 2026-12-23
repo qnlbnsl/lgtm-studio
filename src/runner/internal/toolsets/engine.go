@@ -22,7 +22,7 @@ const (
 	installTimeout  = 10 * time.Minute
 )
 
-// Disabled applies the client's install switch. Cached tools are still usable.
+// Disabled applies the runner's install switch. Cached tools are still usable.
 func Disabled(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "0", "false", "off":
@@ -139,7 +139,7 @@ func (e Engine) Install(ctx context.Context, name, exact string, matches func(st
 	}
 	d := lookup(name)
 	if d.index == nil || !filepath.IsAbs(e.Root) || filepath.Clean(e.Root) == filepath.VolumeName(e.Root)+string(filepath.Separator) {
-		return errors.New("no installer or client tools folder is configured")
+		return errors.New("no installer or runner tools folder is configured")
 	}
 	p := platform{runtime.GOOS, runtime.GOARCH}
 	if p.os != "linux" && p.os != "darwin" || p.arch != "arm64" && (p.os != "linux" || p.arch != "amd64") {
@@ -160,11 +160,11 @@ func (e Engine) Install(ctx context.Context, name, exact string, matches func(st
 	}
 	parent := filepath.Join(e.Root, name)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return errors.New("cannot create the client tool folder")
+		return errors.New("cannot create the runner tool folder")
 	}
 	lock := flock.New(filepath.Join(parent, "."+r.version+".lock"))
 	if ok, err := lock.TryLockContext(ctx, 50*time.Millisecond); !ok || err != nil {
-		return fmt.Errorf("cannot lock the client tool version: %w", err)
+		return fmt.Errorf("cannot lock the runner tool version: %w", err)
 	}
 	defer lock.Close()
 	final := filepath.Join(parent, r.version)
@@ -182,14 +182,14 @@ func (e Engine) Install(ctx context.Context, name, exact string, matches func(st
 			return err
 		}
 		if err := os.RemoveAll(final); err != nil {
-			return errors.New("cannot remove the broken client tool version")
+			return errors.New("cannot remove the broken runner tool version")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cannot inspect the client tool version folder")
+		return errors.New("cannot inspect the runner tool version folder")
 	}
 	stage, err := os.MkdirTemp(parent, ".install-")
 	if err != nil {
-		return errors.New("cannot prepare the client tool folder")
+		return errors.New("cannot prepare the runner tool folder")
 	}
 	defer os.RemoveAll(stage)
 	work := filepath.Join(stage, ".work")

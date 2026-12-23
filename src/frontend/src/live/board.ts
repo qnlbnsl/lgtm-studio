@@ -89,7 +89,7 @@ export function loadAgents(ids: Id[]) {
   return run('read-agents:' + ids.join(','), async () => {
     const state = S(), connection = engine.connection();
     const entries = await Promise.all(ids.map(async (agentId) => {
-      const [choices, context] = await Promise.all([engine.request('client.agent.configuration', { agentId }), engine.request('client.agent.context', { agentId })]);
+      const [choices, context] = await Promise.all([engine.request('runner.agent.configuration', { agentId }), engine.request('runner.agent.context', { agentId })]);
       return [agentId, maps().mapAgentDetails(choices, context.context)];
     }));
     if (valid(state, connection)) engineWrite({ boardAgents: { ...S().boardAgents, ...Object.fromEntries(entries) } });
@@ -121,7 +121,7 @@ export function loadMessages(projectId: Id, channelId?: Id | null, threadId?: Id
     // Times belong to event envelopes, not BoardPost. Read the matching event lazily.
     const mapped = await Promise.all(unique.map(async (p) => {
       const cached = S().posts.find((row) => row.id === p.postId && row.ts != null);
-      const event = cached ? null : await engine.request('client.event', { sequence: p.sequence });
+      const event = cached ? null : await engine.request('runner.event', { sequence: p.sequence });
       return maps().mapPost(p, cached?.ts ?? event?.envelope?.occurredAt);
     }));
     if (selected && selected !== 'waiting') await pages('board.read', { channelId: selected });

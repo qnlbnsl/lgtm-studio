@@ -12,7 +12,7 @@ import (
 // The adapter's current home is agentclientprotocol/codex-acp. Its release
 // 2.12.1 of 2026-11-26 is published only as an npm package: one JavaScript
 // file that needs Node and a Codex executable, and no program per platform.
-// The client therefore pins four archives and verifies each by its SHA-256
+// The runner therefore pins four archives and verifies each by its SHA-256
 // digest: the adapter's npm package, the Codex release that the adapter
 // requires (^0.172.0), a Node release on the long-term support line, and the
 // ripgrep that Codex's own package ships.
@@ -41,7 +41,7 @@ const (
 	codexBwrapName = "bwrap"
 	// codexRipgrepName is ripgrep. A Codex package keeps it in its folder codex-path, which Codex
 	// puts first on its search path (codex-rs/arg0/src/lib.rs, path_env_with_package_path_dir), so
-	// a Codex agent expects rg. The client stores it in an entry of its own, which holds nothing
+	// a Codex agent expects rg. The runner stores it in an entry of its own, which holds nothing
 	// else, and the guard puts that folder first on a Codex adapter's search path (issue 1856).
 	codexRipgrepName = "rg"
 )
@@ -131,7 +131,7 @@ var codexNodeRows = []codexPinRow{
 }
 
 // The ripgrep of each platform, as Codex 0.172.0 pins it: a static musl program for Linux on
-// amd64, and a GNU program on arm64, where the client's Node needs the GNU C Library anyway.
+// amd64, and a GNU program on arm64, where the runner's Node needs the GNU C Library anyway.
 var codexRipgrepRows = []codexPinRow{
 	{"linux-amd64",
 		"https://github.com/BurntSushi/ripgrep/releases/download/" + codexRipgrepRelease + "/ripgrep-" + codexRipgrepRelease + "-x86_64-unknown-linux-musl.tar.gz",

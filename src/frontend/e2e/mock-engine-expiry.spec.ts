@@ -2,16 +2,16 @@ import { createHook } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import { createClient, createRouterTransport } from '@connectrpc/connect';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { createEngine } from '@lgtm/mock-server/engine';
 import { expect, test } from '@playwright/test';
 
 const lifetime = 10 * 60_000;
 const buildbox = 'buildbox';
 
-function sampleClient() {
+function sampleRunner() {
   const engine = createEngine({ inPage: true, signedIn: true, pace: 0 });
-  return createClient(ClientService, createRouterTransport(engine.routes));
+  return createClient(RunnerService, createRouterTransport(engine.routes));
 }
 
 test('constructing the sample engine lets Node exit naturally', () => {
@@ -25,7 +25,7 @@ test('constructing the sample engine lets Node exit naturally', () => {
   expect(child.status, 'The constructor-only process exited successfully.').toBe(0);
 });
 
-for (const procedure of ['scanClientHarnesses', 'removeClient'] as const) {
+for (const procedure of ['scanRunnerHarnesses', 'removeRunner'] as const) {
   test(`the sample cancels the seeded expiry timer on ${procedure}`, async () => {
     const timers = new Map<number, NodeJS.Timeout>();
     let constructing = true;
@@ -37,7 +37,7 @@ for (const procedure of ['scanClientHarnesses', 'removeClient'] as const) {
     });
     hook.enable();
     try {
-      const client = sampleClient();
+      const client = sampleRunner();
       constructing = false;
       expect(timers.size, 'Construction scheduled the seeded expiry.').toBe(1);
 
@@ -56,10 +56,10 @@ test('the sample publishes the seeded expiry to an open watch', async () => {
   const deadline = AbortSignal.timeout(5000);
   const signal = AbortSignal.any([controller.signal, deadline]);
   try {
-    const watch = sampleClient().watchClients({}, { signal })[Symbol.asyncIterator]();
+    const watch = sampleRunner().watchRunners({}, { signal })[Symbol.asyncIterator]();
     const initial = (await watch.next()).value?.change;
     expect(initial?.case).toBe('all');
-    expect(initial?.case === 'all' && initial.value.clients.find(({ id }) => id === buildbox)?.failedRequests.length).toBe(1);
+    expect(initial?.case === 'all' && initial.value.runners.find(({ id }) => id === buildbox)?.failedRequests.length).toBe(1);
 
     mock.timers.tick(lifetime);
     const update = await watch.next().then(({ value }) => value?.change, (error: unknown) => {

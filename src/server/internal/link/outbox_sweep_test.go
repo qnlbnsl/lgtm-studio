@@ -296,7 +296,7 @@ func TestCommandSweepStops(t *testing.T) {
 }
 
 type removalFixture struct {
-	clients lgtmv1connect.ClientServiceClient
+	clients lgtmv1connect.RunnerServiceClient
 	cookie  string
 	token   *linkv1.JoinToken
 	machine string
@@ -339,7 +339,7 @@ func newCommandRemovalRoute(t *testing.T, f *presenceFixture) removalFixture {
 	client := server.Client()
 	client.Timeout = storetest.ObservationTimeout
 	return removalFixture{
-		lgtmv1connect.NewClientServiceClient(client, server.URL),
+		lgtmv1connect.NewRunnerServiceClient(client, server.URL),
 		(&http.Cookie{Name: auth.CookieName, Value: cookie}).String(), token, joined.MachineID,
 	}
 }
@@ -396,10 +396,10 @@ func TestCommandRemovalIsAtomic(t *testing.T) {
 
 			call := func() error {
 				if strings.HasSuffix(mode, "revocation") {
-					_, err := route.clients.RevokeClientToken(t.Context(), removalRequest(route, &webv1.RevokeClientTokenRequest{TokenId: route.token.GetTokenId()}))
+					_, err := route.clients.RevokeRunnerToken(t.Context(), removalRequest(route, &webv1.RevokeRunnerTokenRequest{TokenId: route.token.GetTokenId()}))
 					return err
 				}
-				_, err := route.clients.RemoveClient(t.Context(), removalRequest(route, &webv1.RemoveClientRequest{Id: route.machine}))
+				_, err := route.clients.RemoveRunner(t.Context(), removalRequest(route, &webv1.RemoveRunnerRequest{Id: route.machine}))
 				return err
 			}
 			arm.Store(true)

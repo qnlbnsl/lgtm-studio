@@ -1,5 +1,5 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerState, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Locator } from '@playwright/test';
 import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
@@ -9,12 +9,12 @@ import { passWelcome } from './support/welcome';
 // row took the same width, so the watched folders ran past the right edge of a phone.
 const exact = { exact: true };
 const longName = 'deployed-repository-check-build-host-number-one-of-two';
-const machine = { id: 'long-host', name: longName, state: ClientState.ONLINE, hostsServer: true };
-const other = { id: 'short-host', name: 'Spare', state: ClientState.ONLINE };
+const machine = { id: 'long-host', name: longName, state: RunnerState.ONLINE, hostsServer: true };
+const other = { id: 'short-host', name: 'Spare', state: RunnerState.ONLINE };
 const path = '/srv/checkouts/deployed-repository-check/watched-folder-of-the-long-machine';
 const repository = {
   id: 'long-repository', name: 'Long repository', mainBranch: 'main',
-  folders: [{ id: 'long-folder', clientId: machine.id, resolvedPath: path }],
+  folders: [{ id: 'long-folder', runnerId: machine.id, resolvedPath: path }],
 };
 
 const right = async (locator: Locator) => {
@@ -24,7 +24,7 @@ const right = async (locator: Locator) => {
 
 test('a long machine name stays inside the screen, and the detail stays readable', async ({ page, website }) => {
   const web = await serveWebsite(website);
-  const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+  const machines = controlledWatch<MessageInitShape<typeof WatchRunnersResponseSchema>>();
   const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
   try {
     const server = await serveRepositorySession({
@@ -41,7 +41,7 @@ test('a long machine name stays inside the screen, and the detail stays readable
       await page.getByRole('button', { name: 'Sign in', ...exact }).click();
       await expect.poll(() => machines.attempts.length).toBe(1);
       await expect.poll(() => repositories.attempts.length).toBe(1);
-      machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine, other] } }, position: { value: 1n } });
+      machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine, other] } }, position: { value: 1n } });
       repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } }, position: { value: 1n } });
       await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
       await page.evaluate(() => { location.hash = '/machines'; });

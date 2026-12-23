@@ -324,7 +324,7 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 		if recheck(1) != check || f.machineState(t, id, f.peer).GetCheckFailure() != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
 			t.Fatal("Another start retried a definitive authentication failure.")
 		}
-		if _, err := f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{SignInId: id, ClientId: &f.peer})); err != nil {
+		if _, err := f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{SignInId: id, RunnerId: &f.peer})); err != nil {
 			t.Fatal(err)
 		}
 		signedOut := f.checkID(t, f.peer, id)
@@ -471,7 +471,7 @@ func TestRegistryPreferenceRequiresCurrentCheckOnAgentMachine(t *testing.T) {
 	id := f.login(t, "Personal")
 	prefer := func() error {
 		_, err := f.service.SetMachinePreferred(t.Context(), request(f.fixture, &webv1.SetMachinePreferredRequest{
-			SignInId: id, ClientId: f.peer, Preferred: true,
+			SignInId: id, RunnerId: f.peer, Preferred: true,
 		}))
 		return err
 	}
@@ -809,7 +809,7 @@ func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
 	}
 }
 
-func TestDesktopRechecksSavedAccountsOnOneClient(t *testing.T) {
+func TestDesktopRechecksSavedAccountsOnOneRunner(t *testing.T) {
 	t.Parallel()
 	registryBackends(t, "desktop_checks", func(t *testing.T, f *registryFixture) {
 		first, second := f.login(t, "First"), f.login(t, "Second")

@@ -24,7 +24,7 @@ type keeperPiecesFixture struct {
 func newKeeperPiecesFixture(t *testing.T, secrets ...string) *keeperPiecesFixture {
 	f := &keeperPiecesFixture{}
 	f.link = newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{AgentId: "agent-split", StartId: "start-split"}, 0)
-	f.l = newLead("agent-split", "start-split", "run-client")
+	f.l = newLead("agent-split", "start-split", "run-runner")
 	f.l.keeper, f.l.kept = f.link, true
 	emit := func(_ context.Context, event *linkv1.Event) (uint64, error) {
 		f.mu.Lock()
@@ -111,19 +111,19 @@ func TestKeeperPiecesKeepTextTheKeeperScreened(t *testing.T) {
 		t.Fatalf("the pieces were numbered as %q, want them unchanged", f.numbered)
 	}
 	if keeperQueueHolds(f.link, known) {
-		t.Error("the client gave the keeper a value that it had")
+		t.Error("the runner gave the keeper a value that it had")
 	}
 }
 
 // Issue 1876: a keeper names the frames of the attached client that screened a piece. A frame that
-// arrives after the screening is not named, even when the piece is numbered after it, and a client
+// arrives after the screening is not named, even when the piece is numbered after it, and a runner
 // that attaches later gets the frames of its own numbering.
 func TestKeeperNamesTheFramesThatScreened(t *testing.T) {
 	t.Parallel()
 	var f keeperFilter
 	f.handoff([]string{"handoff-value"})
 	if continued := f.attach([][]byte{[]byte("attach-value")}, true); !continued {
-		t.Fatal("the first Attach of the starting client did not continue its handoff")
+		t.Fatal("the first Attach of the starting runner did not continue its handoff")
 	}
 	stream := f.outputFilter().NewText()
 	stream.Push([]byte("text screened before frame 3"))
@@ -138,23 +138,23 @@ func TestKeeperNamesTheFramesThatScreened(t *testing.T) {
 	if got := f.framesHeld(f.takeLength()); got != 3 {
 		t.Fatalf("a piece screened after frame 3 names frame %d, want 3", got)
 	}
-	f.addFrame(false, 4, [][]byte{[]byte("value-of-a-client-that-left")})
+	f.addFrame(false, 4, [][]byte{[]byte("value-of-a-runner-that-left")})
 	stream.Push([]byte("more text"))
 	if got := f.framesHeld(f.takeLength()); got != 3 {
-		t.Fatalf("a frame of a client that left counted: the piece names frame %d, want 3", got)
+		t.Fatalf("a frame of a runner that left counted: the piece names frame %d, want 3", got)
 	}
 
-	// A client that attaches later numbers its frames from its Attach. The pieces that the keeper
+	// A runner that attaches later numbers its frames from its Attach. The pieces that the keeper
 	// kept name the frames of its numbering that their screening held.
 	if continued := f.attach([][]byte{[]byte("attach-value"), []byte("handoff-value")}, true); continued {
 		t.Fatal("a second Attach continued the handoff")
 	}
 	if got := f.framesHeld(length); got != 1 {
-		t.Fatalf("a kept piece whose screening held the new client's Attach names frame %d, want 1", got)
+		t.Fatalf("a kept piece whose screening held the new runner's Attach names frame %d, want 1", got)
 	}
 	f.attach([][]byte{[]byte("a-value-new-to-the-keeper")}, false)
 	if got := f.framesHeld(length); got != 0 {
-		t.Fatalf("a kept piece screened without the new client's Attach names frame %d, want 0", got)
+		t.Fatalf("a kept piece screened without the new runner's Attach names frame %d, want 0", got)
 	}
 }
 

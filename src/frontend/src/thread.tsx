@@ -802,7 +802,7 @@ export function requestOutcomeText(r: ServerRequest): string {
     case 'withdrawn': return tx('permissions.outcome.withdrawn');
     case 'turn-ended': return tx('permissions.outcome.turn_ended');
     case 'agent-ended': return tx('permissions.outcome.agent_ended');
-    case 'client-restarted': return tx('permissions.outcome.client_restarted');
+    case 'runner-restarted': return tx('permissions.outcome.runner_restarted');
     case 'not-delivered': return tx('permissions.outcome.not_delivered');
     case 'no-active-turn': return tx('permissions.outcome.no_active_turn');
     default: return '';

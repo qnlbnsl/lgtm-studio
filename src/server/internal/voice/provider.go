@@ -11,7 +11,7 @@ import (
 )
 
 // The browser's authenticated socket ends at Studio. The provider sees a
-// server client. OpenAI refuses a server key if the request has any Origin.
+// server runner. OpenAI refuses a server key if the request has any Origin.
 // Never follow redirects or surface provider headers, bodies or raw errors.
 func dialProvider(ctx context.Context, address, key string) (*ws.Conn, error) {
 	var stop func() bool

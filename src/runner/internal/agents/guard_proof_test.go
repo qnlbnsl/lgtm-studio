@@ -128,7 +128,7 @@ func TestGuardNoSignalAfterReap(t *testing.T) {
 	// This case covers finding 5. A member that receives the kill can still be
 	// live when the call returns, so a delivered signal proves nothing. The
 	// case runs the real budget, about five seconds, because it checks the
-	// proof file that the supervisor writes for the client.
+	// proof file that the supervisor writes for the runner.
 	t.Run("a group that accepts every signal after the reap stays unproved and writes no proof", func(t *testing.T) {
 		// Serial. This case changes the shared guardKill setting.
 		group, watch := startWatchedZombieGroup(t)
@@ -141,7 +141,7 @@ func TestGuardNoSignalAfterReap(t *testing.T) {
 		}
 		result := superviseGuardProof(t, group, watch, func() {})
 		if !errors.Is(result.err, errGuardUnproved) {
-			t.Errorf("the client received %v after %v, want the unproved teardown", result.err, result.terminated)
+			t.Errorf("the runner received %v after %v, want the unproved teardown", result.err, result.terminated)
 		}
 		if result.proof {
 			t.Error("a proof was written for a group that still accepted signals")

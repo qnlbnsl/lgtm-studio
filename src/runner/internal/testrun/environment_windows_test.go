@@ -55,7 +55,7 @@ func TestWindowsRequiresIsolatedWorker(t *testing.T) {
 	}
 	defer r.Shutdown()
 	if len(r.ScanTools(t.Context()).GetTools()) != 0 || r.Begin(&linkv1.Command{}, 1) != linkv1.CommandOutcome_COMMAND_OUTCOME_UNSUPPORTED {
-		t.Fatal("native client advertised tools or accepted a test leg")
+		t.Fatal("native runner advertised tools or accepted a test leg")
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".node-version"), []byte("22"), 0600); err != nil {
 		t.Fatal(err)

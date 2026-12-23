@@ -187,10 +187,10 @@ func TestRetryBackoffAndSilence(t *testing.T) {
 			time.Sleep(8 * time.Second)
 			peer.prove(t, first, hello)
 			time.Sleep(6*time.Second - time.Nanosecond)
-			requireEmpty(t, first.closed, "the client abandoned the proof before the attempt budget ran out")
+			requireEmpty(t, first.closed, "the runner abandoned the proof before the attempt budget ran out")
 			time.Sleep(time.Nanosecond)
-			receiveNow(t, first.closed, "the client kept waiting for welcome after the 14-second deadline")
-			second := receiveWithin(t, peer.opens, time.Second, "the client did not open another stream by 15s")
+			receiveNow(t, first.closed, "the runner kept waiting for welcome after the 14-second deadline")
+			second := receiveWithin(t, peer.opens, time.Second, "the runner did not open another stream by 15s")
 			second.hello(t)
 			receiveNow(t, starts, "the first attempt start was not recorded")
 			if got := receiveNow(t, starts, "the second attempt start was not recorded"); got > 15*time.Second {
@@ -238,7 +238,7 @@ func requireEmpty[T any](t *testing.T, c <-chan T, unexpected string) {
 }
 
 // wirePeer leaves all control of each server stream with the test. The
-// generated client and handler exchange real frames on an in-memory HTTP/2 connection.
+// generated runner and handler exchange real frames on an in-memory HTTP/2 connection.
 type wirePeer struct {
 	linkv1connect.UnimplementedLinkServiceHandler
 	opens chan *wireLeg
@@ -281,7 +281,7 @@ func newWirePeer(t *testing.T, p protocol) (*wirePeer, linkv1connect.LinkService
 		Address:         peerOrigin,
 		MachineID:       keys.machineID,
 		PublicKey:       keys.serverKey.Public().(ed25519.PublicKey),
-		ClientPublicKey: keys.machineKey.Public().(ed25519.PublicKey),
+		RunnerPublicKey: keys.machineKey.Public().(ed25519.PublicKey),
 	}
 	return peer, client, server, credentialOf(t, keys.machineKey)
 }
@@ -342,9 +342,9 @@ func (l *wireLeg) read() <-chan wireRead {
 
 func (l *wireLeg) next(t *testing.T) *linkv1.OpenRequest {
 	t.Helper()
-	read := receiveNow(t, l.read(), "the client did not send the expected frame")
+	read := receiveNow(t, l.read(), "the runner did not send the expected frame")
 	if read.err != nil {
-		t.Fatal("the client stream closed before sending the expected frame")
+		t.Fatal("the runner stream closed before sending the expected frame")
 	}
 	return read.frame
 }
@@ -396,7 +396,7 @@ func checkNoFixtureSecrets(t *testing.T, text string, extras ...string) {
 	t.Helper()
 	for _, value := range append([]string{fixtureToken, fixtureSecret}, extras...) {
 		if value != "" && strings.Contains(text, value) {
-			t.Error("client output disclosed fixture credentials")
+			t.Error("runner output disclosed fixture credentials")
 			return
 		}
 	}
@@ -588,7 +588,7 @@ func TestRetryFailedElapsedReadLeavesNoExpiryBound(t *testing.T) {
 			s, err := openSession(t.Context(), client, server, cred, fixtureRunIdentity)
 			done <- handshake{s, err}
 		}()
-		leg := receiveNow(t, peer.opens, "the client did not start the handshake")
+		leg := receiveNow(t, peer.opens, "the runner did not start the handshake")
 		peer.prove(t, leg, leg.hello(t))
 		leg.send(t, welcomeFrame(goodWelcome()))
 		got := receiveNow(t, done, "the proven session did not open")

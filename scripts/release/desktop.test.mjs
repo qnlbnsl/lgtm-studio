@@ -220,7 +220,7 @@ echo 'if (process.argv.slice(2).join(" ") !== "install chromium" || !process.env
   assert.ok(existsSync(join(unpacked, 'opt/lgtm-studio/resources/bin/lgtm-ui/node_modules/playwright/cli.js')));
   rmSync(artifact);
   writeFileSync(join(input, 'bin/lgtm-runner'), '#!/bin/sh\necho 9.9.9\n');
-  assert.throws(build, /Wrong installed client version/);
+  assert.throws(build, /Wrong installed runner version/);
   assert.deepEqual(readdirSync(output), []);
 });
 

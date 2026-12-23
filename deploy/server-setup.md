@@ -2,15 +2,15 @@
 
 Use the Linux amd64 server archive from the same release as this guide.
 It includes the website, server, editor, PostgreSQL and OpenBao.
-The server image also contains the installer and client downloads.
+The server image also contains the installer and runner downloads.
 The host needs neither a source checkout nor a compiler.
 Startup uses local images and does not pull from a registry.
 
 This creates a separate workspace.
 It leaves the desktop's SQLite workspace and existing Compose installations in place.
 One server coordinates the workspace.
-It can run with no clients, with a client on this host, or with clients on other computers.
-The server host must stay awake for those clients to coordinate.
+It can run with no runners, with a runner on this host, or with runners on other computers.
+The server host must stay awake for those runners to coordinate.
 Connecting the desktop to this server does not move local history, keys or approvals.
 
 ## Check the host and the release
@@ -82,7 +82,7 @@ Always use the release launcher to start the stack again.
 ## Connect another machine
 
 The default start publishes ports only on loopback.
-For clients on other computers, prefer an HTTPS proxy on the same host with a certificate the clients trust.
+For runners on other computers, prefer an HTTPS proxy on the same host with a certificate the runners trust.
 Set `LGTM_WEB_PUBLIC_ORIGIN` in `stack.env` to the public HTTPS origin.
 Use a lowercase host name and omit the path and trailing slash.
 Forward to the loopback HTTP port using cleartext HTTP version 2.
@@ -99,12 +99,12 @@ A subsequent `./server.sh start --confirm` returns the stack to loopback.
 For a proxy, save its full address in **Settings** under **Remote access**.
 Include the path prefix if the proxy serves Studio under one.
 For the trusted LAN, open Studio at the printed network address or save that address in **Remote access**.
-Verify the route from the client computer before issuing an invitation.
-To install a client on the server host itself, keep the stack on loopback and select **Install on the server computer** in the dialog.
+Verify the route from the runner computer before issuing an invitation.
+To install a runner on the server host itself, keep the stack on loopback and select **Install on the server computer** in the dialog.
 
-1. In **Machines**, choose **Add client**.
+1. In **Machines**, choose **Add runner**.
 2. Choose Linux on amd64 or arm64, or macOS on Apple silicon.
-3. Confirm the address that the client will use.
+3. Confirm the address that the runner will use.
 4. Run the displayed command in a terminal as the user who will run the agents.
    It checks the downloaded installer and the files it installs.
    It sets up a systemd user service on Linux or a launch agent on macOS.
@@ -116,11 +116,11 @@ To install a client on the server host itself, keep the stack on loopback and se
 6. Verify the pending machine, choose its name and roles, and approve it.
    Closing the dialog before approval cancels the pending invitation when the server receives the cancellation.
 
-A client needs no database password or vault key.
+A runner needs no database password or vault key.
 
 ## Back up and upgrade
 
-Finish outstanding work and pause clients first.
+Finish outstanding work and pause runners first.
 Run the following command from the current release.
 
 ```bash
@@ -140,13 +140,13 @@ Enter the new release directory and run `./server.sh start --confirm` without an
 Repeat the LAN option only if you still want it.
 The launcher requires a stopped backup before changing versions.
 It refuses a downgrade.
-Check sign-in, machine identities, project history and client connections before resuming work.
+Check sign-in, machine identities, project history and runner connections before resuming work.
 If a migration or health check fails, leave the original backup intact.
 Stop the project from the new release and diagnose the failing phase before retrying.
 
 ## Recover on an empty host
 
-Keep the original server and clients offline.
+Keep the original server and runners offline.
 Use a trusted, verified backup and the matching release archive.
 Extract the release under a new private parent directory.
 From inside the extracted release, run the following command with the backup directory in place of the placeholder.
@@ -160,7 +160,7 @@ Recovery creates a new project and restores both parts of the backup.
 It refuses to overwrite an existing installation.
 A failed restore must remain offline.
 Retry in a fresh directory with a verified backup.
-Start the restored project on loopback and verify its identity and records before reconnecting clients.
+Start the restored project on loopback and verify its identity and records before reconnecting runners.
 Never run two servers with the same restored identity.
-Rolling back server or client history is unsupported and can repeat completed work.
-After any loss of history, remove revoked enrollments and remove and re-enroll every affected client with fresh state.
+Rolling back server or runner history is unsupported and can repeat completed work.
+After any loss of history, remove revoked enrollments and remove and re-enroll every affected runner with fresh state.

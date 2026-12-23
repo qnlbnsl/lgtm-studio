@@ -33,7 +33,7 @@ var (
 type repo struct{ tags, archive string }
 
 // Resolve only known forge endpoints. Never pass an untrusted host or a URL
-// supplied by an index/tag response to an HTTP client or a command.
+// supplied by an index/tag response to an HTTP runner or a command.
 func repository(link string) (repo, error) {
 	u, err := url.Parse(link)
 	if err != nil || len(link) > 2048 || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {

@@ -83,7 +83,7 @@ func newRestAWithOptions(t *testing.T, withAgents bool, opts servertest.Options)
 		life.db = openObserver(t, life.server)
 	}
 	approve(t, life.page, life.id, "Files and Git machine")
-	life.run = startClient(t, life.opts)
+	life.run = startRunner(t, life.opts)
 	life.leg = life.nextWelcomed(t, "the Files and Git machine's Welcome")
 	f := &restAFixture{
 		sprintSevenFixture: seven, wire: wire,
@@ -93,7 +93,7 @@ func newRestAWithOptions(t *testing.T, withAgents bool, opts servertest.Options)
 			work: lgtmv1connect.NewWorkServiceClient(httpClient, life.server.URL)}},
 	}
 	f.waitService(t)
-	waitForClient(t, life.page, life.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, life.page, life.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	checkout, _, _ := gitCheckout(t)
 	life.checkout = filepath.Join(life.root, "checkout")
 	if err := os.Rename(checkout, life.checkout); err != nil {
@@ -279,7 +279,7 @@ func (r *restARelay) Serve(ctx context.Context, down *connect.BidiStream[linkv1.
 	}
 }
 
-// serveUpstream returns the client of one upstream Serve and a function that closes its connection.
+// serveUpstream returns the runner of one upstream Serve and a function that closes its connection.
 // A cancelled stream alone reaches the server only at the server's next write, but a dropped
 // service stream is a lost connection, which the server sees at once (A8).
 func (r *restARelay) serveUpstream() (linkv1connect.LinkServiceClient, func()) {

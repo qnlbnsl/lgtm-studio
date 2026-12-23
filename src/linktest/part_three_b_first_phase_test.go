@@ -11,7 +11,7 @@ import (
 // before the lead writes anything, and the lead hears the steps of 1 Define after its goal in the
 // one input of its first turn. The lead's turn only answers, so no later write makes the phase.
 //
-// The case starts a server, a client and a lead; it waits for no limit of the product.
+// The case starts a server, a runner and a lead; it waits for no limit of the product.
 func TestPartThreeBNewProjectEntersDefine(t *testing.T) {
 	t.Parallel()
 	const goal = "part three b first phase goal"

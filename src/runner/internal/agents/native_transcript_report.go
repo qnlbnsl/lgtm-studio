@@ -109,7 +109,7 @@ func (s *nativeSession) emitTranscriptPiece(ctx context.Context, event *linkv1.E
 // sendTranscriptOutput sends what the sender holds. A drain waits for a screening source that
 // cannot be read, for at most nativeTranscriptFlushLimit, and then ends the agent, because the
 // text can be neither sent unscreened nor dropped. A full queue is not part of that limit: the
-// keeper keeps its reports while no client takes them, and emitTranscriptPiece waits for space.
+// keeper keeps its reports while no runner takes them, and emitTranscriptPiece waits for space.
 func (s *nativeSession) sendTranscriptOutput(sender *outputSender, send func() (bool, error), drain bool) bool {
 	var deadline time.Time
 	for sender.ctx.Err() == nil {

@@ -73,7 +73,7 @@ type Machine struct {
 	OwnerAgentLimit *uint32
 }
 
-// RepositoryRoot returns the saved root when the client reported one.
+// RepositoryRoot returns the saved root when the runner reported one.
 func (m Machine) RepositoryRoot() *string {
 	var facts linkv1.Facts
 	if proto.Unmarshal(m.Facts, &facts) != nil {
@@ -330,7 +330,7 @@ func lockMachine(ctx context.Context, tx *store.Tx, id, lock string) (Machine, e
 func (r *Registry) ApplyFacts(ctx context.Context, tx *store.Tx, id string, facts *linkv1.Facts) error {
 	saved := &linkv1.Facts{
 		Os: facts.GetOs(), Cores: facts.GetCores(), MemoryBytes: facts.GetMemoryBytes(),
-		ClientVersion: facts.GetClientVersion(), Workspace: facts.GetWorkspace(), AgentLimit: min(facts.GetAgentLimit(), agentcapacity.Max),
+		RunnerVersion: facts.GetRunnerVersion(), Workspace: facts.GetWorkspace(), AgentLimit: min(facts.GetAgentLimit(), agentcapacity.Max),
 	}
 	if facts != nil {
 		saved.RepositoryRoot = facts.RepositoryRoot
@@ -356,7 +356,7 @@ func (r *Registry) ApplyIsolation(ctx context.Context, tx *store.Tx, id string, 
 		Kind: isolation.GetKind(), State: isolation.GetState(), Version: isolation.Version,
 		NestedHarnesses:      isolation.GetNestedHarnesses(),
 		CodexExternalSandbox: isolation.GetCodexExternalSandbox(),
-		// The private network of sprint B; unspecified from a client that has none to report.
+		// The private network of sprint B; unspecified from a runner that has none to report.
 		PrivateNetwork: isolation.GetPrivateNetwork(),
 	}
 	if limits := isolation.GetLimits(); limits != nil {

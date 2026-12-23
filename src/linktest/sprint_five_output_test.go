@@ -1,7 +1,7 @@
 package linktest
 
 // Item 4 of the plan go-s5-stack-checks proves replay, backpressure and the
-// filtered output boundary on the real server, the real client and the
+// filtered output boundary on the real server, the real runner and the
 // scripted agent. The paired scenarios stop with one marked skip until the
 // parts they wait for land. The controls under "Control" run today.
 
@@ -399,7 +399,7 @@ func testSprintFiveOutputPieceControl(t *testing.T) {
 	}
 }
 
-// The direct driver plays a scenario without the client. It reads a frame only
+// The direct driver plays a scenario without the runner. It reads a frame only
 // when asked, so an unread frame keeps the agent's pipe full.
 type sprintFiveDirect struct {
 	t       *testing.T
@@ -931,26 +931,26 @@ func testSprintFiveOutputTapControl(t *testing.T) {
 	}
 }
 
-// sprintFiveBuffered is one event of the client's durable buffer, read from a copy.
+// sprintFiveBuffered is one event of the runner's durable buffer, read from a copy.
 type sprintFiveBuffered struct {
 	number uint64
 	size   int
 	event  *linkv1.Event
 }
 
-// readSprintFiveBuffer copies client.db so that it does not take the live
-// client's database lock, then reads the numbered events bucket.
+// readSprintFiveBuffer copies runner.db so that it does not take the live
+// runner's database lock, then reads the numbered events bucket.
 func readSprintFiveBuffer(t *testing.T, stateDir string) ([]sprintFiveBuffered, []byte) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(stateDir, "client.db"))
-	copyPath := filepath.Join(t.TempDir(), "client.db")
+	data, err := os.ReadFile(filepath.Join(stateDir, "runner.db"))
+	copyPath := filepath.Join(t.TempDir(), "runner.db")
 	if err != nil || os.WriteFile(copyPath, data, 0o600) != nil {
-		t.Fatal("Could not copy the fixture's client database for inspection.")
+		t.Fatal("Could not copy the fixture's runner database for inspection.")
 	}
 	defer os.Remove(copyPath)
 	db, err := bolt.Open(copyPath, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 	if err != nil {
-		t.Fatal("Could not open the copied client database.")
+		t.Fatal("Could not open the copied runner database.")
 	}
 	defer db.Close()
 	var buffered []sprintFiveBuffered
@@ -968,14 +968,14 @@ func readSprintFiveBuffer(t *testing.T, stateDir string) ([]sprintFiveBuffered, 
 			return nil
 		})
 	}) != nil {
-		t.Fatal("Could not read the copied client buffer.")
+		t.Fatal("Could not read the copied runner buffer.")
 	}
 	return buffered, data
 }
 
-// waitSprintFiveBufferBound polls a copy of client.db until the durable buffer holds more than
+// waitSprintFiveBufferBound polls a copy of runner.db until the durable buffer holds more than
 // the configured bound less one event allowance, which is the bound in the sense of the design:
-// the next piece does not fit. A copy taken while the live client writes can be torn, so a poll
+// the next piece does not fit. A copy taken while the live runner writes can be torn, so a poll
 // that cannot read its copy tries again. It returns the occupancy it observed.
 func waitSprintFiveBufferBound(t *testing.T, stateDir string) int {
 	t.Helper()
@@ -1000,11 +1000,11 @@ func trySprintFiveBuffer(t *testing.T, stateDir string) (buffered []sprintFiveBu
 			buffered, ok = nil, false
 		}
 	}()
-	data, err := os.ReadFile(filepath.Join(stateDir, "client.db"))
+	data, err := os.ReadFile(filepath.Join(stateDir, "runner.db"))
 	if err != nil {
 		return nil, false
 	}
-	copyPath := filepath.Join(t.TempDir(), "client.db")
+	copyPath := filepath.Join(t.TempDir(), "runner.db")
 	if os.WriteFile(copyPath, data, 0o600) != nil {
 		return nil, false
 	}
@@ -1043,9 +1043,9 @@ func sprintFiveBufferOccupancy(buffered []sprintFiveBuffered) int {
 
 func testSprintFiveOutputBufferControl(t *testing.T) {
 	state := t.TempDir()
-	db, err := bolt.Open(filepath.Join(state, "client.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := bolt.Open(filepath.Join(state, "runner.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
-		t.Fatal("Could not create the control client database.")
+		t.Fatal("Could not create the control runner database.")
 	}
 	defer db.Close()
 	texts := []string{"buffered first ", "buffered second"}
@@ -1251,7 +1251,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 
 // The paired fixture of item 4. Item 2's newSprintFiveFixture is not built yet,
 // so this file assembles the same parts: the real server, the relay, a tap of
-// the server's side of the link, the real client and the scripted agent.
+// the server's side of the link, the real runner and the scripted agent.
 
 // sprintFiveOutputRunnerFixture mirrors the fields of runnertest.RunnerFixture that
 // the plan fixes. attachSprintFiveOutputRunner copies it by field name.
@@ -1386,7 +1386,7 @@ type sprintFiveOutputOptions struct {
 type sprintFiveOutputFixture struct {
 	modelsOnce  sync.Once
 	server      *servertest.Server
-	page        lgtmv1connect.ClientServiceClient
+	page        lgtmv1connect.RunnerServiceClient
 	projects    lgtmv1connect.ProjectServiceClient
 	agents      lgtmv1connect.AgentServiceClient
 	relay       *relay
@@ -1399,11 +1399,11 @@ type sprintFiveOutputFixture struct {
 	marks       string
 	signIn      string
 	runner      bool
-	clientLog   *sprintFiveOutputCapture
+	runnerLog   *sprintFiveOutputCapture
 	serverLog   *sprintFiveOutputCapture
 	acks        *sprintFiveAckGate
 	checkpoints *sprintFiveCheckpoints
-	run         *runningClient
+	run         *runningRunner
 	leg         *relayLeg
 
 	holdArmed   atomic.Bool
@@ -1423,16 +1423,16 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 	t.Helper()
 	requirePostgres(t)
 	f := &sprintFiveOutputFixture{
-		clientLog: new(sprintFiveOutputCapture), serverLog: new(sprintFiveOutputCapture),
+		runnerLog: new(sprintFiveOutputCapture), serverLog: new(sprintFiveOutputCapture),
 		acks:        &sprintFiveAckGate{entered: make(chan uint64, 1), release: make(chan struct{})},
 		checkpoints: new(sprintFiveCheckpoints),
 		holdEngaged: make(chan struct{}), holdRelease: make(chan struct{}),
 	}
 	// Captured raw fixture material is discarded on cleanup.
 	t.Cleanup(func() {
-		f.clientLog.rawMu.Lock()
-		f.clientLog.raw.Reset()
-		f.clientLog.rawMu.Unlock()
+		f.runnerLog.rawMu.Lock()
+		f.runnerLog.raw.Reset()
+		f.runnerLog.rawMu.Unlock()
 		f.serverLog.rawMu.Lock()
 		f.serverLog.raw.Reset()
 		f.serverLog.rawMu.Unlock()
@@ -1452,7 +1452,7 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 	})
 
 	f.opts = newClient(t, nil)
-	f.opts.Stderr = f.clientLog
+	f.opts.Stderr = f.runnerLog
 	f.home = f.opts.Getenv("HOME")
 	installVersionProbe(t, &f.opts)
 	f.scripts, f.marks = t.TempDir(), t.TempDir()
@@ -1487,7 +1487,7 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	if runnertest.Join(ctx, f.opts, f.relay.address, token) != nil {
-		t.Fatalf("The real client did not complete enrollment (%s).", f.clientLog.joinFailureCode())
+		t.Fatalf("The real runner did not complete enrollment (%s).", f.runnerLog.joinFailureCode())
 	}
 	f.id = readIdentity(t, f.opts).MachineID
 	f.acks.mu.Lock()
@@ -1495,11 +1495,11 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 	f.acks.mu.Unlock()
 	approve(t, f.page, f.id, "Output fixture")
 	f.db = openObserver(t, f.server)
-	// Registered before the client, so it runs after the client has stopped.
+	// Registered before the runner, so it runs after the runner has stopped.
 	t.Cleanup(func() { f.cleanupGroups(t) })
-	f.run = startClient(t, f.opts)
+	f.run = startRunner(t, f.opts)
 	f.leg = receive(t, f.relay.legs, "the approved output stream")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	return f
 }
 
@@ -1511,7 +1511,7 @@ func buildSprintFiveOutputHelper(t *testing.T) string {
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../runner/cmd/lgtm-runner")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
-		t.Fatal("Could not build the client helper.")
+		t.Fatal("Could not build the runner helper.")
 	}
 	return helper
 }
@@ -1627,7 +1627,7 @@ func (f *sprintFiveOutputFixture) cleanupGroups(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &group) != nil || group.PGID <= 1 || group.PGID == unix.Getpgrp() {
 		return
 	}
-	// The guard ends the group after the client stops. Allow it a bounded time.
+	// The guard ends the group after the runner stops. Allow it a bounded time.
 	deadline := time.Now().Add(fixtureWait(t, 10*time.Second))
 	for sprintFiveGroupAlive(group.PGID) && time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
@@ -1635,7 +1635,7 @@ func (f *sprintFiveOutputFixture) cleanupGroups(t *testing.T) {
 	if sprintFiveGroupAlive(group.PGID) {
 		// The group was recorded by the fixture's own passive child.
 		_ = unix.Kill(-group.PGID, unix.SIGKILL)
-		t.Error("The fixture's agent group was still alive after the client stopped.")
+		t.Error("The fixture's agent group was still alive after the runner stopped.")
 	}
 }
 
@@ -1691,7 +1691,7 @@ func (f *sprintFiveOutputFixture) waitChoice(t *testing.T) *webv1.HarnessChoice 
 		}
 		f.keep(watch.Msg())
 		for _, row := range watch.Msg().GetAll().GetChoices() {
-			if row.GetClientId() == f.id && row.GetHarness() == "claude" && row.GetDescription().GetSignedIn() {
+			if row.GetRunnerId() == f.id && row.GetHarness() == "claude" && row.GetDescription().GetSignedIn() {
 				choice = row
 				return true
 			}
@@ -1708,7 +1708,7 @@ func (f *sprintFiveOutputFixture) addCheckout(t *testing.T, root string) string 
 }
 
 // createLead installs the start scenario, which the relay writes under the
-// actual start identifier before the start reaches the client.
+// actual start identifier before the start reaches the runner.
 func (f *sprintFiveOutputFixture) createLead(t *testing.T, repositoryID, goal string, scenario func(startID string) []byte) string {
 	t.Helper()
 	f.mu.Lock()
@@ -1717,7 +1717,7 @@ func (f *sprintFiveOutputFixture) createLead(t *testing.T, repositoryID, goal st
 	model, effort := accountUsageOpus, "high"
 	permission := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	req := connect.NewRequest(&webv1.CreateProjectRequest{
-		ClientId: f.id, RepositoryId: repositoryID, Goal: goal, Harness: "claude",
+		RunnerId: f.id, RepositoryId: repositoryID, Goal: goal, Harness: "claude",
 		ModelId: &model, EffortId: &effort, PermissionLevel: &permission,
 	})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
@@ -1819,7 +1819,7 @@ func (f *sprintFiveOutputFixture) cut(t *testing.T) {
 }
 
 // restore opens the relay again and waits for the first leg that the server welcomes.
-// A leg that the client opened while the server was away ends without a Welcome.
+// A leg that the runner opened while the server was away ends without a Welcome.
 func (f *sprintFiveOutputFixture) restore(t *testing.T, description string) {
 	t.Helper()
 	f.relay.blockNew.Store(false)
@@ -1857,8 +1857,8 @@ func (f *sprintFiveOutputFixture) records(t *testing.T) []sprintFiveSource {
 	t.Helper()
 	_, raw := readSprintFiveBuffer(t, f.opts.StateDir)
 	sources := append(f.tap.sources(),
-		sprintFiveSource{"the client database and its event buffer", raw},
-		sprintFiveSource{"the client diagnostics", f.clientLog.bytes()},
+		sprintFiveSource{"the runner database and its event buffer", raw},
+		sprintFiveSource{"the runner diagnostics", f.runnerLog.bytes()},
 		sprintFiveSource{"the server diagnostics", f.serverLog.bytes()},
 	)
 	f.mu.Lock()
@@ -2072,10 +2072,10 @@ func testSprintFiveOutputAppliedAckLost(t *testing.T) {
 		t.Fatal("The gated output was not committed before its acknowledgement.")
 	}
 	if slices.Contains(f.leg.observe().acks, number) {
-		t.Fatal("The gated acknowledgement reached the client.")
+		t.Fatal("The gated acknowledgement reached the runner.")
 	}
 
-	// Restart the server with the same database and vault. The client and the agent stay alive.
+	// Restart the server with the same database and vault. The runner and the agent stay alive.
 	f.server.Restart(t)
 	f.restore(t, "the stream after the server restart")
 	trace := f.leg.observe()
@@ -2337,7 +2337,7 @@ func testSprintFiveOutputDisplayAndPath(t *testing.T) {
 	}
 	requireProjectRows(t, f.db, 0)
 	requireSprintFiveNothingPlanted(t, planted, []sprintFiveSource{
-		{"the client diagnostics", f.clientLog.bytes()},
+		{"the runner diagnostics", f.runnerLog.bytes()},
 		{"the server diagnostics", f.serverLog.bytes()},
 	})
 	requireSprintFiveNothingPlanted(t, planted, sprintFiveServerRecords(t, f.db))

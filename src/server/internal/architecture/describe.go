@@ -22,7 +22,7 @@ import (
 // describes every file of product code and every route with architecture_describe, 40 at a time. The server
 // checks each description, saves it apart from the plan, and keeps the job open until every item
 // has one, the agent stops making progress, or the time runs out. The modes do not differ: the
-// agent runs on the client that holds the checkout, and the server saves the descriptions.
+// agent runs on the runner that holds the checkout, and the server saves the descriptions.
 
 const (
 	// describeBatch is the most descriptions of one call, and describeShown the most items that
@@ -56,13 +56,13 @@ const (
 
 // The sentences of an analysis that ended incomplete.
 const (
-	incompleteNoStart     = "The agent could not start on the chosen client and account."
+	incompleteNoStart     = "The agent could not start on the chosen runner and account."
 	incompleteNoAgents    = "This server runs no agents."
 	incompleteNotPrepared = "The scan could not be prepared for the agent."
 	incompleteLate        = "The agent did not submit boundaries within the time limit."
 	incompleteNoPlan      = "The agent ended two turns without submitting boundaries, also after a reminder."
 	incompleteNoReminder  = "The agent ended its turn without boundaries, and the reminder could not reach it."
-	incompleteToolRefused = "The client refused %d of the agent's tool calls, the last one %q."
+	incompleteToolRefused = "The runner refused %d of the agent's tool calls, the last one %q."
 	incompleteRefused     = "The server refused the agent's boundaries %d times. The last problems: %s"
 	incompleteDescribe    = "%d of %d files and routes still have no accepted description."
 	incompleteStopped     = "The agent stopped describing before it finished."
@@ -469,7 +469,7 @@ func turnSentence(outcome linkv1.TurnOutcome) string {
 	}
 }
 
-// toolSentence says, after a space, how many tool calls of the agent the client refused, or nothing.
+// toolSentence says, after a space, how many tool calls of the agent the runner refused, or nothing.
 func toolSentence(job jobRow) string {
 	if job.toolsRefused == 0 {
 		return ""
@@ -662,7 +662,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 // reachDescriber gives the agent of a retry its task: a living conversation of the same account
 // gets a message, and otherwise a new conversation starts.
 func (s *Service) reachDescriber(ctx context.Context, tx *store.Tx, chats Conversations, job *jobRow, repo repoRow) error {
-	choice := AgentChoice{ClientID: job.machineID, Harness: job.harness, SignInID: job.signInID, ModelID: job.modelID, EffortID: job.effortID}
+	choice := AgentChoice{RunnerID: job.machineID, Harness: job.harness, SignInID: job.signInID, ModelID: job.modelID, EffortID: job.effortID}
 	if err := s.checkAvailable(ctx, tx, repo); err != nil {
 		return err
 	}

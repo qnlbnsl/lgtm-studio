@@ -10,7 +10,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService, type ProjectSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { MoveActor, PhaseScope, SprintLane, WorkService, type WorkflowSchema } from '@lgtm/api/work';
@@ -21,18 +21,18 @@ import { serveWebsite, test } from './support/repository-server';
 type ProjectRecord = MessageInitShape<typeof ProjectSchema>;
 type AgentRecord = MessageInitShape<typeof AgentSchema>;
 const exact = { exact: true };
-const removedMachine = { id: 'conform-old-machine', name: 'Old machine', state: ClientState.ONLINE, agentLimit: 4, workspace: '/old' };
-const machine = { id: 'conform-machine', name: 'New machine', state: ClientState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
-const folder = { id: 'conform-folder', clientId: machine.id, resolvedPath: '/checkouts/shop' };
+const removedMachine = { id: 'conform-old-machine', name: 'Old machine', state: RunnerState.ONLINE, agentLimit: 4, workspace: '/old' };
+const machine = { id: 'conform-machine', name: 'New machine', state: RunnerState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
+const folder = { id: 'conform-folder', runnerId: machine.id, resolvedPath: '/checkouts/shop' };
 const repository = { id: 'conform-repository', name: 'Shop', mainBranch: 'main', folders: [folder] };
-const base = { repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const base = { repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
 const started = timestampFromMs(Date.UTC(2026, 11, 1, 8));
 
 // The repository project of a removed machine is archived, and its agent failed. The set-up on the new machine made a
 // second repository project with a working agent.
 const oldRepoProject: ProjectRecord = {
   ...base, id: 'old-repo-project', kind: ProjectKind.REPOSITORY, name: repository.name, goal: 'Read the repository.',
-  clientId: removedMachine.id, folderId: 'old-folder', leadAgentId: 'old-repo-agent', archived: true,
+  runnerId: removedMachine.id, folderId: 'old-folder', leadAgentId: 'old-repo-agent', archived: true,
 };
 const newRepoProject: ProjectRecord = {
   ...base, id: 'new-repo-project', kind: ProjectKind.REPOSITORY, name: repository.name, goal: 'Read the repository.', leadAgentId: 'new-repo-agent',
@@ -44,7 +44,7 @@ const archived: ProjectRecord = { ...work, id: 'archived-project', name: 'Old do
 
 const agent = (project: ProjectRecord, role: AgentRole, state: AgentState): AgentRecord => ({
   id: project.leadAgentId!, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId: project.id!,
-  clientId: project.clientId!, harness: 'claude', state, threadRevision: 1n, startedAt: started,
+  runnerId: project.runnerId!, harness: 'claude', state, threadRevision: 1n, startedAt: started,
 });
 const oldRepoAgent = agent(oldRepoProject, AgentRole.REPOSITORY_AGENT, AgentState.FAILED);
 const newRepoAgent = agent(newRepoProject, AgentRole.REPOSITORY_AGENT, AgentState.WORKING);
@@ -80,8 +80,8 @@ async function servePeer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [removedMachine, machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [removedMachine, machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

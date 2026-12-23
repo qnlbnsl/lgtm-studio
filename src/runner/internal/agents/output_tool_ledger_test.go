@@ -8,7 +8,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// TestSprint5LiveToolLedger is the test of finding 2 of the review of the client item. It runs
+// TestSprint5LiveToolLedger is the test of finding 2 of the review of the runner item. It runs
 // 320 calls that start in progress and later complete, in bursts of 40, so every burst passes
 // the eight finished slots. The charge left before the sender's reset must be exactly the
 // workspace, the tool storage and 160 bytes for each slot beyond eight, and the reported credit

@@ -1,4 +1,4 @@
-// Package link holds the events and command receipts that the client keeps for the server.
+// Package link holds the events and command receipts that the runner keeps for the server.
 package link
 
 import (
@@ -95,12 +95,12 @@ var createHook func(step string)
 
 const storeLockTimeout = time.Second
 
-// CreateStore makes client.db when it is missing and otherwise opens it.
+// CreateStore makes runner.db when it is missing and otherwise opens it.
 func CreateStore(f *state.Folder, opts StoreOptions) (*Store, error) {
 	return openStore(f, opts, true)
 }
 
-// OpenStore opens an existing client.db only.
+// OpenStore opens an existing runner.db only.
 func OpenStore(f *state.Folder, opts StoreOptions) (*Store, error) {
 	return openStore(f, opts, false)
 }

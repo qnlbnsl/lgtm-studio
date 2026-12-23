@@ -25,7 +25,7 @@ const (
 	restDFile       = "build-loop.json"
 )
 
-// D3 and D5 use the fixture's real client, whose relay forwards the service stream, so the
+// D3 and D5 use the fixture's real runner, whose relay forwards the service stream, so the
 // repository's files are those of the fixture's main checkout. The stand-in and the machine's join
 // can take more than 20 seconds under load.
 func TestStageTwoRestDWorkflowOverrides(t *testing.T) {

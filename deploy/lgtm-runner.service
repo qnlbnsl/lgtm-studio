@@ -13,7 +13,7 @@ Restart=on-failure
 RestartPreventExitStatus=78
 RestartSec=5
 TimeoutStopSec=10
-# A stop ends only the client. Each agent's keeper lives on, and the next client attaches to it.
+# A stop ends only the runner. Each agent's keeper lives on, and the next runner attaches to it.
 KillMode=process
 
 [Install]

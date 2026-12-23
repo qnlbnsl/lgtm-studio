@@ -32,7 +32,7 @@ work=$(mktemp -d)
 artifact=LGTM-Studio-server-linux-amd64.tar.gz
 bundle=$work/lgtm-server-$version
 static=$work/static
-clients=$static/runner-downloads
+runners=$static/runner-downloads
 container=''
 cleanup() {
     if [[ -n $container ]]; then docker rm -v "$container" >/dev/null || true; fi
@@ -83,13 +83,13 @@ extract server /usr/local/share/lgtm-runner runner-downloads
 [[ -z $(find "$static" ! -type d ! -type f -print -quit) ]] || fail 'Desktop assets must be regular files.'
 required "$static"/{web,editor}/index.html "$static"/editor/THIRD-PARTY-NOTICES.md \
     "$static"/editor-provenance/{OpenPencil-LICENSE,source.json,distribution.sha256,font-licences/*-OFL.txt} \
-    "$clients"/{install-runner.sh,lgtm-runner.service,dev.lgtmstudio.runner.plist}
+    "$runners"/{install-runner.sh,lgtm-runner.service,dev.lgtmstudio.runner.plist}
 cmp "$static/editor-provenance/OpenPencil-LICENSE" "$root/third_party/open-pencil/LICENSE"
 # The editor Dockerfile records checksums relative to the build directory.
 ln -s "$static/editor" "$work/dist"
 (cd "$work" && sha256sum --strict --check --quiet "$static/editor-provenance/distribution.sha256")
 
-for binary in "$clients"/lgtm-{runner,act}-{linux-amd64,linux-arm64,darwin-arm64}; do
+for binary in "$runners"/lgtm-{runner,act}-{linux-amd64,linux-arm64,darwin-arm64}; do
     required "$binary"
     kind=$(file -b "$binary")
     case "${binary##*/}:$kind" in
@@ -97,9 +97,9 @@ for binary in "$clients"/lgtm-{runner,act}-{linux-amd64,linux-arm64,darwin-arm64
         *) fail "Wrong binary format for $binary ($kind)" ;;
     esac
 done
-client_version=$(docker run --pull never --rm --network none \
+runner_version=$(docker run --pull never --rm --network none \
     --entrypoint /usr/local/share/lgtm-runner/lgtm-runner-linux-amd64 "lgtm-server:$version" version)
-[[ $client_version == "0.0.0-$revision" ]] || fail 'The Linux client names another revision.'
+[[ $runner_version == "0.0.0-$revision" ]] || fail 'The Linux runner names another revision.'
 
 # Follow the operator's path in an unpacked copy outside the checkout. Never
 # export the generated credentials or include the installation in a download.
@@ -146,11 +146,11 @@ smoke() (
     fetch install/lgtm-runner.sh >"$work/installer"
     installer_digest=$(sha256sum <"$work/installer")
     fetch "install/${installer_digest%% *}/lgtm-runner.sh" | cmp - "$work/installer"
-    for download in "$clients"/lgtm-{act,runner}-{linux-amd64,linux-arm64,darwin-arm64}; do
+    for download in "$runners"/lgtm-{act,runner}-{linux-amd64,linux-arm64,darwin-arm64}; do
         digest=$(sha256sum <"$download")
-        grep -Fq "${download##*/}=${digest%% *}" "$work/installer" || fail 'A client download has the wrong checksum.'
+        grep -Fq "${download##*/}=${digest%% *}" "$work/installer" || fail 'A runner download has the wrong checksum.'
     done
-    fetch install/lgtm-runner-linux-amd64 | cmp - "$clients/lgtm-runner-linux-amd64"
+    fetch install/lgtm-runner-linux-amd64 | cmp - "$runners/lgtm-runner-linux-amd64"
 )
 smoke
 

@@ -1,6 +1,6 @@
 // What a server and a machine say to each other.
 //
-// A machine is a computer that runs the client program. It dials the server, and the server
+// A machine is a computer that runs the runner program. It dials the server, and the server
 // never dials it. The machine joins once with a token, and from then on it keeps one two-way
 // stream open. Both ends prove themselves at the start of every stream.
 //
@@ -53,7 +53,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// PushPath specifies how the client updates the remote branch.
+// PushPath specifies how the runner updates the remote branch.
 type PushPath int32
 
 const (
@@ -424,7 +424,7 @@ type GetPushTokenResponse struct {
 	Identity *GitIdentity `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
 	// True when the push uses the machine's own Git credentials.
 	MachineCredentials bool `protobuf:"varint,4,opt,name=machine_credentials,json=machineCredentials,proto3" json:"machine_credentials,omitempty"`
-	// How the client pushes the branch.
+	// How the runner pushes the branch.
 	PushPath PushPath `protobuf:"varint,5,opt,name=push_path,json=pushPath,proto3,enum=lgtm.link.v1.PushPath" json:"push_path,omitempty"`
 	// The GitHub repository as owner/name. Empty for other forges.
 	Repository string `protobuf:"bytes,6,opt,name=repository,proto3" json:"repository,omitempty"`
@@ -862,7 +862,7 @@ func (x *StartSecret) GetValue() string {
 // JoinToken is what the owner copies from the Machines page to a new machine.
 //
 // The token's text is the prefix `lgtm1_` followed by the binary encoding of this message in
-// unpadded base64url. The server makes it, the client reads it, and the website only shows it.
+// unpadded base64url. The server makes it, the runner reads it, and the website only shows it.
 // The text is a secret: no log, board or page other than the one that made it holds it.
 type JoinToken struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1029,7 +1029,7 @@ type JoinResponse struct {
 	// The id the server gave the machine. The machine names itself with it in Hello.
 	MachineId string `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	// The server's Ed25519 public key. Its SHA-256 equals the token's server_key_sha256, or the
-	// client refuses the server. The client keeps it and trusts no other server key.
+	// runner refuses the server. The runner keeps it and trusts no other server key.
 	ServerPublicKey []byte `protobuf:"bytes,2,opt,name=server_public_key,json=serverPublicKey,proto3" json:"server_public_key,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -1355,22 +1355,22 @@ func (*OpenResponse_EventAck) isOpenResponse_Kind() {}
 
 func (*OpenResponse_Command) isOpenResponse_Kind() {}
 
-// Hello names the machine, gives the server a value to sign and reports the client's event history.
+// Hello names the machine, gives the server a value to sign and reports the runner's event history.
 type Hello struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The id from JoinResponse.machine_id.
 	MachineId string `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	// 32 random bytes, new for each stream.
 	MachineNonce []byte `protobuf:"bytes,2,opt,name=machine_nonce,json=machineNonce,proto3" json:"machine_nonce,omitempty"`
-	// The revision of this package that the client speaks, which is 6. A server refuses a
+	// The revision of this package that the runner speaks, which is 7. A server refuses a
 	// revision it does not speak with `failed_precondition`.
 	LinkRevision uint32 `protobuf:"varint,3,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
-	// The client chooses a canonical version 7 UUID once per process and repeats it on reconnect.
+	// The runner chooses a canonical version 7 UUID once per process and repeats it on reconnect.
 	RunId string `protobuf:"bytes,4,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	// The client records the next number, in [1, 2^63], before appending any event of this run.
+	// The runner records the next number, in [1, 2^63], before appending any event of this run.
 	// It repeats this immutable boundary on reconnect.
 	FirstEventNumber uint64 `protobuf:"varint,5,opt,name=first_event_number,json=firstEventNumber,proto3" json:"first_event_number,omitempty"`
-	// The retained floor minus one. The client reads both counters from one durable snapshot
+	// The retained floor minus one. The runner reads both counters from one durable snapshot
 	// for each attempt. The omitted counters decode as zero and mean empty history.
 	AcknowledgedEventNumber uint64 `protobuf:"varint,6,opt,name=acknowledged_event_number,json=acknowledgedEventNumber,proto3" json:"acknowledged_event_number,omitempty"`
 	// The next number minus one. An empty retained queue can have nonzero counters.
@@ -1381,9 +1381,9 @@ type Hello struct {
 	// The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
 	GenerateTextModelPolicyVersion uint32 `protobuf:"varint,9,opt,name=generate_text_model_policy_version,json=generateTextModelPolicyVersion,proto3" json:"generate_text_model_policy_version,omitempty"`
 	// Managed installations report their installed artifact and SHA-256 digest.
-	ClientArtifact string `protobuf:"bytes,10,opt,name=client_artifact,json=clientArtifact,proto3" json:"client_artifact,omitempty"`
-	// The SHA-256 of the client binary running at this managed installation.
-	ClientDigest []byte `protobuf:"bytes,11,opt,name=client_digest,json=clientDigest,proto3" json:"client_digest,omitempty"`
+	RunnerArtifact string `protobuf:"bytes,10,opt,name=runner_artifact,json=runnerArtifact,proto3" json:"runner_artifact,omitempty"`
+	// The SHA-256 of the runner binary running at this managed installation.
+	RunnerDigest []byte `protobuf:"bytes,11,opt,name=runner_digest,json=runnerDigest,proto3" json:"runner_digest,omitempty"`
 	// True when the runner verifies the approved workflow digest before executing an action.
 	VerifiesActionWorkflow bool `protobuf:"varint,12,opt,name=verifies_action_workflow,json=verifiesActionWorkflow,proto3" json:"verifies_action_workflow,omitempty"`
 	unknownFields          protoimpl.UnknownFields
@@ -1483,16 +1483,16 @@ func (x *Hello) GetGenerateTextModelPolicyVersion() uint32 {
 	return 0
 }
 
-func (x *Hello) GetClientArtifact() string {
+func (x *Hello) GetRunnerArtifact() string {
 	if x != nil {
-		return x.ClientArtifact
+		return x.RunnerArtifact
 	}
 	return ""
 }
 
-func (x *Hello) GetClientDigest() []byte {
+func (x *Hello) GetRunnerDigest() []byte {
 	if x != nil {
-		return x.ClientDigest
+		return x.RunnerDigest
 	}
 	return nil
 }
@@ -1626,20 +1626,20 @@ type Welcome struct {
 	// The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
 	// says how the machine uses it.
 	ServerTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
-	// The revision of this package that the server speaks, which is 6.
+	// The revision of this package that the server speaks, which is 7.
 	LinkRevision uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
 	// True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
-	// 2026-12-08. An absent or false value requires the client to send the older
+	// 2026-12-08. An absent or false value requires the runner to send the older
 	// FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
-	// replay, without rewriting the retained report. Older clients ignore this capability.
+	// replay, without rewriting the retained report. Older runners ignore this capability.
 	MissingFolderRefusal bool `protobuf:"varint,6,opt,name=missing_folder_refusal,json=missingFolderRefusal,proto3" json:"missing_folder_refusal,omitempty"`
 	// True when this server accepts AGENT_REPORT_REASON_QUOTA_EXHAUSTED and
 	// AGENT_REPORT_REASON_ACCOUNT_BLOCKED. Added on 2026-12-08. An absent or false value
-	// requires the client to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
-	// including replay, without rewriting the retained report. Older clients ignore this field.
+	// requires the runner to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
+	// including replay, without rewriting the retained report. Older runners ignore this field.
 	ModelAttemptRefusals bool `protobuf:"varint,7,opt,name=model_attempt_refusals,json=modelAttemptRefusals,proto3" json:"model_attempt_refusals,omitempty"`
 	// An enrolled server can authorize replacement of the reported artifact.
-	ClientUpdate *ClientUpdate `protobuf:"bytes,8,opt,name=client_update,json=clientUpdate,proto3" json:"client_update,omitempty"`
+	RunnerUpdate *RunnerUpdate `protobuf:"bytes,8,opt,name=runner_update,json=runnerUpdate,proto3" json:"runner_update,omitempty"`
 	// The digest of the registry snapshot admitted by this server release.
 	RegistrySha256 string `protobuf:"bytes,9,opt,name=registry_sha256,json=registrySha256,proto3" json:"registry_sha256,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -1725,9 +1725,9 @@ func (x *Welcome) GetModelAttemptRefusals() bool {
 	return false
 }
 
-func (x *Welcome) GetClientUpdate() *ClientUpdate {
+func (x *Welcome) GetRunnerUpdate() *RunnerUpdate {
 	if x != nil {
-		return x.ClientUpdate
+		return x.RunnerUpdate
 	}
 	return nil
 }
@@ -1739,8 +1739,8 @@ func (x *Welcome) GetRegistrySha256() string {
 	return ""
 }
 
-// ClientUpdate selects an artifact from the current server release for this handshake.
-type ClientUpdate struct {
+// RunnerUpdate selects an artifact from the current server release for this handshake.
+type RunnerUpdate struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The required SHA-256 of the complete replacement binary.
 	Digest []byte `protobuf:"bytes,1,opt,name=digest,proto3" json:"digest,omitempty"`
@@ -1750,20 +1750,20 @@ type ClientUpdate struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ClientUpdate) Reset() {
-	*x = ClientUpdate{}
+func (x *RunnerUpdate) Reset() {
+	*x = RunnerUpdate{}
 	mi := &file_lgtm_link_v1_link_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ClientUpdate) String() string {
+func (x *RunnerUpdate) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ClientUpdate) ProtoMessage() {}
+func (*RunnerUpdate) ProtoMessage() {}
 
-func (x *ClientUpdate) ProtoReflect() protoreflect.Message {
+func (x *RunnerUpdate) ProtoReflect() protoreflect.Message {
 	mi := &file_lgtm_link_v1_link_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1775,19 +1775,19 @@ func (x *ClientUpdate) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ClientUpdate.ProtoReflect.Descriptor instead.
-func (*ClientUpdate) Descriptor() ([]byte, []int) {
+// Deprecated: Use RunnerUpdate.ProtoReflect.Descriptor instead.
+func (*RunnerUpdate) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{21}
 }
 
-func (x *ClientUpdate) GetDigest() []byte {
+func (x *RunnerUpdate) GetDigest() []byte {
 	if x != nil {
 		return x.Digest
 	}
 	return nil
 }
 
-func (x *ClientUpdate) GetSignature() []byte {
+func (x *RunnerUpdate) GetSignature() []byte {
 	if x != nil {
 		return x.Signature
 	}
@@ -2400,9 +2400,9 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x11last_event_number\x18\a \x01(\x04R\x0flastEventNumber\x12F\n" +
 	" start_agent_model_policy_version\x18\b \x01(\rR\x1cstartAgentModelPolicyVersion\x12J\n" +
 	"\"generate_text_model_policy_version\x18\t \x01(\rR\x1egenerateTextModelPolicyVersion\x12'\n" +
-	"\x0fclient_artifact\x18\n" +
-	" \x01(\tR\x0eclientArtifact\x12#\n" +
-	"\rclient_digest\x18\v \x01(\fR\fclientDigest\x128\n" +
+	"\x0frunner_artifact\x18\n" +
+	" \x01(\tR\x0erunnerArtifact\x12#\n" +
+	"\rrunner_digest\x18\v \x01(\fR\frunnerDigest\x128\n" +
 	"\x18verifies_action_workflow\x18\f \x01(\bR\x16verifiesActionWorkflow\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
@@ -2418,9 +2418,9 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rlink_revision\x18\x05 \x01(\rR\flinkRevision\x124\n" +
 	"\x16missing_folder_refusal\x18\x06 \x01(\bR\x14missingFolderRefusal\x124\n" +
 	"\x16model_attempt_refusals\x18\a \x01(\bR\x14modelAttemptRefusals\x12?\n" +
-	"\rclient_update\x18\b \x01(\v2\x1a.lgtm.link.v1.ClientUpdateR\fclientUpdate\x12'\n" +
+	"\rrunner_update\x18\b \x01(\v2\x1a.lgtm.link.v1.RunnerUpdateR\frunnerUpdate\x12'\n" +
 	"\x0fregistry_sha256\x18\t \x01(\tR\x0eregistrySha256\"D\n" +
-	"\fClientUpdate\x12\x16\n" +
+	"\fRunnerUpdate\x12\x16\n" +
 	"\x06digest\x18\x01 \x01(\fR\x06digest\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"\xcb\x01\n" +
 	"\x13SessionBackupTarget\x12\x19\n" +
@@ -2512,7 +2512,7 @@ var file_lgtm_link_v1_link_proto_goTypes = []any{
 	(*Challenge)(nil),                        // 19: lgtm.link.v1.Challenge
 	(*Proof)(nil),                            // 20: lgtm.link.v1.Proof
 	(*Welcome)(nil),                          // 21: lgtm.link.v1.Welcome
-	(*ClientUpdate)(nil),                     // 22: lgtm.link.v1.ClientUpdate
+	(*RunnerUpdate)(nil),                     // 22: lgtm.link.v1.RunnerUpdate
 	(*SessionBackupTarget)(nil),              // 23: lgtm.link.v1.SessionBackupTarget
 	(*ListSessionBackupTargetsRequest)(nil),  // 24: lgtm.link.v1.ListSessionBackupTargetsRequest
 	(*ListSessionBackupTargetsResponse)(nil), // 25: lgtm.link.v1.ListSessionBackupTargetsResponse
@@ -2563,7 +2563,7 @@ var file_lgtm_link_v1_link_proto_depIdxs = []int32{
 	38, // 14: lgtm.link.v1.OpenResponse.command:type_name -> lgtm.link.v1.Command
 	39, // 15: lgtm.link.v1.Welcome.state:type_name -> lgtm.link.v1.MachineState
 	31, // 16: lgtm.link.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
-	22, // 17: lgtm.link.v1.Welcome.client_update:type_name -> lgtm.link.v1.ClientUpdate
+	22, // 17: lgtm.link.v1.Welcome.runner_update:type_name -> lgtm.link.v1.RunnerUpdate
 	23, // 18: lgtm.link.v1.ListSessionBackupTargetsResponse.targets:type_name -> lgtm.link.v1.SessionBackupTarget
 	23, // 19: lgtm.link.v1.SessionBackupHeader.target:type_name -> lgtm.link.v1.SessionBackupTarget
 	26, // 20: lgtm.link.v1.PutSessionBackupRequest.header:type_name -> lgtm.link.v1.SessionBackupHeader

@@ -16,7 +16,7 @@ import (
 // The pinned Codex 0.172.0 app-server speaks JSON-RPC on standard input and output. A bounded
 // probe under the guard initializes it, reads the account with account/read, then calls
 // account/rateLimits/read. The answer's accountId is the verified subject; without it the identity
-// is unknown. The client prefers rateLimitsByLimitId and uses rateLimits only when the map is
+// is unknown. The runner prefers rateLimitsByLimitId and uses rateLimits only when the map is
 // missing or supplies no usable windows, and keeps each bucket's primary and secondary window apart, because two buckets can report
 // windows of the same length. ordinaryUsageAllowed is read only from a snapshot tied to the verified
 // account. Pinned protocol, codex-rs/app-server-protocol/src/protocol/v2/account.rs.

@@ -32,17 +32,17 @@ func TestSprintFourCorruptRequiredHistoryStops(t *testing.T) {
 	opts := newClient(t, logs)
 	id := join(t, server.Clients(t), opts, r.address)
 	db := openObserver(t, server)
-	filename := filepath.Join(opts.StateDir, "client.db")
+	filename := filepath.Join(opts.StateDir, "runner.db")
 	seedPairedEvents(t, opts, []byte{1, 0xff})
 	before, err := os.ReadFile(filename)
 	if err != nil {
-		t.Fatal("Could not read the seeded client history before starting the client.")
+		t.Fatal("Could not read the seeded runner history before starting the runner.")
 	}
 
-	startClient(t, opts).expectCleanExit(t)
+	startRunner(t, opts).expectCleanExit(t)
 	requireSingleHistoryStop(t, logs, "store_failed")
 	leg := receive(t, r.legs, "the admitted stream before the local stop")
-	receive(t, leg.requestsDone, "the stopped client's last request")
+	receive(t, leg.requestsDone, "the stopped runner's last request")
 	trace := leg.observe()
 	after, err := os.ReadFile(filename)
 	if !trace.welcomed || len(trace.events) != 0 || len(trace.results) != 0 || len(r.legs) != 0 ||
@@ -51,11 +51,11 @@ func TestSprintFourCorruptRequiredHistoryStops(t *testing.T) {
 	}
 }
 
-func pairedMachineWatch(t *testing.T, page lgtmv1connect.ClientServiceClient) *connect.ServerStreamForClient[webv1.WatchClientsResponse] {
+func pairedMachineWatch(t *testing.T, page lgtmv1connect.RunnerServiceClient) *connect.ServerStreamForClient[webv1.WatchRunnersResponse] {
 	t.Helper()
 	ctx, cancel := fixtureContext(t, 15*time.Second)
 	t.Cleanup(cancel)
-	watch, err := page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+	watch, err := page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatal("The paired machine watch did not open.")
 	}
@@ -70,14 +70,14 @@ func requireSingleHistoryStop(t *testing.T, logs *diagnostics, code string) {
 	var count int
 	for _, entry := range logs.entries {
 		if entry.Message == "link_stopped" && entry.Code == code {
-			if !strings.Contains(entry.Remedy, "Restore the original client.db history") {
-				t.Fatal("The client did not tell the owner how to recover the stopped history.")
+			if !strings.Contains(entry.Remedy, "Restore the original runner.db history") {
+				t.Fatal("The runner did not tell the owner how to recover the stopped history.")
 			}
 			count++
 		}
 	}
 	if count != 1 {
-		t.Fatalf("The client emitted %d history remedies, want one.", count)
+		t.Fatalf("The runner emitted %d history remedies, want one.", count)
 	}
 }
 
@@ -111,7 +111,7 @@ func testHistoryOlderFile(t *testing.T) {
 	if result.lastEventNumber != baseline+1 {
 		t.Fatal("The real scan did not produce the retained report above the baseline.")
 	}
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	saved := saveHistory(t, f.opts)
 	next, retained, acknowledged := readClosedHistory(t, f.opts)
 	if next != baseline+2 || acknowledged != baseline || !slices.Equal(retained, []uint64{baseline + 1}) {
@@ -119,10 +119,10 @@ func testHistoryOlderFile(t *testing.T) {
 	}
 	holdFrom.Store(0)
 	release()
-	run = startClient(t, f.opts)
+	run = startRunner(t, f.opts)
 	leg = receive(t, f.relay.legs, "the original history to resume")
 	current := waitForFreshHistoryReports(t, f, leg, next, "2.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	if mark(t, f.db, f.id) != current {
 		t.Fatal("The original history continued to advance after its fresh reports.")
 	}
@@ -138,7 +138,7 @@ func testHistoryOlderFile(t *testing.T) {
 		}
 		<-ctx.Done()
 	}
-	run = startClient(t, checkpoint)
+	run = startRunner(t, checkpoint)
 	leg = receive(t, f.relay.legs, "the restored history to connect")
 	receive(t, adopted, "the saved history adoption before any new report")
 	welcome := waitForWelcome(t, leg)
@@ -146,7 +146,7 @@ func testHistoryOlderFile(t *testing.T) {
 		mark(t, f.db, f.id) != current || len(welcome.events) != 0 {
 		t.Fatal("The older file changed the committed mark or sent an event before adoption.")
 	}
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	adoptedNext, suffix, floor := readClosedHistory(t, f.opts)
 	if adoptedNext != current+1 || floor != current || len(suffix) != 0 {
 		t.Fatal("The stopped history did not durably adopt the mark before its first append.")
@@ -155,16 +155,16 @@ func testHistoryOlderFile(t *testing.T) {
 	restoreHistory(t, f.opts, saved)
 	f.opts.Version = "0.1.0-linktest"
 	f.probe.setVersion(t, "3.0.0")
-	run = startClient(t, f.opts)
+	run = startRunner(t, f.opts)
 	leg = receive(t, f.relay.legs, "the restored history to resume without a hold")
 	if waitForWelcome(t, leg).mark != current {
 		t.Fatal("The second restore did not preserve the server's mark.")
 	}
 	through := waitForFreshHistoryReports(t, f, leg, current+1, "3.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	requireAcknowledgedOutbox(t, f.opts, through)
 	if slices.ContainsFunc(leg.observe().events, func(number uint64) bool { return number <= current }) {
-		t.Fatal("The restored client replayed a number already held by the server.")
+		t.Fatal("The restored runner replayed a number already held by the server.")
 	}
 }
 
@@ -172,29 +172,29 @@ func testHistoryMissingFile(t *testing.T) {
 	f := newCommandFixture(t, relayControls{})
 	run, leg := f.startApproved(t, 0)
 	baseline := drainPairedInventory(t, f, leg, "1.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	requireAcknowledgedOutbox(t, f.opts, baseline)
 	if baseline == 0 {
 		t.Fatal("The enrolled fixture did not commit its initial reports.")
 	}
 	identity := readHistoryFixtureFile(t, f.opts, "identity.json")
 	key := readHistoryFixtureFile(t, f.opts, "machine.key")
-	if os.Remove(filepath.Join(f.opts.StateDir, "client.db")) != nil {
-		t.Fatal("Could not remove the stopped client's history file.")
+	if os.Remove(filepath.Join(f.opts.StateDir, "runner.db")) != nil {
+		t.Fatal("Could not remove the stopped runner's history file.")
 	}
 	f.probe.setVersion(t, "2.0.0")
-	run = startClient(t, f.opts)
-	leg = receive(t, f.relay.legs, "the client without a history file to connect")
+	run = startRunner(t, f.opts)
+	leg = receive(t, f.relay.legs, "the runner without a history file to connect")
 	welcome := waitForWelcome(t, leg)
 	if welcome.hello.machineID != f.id || welcome.hello.first != 1 || welcome.mark != baseline ||
 		welcome.acknowledgedEventNumber != 0 || welcome.lastEventNumber != 0 {
 		t.Fatal("The empty history did not authenticate as the original machine and receive its mark.")
 	}
 	through := waitForFreshHistoryReports(t, f, leg, baseline+1, "2.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	requireAcknowledgedOutbox(t, f.opts, through)
 	if leg.observe().events[0] != baseline+1 {
-		t.Fatal("The client with a new history file sent a number already held by the server.")
+		t.Fatal("The runner with a new history file sent a number already held by the server.")
 	}
 	if !bytes.Equal(identity, readHistoryFixtureFile(t, f.opts, "identity.json")) ||
 		!bytes.Equal(key, readHistoryFixtureFile(t, f.opts, "machine.key")) || len(f.relay.joins) != 1 {
@@ -213,7 +213,7 @@ func testHistoryRetainedReplay(t *testing.T) {
 		return nil
 	}})
 	approve(t, f.page, f.id, "Retained history fixture")
-	withClosedClientDB(t, f.opts, true, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, f.opts, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {
 			for _, number := range []uint64{11, 12, 13} {
 				payload := retainedPairedEvent(t, pairedFacts(0, "retained facts"))
@@ -232,11 +232,11 @@ func testHistoryRetainedReplay(t *testing.T) {
 	execute(t, f.db, "UPDATE link_machines SET event_mark=11 WHERE machine_id=$1", f.id)
 	installAudit(t, f.db, f.id, 14)
 
-	run := startClient(t, f.opts)
-	leg := receive(t, f.relay.legs, "the client with a retained suffix to connect")
+	run := startRunner(t, f.opts)
+	leg := receive(t, f.relay.legs, "the runner with a retained suffix to connect")
 	welcome := waitForWelcome(t, leg)
 	if welcome.mark != 11 || welcome.acknowledgedEventNumber != 10 || welcome.lastEventNumber != 13 {
-		t.Fatal("The Welcome did not resume inside the retained history announced by the client.")
+		t.Fatal("The Welcome did not resume inside the retained history announced by the runner.")
 	}
 	waitForAck(t, leg, 13)
 	waitForClientToProcessReplies(t, leg)
@@ -252,7 +252,7 @@ func testHistoryRetainedReplay(t *testing.T) {
 	checkAudit(t, f.db, 11, 13)
 	release()
 	through := waitForFreshHistoryReports(t, f, leg, 14, "1.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	requireAcknowledgedOutbox(t, f.opts, through)
 }
 
@@ -269,7 +269,7 @@ func testHistoryRaisedMark(t *testing.T) {
 	}})
 	run, leg := f.startApproved(t, 0)
 	baseline := drainPairedInventory(t, f, leg, "1.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	requireAcknowledgedOutbox(t, f.opts, baseline)
 	if baseline == 0 {
 		t.Fatal("The server rollback needs a nonzero acknowledged mark.")
@@ -281,17 +281,17 @@ func testHistoryRaisedMark(t *testing.T) {
 	holdFrom.Store(baseline + 1)
 	f.opts.Version = "0.2.0-linktest"
 	f.probe.setVersion(t, "2.0.0")
-	run = startClient(t, f.opts)
-	leg = receive(t, f.relay.legs, "the client to connect to the restored server")
+	run = startRunner(t, f.opts)
+	leg = receive(t, f.relay.legs, "the runner to connect to the restored server")
 	welcome := waitForWelcome(t, leg)
 	if welcome.hello.machineID != f.id || welcome.acknowledgedEventNumber != baseline ||
 		welcome.mark != baseline || mark(t, f.db, f.id) != baseline ||
 		slices.ContainsFunc(leg.observe().sends, func(send frameSend) bool { return send.kind == "event" }) {
-		t.Fatal("Admission did not commit the client's acknowledged number before any report reached the server.")
+		t.Fatal("Admission did not commit the runner's acknowledged number before any report reached the server.")
 	}
 	release()
 	through := waitForFreshHistoryReports(t, f, leg, baseline+1, "2.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	requireAcknowledgedOutbox(t, f.opts, through)
 	if leg.observe().events[0] != baseline+1 {
 		t.Fatal("The server rollback replayed an event below the acknowledged floor.")
@@ -300,13 +300,13 @@ func testHistoryRaisedMark(t *testing.T) {
 
 func saveHistory(t *testing.T, opts runnertest.Options) []byte {
 	t.Helper()
-	return readHistoryFixtureFile(t, opts, "client.db")
+	return readHistoryFixtureFile(t, opts, "runner.db")
 }
 
 func restoreHistory(t *testing.T, opts runnertest.Options, body []byte) {
 	t.Helper()
-	if os.WriteFile(filepath.Join(opts.StateDir, "client.db"), body, 0o600) != nil {
-		t.Fatal("Could not restore the stopped client's history file.")
+	if os.WriteFile(filepath.Join(opts.StateDir, "runner.db"), body, 0o600) != nil {
+		t.Fatal("Could not restore the stopped runner's history file.")
 	}
 }
 
@@ -314,14 +314,14 @@ func readHistoryFixtureFile(t *testing.T, opts runnertest.Options, name string) 
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(opts.StateDir, name))
 	if err != nil {
-		t.Fatal("Could not read a file of the stopped client.")
+		t.Fatal("Could not read a file of the stopped runner.")
 	}
 	return body
 }
 
 func readClosedHistory(t *testing.T, opts runnertest.Options) (next uint64, retained []uint64, acknowledged uint64) {
 	t.Helper()
-	withClosedClientDB(t, opts, false, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {
 			meta, events := tx.Bucket([]byte("meta")), tx.Bucket([]byte("events"))
 			if meta == nil || events == nil || len(meta.Get([]byte("next"))) != 8 {
@@ -345,7 +345,7 @@ func readClosedHistory(t *testing.T, opts runnertest.Options) (next uint64, reta
 	return next, retained, acknowledged
 }
 
-func stopHistoryClient(t *testing.T, f *commandFixture, run *runningClient, leg *relayLeg) {
+func stopHistoryRunner(t *testing.T, f *commandFixture, run *runningRunner, leg *relayLeg) {
 	t.Helper()
 	run.stop(t)
 	joinHistoryLeg(t, leg)
@@ -406,7 +406,7 @@ func waitForFreshHistoryReports(t *testing.T, f *commandFixture, leg *relayLeg, 
 	waitForClientToProcessReplies(t, leg)
 	waitForInventory(t, f, version)
 	current := max(inventory, described)
-	row := waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	row := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	if row.GetVersion() != f.opts.Version || mark(t, f.db, f.id) < current {
 		t.Fatal("The original machine did not become Online with the acknowledged current reports.")
 	}

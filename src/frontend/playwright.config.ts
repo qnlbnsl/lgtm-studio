@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 // The specs in e2e/real-server/ drive the website against the real Go server (issue 1887). They run only through
-// deploy/test/browser-real-server.sh, which starts the server, a client and the website for each spec, and sets
+// deploy/test/browser-real-server.sh, which starts the server, a runner and the website for each spec, and sets
 // LGTM_REAL_SERVER_SOCKET. Every other spec runs against fixture servers and never sees them.
 const realServer = process.env.LGTM_REAL_SERVER_SOCKET;
 
@@ -16,7 +16,7 @@ export default defineConfig({
   // minutes with one wall-clock case failing under the load. A real server is one state for the whole spec, so its
   // tests run one after the other.
   workers: realServer ? 1 : 12,
-  // A real server waits for a client and for the stand-in of its agents.
+  // A real server waits for a runner and for the stand-in of its agents.
   timeout: realServer ? 300_000 : 45_000,
   ...(realServer && { expect: { timeout: 30_000 } }),
   use: {

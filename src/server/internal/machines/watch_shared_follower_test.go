@@ -15,9 +15,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func TestWatchClientsSharedFollower(t *testing.T) {
+func TestWatchRunnersSharedFollower(t *testing.T) {
 	t.Parallel()
-	f := newClientsWatchFixture(t)
+	f := newRunnersWatchFixture(t)
 	initial := f.create(t, "initial machine")[0]
 	token, err := f.sessions.Issue(t.Context())
 	if err != nil {
@@ -35,13 +35,13 @@ func TestWatchClientsSharedFollower(t *testing.T) {
 	}
 	service := NewService(f.store, f.sessions, f.registry, nil).WithFollower(follower).WithWatchShutdown(t.Context())
 	handler := api.NewHandler(api.Options{Sessions: f.sessions, Origins: origins, Clients: service})
-	httpClient, url := serveClientsWatchTest(t, handler, 0)
-	client := lgtmv1connect.NewClientServiceClient(httpClient, url)
+	httpClient, url := serveRunnersWatchTest(t, handler, 0)
+	client := lgtmv1connect.NewRunnerServiceClient(httpClient, url)
 
-	var streams [2]*connect.ServerStreamForClient[lgtmv1.WatchClientsResponse]
+	var streams [2]*connect.ServerStreamForClient[lgtmv1.WatchRunnersResponse]
 	var positions [2]uint64
 	for i, cookie := range []string{f.cookie, secondCookie} {
-		stream, err := openClientsWatch(t, client, cookie, 15*time.Second)
+		stream, err := openRunnersWatch(t, client, cookie, 15*time.Second)
 		if err != nil {
 			t.Fatalf("Opening watch %d failed.", i+1)
 		}
@@ -49,7 +49,7 @@ func TestWatchClientsSharedFollower(t *testing.T) {
 			t.Fatalf("Watch %d ended with code %s before the snapshot.", i+1, connect.CodeOf(stream.Err()))
 		}
 		snapshot := stream.Msg()
-		list := snapshot.GetAll().GetClients()
+		list := snapshot.GetAll().GetRunners()
 		if snapshot.GetPosition() == nil || len(list) != 1 || list[0].GetId() != initial.ID {
 			t.Fatalf("Watch %d did not receive the initial machine and its snapshot position.", i+1)
 		}

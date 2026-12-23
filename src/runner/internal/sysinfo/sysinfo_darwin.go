@@ -8,7 +8,7 @@ import (
 )
 
 // ReadFacts reads the facts of this machine.
-func ReadFacts(clientVersion string) (Facts, error) {
+func ReadFacts(runnerVersion string) (Facts, error) {
 	raw, err := syscall.Sysctl("hw.memsize")
 	if err != nil {
 		return Facts{}, err
@@ -17,7 +17,7 @@ func ReadFacts(clientVersion string) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	return machineFacts(OSMacOS, clientVersion, total)
+	return machineFacts(OSMacOS, runnerVersion, total)
 }
 
 // ReadLoad reads the load of this machine.

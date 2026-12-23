@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { ChannelKind, PostKind, PostStatus, WorkService } from '@lgtm/api/work';
@@ -9,7 +9,7 @@ import { expect } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-const project = { id: 'purge-project', name: 'Sample project', leadAgentId: 'lead', repositoryId: 'repo', folderId: 'folder', clientId: 'machine' };
+const project = { id: 'purge-project', name: 'Sample project', leadAgentId: 'lead', repositoryId: 'repo', folderId: 'folder', runnerId: 'machine' };
 const channel = { id: 'purge-channel', projectId: project.id, kind: ChannelKind.TEAM, name: 'Team', leadAgentId: 'lead', memberAgentIds: ['lead'] };
 const first = {
   id: 'first', projectId: project.id, channelId: channel.id, authorAgentId: 'lead',
@@ -34,13 +34,13 @@ test('the owner confirms the purge and the open thread keeps its reply', async (
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [{ id: project.clientId, name: 'Machine', state: ClientState.ONLINE }] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [{ id: project.runnerId, name: 'Machine', state: RunnerState.ONLINE }] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [{
-          id: project.repositoryId, name: 'Repository', folders: [{ id: project.folderId, clientId: project.clientId, resolvedPath: '/fixture/board' }],
+          id: project.repositoryId, name: 'Repository', folders: [{ id: project.folderId, runnerId: project.runnerId, resolvedPath: '/fixture/board' }],
         }] } } };
         await untilAborted(signal);
       });
@@ -50,7 +50,7 @@ test('the owner confirms the purge and the open thread keeps its reply', async (
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { agents: [{
-          id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: project.clientId,
+          id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: project.runnerId,
           role: AgentRole.PROJECT_LEAD, harness: 'codex', state: AgentState.IDLE, threadRevision: 1n,
         }] } } };
         await untilAborted(signal);

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// G4, the client's half: the map's state comes from floorplan/index.html and the counts from
+// G4, the runner's half: the map's state comes from floorplan/index.html and the counts from
 // floorplan/graph.json. A symbolic link in place of the page counts as no map.
 func TestStatMapReadsThePageAndTheGraph(t *testing.T) {
 	t.Parallel()

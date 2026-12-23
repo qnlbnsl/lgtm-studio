@@ -143,7 +143,7 @@ ORDER BY finished_at, id`, id)
 	return entries, nil
 }
 
-// serveWatch serves a watch of an owner session until the session, the client or the server ends.
+// serveWatch serves a watch of an owner session until the session, the runner or the server ends.
 func serveWatch[T any](ctx context.Context, p *Part, source watch.Source[T], send func(watch.Message[T]) error) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 

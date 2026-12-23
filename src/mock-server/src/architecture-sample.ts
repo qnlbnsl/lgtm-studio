@@ -83,7 +83,7 @@ export function docksideModel(): GraphModel {
   b.symbol('web/src/state/session.ts', 'requireSession', 'function', 22, 'Sends a person without a session to the sign-in screen.');
 
   b.area('web.api', 'web', 'Calls to the server', AreaKind.LIBRARY, 'One function for each request that the website sends to the server.', {
-    path: 'web/src/api', details: 'Every request of the website passes through `request` in client.ts, which adds the session and turns a refusal into an error.',
+    path: 'web/src/api', details: 'Every request of the website passes through `request` in runner.ts, which adds the session and turns a refusal into an error.',
   });
   b.file('web.api', 'web/src/api/client.ts', 'Request helper', 'Sends one request and reads its reply.', 61);
   b.symbol('web/src/api/client.ts', 'ApiError', 'type', 6, 'A refusal of the server.');

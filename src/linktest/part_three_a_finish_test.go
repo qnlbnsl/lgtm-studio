@@ -13,7 +13,7 @@ import (
 // and a stopped holder's claim moves to another worker with assign_task.
 //
 // This sprint exercises task handoffs without test runs or review.
-// The case starts a server, a client, a lead and two
+// The case starts a server, a runner, a lead and two
 // workers, so it takes longer than 20 seconds on a loaded host; it waits for no limit of the
 // product.
 func TestPartThreeAFinish(t *testing.T) {

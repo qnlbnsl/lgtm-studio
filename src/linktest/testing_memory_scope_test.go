@@ -15,7 +15,7 @@ import (
 
 // A failed assertion can overlap a memory kill on the same runner. Only the killed test should
 // receive the memory outcome, which must also reach the notice to the agent.
-func TestTestingClientSeparatesMemoryKillFromOrdinaryFailure(t *testing.T) {
+func TestTestingRunnerSeparatesMemoryKillFromOrdinaryFailure(t *testing.T) {
 	t.Parallel()
 	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")
 	if runtime.GOOS != "linux" || runtime.NumCPU() < 2 || runtimeDir == "" ||
@@ -28,7 +28,7 @@ func TestTestingClientSeparatesMemoryKillFromOrdinaryFailure(t *testing.T) {
 		"LGTM_RUNNER_TEST_MEMORY_CAP_BYTES": strconv.Itoa(64 << 20),
 	}})
 	setTestingPoolSlots(t, f, capped, 2)
-	f.row(t, capped.id, "the memory cap to reach the machine page", func(c *webv1.Client) bool { return c.GetTestMemoryCap() })
+	f.row(t, capped.id, "the memory cap to reach the machine page", func(c *webv1.Runner) bool { return c.GetTestMemoryCap() })
 	definition := f.commitSuites(t, f.suiteOf("memory", map[string][]testingStep{
 		"hog":       {{Wait: "release-hog"}, {Print: "about to allocate"}, {AllocateMiB: 400}},
 		"assertion": {{Wait: "release-assertion"}, {Fail: "a real assertion failed"}},

@@ -34,7 +34,7 @@ type OwnSettings struct {
 // Claude Code reads settings.json of ~/.claude, Codex reads config.toml of ~/.codex, Antigravity reads
 // settings.json under .gemini/antigravity-cli, and the Cursor agent reads cli-config.json of ~/.cursor on Linux and
 // macOS. The machine reads the default folders only: the owner's variables that move them, such
-// as CLAUDE_CONFIG_DIR, belong to the owner's shell and not to the client's service.
+// as CLAUDE_CONFIG_DIR, belong to the owner's shell and not to the runner's service.
 var ownSettingsSources = map[Name]string{
 	Claude:      ".claude/settings.json",
 	Codex:       ".codex/config.toml",

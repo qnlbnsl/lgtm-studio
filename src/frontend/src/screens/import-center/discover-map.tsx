@@ -60,7 +60,7 @@ function sampleMap(project: Project, name: string, jobId: string, tick: number) 
   const fresh = jobId === 'sample-' + project.id;
   const scanning = fresh && project.importDiscovery?.some(part => part.state === 'working');
   const products = fresh ? sampleProducts.map(p => p.label) : billing ? ['Billing API', 'Invoice worker'] : atlas ? ['Documentation site', 'SDK samples', 'API reference']
-    : ['Web app', 'Server', 'Client', 'Command line'];
+    : ['Web app', 'Server', 'Runner', 'Command line'];
   const board = preview(name, products);
   const additions = fresh ? ['UI kit', 'SDK'] : billing ? ['Payments', 'Invoice templates', 'Accounts'] : atlas ? ['Markdown parser', 'Theme'] : ['Contracts', 'Workflows'];
   board.cards.forEach((card, i) => {

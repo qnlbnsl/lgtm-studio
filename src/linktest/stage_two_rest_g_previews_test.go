@@ -25,21 +25,21 @@ func TestStageTwoRestG1PreviewsAreKept(t *testing.T) {
 	watch.until(t, 10*time.Second, "the empty list of previews", func(list []*webv1.Preview) bool { return len(list) == 0 })
 
 	website := f.save(t, &webv1.SavePreviewRequest{RepositoryId: f.repositoryID, Name: "Website",
-		Command: "pnpm dev", Port: 5173, ClientId: f.id})
+		Command: "pnpm dev", Port: 5173, RunnerId: f.id})
 	docs := f.save(t, &webv1.SavePreviewRequest{RepositoryId: f.repositoryID, Name: "Docs",
-		Command: "pnpm docs", Port: 5174, ClientId: f.id})
+		Command: "pnpm docs", Port: 5174, RunnerId: f.id})
 	if website.GetId() == "" || website.GetName() != "Website" || website.GetCommand() != "pnpm dev" ||
-		website.GetPort() != 5173 || website.GetClientId() != f.id || website.GetRepositoryId() != f.repositoryID ||
+		website.GetPort() != 5173 || website.GetRunnerId() != f.id || website.GetRepositoryId() != f.repositoryID ||
 		website.GetState() != webv1.PreviewState_PREVIEW_STATE_STOPPED {
 		t.Errorf("The saved preview is %v, want Website with its command, port, machine and the stopped state.", website)
 	}
 
 	_, err := f.previews.SavePreview(t.Context(), s1RepoKeyed(&webv1.SavePreviewRequest{RepositoryId: f.repositoryID,
-		Name: "Website", Command: "pnpm other", Port: 5175, ClientId: f.id}))
+		Name: "Website", Command: "pnpm other", Port: 5175, RunnerId: f.id}))
 	restARequireError(t, err, connect.CodeAlreadyExists, "Another preview has this name.")
 
 	changed := f.save(t, &webv1.SavePreviewRequest{Id: website.GetId(), Name: "Website",
-		Command: "pnpm dev --host 127.0.0.1", Port: 5173, ClientId: f.id})
+		Command: "pnpm dev --host 127.0.0.1", Port: 5173, RunnerId: f.id})
 	if changed.GetId() != website.GetId() || changed.GetCommand() != "pnpm dev --host 127.0.0.1" {
 		t.Errorf("The changed preview is %v, want the same preview with the new command.", changed)
 	}
@@ -48,18 +48,18 @@ func TestStageTwoRestG1PreviewsAreKept(t *testing.T) {
 	list := watch.until(t, 10*time.Second, "the list with only the changed preview", func(list []*webv1.Preview) bool {
 		return len(list) == 1 && list[0].GetId() == website.GetId() && list[0].GetCommand() == "pnpm dev --host 127.0.0.1"
 	})
-	if got := list[0]; got.GetName() != "Website" || got.GetPort() != 5173 || got.GetClientId() != f.id || got.GetClientName() == "" {
+	if got := list[0]; got.GetName() != "Website" || got.GetPort() != 5173 || got.GetRunnerId() != f.id || got.GetRunnerName() == "" {
 		t.Errorf("The kept preview is %v, want its name, port and machine with the machine's name.", got)
 	}
 }
 
 // G2: Start runs the stand-in product. The preview goes from starting to running. The frame shows
 // the product's page and its scripts and styles by absolute paths, reloads, and opens in a new
-// tab. Stop ends the process group. A product that exits shows failed with its output. A client
+// tab. Stop ends the process group. A product that exits shows failed with its output. A runner
 // restart reports it stopped.
 //
-// The check builds the client, the stand-in and the stand-in product, starts a project lead, and
-// waits for the product's delayed start, a stop and a client restart, which together can pass 20
+// The check builds the runner, the stand-in and the stand-in product, starts a project lead, and
+// waits for the product's delayed start, a stop and a runner restart, which together can pass 20
 // seconds on a loaded host.
 func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
 	t.Parallel()
@@ -129,14 +129,14 @@ func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
 	}
 
 	broken := f.save(t, &webv1.SavePreviewRequest{ProjectId: project, Name: "Broken",
-		Command: product.failing(), Port: restGFreePort(t), ClientId: f.id})
+		Command: product.failing(), Port: restGFreePort(t), RunnerId: f.id})
 	restAChange(t, "start the broken preview", f.previews.StartPreview, &webv1.StartPreviewRequest{Id: broken.GetId()})
 	failed := watch.state(t, 30*time.Second, broken.GetId(), webv1.PreviewState_PREVIEW_STATE_FAILED)
 	if !strings.Contains(failed.GetError(), restGFailureLine) || len(failed.GetError()) > 2048 {
 		t.Errorf("The failed preview shows the error %q, want the product's output %q.", failed.GetError(), restGFailureLine)
 	}
 
-	// A client restart stops the previews of the machine and reports them stopped.
+	// A runner restart stops the previews of the machine and reports them stopped.
 	if err := os.Remove(filepath.Join(record, "processes.json")); err != nil {
 		t.Fatal(err)
 	}
@@ -144,12 +144,12 @@ func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
 	watch.state(t, 30*time.Second, preview.GetId(), webv1.PreviewState_PREVIEW_STATE_RUNNING)
 	again := restGReadProcesses(t, record)
 	f.run.stop(t)
-	receive(t, f.leg.done, "the stopped client's link to end")
-	f.run = startClient(t, f.opts)
-	f.leg = f.nextWelcomed(t, "the restarted client's Welcome")
+	receive(t, f.leg.done, "the stopped runner's link to end")
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the restarted runner's Welcome")
 	f.waitService(t)
 	watch.state(t, 30*time.Second, preview.GetId(), webv1.PreviewState_PREVIEW_STATE_STOPPED)
-	waitFor(t, 20*time.Second, "the product of the restarted client to end", func() bool {
+	waitFor(t, 20*time.Second, "the product of the restarted runner to end", func() bool {
 		return restGGone(again.PID) && restGGone(again.Child)
 	})
 }
@@ -158,7 +158,7 @@ func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
 // cookie never reaches the product. A response that sets a cookie of that name is refused. A
 // WebSocket upgrade gets 501.
 //
-// The check builds the client, the stand-in and the stand-in product, and waits for the product's
+// The check builds the runner, the stand-in and the stand-in product, and waits for the product's
 // delayed start, which can pass 20 seconds on a loaded host.
 func TestStageTwoRestG3FrameStaysApart(t *testing.T) {
 	t.Parallel()

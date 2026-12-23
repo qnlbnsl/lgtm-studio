@@ -11,7 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The runner declares the client capability session.compaction, and both pinned adapters then
+// The agent supervisor declares the runner capability session.compaction, and both pinned adapters then
 // report a compaction as compaction_update with a status of in_progress, completed, failed or
 // cancelled: the Claude Code adapter 0.113.0 for an object (clientSupportsCompactionUpdates), the
 // Codex adapter 2.12.1 for any value (clientSupportsCompaction). A completed compaction becomes the

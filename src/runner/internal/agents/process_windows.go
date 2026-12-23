@@ -28,8 +28,8 @@ func runWorktreeGit(cmd *exec.Cmd) error {
 	return cmd.Wait()
 }
 
-// The native client has no verified agent sandbox or Unix keeper. Refuse
-// the private executable roles too, even when called outside the client.
+// The native runner has no verified agent sandbox or Unix keeper. Refuse
+// the private executable roles too, even when called outside the runner.
 const nativeAgentExecution = false
 const keeperSocketLimit = 0
 
@@ -44,7 +44,7 @@ func (*Runner) spawnKeeper(context.Context, *lead, *linkv1.StartAgent, adapterLa
 	return nil, errIsolationUnavailable
 }
 
-// A journal from a Unix worker must never authorize a Windows client to
+// A journal from a Unix worker must never authorize a Windows runner to
 // signal a process, infer a reboot, or release a claimed checkout.
 func endKeeperProcess(guardJournal) bool               { return false }
 func nativeGuardBoot() (string, error)                 { return "", errGuardUnproved }

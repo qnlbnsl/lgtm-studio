@@ -19,7 +19,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// Starting the client and its stand-in agent can take more than 20 seconds on a loaded host.
+// Starting the runner and its stand-in agent can take more than 20 seconds on a loaded host.
 func TestDesignFileReportsTheCheckoutFonts(t *testing.T) {
 	// Serial. This case changes the process environment.
 	initial := restHDesignBytes(1)

@@ -34,7 +34,7 @@ type registryLogin struct {
 func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
 	failure := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
 	if r.opts.Isolation == nil || !r.opts.Filter.complete() {
-		return failure, "The client needs working process isolation to sign in."
+		return failure, "The runner needs working process isolation to sign in."
 	}
 	relay := signInRelay{attempt: request.AttemptId, emit: emit}
 	relay.send(ctx, "Installing the selected registry agent…\r\n")
@@ -42,25 +42,25 @@ func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, req
 	var data []byte
 	if request.RestoreExisting {
 		if r.opts.SignIns == nil {
-			return failure, "The client cannot fetch the saved account."
+			return failure, "The runner cannot fetch the saved account."
 		}
 		var err error
 		saved, err = r.opts.SignIns.GetSignIn(ctx, request.SignInId)
 		data = saved.GetSessionDocument()
 		if err != nil || len(data) == 0 {
-			return failure, "The client could not restore the saved account."
+			return failure, "The runner could not restore the saved account."
 		}
 	}
 	installCtx := WithInstallOutput(ctx, func(chunk []byte) { relay.send(ctx, string(chunk)) })
 	program, err := r.resolveRegistryAccount(installCtx, request.Harness, data)
 	if errors.Is(err, errRegistryLookup) {
-		return failure, "The client could not load this agent from the ACP registry."
+		return failure, "The runner could not load this agent from the ACP registry."
 	}
 	if errors.Is(err, errHarnessHome) {
-		return failure, "The client could not restore the saved account."
+		return failure, "The runner could not restore the saved account."
 	}
 	if err != nil {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, "The client could not install a compatible distribution of this agent."
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, "The runner could not install a compatible distribution of this agent."
 	}
 	relay.send(ctx, "Starting the registry agent to check its sign-in methods…\r\n")
 	return r.loginWithRegistryAgent(ctx, attempt, request, relay, program, saved)
@@ -70,15 +70,15 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	failure := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
 	account, err := signInHome(r.opts.StateDir, request.Harness, request.SignInId)
 	if err != nil {
-		return failure, "The client could not open the account home."
+		return failure, "The runner could not open the account home."
 	}
 	folder, err := os.MkdirTemp(account, "login-")
 	if err != nil {
-		return failure, "The client could not prepare the account home."
+		return failure, "The runner could not prepare the account home."
 	}
 	flow := registryLogin{launch: program.launch, relay: relay, attempt: attempt, request: request, runner: r,
 		d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit}}
-	// A failed guard proof retains its directories for client recovery.
+	// A failed guard proof retains its directories for runner recovery.
 	safe := true
 	defer func() {
 		if safe {
@@ -88,12 +88,12 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	flow.launch.SignIn = &harnessSignIn{Home: folder}
 	if request.RestoreExisting {
 		if restoreRegistryHome(folder, request.Harness, saved.GetSessionDocument()) != nil {
-			return failure, "The client could not restore the saved account."
+			return failure, "The runner could not restore the saved account."
 		}
 		err = flow.verify(ctx)
 		if err != nil {
 			safe = !errors.Is(err, errGuardUnproved)
-			return failure, "The saved account could not open a session on this client."
+			return failure, "The saved account could not open a session on this runner."
 		}
 		revision, err := flow.syncCheckedRegistryHome(ctx, request.SignInId, saved)
 		if err != nil {
@@ -108,7 +108,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	var selected *acpAuthMethod
 	err = flow.wire(ctx, func(w *registryWire, methods []acpAuthMethod) error {
 		if program.native {
-			// The terminal method runs on the selected client and delivers its browser link to Studio.
+			// The terminal method runs on the selected runner and delivers its browser link to Studio.
 			terminal := slices.DeleteFunc(slices.Clone(methods), func(m acpAuthMethod) bool { return m.Type != "terminal" })
 			if len(terminal) > 0 {
 				methods = terminal
@@ -170,7 +170,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	}
 	verify, err := os.MkdirTemp(account, "login-")
 	if err != nil {
-		return failure, "The client could not prepare to check the account."
+		return failure, "The runner could not prepare to check the account."
 	}
 	defer func() {
 		if safe {
@@ -178,7 +178,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		}
 	}()
 	if restoreRegistryHome(verify, request.Harness, document) != nil {
-		return failure, "The client could not restore the signed-in home."
+		return failure, "The runner could not restore the signed-in home."
 	}
 	flow.launch.SignIn = &harnessSignIn{Home: verify}
 	flow.relay.send(ctx, "Checking the account in a fresh session…\r\n")
@@ -495,7 +495,7 @@ func (flow *registryLogin) terminal(ctx context.Context, method acpAuthMethod) e
 	})
 }
 
-// A newly approved client verifies the vault session in the same isolated environment as login.
+// A newly approved runner verifies the vault session in the same isolated environment as login.
 func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
 	report := &linkv1.HarnessDescribed{CommandId: id, Harness: cmd.Harness, Result: &linkv1.HarnessDescribed_RegistryAccount{RegistryAccount: &linkv1.RegistryAccountCheck{}}}
 	if r.opts.SignIns == nil || !validSignInID(cmd.GetSignInId()) || !registryhome.ValidID(cmd.RegistryId) {
@@ -583,9 +583,9 @@ func registrySaveFailure(err error) (string, string) {
 	case errors.Is(err, errRegistryAccountRecheck):
 		return "verified-home-recheck", "The remaining account files could not reopen a session in a fresh home."
 	case errors.Is(err, os.ErrPermission):
-		return "verified-home-permission", "The client could not read the verified account files with its current permissions."
+		return "verified-home-permission", "The runner could not read the verified account files with its current permissions."
 	default:
-		return "verified-home-read", "The client could not read the verified account files."
+		return "verified-home-read", "The runner could not read the verified account files."
 	}
 }
 
@@ -635,7 +635,7 @@ func (flow registryLogin) refreshedDocument(ctx context.Context, saved []byte) (
 	return final, true, nil
 }
 
-// Publish rotated credentials against exactly the revision delivered to this client.
+// Publish rotated credentials against exactly the revision delivered to this runner.
 func (flow *registryLogin) syncCheckedRegistryHome(ctx context.Context, id string, saved *linkv1.GetSignInResponse) (uint64, error) {
 	r := flow.runner
 	document, changed, err := flow.refreshedDocument(ctx, saved.GetSessionDocument())

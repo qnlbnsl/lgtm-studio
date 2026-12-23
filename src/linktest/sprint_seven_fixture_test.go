@@ -26,9 +26,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// The paired checks of sprint 7 run the real server and the real client against a real
+// The paired checks of sprint 7 run the real server and the real runner against a real
 // PostgreSQL, with the stand-in of sprint 6 as the adapter of every agent. A lead's stand-in calls
-// LGTM Studio's tools through the real tool process that the client gives its session.
+// LGTM Studio's tools through the real tool process that the runner gives its session.
 //
 // The sprint 7 checks use these names:
 //   - The arguments of a tool are the fields of its request in tools.proto, by their names in the
@@ -206,7 +206,7 @@ func (f *sprintSevenFixture) config(id string) sprintSevenConfig {
 	return config
 }
 
-// startAgentOf returns the latest StartAgent of an agent that the client received.
+// startAgentOf returns the latest StartAgent of an agent that the runner received.
 func (f *sprintSevenFixture) startAgentOf(t *testing.T, agentID string) (string, *linkv1.StartAgent) {
 	t.Helper()
 	var id string
@@ -317,7 +317,7 @@ func (f *sprintSevenFixture) createLeadOn(t *testing.T, repositoryID, goal strin
 	f.waitChoice(t)
 	var lead string
 	waitFor(t, sprintSixWait, "the machine to accept the project", func() bool {
-		req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: repositoryID, Goal: goal,
+		req := connect.NewRequest(&webv1.CreateProjectRequest{RunnerId: f.id, RepositoryId: repositoryID, Goal: goal,
 			Harness: "claude", PermissionLevel: level})
 		req.Header().Set("Lgtm-Request-Key", newPairedID())
 		reply, err := f.projects.CreateProject(t.Context(), req)

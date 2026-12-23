@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -8,18 +8,18 @@ import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './
 import { serveWebsite, test } from './support/repository-server';
 
 test('the idle composer submits two Send now messages while waiting for usage', async ({ page, website }) => {
-  const machine = { id: 'usage-machine', name: 'Test machine', state: ClientState.ONLINE };
-  const folder = { id: 'usage-folder', clientId: machine.id, resolvedPath: '/fixture/usage' };
+  const machine = { id: 'usage-machine', name: 'Test machine', state: RunnerState.ONLINE };
+  const folder = { id: 'usage-folder', runnerId: machine.id, resolvedPath: '/fixture/usage' };
   const repository = { id: 'usage-repository', name: 'Test repository', mainBranch: 'main', folders: [folder] };
   const project = {
     id: 'usage-project', name: 'Test project', goal: 'Check the held composer.',
-    leadAgentId: 'usage-lead', clientId: machine.id, repositoryId: repository.id, folderId: folder.id,
+    leadAgentId: 'usage-lead', runnerId: machine.id, repositoryId: repository.id, folderId: folder.id,
   };
   const lead = {
     id: project.leadAgentId, name: 'Test lead', role: AgentRole.PROJECT_LEAD, harness: 'claude',
-    projectId: project.id, clientId: machine.id, state: AgentState.IDLE, threadRevision: 1n,
+    projectId: project.id, runnerId: machine.id, state: AgentState.IDLE, threadRevision: 1n,
   };
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -47,7 +47,7 @@ test('the idle composer submits two Send now messages while waiting for usage', 
     await page.goto(web.origin + '/#/p/' + project.id + '/end-result');
     await expect.poll(() => [clients, repositories, projects, agents].map((watch) => watch.attempts.length))
       .toEqual([1, 1, 1, 1]);
-    clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+    clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
     repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
     projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
     const agentWatch = agents.attempts[0]!;

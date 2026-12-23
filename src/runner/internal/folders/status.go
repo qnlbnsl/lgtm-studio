@@ -203,7 +203,7 @@ func (v *checkoutView) checkStatusFilters(entries []statusEntry) error {
 }
 
 // attributeTree copies the in-tree attribute files of the folders that hold the given tracked
-// paths into a private folder, through the client's own contained reads, and returns that
+// paths into a private folder, through the runner's own contained reads, and returns that
 // folder. Git then reads attributes from the private folder alone, so a folder on the way to a
 // tracked file that leads outside the checkout gives Git no file to read there.
 //

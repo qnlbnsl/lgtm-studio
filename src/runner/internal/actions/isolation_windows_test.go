@@ -22,6 +22,6 @@ func TestWindowsRefusesActionsBeforeCheckout(t *testing.T) {
 	reports := newRecorder()
 	request := &linkv1.RunAction{RunId: testRunID, File: ".github/workflows/test.yml", Commit: strings.Repeat("a", 40)}
 	if r.Run(request, reports.emit) != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED || reports.wait(t, time.Second).GetReason() != reasonIsolation {
-		t.Fatal("native client did not report unavailable isolation")
+		t.Fatal("native runner did not report unavailable isolation")
 	}
 }

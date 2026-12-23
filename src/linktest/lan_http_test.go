@@ -28,7 +28,7 @@ import (
 
 // The owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to host the
 // product. A page at a plain HTTP address of the network signs in, "Add a machine" there gives a token
-// that names that address, and a real client joins at it in cleartext. The shared stream reports
+// that names that address, and a real runner joins at it in cleartext. The shared stream reports
 // the machine coming online and going offline across its restart. The address belongs to a
 // non-loopback interface of the test machine. A machine with no such address skips the check.
 func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
@@ -55,8 +55,8 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 		t.Fatalf("The page at %s holds the cookies %v, want one plain session cookie.", address, cookies)
 	}
 
-	clients := lgtmv1connect.NewClientServiceClient(page, address)
-	issued, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	clients := lgtmv1connect.NewRunnerServiceClient(page, address)
+	issued, err := clients.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatalf("The page at %s could not issue a token: %v", address, err)
 	}
@@ -64,7 +64,7 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 		t.Fatalf("The token names %q, want the page's address %q.", issued.Msg.GetAddress(), address)
 	}
 
-	// The machine watch spans both starts of the client, so it has its own bound. Every other call
+	// The machine watch spans both starts of the runner, so it has its own bound. Every other call
 	// of the page keeps the page's timeout.
 	streams := lgtmv1connect.NewStreamServiceClient(page, address)
 	watching := *page
@@ -81,7 +81,7 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 		t.Fatalf("The shared stream sent %v with %v, want its name.", shared.Msg(), shared.Err())
 	}
 	if _, err := streams.StartStream(t.Context(), connect.NewRequest(&webv1.StartStreamRequest{
-		StreamId: shared.Msg().GetOpenedId(), WatchId: 1, Procedure: lgtmv1connect.ClientServiceWatchClientsProcedure,
+		StreamId: shared.Msg().GetOpenedId(), WatchId: 1, Procedure: lgtmv1connect.RunnerServiceWatchRunnersProcedure,
 	})); err != nil {
 		t.Fatalf("The page could not start its machine watch: %v.", err)
 	}
@@ -94,30 +94,30 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	if runnertest.Join(ctx, opts, address, issued.Msg.GetToken()) != nil {
-		t.Fatalf("The real client did not join at %s (%s).", address, opts.Stderr.(*diagnostics).joinFailureCode())
+		t.Fatalf("The real runner did not join at %s (%s).", address, opts.Stderr.(*diagnostics).joinFailureCode())
 	}
 	if connections.Load() == before {
 		t.Fatal("The join did not pass through the address of the network.")
 	}
 	if saved := savedAddress(t, opts); saved != address {
-		t.Fatalf("The client saved the address %q, want %q.", saved, address)
+		t.Fatalf("The runner saved the address %q, want %q.", saved, address)
 	}
 	id := readIdentity(t, opts).MachineID
 	approve(t, clients, id, "Network fixture")
 
 	for round := range 2 {
 		before = connections.Load()
-		run := startClient(t, opts)
-		waitForNetworkMachineState(t, shared, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+		run := startRunner(t, opts)
+		waitForNetworkMachineState(t, shared, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 		if connections.Load() == before {
-			t.Fatalf("Start %d of the client did not connect through the address of the network.", round+1)
+			t.Fatalf("Start %d of the runner did not connect through the address of the network.", round+1)
 		}
 		run.stop(t)
-		waitForNetworkMachineState(t, shared, id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+		waitForNetworkMachineState(t, shared, id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	}
 }
 
-func receiveNetworkMachineFrame(t *testing.T, shared *connect.ServerStreamForClient[webv1.OpenStreamsResponse]) *webv1.WatchClientsResponse {
+func receiveNetworkMachineFrame(t *testing.T, shared *connect.ServerStreamForClient[webv1.OpenStreamsResponse]) *webv1.WatchRunnersResponse {
 	t.Helper()
 	if !shared.Receive() {
 		t.Fatalf("The shared stream ended while waiting for a machine update: %v.", shared.Err())
@@ -126,14 +126,14 @@ func receiveNetworkMachineFrame(t *testing.T, shared *connect.ServerStreamForCli
 	if frame == nil || frame.GetWatchId() != 1 {
 		t.Fatalf("The shared stream sent %v, want a frame from the machine watch.", shared.Msg())
 	}
-	var update webv1.WatchClientsResponse
+	var update webv1.WatchRunnersResponse
 	if err := proto.Unmarshal(frame.GetMessage(), &update); err != nil {
 		t.Fatalf("The machine update could not be decoded: %v.", err)
 	}
 	return &update
 }
 
-func waitForNetworkMachineState(t *testing.T, shared *connect.ServerStreamForClient[webv1.OpenStreamsResponse], id string, state webv1.ClientState) {
+func waitForNetworkMachineState(t *testing.T, shared *connect.ServerStreamForClient[webv1.OpenStreamsResponse], id string, state webv1.RunnerState) {
 	t.Helper()
 	for {
 		update := receiveNetworkMachineFrame(t, shared)
@@ -218,7 +218,7 @@ func forwardTCP(t *testing.T, host string, upstream func() string) (string, *ato
 	return "http://" + listener.Addr().String(), &accepted
 }
 
-// networkPage is the website's client on a page at address: cleartext HTTP/2, a cookie jar, and the
+// networkPage is the website's runner on a page at address: cleartext HTTP/2, a cookie jar, and the
 // page's Origin on every call, as a browser sends it.
 func networkPage(t *testing.T, address string) (*http.Client, *cookiejar.Jar) {
 	t.Helper()
@@ -248,7 +248,7 @@ type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
-// savedAddress reads the server address that the client keeps for its next start.
+// savedAddress reads the server address that the runner keeps for its next start.
 func savedAddress(t *testing.T, opts runnertest.Options) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(opts.StateDir, "identity.json"))
@@ -256,7 +256,7 @@ func savedAddress(t *testing.T, opts runnertest.Options) string {
 		Address string `json:"address"`
 	}
 	if err != nil || json.Unmarshal(data, &saved) != nil {
-		t.Fatal("The client's identity could not be read.")
+		t.Fatal("The runner's identity could not be read.")
 	}
 	return saved.Address
 }

@@ -1,7 +1,8 @@
-# The contract between the website, the server and the client
+# The contract between the website, the server and the runner
 
 This folder holds the contract of LGTM Studio, written in Protocol Buffers.
 The owner decided on 2026-11-23 to split the product into a website, a server and a client.
+The owner decided on 2026-12-21 to call the machine program the runner, and to use client for the website and the desktop only.
 The three parts meet only here, so that one part can be rewritten without the others.
 The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls, on 2026-11-12.
 
@@ -11,13 +12,13 @@ On 2026-12-19, Studio added `repair_checkout` for project and team leads in Pers
 Omit `worker_id` for the lead's own worktree.
 The server checks the current assignment on every call.
 Only a writable lead can request its own worktree or a direct worker's worktree on the same machine.
-The client receives the saved repository, worktree and branch in `CheckoutRecovery`.
+The runner receives the saved repository, worktree and branch in `CheckoutRecovery`.
 It returns only the outcome to the agent.
 A successful call with `repaired` set to false means the registration already worked.
 Recovery never starts a worker turn.
 
 A resume can carry the same assignment in `StartAgent.checkout_recovery`.
-The client can restore a missing Git registration when the repository roots, worktree pointer, branch ownership and files all check out.
+The runner can restore a missing Git registration when the repository roots, worktree pointer, branch ownership and files all check out.
 It keeps working files intact.
 The agent can retry the interrupted operation once the checkout is ready.
 
@@ -27,16 +28,16 @@ On 2026-12-18, Studio added the GitHub destination to the import invitation in P
 The website returns the repository name and the selected base only when the owner starts the full import.
 The server binds delivery to that repository, the original base commit and the verified tip.
 The `verified_import` field in `PushBranch` carries this binding.
-The ordinary source branch stays empty so an older client refuses the operation.
-A new client checks the branch and its history before publishing.
+The ordinary source branch stays empty so an older runner refuses the operation.
+A new runner checks the branch and its history before publishing.
 The server waits for GitHub to confirm the merge and leaves the original working folder unchanged.
 
 ## What is here
 
 - `proto/lgtm/v1/` holds the website's messages and calls.
-- `proto/lgtm/link/v1/` holds the messages and calls between a server and a client.
+- `proto/lgtm/link/v1/` holds the messages and calls between a server and a runner.
 - [The voice protocol](voice.md) in `proto/lgtm/voice/v1/` defines the messages between Studio and a voice add-on.
-- `proto/lgtm/keeper/v1/` holds the frames between a client and the keeper of one agent.
+- `proto/lgtm/keeper/v1/` holds the frames between a runner and the keeper of one agent.
 - `gen/lgtm/` holds the generated JavaScript and TypeScript declarations. `gen/go/` holds the generated Go messages and Connect services. Commit the generated files and make changes in the Protocol Buffers source.
 - `testdata/` holds the contract descriptions and worked examples of a join token and the signed proofs.
 - `buf.yaml` and `buf.gen.yaml` set up the tool `buf`.
@@ -46,7 +47,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | File | Service | What it covers |
 |---|---|---|
 | `session.proto` | `SessionService` | What answers at an address, signing in and signing out |
-| `clients.proto` | `ClientService` | The clients of a server, and the tokens that let a client join |
+| `runners.proto` | `RunnerService` | The runners of a server, and the tokens that let a runner join |
 | `common.proto` | | The shape of a `Watch` reply and its position in the change feed |
 | `browser.proto` | `BrowserService` | Sharing one desktop browser tab with a running agent |
 | `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
@@ -70,25 +71,25 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `mockups.proto` | `MockupService` | The mockups that a lead recorded and the design file of a repository |
 | `agent_files.proto` | `AgentFilesService` | The levels of the files that each agent starts with, their history, and the approvals of a repository file |
 | `harness_settings.proto` | `HarnessSettingsService` | The defaults of each harness, the models of each kind of work, installation, and the import of the owner's own settings |
-| `tests.proto` | `TestService` | The test runs that the testing client carries out on runners, and the test settings of a repository |
+| `tests.proto` | `TestService` | The test runs that runners carry out, and the test settings of a repository |
 
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
 
-The website contract is at revision 2. A real server enables repository mode by listing
+The website contract is at revision 3. A real server enables repository mode by listing
 `lgtm.v1.ProjectService` in `GetServerResponse.services`. The website enables real-agent mode only
 when a non-sample reply lists `lgtm.v1.ProjectService` and `lgtm.v1.AgentService`. Entries are
 case-sensitive, fully qualified Protocol Buffers service names without slashes or method suffixes.
 An empty or omitted list enables no opt-in service. The website ignores unknown entries and selects
 sample behavior when `sample` is true. Both sample transports omit the service list.
 
-### The server and client contract in `lgtm.link.v1`
+### The server and runner contract in `lgtm.link.v1`
 
 | File | Service | What it covers |
 |---|---|---|
 | `link.proto` | `LinkService` | Joining and opening the stream, including the proof of both ends, and the two calls beside the stream |
-| `commands.proto` | | Commands the server sends, machine standing, and the results the client sends back |
-| `events.proto` | | Ordered reports from the client, their acknowledgements, and heartbeats |
+| `commands.proto` | | Commands the server sends, machine standing, and the results the runner sends back |
+| `events.proto` | | Ordered reports from the runner, their acknowledgements, and heartbeats |
 | `folders.proto` | | Folder inspection and scanning, child folder listing, empty repository creation, cloning, merging, pushing and the machine's signing key, with facts or fixed refusals |
 | `agents.proto` | | Agent and harness commands, held-start inventory, steering, and ordered output and cleanup reports |
 | `tools.proto` | | The requests, results and refusals of LGTM Studio's tools for an agent, carried by `CallTool` |
@@ -104,8 +105,8 @@ sample behavior when `sample` is true. Both sample transports omit the service l
 
 ### The keeper protocol in `lgtm.keeper.v1`
 
-The keeper is a process of the client program that holds one agent's session and outlives the
-client process. `keeper.proto` defines the frames that the two speak over a Unix socket. The
+The keeper is a process of the runner program that holds one agent's session and outlives the
+runner process. `keeper.proto` defines the frames that the two speak over a Unix socket. The
 protocol has a version of its own, which is 1. Its first frames, the version in their field 1,
 and the frame `EndNow` keep their numbers in every version.
 
@@ -115,12 +116,12 @@ and the frame `EndNow` keep their numbers in every version.
 - `pnpm --filter @lgtm/api check` lints the files, regenerates the contract, and runs the Go contract tests. It fails on changed or untracked files in `gen/`.
 - A field number is never used again, and a field's type never changes. Add a new field instead.
 - A change that breaks an older website raises the `contract` number that `GetServer` returns. The website and the mock server each name the revision they speak.
-- On 2026-12-09, `CreatePostRequest` gained the repeated `continuations` field at number 9 for the recipient bindings shown by the agent watch. The website contract stays at revision 1. An older website may omit the field and still store a post. A governed recipient requires its exact binding before the post can wake it. A missing binding retains the post and records the refused wake. The link source did not change, so its frozen revision and hashes stay the same. These rules apply in every deployment mode.
+- On 2026-12-09, `CreatePostRequest` gained the repeated `continuations` field at number 9 for the recipient bindings shown by the agent watch. The website contract stayed at revision 1. An older website may omit the field and still store a post. A governed recipient requires its exact binding before the post can wake it. A missing binding retains the post and records the refused wake. The link source did not change, so its frozen revision and hashes stay the same. These rules apply in every deployment mode.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 6. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the client defines link revision 6. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 7. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the runner defines link revision 7. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal, self-hosted and sample installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
@@ -128,7 +129,7 @@ and the frame `EndNow` keep their numbers in every version.
 - For revision 4, set `LGTM_LINK_BASE` to the full Git commit identifier of the landed revision 3 freeze in every checkout that checks the candidate. Check that the record adds exactly one line and keeps the lines of revisions 1 to 3 byte for byte. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 4 commit only after the reviewed freeze lands and that check passes.
 - On 2026-12-01, stage 1 amended revision 4 in place, because nothing has shipped. It added `requests.proto` and `usage.proto` and changed the revision 4 line of the record. Run the gate with `LGTM_LINK_BASE` set to the full commit of the landed revision 3 freeze, which keeps the lines of revisions 1 to 3 byte for byte.
 - On 2026-12-02, issue 1821 amended revision 4 in place again with the same base. `FolderFacts` gained `current_commit`, the commit that a checkout's HEAD names.
-- On 2026-12-02, issues 1884 and 1885 amended revision 4 in place again with the same base. The comments of `FolderFacts.remote` and `FolderFacts.main_branch` changed and no field changed. The client sends the Secure Shell shorthand `user@host:owner/repo.git` as `ssh://host/owner/repo.git`, and it asks the remote for its default branch when a checkout has no `refs/remotes/origin/HEAD`.
+- On 2026-12-02, issues 1884 and 1885 amended revision 4 in place again with the same base. The comments of `FolderFacts.remote` and `FolderFacts.main_branch` changed and no field changed. The runner sends the Secure Shell shorthand `user@host:owner/repo.git` as `ssh://host/owner/repo.git`, and it asks the remote for its default branch when a checkout has no `refs/remotes/origin/HEAD`.
 - On 2026-12-02, stage 2 amended revision 4 in place again with the same base. It added `actions.proto`, `labels.proto`, `previews.proto`, `serve.proto`, `signins.proto` and `tests.proto`, ten calls of `LinkService`, and new arms, fields and values in the other files. The keeper protocol stays at version 1, because it only gained fields and arms.
 - On 2026-12-02, sprint I of stage 2, part 9, amended revision 4 in place again with the same base. `tools.proto` gained the tool `ask_owner`, its messages, the enum `LeadGrantKind` and two refusal kinds.
 - On 2026-12-02, sprint H of stage 2, part 9, amended revision 4 in place again with the same base. `tools.proto` gained the tool `reply_on_mockup`, its messages, the refusal kind `UNKNOWN_MOCK_COMMENT`, `RecordMocksRequest.design_file` and `MockComponentRecord.screen_ids`. `serve.proto` gained `WriteFile.design_file`.
@@ -138,32 +139,32 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-04, review round 1 of issue 1904 amended revision 4 in place again with the same base. `PermissionAsked` in `requests.proto` gained `subject_cut`, which marks a command, host or tool name that is not whole, apart from `cut`, which marks shortened display text. The public `lgtm.v1.PermissionAsked` gained the same field. `WorkerSummary` and `ReadWorkerResult` in `tools.proto` lost `wait`, whose request is the first of `requests`, and gained `requests_left_out`, which counts the open requests that a reply leaves out to stay within the Link's bound.
 - On 2026-12-04, review round 2 of issue 1904 amended revision 4 in place again with the same base. `subject_cut` of `PermissionAsked`, in `lgtm.link.v1` and `lgtm.v1`, became `subject_whole` with the same number, so that a subject that the report does not mark whole is never tested against a rule. `ReadWorkerRequest` in `tools.proto` gained `requests_from`, the position of the first open request that `read_worker` returns.
 - On 2026-12-04, issues 118, 1819 and 1660 amended revision 4 in place with the same base. The link carries a screened vendor message on a failed start, turn or sign-in. It distinguishes an adapter's refused start report from an unavailable adapter, and it omits the display workspace outside the home folder.
-- On 2026-12-04, revision 4 was amended in place with the same base. The client includes screened workflow dispatch input descriptions in `DispatchInput.description` when it lists action files.
+- On 2026-12-04, revision 4 was amended in place with the same base. The runner includes screened workflow dispatch input descriptions in `DispatchInput.description` when it lists action files.
 - On 2026-12-04, revision 4 gained an adapter refusal diagnostic on `AgentStartFailed` and `HarnessDescribed` with the same base. The website receives the diagnostic on the failed start's thread and in `HarnessChoice`.
 - On 2026-12-07, the guided first run amended revision 4 in place again with the same base. `folders.proto` gained the commands `ScanFolder`, `ListChildren` and `MakeSigningKey`, their reports `FolderScanned`, `ChildrenListed` and `SigningKeyMade`, the messages `ScannedRepository` and `ChildFolder`, and the enum `SigningKeyRefusal`. `Command` and `Event` carry them in new arms. `CloneRepository` gained `parent_folder`, and `CloneRefusal` gained two values for a parent folder that is missing or cannot be written to.
 - On 2026-12-07, the same amendment gave `GetPushTokenRequest` the field `clone_operation_id`, so that a clone of a repository on GitHub asks `GetPushToken` for its token. The comment of `GetPushToken` says that the token may come from the person's device sign-in to the shared LGTM Studio GitHub App, and that no command carries a token. The comment in `signins.proto` names `GetPushTokenResponse` among the messages that hold a secret. `GitIdentity` gained `sign`, and the comments of `GitIdentity` and `StartAgent.git_identity` say that the client sets the author and signing through the environment of the agent's processes.
-- On 2026-12-07, a fix to the guided first run amended revision 4 in place again with the same base. `FolderScanned` gained `worktrees_left_out`, the number of linked Git worktrees that a scan found and did not report, and the comment of `ScanFolder` says how the client tells a linked worktree. The public `ScannedFolder` gained the same field, so that the website can say how many worktrees it left out.
-- On 2026-12-08, Models stage 3 amended revision 4 in place with the same base. The amendment adds assignment boundaries, continuation bindings, observed selections, and generation outcome reconciliation. Existing field numbers and types remain unchanged. The new agent quota and account refusal values require `Welcome.model_attempt_refusals`. Every stream sends `OTHER` to an older server, including during replay, while the durable report retains its precise reason. Legacy text generation sends `OTHER` for the new model error values. Governed text generation and `GenerationOutcome` require the client's version 2 text capability, checked again at dispatch. A client without the agent policy capability cannot receive a governed start. These rules apply in every deployment mode.
+- On 2026-12-07, a fix to the guided first run amended revision 4 in place again with the same base. `FolderScanned` gained `worktrees_left_out`, the number of linked Git worktrees that a scan found and did not report, and the comment of `ScanFolder` says how the runner tells a linked worktree. The public `ScannedFolder` gained the same field, so that the website can say how many worktrees it left out.
+- On 2026-12-08, Models stage 3 amended revision 4 in place with the same base. The amendment adds assignment boundaries, continuation bindings, observed selections, and generation outcome reconciliation. Existing field numbers and types remain unchanged. The new agent quota and account refusal values require `Welcome.model_attempt_refusals`. Every stream sends `OTHER` to an older server, including during replay, while the durable report retains its precise reason. Legacy text generation sends `OTHER` for the new model error values. Governed text generation and `GenerationOutcome` require the runner's version 2 text capability, checked again at dispatch. A runner without the agent policy capability cannot receive a governed start. These rules apply in every deployment mode.
 - On 2026-12-10, issues 2150 and 2151 amended revision 4 in place with the same base. `SignInFinished` gained `refusal_rule`, which names the fixed rule that refused a sign-in without carrying a token, code or terminal content.
-- On 2026-12-10, registry sign-in added an optional menu selection to the ordered input stream in both deployment modes. The website also sends the number and Return for clients that read terminal input. The revision 4 record includes the registry account verification fields.
-- On 2026-12-11, revision 4 gained an optional signed update instruction for managed clients. Only a client advertising its platform artifact and digest can receive an update. A manual chat bound to an account revision requires agent start policy version 2. Older clients can still receive existing governed starts.
-- On 2026-12-15, the Architecture amendment changed revision 4 in place with the same base. It added `architecture.proto`, the arm `architecture` at number 60 of `MachineCall` and `CallReply`, the arm `architecture` at number 70 of the tool request and result of `CallTool`, and the tool set `AGENT_TOOL_SET_ARCHITECTURE` at number 8. The description file `testdata/golden/link-architecture.txt` names the new messages and enums. An older client answers the new machine call with `CALL_ERROR_KIND_UNSUPPORTED`, and the server then refuses the estimate and fails the job with a sentence that asks for an update. An older client refuses a global chat with the new tool set, so the agent fails without a turn, and the job ends with boundaries that follow the folders. These rules apply in Personal and in Connect mode.
+- On 2026-12-10, registry sign-in added an optional menu selection to the ordered input stream in both deployment modes. The website also sends the number and Return for runners that read terminal input. The revision 4 record includes the registry account verification fields.
+- On 2026-12-11, revision 4 gained an optional signed update instruction for managed runners. Only a runner advertising its platform artifact and digest can receive an update. A manual chat bound to an account revision requires agent start policy version 2. Older runners can still receive existing governed starts.
+- On 2026-12-15, the Architecture amendment changed revision 4 in place with the same base. It added `architecture.proto`, the arm `architecture` at number 60 of `MachineCall` and `CallReply`, the arm `architecture` at number 70 of the tool request and result of `CallTool`, and the tool set `AGENT_TOOL_SET_ARCHITECTURE` at number 8. The description file `testdata/golden/link-architecture.txt` names the new messages and enums. An older runner answers the new machine call with `CALL_ERROR_KIND_UNSUPPORTED`, and the server then refuses the estimate and fails the job with a sentence that asks for an update. An older runner refuses a global chat with the new tool set, so the agent fails without a turn, and the job ends with boundaries that follow the folders. These rules apply in Personal and in Connect mode.
 - On 2026-12-16, issue 2321 amended revision 4 in place with the same base.
-  In both modes, a client can claim one Claude renewal with a unique identifier in `GetSignInRequest`.
-  A pending reply carries no material, and the client retries with the same identifier.
-  A renewal write needs the same identifier, client, sign-in and base revision before the lease expires.
+  In both modes, a runner can claim one Claude renewal with a unique identifier in `GetSignInRequest`.
+  A pending reply carries no material, and the runner retries with the same identifier.
+  A renewal write needs the same identifier, runner, sign-in and base revision before the lease expires.
   The login revision separates a silent renewal from a replacement login.
-  Older clients receive access credentials only and cannot publish a renewal.
+  Older runners receive access credentials only and cannot publish a renewal.
 - On 2026-12-16, issue 2325 amended revision 4 in place with the same base.
-  In Personal and Connect, `StartAgent.import_lead` lets a client list `record_design` for an import lead.
+  In Personal and Connect, `StartAgent.import_lead` lets a runner list `record_design` for an import lead.
   The server checks the stored role and project before accepting a design.
   The optional `source_paths` on the request and the design file name supporting files and directories at the same commit.
-  Older clients omit the tool for import leads.
+  Older runners omit the tool for import leads.
 - On 2026-12-16, issue 2326 amended revision 4 in place with the same base.
   In Personal and Connect, `ReadWorkerResult` carries the active turn's latest visible message, activity times, open tool kind and status, and optional Git counts.
   The server checks the calling lead on every read and omits the interim text from receipts.
   The existing last answer still describes a finished turn.
-  Older clients ignore the additions and older servers leave them absent.
+  Older runners ignore the additions and older servers leave them absent.
 - On 2026-12-18, the Architecture parity work amended revision 4 in place again with the same base. `StartAgent` gained `map_tools`, which gives a lead, a team lead or a builder the tools `map_find`, `map_show` and `map_path`. The tools send the existing lookups of `ArchitectureToolRequest`, so no tool message changed.
 - Every message, field and call has a comment that says what it is for.
 
@@ -186,7 +187,7 @@ When the field is absent or false, Codex still needs a nested sandbox below full
 
 On 2026-12-12, revision 4 gained the optional merge check in all deployment modes.
 A guarded local merge carries the tested branch and the expected commit.
-The ordinary branch field stays empty so older clients refuse the command.
+The ordinary branch field stays empty so older runners refuse the command.
 A successful merge can report the files changed since its first parent for test index proposals.
 
 ## How Actions and test assignments are authorized
@@ -198,10 +199,10 @@ The server checks the returned bytes against the listed Secure Hash Algorithm 25
 The approval covers the workflow file across the repository's projects.
 It does not cover the other files in the selected commit.
 Withdrawing approval blocks new runs and pending deliveries.
-It does not cancel a run that the client already received.
+It does not cancel a run that the runner already received.
 
-Only a client that advertises `Hello.verifies_action_workflow` may receive a `RunAction` command.
-The client compares the file from the requested commit with `RunAction.workflow_sha256` before requesting a token.
+Only a runner that advertises `Hello.verifies_action_workflow` may receive a `RunAction` command.
+The runner compares the file from the requested commit with `RunAction.workflow_sha256` before requesting a token.
 A command without a digest cannot start a run.
 
 A machine that only runs tests can download the source of its assigned job.
@@ -235,7 +236,7 @@ Their removal must reserve both their numbers and names.
 A new policy does not activate enforcement by its presence in generated bindings.
 The server must negotiate version 1 for agent starts and version 2 for text generation.
 Text version 2 includes durable outcome reconciliation and structured model errors.
-A client advertising only one capability cannot receive the other governed transport.
+A runner advertising only one capability cannot receive the other governed transport.
 A governed selection requires an explicit model, effort, standard tier and exact credential binding.
 A legacy text-only reply cannot satisfy a governed generation request.
 Each encoded launch policy is limited to 2,048 bytes.
@@ -263,7 +264,7 @@ The server keeps the grant and the pending command in memory.
 Only the desktop holds the tab selection.
 On 2026-12-13, click and fill began requiring an opaque reference from the latest read on the approved page.
 An old positional selector is refused because a different control can occupy the same position.
-Update the client with the server to use these actions.
+Update the runner with the server to use these actions.
 A browser-only website and the sample transports do not offer sharing.
 
 On 2026-12-14, the development amendment to link revision 4 added the `submit_session_report` tool.
@@ -272,26 +273,26 @@ The server derives the agent and repository from the authenticated start.
 An agent cannot decide a recommendation or select the review machine.
 
 On 2026-12-14, the development amendment to link revision 4 added the `AddonFolder` machine call.
-In every deployment mode, the selected approved client reads a folder or creates a Widget or Dashboard template.
-The folder belongs to the client, even when the website and server run elsewhere.
+In every deployment mode, the selected approved runner reads a folder or creates a Widget or Dashboard template.
+The folder belongs to the runner, even when the website and server run elsewhere.
 Only the screened `addon.json` travels back, in chunks up to a total of 512 kibibytes.
 The server checks the manifest again.
-A client without this call needs an update to use folder add-ons.
+A runner without this call needs an update to use folder add-ons.
 
 On 2026-12-15, the development amendment to link revision 4 added an optional development site to `HttpExchange`.
 Personal mode continues opening local pages directly on the desktop.
-In Connect mode, a lead can open a development page on a Linux client through the current browser session.
+In Connect mode, a lead can open a development page on a Linux runner through the current browser session.
 The server resolves the machine from the live project and start.
-The client verifies that the listener and accepted connection belong to that start before sending a request.
+The runner verifies that the listener and accepted connection belong to that start before sending a request.
 The desktop gives the guest a separate origin and keeps the Studio session and relay credentials out of the page.
 Stopping the browser session revokes access.
 
 The development server must bind to the IPv4 loopback address on a port of at least 1024.
-The client permits a self-signed certificate only on the connection it verified.
+The runner permits a self-signed certificate only on the connection it verified.
 The relay reads pages and same-origin resources up to eight mebibytes each.
 It does not forward cookies, form submissions, WebSockets, or calls to a second port.
 A detached server outside the agent's process tree cannot be verified.
-An older client or a client without process verification must be updated or use a reachable web address instead.
+An older runner or a runner without process verification must be updated or use a reachable web address instead.
 A standalone website cannot host the desktop relay.
 
 On 2026-12-15, the revision 4 development amendment added ordered import deliverables to the owner question and tool call.
@@ -301,14 +302,14 @@ Personal and Connect use the same messages.
 
 On 2026-12-16, the development amendment to link revision 4 added `import_branch` to `CommitSetup`.
 In Personal and Connect, Studio sets this field only for an approved import after verification.
-The client checks the clean worktree, branch and commit before creating the settings file.
+The runner checks the clean worktree, branch and commit before creating the settings file.
 The original manual operation on the main checkout leaves the field empty.
-An older client needs an update for automatic setup in a worktree.
+An older runner needs an update for automatic setup in a worktree.
 
 On 2026-12-17, the development amendment to link revision 4 added the optional TerminalImage call at field 49.
 It uses the existing credited upload stream.
 The website sends images only for an owner shell through UploadTerminalImage.
-A client without the call cannot store a paste.
+A runner without the call cannot store a paste.
 The website also receives a component's repository source path when available.
 These changes apply to personal and shared installations.
 
@@ -319,22 +320,22 @@ The response includes the revision, commit and browser observations.
 On 2026-12-17, the development amendment to link revision 4 added the optional TerminalView call at field 50.
 In every deployment mode, only the page holding input for the machine shell can replace or clear its current view.
 The assistant can read the latest page, subpage, project and repository identifiers and window size for up to 45 seconds.
-The older client can still run the shell without this tool.
+The older runner can still run the shell without this tool.
 
 On 2026-12-18, the development amendment to link revision 4 added `setup_only` to `RepositoryScan` at field 1.
 In Personal and Connect, repository chat can check the committed setup without discovering source files or loading test definitions.
 An action still requests the full scan.
-An older client can ignore the request flag.
-A client that omits the setup read outcome must be updated before Studio can distinguish an absent file from an interrupted read.
+An older runner can ignore the request flag.
+A runner that omits the setup read outcome must be updated before Studio can distinguish an absent file from an interrupted read.
 
 On 2026-12-18, the development amendment to link revision 4 added `basic_base_branch` to `CommitSetup` at field 7.
-In Personal and Connect, a client advertises this operation through `isolated_setup`.
-Only the new client can create a basic setup on a separate branch from a read-only repository folder.
+In Personal and Connect, a runner advertises this operation through `isolated_setup`.
+Only the new runner can create a basic setup on a separate branch from a read-only repository folder.
 The website supplies the observed branch and commit for either choice.
 A start after a skip must also identify the saved basic commit.
 
 On 2026-12-19, link revision 4 added the Explorer worker role and the optional team_name field to StartWorkerRequest.
-In Personal and Connect, import discovery requires an updated client that can request an explorer.
+In Personal and Connect, import discovery requires an updated runner that can request an explorer.
 The server assigns a read-only explorer to each discovery part and numbers explorers separately from builders.
 Only a team lead start accepts a team name.
 A replacement inherits the previous name.
@@ -342,7 +343,7 @@ A replacement inherits the previous name.
 On 2026-12-18, link revision 4 added the optional `discovery_part` to `StartWorkerRequest` at field 20.
 In Personal and Connect, a direct import reports its assignments through `Project.import_discovery`.
 A scout's report never counts as independent verification.
-An older client can omit the field.
+An older runner can omit the field.
 
 On 2026-12-18, link revision 4 added the import scope question fields to `AskOwnerRequest` and `QuestionAsked`.
 In Personal and Connect, the import lead can ask about products, coverage, original designs and feasible previews.
@@ -351,19 +352,19 @@ Only an explicit submission records a decision.
 The website ignores suggested choices on direct harness questions.
 
 On 2026-12-18, link revision 4 added a checked local fast-forward to `CommitSetup`.
-In Personal and Connect, the client offers local delivery only when Git reports no remotes.
+In Personal and Connect, the runner offers local delivery only when Git reports no remotes.
 A new full import records the displayed branch and base commit before starting.
-The client can advance that branch only to the verified import tip.
+The runner can advance that branch only to the verified import tip.
 A basic setup requires a separate click and a single new setup file.
 An older invitation gives no permission to merge.
 
 On 2026-12-18, link revision 4 added basic setup delivery to `VerifiedImportPush`.
 In Personal and Connect, the website shows the GitHub destination before the owner skips an import.
-The client can push only the expected basic setup file on the import branch.
+The runner can push only the expected basic setup file on the import branch.
 The owner can ask Studio to merge the published commit or handle the merge on GitHub.
 A later verified import can advance that same branch from the recorded basic setup.
 A changed remote tip stops delivery.
-An older client receives no ordinary branch name to push.
+An older runner receives no ordinary branch name to push.
 
 On 2026-12-20, the owner decided that skipping an import no longer exists, so the basic setup is gone.
 The contract reserves `basic_setup`, `expected_basic_commit`, `basic_destination`, `expected_basic_remote` and the response fields `basic_base` to `basic_destination`.
@@ -379,9 +380,9 @@ An empty list starts the ordinary import.
 The server compares the test file from the selected revision with the file at delivery.
 The server keeps the owner's preparation and test choices in its database.
 
-Link revision 4 lets the client verify the repository guide and the recorded asset paths when it commits setup.
+Link revision 4 lets the runner verify the repository guide and the recorded asset paths when it commits setup.
 An existing setup can be replaced only when its source revision matches the expected revision.
-The client checks Git object identities before it restores an interactive screen.
+The runner checks Git object identities before it restores an interactive screen.
 The server removes the portable asset index and raw test definition from the browser inventory.
 A preview command can request isolated package preparation on its assigned machine.
 An absent preparation flag leaves the environment unchanged.
@@ -395,7 +396,7 @@ The active import lead and assigned team leads can use `start_import_preview` (6
 Only Prepare when needed enables package preparation on launch or restart.
 Skip previews permits neither action.
 The server chooses the authorized worktree and keeps the existing preview definition intact.
-The client can report a source preparation failure in field 5 of `RunTestsRequest` before a baseline has a run identifier.
+The runner can report a source preparation failure in field 5 of `RunTestsRequest` before a baseline has a run identifier.
 The same import lead can use `defer_import_baseline` (61) for that failed starting commit.
 Studio records the deferral as an unexecuted baseline.
 A deferral cannot replace an existing test run.
@@ -406,10 +407,10 @@ On 2026-12-19, Personal and Connect extended the existing revision 4 preview req
 Fields 8 to 10 of `ReadDesignRecordRequest` select a managed preview, its relative route and an optional screenshot.
 A live request cannot also select a saved entry.
 The launch and the active assignment determine who may see the page.
-The server routes each resource to the client's preview through the existing machine connection.
+The server routes each resource to the runner's preview through the existing machine connection.
 Field 4 of `ReadDesignRecordResult` carries at most 32 kibibytes of image data.
 The harness receives an image block separately from the text.
-An older client omits the new fields and keeps the saved preview behavior.
+An older runner omits the new fields and keeps the saved preview behavior.
 The frozen tool source also covers the Explorer role introduced earlier that day.
 
 ### Rendered styles in a managed preview
@@ -421,7 +422,7 @@ Field 13 applies up to four explicit root data attributes to the isolated page b
 Field 14 selects a light or dark browser preference.
 The browser returns the values in `browser.computedStyles` and the observed font status in `browser.fontFaces`.
 A failed measurement reports `browser.styleError` and supplies no values.
-The client discovers the local web protocol once per launch.
+The runner discovers the local web protocol once per launch.
 It pins the development certificate for an encrypted connection.
 Only a running launch can supply content.
 The server can wait briefly for the same authorized launch to finish starting.
@@ -430,7 +431,7 @@ The server can wait briefly for the same authorized launch to finish starting.
 
 On 2026-12-19, Personal and Connect extended revision 4 with optional fields.
 Fields 94 and 95 of `StartAgent` identify team leads and import workers.
-The server still enforces access for older clients that omit these flags.
+The server still enforces access for older runners that omit these flags.
 Field 4 of `StartImportPreviewRequest` explicitly retries a failed launch.
 Field 3 of its result reports the failure to the caller.
 Field 3 of `RunTestsResult` identifies an earlier import baseline when no new tests ran.
@@ -439,7 +440,7 @@ Field 3 of `RunTestsResult` identifies an earlier import baseline when no new te
 
 On 2026-12-19, Personal and Connect extended revision 4 with optional measurements.
 Field 12 of `ListTests` and field 16 of `RunTestPart` can lower a runner's worker count.
-Zero keeps the existing client setting.
+Zero keeps the existing runner setting.
 Fields 7 to 9 of `TestPartEnded` report the group peak in bytes, the peak worker count and a fallback peak for a single command.
 Older runners omit these measurements and ignore the new ceiling.
 
@@ -451,4 +452,10 @@ Fields 63 and 64 let the Repository agent restore and permanently delete archive
 Field 65 lets the Import lead read the owner's saved Extras choices and the suite keys for the baseline.
 Field 5 of `WriteEndResultRequest` lets the import lead confirm the scope after discovery and the applicable owner decisions.
 
-On 2026-12-21, link revision 6 added five user interface import tools. In every deployment mode the client captures a managed preview and the server writes the design.
+On 2026-12-21, link revision 6 added five user interface import tools. In every deployment mode the runner captures a managed preview and the server writes the design.
+
+On 2026-12-23, link revision 7 renamed the machine program from client to runner in every message, field, enumeration and call.
+Every field number, enumeration value and type stayed the same.
+Website revision 3 carries the same names, and `RunnerService` replaces the earlier machine service.
+The keeper protocol, the debug records and the signed update message use the same names.
+In every deployment mode, a server or a runner of revision 6 is refused before work starts, and a website of revision 2 names the difference instead of connecting.

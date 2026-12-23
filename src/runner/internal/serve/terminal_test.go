@@ -15,7 +15,7 @@ import (
 )
 
 // TestMain runs the keeper of a terminal when the terminals start this test program with the
-// keeper's role, as the client program does.
+// keeper's role, as the runner program does.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == terminal.KeeperRole {
 		os.Exit(terminal.KeeperMain())
@@ -79,10 +79,10 @@ func input(stream *fakeStream, id string, offset uint64, text string) {
 	stream.down <- &linkv1.ServeResponse{Down: &linkv1.ServeResponse_Bytes{Bytes: &linkv1.CallBytes{CallId: id, Offset: offset, Data: []byte(text)}}}
 }
 
-// TestTerminalCallsCarryAShell checks the client's half of the terminal calls: an open in the
+// TestTerminalCallsCarryAShell checks the runner's half of the terminal calls: an open in the
 // workspace folder answers its offsets and carries input and output, a resize is answered, a new
 // stream attaches the same shell with its kept output, the shell's end is a CallEnd with its exit
-// code, and a call for a terminal that the client does not hold gets NOT_FOUND.
+// code, and a call for a terminal that the runner does not hold gets NOT_FOUND.
 func TestTerminalCallsCarryAShell(t *testing.T) {
 	t.Parallel()
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
@@ -94,7 +94,7 @@ func TestTerminalCallsCarryAShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := terminal.NewManager(terminal.Options{
-		StateDir: t.TempDir(), Helper: helper, ClientWait: time.Minute,
+		StateDir: t.TempDir(), Helper: helper, RunnerWait: time.Minute,
 		Env: []string{"SHELL=/bin/sh", "HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "PS1=$ "},
 	})
 	t.Cleanup(func() { _ = manager.Close(context.Background(), "term-1") })
@@ -108,7 +108,7 @@ func TestTerminalCallsCarryAShell(t *testing.T) {
 	}
 
 	// A shell starts only in the folder that the call names (issues 1718 and 2033): a call without a
-	// target, or whose attached folder is not a Git repository, is refused with the client's
+	// target, or whose attached folder is not a Git repository, is refused with the runner's
 	// sentence, apart from a missing folder. The workspace opens only with the workspace target,
 	// and that target opens no other folder.
 	other := strings.Repeat("0", 40)

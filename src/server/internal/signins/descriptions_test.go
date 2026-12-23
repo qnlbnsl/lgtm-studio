@@ -51,7 +51,7 @@ INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in) VALU
 		t.Error("Adding a sign-in that did not change the preference queued a description.")
 	}
 	if _, err := f.service.SetMachinePreferred(t.Context(), request(f, &webv1.SetMachinePreferredRequest{
-		SignInId: second.GetId(), ClientId: machine, Preferred: true,
+		SignInId: second.GetId(), RunnerId: machine, Preferred: true,
 	})); err != nil {
 		t.Fatal(err)
 	}

@@ -8,16 +8,16 @@ import (
 	"strings"
 )
 
-// The lines that frame the client's part of info/exclude. The owner's own lines stay outside them.
+// The lines that frame the runner's part of info/exclude. The owner's own lines stay outside them.
 const (
-	excludeBegin = "# LGTM Studio: scratch files. The client rewrites the lines up to the end mark."
+	excludeBegin = "# LGTM Studio: scratch files. The runner rewrites the lines up to the end mark."
 	excludeEnd   = "# LGTM Studio: end of scratch files."
 )
 
 // WriteExclude writes the scratch paths of a repository into info/exclude of its common Git folder,
 // so that every worktree of the repository ignores them (rule "Scratch keeps a path out of Git").
-// The client runs it outside every sandbox. Each path is anchored at the repository's root, and a
-// path of a folder covers everything below it. Without scratch paths the client's part is removed.
+// The runner runs it outside every sandbox. Each path is anchored at the repository's root, and a
+// path of a folder covers everything below it. Without scratch paths the runner's part is removed.
 func WriteExclude(gitFolder string, scratch []string) error {
 	if !filepath.IsAbs(gitFolder) {
 		return errInvalid
@@ -54,7 +54,7 @@ func WriteExclude(gitFolder string, scratch []string) error {
 	return replaceFile(path, []byte(text), mode)
 }
 
-// withoutOwnPart removes the client's part from the text of info/exclude.
+// withoutOwnPart removes the runner's part from the text of info/exclude.
 func withoutOwnPart(text string) string {
 	lines := strings.SplitAfter(text, "\n")
 	var kept strings.Builder

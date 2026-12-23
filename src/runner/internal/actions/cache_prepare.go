@@ -13,7 +13,7 @@ import (
 )
 
 // prefillActionCache gives act a private Git clone at each known action path. Its new cache still
-// fetches on a hit, so the client uses --action-offline-mode with the clone cache.
+// fetches on a hit, so the runner uses --action-offline-mode with the clone cache.
 func (c *run) prefillActionCache(workflow *Workflow, dest string) bool {
 	r := c.runner
 	// Tests that override act's repository cache supply their own inputs.

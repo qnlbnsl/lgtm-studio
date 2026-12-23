@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, cors, type ConnectRouter, type ConnectRouterOptions } from '@connectrpc/connect';
-import { ClientService, ClientState, type Client, type GetClientEnrollmentResponseSchema, type WatchClientsResponse, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, type Runner, type GetRunnerEnrollmentResponseSchema, type WatchRunnersResponse, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { SessionService, SignInResult, type GetServerResponse } from '@lgtm/api/session';
 import { SettingsService, SiteApplyState, type ServiceSettings, type WatchServiceSettingsResponseSchema } from '@lgtm/api/settings';
@@ -32,7 +32,7 @@ export const procedure = {
   discovery: `/${SessionService.typeName}/${SessionService.method.getServer.name}`,
   signIn: `/${SessionService.typeName}/${SessionService.method.signIn.name}`,
   signOut: `/${SessionService.typeName}/${SessionService.method.signOut.name}`,
-  machines: `/${ClientService.typeName}/${ClientService.method.watchClients.name}`,
+  machines: `/${RunnerService.typeName}/${RunnerService.method.watchRunners.name}`,
   repositories: `/${ProjectService.typeName}/${ProjectService.method.watchRepositories.name}`,
 };
 
@@ -70,13 +70,13 @@ function observeBrowserCalls(): Plugin {
       const module = JSON.stringify(original.id);
       return `
         export * from ${module};
-        import { createClient as makeClient, createRouterTransport as create } from ${module};
+        import { createClient as makeRunner, createRouterTransport as create } from ${module};
         export function createClient(service, transport) {
-          const client = makeClient(service, transport);
+          const client = makeRunner(service, transport);
           const folderProbe = window.addRepositoryProbe;
-          if (folderProbe && service.typeName === ${JSON.stringify(ClientService.typeName)}) {
-            return { ...client, watchClients(...args) {
-              const frames = client.watchClients(...args);
+          if (folderProbe && service.typeName === ${JSON.stringify(RunnerService.typeName)}) {
+            return { ...client, watchRunners(...args) {
+              const frames = client.watchRunners(...args);
               return { async *[Symbol.asyncIterator]() {
                 for await (const frame of frames) {
                   const held = folderProbe.takeMachineFrame();
@@ -239,7 +239,7 @@ function stop(server: Server): Promise<void> {
 
 type DiscoveryFields = Pick<GetServerResponse, 'product' | 'contract' | 'sample' | 'services'>;
 
-export async function serveRepositoryDiscovery(pageOrigin: string, discovery: Partial<DiscoveryFields>, clients: Client[] = []) {
+export async function serveRepositoryDiscovery(pageOrigin: string, discovery: Partial<DiscoveryFields>, clients: Runner[] = []) {
   const requested = barrier();
   const reply = barrier();
   const machinesRequested = barrier();
@@ -281,14 +281,14 @@ export async function serveRepositoryDiscovery(pageOrigin: string, discovery: Pa
       calls.push({ path: procedure[kind], signedIn: authenticated });
       if (!authenticated) throw new ConnectError('The discovery fixture has no session.', Code.Unauthenticated);
     }
-    router.service(ClientService, {
-      async *watchClients(_request, context) {
+    router.service(RunnerService, {
+      async *watchRunners(_request, context) {
         recordWatch('machines', context.requestHeader);
         const aborted = untilAborted(context.signal);
         void aborted.then(machinesAborted.open);
         machinesRequested.open();
         await Promise.race([machineSnapshot.reached, aborted]);
-        if (!context.signal.aborted) yield { change: { case: 'all', value: { clients } } };
+        if (!context.signal.aborted) yield { change: { case: 'all', value: { runners: clients } } };
         await aborted;
       },
     });
@@ -435,14 +435,14 @@ export const sessionProcedure = {
   signIn: procedure.signIn,
   signOut: procedure.signOut,
   watch: procedure.machines,
-  enrollment: `/${ClientService.typeName}/${ClientService.method.getClientEnrollment.name}`,
-  access: `/${ClientService.typeName}/${ClientService.method.setClientAccess.name}`,
-  create: `/${ClientService.typeName}/${ClientService.method.createClientToken.name}`,
-  revoke: `/${ClientService.typeName}/${ClientService.method.revokeClientToken.name}`,
-  approve: `/${ClientService.typeName}/${ClientService.method.approveClient.name}`,
-  remove: `/${ClientService.typeName}/${ClientService.method.removeClient.name}`,
-  scan: `/${ClientService.typeName}/${ClientService.method.scanClientHarnesses.name}`,
-  restart: `/${ClientService.typeName}/${ClientService.method.reconnectClient.name}`,
+  enrollment: `/${RunnerService.typeName}/${RunnerService.method.getRunnerEnrollment.name}`,
+  access: `/${RunnerService.typeName}/${RunnerService.method.setRunnerAccess.name}`,
+  create: `/${RunnerService.typeName}/${RunnerService.method.createRunnerToken.name}`,
+  revoke: `/${RunnerService.typeName}/${RunnerService.method.revokeRunnerToken.name}`,
+  approve: `/${RunnerService.typeName}/${RunnerService.method.approveRunner.name}`,
+  remove: `/${RunnerService.typeName}/${RunnerService.method.removeRunner.name}`,
+  scan: `/${RunnerService.typeName}/${RunnerService.method.scanRunnerHarnesses.name}`,
+  restart: `/${RunnerService.typeName}/${RunnerService.method.reconnectRunner.name}`,
 } as const;
 type SessionMethod = keyof typeof sessionProcedure | 'repositories' | 'settings';
 type CookieObservation = 'missing' | 'accepted' | 'unexpected';
@@ -455,13 +455,13 @@ export function sessionRegistry() {
 // Each listener can hold one request per procedure. Call records contain only cookie classifications.
 export async function serveRepositorySession({ pageOrigin, hostname, listener, registry, clients = [], sample = false, controlled, websiteSettings, tokenAddress, enrollment = { addresses: ['https://studio.example.test'] } }: {
   pageOrigin: string; hostname: string; listener: string; registry: ReturnType<typeof sessionRegistry>;
-  clients?: Client[]; sample?: boolean; websiteSettings?: ServiceSettings;
+  clients?: Runner[]; sample?: boolean; websiteSettings?: ServiceSettings;
   /** The address that an issued join token names. */
   tokenAddress?: string;
-  enrollment?: MessageInitShape<typeof GetClientEnrollmentResponseSchema>;
+  enrollment?: MessageInitShape<typeof GetRunnerEnrollmentResponseSchema>;
   controlled?: {
     services: string[];
-    machines: (signal: AbortSignal) => AsyncIterable<MessageInitShape<typeof WatchClientsResponseSchema>>;
+    machines: (signal: AbortSignal) => AsyncIterable<MessageInitShape<typeof WatchRunnersResponseSchema>>;
     repositories: (signal: AbortSignal) => AsyncIterable<MessageInitShape<typeof WatchRepositoriesResponseSchema>>;
   };
 }) {
@@ -469,7 +469,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
   const cookieFlags = '; Path=/; HttpOnly; SameSite=Strict';
   type Held = { arrived: ReturnType<typeof barrier>; release: ReturnType<typeof barrier>; aborted: ReturnType<typeof barrier> };
   const holds = new Map<SessionMethod, Held>();
-  type StreamStep = WatchClientsResponse['change'] | Code;
+  type StreamStep = WatchRunnersResponse['change'] | Code;
   const steps: StreamStep[] = [];
   let stepReady = barrier();
   const watchAborts: number[] = [];
@@ -477,7 +477,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
   let tokenCount = 0;
   let activeAddress = enrollment.activeAddress ?? '';
   let configuredAddress = enrollment.configuredAddress ?? activeAddress;
-  function changeClientAccess(address: string) { configuredAddress = activeAddress = address; }
+  function changeRunnerAccess(address: string) { configuredAddress = activeAddress = address; }
   const refusals = new Map<SessionMethod, Code>();
   const settingsWatchers = new Set<(frame: MessageInitShape<typeof WatchServiceSettingsResponseSchema>) => void>();
 
@@ -522,14 +522,14 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
           return {};
         },
       });
-      router.service(ClientService, {
-        async *watchClients(_request, context) {
+      router.service(RunnerService, {
+        async *watchRunners(_request, context) {
           await record('watch', context.requestHeader, context.signal);
           if (controlled) { yield* controlled.machines(context.signal); return; }
           const watch = ++watchCount;
           const aborted = untilAborted(context.signal);
           void aborted.then(() => watchAborts.push(watch));
-          yield { change: { case: 'all', value: { clients } } };
+          yield { change: { case: 'all', value: { runners: clients } } };
           while (!context.signal.aborted) {
             if (steps.length === 0) await Promise.race([stepReady.reached, aborted]);
             if (context.signal.aborted) return;
@@ -539,21 +539,21 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
             if (step) yield { change: step };
           }
         },
-        async getClientEnrollment(_request, context) {
+        async getRunnerEnrollment(_request, context) {
           await record('enrollment', context.requestHeader, context.signal);
           const { $typeName, certificatePem, publicKeyPin, ...info } = enrollment;
           return { ...info, activeAddress, configuredAddress,
             ...(info.local && activeAddress && { certificatePem, publicKeyPin }) };
         },
-        async setClientAccess({ address }, context) {
+        async setRunnerAccess({ address }, context) {
           await record('access', context.requestHeader, context.signal);
           if (!enrollment.local || address === undefined || (address && !enrollment.addresses?.includes(address))) {
             throw new ConnectError('Choose a local address.', Code.InvalidArgument);
           }
-          changeClientAccess(address);
+          changeRunnerAccess(address);
           return {};
         },
-        async createClientToken({ confirmedAddress, sameHost }, context) {
+        async createRunnerToken({ confirmedAddress, sameHost }, context) {
           const tokenId = 'pair-' + ++tokenCount;
           await record('create', context.requestHeader, context.signal);
           const available = sameHost
@@ -564,23 +564,23 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
           }
           return { tokenId, token: 'fixture-private-invitation', expiresAt: { seconds: 1795780920n }, address: tokenAddress ?? confirmedAddress ?? '' };
         },
-        async revokeClientToken(_request, context) {
+        async revokeRunnerToken(_request, context) {
           await record('revoke', context.requestHeader, context.signal);
           return {};
         },
-        async approveClient(request, context) {
+        async approveRunner(request, context) {
           await record('approve', context.requestHeader, context.signal);
-          return { client: { id: request.id, name: request.name, state: ClientState.ONLINE } };
+          return { client: { id: request.id, name: request.name, state: RunnerState.ONLINE } };
         },
-        async removeClient(_request, context) {
+        async removeRunner(_request, context) {
           await record('remove', context.requestHeader, context.signal);
           return {};
         },
-        async scanClientHarnesses(request, context) {
+        async scanRunnerHarnesses(request, context) {
           await record('scan', context.requestHeader, context.signal, true, request.id);
           return {};
         },
-        async reconnectClient(request, context) {
+        async reconnectRunner(request, context) {
           await record('restart', context.requestHeader, context.signal, true, request.id);
           return {};
         },
@@ -655,7 +655,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
     origin: withHostname(await listen(server), hostname),
     listener,
     calls: () => registry.calls.filter((call) => call.listener === listener),
-    changeClientAccess,
+    changeRunnerAccess,
     watchAborts,
     refuse(method: SessionMethod, code: Code) { refusals.set(method, code); },
     hold(method: SessionMethod) {

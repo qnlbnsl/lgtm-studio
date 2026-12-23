@@ -154,7 +154,7 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 
 // A start that the server bound to an account checks it before launch: the same account goes on,
 // another or an unverifiable one fails with account changed, and a resume or an unbound start is
-// not checked. The client's runner rereads the limits once after an unexplained exhaustion.
+// not checked. The runner's agent supervisor rereads the limits once after an unexplained exhaustion.
 func TestStartChecksBoundAccount(t *testing.T) {
 	t.Parallel()
 	build := buildACPFixture(t)

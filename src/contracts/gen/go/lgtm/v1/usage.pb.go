@@ -509,7 +509,7 @@ type AccountUsage struct {
 	// is unknown.
 	AccountId string `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	// The machine that reported the account.
-	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,2,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The harness slug.
 	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
 	// True when the harness is signed in.
@@ -568,9 +568,9 @@ func (x *AccountUsage) GetAccountId() string {
 	return ""
 }
 
-func (x *AccountUsage) GetClientId() string {
+func (x *AccountUsage) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -1655,7 +1655,7 @@ const file_lgtm_v1_usage_proto_rawDesc = "" +
 	"\fAccountUsage\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x18\n" +
+	"\trunner_id\x18\x02 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\x03 \x01(\tR\aharness\x12\x1b\n" +
 	"\tsigned_in\x18\x04 \x01(\bR\bsignedIn\x12;\n" +
 	"\vobserved_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +

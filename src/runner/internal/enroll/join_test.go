@@ -34,7 +34,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/statetest"
 )
 
-// callBudget is a ceiling for one call, so that a broken client fails a test and does not
+// callBudget is a ceiling for one call, so that a broken runner fails a test and does not
 // hang it. It is never a delay that a test waits for.
 const callBudget = 20 * time.Second
 
@@ -185,7 +185,7 @@ func answerGood(context.Context, *connect.Request[linkv1.JoinRequest]) (*connect
 
 func refuse(code connect.Code, reason string) joinHandler {
 	return func(context.Context, *connect.Request[linkv1.JoinRequest]) (*connect.Response[linkv1.JoinResponse], error) {
-		err := connect.NewError(code, errors.New("A sentence from the server that a client must not repeat."))
+		err := connect.NewError(code, errors.New("A sentence from the server that a runner must not repeat."))
 		if reason != "" {
 			err.Meta().Set("Lgtm-Join-Refusal", reason)
 		}
@@ -279,10 +279,10 @@ func TestJoinCommitVerifiedEnrollment(t *testing.T) {
 	}
 	want := Server{
 		Address: url, MachineID: fakeMachineID,
-		ClientPublicKey: key.PublicKey(), PublicKey: serverKey.Public().(ed25519.PublicKey),
+		RunnerPublicKey: key.PublicKey(), PublicKey: serverKey.Public().(ed25519.PublicKey),
 	}
 	if got.Address != want.Address || got.MachineID != want.MachineID ||
-		!bytes.Equal(got.ClientPublicKey, want.ClientPublicKey) || !bytes.Equal(got.PublicKey, want.PublicKey) ||
+		!bytes.Equal(got.RunnerPublicKey, want.RunnerPublicKey) || !bytes.Equal(got.PublicKey, want.PublicKey) ||
 		len(got.CertificateKeySHA256) != 0 {
 		t.Fatalf("Join returned %+v, want %+v", got, want)
 	}
@@ -308,7 +308,7 @@ func TestJoinCommitVerifiedEnrollment(t *testing.T) {
 		t.Fatalf("identity.json is not JSON: %v", err)
 	}
 	if fields["version"] != float64(1) || fields["address"] != url || fields["machineId"] != fakeMachineID ||
-		fields["clientPublicKey"] != base64.StdEncoding.EncodeToString(key.PublicKey()) ||
+		fields["runnerPublicKey"] != base64.StdEncoding.EncodeToString(key.PublicKey()) ||
 		fields["serverPublicKey"] != base64.StdEncoding.EncodeToString(serverKey.Public().(ed25519.PublicKey)) {
 		t.Fatalf("identity.json fields are %v", fields)
 	}
@@ -317,7 +317,7 @@ func TestJoinCommitVerifiedEnrollment(t *testing.T) {
 	}
 	loaded, err := LoadServer(f)
 	if err != nil || loaded.Address != got.Address || loaded.MachineID != got.MachineID ||
-		!bytes.Equal(loaded.ClientPublicKey, got.ClientPublicKey) || !bytes.Equal(loaded.PublicKey, got.PublicKey) {
+		!bytes.Equal(loaded.RunnerPublicKey, got.RunnerPublicKey) || !bytes.Equal(loaded.PublicKey, got.PublicKey) {
 		t.Fatalf("LoadServer gave %+v, %v", loaded, err)
 	}
 
@@ -375,7 +375,7 @@ func TestEnrollmentRejectsCertificatePinWithPlainHTTP(t *testing.T) {
 	server := Server{
 		Address:              "http://127.0.0.1:8787",
 		MachineID:            fakeMachineID,
-		ClientPublicKey:      bytes.Repeat([]byte{0x07}, ed25519.PublicKeySize),
+		RunnerPublicKey:      bytes.Repeat([]byte{0x07}, ed25519.PublicKeySize),
 		PublicKey:            serverKey.Public().(ed25519.PublicKey),
 		CertificateKeySHA256: bytes.Repeat([]byte{0x44}, sha256.Size),
 	}
@@ -393,7 +393,7 @@ func TestEnrollmentRejectsCertificatePinWithPlainHTTP(t *testing.T) {
 			"version":              1,
 			"address":              server.Address,
 			"machineId":            server.MachineID,
-			"clientPublicKey":      base64.StdEncoding.EncodeToString(server.ClientPublicKey),
+			"runnerPublicKey":      base64.StdEncoding.EncodeToString(server.RunnerPublicKey),
 			"serverPublicKey":      base64.StdEncoding.EncodeToString(server.PublicKey),
 			"certificateKeySHA256": base64.StdEncoding.EncodeToString(server.CertificateKeySHA256),
 		})
@@ -455,7 +455,7 @@ func TestJoinReusesDurableKey(t *testing.T) {
 			if len(onDisk[0]) != ed25519.PublicKeySize || !bytes.Equal(onDisk[0], keys[0]) {
 				t.Fatal("the key was not on disk when the first request arrived")
 			}
-			if !bytes.Equal(keys[0], keys[1]) || !bytes.Equal(keys[1], got.ClientPublicKey) {
+			if !bytes.Equal(keys[0], keys[1]) || !bytes.Equal(keys[1], got.RunnerPublicKey) {
 				t.Fatal("the retry used another key than the first request")
 			}
 			for _, r := range requests {
@@ -863,14 +863,14 @@ func TestLoadServerRejectsUnsafeFile(t *testing.T) {
 	t.Parallel()
 	good := Server{
 		Address: "http://127.0.0.1:8787", MachineID: fakeMachineID,
-		ClientPublicKey: bytes.Repeat([]byte{0x07}, 32), PublicKey: serverKey.Public().(ed25519.PublicKey),
+		RunnerPublicKey: bytes.Repeat([]byte{0x07}, 32), PublicKey: serverKey.Public().(ed25519.PublicKey),
 	}
 	fields := func(edit func(map[string]any)) []byte {
 		m := map[string]any{
 			"version":         1,
 			"address":         good.Address,
 			"machineId":       good.MachineID,
-			"clientPublicKey": base64.StdEncoding.EncodeToString(good.ClientPublicKey),
+			"runnerPublicKey": base64.StdEncoding.EncodeToString(good.RunnerPublicKey),
 			"serverPublicKey": base64.StdEncoding.EncodeToString(good.PublicKey),
 		}
 		if edit != nil {
@@ -891,7 +891,7 @@ func TestLoadServerRejectsUnsafeFile(t *testing.T) {
 		}
 		got, err := LoadServer(f)
 		if err != nil || got.Address != good.Address || got.MachineID != good.MachineID ||
-			!bytes.Equal(got.ClientPublicKey, good.ClientPublicKey) || !bytes.Equal(got.PublicKey, good.PublicKey) {
+			!bytes.Equal(got.RunnerPublicKey, good.RunnerPublicKey) || !bytes.Equal(got.PublicKey, good.PublicKey) {
 			t.Fatalf("LoadServer gave %+v, %v", got, err)
 		}
 	})
@@ -940,14 +940,14 @@ func TestLoadServerRejectsUnsafeFile(t *testing.T) {
 		"version as text": func(t *testing.T, f *state.Folder) {
 			write(t, f, fields(func(m map[string]any) { m["version"] = "1" }), 0o600)
 		},
-		"client key of 31 bytes": func(t *testing.T, f *state.Folder) {
+		"runner key of 31 bytes": func(t *testing.T, f *state.Folder) {
 			write(t, f, fields(func(m map[string]any) {
-				m["clientPublicKey"] = base64.StdEncoding.EncodeToString(good.ClientPublicKey[:31])
+				m["runnerPublicKey"] = base64.StdEncoding.EncodeToString(good.RunnerPublicKey[:31])
 			}), 0o600)
 		},
-		"client key of 33 bytes": func(t *testing.T, f *state.Folder) {
+		"runner key of 33 bytes": func(t *testing.T, f *state.Folder) {
 			write(t, f, fields(func(m map[string]any) {
-				m["clientPublicKey"] = base64.StdEncoding.EncodeToString(append(bytes.Clone(good.ClientPublicKey), 1))
+				m["runnerPublicKey"] = base64.StdEncoding.EncodeToString(append(bytes.Clone(good.RunnerPublicKey), 1))
 			}), 0o600)
 		},
 		"server key of 31 bytes": func(t *testing.T, f *state.Folder) {
@@ -1059,7 +1059,7 @@ func TestJoinSyncFailureKeepsKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Join after the sync works: %v", err)
 	}
-	if link2.calls.Load() != 1 || !bytes.Equal(sent, pending) || !bytes.Equal(got.ClientPublicKey, pending) {
+	if link2.calls.Load() != 1 || !bytes.Equal(sent, pending) || !bytes.Equal(got.RunnerPublicKey, pending) {
 		t.Fatal("Join did not send the key that was kept")
 	}
 }
@@ -1073,7 +1073,7 @@ func TestSaveServerSyncFailureKeepsFile(t *testing.T) {
 	}
 	server := Server{
 		Address: "http://127.0.0.1:8787", MachineID: fakeMachineID,
-		ClientPublicKey: key.PublicKey(), PublicKey: serverKey.Public().(ed25519.PublicKey),
+		RunnerPublicKey: key.PublicKey(), PublicKey: serverKey.Public().(ed25519.PublicKey),
 	}
 	restore := state.SetSyncFolderForTest(func(string) error { return errors.New("injected sync failure") })
 	defer restore()

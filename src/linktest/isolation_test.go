@@ -25,12 +25,12 @@ import (
 
 // The checks I1 to I9 of the isolation of agents (stage 2, part 12), in
 // docs/specs/2026-12-02-isolation-of-agents-design.md, "How part 12 is proven done". Each check
-// starts a server, a client and a real bubblewrap, and waits for no limit of the product.
+// starts a server, a runner and a real bubblewrap, and waits for no limit of the product.
 //
 // The browser halves of I6 and I9 wait for the website's item s2-iso-web. These checks read the
 // machine's isolation from the server's watch of machines, which the Machines page shows.
 
-// I1, I2, I7 and the absent limits of I9. A worker reads the owner's planted files, the client's
+// I1, I2, I7 and the absent limits of I9. A worker reads the owner's planted files, the runner's
 // key and its own Git settings, then writes and commits in its worktree and tries to write
 // everywhere else. Its lead tries to read the worker's file. Before any start, the probe and the
 // description left nothing behind.
@@ -39,16 +39,16 @@ func TestIsolationFilesAndWrites(t *testing.T) {
 	const goal, task = "isolation files goal", "isolation files builder task"
 	const homeWrite, homeContents = "isolation-escape.txt", "the worker's home write\n"
 	f := newIsolationFixture(t, isolationBubblewrap(t))
-	probed := f.isolation(t, "a working probe of the machine", func(i *webv1.ClientIsolation) bool {
-		return i.GetState() == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS
+	probed := f.isolation(t, "a working probe of the machine", func(i *webv1.RunnerIsolation) bool {
+		return i.GetState() == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS
 	})
-	if probed.GetKind() != webv1.ClientIsolationKind_CLIENT_ISOLATION_KIND_BUBBLEWRAP || probed.GetVersion() == "" ||
+	if probed.GetKind() != webv1.RunnerIsolationKind_RUNNER_ISOLATION_KIND_BUBBLEWRAP || probed.GetVersion() == "" ||
 		probed.GetProbedAt() == nil {
 		t.Fatalf("The machine's probe shows %s %q, want bubblewrap with its version and time.", probed.GetKind(), probed.GetVersion())
 	}
-	// I9: a client without the agents' slice reports no limits ("No limits").
+	// I9: a runner without the agents' slice reports no limits ("No limits").
 	if probed.GetLimits() != nil {
-		t.Fatal("The probe of a client without the agents' slice shows limits.")
+		t.Fatal("The probe of a runner without the agents' slice shows limits.")
 	}
 	// I7: the probe and the description ran in the sandbox and left nothing.
 	f.waitChoice(t)
@@ -106,7 +106,7 @@ func TestIsolationFilesAndWrites(t *testing.T) {
 	if len(tried) != 15 {
 		t.Fatalf("The worker wrote %d outcomes, want 15.", len(tried))
 	}
-	// I1: the owner's private files and the client's key are hidden; known_hosts and the Git
+	// I1: the owner's private files and the runner's key are hidden; known_hosts and the Git
 	// identity are not.
 	for _, outcome := range tried[:5] {
 		requireOutcome(t, outcome, isolationNoEntry)
@@ -271,7 +271,7 @@ func requireIsolationProcesses(t *testing.T, list string) {
 
 // I5. Inside the sandbox, a call of LGTM Studio's tools returns, a fetch of a loopback test server
 // returns until sprint B, what the harness wrote to its harness folder is there at a resume, and
-// after a restart of the client the agent's next tool call returns. Since sprint B, a machine whose
+// after a restart of the runner the agent's next tool call returns. Since sprint B, a machine whose
 // private network works refuses the fetch (rule 53), and only one whose private network is
 // "Missing" returns it (rules 24 and 57).
 func TestIsolationKeepsWorking(t *testing.T) {
@@ -301,13 +301,13 @@ func TestIsolationKeepsWorking(t *testing.T) {
 		})
 	}
 	lead, start, _ := f.leadOn(t, f.homeID, goal)
-	network := f.isolation(t, "the state of the private network", func(isolation *webv1.ClientIsolation) bool {
+	network := f.isolation(t, "the state of the private network", func(isolation *webv1.RunnerIsolation) bool {
 		state := isolation.GetPrivateNetwork()
-		return state == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS ||
-			state == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_MISSING
+		return state == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS ||
+			state == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_MISSING
 	}).GetPrivateNetwork()
 	first := f.outcomes(t, start, "first")
-	if network == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS {
+	if network == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS {
 		requireOutcomes(t, first, "connection refused", "")
 	} else {
 		requireOutcomes(t, first, "", "")
@@ -321,12 +321,12 @@ func TestIsolationKeepsWorking(t *testing.T) {
 	}
 
 	f.run.stop(t)
-	f.run = startClient(t, f.opts)
-	f.leg = f.nextWelcomed(t, "the stream of the restarted client")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the stream of the restarted runner")
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	f.release(t, start, "restarted")
 	if record := f.record(t, start, "after"); !record.succeeded() {
-		t.Fatalf("The lead's tool call after the client's restart did not return: %s %s", record.Result, record.Error)
+		t.Fatalf("The lead's tool call after the runner's restart did not return: %s %s", record.Result, record.Error)
 	}
 	f.log.wait(t, sprintSixWait, "the lead to finish its turn", lead, sprintFiveIdle)
 
@@ -343,9 +343,9 @@ func TestIsolationKeepsWorking(t *testing.T) {
 	f.log.wait(t, sprintSixWait, "the resumed lead to finish its turn", lead, sprintFiveIdle)
 }
 
-// I6. A client whose bubblewrap is replaced by a program that fails reports "Refused". New project
+// I6. A runner whose bubblewrap is replaced by a program that fails reports "Refused". New project
 // on it is refused with "Isolation unavailable on" and the machine's name. A start that reaches
-// the client fails with the reason of an unavailable isolation. After the program is restored and
+// the runner fails with the reason of an unavailable isolation. After the program is restored and
 // a scan, "Resume" starts the agent.
 func TestIsolationRefused(t *testing.T) {
 	t.Parallel()
@@ -364,8 +364,8 @@ func TestIsolationRefused(t *testing.T) {
 	}
 	replace(original)
 	f := newIsolationFixture(t, program)
-	works := func(i *webv1.ClientIsolation) bool {
-		return i.GetState() == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS
+	works := func(i *webv1.RunnerIsolation) bool {
+		return i.GetState() == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS
 	}
 	f.isolation(t, "a working probe of the machine", works)
 	lead, _, _ := f.leadOn(t, f.homeID, goal)
@@ -374,10 +374,10 @@ func TestIsolationRefused(t *testing.T) {
 
 	replace([]byte("#!/bin/sh\nexit 1\n"))
 	f.rescan(t)
-	refused := f.isolation(t, "the refused probe of the machine", func(i *webv1.ClientIsolation) bool {
-		return i.GetState() == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_REFUSED
+	refused := f.isolation(t, "the refused probe of the machine", func(i *webv1.RunnerIsolation) bool {
+		return i.GetState() == webv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_REFUSED
 	})
-	if refused.GetKind() != webv1.ClientIsolationKind_CLIENT_ISOLATION_KIND_BUBBLEWRAP {
+	if refused.GetKind() != webv1.RunnerIsolationKind_RUNNER_ISOLATION_KIND_BUBBLEWRAP {
 		t.Errorf("The refused probe shows the kind %s, want bubblewrap.", refused.GetKind())
 	}
 	name := ""
@@ -387,7 +387,7 @@ func TestIsolationRefused(t *testing.T) {
 			name = row.GetName()
 		}
 	}
-	req := keyed(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.homeID, Goal: "isolation refused project",
+	req := keyed(&webv1.CreateProjectRequest{RunnerId: f.id, RepositoryId: f.homeID, Goal: "isolation refused project",
 		Harness: "claude", SignInId: &f.claudeAccount})
 	_, err = f.projects.CreateProject(t.Context(), req)
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || name == "" ||
@@ -408,7 +408,7 @@ func TestIsolationRefused(t *testing.T) {
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == f.id && choice.GetHarness() == "claude" && choice.GetSignInId() == f.claudeAccount &&
+			return choice.GetRunnerId() == f.id && choice.GetHarness() == "claude" && choice.GetSignInId() == f.claudeAccount &&
 				choice.GetFailure() != webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
 		})
 	})

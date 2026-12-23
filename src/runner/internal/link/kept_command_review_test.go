@@ -34,8 +34,8 @@ func keptCommandAfterRestart(t *testing.T, cmd *linkv1.Command, start string) *S
 	return s
 }
 
-// An AnswerRequest of a kept agent that the client took before a restart is handed to the keeper
-// again, as the other commands of an agent are. Review client-link-app, finding M1.
+// An AnswerRequest of a kept agent that the runner took before a restart is handed to the keeper
+// again, as the other commands of an agent are. Review runner-link-app, finding M1.
 func TestKeptAnswerRequestIsHandedToItsKeeperAgain(t *testing.T) {
 	t.Parallel()
 	start := sprint5ID(41)
@@ -55,7 +55,7 @@ func TestKeptAnswerRequestIsHandedToItsKeeperAgain(t *testing.T) {
 
 // A command that an earlier process handed to a keeper is handed to that keeper again after a
 // restart, even when its expiry passed meanwhile. Only the keeper knows whether it took the
-// command, and a recorded result comes before every rule of expiry. Review client-link-app,
+// command, and a recorded result comes before every rule of expiry. Review runner-link-app,
 // finding M2.
 func TestAdoptedCommandPastItsExpiryReachesTheRunner(t *testing.T) {
 	t.Parallel()

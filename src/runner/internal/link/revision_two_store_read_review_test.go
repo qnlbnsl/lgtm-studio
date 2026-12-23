@@ -56,7 +56,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 		// Use the installer's static build so the loader does not need positional reads.
 		build.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if output, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("could not build the client command: %v\n%s", err, output)
+			t.Fatalf("could not build the runner command: %v\n%s", err, output)
 		}
 
 		runFault := func(mode string) (stdout, stderr *bytes.Buffer, err error) {
@@ -79,10 +79,10 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 		stdout, stderr, err = runFault("run")
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-			t.Errorf("the client command returned %v, want exit status 1", err)
+			t.Errorf("the runner command returned %v, want exit status 1", err)
 		}
 		if stdout.Len() != 0 {
-			t.Errorf("the faulted client wrote to standard output: %s", stdout.Bytes())
+			t.Errorf("the faulted runner wrote to standard output: %s", stdout.Bytes())
 		}
 		checkStoreReadDiagnostic(t, stderr)
 
@@ -213,7 +213,7 @@ func runStoreReadFaultChild(t *testing.T, mode string) {
 	}
 	binary := os.Getenv(storeReadClient)
 	if err := unix.Exec(binary, []string{binary, "run"}, os.Environ()); err != nil {
-		t.Fatalf("could not execute the client with the metadata read fault: %v", err)
+		t.Fatalf("could not execute the runner with the metadata read fault: %v", err)
 	}
 }
 
@@ -238,7 +238,7 @@ func seedStoreReadFixture(t *testing.T, dir string) string {
 	}
 	if err := enroll.SaveServer(folder, enroll.Server{
 		Address: "http://127.0.0.1:1", MachineID: "0195977c-0000-7000-8000-000000000813",
-		ClientPublicKey: credential.PublicKey(), PublicKey: serverKey,
+		RunnerPublicKey: credential.PublicKey(), PublicKey: serverKey,
 	}); err != nil {
 		t.Fatalf("could not save the fixture enrollment: %v", err)
 	}
@@ -292,17 +292,17 @@ func checkStoreReadDiagnostic(t *testing.T, stderr *bytes.Buffer) {
 			Message string `json:"message"`
 		}
 		if err := decoder.Decode(&line); err != nil {
-			t.Fatalf("could not decode the client diagnostic: %v", err)
+			t.Fatalf("could not decode the runner diagnostic: %v", err)
 		}
 		message := strings.ToLower(line.Message)
 		if strings.Contains(message, "restor") || strings.Contains(message, "recover") || strings.Contains(message, "enroll") {
-			t.Error("the client gave a history recovery or re-enrollment instruction for a metadata read fault")
+			t.Error("the runner gave a history recovery or re-enrollment instruction for a metadata read fault")
 		}
-		if line.Level == "ERROR" && line.Msg == "link_stopped" && line.Code == "store_failed" && line.Message == "Could not use client.db." {
+		if line.Level == "ERROR" && line.Msg == "link_stopped" && line.Code == "store_failed" && line.Message == "Could not use runner.db." {
 			failures++
 		}
 	}
 	if failures != 1 {
-		t.Errorf("the client logged %d plain store failures, want one", failures)
+		t.Errorf("the runner logged %d plain store failures, want one", failures)
 	}
 }

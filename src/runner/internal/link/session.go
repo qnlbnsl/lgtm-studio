@@ -53,7 +53,7 @@ type RunOptions struct {
 	NewRunner func(context.Context, agents.Runtime) (*agents.Runner, error)
 	// RunnerCheckpoint observes recovery before the first dial and repository operations.
 	RunnerCheckpoint func(context.Context, string, string, string, uint64) error
-	// RunnerHelper is the absolute client executable for descriptor-based repository initialization.
+	// RunnerHelper is the absolute runner executable for descriptor-based repository initialization.
 	RunnerHelper string
 	// StoreOptions sizes the outbox that Run opens.
 	StoreOptions StoreOptions
@@ -65,7 +65,7 @@ type RunOptions struct {
 	// GitRemoteLocator admits queued publication to the same known worktrees as the service stream.
 	GitRemoteLocator *checkout.Locator
 	// Serve, when present, answers the server's machine calls on one service stream until the
-	// stream or ctx ends. The client serves calls only while it holds a connection
+	// stream or ctx ends. The runner serves calls only while it holds a connection
 	// token and the approved machine has the Agents role.
 	Serve func(ctx context.Context, stream ServiceStream) error
 	// Tests, when present, runs the test jobs of the machine while its standing has the role Tests
@@ -73,11 +73,11 @@ type RunOptions struct {
 	Tests *testrun.Runner
 	// Previews, when present, runs the previews of RunPreview and StopPreviewCommand (stage 2, part
 	// 9, sprint G). Run binds it to the run's required reports, and it then reports the previews of
-	// an earlier client as stopped.
+	// an earlier runner as stopped.
 	Previews *previews.Runner
 	// Actions, when present, runs the actions of RunAction and CancelActionRun (stage 2, part 9,
 	// sprint F). Run binds it to the run's required reports, and it then reports the runs of an
-	// earlier client as errored.
+	// earlier runner as errored.
 	Actions *actions.Runner
 	// Isolation, when present, is the probe of the machine's sandbox, which Facts reports (stage 2,
 	// part 12). The first Facts of a run probes, and each scan of harnesses probes again.
@@ -87,7 +87,7 @@ type RunOptions struct {
 	Labels LabelsApplier
 }
 
-// ServiceStream is the client's side of LinkService.Serve.
+// ServiceStream is the runner's side of LinkService.Serve.
 type ServiceStream interface {
 	Send(*linkv1.ServeRequest) error
 	Receive() (*linkv1.ServeResponse, error)
@@ -198,7 +198,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 			onStart: opts.OnFolderInspectionStart, afterReport: opts.AfterFolderReport,
 		})
 	}
-	r := clientRun{
+	r := runnerRun{
 		ctx: ctx, cancel: cancel, opts: opts, logger: logger, store: store,
 		announcement: newRunIdentity(store.Next()),
 	}
@@ -225,7 +225,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 			if canceled && shutdownErr == nil && closeErr == nil {
 				return RunStopped, nil
 			}
-			return runnerFailure(logger, "client_start_failed")
+			return runnerFailure(logger, "runner_start_failed")
 		}
 	}
 	r.startTests()
@@ -253,7 +253,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		_, _, scanErr = r.commands.settleScan(completion)
 	}
 	if opts.Tests != nil {
-		// The test jobs end without a report, and the next client reports them as interrupted.
+		// The test jobs end without a report, and the next runner reports them as interrupted.
 		opts.Tests.Shutdown()
 	}
 	closeErr := store.Close()
@@ -280,9 +280,9 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	return RunStopped, nil
 }
 
-// clientRun owns process-wide state. During an outage the disconnected worker
+// runnerRun owns process-wide state. During an outage the disconnected worker
 // may settle commands. The next session joins it before using commands.
-type clientRun struct {
+type runnerRun struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	opts     RunOptions
@@ -321,7 +321,7 @@ type clientRun struct {
 	removed bool
 }
 
-func (r *clientRun) startRunner() error {
+func (r *runnerRun) startRunner() error {
 	r.holdNumbering()
 	r.runnerFault = make(chan error, 1)
 	var err error
@@ -378,7 +378,7 @@ func (r *clientRun) startRunner() error {
 		return err
 	}
 	if err := r.runner.Recover(r.ctx); err != nil {
-		// An earlier agent of this machine whose supervisor is gone still runs. The client names it
+		// An earlier agent of this machine whose supervisor is gone still runs. The runner names it
 		// in one line and exits, and the agent's folder stays held.
 		var running *agents.EarlierAgentRunning
 		if errors.As(err, &running) {
@@ -404,7 +404,7 @@ func runnerFailure(logger *slog.Logger, event string) (RunOutcome, error) {
 // stop, so the log names both (issue 1792). A history fault keeps its recovery stop, because a
 // restart cannot repair the history; any other store fault joins the runner's error.
 func runnerStopFailure(logger *slog.Logger, storeErr error) (RunOutcome, error) {
-	outcome, err := runnerFailure(logger, "client_stop_failed")
+	outcome, err := runnerFailure(logger, "runner_stop_failed")
 	if storeErr == nil {
 		return outcome, err
 	}
@@ -415,7 +415,7 @@ func runnerStopFailure(logger *slog.Logger, storeErr error) (RunOutcome, error) 
 	return outcome, errors.Join(err, storeStop)
 }
 
-func (r *clientRun) shutdownRunner() error {
+func (r *runnerRun) shutdownRunner() error {
 	if r.runner == nil {
 		return nil
 	}
@@ -435,7 +435,7 @@ func isVerifiedRemoval(err error) bool {
 
 // admitAgentCommand admits a command of the runner. A command of an agent first gets its start
 // written into its receipt, so that a later process can hand it to the start's keeper again.
-func (r *clientRun) admitAgentCommand(cmd *linkv1.Command, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {
+func (r *runnerRun) admitAgentCommand(cmd *linkv1.Command, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {
 	if start := agentCommandStart(cmd); start != "" {
 		if err := r.store.markAgentCommand(cmd.GetId(), start); err != nil {
 			return nil, err
@@ -460,7 +460,7 @@ func agentCommandStart(cmd *linkv1.Command) string {
 // emitKept numbers a report of the runner. A report of a start whose keeper this process attached
 // in its recovery carries this process's run, so it waits until the process numbered its first
 // AgentStarts, which names the start as kept. The runner then tries again on the space broadcast.
-func (r *clientRun) emitKept(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) emitKept(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	if !r.inventoried.Load() {
 		if start := reportStart(event); start != "" {
 			if kept, _ := r.keptStart(start); kept {
@@ -488,7 +488,7 @@ func reportStart(event *linkv1.Event) string {
 
 // inventoryNumbered records that this process numbered its first AgentStarts, and wakes the
 // reports of kept starts that waited for it.
-func (r *clientRun) inventoryNumbered() {
+func (r *runnerRun) inventoryNumbered() {
 	if !r.inventoried.Swap(true) {
 		if r.runner != nil {
 			r.runner.InventoryNumbered()
@@ -497,7 +497,7 @@ func (r *clientRun) inventoryNumbered() {
 	}
 }
 
-func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
+func (r *runnerRun) attempt(ctx context.Context, welcomed func()) error {
 	defer r.releaseNumbering()
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -521,7 +521,7 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 	bounds := r.store.historyBounds()
 	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, bounds, r.store.fenceWrites)
 	if err != nil {
-		if errors.Is(err, errClientUpdated) {
+		if errors.Is(err, errRunnerUpdated) {
 			r.restart = true
 			r.cancel()
 			return err
@@ -579,7 +579,7 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 	return err
 }
 
-func (r *clientRun) reconcileWelcome(ctx context.Context, mark uint64, announced historyBounds) (*replay, error) {
+func (r *runnerRun) reconcileWelcome(ctx context.Context, mark uint64, announced historyBounds) (*replay, error) {
 	retireCaptures := mark > announced.last
 	if retireCaptures {
 		r.reports.mu.Lock()
@@ -603,7 +603,7 @@ func (r *clientRun) reconcileWelcome(ctx context.Context, mark uint64, announced
 	return cursor, err
 }
 
-func (r *clientRun) reconcileHistory(ctx context.Context, mark uint64) (*replay, error) {
+func (r *runnerRun) reconcileHistory(ctx context.Context, mark uint64) (*replay, error) {
 	if mark > r.store.historyBounds().last {
 		var inheritedThrough *uint64
 		if !r.prepared {
@@ -632,7 +632,7 @@ func (r *clientRun) reconcileHistory(ctx context.Context, mark uint64) (*replay,
 	return cursor, nil
 }
 
-func (r *clientRun) stopLocal(err error) {
+func (r *runnerRun) stopLocal(err error) {
 	if recoveryStoreCode(err) != "" {
 		r.store.fenceWrites()
 	}
@@ -640,7 +640,7 @@ func (r *clientRun) stopLocal(err error) {
 	r.cancel()
 }
 
-func (r *clientRun) appendReport(ctx context.Context, payload []byte) (uint64, error) {
+func (r *runnerRun) appendReport(ctx context.Context, payload []byte) (uint64, error) {
 	event, err := decodeReportCandidate(payload)
 	if err != nil {
 		return 0, errInvalidReport
@@ -648,7 +648,7 @@ func (r *clientRun) appendReport(ctx context.Context, payload []byte) (uint64, e
 	return r.appendEvent(ctx, event)
 }
 
-func (r *clientRun) appendEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
+func (r *runnerRun) appendEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
 	if r.runner != nil && linkRevision >= 3 {
 		if err := r.opts.Filter.Refresh(); err != nil {
 			return 0, ErrOutboxFull
@@ -667,7 +667,7 @@ func (r *clientRun) appendEvent(ctx context.Context, event *linkv1.Event) (uint6
 	return r.store.appendFilteredReport(ctx, r.opts.Filter, event)
 }
 
-func (r *clientRun) captureFacts() error {
+func (r *runnerRun) captureFacts() error {
 	err := r.reports.captureFacts()
 	if errors.Is(err, errReadFacts) {
 		return nil
@@ -675,7 +675,7 @@ func (r *clientRun) captureFacts() error {
 	return err
 }
 
-func (r *clientRun) startOutage() error {
+func (r *runnerRun) startOutage() error {
 	if err := r.captureFacts(); err != nil {
 		return err
 	}
@@ -700,7 +700,7 @@ func (r *clientRun) startOutage() error {
 	return nil
 }
 
-func (r *clientRun) watchOutage(ctx context.Context, ticks <-chan time.Time) error {
+func (r *runnerRun) watchOutage(ctx context.Context, ticks <-chan time.Time) error {
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
@@ -731,7 +731,7 @@ func (r *clientRun) watchOutage(ctx context.Context, ticks <-chan time.Time) err
 	return nil
 }
 
-func (r *clientRun) stopOutage() error {
+func (r *runnerRun) stopOutage() error {
 	if r.endOutage == nil {
 		return nil
 	}
@@ -740,7 +740,7 @@ func (r *clientRun) stopOutage() error {
 	return err
 }
 
-func (r *clientRun) queueResult(ctx context.Context, _ *session, result *linkv1.CommandResult) error {
+func (r *runnerRun) queueResult(ctx context.Context, _ *session, result *linkv1.CommandResult) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -751,7 +751,7 @@ func (r *clientRun) queueResult(ctx context.Context, _ *session, result *linkv1.
 	return nil
 }
 
-func (r *clientRun) reportFailure(code string) {
+func (r *runnerRun) reportFailure(code string) {
 	if r.lastReason == code {
 		return
 	}
@@ -760,11 +760,11 @@ func (r *clientRun) reportFailure(code string) {
 	case "unknown_machine":
 		r.logger.Warn("link_refused", "code", code, "message", "Enroll this machine again.")
 	case "link_revision_mismatch", "invalid_welcome_revision":
-		r.logger.Warn("link_refused", "code", code, "message", "Install a compatible client using the saved state.")
+		r.logger.Warn("link_refused", "code", code, "message", "Install a compatible runner using the saved state.")
 	case "server_key_mismatch", "certificate_key_mismatch":
 		r.logger.Warn("link_refused", "code", code, "message", "Check the server key and enroll again if it changed.")
 	case "aborted":
-		r.logger.Warn("link_disconnected", "code", code, "message", "Check for another client process using this enrollment.")
+		r.logger.Warn("link_disconnected", "code", code, "message", "Check for another runner process using this enrollment.")
 	default:
 		r.logger.Warn("link_disconnected", "code", code)
 	}
@@ -806,7 +806,7 @@ func linkFailureCode(err error) string {
 
 type storeFault struct{ err error }
 
-func (storeFault) Error() string { return "link: client.db operation failed" }
+func (storeFault) Error() string { return "link: runner.db operation failed" }
 
 func recoveryStoreCode(err error) string {
 	switch {
@@ -819,7 +819,7 @@ func recoveryStoreCode(err error) string {
 
 func stopForStore(logger *slog.Logger, err error) (RunOutcome, error) {
 	if code := recoveryStoreCode(err); code != "" {
-		logger.Error("link_stopped", "code", code, "message", "Restore the original client.db history or remove this machine and enroll again with fresh state.")
+		logger.Error("link_stopped", "code", code, "message", "Restore the original runner.db history or remove this machine and enroll again with fresh state.")
 		return RunRecoveryStop, nil
 	}
 	if errors.Is(err, ErrSequenceExhausted) {
@@ -827,12 +827,12 @@ func stopForStore(logger *slog.Logger, err error) (RunOutcome, error) {
 		return RunStopped, nil
 	}
 	if errors.Is(err, ErrStoreUnsafe) {
-		// The client command uses this error to stop service restarts until the file is repaired.
-		logger.Error("link_stopped", "code", "store_unsafe", "message", "client.db must be a regular file of this user that no other account can read or write (mode 0600).")
+		// The runner command uses this error to stop service restarts until the file is repaired.
+		logger.Error("link_stopped", "code", "store_unsafe", "message", "runner.db must be a regular file of this user that no other account can read or write (mode 0600).")
 		return RunStopped, fmt.Errorf("%s: %w", state.StoreFile, ErrStoreUnsafe)
 	}
 
-	logger.Error("link_stopped", "code", "store_failed", "message", "Could not use client.db.")
+	logger.Error("link_stopped", "code", "store_failed", "message", "Could not use runner.db.")
 	// Keep the public store errors while dropping underlying paths and details.
 	for _, known := range []error{ErrStoreFailed, ErrStoreUnsafe, ErrStoreClosed, state.ErrStoreOpen, state.ErrFolderClosed} {
 		if errors.Is(err, known) {
@@ -843,7 +843,7 @@ func stopForStore(logger *slog.Logger, err error) (RunOutcome, error) {
 }
 
 type liveSession struct {
-	run     *clientRun
+	run     *runnerRun
 	replay  *replay
 	results []*linkv1.CommandResult
 	ended   time.Time
@@ -873,7 +873,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	replaceOnApproval := false
 	// renewing ends a stream that was approved after a Welcome without a token, once a call
 	// beside the stream waits for one. It closes the request side as a restart does, sends
-	// what is queued first, and then the client dials again instead of restarting.
+	// what is queued first, and then the runner dials again instead of restarting.
 	renewing := false
 	reportFailed := make(chan error, 1)
 	var sendErr error
@@ -912,7 +912,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			l.run.store.fenceWrites()
 		}
 		if renewing && restart {
-			// The stream ended for a token. The client dials again and does not restart.
+			// The stream ended for a token. The runner dials again and does not restart.
 			restart = false
 			if !localFault && !isRevisionRefusal(err) {
 				err = errTokenRenewal
@@ -1359,7 +1359,7 @@ const (
 // runServiceStream reopens the service stream while its token and Agents role
 // remain current. A replacement stream, an invalid token or a refusal ends it.
 // Each service stream needs a connection of its own.
-func (r *clientRun) runServiceStream(ctx context.Context, token string) {
+func (r *runnerRun) runServiceStream(ctx context.Context, token string) {
 	delay := serveRetryFirst
 	for ctx.Err() == nil {
 		started := time.Now()
@@ -1393,9 +1393,9 @@ func (r *clientRun) runServiceStream(ctx context.Context, token string) {
 }
 
 // startTests gives the reporter the machine's roles, and binds the test runner of a machine with
-// the role Tests to the run's required reports (stage 2, part 11). The runner then reports the
-// jobs that a client before a restart left unfinished as interrupted.
-func (r *clientRun) startTests() {
+// the role Tests to the run's required reports (stage 2, part 11). The agent supervisor then reports the
+// jobs that a runner before a restart left unfinished as interrupted.
+func (r *runnerRun) startTests() {
 	r.reports.roles = func() (bool, bool) {
 		agents, tests, _ := r.commands.machineRoles()
 		return agents, tests

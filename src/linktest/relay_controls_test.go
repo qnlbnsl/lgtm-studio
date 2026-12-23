@@ -105,7 +105,7 @@ func pairedEvent(event *linkv1.Event) *linkv1.OpenRequest {
 
 func pairedFacts(number uint64, version string) *linkv1.Event {
 	return &linkv1.Event{Number: number, HappenedAt: timestamppb.Now(), Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{
-		Os: "Fixture", Cores: 1, ClientVersion: version,
+		Os: "Fixture", Cores: 1, RunnerVersion: version,
 	}}}
 }
 

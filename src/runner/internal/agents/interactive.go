@@ -54,7 +54,7 @@ const (
 	// nativeStatusName is the file in the agent's harness folder that holds the program's last
 	// reading of its model, its effort and its context. The program's status line replaces it.
 	nativeStatusName = "lgtm-status.json"
-	// nativeFencesFolder holds the highest writer fence that the client accepted for each agent.
+	// nativeFencesFolder holds the highest writer fence that the runner accepted for each agent.
 	nativeFencesFolder = "fences"
 )
 
@@ -167,7 +167,7 @@ func (a *nativeAdapter) offered(goos string) bool {
 	return false
 }
 
-// InteractiveHarness says whether this client can hold the harness's own program in a keeper on
+// InteractiveHarness says whether this runner can hold the harness's own program in a keeper on
 // this machine, which HarnessesFound reports as Harness.interactive.
 func InteractiveHarness(harness string) bool {
 	return nativeAdapterOf(harness).offered(runtime.GOOS)
@@ -223,7 +223,7 @@ func newSessionUUID() (string, error) {
 }
 
 // nativeTerminalRecords is the folder of the terminals' records in which the keeper registers the
-// native terminal: the client's, which a keeper learns from its handoff.
+// native terminal: the runner's, which a keeper learns from its handoff.
 func (r *Runner) nativeTerminalRecords() string {
 	if r.opts.terminalRecords != "" {
 		return r.opts.terminalRecords
@@ -267,7 +267,7 @@ func planNative(launch adapterLaunch, request *linkv1.StartAgent, checkout, guid
 //   - --session-id starts on the identifier that the keeper chose, and --resume reopens a session
 //     on the same identifier, without --fork-session.
 //   - Hooks given with --settings report the session, each prompt and the end of each turn, also
-//     with --setting-sources "" and --strict-mcp-config. Each hook runs the client program by its
+//     with --setting-sources "" and --strict-mcp-config. Each hook runs the runner program by its
 //     full path, which reaches the keeper over the hook socket (native_gate.go, rule 25).
 //   - As in an ACP session, only a managed profile enables the user source. Project and local
 //     settings stay disabled. The approved repository file travels in --append-system-prompt.
@@ -407,7 +407,7 @@ var claudeNativeHooks = []string{
 const claudeNativeGateTools = "^(Bash|Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.+)$"
 
 // claudeNativeSettings returns the settings of the program's command line. Each hook runs the
-// client program by its full path. The permission hook gets the gate's time limit in seconds, and
+// runner program by its full path. The permission hook gets the gate's time limit in seconds, and
 // its failure blocks the call. The status line writes the program's reading into the status file
 // and shows nothing.
 func claudeNativeSettings(hook nativeHookCommand, status string, apiKey, removeCredits bool) map[string]any {
@@ -677,14 +677,14 @@ func nativeText(text string) string {
 	return strings.TrimRight(out.String(), "\n")
 }
 
-// The writer fence (link StartAgent.writer_fence): the client keeps the highest fence that it
-// accepted for each agent, in a file of its own under the runner's folder.
+// The writer fence (link StartAgent.writer_fence): the runner keeps the highest fence that it
+// accepted for each agent, in a file of its own under the agent supervisor's folder.
 
 func (r *Runner) fencePath(agent string) string {
 	return filepath.Join(r.dir, nativeFencesFolder, fmt.Sprintf("%x", sha256.Sum256([]byte(agent))))
 }
 
-// acceptedFence returns the highest fence that the client accepted for the agent, or zero.
+// acceptedFence returns the highest fence that the runner accepted for the agent, or zero.
 func (r *Runner) acceptedFence(agent string) uint64 {
 	data, err := os.ReadFile(r.fencePath(agent))
 	if err != nil {

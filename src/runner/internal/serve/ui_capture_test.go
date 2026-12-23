@@ -117,7 +117,7 @@ func TestUIRuntimeDiagnostics(t *testing.T) {
 	}
 }
 
-func TestUICompareClient(t *testing.T) {
+func TestUICompareRunner(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node is unavailable")
 	}

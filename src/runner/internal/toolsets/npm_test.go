@@ -19,7 +19,7 @@ import (
 func TestRegistryExecutableComesFromVerifiedPackage(t *testing.T) {
 	// Serial. A concurrent fork can keep the extracted pnpm executable open for writing during its probe.
 	if runtime.GOOS == "windows" {
-		t.Skip("The client resolves tools inside the Linux worker on Windows.")
+		t.Skip("The runner resolves tools inside the Linux worker on Windows.")
 	}
 	var bundle bytes.Buffer
 	gz := gzip.NewWriter(&bundle)

@@ -143,7 +143,7 @@ var ErrMissing = errors.New("sandbox: no sandbox program")
 // ErrNoLimits means that the machine runs agents without limits (rule 51j).
 var ErrNoLimits = errors.New("sandbox: no limits on this machine")
 
-// The folders of the sandbox inside the client's state folder.
+// The folders of the sandbox inside the runner's state folder.
 const (
 	folderName    = "sandbox"
 	homesName     = "homes"
@@ -156,14 +156,14 @@ const (
 func Folder(state string) string { return filepath.Join(state, folderName) }
 
 // HomeFolder returns the persistent sandbox home of one agent. Its identity, rather than a
-// start, sign-in, harness or checkout, keeps the home private and stable across client restarts.
+// start, sign-in, harness or checkout, keeps the home private and stable across runner restarts.
 // The old shared sandbox/home is deliberately left untouched and is never imported.
 func HomeFolder(state, agentID string) string {
 	sum := sha256.Sum256([]byte(agentID))
 	return filepath.Join(state, folderName, homesName, hex.EncodeToString(sum[:]))
 }
 
-// GitConfigFile returns the file that the client writes at each start with the owner's Git name and
+// GitConfigFile returns the file that the runner writes at each start with the owner's Git name and
 // e-mail address. The sandbox shows it as ~/.gitconfig, read-only.
 func GitConfigFile(state string) string { return filepath.Join(state, folderName, gitConfigName) }
 

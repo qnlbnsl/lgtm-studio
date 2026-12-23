@@ -480,7 +480,7 @@ export declare type ListTests = Message<"lgtm.link.v1.ListTests"> & {
   changedPaths: string[];
 
   /**
-   * A memory-based ceiling on worker slots. Zero preserves the client setting.
+   * A memory-based ceiling on worker slots. Zero preserves the runner setting.
    *
    * @generated from field: uint32 max_parallel = 12;
    */
@@ -607,7 +607,7 @@ export declare type RunTestPart = Message<"lgtm.link.v1.RunTestPart"> & {
   soloRerun: boolean;
 
   /**
-   * A memory-based ceiling on worker slots. Zero preserves the client setting.
+   * A memory-based ceiling on worker slots. Zero preserves the runner setting.
    *
    * @generated from field: uint32 max_parallel = 16;
    */
@@ -702,7 +702,7 @@ export declare type PackTestSource = Message<"lgtm.link.v1.PackTestSource"> & {
   branch: string;
 
   /**
-   * The saved checkout, which is an attached folder. The client packs no source from a folder that
+   * The saved checkout, which is an attached folder. The runner packs no source from a folder that
    * fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
    * TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
    *

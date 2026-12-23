@@ -21,7 +21,7 @@ import (
 func TestGuardLaunchWithEntireToolsetCatalog(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
+		t.Skip("The runner builds launch plans inside the Linux worker on Windows.")
 	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

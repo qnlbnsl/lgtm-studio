@@ -15,7 +15,7 @@ import (
 // Tests of the secrets of a start's tool servers (stage 2, part 10, rules 15b to 15g).
 
 // TestStartSecretsReachOnlyTheHarnessEnvironment checks rule 15e: the guard passes a start's secrets
-// from the client's launch, never from the service's environment, and the owner's agent_environment
+// from the runner's launch, never from the service's environment, and the owner's agent_environment
 // refuses the names that they use.
 func TestStartSecretsReachOnlyTheHarnessEnvironment(t *testing.T) {
 	t.Parallel()
@@ -92,7 +92,7 @@ func TestStartSecretsAreFetchedWithinTheirBounds(t *testing.T) {
 //     environment. The companion's loader names "Missing environment variables" for a reference that
 //     the environment lacks, and the server lgtm of every start with tools already uses this form.
 //   - Codex 0.172.0 starts a tool server with an empty environment beside a short fixed list
-//     (rmcp-client/src/utils.rs, create_env_for_mcp_server) and does not expand a reference inside a
+//     (rmcp-runner/src/utils.rs, create_env_for_mcp_server) and does not expand a reference inside a
 //     value. It forwards named variables only through the keys env_vars, bearer_token_env_var and
 //     env_http_headers, which name a variable instead of holding a value. Codex therefore has no form
 //     of a value, and a document that names a secret is refused for Codex.

@@ -90,7 +90,7 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 		argv, unit = l.cap.wrap(argv)
 		env = append(withoutVariable(env, "DBUS_SESSION_BUS_ADDRESS"), l.extraEnv...)
 	}
-	// The program is found on the search path of the process, not of the client.
+	// The program is found on the search path of the process, not of the runner.
 	program := argv[0]
 	if !filepath.IsAbs(program) && !strings.ContainsRune(filepath.ToSlash(program), '/') {
 		program = lookPath(program, env)

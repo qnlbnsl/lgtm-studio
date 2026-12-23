@@ -15,7 +15,7 @@ import (
 // its running turn. A Codex adapter that does not advertise steering keeps the held-message rule:
 // the message waits for the end of the turn and begins the next turn.
 //
-// Each case starts a server, a client and the stand-in, and waits for no limit of the product.
+// Each case starts a server, a runner and the stand-in, and waits for no limit of the product.
 func TestSprintEightCodexSteering(t *testing.T) {
 	t.Parallel()
 	t.Run("RunningTurn", parallel(testSprintEightCodexSteered))

@@ -25,7 +25,7 @@ const processEncodedQueueBytes = QueueBytes - processRawQueueBytes
 // ProcessConfig is immutable and scoped to one foreground invocation.
 type ProcessConfig struct{ HelperConfig }
 
-// ProcessArgs accepts the same flags for the server and client. A destination is
+// ProcessArgs accepts the same flags for the server and runner. A destination is
 // the opt-in. Supporting environment values alone never enable shipping.
 func ProcessArgs(args []string, lookup func(string) (string, bool)) ([]string, *ProcessConfig, error) {
 	names := map[string]string{"debug": "LGTM_DEBUG_DESTINATION", "debug-pin": "LGTM_DEBUG_PIN", "debug-credential-file": "LGTM_DEBUG_CREDENTIAL_FILE", "debug-session": "LGTM_DEBUG_SESSION"}
@@ -55,7 +55,7 @@ func ProcessArgs(args []string, lookup func(string) (string, bool)) ([]string, *
 	if err != nil || e != nil || n < 1 || n > 65535 || host == "" {
 		return nil, nil, errors.New("invalid debug destination")
 	}
-	if _, err := PinnedClient(values["debug"], values["debug-pin"], false); err != nil {
+	if _, err := PinnedRunner(values["debug"], values["debug-pin"], false); err != nil {
 		return nil, nil, errors.New("invalid debug certificate pin")
 	}
 	if values["debug-credential-file"] == "" || !validID(values["debug-session"]) {
@@ -97,7 +97,7 @@ func StartProcess(cfg *ProcessConfig, secrets []string) (*ProcessProducer, error
 	if err != nil {
 		return nil, err
 	}
-	client, err := PinnedClient(cfg.Destination, cfg.Pin, false)
+	client, err := PinnedRunner(cfg.Destination, cfg.Pin, false)
 	if err != nil {
 		return nil, err
 	}

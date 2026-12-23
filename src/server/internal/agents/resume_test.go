@@ -244,7 +244,7 @@ func TestResumeStoppedBeforeStartKeepsSession(t *testing.T) {
 	resume()
 	resumed := lead
 	resumed.start = storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id = $1", lead.agent)
-	// The owner's stop reaches the client while the resumed start prepares, so the client ends it
+	// The owner's stop reaches the runner while the resumed start prepares, so the runner ends it
 	// before AgentStarted with the stop's reason.
 	f.intent(t, resumed, false, true)
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {

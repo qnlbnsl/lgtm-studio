@@ -119,7 +119,7 @@ export function workflowSample(worst = false, now = Date.now()) {
       w.name = 'Build loop (Acme)';
       for (let i = 0; w.phases.length < 14; i++) w.phases.push(create(WorkflowPhaseSchema, { id: `extra-${i}`, name: `Integration check ${i + 1}`, scope: PhaseScope.SPRINT, lane: SprintLane.REVIEW }));
       // Pad the brief's example to exercise its stated 82-character limit.
-      w.phases[4]!.name = 'Integration and contract verification across every mobile and desktop client'.padEnd(82, '.');
+      w.phases[4]!.name = 'Integration and contract verification across every mobile and desktop runner'.padEnd(82, '.');
       w.phases[4]!.steps = '';
       w.phases[4]!.blocks = Array.from({ length: 32 }, (_, i) => create(WorkflowBlockSchema, { id: `check-${i}`, name: i === 0 ? 'Q' : `Contract check ${i + 1}`, role: AgentRole.REVIEWER, steps: 'Check the contract and record the result.' }));
       w.phases[5]!.steps = 'a'.repeat(Math.round(23.9 * 1024));

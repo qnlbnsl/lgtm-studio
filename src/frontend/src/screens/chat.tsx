@@ -176,7 +176,7 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.FOLDER_CHANGED]: tx('mission.lead_failure.folder_changed'),
   [AgentFailureReason.PROCESS_ENDED]: tx('mission.lead_failure.process_ended'),
   [AgentFailureReason.CANCEL_IGNORED]: tx('mission.lead_failure.cancel_ignored'),
-  [AgentFailureReason.CLIENT_RESTARTED]: tx('mission.lead_failure.client_restarted'),
+  [AgentFailureReason.RUNNER_RESTARTED]: tx('mission.lead_failure.runner_restarted'),
   [AgentFailureReason.MACHINE_DID_NOT_ANSWER]: tx('mission.lead_failure.machine_did_not_answer'),
   [AgentFailureReason.MACHINE_REMOVED]: tx('mission.lead_failure.machine_removed'),
   [AgentFailureReason.HISTORY_RESTORED]: tx('mission.lead_failure.history_restored'),
@@ -192,7 +192,7 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
 };
 export function agentFailure(record: AgentRecord): string {
   const failure = record.failure;
-  if (failure?.beforeStart && failure.reason === AgentFailureReason.OTHER) return tx('mission.lead_failure.client_could_not_start');
+  if (failure?.beforeStart && failure.reason === AgentFailureReason.OTHER) return tx('mission.lead_failure.runner_could_not_start');
   return (failure && AGENT_FAILURE[failure.reason]) || tx('mission.lead_failure.the_agent_failed');
 }
 
@@ -330,7 +330,7 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
   const failed = view.eligibleAgent;
   const signIn = refusedAgentSignIn(failed);
   if (failed && signIn) {
-    rows.push({ kind: 'request', key: 'sign-in-refused', body: <RefusedStartNote s={s} signInId={signIn} clientId={failed.clientId} /> });
+    rows.push({ kind: 'request', key: 'sign-in-refused', body: <RefusedStartNote s={s} signInId={signIn} runnerId={failed.runnerId} /> });
   }
   if (view.eligibleAgent?.state === AgentState.WORKING) {
     rows.push({ kind: 'working', key: 'working', typing: false, text: progress ?? tx('mission.lead_rows.working'), agent, name: agent.name });
@@ -380,7 +380,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
   const request = wait && openRequests(s, { agent: agent.id })[0];
   const starting = actions.resuming || record?.state === AgentState.STARTING;
   const working = record?.state === AgentState.WORKING;
-  const machine = record && machineOf(s, record.clientId);
+  const machine = record && machineOf(s, record.runnerId);
   const disconnected = record && !isFinal(record) && (s.conn.status !== 'live' || machine?.status === 'offline');
   const lastAnswerAt = s.requests.reduce((last, r) => r.agent === agent.id ? Math.max(last, r.answeredAt ?? 0) : last, 0);
   const activity = wait ? {} : turnActivity(view, now, lastAnswerAt);
@@ -432,7 +432,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
   const place = agentTerminalPlace(s, agent);
   useTestRuns(scope, 'repositoryId' in place ? place.repositoryId : undefined);
   const browser = !readOnly && browserToolOffered() && s.conn.status === 'live' && record && !stopping &&
-    machineOf(s, record.clientId)?.status === 'online' &&
+    machineOf(s, record.runnerId)?.status === 'online' &&
     [AgentState.STARTING, AgentState.IDLE, AgentState.WORKING].includes(record.state) &&
     !(agent.role === 'chat' && !agent.project) &&
     <BrowserTool key={agent.startedAt} scope={scope} agentId={agent.id} name={agent.name}

@@ -101,7 +101,7 @@ message Command {
     ScanHarnesses scan_harnesses = 10;
     // The owner approved, renamed or removed the machine.
     SetState set_state = 11;
-    // End the client program, so that the service of its user starts it again.
+    // End the runner program, so that the service of its user starts it again.
     Restart restart = 12;
     // Read local facts about a folder.
     LookAtFolder look_at_folder = 13;
@@ -194,7 +194,7 @@ message Command {
 //   SetState, scans, restarts and declines all retain the first watermark.
 //   A replay sends the same watermark on the current attempt.
 // - An interrupted result uses the last durable number of the process that started the command,
-//   even across multiple restarts. The client saves that boundary before another process appends.
+//   even across multiple restarts. The runner saves that boundary before another process appends.
 // - Positively identified revision 1 receipts use zero. A revision 2 receipt with empty history
 //   and high-water zero may use zero. Missing or damaged revision 2 metadata is a local fault.
 message CommandResult {
@@ -206,7 +206,7 @@ message CommandResult {
   CommandOutcome outcome = 3;
   reserved 4;
   reserved "message";
-  // The durable event high-water when the client first recorded this result, including an
+  // The durable event high-water when the runner first recorded this result, including an
   // adopted mark. A repeated result keeps the recorded watermark.
   uint64 last_event_number = 5;
   // The details of a finished PushBranch. A repeated result keeps these details.
@@ -214,7 +214,7 @@ message CommandResult {
 }
 
 // CommandOutcome is how one command ended.
-// Expired and unsupported are client declines, and a wrong clock can cause a decline after the
+// Expired and unsupported are runner declines, and a wrong clock can cause a decline after the
 // command ran. The timed_out, removed and history_restored outcomes are recorded only on the
 // server. The server writes and reads them in its command ledger.
 enum CommandOutcome {
@@ -238,7 +238,7 @@ enum CommandOutcome {
 // COMMAND_OUTCOME_FAILED when its buffer refused the event.
 message ScanHarnesses {}
 
-// Restart asks the machine to end its client program, so that the service of its user starts it
+// Restart asks the machine to end its runner program, so that the service of its user starts it
 // again. COMMAND_OUTCOME_DONE means that the machine accepted the restart and recorded that before
 // it answered. The machine's next stream then comes from the new program.
 message Restart {}

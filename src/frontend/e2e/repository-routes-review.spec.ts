@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { ClientSchema, ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import {
@@ -10,9 +10,9 @@ import { passWelcome } from './support/welcome';
 
 const exact = { exact: true };
 const check = { timeout: 1800 };
-const reconnectProcedure = `/${ClientService.typeName}/${ClientService.method.reconnectClient.name}`;
-const connected = create(ClientSchema, {
-  id: 'review-worker', name: 'Route review worker', state: ClientState.ONLINE, agentLimit: 3,
+const reconnectProcedure = `/${RunnerService.typeName}/${RunnerService.method.reconnectRunner.name}`;
+const connected = create(RunnerSchema, {
+  id: 'review-worker', name: 'Route review worker', state: RunnerState.ONLINE, agentLimit: 3,
   connectedAt: timestampFromMs(Date.parse('2026-11-27T11:30:00Z')),
 });
 
@@ -72,8 +72,8 @@ reviewTest('post-4 1: watched machines offer neither reconnect nor restart', asy
     for (const status of ['Online', 'Offline'] as const) {
       await test.step(`Watch reports the machine ${status.toLowerCase()}`, async () => {
         if (status === 'Offline') {
-          server.send({ case: 'saved', value: create(ClientSchema, {
-            ...connected, state: ClientState.OFFLINE, connectedAt: undefined,
+          server.send({ case: 'saved', value: create(RunnerSchema, {
+            ...connected, state: RunnerState.OFFLINE, connectedAt: undefined,
           }) });
         }
         await expect(row.getByText(status, exact)).toBeVisible();
@@ -108,10 +108,10 @@ async function readings(page: Page, name: string) {
 
 reviewTest('post-4 2: watched machine readings preserve omitted values and measured zero', async ({ page, web }) => {
   const server = await serveRepositoryDiscovery(web, { services: [ProjectService.typeName] }, [
-    create(ClientSchema, { ...connected, id: 'no-processor', name: 'No processor reading', memoryPercent: 0 }),
-    create(ClientSchema, { ...connected, id: 'no-memory', name: 'No memory reading', cpuPercent: 0 }),
-    create(ClientSchema, { id: 'no-contact', name: 'No last contact', state: ClientState.OFFLINE }),
-    create(ClientSchema, { id: 'with-contact', name: 'Reported last contact', state: ClientState.OFFLINE,
+    create(RunnerSchema, { ...connected, id: 'no-processor', name: 'No processor reading', memoryPercent: 0 }),
+    create(RunnerSchema, { ...connected, id: 'no-memory', name: 'No memory reading', cpuPercent: 0 }),
+    create(RunnerSchema, { id: 'no-contact', name: 'No last contact', state: RunnerState.OFFLINE }),
+    create(RunnerSchema, { id: 'with-contact', name: 'Reported last contact', state: RunnerState.OFFLINE,
       lastSeen: timestampFromMs(Date.parse('2026-11-27T11:46:00Z')) }),
   ]);
   try {
@@ -161,8 +161,8 @@ reviewTest('post-4 1 and 2: sample data keeps the offline reconnect and machine 
 });
 
 reviewTest('post-4 1: an older server keeps the offline reconnect action', async ({ page, web }) => {
-  const server = await serveRepositoryDiscovery(web, { services: [] }, [create(ClientSchema, {
-    id: 'compatibility-worker', name: 'Compatibility worker', state: ClientState.OFFLINE,
+  const server = await serveRepositoryDiscovery(web, { services: [] }, [create(RunnerSchema, {
+    id: 'compatibility-worker', name: 'Compatibility worker', state: RunnerState.OFFLINE,
   })]);
   try {
     const trace = await observeWebsite(page, [web, server.origin]);

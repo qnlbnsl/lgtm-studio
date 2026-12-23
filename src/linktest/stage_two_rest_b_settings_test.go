@@ -45,7 +45,7 @@ func TestStageTwoRestBServiceSettings(t *testing.T) {
 		}))
 		restBCheckError(t, err, connect.CodeAborted, "The settings changed since you opened them.")
 
-		enrollment, err := page.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+		enrollment, err := page.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 		if err != nil {
 			t.Errorf("Could not issue the machine token: %v.", err)
 			return
@@ -144,7 +144,7 @@ func restBPush(t *testing.T, f *botPaired, folderID, workerID string, bot bool) 
 		}
 	}
 	if linkToken == "" || folderID == "" {
-		t.Fatal("The paired client did not provide an authenticated link and folder for the token request.")
+		t.Fatal("The paired runner did not provide an authenticated link and folder for the token request.")
 	}
 	req := connect.NewRequest(&linkv1.GetPushTokenRequest{FolderId: folderID})
 	req.Header().Set(sprintSevenTokenHeader, linkToken)
@@ -313,7 +313,7 @@ func restBWorkingLeadContinues(t *testing.T) {
 	env := f.server.Environment()
 	f.server.Stop(t)
 	process := restBStartServer(t, binary, f.server.URL, env)
-	f.nextWelcomed(t, "the lead's client to reconnect to the server program")
+	f.nextWelcomed(t, "the lead's runner to reconnect to the server program")
 	f.server.Clients(t)
 	about, err := settings.GetServerStatus(t.Context(), connect.NewRequest(&webv1.GetServerStatusRequest{}))
 	if err != nil || about.Msg.GetMachines() != 1 {
@@ -323,7 +323,7 @@ func restBWorkingLeadContinues(t *testing.T) {
 		return
 	}
 	restBStartServer(t, binary, f.server.URL, env)
-	f.nextWelcomed(t, "the same client to reconnect after the restart")
+	f.nextWelcomed(t, "the same runner to reconnect after the restart")
 	f.server.Clients(t)
 	f.release(t, leadStart, "continue")
 	f.waitThread(t, lead, "the existing lead's turn to continue after the restart", func(items []*webv1.ThreadItem) bool {
@@ -357,7 +357,7 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 	first := restBWorkerID(t, f.sprintNineFixture, leadStart, "first")
 	firstStart, _ := f.startAgentOf(t, first)
 	f.waitMarker(t, firstStart, "running")
-	prior := waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE).GetAgentLimit()
+	prior := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit()
 	if prior <= 1 {
 		t.Fatal("The test machine must advertise space for a lead and at least one worker.")
 	}
@@ -368,11 +368,11 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 			return cmd.GetSetState().GetState().GetRevision() > revision
 		})
 		defer delay.open()
-		if _, err := f.page.SetClientAgentLimit(t.Context(), s1RepoKeyed(&webv1.SetClientAgentLimitRequest{Id: f.id, Limit: limit})); err != nil {
+		if _, err := f.page.SetRunnerAgentLimit(t.Context(), s1RepoKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: limit})); err != nil {
 			t.Errorf("Could not set machine limit %d: %v.", limit, err)
 			return
 		}
-		page := waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+		page := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 		want := limit
 		if want == 0 {
 			want = prior
@@ -389,12 +389,12 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 					got.GetAgentLimit(), got.AgentLimit != nil, limit, limit != 0)
 			}
 			delay.open()
-			waitFor(t, 5*time.Second, "the client to acknowledge the changed standing", func() bool {
+			waitFor(t, 5*time.Second, "the runner to acknowledge the changed standing", func() bool {
 				result, ok := f.resultOf(f.leg, cmd.GetId(), cmd.GetAttempt())
 				return ok && result.outcome == commandDone
 			})
 		case <-time.After(3 * time.Second):
-			t.Errorf("Changing the machine limit to %d sent no new standing to the client.", limit)
+			t.Errorf("Changing the machine limit to %d sent no new standing to the runner.", limit)
 		}
 	}
 	checkStanding(1)
@@ -418,7 +418,7 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 	checkStanding(0)
 }
 
-// B6. Drive the real service stream directly so Git reads a real index and the client sends the
+// B6. Drive the real service stream directly so Git reads a real index and the runner sends the
 // patch to the scripted adapter. The adapter's journal proves which text became the prompt. The
 // Models settings choose the model for Git messages (docs/specs/2026-12-08-models-step-design.md).
 func TestStageTwoRestBGeneratedMessage(t *testing.T) {
@@ -448,11 +448,11 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	configure()
 	attachSprintFiveRunner(&opts, sprintSixTools(t, scripts, nil))
 	id := join(t, page, opts, server.URL)
-	// The client knows a main checkout that lies directly in its repositories folder.
+	// The runner knows a main checkout that lies directly in its repositories folder.
 	writeItemSevenSettings(t, opts.StateDir, filepath.Dir(checkout), 4)
 	approve(t, page, id, "Message generation fixture")
-	startClient(t, opts)
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	startRunner(t, opts)
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	projects := projectService(server)
 	repo := requireAddReply(t, addFolder(t.Context(), projects, id, newPairedID(), checkout), id, checkout)
 	account := setupProjectAccounts(t, server, id, false)
@@ -489,7 +489,7 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	model.models = slices.DeleteFunc(model.models, func(option itemSevenOption) bool { return option.id == sonnet })
 	scenario.Options = model.config(model.modes[0].id, model.models[0].id, "medium", model.efforts)
 	configure()
-	if _, err := page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: id})); err != nil {
+	if _, err := page.ScanRunnerHarnesses(t.Context(), keyed(&webv1.ScanRunnerHarnessesRequest{Id: id})); err != nil {
 		t.Fatal(err)
 	}
 	agents := lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)
@@ -498,7 +498,7 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 			return agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		}).GetAll().GetChoices()
 		for _, choice := range choices {
-			if choice.GetClientId() == id && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn() {
+			if choice.GetRunnerId() == id && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn() {
 				return !slices.ContainsFunc(choice.GetDescription().GetModels(), func(model *webv1.HarnessModel) bool { return model.GetId() == sonnet })
 			}
 		}

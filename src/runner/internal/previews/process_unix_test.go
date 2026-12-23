@@ -35,8 +35,8 @@ func watchParent() {
 // groupAlive says whether a process of the group remains.
 func groupAlive(group int) bool { return !errors.Is(syscall.Kill(-group, 0), syscall.ESRCH) }
 
-// G2, the client's half: a client restart stops its previews, and the next client reports each one
-// as stopped, also when the earlier client ended without its stop.
+// G2, the runner's half: a runner restart stops its previews, and the next runner reports each one
+// as stopped, also when the earlier runner ended without its stop.
 func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
 	// Serial. Crash cleanup signals the saved preview process group.
 	stateDir := t.TempDir()
@@ -53,13 +53,13 @@ func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
 	groupOne, groupTwo := first.previews[previewOne].group, first.previews[previewTwo].group
 	first.mu.Unlock()
 
-	// Both previews end with the client's end.
+	// Both previews end with the runner's end.
 	first.Shutdown()
 	if groupAlive(groupOne) || groupAlive(groupTwo) {
-		t.Fatal("the client's end left a preview running")
+		t.Fatal("the runner's end left a preview running")
 	}
 
-	// A crashed client: its preview's group is recorded and still running.
+	// A crashed runner: its preview's group is recorded and still running.
 	crashedDir := t.TempDir()
 	crashed := newRunner(t, crashedDir)
 	if outcome := crashed.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
@@ -84,7 +84,7 @@ func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
 		}
 	}
 	if groupAlive(crashedGroup) {
-		t.Fatal("the next client left the group of a crashed client's preview running")
+		t.Fatal("the next runner left the group of a crashed runner's preview running")
 	}
 }
 

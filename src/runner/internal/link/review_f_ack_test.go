@@ -48,11 +48,11 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 			}
 		}
 	})
-	oldClient := newRunLinkClient
+	oldRunner := newRunLinkClient
 	newRunLinkClient = func(enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
 		return client, nil, nil
 	}
-	t.Cleanup(func() { newRunLinkClient = oldClient })
+	t.Cleanup(func() { newRunLinkClient = oldRunner })
 
 	type interval struct{ before, after time.Time }
 	receipt := make(chan interval, 1)
@@ -107,7 +107,7 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 	acked := watchFixtureAcks(t)
 	log := new(reportLog)
 	opts := RunOptions{Server: server, Credential: credential, Folder: folder}
-	r := &clientRun{ctx: ctx, cancel: cancel, opts: opts, store: store, logger: log.logger(), announcement: newRunIdentity(store.Next())}
+	r := &runnerRun{ctx: ctx, cancel: cancel, opts: opts, store: store, logger: log.logger(), announcement: newRunIdentity(store.Next())}
 	r.reports = newReporterWithContextAppend(opts.Settings, opts.Version, opts.ScanOptions, store.appendContext, r.logger, fixtureReportProbes())
 	r.commands = newCommandHandler(store, r.reports.scanHarnesses, r.queueResult, nil, r.logger)
 	done := make(chan error, 1)

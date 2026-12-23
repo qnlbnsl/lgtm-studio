@@ -82,7 +82,7 @@ func newAttemptFixture(t *testing.T, schema string) *attemptFixture {
 func (f *attemptFixture) start(t *testing.T, signInID, machineID string, method lgtmv1.SignInMethod, folder *string) (*lgtmv1.SignInAttempt, error) {
 	t.Helper()
 	reply, err := f.service.StartMachineSignIn(t.Context(), request(f.fixture, &lgtmv1.StartMachineSignInRequest{
-		SignInId: signInID, ClientId: machineID, Method: method, LoginFolder: folder,
+		SignInId: signInID, RunnerId: machineID, Method: method, LoginFolder: folder,
 	}))
 	if err != nil {
 		return nil, err
@@ -201,7 +201,7 @@ func TestTerminalAttemptStoresTheToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartMachineSignIn failed: %v", err)
 	}
-	if attempt.GetState() != lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_STARTING || attempt.GetClientId() != studio ||
+	if attempt.GetState() != lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_STARTING || attempt.GetRunnerId() != studio ||
 		time.Until(attempt.GetExpiresAt().AsTime()) < 14*time.Minute {
 		t.Fatalf("The new attempt is %v, want starting on the machine for 15 minutes.", attempt)
 	}
@@ -352,7 +352,7 @@ func TestExistingFolderAttemptStoresTheSession(t *testing.T) {
 	}
 	states := map[string]lgtmv1.SignInMachineState{}
 	for _, m := range f.snapshot(t)[0].GetMachines() {
-		states[m.GetClientId()] = m.GetState()
+		states[m.GetRunnerId()] = m.GetState()
 	}
 	if states[studio] != lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED ||
 		states[laptop] != lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION {
@@ -473,7 +473,7 @@ func TestAttemptRefusalsAndEnds(t *testing.T) {
 	f.settleBegin(t, studio, f.link.last(t), link.OutcomeExpired)
 	f.requireState(t, claude.GetId(), lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_EXPIRED)
 
-	// A new run of the client holds no program of the earlier run.
+	// A new run of the runner holds no program of the earlier run.
 	if _, err := f.start(t, claude.GetId(), studio, terminal, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +595,7 @@ func TestDeviceCodeAttemptStoresTheSession(t *testing.T) {
 	requireCredentialRevision(1)
 	states := map[string]lgtmv1.SignInMachineState{}
 	for _, m := range f.snapshot(t)[0].GetMachines() {
-		states[m.GetClientId()] = m.GetState()
+		states[m.GetRunnerId()] = m.GetState()
 	}
 	if states[studio] != lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED ||
 		states[laptop] != lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION {

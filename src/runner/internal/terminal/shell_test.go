@@ -38,7 +38,7 @@ func newTestManager(t *testing.T, state string) *Manager {
 		t.Fatal(err)
 	}
 	return NewManager(Options{
-		StateDir: state, Helper: helper, ClientWait: time.Minute,
+		StateDir: state, Helper: helper, RunnerWait: time.Minute,
 		Env: []string{
 			"SHELL=/bin/sh", "HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"),
 			"LGTM_RUNNER_SECRET=hidden", "TERM=dumb", "PS1=$ ", "TERMINAL_TEST_HELPER=" + helper,
@@ -138,7 +138,7 @@ func (r *reader) exit(t *testing.T) int32 {
 	}
 }
 
-// TestShellRunsInAPseudoTerminal checks the rules of a shell: the SHELL of the client as a login
+// TestShellRunsInAPseudoTerminal checks the rules of a shell: the SHELL of the runner as a login
 // shell in the folder of its place, the environment without LGTM_ variables and with TERM and
 // COLORTERM, sizes from 10 to 500 columns and 5 to 300 rows, Control and C, and the exit code at
 // the end.
@@ -236,8 +236,8 @@ func TestEightTerminalsAtMost(t *testing.T) {
 	_ = attachment.Close()
 }
 
-// TestKeeperHoldsTheShellAcrossARestart checks the rule "A restart of the client keeps its
-// terminals": a second manager on the same state folder, as a restarted client, attaches the same
+// TestKeeperHoldsTheShellAcrossARestart checks the rule "A restart of the runner keeps its
+// terminals": a second manager on the same state folder, as a restarted runner, attaches the same
 // shell with its kept output. A newer attachment ends the older one, and nothing of the terminal's
 // bytes is written into the state folder.
 func TestKeeperHoldsTheShellAcrossARestart(t *testing.T) {
@@ -253,7 +253,7 @@ func TestKeeperHoldsTheShellAcrossARestart(t *testing.T) {
 
 	restarted := newTestManager(t, state)
 	if held := restarted.Recover(); held != 1 {
-		t.Fatalf("the restarted client holds %d terminals, want 1", held)
+		t.Fatalf("the restarted runner holds %d terminals, want 1", held)
 	}
 	again, err := restarted.Attach(context.Background(), "r-1", 0)
 	if err != nil {

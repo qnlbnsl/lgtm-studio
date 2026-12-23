@@ -152,8 +152,8 @@ func testPairedProjectRunGate(t *testing.T, retained bool) {
 		opts := newClient(t, new(diagnostics))
 		id := join(t, f.page, opts, f.relay.address)
 		approve(t, f.page, id, fmt.Sprintf("Projects permit holder %d", i+1))
-		startClient(t, opts)
-		receive(t, f.relay.legs, "the permit holder's real client stream")
+		startRunner(t, opts)
+		receive(t, f.relay.legs, "the permit holder's real runner stream")
 		hold := receive(t, holders, "a holder inside a server send permit")
 		if hold.machineID != id {
 			t.Fatal("The send permit belongs to a different machine.")
@@ -184,7 +184,7 @@ FROM link_commands WHERE id IN ($1,$2)`, firstOp.command, secondOp.command) || l
 	}
 
 	trace.watch.Store(true)
-	replacement := startClient(t, f.opts)
+	replacement := startRunner(t, f.opts)
 	leg := receive(t, f.relay.legs, "the replacement stream while command permits are occupied")
 	welcome := waitForWelcome(t, leg)
 	firstNumber := baseline + 1
@@ -266,7 +266,7 @@ func testPairedProjectRunGateWithFreePermit(t *testing.T) {
 	final := baseline + 3
 	finalNumber.Store(final)
 	trace.watch.Store(true)
-	replacement := startClient(t, f.opts)
+	replacement := startRunner(t, f.opts)
 	leg := receive(t, f.relay.legs, "the replacement stream with free send permits")
 	welcome := waitForWelcome(t, leg)
 	if welcome.hello.runID == oldLeg.observe().hello.runID || welcome.hello.first != final+1 || welcome.mark != baseline {
@@ -319,7 +319,7 @@ func appendPairedProjectPrefix(t *testing.T, opts runnertest.Options, baseline u
 	for i, name := range facts {
 		payloads[i] = retainedPairedEvent(t, pairedFacts(0, name))
 	}
-	withClosedClientDB(t, opts, true, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, opts, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {
 			meta, events := tx.Bucket([]byte("meta")), tx.Bucket([]byte("events"))
 			next := meta.Get([]byte("next"))

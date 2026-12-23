@@ -87,7 +87,7 @@ type addResult struct {
 }
 
 func addFolder(ctx context.Context, service lgtmv1connect.ProjectServiceClient, machineID, key, path string) addResult {
-	req := connect.NewRequest(&webv1.AddRepositoryRequest{ClientId: machineID, Path: path})
+	req := connect.NewRequest(&webv1.AddRepositoryRequest{RunnerId: machineID, Path: path})
 	req.Header().Set("Lgtm-Request-Key", key)
 	res, err := service.AddRepository(ctx, req)
 	if err != nil {
@@ -184,7 +184,7 @@ func requireAddReply(t *testing.T, got addResult, machineID, path string) *webv1
 	}
 	reply := got.reply
 	folder, repo := reply.GetFolder(), reply.GetRepository()
-	if folder.GetId() == "" || repo.GetId() == "" || folder.GetClientId() != machineID ||
+	if folder.GetId() == "" || repo.GetId() == "" || folder.GetRunnerId() != machineID ||
 		folder.GetResolvedPath() != path || len(repo.GetFolders()) != 1 || !proto.Equal(repo.GetFolders()[0], folder) {
 		t.Fatalf("Projects returned unexpected saved identities for the checkout: %v.", reply)
 	}

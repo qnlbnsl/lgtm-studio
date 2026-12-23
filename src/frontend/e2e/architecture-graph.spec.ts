@@ -1,6 +1,6 @@
 // Reading a saved Architecture graph: the system view, the way down to a file and its definitions and back, a flow
 // across a process boundary, evidence that opens the Files page at its line, a question to the dedicated
-// conversation, the place in the address, a refresh after a change, an offline client and a large area.
+// conversation, the place in the address, a refresh after a change, an offline runner and a large area.
 //
 // The website is the real build, and the server is the sample workspace of the mock server (see
 // support/architecture-site.ts). The repository `dockside` holds a saved graph from the start, so nothing here needs
@@ -653,11 +653,11 @@ test('a change in the checkout shows the stale strip, and a refresh keeps the gr
   expect(site.control.jobs()).toHaveLength(1);
 });
 
-test('an offline client leaves the graph readable, and offers no refresh', async ({ page, site }, info) => {
+test('an offline runner leaves the graph readable, and offers no refresh', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
-  site.control.set({ clientOffline: true });
-  await expect(page.locator('.archb-bar')).toContainText('Client offline');
+  site.control.set({ runnerOffline: true });
+  await expect(page.locator('.archb-bar')).toContainText('Runner offline');
   await graphDetails(page);
   const strip = page.locator('.arch-fresh');
   await expect(strip).toHaveClass(/offline/);
@@ -667,8 +667,8 @@ test('an offline client leaves the graph readable, and offers no refresh', async
   await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Import worker']);
   await select(page, 'f:worker/loop.go');
   await expect(details(page, 'Job loop')).toBeVisible();
-  await shot(page, info, 'offline-client');
-  // A reload while the client is offline shows the graph again.
+  await shot(page, info, 'offline-runner');
+  // A reload while the runner is offline shows the graph again.
   await page.reload();
   await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Import worker']);
   await graphDetails(page);
@@ -676,22 +676,22 @@ test('an offline client leaves the graph readable, and offers no refresh', async
   // The refresh says why it cannot start.
   await page.locator('.arch-fresh').getByRole('button', { name: 'Refresh', ...exact }).click();
   const form = page.getByRole('form', { name: 'Refresh the graph', ...exact });
-  await expect(form).toContainText('Workbench is offline. Connect that client to refresh.');
+  await expect(form).toContainText('Workbench is offline. Connect that runner to refresh.');
   await expect(form.getByRole('button', { name: 'Start the refresh', ...exact })).toBeDisabled();
   expect(site.control.jobs()).toEqual([]);
   expect(site.calls()).not.toContain('StartArchitectureAnalysis');
 });
 
-test('a question while the client is offline is refused with the name of the client, and the graph stays readable', async ({ page, site }, info) => {
+test('a question while the runner is offline is refused with the name of the runner, and the graph stays readable', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
-  site.control.set({ clientOffline: true });
-  await expect(page.locator('.archb-bar')).toContainText('Client offline');
+  site.control.set({ runnerOffline: true });
+  await expect(page.locator('.archb-bar')).toContainText('Runner offline');
   const form = await openConversation(page);
   const field = form.getByRole('textbox', { name: 'Question', ...exact });
   await field.fill('What happens after I approve an import?');
   await form.getByRole('button', { name: 'Ask', ...exact }).click();
-  await expect(form.getByRole('alert')).toHaveText('The client Workbench is offline, so the Architecture agent cannot answer.');
+  await expect(form.getByRole('alert')).toHaveText('The runner Workbench is offline, so the Architecture agent cannot answer.');
   // The question stays in the field, no answer arrives, and the board still opens.
   await expect(field).toHaveValue('What happens after I approve an import?');
   site.control.advance();
@@ -702,8 +702,8 @@ test('a question while the client is offline is refused with the name of the cli
     await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Import worker']);
   }
   await shot(page, info, 'offline-question');
-  // Once the client is online again, the same question is answered.
-  site.control.set({ clientOffline: false });
+  // Once the runner is online again, the same question is answered.
+  site.control.set({ runnerOffline: false });
   await form.getByRole('button', { name: 'Ask', ...exact }).click();
   await expect(form.getByRole('alert')).toHaveCount(0);
   await expect.poll(() => site.calls().filter((call) => call === 'AskArchitecture').length).toBe(2);

@@ -12,8 +12,8 @@ function setup(t, { online = true, enabled = true, account } = {}) {
   const request = async (path, options) => {
     if (path.endsWith('/WatchRepositories')) {
       const frame = Buffer.from(JSON.stringify({ all: { repositories: [{ folders: [
-        { clientId: 'remote', id: 'remote-folder' }, { clientId: 'local', id: 'bad' },
-        { clientId: 'local', id: 'ok' }, { clientId: 'local', id: 'ok' },
+        { runnerId: 'remote', id: 'remote-folder' }, { runnerId: 'local', id: 'bad' },
+        { runnerId: 'local', id: 'ok' }, { runnerId: 'local', id: 'ok' },
       ] }] } }));
       const prefix = Buffer.alloc(5);
       prefix.writeUInt32BE(frame.length, 1);
@@ -25,7 +25,7 @@ function setup(t, { online = true, enabled = true, account } = {}) {
       if (body.checkout.folderId === 'bad') throw Error('private path');
       return new Response('{}');
     }
-    assert.equal(path, '/lgtm.v1.ClientService/RecheckLocalAccounts');
+    assert.equal(path, '/lgtm.v1.RunnerService/RecheckLocalAccounts');
     assert.deepEqual(body, { id: 'local' });
     state.requests.push(options.headers['Lgtm-Request-Key']);
     return account?.(state.requests.length) ?? new Response('{}');
@@ -74,7 +74,7 @@ test('wake coalesces and retrying a lost reply reuses the same key', async t => 
   assert.equal(s.requests.length, 4);
 });
 
-test('a desktop hosting other clients does not run laptop checks', async t => {
+test('a desktop hosting other runners does not run laptop checks', async t => {
   const s = setup(t, { enabled: false });
   s.power.emit('resume');
   await sleep(25);

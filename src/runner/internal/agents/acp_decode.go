@@ -662,7 +662,7 @@ func (d *acpDecoder) ignoresField(kind acpObject, key string) bool {
 type acpStartReportProof struct {
 	session, messageType, subtype, cwd      string
 	serversClean, pluginsClean, skillsClean bool
-	// refused holds the first entries that are not built in, for the client's log (issue 1819).
+	// refused holds the first entries that are not built in, for the runner's log (issue 1819).
 	refused []acpRefusedEntry
 }
 

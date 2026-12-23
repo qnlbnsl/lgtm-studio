@@ -20,7 +20,7 @@ const maxConfigCount = 1 << 16
 // AppendConfig returns a copy of env with the settings added through GIT_CONFIG_COUNT,
 // GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>. Settings that env already holds this way keep their
 // numbers, and the new ones follow them, so a new setting wins over an earlier one of the same key.
-// A nil env means the client's own environment.
+// A nil env means the runner's own environment.
 //
 // A count in env that is not a number, or that names a key or value env does not hold, is
 // dropped with every numbered key and value, because Git would refuse to run with it.

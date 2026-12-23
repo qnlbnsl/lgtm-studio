@@ -69,7 +69,7 @@ func TestAnUnknownActionReadsAsNoAction(t *testing.T) {
 	}
 }
 
-// TestAnUnknownReportReadsAsNoReport is how a server recognizes an event from a newer client (item 4).
+// TestAnUnknownReportReadsAsNoReport is how a server recognizes an event from a newer runner (item 4).
 func TestAnUnknownReportReadsAsNoReport(t *testing.T) {
 	t.Parallel()
 	msg := newMessage(t, "lgtm.link.v1.Event")

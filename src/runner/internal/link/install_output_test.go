@@ -78,7 +78,7 @@ func TestInstallOutputSplitsAtPieceLimit(t *testing.T) {
 func TestReplayFitsAnOlderInstallPiece(t *testing.T) {
 	t.Parallel()
 	const pieceLimit = 32 << 10
-	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "client.db"), bolt.Options{})
+	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "runner.db"), bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

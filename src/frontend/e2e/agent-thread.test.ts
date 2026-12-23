@@ -6,7 +6,7 @@ import {
   AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind,
   ToolStatus, type AgentSchema, type ThreadItemSchema, type WatchThreadResponseSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, test, type Page } from '@playwright/test';
@@ -19,14 +19,14 @@ type Item = MessageInitShape<typeof ThreadItemSchema>;
 type Frame = MessageInitShape<typeof WatchThreadResponseSchema>;
 
 const entry = fileURLToPath(new URL('./support/agent-thread.probe.ts', import.meta.url));
-const machine = { id: 'thread-machine', name: 'Thread machine', state: ClientState.ONLINE };
-const folder = { id: 'thread-folder', clientId: machine.id, resolvedPath: '/fixture/thread' };
+const machine = { id: 'thread-machine', name: 'Thread machine', state: RunnerState.ONLINE };
+const folder = { id: 'thread-folder', runnerId: machine.id, resolvedPath: '/fixture/thread' };
 const repository = { id: 'thread-repo', name: 'Thread repository', mainBranch: 'main', folders: [folder] };
-const lead = { id: 'thread-lead', projectId: 'thread-project', clientId: machine.id, role: AgentRole.PROJECT_LEAD,
+const lead = { id: 'thread-lead', projectId: 'thread-project', runnerId: machine.id, role: AgentRole.PROJECT_LEAD,
   harness: 'claude', name: 'Thread lead', holdsFolder: true };
 const otherLead = { ...lead, id: 'other-lead', projectId: 'other-project' };
 const projects = [lead, otherLead].map((agent) => ({
-  id: agent.projectId, leadAgentId: agent.id, clientId: machine.id, repositoryId: repository.id,
+  id: agent.projectId, leadAgentId: agent.id, runnerId: machine.id, repositoryId: repository.id,
   folderId: folder.id, name: agent.name, goal: 'A fixture goal',
 }));
 
@@ -45,7 +45,7 @@ const note = (number: bigint, threadRevision: bigint, kind: ThreadNoteKind): Ite
 
 async function serveThreadPeer(pageOrigin: string) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
-  const machines = controlledAgentWatch(ClientService.method.watchClients);
+  const machines = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projectWatch = controlledAgentWatch(ProjectService.method.watchProjects);
   const choices = controlledAgentWatch(AgentService.method.watchHarnessChoices);
@@ -92,7 +92,7 @@ const threadTest = test.extend<{ withPeer: (scenario: (peer: Peer) => Promise<vo
           await page.evaluate((origin) => window.agentThreadProbe.connectTo(origin), peer.origin);
           await expect.poll(() => [peer.agents, peer.machines, peer.repositories, peer.projectWatch, peer.choices]
             .map(({ attempts }) => attempts.length)).toEqual([1, 1, 1, 1, 1]);
-          peer.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+          peer.machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
           peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
           peer.projectWatch.attempts[0]!.send({ change: { case: 'all', value: { projects } } });
           peer.choices.attempts[0]!.send({ change: { case: 'all', value: { choices: [] } } });

@@ -19,23 +19,23 @@ import (
 // "Paired checks"), share these helpers with the restart checks of sprints 5, 6 and 9 that the
 // design revised.
 //
-// Since stage 1, part 1, each agent runs under a keeper: a process of the client's program with the
-// role agent-keeper, in a session of its own, which outlives the client. The client's record of a
+// Since stage 1, part 1, each agent runs under a keeper: a process of the runner's program with the
+// role agent-keeper, in a session of its own, which outlives the runner. The runner's record of a
 // start names the keeper with the phase "kept". The record of the start's guard lies in the
-// keeper's folder and has the phase "guarded", as the client's own record had before. The formats
-// are the client's; a check reads them only to find the processes that it kills or watches.
+// keeper's folder and has the phase "guarded", as the runner's own record had before. The formats
+// are the runner's; a check reads them only to find the processes that it kills or watches.
 
-// survivalKeptPhase is the phase of the client's record of a start that a keeper runs.
+// survivalKeptPhase is the phase of the runner's record of a start that a keeper runs.
 const survivalKeptPhase = "kept"
 
-// survivalKeeperRole is the role of the client's program that a keeper runs.
+// survivalKeeperRole is the role of the runner's program that a keeper runs.
 const survivalKeeperRole = "agent-keeper"
 
 // survivalKeeperBudget bounds the wait for a keeper and its agent after a kill. The supervisor's
 // budget from the end of its control pipe to the proof is that of sprint 9.
 const survivalKeeperBudget = 20 * time.Second
 
-// survivalKeeperRecord is the part of the client's record of a kept start that the checks read.
+// survivalKeeperRecord is the part of the runner's record of a kept start that the checks read.
 type survivalKeeperRecord struct {
 	AgentID      string `json:"agent_id"`
 	StartID      string `json:"start_id"`
@@ -64,7 +64,7 @@ func (r survivalKeeperRecord) innerPath(stateDir string) (string, bool) {
 	return filepath.Join(r.KeeperDir, "runner", sprintNineGuardFile(r.StartID)), true
 }
 
-// survivalIsKeeper reports whether a living process runs the client's program as a keeper. Its
+// survivalIsKeeper reports whether a living process runs the runner's program as a keeper. Its
 // command line is the program followed by the role.
 func survivalIsKeeper(pid int) bool {
 	if pid <= 1 || !lifecycleProcessAlive(pid) {
@@ -94,14 +94,14 @@ func survivalKeeperOf(t *testing.T, stateDir, startID string) survivalKeeperReco
 }
 
 // survivalGuard waits for the guarded record inside a start's keeper and requires its supervisor and
-// its agent's group alive. The group was recorded by the client for this check's own agent; a check
+// its agent's group alive. The group was recorded by the runner for this check's own agent; a check
 // that fails leaves it to the cleanup, which kills it.
 func survivalGuard(t *testing.T, stateDir, startID string) sprintNineGuardRecord {
 	t.Helper()
 	keeper := survivalKeeperOf(t, stateDir, startID)
 	path, ok := keeper.innerPath(stateDir)
 	if !ok {
-		t.Fatal("The kept record of the start names a keeper folder outside the client's state folder.")
+		t.Fatal("The kept record of the start names a keeper folder outside the runner's state folder.")
 	}
 	var record sprintNineGuardRecord
 	waitFor(t, survivalKeeperBudget, "the guarded record inside the keeper", func() bool {
@@ -121,7 +121,7 @@ func survivalGuard(t *testing.T, stateDir, startID string) sprintNineGuardRecord
 }
 
 // killSurvivalKeeper kills the keeper of a start with SIGKILL, as a crash does, and waits until the
-// keeper is gone. Its supervisor then ends the agent's group, as it did when a client died before
+// keeper is gone. Its supervisor then ends the agent's group, as it did when a runner died before
 // stage 1. Only a process that the start's record names, and that runs as a keeper, is signalled.
 func killSurvivalKeeper(t *testing.T, stateDir, startID string) survivalKeeperRecord {
 	t.Helper()

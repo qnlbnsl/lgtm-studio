@@ -43,8 +43,8 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
   const [failure, fail] = useState('');
   const starting = useRef<{ id: string; command: string } | undefined>(undefined);
   const machines = s.machines.filter((m) => m.status !== 'pairing');
-  const clientId = client || machines.find((m) => m.status === 'online')?.id || '';
-  const machine = machines.find((m) => m.id === clientId);
+  const runnerId = client || machines.find((m) => m.status === 'online')?.id || '';
+  const machine = machines.find((m) => m.id === runnerId);
   const command = launchCommand(claude, resume, session.trim());
   const rows = terminals.terminalList();
   const sessions = rows?.filter((x) => isOwnerChat(x) && x.state === terminals.TerminalState.OPEN);
@@ -52,8 +52,8 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
   const settings = settingsOffered() ? serviceSettings() : undefined;
   const blocked = !!settings && !settings.settings.terminalsEnabled;
   useLayoutEffect(() => {
-    if (active && !client && clientId) choose(clientId);
-  }, [active, client, clientId]);
+    if (active && !client && runnerId) choose(runnerId);
+  }, [active, client, runnerId]);
   const busy = useRef(false);
   const generation = useRef(0);
   useLayoutEffect(() => () => {
@@ -69,10 +69,10 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
     fail('');
     try {
       const name = ownerChatPrefix + (claude ? 'Claude' : 'Codex') + ' · ' + crypto.getRandomValues(new Uint32Array(1))[0]!.toString(16);
-      const terminal = await terminals.openTerminal({ clientId }, name, 96, 32);
+      const terminal = await terminals.openTerminal({ runnerId }, name, 96, 32);
       if (!scope.isCurrent() || generation.current !== attempt) return;
-      if (!terminal || terminal.clientId !== clientId || terminal.agentId || terminal.name !== name ||
-        terminal.place?.place.case !== 'clientId' || terminal.place.place.value !== clientId || rows.some((x) => x.id === terminal.id)) {
+      if (!terminal || terminal.runnerId !== runnerId || terminal.agentId || terminal.name !== name ||
+        terminal.place?.place.case !== 'runnerId' || terminal.place.place.value !== runnerId || rows.some((x) => x.id === terminal.id)) {
         fail(t('super.failed'));
         return;
       }
@@ -90,7 +90,7 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
     <div class="row studio-workspace">
       <button class="btn sm" onClick={() => { starting.current = undefined; confirmEnd(''); select(''); }}>{t('super.sessions')}</button>
       <span class="grow truncate">{current.name}</span>
-      <strong class="truncate">{machines.find((m) => m.id === current.clientId)?.name}</strong>
+      <strong class="truncate">{machines.find((m) => m.id === current.runnerId)?.name}</strong>
       {gap === current.id && <span role="img" class="faint" aria-label={t('terminals.output_lost')} title={t('terminals.output_lost')}>
         <Icon name="history" size={15} />
       </span>}
@@ -124,8 +124,8 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
     <p>{t('super.explain')}</p>
     <fieldset disabled={pending}>
       <label class="field"><span class="label">{t('chat.aside.machine')}</span>
-        <select class="select" value={clientId} onChange={(e) => choose(e.currentTarget.value)}>
-          {!machine && <option disabled value={clientId}>{t('chats.global.missing')}</option>}
+        <select class="select" value={runnerId} onChange={(e) => choose(e.currentTarget.value)}>
+          {!machine && <option disabled value={runnerId}>{t('chats.global.missing')}</option>}
           {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
         </select>
       </label>
@@ -151,7 +151,7 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
     {!!sessions?.length && <div class="studio-history">
       <h3>{t('super.sessions')}</h3>
       {sessions.map((x) => <button class="studio-history-row" key={x.id} disabled={pending} onClick={() => { starting.current = undefined; fail(''); select(x.id); }}>
-        <span class="truncate">{x.name}</span><span class="muted truncate">{machines.find((m) => m.id === x.clientId)?.name}</span>
+        <span class="truncate">{x.name}</span><span class="muted truncate">{machines.find((m) => m.id === x.runnerId)?.name}</span>
       </button>)}
     </div>}
   </div>;

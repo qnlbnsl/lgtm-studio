@@ -10,7 +10,7 @@ import { sampleModels } from './models.ts';
 import { clone, create } from '@bufbuild/protobuf';
 import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
-import { ClientSchema, ClientService, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerService, RunnerState, FailedRunnerRequestKind, type Runner } from '@lgtm/api/runners';
 import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
 import { PreviewService, PreviewState, type Preview, type WatchPreviewsResponse } from '@lgtm/api/preview';
 import { ProjectService, type WatchRepositoriesResponse } from '@lgtm/api/projects';
@@ -23,7 +23,7 @@ import { WorkflowService } from '@lgtm/api/workflows';
 import { sampleWorkflows } from './workflows.ts';
 import { registerBoard } from './board.ts';
 import { sampleProjects } from './identifiers.ts';
-import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories, sampleWebsiteSettings } from './sample.ts';
+import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleRunners, sampleJoiner, samplePreviews, sampleRepositories, sampleWebsiteSettings } from './sample.ts';
 import { interactiveSample, interactiveServices, registerInteractiveSample } from './interactive.ts';
 import { listFolders, registerFolderCalls, registerGitHubSignIn, scanFolders, setUpRepository, trackRepository } from './onboarding.ts';
 
@@ -74,7 +74,7 @@ const SESSION = 'sample-session';
 const TOKEN_LIFE = 10 * 60_000;
 const FAILED_REQUEST_LIFE = 10 * 60_000;
 
-type ClientChange = { case: 'all'; value: { clients: Client[] } } | { case: 'saved'; value: Client } | { case: 'removedId'; value: string };
+type RunnerChange = { case: 'all'; value: { runners: Runner[] } } | { case: 'saved'; value: Runner } | { case: 'removedId'; value: string };
 interface Token { id: string; secret: string; expiresAt: number; used: boolean }
 type MapInit = Omit<CodebaseMap, '$typeName' | '$unknown'>;
 const FRAME_LIFE = 10 * 60_000;
@@ -85,12 +85,12 @@ export function createEngine(options: EngineOptions = {}) {
   const addons = sampleAddonServices(options.freshAddons ?? false);
   const workflows = sampleWorkflows(options.worst ?? (options.inPage === true && typeof location !== 'undefined' && new URLSearchParams(location.search).get('data') === 'worst'));
   let pageSignedIn = options.signedIn ?? false;
-  const clients = new Map<string, Client>(sampleClients(Date.now()).map((c) => [c.id, c]));
+  const clients = new Map<string, Runner>(sampleRunners(Date.now()).map((c) => [c.id, c]));
   // The interactive sample: a lead and a builder whose program waits at a dialog in its terminal (issue 1931).
   const interactive = options.interactive ? interactiveSample() : undefined;
-  if (interactive) clients.set(interactive.machine.id, create(ClientSchema, interactive.machine));
+  if (interactive) clients.set(interactive.machine.id, create(RunnerSchema, interactive.machine));
   const tokens = new Map<string, Token>();
-  const watchers = new Set<(change: ClientChange) => void>();
+  const watchers = new Set<(change: RunnerChange) => void>();
   let n = 0;
   const id = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(n++).toString(36)}`;
   const later = (ms: number, run: () => void) => { if (pace === 0) run(); else setTimeout(run, ms * pace); };
@@ -173,52 +173,52 @@ export function createEngine(options: EngineOptions = {}) {
     test: 'A test run of the repository has not ended.',
   };
 
-  const tell = (change: ClientChange) => { for (const w of watchers) w(change); };
+  const tell = (change: RunnerChange) => { for (const w of watchers) w(change); };
   const failedRequestTimers = new Map<string, Map<string, ReturnType<typeof setTimeout>>>();
-  const clearFailedRequestTimers = (clientId: string, retained: Client['failedRequests'] = []) => {
-    const timers = failedRequestTimers.get(clientId);
+  const clearFailedRequestTimers = (runnerId: string, retained: Runner['failedRequests'] = []) => {
+    const timers = failedRequestTimers.get(runnerId);
     if (!timers) return;
     for (const [requestId, timer] of timers) {
       if (retained.some((request) => request.id === requestId)) continue;
       clearTimeout(timer);
       timers.delete(requestId);
     }
-    if (timers.size === 0) failedRequestTimers.delete(clientId);
+    if (timers.size === 0) failedRequestTimers.delete(runnerId);
   };
-  const save = (c: Client) => {
+  const save = (c: Runner) => {
     clearFailedRequestTimers(c.id, c.failedRequests);
     clients.set(c.id, c);
-    tell({ case: 'saved', value: clone(ClientSchema, c) });
+    tell({ case: 'saved', value: clone(RunnerSchema, c) });
   };
-  for (const { id: clientId, failedRequests } of clients.values()) {
+  for (const { id: runnerId, failedRequests } of clients.values()) {
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     for (const failed of failedRequests) {
       if (!failed.failedAt) continue;
       const deadline = timestampMs(failed.failedAt) + FAILED_REQUEST_LIFE;
       const timer = setTimeout(() => {
-        const current = clients.get(clientId);
+        const current = clients.get(runnerId);
         if (!current?.failedRequests.some((request) => request.id === failed.id)) return;
-        const updated = clone(ClientSchema, current);
+        const updated = clone(RunnerSchema, current);
         updated.failedRequests = updated.failedRequests.filter((request) => request.id !== failed.id);
         save(updated);
       }, Math.max(0, deadline - Date.now()));
       timer.unref?.();
       timers.set(failed.id, timer);
     }
-    if (timers.size > 0) failedRequestTimers.set(clientId, timers);
+    if (timers.size > 0) failedRequestTimers.set(runnerId, timers);
   }
-  const need = (clientId: string): Client => {
-    const c = clients.get(clientId);
-    if (!c) throw new ConnectError(`No client has the id "${clientId}".`, Code.NotFound);
+  const need = (runnerId: string): Runner => {
+    const c = clients.get(runnerId);
+    if (!c) throw new ConnectError(`No runner has the id "${runnerId}".`, Code.NotFound);
     return c;
   };
 
-  // The name a client may take: not empty, and not the name of another approved client.
-  const uniqueName = (clientId: string, typed: string): string => {
+  // The name a runner may take: not empty, and not the name of another approved runner.
+  const uniqueName = (runnerId: string, typed: string): string => {
     const name = typed.trim();
-    if (!name) throw new ConnectError('A client needs a name.', Code.InvalidArgument);
-    const taken = [...clients.values()].some((x) => x.id !== clientId && x.state !== ClientState.WAITING_FOR_APPROVAL && x.name.toLowerCase() === name.toLowerCase());
-    if (taken) throw new ConnectError(`A client is already named "${name}".`, Code.AlreadyExists);
+    if (!name) throw new ConnectError('A runner needs a name.', Code.InvalidArgument);
+    const taken = [...clients.values()].some((x) => x.id !== runnerId && x.state !== RunnerState.WAITING_FOR_APPROVAL && x.name.toLowerCase() === name.toLowerCase());
+    if (taken) throw new ConnectError(`A runner is already named "${name}".`, Code.AlreadyExists);
     return name;
   };
 
@@ -310,12 +310,12 @@ export function createEngine(options: EngineOptions = {}) {
       if (!ctx.signal.aborted) await new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }));
     });
 
-    router.service(ClientService, {
-      async *watchClients(_req, ctx) {
+    router.service(RunnerService, {
+      async *watchRunners(_req, ctx) {
         needSession(ctx);
-        const queue: ClientChange[] = [{ case: 'all', value: { clients: [...clients.values()].map((c) => clone(ClientSchema, c)) } }];
+        const queue: RunnerChange[] = [{ case: 'all', value: { runners: [...clients.values()].map((c) => clone(RunnerSchema, c)) } }];
         let wake = () => {};
-        const push = (change: ClientChange) => { queue.push(change); wake(); };
+        const push = (change: RunnerChange) => { queue.push(change); wake(); };
         const stop = () => wake();
         watchers.add(push);
         ctx.signal.addEventListener('abort', stop);
@@ -329,11 +329,11 @@ export function createEngine(options: EngineOptions = {}) {
           ctx.signal.removeEventListener('abort', stop);
         }
       },
-      createClientToken(_req, ctx) {
+      createRunnerToken(_req, ctx) {
         needSession(ctx);
         const token: Token = { id: id('token'), secret: secret(), expiresAt: Date.now() + TOKEN_LIFE, used: false };
         tokens.set(token.id, token);
-        // The sample has no real client. A made-up one uses the token a moment later.
+        // The sample has no real runner. A made-up one uses the token a moment later.
         later(3200, () => {
           const t = tokens.get(token.id);
           if (!t || t.used || t.expiresAt < Date.now()) return;
@@ -342,46 +342,46 @@ export function createEngine(options: EngineOptions = {}) {
         });
         return { tokenId: token.id, token: token.secret, expiresAt: timestampFromMs(token.expiresAt) };
       },
-      revokeClientToken(req, ctx) {
+      revokeRunnerToken(req, ctx) {
         needSession(ctx);
         tokens.delete(req.tokenId);
-        // A client that already used the token and still waits is refused with it.
-        for (const c of clients.values()) if (c.tokenId === req.tokenId && c.state === ClientState.WAITING_FOR_APPROVAL) { clients.delete(c.id); tell({ case: 'removedId', value: c.id }); }
+        // A runner that already used the token and still waits is refused with it.
+        for (const c of clients.values()) if (c.tokenId === req.tokenId && c.state === RunnerState.WAITING_FOR_APPROVAL) { clients.delete(c.id); tell({ case: 'removedId', value: c.id }); }
         return {};
       },
-      approveClient(req, ctx) {
+      approveRunner(req, ctx) {
         needSession(ctx);
         const c = need(req.id);
-        if (c.state !== ClientState.WAITING_FOR_APPROVAL) throw new ConnectError(`${c.name} does not wait for approval.`, Code.FailedPrecondition);
+        if (c.state !== RunnerState.WAITING_FOR_APPROVAL) throw new ConnectError(`${c.name} does not wait for approval.`, Code.FailedPrecondition);
         const name = uniqueName(c.id, req.name);
         tokens.delete(c.tokenId);
-        const joined = clone(ClientSchema, c);
-        Object.assign(joined, { name, state: ClientState.JOINING, tokenId: '' });
+        const joined = clone(RunnerSchema, c);
+        Object.assign(joined, { name, state: RunnerState.JOINING, tokenId: '' });
         save(joined);
         later(2600, () => {
           const now = clients.get(joined.id);
-          if (!now || now.state !== ClientState.JOINING) return;
-          const ready = clone(ClientSchema, now);
-          Object.assign(ready, { state: ClientState.ONLINE, cpuPercent: 7, memoryPercent: 28, harnessesScanned: true, lastSeen: timestampFromMs(Date.now()) });
+          if (!now || now.state !== RunnerState.JOINING) return;
+          const ready = clone(RunnerSchema, now);
+          Object.assign(ready, { state: RunnerState.ONLINE, cpuPercent: 7, memoryPercent: 28, harnessesScanned: true, lastSeen: timestampFromMs(Date.now()) });
           ready.harnesses = [{ $typeName: 'lgtm.v1.InstalledHarness', harness: 'claude', version: '2.4.1' }, { $typeName: 'lgtm.v1.InstalledHarness', harness: 'codex' }];
           save(ready);
         });
-        return { client: clone(ClientSchema, joined) };
+        return { runner: clone(RunnerSchema, joined) };
       },
-      renameClient(req, ctx) {
+      renameRunner(req, ctx) {
         needSession(ctx);
         const c = need(req.id); const name = uniqueName(c.id, req.name);
-        const renamed = clone(ClientSchema, c); renamed.name = name;
+        const renamed = clone(RunnerSchema, c); renamed.name = name;
         save(renamed);
         return {};
       },
-      scanClientHarnesses(req, ctx) {
+      scanRunnerHarnesses(req, ctx) {
         needSession(ctx);
         const c = need(req.id);
-        if (c.state !== ClientState.ONLINE) throw new ConnectError(`${c.name} is not online.`, Code.FailedPrecondition);
-        // The sample's clients find the same harnesses every time.
-        const scanned = clone(ClientSchema, c);
-        scanned.failedRequests = scanned.failedRequests.filter((request) => request.kind !== FailedClientRequestKind.SCAN_HARNESSES);
+        if (c.state !== RunnerState.ONLINE) throw new ConnectError(`${c.name} is not online.`, Code.FailedPrecondition);
+        // The sample's runners find the same harnesses every time.
+        const scanned = clone(RunnerSchema, c);
+        scanned.failedRequests = scanned.failedRequests.filter((request) => request.kind !== FailedRunnerRequestKind.SCAN_HARNESSES);
         save(scanned);
         return {};
       },
@@ -389,20 +389,20 @@ export function createEngine(options: EngineOptions = {}) {
         needSession(ctx);
         throw new ConnectError('Local account checks require the desktop server.', Code.Unimplemented);
       },
-      reconnectClient(req, ctx) {
+      reconnectRunner(req, ctx) {
         needSession(ctx);
         const c = need(req.id);
-        if (c.state !== ClientState.OFFLINE) throw new ConnectError(`${c.name} is not offline.`, Code.FailedPrecondition);
+        if (c.state !== RunnerState.OFFLINE) throw new ConnectError(`${c.name} is not offline.`, Code.FailedPrecondition);
         later(1500, () => {
           const now = clients.get(c.id);
-          if (!now || now.state !== ClientState.OFFLINE) return;
-          const back = clone(ClientSchema, now);
-          Object.assign(back, { state: ClientState.ONLINE, cpuPercent: 9, memoryPercent: 31, lastSeen: timestampFromMs(Date.now()), connectedAt: timestampFromMs(Date.now()) });
+          if (!now || now.state !== RunnerState.OFFLINE) return;
+          const back = clone(RunnerSchema, now);
+          Object.assign(back, { state: RunnerState.ONLINE, cpuPercent: 9, memoryPercent: 31, lastSeen: timestampFromMs(Date.now()), connectedAt: timestampFromMs(Date.now()) });
           save(back);
         });
         return {};
       },
-      removeClient(req, ctx) {
+      removeRunner(req, ctx) {
         needSession(ctx);
         const c = need(req.id);
         if (c.hostsServer) throw new ConnectError('The machine that runs the server cannot be removed.', Code.FailedPrecondition);
@@ -522,18 +522,18 @@ export function createEngine(options: EngineOptions = {}) {
         if (!Number.isInteger(req.port) || req.port < 1 || req.port > 65535) throw new ConnectError('The port is a number from 1 to 65535.', Code.InvalidArgument);
         const list = previewsOf(projectId);
         if (list.some((x) => x.id !== old?.id && x.name.toLowerCase() === name.toLowerCase())) throw new ConnectError(`Another preview is named "${name}".`, Code.AlreadyExists);
-        const machine = req.clientId ? need(req.clientId) : undefined;
+        const machine = req.runnerId ? need(req.runnerId) : undefined;
         if (old) {
-          const moved = old.command !== command || old.port !== req.port || (machine && machine.id !== old.clientId);
+          const moved = old.command !== command || old.port !== req.port || (machine && machine.id !== old.runnerId);
           old.name = name; old.command = command; old.port = req.port;
-          if (machine) { old.clientId = machine.id; old.clientName = machine.name; }
+          if (machine) { old.runnerId = machine.id; old.runnerName = machine.name; }
           // The command that runs is the old one, so the preview stops and its addresses end.
           if (moved && old.state !== PreviewState.STOPPED) { old.state = PreviewState.STOPPED; old.error = ''; delete old.startedAt; for (const [frameId, f] of frames) if (f.preview === old.id) frames.delete(frameId); }
           previewSaved(old);
           return { preview: { ...old } };
         }
         const first = list[0];
-        const made: Preview = { $typeName: 'lgtm.v1.Preview', id: id('pv'), ...idsOf(projectId), name, command, port: req.port, clientId: machine?.id ?? first?.clientId ?? '', clientName: machine?.name ?? first?.clientName ?? '', branch: first?.branch ?? '', state: PreviewState.STOPPED, error: '' };
+        const made: Preview = { $typeName: 'lgtm.v1.Preview', id: id('pv'), ...idsOf(projectId), name, command, port: req.port, runnerId: machine?.id ?? first?.runnerId ?? '', runnerName: machine?.name ?? first?.runnerName ?? '', branch: first?.branch ?? '', state: PreviewState.STOPPED, error: '' };
         list.push(made); previewSaved(made);
         return { preview: { ...made } };
       },

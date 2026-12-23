@@ -9,7 +9,7 @@ import (
 // AgentEnded, so an AgentStartFailed with it was dropped, and the agent's release was never
 // applied (finding m1 of the conformance review of full survival). A start that had not started
 // when the machine restarted is still reported as AgentStartFailed.
-func TestRecoveryReportsClientUpdatedAsAnEnd(t *testing.T) {
+func TestRecoveryReportsRunnerUpdatedAsAnEnd(t *testing.T) {
 	t.Parallel()
 	r := &Runner{dir: t.TempDir()}
 	// A record that a keeper wrote, with no report of it taken by any client.
@@ -20,7 +20,7 @@ func TestRecoveryReportsClientUpdatedAsAnEnd(t *testing.T) {
 	if !record.kept() || r.readTaken(record) != 0 {
 		t.Fatal("the record is not a kept start without a taken report")
 	}
-	if evidence := r.recoveryEvidence(record, reasonClientUpdated); evidence.Reason != reasonClientUpdated || evidence.BeforeStart {
+	if evidence := r.recoveryEvidence(record, reasonRunnerUpdated); evidence.Reason != reasonRunnerUpdated || evidence.BeforeStart {
 		t.Fatalf("the recovery named %+v for a keeper of another protocol version, want AgentEnded with client updated", evidence)
 	}
 	if evidence := r.recoveryEvidence(record, reasonMachineRestarted); evidence.Reason != reasonMachineRestarted || !evidence.BeforeStart {

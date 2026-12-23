@@ -24,7 +24,7 @@ trap 'exit 143' TERM
 
 export LGTM_UI_NODE_MODULES="$PWD/node_modules"
 # The review service fetches a keyed frame from the loopback-only test server.
-# Run the repository service with the same installed Chromium as the capture client.
+# Run the repository service with the same installed Chromium as the capture runner.
 mkdir "$scratch/node_modules"
 core=$(node -p 'const req = require("node:module").createRequire;
   const test = req(require.resolve("@playwright/test"));

@@ -19,11 +19,11 @@ import (
 // resumes the agents by themselves").
 //
 // A working lead, an idle worker and a message to the lead that waited for its delivery are left.
-// Every process of the client, of the keepers and of the agents is killed, and the boot identity in
-// the client's records is changed, as a restart of the machine does. The client has no test hook
+// Every process of the runner, of the keepers and of the agents is killed, and the boot identity in
+// the runner's records is changed, as a restart of the machine does. The runner has no test hook
 // for its boot identity, so the check rewrites the records after the kill.
 //
-//   - Resumed (V6): after the start of the client, the lead works in a resumed session whose first
+//   - Resumed (V6): after the start of the runner, the lead works in a resumed session whose first
 //     turn opens with the fixed message of a restart and then the waiting message, which starts
 //     with the line that says it may be a repeat (issue 194). The worker is idle in its resumed
 //     session, with its worktree kept. The lead receives no notice of the
@@ -83,7 +83,7 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 		f.describe(t, false)
 	}
 
-	// The machine restarts. Each process was recorded by the client for this check's own agents.
+	// The machine restarts. Each process was recorded by the runner for this check's own agents.
 	var keepers []survivalKeeperRecord
 	var guards []sprintNineGuardRecord
 	for _, start := range []string{leadStart, workerStart} {
@@ -95,8 +95,8 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 		_ = unix.Kill(guards[index].SupervisorPID, unix.SIGKILL)
 		_ = unix.Kill(-guards[index].GroupID, unix.SIGKILL)
 	}
-	receive(t, f.proc.done, "the killed client to exit")
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.proc.done, "the killed runner to exit")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	for index := range keepers {
 		waitFor(t, survivalKeeperBudget, "every process of the agents to end", func() bool {
 			return !lifecycleProcessAlive(keepers[index].KeeperPID) && !lifecycleProcessAlive(guards[index].SupervisorPID) &&
@@ -105,7 +105,7 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 	}
 	survivalNewBoot(t, f.opts.StateDir)
 	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the stream of the client after the restart of the machine")
+	f.leg = f.nextWelcomed(t, "the stream of the runner after the restart of the machine")
 
 	for _, id := range []string{lead, worker} {
 		f.log.wait(t, sprintSixWait, "the agent to fail as machine restarted", id, func(agent *webv1.Agent) bool {
@@ -200,9 +200,9 @@ func testSurvivalResumedByItself(t *testing.T, f *sprintNineFixture, lead, worke
 	}
 }
 
-// survivalNewBoot rewrites the boot identity in the client's records of its starts, and in the
+// survivalNewBoot rewrites the boot identity in the runner's records of its starts, and in the
 // records of the guards inside the keepers' folders, as a restart of the machine changes it. Only
-// the two fields of the boot change. The records keep their mode, and the client reads them as
+// the two fields of the boot change. The records keep their mode, and the runner reads them as
 // records of an earlier boot.
 func survivalNewBoot(t *testing.T, stateDir string) {
 	t.Helper()
@@ -214,7 +214,7 @@ func survivalNewBoot(t *testing.T, stateDir string) {
 		data, err := os.ReadFile(path)
 		var record map[string]json.RawMessage
 		if err != nil || json.Unmarshal(data, &record) != nil {
-			t.Fatal("Could not read a record of the client's runner.")
+			t.Fatal("Could not read a record of the runner's runner.")
 		}
 		for _, field := range []string{"keeper_boot", "boot_identity"} {
 			var boot string
@@ -224,10 +224,10 @@ func survivalNewBoot(t *testing.T, stateDir string) {
 			}
 		}
 		if data, err = json.Marshal(record); err != nil || os.WriteFile(path, data, 0o600) != nil {
-			t.Fatal("Could not write a record of the client's runner.")
+			t.Fatal("Could not write a record of the runner's runner.")
 		}
 	}
 	if changed == 0 {
-		t.Fatal("No record of the client's runner named a boot.")
+		t.Fatal("No record of the runner's runner named a boot.")
 	}
 }

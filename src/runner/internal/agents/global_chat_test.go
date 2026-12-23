@@ -84,7 +84,7 @@ func TestGlobalChatRejectsRedirectedOrOccupiedScratch(t *testing.T) {
 func TestGlobalChatSandboxExcludesOwnerAndRepository(t *testing.T) {
 	t.Parallel()
 	layout := newSandboxTestLayout(t)
-	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: "/usr/bin/true"})
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, RunnerProgram: "/usr/bin/true"})
 	iso.record(sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Program: "/bin/sh", Nested: []string{codexHarness}})
 	request := globalChatRequest()
 	request.Harness = codexHarness
@@ -389,11 +389,11 @@ func TestArchitectureChatKeepsScopeAtHandover(t *testing.T) {
 
 // TestArchitectureChatGuardLaunch checks the guard's view of the launch. A global chat has no tool
 // server. The dedicated Architecture agent's chat has exactly the tool server of its start: the
-// client program in the role tools on the socket that the sandbox shows.
+// runner program in the role tools on the socket that the sandbox shows.
 func TestArchitectureChatGuardLaunch(t *testing.T) {
 	t.Parallel()
 	if !nativeAgentExecution {
-		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
+		t.Skip("The runner builds launch plans inside the Linux worker on Windows.")
 	}
 	const program, client, socket = "/fixture/sandbox", "/fixture/lgtm-runner", "/fixture/k/t.sock"
 	ticket := strings.Repeat("ab", toolsSecretBytes)
@@ -405,7 +405,7 @@ func TestArchitectureChatGuardLaunch(t *testing.T) {
 	architecture := func() adapterLaunch {
 		launch := plain()
 		launch.Tools = &acpToolServer{Command: client, Args: []string{ToolsRole, socket}, Ticket: ticket}
-		launch.Sandbox.ArchitectureTools, launch.Sandbox.ClientProgram, launch.Sandbox.ToolSocket = true, client, socket
+		launch.Sandbox.ArchitectureTools, launch.Sandbox.RunnerProgram, launch.Sandbox.ToolSocket = true, client, socket
 		return launch
 	}
 	if !validSandboxLaunch(plain()) || !validSandboxLaunch(architecture()) {
@@ -445,7 +445,7 @@ func TestArchitectureChatGuardLaunch(t *testing.T) {
 			t.Errorf("the guard accepted %s", name)
 		}
 	}
-	// An ordinary global chat still gets no tool server and no client program for one.
+	// An ordinary global chat still gets no tool server and no runner program for one.
 	for name, change := range map[string]func(*adapterLaunch){
 		"a tool server": func(l *adapterLaunch) {
 			l.Tools = &acpToolServer{Command: client, Args: []string{ToolsRole, socket}, Ticket: ticket}

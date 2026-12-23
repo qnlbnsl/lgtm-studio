@@ -19,7 +19,7 @@ func TestServerSelectedArtifactIsInstalledAtomically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := managedClient{path: path, file: info}
+	client := managedRunner{path: path, file: info}
 	next := []byte("server release")
 	sum := sha256.Sum256(next)
 	if err = client.replace(bytes.NewReader(next[:4]), sum[:]); err == nil {

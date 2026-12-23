@@ -12,7 +12,7 @@ import (
 // a harness is Codex reads the profile instead. A harness without a profile is refused at every
 // entry, and no harness falls back to Claude Code's profile. The empty name stays Claude Code's.
 
-// harnessProfile is the one row of the client that says everything about one harness. A field left
+// harnessProfile is the one row of the runner that says everything about one harness. A field left
 // at its zero value means that the harness has no such behaviour, never that it behaves as Claude
 // Code does.
 type harnessProfile struct {
@@ -134,7 +134,7 @@ func knownHarness(name string) bool {
 	return name != "" && harnessProfileOf(name) != nil
 }
 
-// KnownHarness reports whether the client can describe and start the named harness. The link
+// KnownHarness reports whether the runner can describe and start the named harness. The link
 // refuses a description of any other harness.
 func KnownHarness(name string) bool {
 	return knownHarness(name)

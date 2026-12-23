@@ -75,7 +75,7 @@ func TestHTTPSEnrollmentWithoutPinIsKept(t *testing.T) {
 	f := newFolder(t)
 	server := Server{
 		Address: "https://proxy.example.test/lgtm", MachineID: fakeMachineID,
-		ClientPublicKey: make([]byte, 32), PublicKey: serverKey.Public().(ed25519.PublicKey),
+		RunnerPublicKey: make([]byte, 32), PublicKey: serverKey.Public().(ed25519.PublicKey),
 	}
 	if err := SaveServer(f, server); err != nil {
 		t.Fatalf("SaveServer: %v", err)

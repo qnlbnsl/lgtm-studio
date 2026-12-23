@@ -15,7 +15,7 @@ import (
 // fix sprint, and the steps of a phase that reach the lead from the sprint's copy of its workflow.
 //
 // The project turns off agent review so finishing the task satisfies the gate.
-// The case starts a server, a client, a lead and a builder,
+// The case starts a server, a runner, a lead and a builder,
 // so it takes longer than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestPartThreeBPhases(t *testing.T) {
 	t.Parallel()

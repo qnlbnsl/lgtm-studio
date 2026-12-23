@@ -2,9 +2,9 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code } from '@connectrpc/connect';
 import {
-  ClientSchema, ClientState, FailedClientRequestKind as Kind, FailedClientRequestSchema,
-  type Client, type WatchClientsResponseSchema,
-} from '@lgtm/api/clients';
+  RunnerSchema, RunnerState, FailedRunnerRequestKind as Kind, FailedRunnerRequestSchema,
+  type Runner, type WatchRunnersResponseSchema,
+} from '@lgtm/api/runners';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
@@ -13,7 +13,7 @@ import {
 } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
-type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
+type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 type FixtureServer = Awaited<ReturnType<typeof serveRepositorySession>>;
 const exact = { exact: true };
@@ -22,8 +22,8 @@ const lifetime = 10 * minute;
 const longName = 'BuildMachine'.repeat(16);
 const refusal = 'The fixture refused this call.';
 const ordinaryTitle = 'Choose the log format';
-const worker = create(ClientSchema, { id: 'worker', name: 'Worker', state: ClientState.ONLINE });
-const other = create(ClientSchema, { id: 'other', name: 'Other machine', state: ClientState.ONLINE });
+const worker = create(RunnerSchema, { id: 'worker', name: 'Worker', state: RunnerState.ONLINE });
+const other = create(RunnerSchema, { id: 'other', name: 'Other machine', state: RunnerState.ONLINE });
 
 const bell = (page: Page) => page.locator('.topbar button.bell');
 const menu = (page: Page) => page.getByRole('menu');
@@ -60,14 +60,14 @@ const bellTest = test.extend<{ rig: Rig }>({
 });
 
 function failure(id: string, kind: Kind, failedAt: number) {
-  return create(FailedClientRequestSchema, { id, kind, failedAt: timestampFromMs(failedAt) });
+  return create(FailedRunnerRequestSchema, { id, kind, failedAt: timestampFromMs(failedAt) });
 }
 
-function snapshot(clients: Client[], position = 1n): MachineFrame {
-  return { change: { case: 'all', value: { clients } }, position: { value: position } };
+function snapshot(clients: Runner[], position = 1n): MachineFrame {
+  return { change: { case: 'all', value: { runners: clients } }, position: { value: position } };
 }
 
-function saved(client: Client, position: bigint): MachineFrame {
+function saved(client: Runner, position: bigint): MachineFrame {
   return { change: { case: 'saved', value: client }, position: { value: position } };
 }
 
@@ -94,7 +94,7 @@ async function enter(page: Page, rig: Rig) {
   return trace;
 }
 
-async function startSession(page: Page, rig: Rig, clients: Client[], index = 0) {
+async function startSession(page: Page, rig: Rig, clients: Runner[], index = 0) {
   await signIn(page);
   await expect.poll(() => rig.machines.attempts.length).toBe(index + 1);
   const watch = rig.machines.attempts[index]!;
@@ -182,8 +182,8 @@ async function expectRowInsideMenu(row: Locator) {
 
 function longFailedMachines(now: number) {
   return [
-    create(ClientSchema, { ...worker, name: longName, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] }),
-    create(ClientSchema, { ...other, name: `Other${longName}`, failedRequests: [failure('scan-2', Kind.SCAN_HARNESSES, now)] }),
+    create(RunnerSchema, { ...worker, name: longName, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] }),
+    create(RunnerSchema, { ...other, name: `Other${longName}`, failedRequests: [failure('scan-2', Kind.SCAN_HARNESSES, now)] }),
   ];
 }
 
@@ -201,7 +201,7 @@ bellTest('failed scan retries the watched machine and clears on save', async ({ 
   const watch = await startSession(page, rig, []);
   await expectNoRequests(page);
 
-  watch.send(saved(create(ClientSchema, { ...worker, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now - 2 * minute)] }), 2n));
+  watch.send(saved(create(RunnerSchema, { ...worker, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now - 2 * minute)] }), 2n));
   await expect(errorCount(page)).toHaveText('1');
   await openBell(page);
   const scan = item(page, scanLabel(worker.name));
@@ -222,7 +222,7 @@ bellTest('failed scan retries the watched machine and clears on save', async ({ 
 bellTest('failed restart and long names stay inside the bell', async ({ page, rig }) => {
   await enter(page, rig);
   const now = await page.evaluate(() => Date.now());
-  const named = create(ClientSchema, { ...worker, name: longName, failedRequests: [
+  const named = create(RunnerSchema, { ...worker, name: longName, failedRequests: [
     failure('scan-1', Kind.SCAN_HARNESSES, now - 2 * minute), failure('restart-1', Kind.RESTART, now - 1000),
   ] });
   await startSession(page, rig, [named, other]);
@@ -257,7 +257,7 @@ bellTest('keyboard selection follows the failed command', async ({ page, rig }) 
   const now = await page.evaluate(() => Date.now());
   const scan = failure('scan-1', Kind.SCAN_HARNESSES, now - 2 * minute);
   const restart = failure('restart-1', Kind.RESTART, now - minute);
-  const watch = await startSession(page, rig, [create(ClientSchema, { ...worker, failedRequests: [scan, restart] })]);
+  const watch = await startSession(page, rig, [create(RunnerSchema, { ...worker, failedRequests: [scan, restart] })]);
   await ordinaryRequests(page);
   await openBell(page);
   const scanRow = item(page, scanLabel(worker.name));
@@ -269,13 +269,13 @@ bellTest('keyboard selection follows the failed command', async ({ page, rig }) 
   await expect(scanRow).toBeFocused();
 
   // Both the order in the saved record and the order by age are reversed.
-  watch.send(saved(create(ClientSchema, { ...worker, failedRequests: [
+  watch.send(saved(create(RunnerSchema, { ...worker, failedRequests: [
     { ...restart, failedAt: scan.failedAt }, { ...scan, failedAt: restart.failedAt },
   ] }), 2n));
   await expect(retryRows(page).first()).toContainText(scanWasFirst ? restartLabel(worker.name) : scanLabel(worker.name));
   await expect(scanRow).toBeFocused();
 
-  watch.send(saved(create(ClientSchema, { ...worker, failedRequests: [restart] }), 3n));
+  watch.send(saved(create(RunnerSchema, { ...worker, failedRequests: [restart] }), 3n));
   await expect(scanRow).toHaveCount(0);
   await page.clock.runFor(128);
   await expect(menu(page)).toBeFocused();
@@ -342,7 +342,7 @@ bellTest('keyboard selection follows an ordinary request after a failed scan arr
   await press(page, 'Home');
   await expect(ordinary).toBeFocused();
 
-  watch.send(saved(create(ClientSchema, { ...worker, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] }), 2n));
+  watch.send(saved(create(RunnerSchema, { ...worker, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] }), 2n));
   await expect(menu(page).getByRole('menuitem').first()).toContainText(scanLabel(worker.name));
   await page.clock.runFor(128);
   await expect(ordinary).toBeFocused();
@@ -354,8 +354,8 @@ bellTest('keyboard selection follows an ordinary request after a failed scan arr
 bellTest('failed requests follow watch replacement and session loss', async ({ page, rig }) => {
   await enter(page, rig);
   const now = await page.evaluate(() => Date.now());
-  const failed = create(ClientSchema, { ...worker, failedRequests: [failure('scan-old', Kind.SCAN_HARNESSES, now)] });
-  const backup = create(ClientSchema, { ...other, failedRequests: [failure('restart-other', Kind.RESTART, now)] });
+  const failed = create(RunnerSchema, { ...worker, failedRequests: [failure('scan-old', Kind.SCAN_HARNESSES, now)] });
+  const backup = create(RunnerSchema, { ...other, failedRequests: [failure('restart-other', Kind.RESTART, now)] });
   const watch = await startSession(page, rig, [failed, backup]);
   await openBell(page);
   const scan = item(page, scanLabel(worker.name));
@@ -417,7 +417,7 @@ bellTest('failed requests follow watch replacement and session loss', async ({ p
 bellTest('an expiring failed request leaves on the watch', async ({ page, rig }) => {
   const trace = await enter(page, rig);
   const now = await page.evaluate(() => Date.now());
-  const watch = await startSession(page, rig, [create(ClientSchema, { ...worker, failedRequests: [
+  const watch = await startSession(page, rig, [create(RunnerSchema, { ...worker, failedRequests: [
     failure('expiring-scan', Kind.SCAN_HARNESSES, now - 9 * minute),
   ] })]);
   await openBell(page);
@@ -438,14 +438,14 @@ bellTest('an expiring failed request leaves on the watch', async ({ page, rig })
 bellTest('malformed failed requests leave no retry and a future age is bounded', async ({ page, rig }) => {
   await enter(page, rig);
   const now = await page.evaluate(() => Date.now());
-  const invalid = create(ClientSchema, { ...worker, failedRequests: [
+  const invalid = create(RunnerSchema, { ...worker, failedRequests: [
     failure('unknown', Kind.UNSPECIFIED, now), failure('', Kind.SCAN_HARNESSES, now),
-    create(FailedClientRequestSchema, { id: 'no-time', kind: Kind.RESTART }),
+    create(FailedRunnerRequestSchema, { id: 'no-time', kind: Kind.RESTART }),
   ] });
   const watch = await startSession(page, rig, [invalid, other]);
   await openBell(page);
   await expectNoRequests(page);
-  watch.send(saved(create(ClientSchema, { ...worker, failedRequests: [failure('future', Kind.SCAN_HARNESSES, now + minute)] }), 2n));
+  watch.send(saved(create(RunnerSchema, { ...worker, failedRequests: [failure('future', Kind.SCAN_HARNESSES, now + minute)] }), 2n));
   const scan = item(page, scanLabel(worker.name));
   await expectFailureRow(scan, scanLabel(worker.name), 'Did not finish just now.');
   watch.send(saved(worker, 3n));
@@ -456,7 +456,7 @@ bellTest('malformed failed requests leave no retry and a future age is bounded',
 bellTest('failed requests do not use the six ordinary menu slots', async ({ page, rig }) => {
   await enter(page, rig);
   const now = await page.evaluate(() => Date.now());
-  await startSession(page, rig, [create(ClientSchema, { ...worker, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] })]);
+  await startSession(page, rig, [create(RunnerSchema, { ...worker, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] })]);
   await ordinaryRequests(page, 7);
   await expect(errorCount(page)).toHaveText('8');
   await openBell(page);

@@ -26,7 +26,7 @@ func TestInteractiveModeRoundTrips(t *testing.T) {
 		&lgtmv1.Terminal{Id: terminal, AgentId: proto.String("agent")},
 		&lgtmv1.ChangeAgentRunModeRequest{AgentId: "agent", RunMode: lgtmv1.RunMode_RUN_MODE_ACP},
 		&lgtmv1.ChangeAgentRunModeResponse{},
-		&lgtmv1.CreateProjectRequest{ClientId: "machine", Goal: "goal", Harness: "claude", RunMode: lgtmv1.RunMode_RUN_MODE_INTERACTIVE.Enum()},
+		&lgtmv1.CreateProjectRequest{RunnerId: "machine", Goal: "goal", Harness: "claude", RunMode: lgtmv1.RunMode_RUN_MODE_INTERACTIVE.Enum()},
 		&linkv1.StopAgent{AgentId: "agent", StartId: "start", KeepCheckout: true},
 		&linkv1.Command{Id: "command", Action: &linkv1.Command_CloseWhenIdle{CloseWhenIdle: &linkv1.CloseWhenIdle{AgentId: "agent", StartId: "start"}}},
 		&linkv1.Event{Number: 4, Report: &linkv1.Event_AgentIdleClose{AgentIdleClose: &linkv1.AgentIdleClose{
@@ -82,7 +82,7 @@ func decodeAs[T proto.Message](t *testing.T, earlier proto.Message, into T) T {
 	return into
 }
 
-// TestInteractiveModeWrittenRules holds the rules that the server, the client and the website
+// TestInteractiveModeWrittenRules holds the rules that the server, the runner and the website
 // build on: one keyed call changes the run mode, nothing is held for a holder, a change keeps the
 // checkout, and the keeper closes the program only when it is idle.
 func TestInteractiveModeWrittenRules(t *testing.T) {

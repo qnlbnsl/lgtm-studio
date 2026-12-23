@@ -230,7 +230,7 @@ const (
 	AgentFailureReason_AGENT_FAILURE_REASON_FOLDER_CHANGED         AgentFailureReason = 8
 	AgentFailureReason_AGENT_FAILURE_REASON_PROCESS_ENDED          AgentFailureReason = 9
 	AgentFailureReason_AGENT_FAILURE_REASON_CANCEL_IGNORED         AgentFailureReason = 10
-	AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED       AgentFailureReason = 11
+	AgentFailureReason_AGENT_FAILURE_REASON_RUNNER_RESTARTED       AgentFailureReason = 11
 	AgentFailureReason_AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER AgentFailureReason = 12
 	AgentFailureReason_AGENT_FAILURE_REASON_MACHINE_REMOVED        AgentFailureReason = 13
 	AgentFailureReason_AGENT_FAILURE_REASON_OTHER                  AgentFailureReason = 14
@@ -247,8 +247,8 @@ const (
 	// The machine restarted under the agent. Shown for the moment before the automatic resume, and
 	// for good when the resume was refused.
 	AgentFailureReason_AGENT_FAILURE_REASON_MACHINE_RESTARTED AgentFailureReason = 20
-	// A new client program could not keep the agent. Shown as machine restarted is shown.
-	AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_UPDATED AgentFailureReason = 21
+	// A new runner program could not keep the agent. Shown as machine restarted is shown.
+	AgentFailureReason_AGENT_FAILURE_REASON_RUNNER_UPDATED AgentFailureReason = 21
 	// The account selected for the start could not be verified on the machine.
 	AgentFailureReason_AGENT_FAILURE_REASON_ACCOUNT_CHANGED AgentFailureReason = 22
 	// The machine's sandbox did not pass its probe, or a harness's own sandbox does not start inside
@@ -277,7 +277,7 @@ var (
 		8:  "AGENT_FAILURE_REASON_FOLDER_CHANGED",
 		9:  "AGENT_FAILURE_REASON_PROCESS_ENDED",
 		10: "AGENT_FAILURE_REASON_CANCEL_IGNORED",
-		11: "AGENT_FAILURE_REASON_CLIENT_RESTARTED",
+		11: "AGENT_FAILURE_REASON_RUNNER_RESTARTED",
 		12: "AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER",
 		13: "AGENT_FAILURE_REASON_MACHINE_REMOVED",
 		14: "AGENT_FAILURE_REASON_OTHER",
@@ -287,7 +287,7 @@ var (
 		18: "AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING",
 		19: "AGENT_FAILURE_REASON_WORKTREE_REFUSED",
 		20: "AGENT_FAILURE_REASON_MACHINE_RESTARTED",
-		21: "AGENT_FAILURE_REASON_CLIENT_UPDATED",
+		21: "AGENT_FAILURE_REASON_RUNNER_UPDATED",
 		22: "AGENT_FAILURE_REASON_ACCOUNT_CHANGED",
 		23: "AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE",
 		24: "AGENT_FAILURE_REASON_MEMORY_LIMIT",
@@ -306,7 +306,7 @@ var (
 		"AGENT_FAILURE_REASON_FOLDER_CHANGED":         8,
 		"AGENT_FAILURE_REASON_PROCESS_ENDED":          9,
 		"AGENT_FAILURE_REASON_CANCEL_IGNORED":         10,
-		"AGENT_FAILURE_REASON_CLIENT_RESTARTED":       11,
+		"AGENT_FAILURE_REASON_RUNNER_RESTARTED":       11,
 		"AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER": 12,
 		"AGENT_FAILURE_REASON_MACHINE_REMOVED":        13,
 		"AGENT_FAILURE_REASON_OTHER":                  14,
@@ -316,7 +316,7 @@ var (
 		"AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING":   18,
 		"AGENT_FAILURE_REASON_WORKTREE_REFUSED":       19,
 		"AGENT_FAILURE_REASON_MACHINE_RESTARTED":      20,
-		"AGENT_FAILURE_REASON_CLIENT_UPDATED":         21,
+		"AGENT_FAILURE_REASON_RUNNER_UPDATED":         21,
 		"AGENT_FAILURE_REASON_ACCOUNT_CHANGED":        22,
 		"AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE":  23,
 		"AGENT_FAILURE_REASON_MEMORY_LIMIT":           24,
@@ -683,7 +683,7 @@ const (
 	ThreadNoteKind_THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED ThreadNoteKind = 9
 	// Some output of the agent is missing here.
 	ThreadNoteKind_THREAD_NOTE_KIND_OUTPUT_MISSING   ThreadNoteKind = 10
-	ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED ThreadNoteKind = 11
+	ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_RESTARTED ThreadNoteKind = 11
 	// The machine's history was restored. This message may not have reached the agent.
 	ThreadNoteKind_THREAD_NOTE_KIND_HISTORY_RESTORED ThreadNoteKind = 12
 	// The machine's history was restored before cancellation could be confirmed.
@@ -696,8 +696,8 @@ const (
 	ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED ThreadNoteKind = 16
 	// The machine restarted, on the turn that the restart cut or after the last turn.
 	ThreadNoteKind_THREAD_NOTE_KIND_MACHINE_RESTARTED ThreadNoteKind = 17
-	// A new client program could not keep the agent.
-	ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_UPDATED ThreadNoteKind = 18
+	// A new runner program could not keep the agent.
+	ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_UPDATED ThreadNoteKind = 18
 	// The agent's permission level changed.
 	ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_CHANGED ThreadNoteKind = 19
 	// The level could not be lowered, and the agent was stopped.
@@ -741,14 +741,14 @@ var (
 		8:  "THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED",
 		9:  "THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED",
 		10: "THREAD_NOTE_KIND_OUTPUT_MISSING",
-		11: "THREAD_NOTE_KIND_CLIENT_RESTARTED",
+		11: "THREAD_NOTE_KIND_RUNNER_RESTARTED",
 		12: "THREAD_NOTE_KIND_HISTORY_RESTORED",
 		13: "THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED",
 		14: "THREAD_NOTE_KIND_AGENT_FAILED",
 		15: "THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN",
 		16: "THREAD_NOTE_KIND_AGENT_RESUMED",
 		17: "THREAD_NOTE_KIND_MACHINE_RESTARTED",
-		18: "THREAD_NOTE_KIND_CLIENT_UPDATED",
+		18: "THREAD_NOTE_KIND_RUNNER_UPDATED",
 		19: "THREAD_NOTE_KIND_LEVEL_CHANGED",
 		20: "THREAD_NOTE_KIND_LEVEL_NOT_LOWERED",
 		21: "THREAD_NOTE_KIND_LEVEL_NOT_RAISED",
@@ -775,14 +775,14 @@ var (
 		"THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED":      8,
 		"THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED": 9,
 		"THREAD_NOTE_KIND_OUTPUT_MISSING":             10,
-		"THREAD_NOTE_KIND_CLIENT_RESTARTED":           11,
+		"THREAD_NOTE_KIND_RUNNER_RESTARTED":           11,
 		"THREAD_NOTE_KIND_HISTORY_RESTORED":           12,
 		"THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED":   13,
 		"THREAD_NOTE_KIND_AGENT_FAILED":               14,
 		"THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN":  15,
 		"THREAD_NOTE_KIND_AGENT_RESUMED":              16,
 		"THREAD_NOTE_KIND_MACHINE_RESTARTED":          17,
-		"THREAD_NOTE_KIND_CLIENT_UPDATED":             18,
+		"THREAD_NOTE_KIND_RUNNER_UPDATED":             18,
 		"THREAD_NOTE_KIND_LEVEL_CHANGED":              19,
 		"THREAD_NOTE_KIND_LEVEL_NOT_LOWERED":          20,
 		"THREAD_NOTE_KIND_LEVEL_NOT_RAISED":           21,
@@ -1201,7 +1201,7 @@ type Agent struct {
 	// The project the agent leads.
 	ProjectId string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The machine that runs the agent.
-	ClientId string `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,3,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The agent's role in its project.
 	Role AgentRole `protobuf:"varint,4,opt,name=role,proto3,enum=lgtm.v1.AgentRole" json:"role,omitempty"`
 	// The agent's display name.
@@ -1249,8 +1249,8 @@ type Agent struct {
 	Branch *string `protobuf:"bytes,22,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
 	// The resolved path of the worker's worktree, at most 8,192 bytes. Absent without one.
 	WorktreePath *string `protobuf:"bytes,23,opt,name=worktree_path,json=worktreePath,proto3,oneof" json:"worktree_path,omitempty"`
-	// The server time at which a restart of the client ended the agent. From stage 1 also set for
-	// machine restarted and client updated. Absent otherwise. A resume, also an automatic one,
+	// The server time at which a restart of the runner ended the agent. From stage 1 also set for
+	// machine restarted and runner updated. Absent otherwise. A resume, also an automatic one,
 	// clears it.
 	LostAt *timestamppb.Timestamp `protobuf:"bytes,24,opt,name=lost_at,json=lostAt,proto3,oneof" json:"lost_at,omitempty"`
 	// The level that a SetLevel command waits to apply. Absent otherwise.
@@ -1277,7 +1277,7 @@ type Agent struct {
 	// run_mode_change is RUN_MODE_CHANGE_STATE_FAILED.
 	RunModeChangeCause *string `protobuf:"bytes,35,opt,name=run_mode_change_cause,json=runModeChangeCause,proto3,oneof" json:"run_mode_change_cause,omitempty"`
 	// The text of the dialog at which the program of an interactive agent waits in its terminal, at
-	// most 2,048 bytes, as the client screened it. Present only while the agent waits there, after
+	// most 2,048 bytes, as the runner screened it. Present only while the agent waits there, after
 	// the terminal has waited without a break for the server's limit of a dialog. The owner answers
 	// the dialog in the agent's terminal. Issue 1931, rule 18 of the interactive parity design.
 	TerminalDialog *string `protobuf:"bytes,36,opt,name=terminal_dialog,json=terminalDialog,proto3,oneof" json:"terminal_dialog,omitempty"`
@@ -1343,9 +1343,9 @@ func (x *Agent) GetProjectId() string {
 	return ""
 }
 
-func (x *Agent) GetClientId() string {
+func (x *Agent) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -2904,7 +2904,7 @@ type HarnessChoice struct {
 	// The server's stable identifier for this pair.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The machine that reported this result.
-	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,2,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The harness the result describes: claude, codex, antigravity or cursor.
 	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
 	// Types that are valid to be assigned to Result:
@@ -2962,9 +2962,9 @@ func (x *HarnessChoice) GetId() string {
 	return ""
 }
 
-func (x *HarnessChoice) GetClientId() string {
+func (x *HarnessChoice) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -3057,7 +3057,7 @@ type HarnessDescription struct {
 	// A cut description can still be selectable for legacy starts.
 	// Governed starts require positive reports of their exact model and effort.
 	Cut bool `protobuf:"varint,6,opt,name=cut,proto3" json:"cut,omitempty"`
-	// The permission levels that the harness offers, in ascending order, from the client's profile
+	// The permission levels that the harness offers, in ascending order, from the runner's profile
 	// of the harness. The level menus show only these, and the server refuses another level with
 	// "This harness does not offer that permission level." (issue 272).
 	Levels        []PermissionLevel `protobuf:"varint,7,rep,packed,name=levels,proto3,enum=lgtm.v1.PermissionLevel" json:"levels,omitempty"`
@@ -4359,7 +4359,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x1b\n" +
-	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12&\n" +
+	"\trunner_id\x18\x03 \x01(\tR\brunnerId\x12&\n" +
 	"\x04role\x18\x04 \x01(\x0e2\x12.lgtm.v1.AgentRoleR\x04role\x12\x12\n" +
 	"\x04name\x18\x05 \x01(\tR\x04name\x12\x18\n" +
 	"\aharness\x18\x06 \x01(\tR\aharness\x12\x1e\n" +
@@ -4534,7 +4534,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\achoices\x18\x01 \x03(\v2\x16.lgtm.v1.HarnessChoiceR\achoices\"\x8a\x03\n" +
 	"\rHarnessChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x18\n" +
+	"\trunner_id\x18\x02 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\x03 \x01(\tR\aharness\x12?\n" +
 	"\vdescription\x18\x04 \x01(\v2\x1b.lgtm.v1.HarnessDescriptionH\x00R\vdescription\x12>\n" +
 	"\afailure\x18\x05 \x01(\x0e2\".lgtm.v1.HarnessDescriptionFailureH\x00R\afailure\x12!\n" +
@@ -4659,7 +4659,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\"AGENT_FAILURE_REASON_PROCESS_ENDED\x10\t\x12'\n" +
 	"#AGENT_FAILURE_REASON_CANCEL_IGNORED\x10\n" +
 	"\x12)\n" +
-	"%AGENT_FAILURE_REASON_CLIENT_RESTARTED\x10\v\x12/\n" +
+	"%AGENT_FAILURE_REASON_RUNNER_RESTARTED\x10\v\x12/\n" +
 	"+AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER\x10\f\x12(\n" +
 	"$AGENT_FAILURE_REASON_MACHINE_REMOVED\x10\r\x12\x1e\n" +
 	"\x1aAGENT_FAILURE_REASON_OTHER\x10\x0e\x12)\n" +
@@ -4669,7 +4669,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	")AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING\x10\x12\x12)\n" +
 	"%AGENT_FAILURE_REASON_WORKTREE_REFUSED\x10\x13\x12*\n" +
 	"&AGENT_FAILURE_REASON_MACHINE_RESTARTED\x10\x14\x12'\n" +
-	"#AGENT_FAILURE_REASON_CLIENT_UPDATED\x10\x15\x12(\n" +
+	"#AGENT_FAILURE_REASON_RUNNER_UPDATED\x10\x15\x12(\n" +
 	"$AGENT_FAILURE_REASON_ACCOUNT_CHANGED\x10\x16\x12.\n" +
 	"*AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE\x10\x17\x12%\n" +
 	"!AGENT_FAILURE_REASON_MEMORY_LIMIT\x10\x18\x12-\n" +
@@ -4722,14 +4722,14 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"+THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED\x10\t\x12#\n" +
 	"\x1fTHREAD_NOTE_KIND_OUTPUT_MISSING\x10\n" +
 	"\x12%\n" +
-	"!THREAD_NOTE_KIND_CLIENT_RESTARTED\x10\v\x12%\n" +
+	"!THREAD_NOTE_KIND_RUNNER_RESTARTED\x10\v\x12%\n" +
 	"!THREAD_NOTE_KIND_HISTORY_RESTORED\x10\f\x12-\n" +
 	")THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED\x10\r\x12!\n" +
 	"\x1dTHREAD_NOTE_KIND_AGENT_FAILED\x10\x0e\x12.\n" +
 	"*THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN\x10\x0f\x12\"\n" +
 	"\x1eTHREAD_NOTE_KIND_AGENT_RESUMED\x10\x10\x12&\n" +
 	"\"THREAD_NOTE_KIND_MACHINE_RESTARTED\x10\x11\x12#\n" +
-	"\x1fTHREAD_NOTE_KIND_CLIENT_UPDATED\x10\x12\x12\"\n" +
+	"\x1fTHREAD_NOTE_KIND_RUNNER_UPDATED\x10\x12\x12\"\n" +
 	"\x1eTHREAD_NOTE_KIND_LEVEL_CHANGED\x10\x13\x12&\n" +
 	"\"THREAD_NOTE_KIND_LEVEL_NOT_LOWERED\x10\x14\x12%\n" +
 	"!THREAD_NOTE_KIND_LEVEL_NOT_RAISED\x10\x15\x12\"\n" +

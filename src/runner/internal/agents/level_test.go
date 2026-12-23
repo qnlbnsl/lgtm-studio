@@ -139,7 +139,7 @@ func TestKeeperSetsLevel(t *testing.T) {
 		reply(acpConfigResult(acpFixtureConfig("default", "local", "medium"))).
 		promptReply(acpFields{"stopReason": "end_turn"}).wait("stay")
 	f := newKeeperFixture(t, script)
-	r, cancel := f.open(t, "client-run")
+	r, cancel := f.open(t, "runner-run")
 	defer cancel()
 	if outcome := run(t, f.ctx, r, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
 		t.Fatalf("the start ended with %s", outcome)

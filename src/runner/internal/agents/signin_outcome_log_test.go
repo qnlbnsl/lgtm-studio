@@ -12,7 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-func TestClientLogsOneSafeSignInOutcome(t *testing.T) {
+func TestRunnerLogsOneSafeSignInOutcome(t *testing.T) {
 	t.Parallel()
 	var output bytes.Buffer
 	r := &Runner{opts: Options{Logger: slog.New(slog.NewJSONHandler(&output, nil))}}
@@ -42,7 +42,7 @@ func TestClientLogsOneSafeSignInOutcome(t *testing.T) {
 	}
 }
 
-func TestClientLogsAttemptsRefusedBeforeTheyBegin(t *testing.T) {
+func TestRunnerLogsAttemptsRefusedBeforeTheyBegin(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, rule string

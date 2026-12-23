@@ -313,7 +313,7 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
   const settings = useHarnessSettings(scope);
   const prefix = useId();
   // The composer and the Start importing panel work on one checkout, which the repository keeps while folders are added.
-  const { machines, client: clientId, held } = state;
+  const { machines, client: runnerId, held } = state;
   const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [pickedMode, setPickedMode] = useState<RunMode>();
   const [phase, setPhase] = useState<'idle' | 'sending'>('idle');
@@ -321,23 +321,23 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
   const intent = useRef<ProjectIntent | null>(null);
   const edit = (apply: () => void) => { intent.current = null; setFeedback(''); apply(); };
 
-  const options = scope ? realLeadChoiceOptions(scope, clientId) : [];
+  const options = scope ? realLeadChoiceOptions(scope, runnerId) : [];
   const initial = options.find(c => c.harness === DEFAULT_HARNESS) ?? options[0];
   const harness = pick.harness ?? initial?.harness;
   // Registry accounts distinguish an explicit owner selection from the automatic model policy.
   const separateDefault = scope && initial && registrySignIn(scope, initial.signInId);
   const unavailable = harness && !options.some(c => c.harness === harness);
-  const account = useLeadSignIn(harness ?? "", clientId, pick.signInId);
-  const report = scope && realLeadChoiceOptions(scope, clientId, account.id).find((c) => c.harness === harness);
+  const account = useLeadSignIn(harness ?? "", runnerId, pick.signInId);
+  const report = scope && realLeadChoiceOptions(scope, runnerId, account.id).find((c) => c.harness === harness);
   const offered = report?.result;
   const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode) ?? (pick.harness ? RunMode.ACP : undefined);
   const description = offered?.case === 'description' ? offered.value : undefined;
   const models = modelOptions(description?.models ?? []);
   const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((m) => m.id === pick.modelId)?.efforts ?? [];
-  const machine = byId(s.machines, clientId);
+  const machine = byId(s.machines, runnerId);
   // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
   const level = offeredLevel(description?.levels, pick.permissionLevel, PermissionLevel.AUTOMATIC_REVIEW);
-  const choice = scope && harness && machine?.status === 'online' ? resolveRealLeadChoice(scope, clientId, {
+  const choice = scope && harness && machine?.status === 'online' ? resolveRealLeadChoice(scope, runnerId, {
     harness, signInId: account.id, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
   }) : undefined;
@@ -348,13 +348,13 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
   // A set-up whose clone was stored and whose agent was refused keeps its reason until an agent starts on the folder.
   const { setup } = repoTracking(r);
   const setupFailure = setup?.state === 'failed'
-    ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.clientId)?.name ?? t('repositories.tracking.the_machine')) : '';
+    ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.runnerId)?.name ?? t('repositories.tracking.the_machine')) : '';
 
   const start = async () => {
     if (!scope || phase !== 'idle' || !canStart) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, runnerId, goal, ...choice, runMode, signInId: account.id,
         ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
     const release = holdStart(r.id);
@@ -405,7 +405,7 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
         {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
       </select>)}
   </>;
-  const machineSelect = <select id={prefix + '-machine'} class="select" value={clientId} disabled={phase !== 'idle' || held}
+  const machineSelect = <select id={prefix + '-machine'} class="select" value={runnerId} disabled={phase !== 'idle' || held}
     onChange={(e) => { const value = e.currentTarget.value; edit(() => { state.choose(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
     {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
   </select>;

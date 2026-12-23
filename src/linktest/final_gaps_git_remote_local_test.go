@@ -8,7 +8,7 @@ import (
 )
 
 // G6 also checks a configured remote that uses the machine's own Git credentials. The fixture
-// can take over 20 seconds to prepare the server, client and stand-in agent under load.
+// can take over 20 seconds to prepare the server, runner and stand-in agent under load.
 func TestFinalGapsG6GitRemoteConfiguredLocalFetch(t *testing.T) {
 	t.Parallel()
 	f := newRestAFixture(t, true)

@@ -4,7 +4,7 @@ import type { DescMessage, DescMethodServerStreaming, MessageInitShape } from '@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentFailureReason, AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState, FailedClientRequestKind, type ClientSchema } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, FailedRunnerRequestKind, type RunnerSchema } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { expect, test, type Page } from '@playwright/test';
@@ -17,22 +17,22 @@ import { passWelcome } from './support/welcome';
 const entry = fileURLToPath(new URL('./support/agent-records.probe.ts', import.meta.url));
 const exact = { exact: true };
 const time = new Date('2026-11-28T12:00:00Z');
-const worker = { id: 'worker', name: 'Watch worker', agentLimit: 7, state: ClientState.ONLINE };
-const folder = { id: 'checkout', clientId: worker.id, resolvedPath: '/fixture/checkout' };
+const worker = { id: 'worker', name: 'Watch worker', agentLimit: 7, state: RunnerState.ONLINE };
+const folder = { id: 'checkout', runnerId: worker.id, resolvedPath: '/fixture/checkout' };
 const repository = { id: 'repo', name: 'Watch repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'project', name: 'Watch project', goal: '  Preserve this goal.\n\nKeep this line.  ',
-  repositoryId: repository.id, folderId: folder.id, clientId: worker.id, leadAgentId: 'lead',
+  repositoryId: repository.id, folderId: folder.id, runnerId: worker.id, leadAgentId: 'lead',
 };
 const lead = {
-  id: project.leadAgentId, projectId: project.id, clientId: worker.id, role: AgentRole.PROJECT_LEAD,
+  id: project.leadAgentId, projectId: project.id, runnerId: worker.id, role: AgentRole.PROJECT_LEAD,
   harness: 'claude', name: 'Watch lead', state: AgentState.WORKING, holdsFolder: true,
 };
 const choice = {
-  id: 'worker-claude', clientId: worker.id, harness: 'claude',
+  id: 'worker-claude', runnerId: worker.id, harness: 'claude',
   result: { case: 'description', value: { signedIn: true } } as const,
 };
-const { watchClients } = ClientService.method;
+const { watchRunners } = RunnerService.method;
 const { watchRepositories, watchProjects } = ProjectService.method;
 const { watchAgents, watchHarnessChoices } = AgentService.method;
 
@@ -57,7 +57,7 @@ function workspaceWatch<I extends DescMessage, O extends DescMessage>(
 
 async function serveWorkspace(pageOrigin: string) {
   const watches = {
-    machines: workspaceWatch(watchClients),
+    machines: workspaceWatch(watchRunners),
     repositories: workspaceWatch(watchRepositories),
     projects: workspaceWatch(watchProjects),
     agents: workspaceWatch(watchAgents),
@@ -96,7 +96,7 @@ async function serveWorkspace(pageOrigin: string) {
         },
       });
       for (const watch of Object.values(watches)) watch.register(router, authorized);
-      router.rpc(ClientService.method.scanClientHarnesses, ({ id }, context) => {
+      router.rpc(RunnerService.method.scanRunnerHarnesses, ({ id }, context) => {
         authorize(context);
         scans.push(id);
         return {};
@@ -172,13 +172,13 @@ function data(
   server: WorkspaceServer,
   marker = '',
   { clients = [worker], agents = [lead] }: {
-    clients?: MessageInitShape<typeof ClientSchema>[];
+    clients?: MessageInitShape<typeof RunnerSchema>[];
     agents?: MessageInitShape<typeof AgentSchema>[];
   } = {},
   index = 0,
 ) {
   const { machines, repositories, projects, agents: leads, choices } = server.watches;
-  machines.attempts[index]!.send({ change: { case: 'all', value: { clients } } });
+  machines.attempts[index]!.send({ change: { case: 'all', value: { runners: clients } } });
   repositories.attempts[index]!.send({ change: { case: 'all', value: { repositories: [{ ...repository, name: repository.name + marker }] } } });
   projects.attempts[index]!.send({ change: { case: 'all', value: { projects: [{ ...project, name: project.name + marker }] } } });
   leads.attempts[index]!.send({ change: { case: 'all', value: { agents: agents.map((record) => ({ ...record, name: record.name + marker })) } } });
@@ -226,7 +226,7 @@ workspaceTest('workspace waits for the four snapshots and joins exact records', 
 
   await expect.poll(() => [machines.cookies[0], repositories.cookies[0]]).toEqual(['accepted', 'accepted']);
   repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
-  machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [worker] } } });
+  machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [worker] } } });
   await expect.poll(() => summary(page)).toMatchObject({
     machines: [worker.name], repos: [{ name: repository.name, folders: [folder.id] }],
   });
@@ -277,7 +277,7 @@ workspaceTest('workspace refresh replaces collections and keeps historical proje
   await connectAndSignIn(page, first.origin);
   await expectWatches(first);
   data(first);
-  await expect.poll(() => summary(page)).toMatchObject({ ready: true, choices: [choice.id], machine: ClientState.ONLINE });
+  await expect.poll(() => summary(page)).toMatchObject({ ready: true, choices: [choice.id], machine: RunnerState.ONLINE });
   await show(page, '/machines');
   const nav = page.getByRole('button', { name: 'Open navigation', ...exact });
   if (await nav.isVisible()) await nav.click();
@@ -305,7 +305,7 @@ workspaceTest('workspace refresh replaces collections and keeps historical proje
 
       if (feed === 'machines') {
         const attempt = watches.machines.attempts[1]!;
-        attempt.send({ change: { case: 'all', value: { clients: [] } } });
+        attempt.send({ change: { case: 'all', value: { runners: [] } } });
         await expect.poll(() => summary(page)).toMatchObject({ machines: [], machine: null, ready: true });
         attempt.send({ change: { case: 'saved', value: worker } });
       } else if (feed === 'repositories') {
@@ -372,7 +372,7 @@ workspaceTest('current machine is absent until its replacement snapshot', async 
   await connectAndSignIn(page, first.origin);
   await expectWatches(first);
   data(first);
-  await expect.poll(() => summary(page)).toMatchObject({ connection: 'live', machine: ClientState.ONLINE });
+  await expect.poll(() => summary(page)).toMatchObject({ connection: 'live', machine: RunnerState.ONLINE });
 
   machines.attempts[0]!.send(Code.Aborted);
   await expect.poll(() => summary(page)).toMatchObject({ connection: 'reconnecting' });
@@ -385,8 +385,8 @@ workspaceTest('current machine is absent until its replacement snapshot', async 
   expect(await summary(page), 'The open replacement watch still has no current machine before its snapshot.')
     .toMatchObject({ connection: 'reconnecting', machine: null });
 
-  machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [{ ...worker, state: ClientState.OFFLINE }] } } });
-  await expect.poll(() => summary(page)).toMatchObject({ connection: 'live', machine: ClientState.OFFLINE });
+  machines.attempts[1]!.send({ change: { case: 'all', value: { runners: [{ ...worker, state: RunnerState.OFFLINE }] } } });
+  await expect.poll(() => summary(page)).toMatchObject({ connection: 'live', machine: RunnerState.OFFLINE });
 });
 
 workspaceTest('machine slots count unreleased leads', async ({ page, rig }) => {
@@ -400,7 +400,7 @@ workspaceTest('machine slots count unreleased leads', async ({ page, rig }) => {
   data(first, '', { agents: [
     lead, extra('starting', AgentState.STARTING), extra('idle', AgentState.IDLE), held,
     { ...extra('stopped-free', AgentState.STOPPED), holdsFolder: false },
-    { ...extra('another-worker', AgentState.WORKING), clientId: 'unrelated-worker' },
+    { ...extra('another-worker', AgentState.WORKING), runnerId: 'unrelated-worker' },
   ] });
   await live(page).waitFor();
   await show(page, '/machines');
@@ -439,7 +439,7 @@ const feeds = ['machines', 'repositories', 'projects', 'agents', 'choices'] as c
 async function seeded(page: Page, marker = '') {
   await expect.poll(() => summary(page)).toMatchObject({
     projects: [project.name + marker], lead: lead.name + marker, choices: [choice.id + marker],
-    machine: ClientState.ONLINE, ready: true,
+    machine: RunnerState.ONLINE, ready: true,
   });
   await page.evaluate(() => {
     window.agentRecordsProbe.seedSessionData();
@@ -571,11 +571,11 @@ workspaceTest.describe('workspace drops old sessions and late collection frames'
 
 workspaceTest('real agents keep the history bell limited to machine requests', async ({ page, rig }) => {
   const { first } = rig;
-  const { SCAN_HARNESSES, RESTART } = FailedClientRequestKind;
+  const { SCAN_HARNESSES, RESTART } = FailedRunnerRequestKind;
   const scan = { id: 'failed-scan', kind: SCAN_HARNESSES, failedAt: timestampFromMs(time.getTime()) };
   const restart = { id: 'failed-restart', kind: RESTART, failedAt: timestampFromMs(time.getTime()) };
   const unrelated = { id: 'unrelated-request', kind: 99, failedAt: timestampFromMs(time.getTime()) };
-  const other = { ...worker, id: 'offline', name: 'Offline worker', state: ClientState.OFFLINE };
+  const other = { ...worker, id: 'offline', name: 'Offline worker', state: RunnerState.OFFLINE };
   await page.goto(rig.web + '#/machines');
   await connectAndSignIn(page, first.origin);
   await expectWatches(first);

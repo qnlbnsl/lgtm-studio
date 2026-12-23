@@ -27,7 +27,7 @@ var (
 	sourceFixtureKeyBody  = strings.Repeat("MIIEvQIBADANBgkq", 3)
 )
 
-// sourceFixture is a checkout in the client's repositories folder, with tracked, untracked,
+// sourceFixture is a checkout in the runner's repositories folder, with tracked, untracked,
 // ignored, private-looking and binary files, and links that leave it.
 type sourceFixture struct {
 	git     releaseGit
@@ -150,7 +150,7 @@ func TestArchitectureSourceReadsTrackedLines(t *testing.T) {
 	if text, err = f.read(t, "server/alias.go", 1, 1); err != nil || !strings.Contains(text, "     1\tpackage main\n") {
 		t.Fatalf("a link inside the checkout read %q (%v)", text, err)
 	}
-	// The checkout may be named through a symbolic link, as the client's other calls allow.
+	// The checkout may be named through a symbolic link, as the runner's other calls allow.
 	alias := filepath.Join(t.TempDir(), "alias")
 	if err := os.Symlink(f.git.root, alias); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestArchitectureSourceReadsTrackedLines(t *testing.T) {
 	}
 }
 
-// TestArchitectureSourceRefusals checks every rule that the client enforces by itself, whatever
+// TestArchitectureSourceRefusals checks every rule that the runner enforces by itself, whatever
 // the server granted.
 func TestArchitectureSourceRefusals(t *testing.T) {
 	t.Parallel()
@@ -197,7 +197,7 @@ func TestArchitectureSourceRefusals(t *testing.T) {
 		}
 	}
 
-	// A checkout that this client does not hold is refused: a repository outside the client's
+	// A checkout that this runner does not hold is refused: a repository outside the runner's
 	// repositories folder, a folder that is no repository, and a folder inside a checkout.
 	other := newReleaseGit(t)
 	if err := os.WriteFile(filepath.Join(other.root, "main.go"), []byte("package main\n"), 0o600); err != nil {
@@ -217,7 +217,7 @@ func TestArchitectureSourceRefusals(t *testing.T) {
 	}
 	// A locator without a repositories folder holds no checkout.
 	if _, err := readArchitectureSource(t.Context(), checkout.Locator{StateDir: t.TempDir()}, f.grant("server/main.go", 1, 1), nil); err != errSourceCheckout {
-		t.Errorf("a client without a repositories folder answered %v", err)
+		t.Errorf("a runner without a repositories folder answered %v", err)
 	}
 	// No sentence names a path of the machine.
 	for _, err := range []error{errSourceGrant, errSourceCheckout, errSourceGit, errSourceOutside, errSourceMissing, errSourceUntracked,
@@ -367,7 +367,7 @@ func TestArchitectureSourceCaps(t *testing.T) {
 	}
 }
 
-// architectureSourceRunner is a client's runner over the fixture's repositories folder.
+// architectureSourceRunner is a runner's agent supervisor over the fixture's repositories folder.
 func architectureSourceRunner(f sourceFixture, caller ToolCaller) *Runner {
 	return &Runner{ctx: context.Background(), opts: Options{Tools: caller, Workspace: f.git.base, StateDir: f.locator.StateDir,
 		Filter: OutputFilter{Display: func(text string, _ int) string { return strings.ReplaceAll(text, "known-client-secret", "[hidden]") }}}}
@@ -397,10 +397,10 @@ func TestArchitectureSourceResult(t *testing.T) {
 		strings.Contains(result.GetText(), f.git.base) {
 		t.Fatalf("a granted read became %v", got)
 	}
-	// The client's filter masks the secrets that this machine knows.
+	// The runner's filter masks the secrets that this machine knows.
 	if text := r.architectureSourceResult(ctx, true, sourceRequest("server/config.go"),
 		sourceResponse(f.grant("server/config.go", 1, 50), "")).GetArchitecture().GetText(); !strings.Contains(text, `var known = "[hidden]"`) {
-		t.Fatalf("the client's filter was not applied: %q", text)
+		t.Fatalf("the runner's filter was not applied: %q", text)
 	}
 	// Without a grant, the server's answer is relayed as it is.
 	plain := sourceResponse(nil, "The scan does not list that file.")
@@ -426,7 +426,7 @@ func TestArchitectureSourceResult(t *testing.T) {
 		got.GetRefusal().GetSentence() != errSourcePrivate.Error() {
 		t.Fatalf("a private file was answered %v", got)
 	}
-	// A runner inside a keeper holds no checkout: its client reads the lines.
+	// An agent supervisor inside a keeper holds no checkout: its runner reads the lines.
 	keeper := architectureSourceRunner(f, nil)
 	keeper.opts.keeperCheckout = &folders.Reserved{}
 	if got := keeper.architectureSourceResult(ctx, true, sourceRequest("server/main.go"), sourceResponse(f.grant("server/main.go", 1, 5), "")); got.GetArchitecture() != nil ||
@@ -435,7 +435,7 @@ func TestArchitectureSourceResult(t *testing.T) {
 	}
 }
 
-// TestArchitectureToolsRelay runs the tools end to end inside the client: the tool server of an
+// TestArchitectureToolsRelay runs the tools end to end inside the runner: the tool server of an
 // Architecture start lists the ten tools, a lookup relays the server's text, a source read
 // returns numbered lines in place of the grant, and the two scopes stay apart.
 func TestArchitectureToolsRelay(t *testing.T) {
@@ -495,7 +495,7 @@ func TestArchitectureToolsRelay(t *testing.T) {
 	if isError || text != "server/main.go, lines 1 to 2 of 12.\n     1\tpackage main\n     2\t\nMore lines follow. Continue with start_line 3.\n" {
 		t.Fatalf("the source read gave %q (error %t)", text, isError)
 	}
-	// The server granted a file that Git does not track. The client refuses it by itself.
+	// The server granted a file that Git does not track. The runner refuses it by itself.
 	if text, isError = h.call("architecture_read_source", map[string]any{"path": "untracked.txt"}); !isError || text != errSourceUntracked.Error() {
 		t.Fatalf("an untracked file read %q (error %t)", text, isError)
 	}
@@ -562,7 +562,7 @@ func TestArchitectureToolsRelay(t *testing.T) {
 	}
 }
 
-// TestArchitectureSourceThroughKeeper checks the path of a kept start: the client reads the
+// TestArchitectureSourceThroughKeeper checks the path of a kept start: the runner reads the
 // granted lines before the answer reaches the keeper, and only for the Architecture agent's start.
 func TestArchitectureSourceThroughKeeper(t *testing.T) {
 	t.Parallel()

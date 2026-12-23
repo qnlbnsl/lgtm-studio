@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestMain lets the test program stand in for the client program: the probe starts it with the
+// TestMain lets the test program stand in for the runner program: the probe starts it with the
 // role of the probe inside the sandbox.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == "--pasta-snapshot-test" {
@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 }
 
 // testBubblewrap returns a bubblewrap that works on this machine, or skips the test. It takes the
-// system's program, the program that LGTM_TEST_BUBBLEWRAP names, or a pinned copy in the client's
+// system's program, the program that LGTM_TEST_BUBBLEWRAP names, or a pinned copy in the runner's
 // adapter cache of the user who runs the tests.
 func testBubblewrap(t *testing.T) string {
 	t.Helper()
@@ -60,7 +60,7 @@ func probeLayout(t *testing.T, pinned string) ProbeOptions {
 		t.Fatal(err)
 	}
 	return ProbeOptions{
-		StateFolder: state, Home: home, ClientProgram: self, SearchPath: "/usr/bin:/bin",
+		StateFolder: state, Home: home, RunnerProgram: self, SearchPath: "/usr/bin:/bin",
 		SystemBubblewrap: filepath.Join(t.TempDir(), "no-system-bwrap"), Pinned: pinned,
 	}
 }

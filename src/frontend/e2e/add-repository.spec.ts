@@ -1,6 +1,6 @@
 import { create, toJson, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, createClient, createRouterTransport } from '@connectrpc/connect';
-import { ClientSchema, ClientState, type Client, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import {
   AddRepositoryResponseSchema, FolderFactsSchema, InspectFolderResponseSchema, ProjectService, RepositoryFolderSchema,
   RepositorySchema, type Repository, type WatchRepositoriesResponseSchema,
@@ -33,9 +33,9 @@ const alias = '/checkouts/Through a symlink';
 const resolved = '/checkouts/canonical';
 const goal = 'Keep this goal when the watched folder is attached.';
 
-const machine = (id: string, name: string, state = ClientState.ONLINE) =>
-  create(ClientSchema, { id, name, state, workspace: '/checkouts' });
-const offline = machine('offline', 'Offline worker', ClientState.OFFLINE);
+const machine = (id: string, name: string, state = RunnerState.ONLINE) =>
+  create(RunnerSchema, { id, name, state, workspace: '/checkouts' });
+const offline = machine('offline', 'Offline worker', RunnerState.OFFLINE);
 const first = machine('first', 'Build worker');
 const second = machine('second', 'Second build worker with a long machine name for the narrow dialog');
 const unrelated = machine('unrelated', 'Unrelated worker');
@@ -45,25 +45,25 @@ const target = create(RepositorySchema, {
   id: '018f2ad2-bcde-7456-8123-000000000010', name: 'Watched checkout', mainBranch: 'trunk',
 });
 const folder = create(RepositoryFolderSchema, {
-  id: '018f2ad2-bcde-7456-8123-000000000012', clientId: first.id, resolvedPath: resolved,
+  id: '018f2ad2-bcde-7456-8123-000000000012', runnerId: first.id, resolvedPath: resolved,
 });
 const otherFolder = create(RepositoryFolderSchema, {
-  id: '018f2ad2-bcde-7456-8123-000000000011', clientId: first.id, resolvedPath: '/checkouts/other',
+  id: '018f2ad2-bcde-7456-8123-000000000011', runnerId: first.id, resolvedPath: '/checkouts/other',
 });
 const saved = create(RepositorySchema, { ...target, folders: [otherFolder, folder] });
 const partial = create(RepositorySchema, { ...target, folders: [otherFolder] });
 // The alternate frames have one correct identity at a time.
 const wrongMachine = create(RepositorySchema, {
-  ...target, folders: [otherFolder, { ...folder, clientId: second.id }],
+  ...target, folders: [otherFolder, { ...folder, runnerId: second.id }],
 });
 const wrongRepository = create(RepositorySchema, {
   ...target, id: '018f2ad2-bcde-7456-8123-000000000099', name: 'Different checkout', folders: [folder],
 });
 
-type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
+type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 type Procedure = keyof typeof unaryPaths;
-type FolderBody = { clientId: string; path: string; repositoryId?: string };
+type FolderBody = { runnerId: string; path: string; repositoryId?: string };
 type Unary = { procedure: Procedure; body: FolderBody; keyClass: number; signalClass: number; aborted: boolean };
 type UnaryResult = { body: string; status: number } | 'network';
 type HeldDelivery = { ready: boolean; finished: boolean; gate: Promise<void>; release(): void };
@@ -189,9 +189,9 @@ function instrument(page: Page, origins: string[]) {
   }, { origins, routes: unaryPaths });
 }
 
-const allMachines = (clients: Client[], value = 1n): MachineFrame =>
-  ({ change: { case: 'all', value: { clients } }, position: { value } });
-const machineSaved = (client: Client, value = 2n): MachineFrame =>
+const allMachines = (clients: Runner[], value = 1n): MachineFrame =>
+  ({ change: { case: 'all', value: { runners: clients } }, position: { value } });
+const machineSaved = (client: Runner, value = 2n): MachineFrame =>
   ({ change: { case: 'saved', value: client }, position: { value } });
 const machineRemoved = (id: string, value = 3n): MachineFrame =>
   ({ change: { case: 'removedId', value: id }, position: { value } });
@@ -242,7 +242,7 @@ async function deliverReply(page: Page) {
 
 async function nextCall(page: Page, index: number, kind: Procedure, body: FolderBody) {
   await expect.poll(async () => (await calls(page)).length, {
-    ...prompt, message: `The ${kind} request is dispatched through the generated client.`,
+    ...prompt, message: `The ${kind} request is dispatched through the generated runner.`,
   }).toBe(index + 1);
   const request = (await calls(page))[index]!;
   expect(request.procedure).toBe(kind);
@@ -274,7 +274,7 @@ async function signIn(page: Page) {
   await page.evaluate(() => { void window.lgtm.act.signIn('browser fixture input'); });
 }
 
-async function initialize(page: Page, rig: Rig, clients: Client[], repositories: Repository[] = [], attempt = 0) {
+async function initialize(page: Page, rig: Rig, clients: Runner[], repositories: Repository[] = [], attempt = 0) {
   await expect.poll(() => rig.machines.attempts.length, prompt).toBe(attempt + 1);
   await expect.poll(() => rig.repositories.attempts.length, prompt).toBe(attempt + 1);
   rig.machines.attempts[attempt]!.send(allMachines(clients));
@@ -312,7 +312,7 @@ async function edit(page: Page, path: string) {
 
 async function inspected(page: Page, path = typed, index = 0, client = first) {
   await edit(page, path);
-  await nextCall(page, index, 'inspect', { clientId: client.id, path });
+  await nextCall(page, index, 'inspect', { runnerId: client.id, path });
   await reply(page, index, inspectReply());
   await expect(fact(page, 'Base branch')).toHaveText('trunk');
   await expect(submit(page)).toBeEnabled();
@@ -320,16 +320,16 @@ async function inspected(page: Page, path = typed, index = 0, client = first) {
 
 async function saving(page: Page, index = 1, path = typed, repositoryId?: string) {
   await submit(page).click();
-  return nextCall(page, index, 'add', { clientId: first.id, path, ...(repositoryId && { repositoryId }) });
+  return nextCall(page, index, 'add', { runnerId: first.id, path, ...(repositoryId && { repositoryId }) });
 }
 
 const ids = (page: Page) => page.evaluate(() => window.lgtm.store.state.repos.map((repo) => ({
   repo: repo.id,
-  folders: (repo.folderRecords ?? []).map(({ id, clientId, resolvedPath }) => ({ id, clientId, resolvedPath })),
+  folders: (repo.folderRecords ?? []).map(({ id, runnerId, resolvedPath }) => ({ id, runnerId, resolvedPath })),
 })));
 const identity = (repo: Repository) => ({
   repo: repo.id,
-  folders: repo.folders.map(({ id, clientId, resolvedPath }) => ({ id, clientId, resolvedPath })),
+  folders: repo.folders.map(({ id, runnerId, resolvedPath }) => ({ id, runnerId, resolvedPath })),
 });
 const machineState = (page: Page, id: string) => page.evaluate((id) =>
   window.lgtm.store.state.machines.find((machine) => machine.id === id)?.status ?? null, id);
@@ -360,7 +360,7 @@ folderTest.describe('inspection follows the latest input', () => {
       await page.clock.runFor(650);
       expect(await calls(page), 'The inspection waits for the input debounce.').toHaveLength(0);
       await page.clock.runFor(150);
-      const firstCall = await nextCall(page, 0, 'inspect', { clientId: first.id, path: typed });
+      const firstCall = await nextCall(page, 0, 'inspect', { runnerId: first.id, path: typed });
       await expect(submit(page)).toBeDisabled();
       await reply(page, 0, late === 'success'
         ? inspectReply({ mainBranch: 'obsolete-branch', remote: 'https://example.com/obsolete.git' })
@@ -373,7 +373,7 @@ folderTest.describe('inspection follows the latest input', () => {
       await expect(submit(page)).toBeDisabled();
       await replyCanceled(page);
       await page.clock.runFor(800);
-      const current = await nextCall(page, 1, 'inspect', { clientId: second.id, path: alias });
+      const current = await nextCall(page, 1, 'inspect', { runnerId: second.id, path: alias });
       expect(current.keyClass).not.toBe(firstCall.keyClass);
       await reply(page, 1, inspectReply({ mainBranch: 'detached-base', clean: false, remoteOmitted: true }));
       await expect(fact(page, 'Base branch')).toHaveText('detached-base');
@@ -388,7 +388,7 @@ folderTest.describe('inspection follows the latest input', () => {
 
       await chooser(page).selectOption(first.id);
       await edit(page, typed);
-      const restored = await nextCall(page, 2, 'inspect', { clientId: first.id, path: typed });
+      const restored = await nextCall(page, 2, 'inspect', { runnerId: first.id, path: typed });
       expect(restored.keyClass).not.toBe(firstCall.keyClass);
       await reply(page, 2, inspectReply({ checkedOutBranch: 'topic' }));
       await expect(fact(page, 'Base branch')).toHaveText('trunk');
@@ -403,7 +403,7 @@ folderTest.describe('inspection follows the latest input', () => {
       await visit(page, rig);
       await openAdd(page);
       await edit(page, typed);
-      const body = { clientId: first.id, path: typed };
+      const body = { runnerId: first.id, path: typed };
       const firstCall = await nextCall(page, 0, 'inspect', body);
       const waitRefusal = refusal('deadline_exceeded', wait, 504);
       await reply(page, 0, outcome === 'recovers from transport failure' ? 'network' : waitRefusal);
@@ -419,7 +419,7 @@ folderTest.describe('inspection follows the latest input', () => {
         await page.clock.runFor(3000);
         expect(await calls(page)).toHaveLength(2);
         await edit(page, alias);
-        const afterEdit = await nextCall(page, 2, 'inspect', { clientId: first.id, path: alias });
+        const afterEdit = await nextCall(page, 2, 'inspect', { runnerId: first.id, path: alias });
         expect(afterEdit.keyClass).not.toBe(retry.keyClass);
       } else {
         const origin = 'https://example.com/acme/current.git';
@@ -442,7 +442,7 @@ folderTest.describe('inspection follows the latest input', () => {
     await chooser(page).selectOption(second.id);
     await inspected(page, typed, 0, second);
 
-    rig.machines.attempts[0]!.send(machineSaved({ ...second, state: ClientState.OFFLINE }));
+    rig.machines.attempts[0]!.send(machineSaved({ ...second, state: RunnerState.OFFLINE }));
     await expect.poll(() => machineState(page, second.id)).toBe('offline');
     await expect(chooser(page)).toHaveValue(second.id);
     await expect(pathField(page)).toHaveValue(typed);
@@ -478,7 +478,7 @@ folderTest.describe('inspection follows the latest input', () => {
     await expect(chooser(page)).toHaveValue(first.id);
     await expect(pathField(page)).toHaveValue(typed);
     await page.clock.runFor(800);
-    await nextCall(page, 0, 'inspect', { clientId: first.id, path: typed });
+    await nextCall(page, 0, 'inspect', { runnerId: first.id, path: typed });
   });
 
   for (const entry of ['machine', 'repository'] as const) {
@@ -487,14 +487,14 @@ folderTest.describe('inspection follows the latest input', () => {
       await visit(page, rig, [first, second], [target]);
       await openAdd(page, entry === 'machine' ? { machine: first.id } : { machine: first.id, repo: target.id });
       await edit(page, typed);
-      await nextCall(page, 0, 'inspect', { clientId: first.id, path: typed });
+      await nextCall(page, 0, 'inspect', { runnerId: first.id, path: typed });
       await reply(page, 0, inspectReply({ currentCommit: commit }));
       await expect(fact(page, 'Commit')).toHaveText(commit.slice(0, 7));
       await expect(fact(page, 'Commit')).toHaveAttribute('title', commit);
 
       const unborn = '/checkouts/unborn';
       await edit(page, unborn);
-      await nextCall(page, 1, 'inspect', { clientId: first.id, path: unborn });
+      await nextCall(page, 1, 'inspect', { runnerId: first.id, path: unborn });
       await reply(page, 1, inspectReply({ resolvedPath: unborn, name: 'unborn' }));
       await expect(fact(page, 'Base branch')).toHaveText('trunk');
       await expect(fact(page, 'Commit')).toHaveText('—');
@@ -595,7 +595,7 @@ folderTest.describe('add joins the watched identity in either order', () => {
       const started = await page.evaluate(() => ({ wall: Date.now(), monotonic: performance.now() }));
       await reply(page, 1, 'network');
       await expect(footer(page).getByText(network, exact)).toBeVisible();
-      rig.machines.attempts[0]!.send(machineSaved({ ...first, state: ClientState.OFFLINE }));
+      rig.machines.attempts[0]!.send(machineSaved({ ...first, state: RunnerState.OFFLINE }));
       await expect.poll(() => machineState(page, first.id)).toBe('offline');
 
       const replayWindow = 23 * 60 * 60 * 1000;
@@ -621,7 +621,7 @@ folderTest.describe('add joins the watched identity in either order', () => {
       await expect(submit(page)).toBeEnabled();
       await submit(page).click();
       await page.clock.runFor(800);
-      const fresh = await nextCall(page, 3, 'inspect', { clientId: first.id, path: typed });
+      const fresh = await nextCall(page, 3, 'inspect', { runnerId: first.id, path: typed });
       expect(fresh.keyClass).not.toBe(original.keyClass);
       await expect(submit(page)).toBeDisabled();
       await reply(page, 3, inspectReply({ resolvedPath: '/checkouts/replaced', mainBranch: 'elsewhere' }));
@@ -738,7 +738,7 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
       }
 
       await page.clock.runFor(800);
-      const fallback = (await calls(page)).findIndex((call) => call.procedure === 'inspect' && call.body.clientId === second.id);
+      const fallback = (await calls(page)).findIndex((call) => call.procedure === 'inspect' && call.body.runnerId === second.id);
       if (fallback >= 0) {
         await reply(page, fallback, inspectReply({ mainBranch: 'fallback' }));
         await flush(page);
@@ -834,7 +834,7 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
         await saving(page, 1, typed, target.id);
       } else {
         await edit(page, typed);
-        await nextCall(page, 0, 'inspect', { clientId: first.id, path: typed });
+        await nextCall(page, 0, 'inspect', { runnerId: first.id, path: typed });
       }
       await reply(page, procedure === 'add' ? 1 : 0, refusal(code, message, status));
       await expect(footer(page).getByText(message, exact)).toHaveCount(1);
@@ -856,7 +856,7 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
         await saving(page);
       } else {
         await edit(page, typed);
-        await nextCall(page, index, 'inspect', { clientId: first.id, path: typed });
+        await nextCall(page, index, 'inspect', { runnerId: first.id, path: typed });
       }
       await reply(page, index, refusal('unauthenticated', signedOut, 401));
       await expect(page.getByLabel('Password', exact)).toBeVisible();
@@ -882,7 +882,7 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
         await saving(page);
       } else {
         await edit(page, typed);
-        await nextCall(page, 0, 'inspect', { clientId: first.id, path: typed });
+        await nextCall(page, 0, 'inspect', { runnerId: first.id, path: typed });
       }
       rig.repositories.attempts[0]!.send(Code.Unauthenticated);
       await expect(page.getByLabel('Password', exact)).toBeVisible();
@@ -932,7 +932,7 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
     const longBranch = 'feature/' + 'branch'.repeat(20);
     const longRemote = 'https://example.com/' + 'checkout'.repeat(33) + '.git';
     await edit(page, typed);
-    await nextCall(page, 0, 'inspect', { clientId: second.id, path: typed });
+    await nextCall(page, 0, 'inspect', { runnerId: second.id, path: typed });
     await reply(page, 0, inspectReply({ mainBranch: longBranch, remote: longRemote }));
     const branch = fact(page, 'Base branch');
     const remote = fact(page, 'Remote');
@@ -1009,7 +1009,7 @@ for (const [procedure, invoke] of [['inspect', inspectFolder], ['add', addReposi
       addRepository: () => { requests++; return {}; },
     }));
     const { signal } = new AbortController();
-    const result = await invoke(folderIntent({ procedure, clientId: first.id, path: typed }), {
+    const result = await invoke(folderIntent({ procedure, runnerId: first.id, path: typed }), {
       signal, client: createClient(ProjectService, transport), isCurrent: () => false,
     });
     expect(result === undefined, 'The obsolete wrapper resolves without a reply.').toBe(true);

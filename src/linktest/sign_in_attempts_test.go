@@ -18,14 +18,14 @@ import (
 )
 
 // The paired check of a sign-in attempt with the terminal method (stage 2, part 6, rules 51, 63,
-// 64 and 74; part of check G10). The real server and the real client run against a real
+// 64 and 74; part of check G10). The real server and the real runner run against a real
 // PostgreSQL and the server's test OpenBao. A scripted `claude` plays `claude setup-token`; no
 // test runs the real Claude Code. The owner starts "Sign in here", the page follows the program's
 // output, the owner's code reaches the program, and the token that the program prints becomes the
-// sign-in's token without appearing in the relayed output, the database or the client's log.
+// sign-in's token without appearing in the relayed output, the database or the runner's log.
 
 // pairedSignInToken is the token that the scripted program prints. It has the form that the
-// client's scanner reads: the versioned prefix and at least 78 characters.
+// runner's scanner reads: the versioned prefix and at least 78 characters.
 const pairedSignInToken = "sk-ant-oat01-PairedCheckTokenThatMustNeverLeave_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 // pairedSetupToken is the scripted `claude`: it answers the harness scan with a version, and
@@ -43,7 +43,7 @@ stty size
 printf 'code=%s\nYour OAuth token (valid for 1 year):\n\n%s\n\nStore this token securely.\n' "$code" "` + pairedSignInToken + `"
 `
 
-// rawLog keeps every line that the client writes to its log, and passes each to the diagnostics.
+// rawLog keeps every line that the runner writes to its log, and passes each to the diagnostics.
 type rawLog struct {
 	mu   sync.Mutex
 	text bytes.Buffer
@@ -85,7 +85,7 @@ func signInsOf(t *testing.T, signIns lgtmv1connect.SignInServiceClient) []*webv1
 	return watch.Msg().GetAll().GetSignIns()
 }
 
-// Building the real client and the stand-in takes most of this check's time; the attempt itself
+// Building the real runner and the stand-in takes most of this check's time; the attempt itself
 // takes a few seconds.
 func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	t.Parallel()
@@ -101,7 +101,7 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	scripts, bin := filepath.Join(home, "scripts"), filepath.Join(home, "bin")
 	for _, dir := range []string{scripts, bin} {
 		if os.Mkdir(dir, 0o700) != nil {
-			t.Fatal("Could not create a folder of the client's home.")
+			t.Fatal("Could not create a folder of the runner's home.")
 		}
 	}
 	if os.WriteFile(filepath.Join(bin, "claude"), []byte(pairedSetupToken), 0o700) != nil {
@@ -116,15 +116,15 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	}
 	attachSprintFiveRunner(&opts, sprintSixTools(t, scripts, nil))
 
-	// The client joins the server itself: PutSignIn travels beside the stream, which the test
+	// The runner joins the server itself: PutSignIn travels beside the stream, which the test
 	// relay does not pass through.
 	machineID := join(t, page, opts, server.URL)
 	approve(t, page, machineID, "Sign-in machine")
-	startClient(t, opts)
+	startRunner(t, opts)
 	waitFor(t, 30*time.Second, "the machine online with Claude Code", func() bool {
 		rows, _ := snapshot(t, page)
 		for _, row := range rows {
-			if row.GetId() == machineID && row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetHarnessesScanned() {
+			if row.GetId() == machineID && row.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && row.GetHarnessesScanned() {
 				return slices.ContainsFunc(row.GetHarnesses(), func(h *webv1.InstalledHarness) bool { return h.GetHarness() == "claude" })
 			}
 		}
@@ -137,7 +137,7 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	}
 	signInID := added.Msg.GetSignIn().GetId()
 	started, err := signIns.StartMachineSignIn(t.Context(), keyed(&webv1.StartMachineSignInRequest{
-		SignInId: signInID, ClientId: machineID, Method: webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL,
+		SignInId: signInID, RunnerId: machineID, Method: webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL,
 	}))
 	if err != nil {
 		t.Fatalf("StartMachineSignIn failed: %v", err)
@@ -243,6 +243,6 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 		return scalar[int64](t, db, "SELECT count(*) FROM link_commands WHERE position(convert_to('code-1234', 'UTF8') IN coalesce(payload, ''::bytea)) > 0") == 0
 	})
 	if strings.Contains(log.String(), pairedSignInToken) {
-		t.Fatal("The client's log holds the token.")
+		t.Fatal("The runner's log holds the token.")
 	}
 }

@@ -11,7 +11,7 @@
 // for a request that it cannot hold. It never selects an option of the kind allow_always or
 // reject_always, and never a Codex option that grants for the session.
 //
-// Every text of a request for display passes the client's filter and is masked. A path, a folder,
+// Every text of a request for display passes the runner's filter and is masked. A path, a folder,
 // a host and a tool name are keys: they are never changed, and the runner leaves out a key that
 // holds a secret. The runner resolves each path against the session's folder and follows links.
 syntax = "proto3";

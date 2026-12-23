@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { ActionService, RunState } from '@lgtm/api/actions';
 import { CheckoutKind, FileKind, FileService } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -9,8 +9,8 @@ import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const repositoryId = 'action-repo';
-const machine = { id: 'machine', name: 'Machine', state: ClientState.ONLINE, hostsServer: true };
-const folders = ['z-folder', 'a-folder'].map((id) => ({ id, clientId: machine.id, resolvedPath: '/fixture/' + id }));
+const machine = { id: 'machine', name: 'Machine', state: RunnerState.ONLINE, hostsServer: true };
+const folders = ['z-folder', 'a-folder'].map((id) => ({ id, runnerId: machine.id, resolvedPath: '/fixture/' + id }));
 const path = '.github/workflows/check.yml';
 const run = { id: 'repo-run', repositoryId, path, name: 'Repository check', state: RunState.PASSED, branch: 'main' };
 const pending = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -29,8 +29,8 @@ test('Repository Actions watches and starts repository runs and opens the workfl
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ActionService.typeName, FileService.typeName, ProjectService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await pending(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -61,7 +61,7 @@ test('Repository Actions watches and starts repository runs and opens the workfl
     router.service(FileService, {
       listCheckouts: () => ({ checkouts: folders.map(({ id }) => ({
         ref: { place: { case: 'folderId', value: id } }, kind: CheckoutKind.MAIN,
-        label: id, clientId: machine.id, branch: 'main', online: true, readOnly: true,
+        label: id, runnerId: machine.id, branch: 'main', online: true, readOnly: true,
       })) }),
       listFolder: () => ({ entries: [] }),
       readFile: (request) => {

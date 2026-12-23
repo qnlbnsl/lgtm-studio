@@ -27,7 +27,7 @@ type conflict struct {
 }
 
 // Conflict reads a conflicted file in parts: lines that both sides agree on, and blocks with the
-// checkout's lines, the base lines and the other lines. The client merges the three versions of the
+// checkout's lines, the base lines and the other lines. The runner merges the three versions of the
 // index with `git merge-file --diff3 -p`. A version of more than 48 KiB is too large to show.
 func (c *Checkout) Conflict(ctx context.Context, request *linkv1.GitConflict) (*linkv1.GitConflictReply, error) {
 	read, err := c.readConflict(ctx, request.GetPath())

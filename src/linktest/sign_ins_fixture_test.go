@@ -31,8 +31,8 @@ import (
 // The fixture of the paired checks G1 to G6 of stage 2, part 6: the server holds every sign-in of
 // Claude Code (docs/specs/2026-12-02-server-holds-every-sign-in-design.md, "How part 6 is proven
 // done"). The real server runs against a real PostgreSQL and the server's test OpenBao. Each
-// machine is a real client behind a relay of its own, with the stand-in of testdata/stand-in as
-// Claude Code. The stand-in reads the token and the harness folder that the client hands it,
+// machine is a real runner behind a relay of its own, with the stand-in of testdata/stand-in as
+// Claude Code. The stand-in reads the token and the harness folder that the runner hands it,
 // accepts only the tokens that the check lists, and keeps its conversations in its harness folder
 // (testdata/stand-in/signins.go). No check runs the real Claude Code.
 //
@@ -41,7 +41,7 @@ import (
 // its own that the stand-in accepts.
 
 // The relay of the paired checks forwards the two calls of sign-ins beside the stream to the
-// server with the client's connection token, as it forwards the calls of sprint 7. It keeps no
+// server with the runner's connection token, as it forwards the calls of sprint 7. It keeps no
 // copy of either call, because each carries a secret.
 
 func (r *relay) GetSignIn(ctx context.Context, call *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
@@ -89,7 +89,7 @@ func signInDigest(token string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-// signInForms are the forms of a secret that no record may hold, as the client's filter makes them.
+// signInForms are the forms of a secret that no record may hold, as the runner's filter makes them.
 func signInForms(secret string) []string {
 	raw := []byte(secret)
 	return []string{secret, hex.EncodeToString(raw),
@@ -122,7 +122,7 @@ type signInFixture struct {
 	t         *testing.T
 	server    *servertest.Server
 	serverLog *rawLog
-	page      lgtmv1connect.ClientServiceClient
+	page      lgtmv1connect.RunnerServiceClient
 	projects  lgtmv1connect.ProjectServiceClient
 	agents    lgtmv1connect.AgentServiceClient
 	signIns   lgtmv1connect.SignInServiceClient
@@ -140,14 +140,14 @@ type signInFixture struct {
 	plan func(m *signInMachine, startID string, start *linkv1.StartAgent) [][]sprintSevenAction
 }
 
-// signInMachine is one real client behind its own relay.
+// signInMachine is one real runner behind its own relay.
 type signInMachine struct {
 	f       *signInFixture
 	id      string
 	opts    runnertest.Options
 	log     *rawLog
 	relay   *relay
-	run     *runningClient
+	run     *runningRunner
 	home    string
 	scripts string
 	markers string
@@ -160,7 +160,7 @@ type signInMachine struct {
 	native   bool
 }
 
-// newSignInFixture starts the server and builds the real client and the stand-in once.
+// newSignInFixture starts the server and builds the real runner and the stand-in once.
 func newSignInFixture(t *testing.T) *signInFixture {
 	t.Helper()
 	requirePostgres(t)
@@ -246,8 +246,8 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	attachSprintFiveRunner(&m.opts, tools)
 	m.opts.Runner.Bubblewrap = f.bubblewrap
 	approve(t, f.page, m.id, name)
-	m.run = startClient(t, m.opts)
-	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	m.run = startRunner(t, m.opts)
+	waitForClient(t, f.page, m.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	return m
 }
 
@@ -289,7 +289,7 @@ func ownerClaudeDigest(t *testing.T, home string) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// beforeReply writes the stand-in's configuration of a start before the client receives it.
+// beforeReply writes the stand-in's configuration of a start before the runner receives it.
 func (m *signInMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse) bool {
 	command := frame.GetCommand()
 	start := command.GetStartAgent()
@@ -458,7 +458,7 @@ func (m *signInMachine) journal(t *testing.T, startID string) []sprintSixFrame {
 	return readSprintSixJournal(t, m.marker(startID, "journal"))
 }
 
-// agentHome is the agent's own harness folder in the client's state folder (rule 22).
+// agentHome is the agent's own harness folder in the runner's state folder (rule 22).
 func (m *signInMachine) agentHome(agentID string) string {
 	return filepath.Join(m.opts.StateDir, "harness-homes", agentID)
 }
@@ -475,7 +475,7 @@ func (m *signInMachine) addRepository(t *testing.T) string {
 func (m *signInMachine) rescan(t *testing.T) {
 	t.Helper()
 	m.writeDescription(t)
-	if _, err := m.f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: m.id})); err != nil {
+	if _, err := m.f.page.ScanRunnerHarnesses(t.Context(), keyed(&webv1.ScanRunnerHarnessesRequest{Id: m.id})); err != nil {
 		t.Fatalf("The harness rescan failed (%s).", connect.CodeOf(err))
 	}
 }
@@ -500,7 +500,7 @@ func (m *signInMachine) waitChoiceWithSignIn(t *testing.T, signedIn bool, signIn
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == m.id && choice.GetHarness() == "claude" && choice.Result != nil &&
+			return choice.GetRunnerId() == m.id && choice.GetHarness() == "claude" && choice.Result != nil &&
 				choice.GetDescription().GetSignedIn() == signedIn && (signInID == "" || choice.GetSignInId() == signInID)
 		})
 	})
@@ -517,7 +517,7 @@ func (m *signInMachine) hasMachineUsage(t *testing.T) bool {
 		t.Fatalf("Could not read the account watch: %v.", watch.Err())
 	}
 	return slices.ContainsFunc(watch.Msg().GetAll().GetAccounts(), func(account *webv1.AccountUsage) bool {
-		return account.GetHarness() == "claude" && account.GetClientId() == m.id && account.GetSignInId() == ""
+		return account.GetHarness() == "claude" && account.GetRunnerId() == m.id && account.GetSignInId() == ""
 	})
 }
 
@@ -529,7 +529,7 @@ func (m *signInMachine) createLead(t *testing.T, repositoryID, goal string, sign
 	var lead string
 	waitFor(t, signInWait, "the machine to accept the project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-			ClientId: m.id, RepositoryId: repositoryID, Goal: goal, Harness: "claude", SignInId: signInID}))
+			RunnerId: m.id, RepositoryId: repositoryID, Goal: goal, Harness: "claude", SignInId: signInID}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
 		}
@@ -571,7 +571,7 @@ func (f *signInFixture) signIn(t *testing.T, id string) *webv1.SignIn {
 func (f *signInFixture) machineState(t *testing.T, signInID, machineID string) webv1.SignInMachineState {
 	t.Helper()
 	for _, machine := range f.signIn(t, signInID).GetMachines() {
-		if machine.GetClientId() == machineID {
+		if machine.GetRunnerId() == machineID {
 			return machine.GetState()
 		}
 	}
@@ -667,7 +667,7 @@ func (f *signInFixture) idle(t *testing.T, agentID, what string) {
 	})
 }
 
-// requireNoSecret fails when a dump of the database, a client's state folder, a log of either
+// requireNoSecret fails when a dump of the database, a runner's state folder, a log of either
 // program, or a thread holds any form of the secret.
 func (f *signInFixture) requireNoSecret(t *testing.T, secret string, machines []*signInMachine, agents ...string) {
 	t.Helper()
@@ -697,7 +697,7 @@ WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'informat
 	}
 	for _, m := range machines {
 		if holds([]byte(m.log.String())) {
-			t.Fatal("A client's log holds a form of the secret.")
+			t.Fatal("A runner's log holds a form of the secret.")
 		}
 		err := filepath.WalkDir(m.opts.StateDir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || !entry.Type().IsRegular() {
@@ -706,12 +706,12 @@ WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'informat
 			data, err := os.ReadFile(path)
 			if err == nil && holds(data) {
 				rel, _ := filepath.Rel(m.opts.StateDir, path)
-				t.Fatalf("The client's file %s holds a form of the secret.", rel)
+				t.Fatalf("The runner's file %s holds a form of the secret.", rel)
 			}
 			return nil
 		})
 		if err != nil {
-			t.Fatal("Could not read the client's state folder.")
+			t.Fatal("Could not read the runner's state folder.")
 		}
 	}
 	for _, agentID := range agents {
@@ -728,7 +728,7 @@ func (m *signInMachine) homes(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(m.opts.StateDir, "harness-homes"))
 	if err != nil && !os.IsNotExist(err) {
-		t.Fatal("Could not read the client's harness folders.")
+		t.Fatal("Could not read the runner's harness folders.")
 	}
 	var names []string
 	for _, entry := range entries {
@@ -742,7 +742,7 @@ func requireInside(t *testing.T, path, root, what string) {
 	t.Helper()
 	rel, err := filepath.Rel(root, path)
 	if err != nil || !filepath.IsLocal(rel) {
-		t.Fatalf("%s is not inside the client's state folder.", what)
+		t.Fatalf("%s is not inside the runner's state folder.", what)
 	}
 }
 
@@ -822,7 +822,7 @@ func (f *signInFixture) waitAccount(t *testing.T, signInID, what string, fiveHou
 func (f *signInFixture) prefer(t *testing.T, signInID, machineID string, preferred bool) {
 	t.Helper()
 	if _, err := f.signIns.SetMachinePreferred(t.Context(), keyed(&webv1.SetMachinePreferredRequest{
-		SignInId: signInID, ClientId: machineID, Preferred: preferred})); err != nil {
+		SignInId: signInID, RunnerId: machineID, Preferred: preferred})); err != nil {
 		t.Fatalf("SetMachinePreferred failed (%s: %v).", connect.CodeOf(err), err)
 	}
 }

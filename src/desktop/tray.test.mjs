@@ -64,7 +64,7 @@ for (const platform of ['darwin', 'win32']) {
     assert.equal(Boolean(template), platform === 'darwin');
     assert.equal(tray.tooltip, 'lgtm-studio');
     controller.setRole('both');
-    assert.equal(tray.tooltip, 'lgtm-studio · Server + Client');
+    assert.equal(tray.tooltip, 'lgtm-studio · Server + Runner');
     if (platform === 'darwin') assert.equal(tray.title, tray.tooltip);
     assert.deepEqual(tray.menu[0], { label: tray.tooltip, enabled: false });
     assert.ok(prevented(win, 'close'));
@@ -81,13 +81,13 @@ for (const platform of ['darwin', 'win32']) {
   });
 }
 
-test('Cancel preserves the client and allows another attempt through the application menu', async () => {
+test('Cancel preserves the runner and allows another attempt through the application menu', async () => {
   const { app, tray, prompts, calls, dialog } = desktop({ role: 'client' });
-  assert.equal(tray.tooltip, 'lgtm-studio · Client');
+  assert.equal(tray.tooltip, 'lgtm-studio · Runner');
   await tray.click('Quit');
   const prompt = prompts[0];
   assert.match(prompt.detail, /One agent is writing tests/);
-  assert.match(prompt.detail, /remote server and other clients keep running/);
+  assert.match(prompt.detail, /remote server and other runners keep running/);
   assert.match(prompt.detail, /Unsaved edits/);
   assert.equal(prompt.buttons[prompt.defaultId], 'Cancel');
   assert.equal(prompt.cancelId, prompt.defaultId);
@@ -110,12 +110,12 @@ test('concurrent quit requests share one prompt and wait for one local shutdown'
   const pending = controller.quit();
   app.quit();
   assert.equal(prompts.length, 0);
-  work.resolve('Two clients are connected.');
+  work.resolve('Two runners are connected.');
   await new Promise(setImmediate);
   app.quit();
   assert.equal(prompts.length, 1);
   assert.equal(prompts[0].title, 'lgtm-studio · Server');
-  assert.match(prompts[0].detail, /Two clients are connected/);
+  assert.match(prompts[0].detail, /Two runners are connected/);
   answer.resolve({ response: 1 });
   await new Promise(setImmediate);
   app.quit();
@@ -141,7 +141,7 @@ test('a stalled work query still offers a safe choice after five seconds', async
   assert.deepEqual(calls, []);
 });
 
-test('a failed lookup warns that only the client stops for Compose and client profiles', async () => {
+test('a failed lookup warns that only the runner stops for Compose and runner profiles', async () => {
   for (const profile of ['compose', 'client']) {
     const { controller, prompts } = desktop({
       profile, role: profile === 'compose' ? 'single' : 'client',
@@ -149,7 +149,7 @@ test('a failed lookup warns that only the client stops for Compose and client pr
     });
     await controller.quit();
     const server = profile === 'compose' ? 'Compose' : 'remote';
-    assert.ok(prompts[0].detail.includes(`${server} server and other clients keep running`));
+    assert.ok(prompts[0].detail.includes(`${server} server and other runners keep running`));
   }
 });
 

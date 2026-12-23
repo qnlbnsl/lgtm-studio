@@ -12,10 +12,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/statetest"
 )
 
-func TestCIIsolationClientSockets(t *testing.T) {
+func TestCIIsolationRunnerSockets(t *testing.T) {
 	t.Parallel()
 	if os.Getenv("TEST_CLIENT_SOCKETS") == "1" {
-		checkClientSockets(t)
+		checkRunnerSockets(t)
 		return
 	}
 
@@ -44,7 +44,7 @@ func TestCIIsolationClientSockets(t *testing.T) {
 	env := partEnvironment(opts.Env, folders, &Suite{Env: map[string]string{"TEST_CLIENT_SOCKETS": "1"}})
 	for range 2 {
 		result := launch.run(t.Context(), process{
-			argv: []string{"./test", "-test.run=^TestCIIsolationClientSockets$"},
+			argv: []string{"./test", "-test.run=^TestCIIsolationRunnerSockets$"},
 			dir:  folders.source, env: env, limit: 20 * time.Second,
 		})
 		if result.failed() {
@@ -53,10 +53,10 @@ func TestCIIsolationClientSockets(t *testing.T) {
 	}
 }
 
-// The paired tests put the client home beneath the runtime folder. Falling
+// The paired tests put the runner home beneath the runtime folder. Falling
 // back to a group-writable cache breaks enrollment, and the full temporary
-// path of a part can leave too little room for the runner's socket.
-func checkClientSockets(t *testing.T) {
+// path of a part can leave too little room for the agent supervisor's socket.
+func checkRunnerSockets(t *testing.T) {
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if info, err := os.Lstat(base); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
 		t.Fatalf("Missing private runtime folder %q: %v", base, err)

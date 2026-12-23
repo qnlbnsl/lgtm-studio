@@ -42,7 +42,7 @@ it('only the current start can release a repository', () => {
 function repositoryAgent(id: string, repo: string): RepositoryAgent {
   return {
     id, repo, role: 'repository-agent', project: 'repo-project', team: null, name: 'Repository agent',
-    clientId: 'laptop', harness: 'claude', subscription: null, model: '', effort: null, permission: '',
+    runnerId: 'laptop', harness: 'claude', subscription: null, model: '', effort: null, permission: '',
     state: 'working', activity: '', task: null, context: 0, turns: 0, tokens: 0, workState: 'working', startedAt: 0,
   };
 }
@@ -108,7 +108,7 @@ function repositoryPage(repositorySetup: sync.SessionScope['clients']['files']['
   const s = emptyState() as State;
   Object.assign(s.server, { repositoryMode: true, agentMode: true });
   const repo: Repo = { id: 'shop', prefix: 'SH', name: 'Shop', main: 'main', folders: { laptop: 'shop' },
-    folderRecords: [{ id: 'folder', clientId: 'laptop', resolvedPath: 'shop' }] };
+    folderRecords: [{ id: 'folder', runnerId: 'laptop', resolvedPath: 'shop' }] };
   const scope = { clients: { files: { repositorySetup } }, signal: new AbortController().signal, isCurrent: () => true } as sync.SessionScope;
   vi.spyOn(sync, 'captureSession').mockReturnValue(scope);
   vi.spyOn(checkouts, 'filesOffered').mockReturnValue(true);
@@ -224,7 +224,7 @@ it('keeps a failed full scan across tabs until the checkout changes', async () =
   page.open('center');
   expect(page.state.view.kind).toBe('failed');
   expect(scan).toHaveBeenCalledTimes(2);
-  page.repo.folderRecords = [{ id: 'replacement', clientId: 'laptop', resolvedPath: 'other' }];
+  page.repo.folderRecords = [{ id: 'replacement', runnerId: 'laptop', resolvedPath: 'other' }];
   page.draw();
   await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
 });

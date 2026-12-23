@@ -12,7 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-// TestAutomaticResumeKeepsTheSendBudget checks finding 7 of the review of x8. The client died after
+// TestAutomaticResumeKeepsTheSendBudget checks finding 7 of the review of x8. The runner died after
 // the server's third prompt of two messages and before the keeper reported anything of them, so
 // both rows still wait as sent, with their budget of sends spent. An automatic resume sends neither
 // again: the small one is not in the opening message, and the large one is not queued again as a
@@ -39,7 +39,7 @@ func TestAutomaticResumeKeepsTheSendBudget(t *testing.T) {
 		return err
 	})
 
-	oldRun, newRun := f.restartClient(t)
+	oldRun, newRun := f.restartRunner(t)
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: f.connected, PreviousRunID: oldRun, RunID: newRun, FirstEventNumber: 1})
 	})

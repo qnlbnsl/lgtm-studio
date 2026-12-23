@@ -13,7 +13,7 @@ import (
 )
 
 // The tests of item s1-perm-C2: questions of a harness. The forms below follow the shapes that the
-// pinned adapters send to an AIR client that announces a form elicitation: Claude Code 0.113.0
+// pinned adapters send to an AIR runner that announces a form elicitation: Claude Code 0.113.0
 // for its tool AskUserQuestion (src/elicitation.ts, askUserQuestionsToCreateRequest), and Codex
 // 2.12.1 for its request for user input (buildUserInputRequest).
 

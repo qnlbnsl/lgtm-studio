@@ -5,14 +5,14 @@ import { AddRepositoryResponseSchema, InspectFolderResponseSchema, ProjectServic
 import { expect, test } from '@playwright/test';
 import { addRepository, folderIntent, inspectFolder, type FolderIntent } from '../src/server/folders';
 
-const clientId = '018f8715-8800-7000-8000-000000000001';
+const runnerId = '018f8715-8800-7000-8000-000000000001';
 const repositoryId = '018f8715-8800-7000-8000-000000000002';
 const path = '~/Work tree/feature ';
 const resolvedPath = '/work/Work tree/feature';
 const inspected = create(InspectFolderResponseSchema, {
   facts: { resolvedPath, name: 'feature', mainBranch: 'main', checkedOutBranch: 'topic', remoteOmitted: true, clean: false },
 });
-const folder = { id: '018f8715-8800-7000-8000-000000000003', clientId, resolvedPath };
+const folder = { id: '018f8715-8800-7000-8000-000000000003', runnerId, resolvedPath };
 const added = create(AddRepositoryResponseSchema, {
   repository: { id: repositoryId, name: 'feature', mainBranch: 'main', remoteOmitted: true, folders: [folder] },
   folder,
@@ -33,7 +33,7 @@ function deferred<T>() {
   return { resolve, promise };
 }
 
-function controlledClient() {
+function controlledRunner() {
   const routerTransport = createRouterTransport((router) => router.service(ProjectService, {
     inspectFolder: () => inspected,
     addRepository: () => added,
@@ -70,7 +70,7 @@ function controlledClient() {
 }
 
 async function begin(
-  fixture: ReturnType<typeof controlledClient>,
+  fixture: ReturnType<typeof controlledRunner>,
   invoke: typeof inspectFolder | typeof addRepository,
   intent: FolderIntent,
   isCurrent = () => true,
@@ -100,8 +100,8 @@ for (const { procedure, method, invoke, response } of procedures) {
   for (const { label, target } of targets) {
     test.describe(label, () => {
       test('folder procedures keep the intent key', async () => {
-        const fixture = controlledClient();
-        const fields = target === undefined ? { clientId, path } : { clientId, path, repositoryId: target };
+        const fixture = controlledRunner();
+        const fields = target === undefined ? { runnerId, path } : { runnerId, path, repositoryId: target };
         const intent = folderIntent({ procedure, ...fields });
         const first = await begin(fixture, invoke, intent);
         first.release(new ConnectError(waitMessage, Code.DeadlineExceeded));
@@ -131,8 +131,8 @@ for (const { procedure, method, invoke, response } of procedures) {
   test.describe(method, () => {
     for (const late of ['success', 'expiry'] as const) {
       test(`an obsolete ${late} is discarded`, async () => {
-        const fixture = controlledClient();
-        const intent = folderIntent({ procedure, clientId, path });
+        const fixture = controlledRunner();
+        const intent = folderIntent({ procedure, runnerId, path });
         let current = true;
         const call = await begin(fixture, invoke, intent, () => current);
         current = false;
@@ -146,18 +146,18 @@ for (const { procedure, method, invoke, response } of procedures) {
 }
 
 test('new folder intents keep their own inputs and keys', () => {
-  const input = { procedure: 'add' as const, clientId, path };
+  const input = { procedure: 'add' as const, runnerId, path };
   const first = folderIntent(input);
   input.path = '~/Another checkout';
   const edited = folderIntent(input);
   input.path = path;
   const restored = folderIntent(input);
   const reopened = folderIntent({ ...input });
-  const inspection = folderIntent({ procedure: 'inspect', clientId, path });
+  const inspection = folderIntent({ procedure: 'inspect', runnerId, path });
   const attached = folderIntent({ ...input, repositoryId });
   const keys = [first, edited, restored, reopened, inspection, attached].map((intent) => intent.key);
 
-  expect(first.procedure === 'add' && first.clientId === clientId && first.path === path && first.repositoryId === undefined,
+  expect(first.procedure === 'add' && first.runnerId === runnerId && first.path === path && first.repositoryId === undefined,
     'An intent keeps the original input after an edit.').toBe(true);
   expect(edited.path === '~/Another checkout' && restored.path === path && inspection.procedure === 'inspect' && attached.repositoryId === repositoryId,
     'New intents keep the edited path, changed procedure and explicit target.').toBe(true);

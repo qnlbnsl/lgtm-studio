@@ -76,8 +76,8 @@ export async function setHarnessSettings(scope: SessionScope, settings: HarnessS
   }
 }
 
-export const installHarness = (scope: SessionScope, clientId: string, harness: string, update = false) =>
-  mutate(scope, [update ? 'update' : 'install', clientId, harness], (options) => scope.clients.harnessSettings.installHarness({ clientId, harness, update }, options));
+export const installHarness = (scope: SessionScope, runnerId: string, harness: string, update = false) =>
+  mutate(scope, [update ? 'update' : 'install', runnerId, harness], (options) => scope.clients.harnessSettings.installHarness({ runnerId, harness, update }, options));
 
 /** Each opening reads a full snapshot, so reconnecting continues without repeating output. */
 export async function followHarnessInstall(scope: SessionScope, installId: string, signal: AbortSignal,
@@ -100,9 +100,9 @@ export async function followHarnessInstall(scope: SessionScope, installId: strin
   }
 }
 
-export async function readOwnSettings(scope: SessionScope, clientId: string, harness: string, signal: AbortSignal) {
+export async function readOwnSettings(scope: SessionScope, runnerId: string, harness: string, signal: AbortSignal) {
   try {
-    return await scope.clients.harnessSettings.readOwnSettings({ clientId, harness }, { signal: AbortSignal.any([scope.signal, signal]) });
+    return await scope.clients.harnessSettings.readOwnSettings({ runnerId, harness }, { signal: AbortSignal.any([scope.signal, signal]) });
   } catch (error) {
     if (!signal.aborted) expireSession(scope, error);
     throw error;

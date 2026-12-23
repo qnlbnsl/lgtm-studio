@@ -22,7 +22,7 @@ import (
 // the owner sends meanwhile reaches the keeper, which does not type into the draft. A resize
 // reaches the program, and the message is typed once the owner clears the box.
 //
-// The case starts a real client and server beside the stand-in, whose interactive part is
+// The case starts a real runner and server beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_screen.go.
 func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
 	t.Parallel()

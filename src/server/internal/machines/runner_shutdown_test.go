@@ -21,7 +21,7 @@ import (
 
 // Keep certificate and authority verification pointed at the selected address.
 // Only the TCP dial goes to an ephemeral port on loopback.
-func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
+func TestRunnerAccessDrainsEncryptedRequests(t *testing.T) {
 	t.Parallel()
 	for _, force := range []bool{false, true} {
 		name := "finish"
@@ -36,7 +36,7 @@ func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
 			requests, cancelRequests := context.WithCancel(context.WithValue(ctx, requestKey{}, true))
 			defer cancelRequests()
 			var endpoint atomic.Value
-			a := FixtureClientAccess(t, t.TempDir(), &endpoint)
+			a := FixtureRunnerAccess(t, t.TempDir(), &endpoint)
 			started := make(chan struct{})
 			finish := make(chan struct{})
 			stopped := make(chan struct{})
@@ -58,7 +58,7 @@ func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
 			if err := a.Start(requests, handler); err != nil {
 				t.Fatal(err)
 			}
-			if err := a.set(testClientAddress); err != nil {
+			if err := a.set(testRunnerAddress); err != nil {
 				t.Fatal(err)
 			}
 			roots := x509.NewCertPool()
@@ -74,7 +74,7 @@ func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
 			defer client.CloseIdleConnections()
 			result := make(chan error, 1)
 			go func() {
-				response, err := client.Post(testClientAddress, "application/octet-stream", nil)
+				response, err := client.Post(testRunnerAddress, "application/octet-stream", nil)
 				if err == nil {
 					response.Body.Close()
 					if response.StatusCode != http.StatusNoContent {
@@ -99,7 +99,7 @@ func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			if err := a.set(testClientAddress); err != errAccessState {
+			if err := a.set(testRunnerAddress); err != errAccessState {
 				t.Fatal("reopened a draining listener")
 			}
 			if force {
@@ -119,7 +119,7 @@ func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			if err := <-result; (err != nil) != force {
-				t.Fatalf("client result: %v", err)
+				t.Fatalf("runner result: %v", err)
 			}
 		})
 	}
@@ -132,7 +132,7 @@ func TestClientAccessCurlTrustsOnlyGeneratedCertificateAndPin(t *testing.T) {
 		t.Skip("curl unavailable")
 	}
 	var endpoint atomic.Value
-	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
+	a := FixtureRunnerAccess(t, t.TempDir(), &endpoint)
 	var calls atomic.Int32
 	if err := a.Start(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -140,7 +140,7 @@ func TestClientAccessCurlTrustsOnlyGeneratedCertificateAndPin(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.set(testClientAddress); err != nil {
+	if err := a.set(testRunnerAddress); err != nil {
 		t.Fatal(err)
 	}
 	ca := filepath.Join(t.TempDir(), "leaf.pem")
@@ -148,15 +148,15 @@ func TestClientAccessCurlTrustsOnlyGeneratedCertificateAndPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	fetch := func(pin []byte) ([]byte, error) {
-		destination := strings.TrimPrefix(testClientAddress, "https://") + ":" + endpoint.Load().(string)
+		destination := strings.TrimPrefix(testRunnerAddress, "https://") + ":" + endpoint.Load().(string)
 		return exec.CommandContext(t.Context(), curl, "-qfsS", "--noproxy", "*", "--max-time", "5",
 			"--connect-to", destination, "--cacert", ca, "--pinnedpubkey", "sha256//"+base64.StdEncoding.EncodeToString(pin),
-			testClientAddress+"/install/lgtm-runner.sh").CombinedOutput()
+			testRunnerAddress+"/install/lgtm-runner.sh").CombinedOutput()
 	}
 	if _, err := fetch(make([]byte, sha256.Size)); err == nil || calls.Load() != 0 {
 		t.Fatal("a wrong pin reached the installer")
 	}
-	if out, err := fetch(clientPin(a.leaf)); err != nil || !bytes.Equal(out, []byte("installer fixture")) || calls.Load() != 1 {
+	if out, err := fetch(runnerPin(a.leaf)); err != nil || !bytes.Equal(out, []byte("installer fixture")) || calls.Load() != 1 {
 		t.Fatalf("verified download: %v %s", err, out)
 	}
 }

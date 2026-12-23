@@ -97,12 +97,12 @@ SH
         grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$file" &&
         sed -i 's/^LGTM_WEB_PASSWORD=$/LGTM_WEB_PASSWORD=fixture/' "$file" &&
         bash "$service" install >/dev/null &&
-        LGTM_WEB_ADDRESS=0.0.0.0 bash "$service" update --loopback --no-backup --no-client >/dev/null &&
+        LGTM_WEB_ADDRESS=0.0.0.0 bash "$service" update --loopback --no-backup --no-runner >/dev/null &&
         grep -qx 'LGTM_WEB_ADDRESS=127.0.0.1' "$file" &&
-        bash "$service" update --lan --no-backup --no-client >/dev/null &&
-        bash "$service" update --no-backup --no-client >/dev/null &&
+        bash "$service" update --lan --no-backup --no-runner >/dev/null &&
+        bash "$service" update --no-backup --no-runner >/dev/null &&
         grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$file" &&
-        LGTM_WEB_ADDRESS=127.0.0.1 bash "$service" update --no-backup --no-client >/dev/null &&
+        LGTM_WEB_ADDRESS=127.0.0.1 bash "$service" update --no-backup --no-runner >/dev/null &&
         grep -qx 'LGTM_WEB_ADDRESS=127.0.0.1' "$file" &&
         [[ $(grep -c '^LGTM_WEB_ADDRESS=' "$file") == 1 ]]
 )

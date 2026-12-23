@@ -1,4 +1,4 @@
-// Stage 2, part 11, item s2-tests-web-pool: the pool of the testing client on the website, against a scripted server
+// Stage 2, part 11, item s2-tests-web-pool: the pool of the testing runner on the website, against a scripted server
 // that offers the TestService and the WorkService. The parts of a leg with their machines and times, "Fails beside
 // other tests", "Run all tests", the trend of the Tests view, the proposed suite budget with "Accept", and the test time
 // and wall time beside a review's verdict of a build task.
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState, type ClientSchema } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, type RunnerSchema } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -23,7 +23,7 @@ import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentProbe, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
-type ClientInit = MessageInitShape<typeof ClientSchema>;
+type RunnerInit = MessageInitShape<typeof RunnerSchema>;
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Run = MessageInitShape<typeof TestRunSchema>;
 type Point = MessageInitShape<typeof TestTrendPointSchema>;
@@ -41,25 +41,25 @@ const CHECK_RUN = '0193b000-0000-7000-8000-000000000004';
 const NEW_RUN = '0193b000-0000-7000-8000-000000000005';
 const EARLIER_RUN = '0193b000-0000-7000-8000-000000000006';
 
-const desk: ClientInit = {
-  id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, os: 'linux', cores: 8, memoryGigabytes: 32,
+const desk: RunnerInit = {
+  id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE, agentLimit: 4, os: 'linux', cores: 8, memoryGigabytes: 32,
   harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }], runsAgents: true, runsTests: false,
 };
-const runnerOf = (id: string, name: string): ClientInit => ({
-  id, name, state: ClientState.ONLINE, agentLimit: 4, os: 'linux', cores: 8, memoryGigabytes: 32, harnessesScanned: true,
+const runnerOf = (id: string, name: string): RunnerInit => ({
+  id, name, state: RunnerState.ONLINE, agentLimit: 4, os: 'linux', cores: 8, memoryGigabytes: 32, harnessesScanned: true,
   harnesses: [], runsAgents: false, runsTests: true, testSlots: 8, arch: 'amd64', testMemoryCap: true,
 });
 const runnerA = runnerOf('runner-a', 'Runner A');
 const runnerB = runnerOf('runner-b', 'Runner B');
 const runnerC = runnerOf('runner-c', 'Runner C');
-const folder = { id: 'pool-folder', clientId: desk.id, resolvedPath: '/fixture/pool' };
+const folder = { id: 'pool-folder', runnerId: desk.id, resolvedPath: '/fixture/pool' };
 const repository = { id: REPO, name: 'Pool repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: PROJECT, name: 'Pool project', goal: 'Run the tests on the pool.', leadAgentId: 'pool-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: desk.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: desk.id,
 };
 const lead: Agent = {
-  id: project.leadAgentId, name: 'Pool lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, clientId: desk.id,
+  id: project.leadAgentId, name: 'Pool lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, runnerId: desk.id,
   harness: 'claude', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, state: AgentState.IDLE, threadRevision: 1n, startedAt: ts(NOW - 30 * MIN),
 };
 const reviewer: Agent = { ...lead, id: 'pool-reviewer', name: 'Reviewer 1', role: AgentRole.REVIEWER, startedByAgentId: lead.id };
@@ -73,18 +73,18 @@ const fullRun: Run = {
   legs: [{
     suiteKey: 'go', os: 'linux', state: TestLegState.FAILED, items: 60, itemsFailed: 1, testMilliseconds: 95_000n,
     parts: [
-      { id: 'part-a', clientId: runnerA.id, state: TestPartState.FINISHED, items: 20, itemsDone: 20, plannedMilliseconds: 30_000n, prepareMilliseconds: 4_200, wallMilliseconds: 31_500n },
-      { id: 'part-b', clientId: runnerB.id, state: TestPartState.MOVED, items: 20, itemsDone: 8, plannedMilliseconds: 30_000n, prepareMilliseconds: 3_900 },
-      { id: 'part-c', clientId: runnerC.id, state: TestPartState.FINISHED, items: 32, itemsDone: 32, plannedMilliseconds: 31_000n, prepareMilliseconds: 4_000, wallMilliseconds: 33_000n },
+      { id: 'part-a', runnerId: runnerA.id, state: TestPartState.FINISHED, items: 20, itemsDone: 20, plannedMilliseconds: 30_000n, prepareMilliseconds: 4_200, wallMilliseconds: 31_500n },
+      { id: 'part-b', runnerId: runnerB.id, state: TestPartState.MOVED, items: 20, itemsDone: 8, plannedMilliseconds: 30_000n, prepareMilliseconds: 3_900 },
+      { id: 'part-c', runnerId: runnerC.id, state: TestPartState.FINISHED, items: 32, itemsDone: 32, plannedMilliseconds: 31_000n, prepareMilliseconds: 4_000, wallMilliseconds: 33_000n },
     ],
   }],
 };
 const fullRunPage: MessageInitShape<typeof GetTestRunResponseSchema> = {
   run: fullRun,
   gaps: { items: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock' }], merges: ['8f1d513126cd'], paths: ['store/lock.go'] },
-  failed: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, output: 'lock is held', clientId: runnerA.id }],
+  failed: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, output: 'lock is held', runnerId: runnerA.id }],
   overBudget: [],
-  slowest: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, clientId: runnerA.id }],
+  slowest: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, runnerId: runnerA.id }],
 };
 // The check of a builder that let a build task complete.
 const checkRun: Run = {
@@ -176,8 +176,8 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, TestService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [desk, runnerA, runnerB, runnerC] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [desk, runnerA, runnerB, runnerC] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

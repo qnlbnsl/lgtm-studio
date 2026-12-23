@@ -84,7 +84,7 @@ func TestOpenCreatesPrivateFolders(t *testing.T) {
 
 	want := Paths{
 		Dir: "/s", Lock: "/s/lock", Settings: "/s/settings.json", Key: "/s/machine.key",
-		Identity: "/s/identity.json", Store: "/s/client.db", Repositories: "/s/repositories",
+		Identity: "/s/identity.json", Store: "/s/runner.db", Repositories: "/s/repositories",
 	}
 	if got := PathsIn("/s"); got != want {
 		t.Errorf("PathsIn(/s) = %+v, want %+v", got, want)

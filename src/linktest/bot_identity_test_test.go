@@ -59,8 +59,8 @@ func TestBotIdentityStandInAcceptsBothHTTPProtocols(t *testing.T) {
 	}
 }
 
-// Git asks the paired client's credential helper only after a Basic challenge.
-// An immediate 403 ends discovery before the client can read the remote branch.
+// Git asks the paired runner's credential helper only after a Basic challenge.
+// An immediate 403 ends discovery before the runner can read the remote branch.
 func (g *botGitHub) servePairedRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/Octo/") &&
 		strings.HasSuffix(r.URL.Path, ".git/info/refs") && r.Header.Get("Authorization") == "" {
@@ -296,7 +296,7 @@ WHERE machine_id = $1 AND repository_id = $2`, f.id, f.repositoryID).Scan(&push.
 	}
 	push.Branch, push.RemoteBranch = branch, remote
 	// The fixture writes the command as the server's queue would: it names the attached folder by
-	// its stored root commits, which the client checks before it pushes (issues 1718 and 2033).
+	// its stored root commits, which the runner checks before it pushes (issues 1718 and 2033).
 	push.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
 		FolderId: push.FolderId, RootCommits: roots}
 	body, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_PushBranch{PushBranch: &push}})
@@ -311,12 +311,12 @@ VALUES ($1, $2, 'push_branch', $3, clock_timestamp(), clock_timestamp() + interv
 	}
 	// The fixture insertion omits the store's wake. This ordinary command wakes
 	// the same machine outbox and leaves the push in its original order.
-	if _, err := f.page.ScanClientHarnesses(ctx, s1RepoKeyed(&webv1.ScanClientHarnessesRequest{Id: f.id})); err != nil {
-		t.Fatalf("The client outbox could not be woken: %v.", err)
+	if _, err := f.page.ScanRunnerHarnesses(ctx, s1RepoKeyed(&webv1.ScanRunnerHarnessesRequest{Id: f.id})); err != nil {
+		t.Fatalf("The runner outbox could not be woken: %v.", err)
 	}
 	var payload []byte
 	var outcome string
-	waitFor(t, limit, "the client push to settle", func() bool {
+	waitFor(t, limit, "the runner push to settle", func() bool {
 		err := f.db.QueryRow(ctx, `SELECT coalesce(outcome, ''), push_result FROM link_commands WHERE id = $1`, id).Scan(&outcome, &payload)
 		if err != nil {
 			t.Fatalf("Could not read the push result: %v.", err)
@@ -325,7 +325,7 @@ VALUES ($1, $2, 'push_branch', $3, clock_timestamp(), clock_timestamp() + interv
 	})
 	result := new(linkv1.PushBranchResult)
 	if len(payload) == 0 || proto.Unmarshal(payload, result) != nil {
-		t.Fatalf("The client command settled as %s without a readable push result.", outcome)
+		t.Fatalf("The runner command settled as %s without a readable push result.", outcome)
 	}
 	return result, outcome, time.Since(began)
 }
@@ -390,7 +390,7 @@ func (f *botPaired) credentials(t *testing.T, folder string) *linkv1.GetPushToke
 		}
 	}
 	if token == "" {
-		t.Fatal("No authenticated tool call was made on the client stream.")
+		t.Fatal("No authenticated tool call was made on the runner stream.")
 	}
 	req := connect.NewRequest(&linkv1.GetPushTokenRequest{FolderId: folder})
 	req.Header().Set(sprintSevenTokenHeader, token)
@@ -465,8 +465,8 @@ func TestBotIdentityG1VerifiedPush(t *testing.T) {
 func TestBotIdentityG2OwnerRefresh(t *testing.T) {
 	t.Parallel()
 	f := newBotPaired(t)
-	// Start behind the client and shorten the provider lifetime. This keeps every
-	// delivered expiry within the client's one-hour window while crossing the
+	// Start behind the runner and shorten the provider lifetime. This keeps every
+	// delivered expiry within the runner's one-hour window while crossing the
 	// server's ten-minute threshold twice.
 	f.github.advance(-4 * time.Minute)
 	f.github.ownerLifetime.Store(11 * 60)
@@ -474,7 +474,7 @@ func TestBotIdentityG2OwnerRefresh(t *testing.T) {
 	project, _ := f.create(t, &webv1.CreateProjectRequest{Goal: "Push as the owner"})
 	f.setProjectActor(t, project, webv1.GithubAs_GITHUB_AS_OWNER)
 	branch := f.project(t, project, "the project branch", func(p *webv1.Project) bool { return p.GetBranch() != "" }).GetBranch()
-	// The server names the branch before the client has created it in the checkout.
+	// The server names the branch before the runner has created it in the checkout.
 	var original string
 	for deadline := time.Now().Add(fixtureWait(t, 15*time.Second)); original == "" && time.Now().Before(deadline); {
 		if original = sprintNineBranchCommit(t, f.checkout, branch); original == "" {
@@ -642,7 +642,7 @@ func TestBotIdentityG4OwnerSigning(t *testing.T) {
 	}).GetMerge().GetMergeCommit()
 	s1RepoRequireMergeCommit(t, f.checkout, target, merged, head)
 	if body := sprintSevenGit(t, f.checkout, "cat-file", "commit", merged); !strings.Contains(body, "\ngpgsig -----BEGIN SSH SIGNATURE-----") {
-		t.Fatal("The client's working-branch merge has no SSH signature.")
+		t.Fatal("The runner's working-branch merge has no SSH signature.")
 	}
 	args, err := os.ReadFile(sshArgs)
 	if err != nil {
@@ -657,9 +657,9 @@ func TestBotIdentityG4OwnerSigning(t *testing.T) {
 
 	t.Run("LockedGPG", func(t *testing.T) {
 		// Serial. The cases share the parent fixture (config, f).
-		machines := partThreeASnapshot(t, "the signing machine", func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchClientsResponse], error) {
-			return f.page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
-		}).GetAll().GetClients()
+		machines := partThreeASnapshot(t, "the signing machine", func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchRunnersResponse], error) {
+			return f.page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
+		}).GetAll().GetRunners()
 		var machineName string
 		for _, machine := range machines {
 			if machine.GetId() == f.id {
@@ -734,7 +734,7 @@ func botWriteExecutable(t *testing.T, path, body string) {
 func (f *botPaired) useAgentSandbox(t *testing.T, program string) {
 	t.Helper()
 	f.run.stop(t)
-	// The client mounts a start's script when its folder lies beside the adapter, and each agent
+	// The runner mounts a start's script when its folder lies beside the adapter, and each agent
 	// has a private home, which its sandbox shows at the owner's home path.
 	scripts := filepath.Join(filepath.Dir(f.tools.AdapterPath), "scripts")
 	if err := os.Rename(f.scripts, scripts); err != nil {
@@ -772,9 +772,9 @@ func (f *botPaired) useAgentSandbox(t *testing.T, program string) {
 		return getenv(name)
 	}
 	f.opts.Runner.Bubblewrap = program
-	f.run = startClient(t, f.opts)
+	f.run = startRunner(t, f.opts)
 	f.leg = f.nextWelcomed(t, "the stream of the confined agent fixture")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	f.describeLeadChoice(t)
 }
 
@@ -862,7 +862,7 @@ func TestBotIdentityG5MachineCredentials(t *testing.T) {
 	local := botLocalCommit(t, f.checkout, "other-forge")
 	reply := f.pushOK(t, "other-forge", "other-forge", 0)
 	if got := sprintSevenGit(t, remote, "rev-parse", "refs/heads/other-forge"); got != local || got != reply.GetRemoteCommit() {
-		t.Fatal("The client did not push the original commit to the repository's local remote.")
+		t.Fatal("The runner did not push the original commit to the repository's local remote.")
 	}
 }
 
@@ -885,7 +885,7 @@ func TestBotIdentityG6Failures(t *testing.T) {
 	f.github.advance(time.Hour + time.Second)
 	f.checkCallbackError(t, expired, "paired-manifest-code", "GitHub's answer expired.")
 
-	// The clock remains behind the client during pushes.
+	// The clock remains behind the runner during pushes.
 	f.github.setTime(time.Now().Add(-8 * time.Minute))
 	f.github.ownerLifetime.Store(11 * 60)
 	f.github.installationLifetime.Store(15 * 60)
@@ -911,10 +911,10 @@ func TestBotIdentityG6Failures(t *testing.T) {
 	sprintSevenGit(t, f.checkout, "push", repo, concurrent+":refs/heads/moved")
 	f.pushError(t, "refusal-work", "moved", "The branch moved on GitHub.")
 	if got := sprintSevenGit(t, f.checkout, "rev-parse", "refs/remotes/origin/moved"); got != concurrent {
-		t.Fatalf("The client fetched %s for the moved branch, want %s.", got, concurrent)
+		t.Fatalf("The runner fetched %s for the moved branch, want %s.", got, concurrent)
 	}
 	if got := sprintSevenGit(t, repo, "rev-parse", "refs/heads/moved"); got != concurrent || got == local {
-		t.Fatal("The client displaced the other writer's commit.")
+		t.Fatal("The runner displaced the other writer's commit.")
 	}
 
 	next := restBReadSettings(t, f.settings)
@@ -933,7 +933,7 @@ func TestBotIdentityG6Failures(t *testing.T) {
 	next.GithubAs = webv1.GithubAs_GITHUB_AS_BOT
 	restBSave(t, f.settings, next)
 	// The provider still issues a valid token and allows Git reads. It refuses
-	// the token when the client first uses it to publish.
+	// the token when the runner first uses it to publish.
 	f.github.refusePublication.Store(true)
 	const revoked = "GitHub refused the App of Octo."
 	refusal, outcome, _ := f.push(t, "refusal-work", "revoked", 15*time.Second)

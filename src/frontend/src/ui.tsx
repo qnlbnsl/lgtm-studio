@@ -1466,7 +1466,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
     ? (files.length ? filesReady(true) : leadActions.canSubmitSendNow)
     : !!ready;
   const bareStop = bare && a.state === 'working' && !ready;
-  const machineId = leadActions ? placeOf(a).clientId || a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
+  const machineId = leadActions ? placeOf(a).runnerId || a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
   const machineName = machineId ? machineOf(s, machineId)?.name : undefined;
   // On the server, the menus list the models and efforts of the agent's machine. A change waits for the next turn,
   // and until the machine confirms it the menus show the requested choice with the mock's note as their tip.

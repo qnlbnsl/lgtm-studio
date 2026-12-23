@@ -8,16 +8,16 @@ import type {} from './support/agent-records.probe';
 const entry = fileURLToPath(new URL('./support/agent-records.probe.ts', import.meta.url));
 const repository = { id: 'repo', name: 'Record probe repository', mainBranch: 'main' };
 const project = {
-  id: 'project', repositoryId: repository.id, folderId: 'gone-folder', clientId: 'gone-machine',
+  id: 'project', repositoryId: repository.id, folderId: 'gone-folder', runnerId: 'gone-machine',
   leadAgentId: 'lead', name: 'Name supplied by the server', goal: '  Keep this goal verbatim.\n\nKeep the second line.  ',
   branch: 'observed-branch',
 };
 const lead = {
-  id: project.leadAgentId, projectId: project.id, clientId: project.clientId, role: AgentRole.PROJECT_LEAD,
+  id: project.leadAgentId, projectId: project.id, runnerId: project.runnerId, role: AgentRole.PROJECT_LEAD,
   harness: 'claude', name: 'Fixture lead', state: AgentState.STARTING, holdsFolder: true, threadRevision: 17n,
 };
 const choice = {
-  id: 'choice-for-gone-machine', clientId: project.clientId, harness: lead.harness,
+  id: 'choice-for-gone-machine', runnerId: project.runnerId, harness: lead.harness,
   result: { case: 'description', value: { signedIn: true, cut: true } } as const,
 };
 
@@ -96,7 +96,7 @@ recordsTest('record watches join only reciprocal leads', async ({ page, openReco
   expect(joined).toMatchObject({
     ready: true, awaiting: false,
     agent: { id: lead.id, state: AgentState.STARTING, holdsFolder: true, threadRevision: 17n },
-    project: { id: project.id, repo: repository.id, lead: lead.id, machine: lead.clientId,
+    project: { id: project.id, repo: repository.id, lead: lead.id, machine: lead.runnerId,
       name: project.name, goal: project.goal, branch: project.branch, stage: 'Define' },
   });
   expect(Object.keys(joined.project?.assignment?.rows ?? {})).toEqual([]);
@@ -104,7 +104,7 @@ recordsTest('record watches join only reciprocal leads', async ({ page, openReco
   expect((await read(page, 'unrelated-lead')).ready).toBe(false);
   expect((await read(page, lead.id, 'absent-project')).awaiting).toBe(false);
 
-  for (const changed of [{ ...lead, harness: 'codex' }, { ...lead, clientId: 'another-machine' }, lead]) {
+  for (const changed of [{ ...lead, harness: 'codex' }, { ...lead, runnerId: 'another-machine' }, lead]) {
     await page.evaluate((agent) => {
       window.agentRecordsProbe.records!.agents.attempts[0]!.send({ change: { case: 'saved', value: agent } });
     }, changed);

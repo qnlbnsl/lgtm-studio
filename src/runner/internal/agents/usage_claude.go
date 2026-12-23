@@ -15,9 +15,9 @@ import (
 
 // Claude Code's limits.
 //
-// The pinned adapter 0.113.0 answers /usage with Markdown, which loses the reset time. The client
+// The pinned adapter 0.113.0 answers /usage with Markdown, which loses the reset time. The runner
 // starts the verified companion of the same pin, Claude Code itself, under the guard in a private
-// folder, with the runner's sign-in and no setting sources. It sends the native initialization,
+// folder, with the agent supervisor's sign-in and no setting sources. It sends the native initialization,
 // reads the account's address and organization from its answer, then sends the experimental SDK
 // control get_usage with skip_behaviors, and reads only the plan windows: utilization from 0 to 100
 // and an ISO 8601 reset time. It sends no user turn. A timeout, a changed shape or an unknown
@@ -28,7 +28,7 @@ import (
 // _meta["_claude/rateLimit"]: a window type, utilization as a fraction, Unix reset seconds and a
 // status. Overage is not a subscription window and is left out.
 
-// claudeWindows maps the plan windows that the client reports to their length and the model
+// claudeWindows maps the plan windows that the runner reports to their length and the model
 // family that a model-specific window applies to. The family names are the pinned adapter's model
 // choices. Overage and the windows of other applications are left out.
 var claudeWindows = map[string]struct {

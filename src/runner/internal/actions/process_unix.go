@@ -18,8 +18,8 @@ import (
 type actionTree struct{}
 
 func (c *run) startRunner(cmd *exec.Cmd) error {
-	// The runner and its children share a process group. Each step runs in its
-	// own session, which the client finds by the run's LGTM_RUN_ID.
+	// The agent supervisor and its children share a process group. Each step runs in its
+	// own session, which the runner finds by the run's LGTM_RUN_ID.
 	cmd.Cancel = func() error { return signalGroup(cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd.Start()

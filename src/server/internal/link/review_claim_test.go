@@ -137,7 +137,7 @@ func TestApprovedRemovalFinalizesPendingRestart(t *testing.T) {
 	before, beforeQueue := outboxPartBRecords(t, f), queueDigest(t, f)
 	unchanged := func() bool { return outboxPartBRecords(t, f) == before && queueDigest(t, f) == beforeQueue }
 	remove := func() error {
-		_, err := route.clients.RemoveClient(t.Context(), removalRequest(route, &webv1.RemoveClientRequest{Id: route.machine}))
+		_, err := route.clients.RemoveRunner(t.Context(), removalRequest(route, &webv1.RemoveRunnerRequest{Id: route.machine}))
 		return err
 	}
 	armed.Store(true)

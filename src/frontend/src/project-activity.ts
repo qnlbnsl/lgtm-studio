@@ -34,7 +34,7 @@ export function projectActivity(s: State) {
     const project = scopes.get(a.project);
     const repo = project?.repo ?? repositoryProjects.get(a.project);
     if (!repo) return;
-    const machine = typeof a.clientId === 'string' ? a.clientId : project?.machine;
+    const machine = typeof a.runnerId === 'string' ? a.runnerId : project?.machine;
     const disconnected = s.conn.status !== 'live' || !!machine && offline.has(machine);
     record(repos, repo, a, disconnected);
     if (project) record(projects, project.id, a, disconnected);

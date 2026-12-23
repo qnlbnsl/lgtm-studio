@@ -1,7 +1,7 @@
 // These cases use the connected project router. They deliberately supply no import request identifier.
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ArchitectureItemKind, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
@@ -45,19 +45,19 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ArchitectureService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [{ id: 'client', name: 'Machine', state: ClientState.ONLINE }] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [{ id: 'client', name: 'Machine', state: RunnerState.ONLINE }] } } };
         await untilClosed(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [{
-          id: 'repo', name: 'Demo', mainBranch: 'main', folders: [{ id: 'folder', clientId: 'client', resolvedPath: '/fixture' }],
+          id: 'repo', name: 'Demo', mainBranch: 'main', folders: [{ id: 'folder', runnerId: 'client', resolvedPath: '/fixture' }],
         }] } } };
         await untilClosed(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
         const projects = scenarios.map(({ id, products, extra }) => ({
-          id, name: 'Import ' + id, clientId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
+          id, name: 'Import ' + id, runnerId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
           kind: ProjectKind.IMPORT, importScopeReady: id === 'confirmed',
           ...(['finished', 'confirmed'].includes(id) && { settings: { importExtras: {} } }),
           importDiscovery: [
@@ -74,7 +74,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
         const agents = scenarios.map(({ id }) => ({
-          id: 'lead-' + id, projectId: id, name: 'Import lead', clientId: 'client', role: AgentRole.PROJECT_LEAD,
+          id: 'lead-' + id, projectId: id, name: 'Import lead', runnerId: 'client', role: AgentRole.PROJECT_LEAD,
           harness: 'claude', state: id === 'failed' ? AgentState.FAILED : id === 'stopped' ? AgentState.STOPPED : AgentState.IDLE, threadRevision: 1n,
         }));
         yield { change: { case: 'all', value: { agents } } };

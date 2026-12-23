@@ -133,9 +133,9 @@ export declare type Request = Message<"lgtm.v1.Request"> & {
   /**
    * The machine that runs the agent.
    *
-   * @generated from field: string client_id = 4;
+   * @generated from field: string runner_id = 4;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The thread item that shows the card.
@@ -1526,11 +1526,11 @@ export enum RequestOutcome {
   AGENT_ENDED = 10,
 
   /**
-   * The client restarted and its keeper did not keep the request.
+   * The runner restarted and its keeper did not keep the request.
    *
-   * @generated from enum value: REQUEST_OUTCOME_CLIENT_RESTARTED = 11;
+   * @generated from enum value: REQUEST_OUTCOME_RUNNER_RESTARTED = 11;
    */
-  CLIENT_RESTARTED = 11,
+  RUNNER_RESTARTED = 11,
 
   /**
    * The answer could not be delivered to the machine.

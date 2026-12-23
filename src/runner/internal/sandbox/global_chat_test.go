@@ -114,7 +114,7 @@ func TestGlobalChatRejectsAdditionalGrants(t *testing.T) {
 		// The Architecture marker alone grants nothing: it needs the socket and the program.
 		"marker alone": func(s *Spec) { s.ArchitectureTools = true },
 		"program alone": func(s *Spec) {
-			s.ClientProgram = "/bin/sh"
+			s.RunnerProgram = "/bin/sh"
 		},
 	} {
 		bad := chat
@@ -127,7 +127,7 @@ func TestGlobalChatRejectsAdditionalGrants(t *testing.T) {
 }
 
 // architectureToolsSpec returns the launch of the dedicated Architecture agent's chat: a global
-// chat with the socket of its tool server and the client program, and nothing else.
+// chat with the socket of its tool server and the runner program, and nothing else.
 func architectureToolsSpec(t *testing.T) Spec {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -164,16 +164,16 @@ func architectureToolsSpec(t *testing.T) Spec {
 	}
 	t.Cleanup(func() { _ = dir.Close() })
 	return Spec{GlobalChat: true, ArchitectureTools: true, ReadOnlyCheckout: true, StateFolder: state, Home: filepath.Join(root, "home"),
-		StartID: "fixture", AgentFolder: scratch, AgentFolderFile: dir, HarnessFolder: harness, ToolSocket: socket, ClientProgram: program}
+		StartID: "fixture", AgentFolder: scratch, AgentFolderFile: dir, HarnessFolder: harness, ToolSocket: socket, RunnerProgram: program}
 }
 
 // TestArchitectureChatToolSocket checks the one relaxation of a global chat's sandbox (decision of
 // 2026-12-15): the chat of the dedicated Architecture agent sees the socket of its tool server and
-// the client program. Its folder stays read-only and empty, and it gets no folder of a checkout.
+// the runner program. Its folder stays read-only and empty, and it gets no folder of a checkout.
 func TestArchitectureChatToolSocket(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
+		t.Skip("The runner builds launch plans inside the Linux worker on Windows.")
 	}
 	spec := architectureToolsSpec(t)
 	plan, err := NewPlan(spec)
@@ -185,9 +185,9 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 	if !ok || !socket.Writable || socket.Source != spec.ToolSocket {
 		t.Fatalf("the tool socket is not shown for connecting: %+v", socket)
 	}
-	program, ok := rowAt(plan, spec.ClientProgram)
+	program, ok := rowAt(plan, spec.RunnerProgram)
 	if !ok || program.Writable {
-		t.Fatalf("the client program is not shown read-only: %+v", program)
+		t.Fatalf("the runner program is not shown read-only: %+v", program)
 	}
 	scratch, ok := rowAt(plan, spec.AgentFolder)
 	if !ok || scratch.Writable {
@@ -196,7 +196,7 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 
 	// The plan differs from an ordinary global chat's by exactly these two rows.
 	plain := spec
-	plain.ArchitectureTools, plain.ToolSocket, plain.ClientProgram = false, "", ""
+	plain.ArchitectureTools, plain.ToolSocket, plain.RunnerProgram = false, "", ""
 	base, err := NewPlan(plain)
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +209,7 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 		}
 	}
 	slices.Sort(extra)
-	want := []string{spec.ClientProgram, spec.ToolSocket}
+	want := []string{spec.RunnerProgram, spec.ToolSocket}
 	slices.Sort(want)
 	if !slices.Equal(extra, want) {
 		t.Fatalf("the Architecture chat adds the rows %q, want %q", extra, want)
@@ -221,14 +221,14 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 		"socket without the marker": func(s *Spec) { s.ArchitectureTools = false },
 		"marker without the chat":   func(s *Spec) { s.GlobalChat = false },
 		"no socket":                 func(s *Spec) { s.ToolSocket = "" },
-		"no program":                func(s *Spec) { s.ClientProgram = "" },
-		"a file as the socket":      func(s *Spec) { s.ToolSocket = s.ClientProgram },
-		"a folder as the program":   func(s *Spec) { s.ClientProgram = s.StateFolder },
+		"no program":                func(s *Spec) { s.RunnerProgram = "" },
+		"a file as the socket":      func(s *Spec) { s.ToolSocket = s.RunnerProgram },
+		"a folder as the program":   func(s *Spec) { s.RunnerProgram = s.StateFolder },
 		"missing socket":            func(s *Spec) { s.ToolSocket = filepath.Join(filepath.Dir(s.ToolSocket), "none.sock") },
 		"relative socket":           func(s *Spec) { s.ToolSocket = "t.sock" },
 		"program the chat can write": func(s *Spec) {
-			s.ClientProgram = filepath.Join(s.HarnessFolder, "lgtm-runner")
-			writeFile(t, s.ClientProgram, "planted")
+			s.RunnerProgram = filepath.Join(s.HarnessFolder, "lgtm-runner")
+			writeFile(t, s.RunnerProgram, "planted")
 		},
 		"writable folder":  func(s *Spec) { s.ReadOnlyCheckout = false },
 		"Git folder":       func(s *Spec) { s.GitFolder = "/fixture/.git" },
@@ -247,7 +247,7 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 }
 
 // TestArchitectureChatSystemSandbox runs the Architecture chat's plan in the system sandbox. The
-// process inside sees the tool socket and the client program, and still cannot write its folder.
+// process inside sees the tool socket and the runner program, and still cannot write its folder.
 func TestArchitectureChatSystemSandbox(t *testing.T) {
 	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	var program string
@@ -278,7 +278,7 @@ if (echo planted > "$2") 2>/dev/null; then exit 1; fi
 if (echo leak > scratch-file) 2>/dev/null; then exit 2; fi
 if cat "$3" 2>/dev/null; then exit 3; fi
 `
-	cmd, err := Wrap(program, plan, []string{"/bin/sh", "-c", script, "sh", spec.ToolSocket, spec.ClientProgram, outside})
+	cmd, err := Wrap(program, plan, []string{"/bin/sh", "-c", script, "sh", spec.ToolSocket, spec.RunnerProgram, outside})
 	if err != nil {
 		t.Fatal(err)
 	}

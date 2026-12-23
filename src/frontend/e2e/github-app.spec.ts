@@ -2,7 +2,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ConnectionService, GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { GithubAs, ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -25,15 +25,15 @@ const accountPersonalApp = {
   botName: 'owner-app[bot]', allRepositories: true, ownerAuthorized: true,
 };
 const accountSignIn = { login: 'octo', connectedBy: GithubMode.SIGN_IN, kind: GithubAccountKind.PERSONAL };
-const machine = { id: 'host', name: 'Fixture host', state: ClientState.ONLINE };
+const machine = { id: 'host', name: 'Fixture host', state: RunnerState.ONLINE };
 const repositories = [
   { id: 'github', remote: 'github.com/Studio/tool' },
   { id: 'other', remote: 'gitlab.example/studio/tool' },
 ].map((repo) => ({
-  ...repo, name: repo.id, mainBranch: 'main', folders: [{ id: repo.id, clientId: machine.id, resolvedPath: '/work/' + repo.id }],
+  ...repo, name: repo.id, mainBranch: 'main', folders: [{ id: repo.id, runnerId: machine.id, resolvedPath: '/work/' + repo.id }],
 }));
 const projects = repositories.map((repo) => ({
-  id: repo.id, name: repo.name, repositoryId: repo.id, folderId: repo.id, clientId: machine.id,
+  id: repo.id, name: repo.name, repositoryId: repo.id, folderId: repo.id, runnerId: machine.id,
   leadAgentId: 'lead-' + repo.id, branch: 'topic', kind: ProjectKind.WORK, settings: { githubAs: GithubAs.BOT },
 }));
 
@@ -56,15 +56,15 @@ async function fixture(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [AgentService.typeName, ProjectService.typeName, ConnectionService.typeName, SettingsService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, (_, { signal }) =>
-        snapshot({ change: { case: 'all', value: { clients: [machine] } } } as const, signal));
+      router.rpc(RunnerService.method.watchRunners, (_, { signal }) =>
+        snapshot({ change: { case: 'all', value: { runners: [machine] } } } as const, signal));
       router.rpc(ProjectService.method.watchRepositories, (_, { signal }) =>
         snapshot({ change: { case: 'all', value: { repositories } } } as const, signal));
       router.rpc(ProjectService.method.watchProjects, (_, { signal }) =>
         snapshot({ change: { case: 'all', value: { projects } } } as const, signal));
       router.rpc(AgentService.method.watchAgents, (_, { signal }) => snapshot({
         change: { case: 'all', value: { agents: projects.map((project) => ({
-          id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id,
+          id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id,
           role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.STOPPED,
         })) } },
       } as const, signal));

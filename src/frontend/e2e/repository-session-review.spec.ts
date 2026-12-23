@@ -1,13 +1,13 @@
 import { create } from '@bufbuild/protobuf';
-import { ClientSchema, ClientState } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { WorkflowScope, WorkflowService } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
 import { observeRepositorySession, observeWebsite, serveRepositoryDiscovery, serveWebsite, test } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
-const watchedWorker = (id: string, version?: string) => create(ClientSchema, {
-  id, name: id, state: ClientState.ONLINE, agentLimit: 2, harnessesScanned: true,
+const watchedWorker = (id: string, version?: string) => create(RunnerSchema, {
+  id, name: id, state: RunnerState.ONLINE, agentLimit: 2, harnessesScanned: true,
   harnesses: [version === undefined ? { harness: 'codex' } : { harness: 'codex', version }],
 });
 type Discovery = Awaited<ReturnType<typeof serveRepositoryDiscovery>>;

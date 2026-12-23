@@ -176,7 +176,7 @@ func TestSignInCommandsReachTheRunner(t *testing.T) {
 
 	without := &commandHandler{required: required}
 	if got := without.signInOutcome(cancel, runnerSignInCancel); got != outcomeUnsupported {
-		t.Fatalf("a client without a runner answered %v, want unsupported", got)
+		t.Fatalf("a runner without a runner answered %v, want unsupported", got)
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
+func TestSharedAccountSessionFollowsAuthorizedRunners(t *testing.T) {
 	t.Parallel()
 	f := newAttemptFixture(t, "shared_account_session")
 	first := f.addMachine(t, "studio", HarnessCodex)
@@ -49,7 +49,7 @@ func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
 	f.enqueue(t, second, describe(HarnessCodex, id), "describe_harness")
 	got, err := f.handOut(t, second, id)
 	if err != nil || !bytes.Equal(got.GetSessionDocument(), capture.GetSessionDocument()) {
-		t.Fatalf("new client could not fetch the account session: %v", err)
+		t.Fatalf("new runner could not fetch the account session: %v", err)
 	}
 	update, err := f.receive(t, second, renew)
 	if err != nil || !update.GetStored() || update.Revision <= stored.Revision {
@@ -87,7 +87,7 @@ func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
 	requireCode(t, err, connect.CodePermissionDenied)
 }
 
-func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
+func TestRegistryAccountOnTwoRunnersWithEmptyInventories(t *testing.T) {
 	t.Parallel()
 	f := newAttemptFixture(t, "registry_account_two_clients")
 	if address := os.Getenv("LGTM_TEST_REGISTRY_BAO"); address != "" {
@@ -126,7 +126,7 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 	f.enqueue(t, second, fanout.command, "describe_harness")
 	material, err := f.handOut(t, second, id)
 	if err != nil || !bytes.Equal(material.GetSessionDocument(), data) {
-		t.Fatalf("restoring on client two: %v", err)
+		t.Fatalf("restoring on runner two: %v", err)
 	}
 	b, err := f.start(t, id, second, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
 	if err != nil {
@@ -140,7 +140,7 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 		t.Fatalf("restore did not preserve the account revision: %v", err)
 	}
 	// After a rotation, delivery alone must not count as verification. A still-connected
-	// client needs another check without a restart or another owner login.
+	// runner needs another check without a restart or another owner login.
 	renewed, err := f.receive(t, first, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: got.Revision, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: data}})
 	if err != nil || !renewed.GetStored() {
 		t.Fatalf("renewal: %v", err)

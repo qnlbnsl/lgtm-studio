@@ -35,7 +35,7 @@ func reference(entry *built, itemID string) string {
 
 // AskArchitecture sends a question of the person to the dedicated conversation of the repository.
 // The first question starts the conversation with the account that the request names. The agent
-// runs on the client of the selected graph's checkout, and its answer arrives on WatchArchitecture.
+// runs on the runner of the selected graph's checkout, and its answer arrives on WatchArchitecture.
 // The call starts no analysis: it is refused while the repository has no graph.
 func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtmv1.AskArchitectureRequest]) (*connect.Response[lgtmv1.AskArchitectureResponse], error) {
 	msg := req.Msg
@@ -102,10 +102,10 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 			}
 			sameGraph := repo.questionGraphID == row.id || (repo.questionGraphID == "" && latest.id == row.id)
 			choice := AgentChoice{
-				ClientID: machineID, Harness: msg.GetHarness(), SignInID: msg.GetSignInId(),
+				RunnerID: machineID, Harness: msg.GetHarness(), SignInID: msg.GetSignInId(),
 				ModelID: msg.GetModelId(), EffortID: msg.GetEffortId(),
 			}
-			if repo.chatID != "" && repo.clientID == machineID && sameGraph {
+			if repo.chatID != "" && repo.runnerID == machineID && sameGraph {
 				err := tx.Savepoint(ctx, func(child *store.Tx) error { return chats.Send(ctx, child, repo.chatID, question) })
 				switch {
 				case err == nil:
@@ -119,7 +119,7 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 			} else if repo.chatID != "" && choice.Harness == "" {
 				// A new conversation isolates the selected snapshot from earlier turns.
 				choice = repo.choice()
-				choice.ClientID = machineID
+				choice.RunnerID = machineID
 			}
 			if err := s.checkAvailable(ctx, tx, repo); err != nil {
 				return nil, err
@@ -158,10 +158,10 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 	return connect.NewResponse(response), nil
 }
 
-// offlineQuestion refuses a question while the client of the graph's checkout is offline, and
-// names that client. The dedicated agent runs on that client, and only that client may read the
-// checkout's source, so no other client answers in its place. The refusal reads the current name
-// of the client and falls back to the name that the graph recorded at its scan. It calls no client
+// offlineQuestion refuses a question while the runner of the graph's checkout is offline, and
+// names that runner. The dedicated agent runs on that runner, and only that runner may read the
+// checkout's source, so no other runner answers in its place. The refusal reads the current name
+// of the runner and falls back to the name that the graph recorded at its scan. It calls no runner
 // and starts no conversation. The proposal of 2026-12-18 in the specification describes how an
 // answer from the saved graph alone could work instead.
 func (s *Service) offlineQuestion(ctx context.Context, row graphRow) error {
@@ -183,12 +183,12 @@ func (s *Service) offlineQuestion(ctx context.Context, row graphRow) error {
 	return refuse(connect.CodeUnavailable, offlineQuestionSentence(name))
 }
 
-// offlineQuestionSentence is the refusal of a question while the client is offline. A client
-// without a name is called the client that holds the checkout.
-func offlineQuestionSentence(clientName string) string {
-	name := cleanSentence(clientName, 120)
+// offlineQuestionSentence is the refusal of a question while the runner is offline. A runner
+// without a name is called the runner that holds the checkout.
+func offlineQuestionSentence(runnerName string) string {
+	name := cleanSentence(runnerName, 120)
 	if name == "" {
-		return "The client that holds the checkout is offline, so the Architecture agent cannot answer."
+		return "The runner that holds the checkout is offline, so the Architecture agent cannot answer."
 	}
-	return "The client " + name + " is offline, so the Architecture agent cannot answer."
+	return "The runner " + name + " is offline, so the Architecture agent cannot answer."
 }

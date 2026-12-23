@@ -29,13 +29,13 @@ import (
 // (docs/specs/2026-12-02-server-holds-every-sign-in-design.md, "How part 6 is proven done").
 //
 // They use the server, the sign-in calls and the helpers of the fixture of G1 to G6
-// (sign_ins_fixture_test.go). Each machine here is a real client behind a relay of its own, with
+// (sign_ins_fixture_test.go). Each machine here is a real runner behind a relay of its own, with
 // the stand-in of testdata/stand-in in three roles:
 //
 //   - the Codex adapter of a start (codex.go and signins.go). It reads its home from CODEX_HOME, or
 //     from the owner's .codex without it, signs in with auth.json there, and reports what it saw;
 //   - the pinned codex app-server of a device sign-in, from a copy named codex in the scripts folder
-//     that the scripted launch offers the client (codex.go). It shows the address and the code of
+//     that the scripted launch offers the runner (codex.go). It shows the address and the code of
 //     device-codex.json, and completes the sign-in when the check approves it;
 //   - the same app-server for the reading of an account (usage.go).
 //
@@ -45,9 +45,9 @@ import (
 //
 // The checks act through the calls that the website makes. The browser specs of
 // s2-signin-web-codex cover the dialog itself; these checks read what that dialog shows from the
-// watch of sign-ins. Each check builds the real client and the stand-in once, which takes most of
+// watch of sign-ins. Each check builds the real runner and the stand-in once, which takes most of
 // its time on a loaded host, and then runs whole sign-ins and starts, so each takes longer than 20
-// seconds. G9 also waits for the client's look at the session files, which it takes every 15
+// seconds. G9 also waits for the runner's look at the session files, which it takes every 15
 // seconds (codexSessionInterval in src/runner/internal/agents/signin_codex.go).
 
 const (
@@ -59,7 +59,7 @@ const (
 	attemptExpired   = webv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_EXPIRED
 
 	// codexDeviceURL is the address of the device sign-in of the pinned Codex 0.172.0, whose host
-	// the client accepts (rule 53).
+	// the runner accepts (rule 53).
 	codexDeviceURL = "https://auth.openai.com/codex/device"
 	// codexRenewText is the prompt at which the stand-in writes its renewal.
 	codexRenewText = "renew your sign-in"
@@ -136,14 +136,14 @@ type codexDeviceFile struct {
 	Session         json.RawMessage `json:"session"`
 }
 
-// codexMachine is one real client with Codex behind its own relay.
+// codexMachine is one real runner with Codex behind its own relay.
 type codexMachine struct {
 	f       *signInFixture
 	id      string
 	opts    runnertest.Options
 	log     *rawLog
 	relay   *relay
-	run     *runningClient
+	run     *runningRunner
 	home    string
 	scripts string
 	markers string
@@ -200,8 +200,8 @@ func (f *signInFixture) addCodexMachine(t *testing.T, name string) *codexMachine
 	tools.ScriptDirectory = m.scripts
 	attachSprintFiveRunner(&m.opts, tools)
 	approve(t, f.page, m.id, name)
-	m.run = startClient(t, m.opts)
-	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	m.run = startRunner(t, m.opts)
+	waitForClient(t, f.page, m.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	return m
 }
 
@@ -244,7 +244,7 @@ func folderDigest(t *testing.T, root string) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// beforeReply writes the stand-in's configuration of a start before the client receives it.
+// beforeReply writes the stand-in's configuration of a start before the runner receives it.
 func (m *codexMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse) bool {
 	command := frame.GetCommand()
 	start := command.GetStartAgent()
@@ -368,7 +368,7 @@ func (m *codexMachine) startsOf(agentID string) int {
 	return count
 }
 
-// agentHome is the agent's own harness folder in the client's state folder (rule 22).
+// agentHome is the agent's own harness folder in the runner's state folder (rule 22).
 func (m *codexMachine) agentHome(agentID string) string {
 	return filepath.Join(m.opts.StateDir, "harness-homes", agentID)
 }
@@ -387,7 +387,7 @@ func (m *codexMachine) createCodexLead(t *testing.T, goal string) string {
 	var lead string
 	waitFor(t, signInWait, "the machine to accept the Codex project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-			ClientId: m.id, RepositoryId: repository, Goal: goal, Harness: "codex"}))
+			RunnerId: m.id, RepositoryId: repository, Goal: goal, Harness: "codex"}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
 		}
@@ -407,7 +407,7 @@ func (f *signInFixture) deviceSignIn(t *testing.T, signInID string, m *codexMach
 	var attempt string
 	waitFor(t, signInWait, "the machine to accept the device sign-in", func() bool {
 		reply, err := f.signIns.StartMachineSignIn(t.Context(), keyed(&webv1.StartMachineSignInRequest{
-			SignInId: signInID, ClientId: m.id, Method: webv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE}))
+			SignInId: signInID, RunnerId: m.id, Method: webv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE}))
 		if connect.CodeOf(err) == connect.CodeFailedPrecondition || connect.CodeOf(err) == connect.CodeUnavailable {
 			// The machine's description of Codex may not have arrived yet.
 			return false
@@ -470,7 +470,7 @@ FROM sign_in_machines WHERE sign_in_id = $1 AND machine_id = $2`, signInID, mach
 }
 
 // requireNoCodexSecret fails when a table of the database, a log of either program, a thread, or a
-// file of a client's state folder outside its session files holds a form of a secret. The session
+// file of a runner's state folder outside its session files holds a form of a secret. The session
 // files hold the session by design (rule 18).
 func (f *signInFixture) requireNoCodexSecret(t *testing.T, secrets []string, machines []*codexMachine, agents ...string) {
 	t.Helper()
@@ -503,7 +503,7 @@ WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'informat
 	}
 	for _, m := range machines {
 		if holds([]byte(m.log.String())) {
-			t.Fatal("A client's log holds a form of a Codex token.")
+			t.Fatal("A runner's log holds a form of a Codex token.")
 		}
 		sessions := filepath.Join(m.opts.StateDir, "sign-ins", "codex")
 		err := filepath.WalkDir(m.opts.StateDir, func(path string, entry fs.DirEntry, err error) error {
@@ -518,12 +518,12 @@ WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'informat
 			}
 			if data, err := os.ReadFile(path); err == nil && holds(data) {
 				rel, _ := filepath.Rel(m.opts.StateDir, path)
-				t.Fatalf("The client's file %s holds a form of a Codex token.", rel)
+				t.Fatalf("The runner's file %s holds a form of a Codex token.", rel)
 			}
 			return nil
 		})
 		if err != nil {
-			t.Fatal("Could not read the client's state folder.")
+			t.Fatal("Could not read the runner's state folder.")
 		}
 	}
 	for _, agentID := range agents {
@@ -591,9 +591,9 @@ func TestCodexSignInThroughTheDeviceCode(t *testing.T) {
 	approval := studio.setDevice(t, first)
 	attempt := f.deviceSignIn(t, work, studio)
 	shown := f.waitAttempt(t, work, attempt, attemptWaiting)
-	if shown.GetClientId() != studio.id || shown.GetVerificationUrl() != codexDeviceURL || shown.GetUserCode() != "CODE-0002" {
+	if shown.GetRunnerId() != studio.id || shown.GetVerificationUrl() != codexDeviceURL || shown.GetUserCode() != "CODE-0002" {
 		t.Fatalf("The waiting attempt shows %q and %q on %q, want the stand-in's address and code on Studio.",
-			shown.GetVerificationUrl(), shown.GetUserCode(), shown.GetClientId())
+			shown.GetVerificationUrl(), shown.GetUserCode(), shown.GetRunnerId())
 	}
 	if _, held := f.sessionRevision(t, work, studio.id); held {
 		t.Fatal("The server holds a session before the owner approved the code.")
@@ -676,9 +676,9 @@ func TestCodexSignInThroughTheDeviceCode(t *testing.T) {
 	f.idle(t, lead, "the Codex lead to answer its first prompt")
 }
 
-// G8. The owner's Codex folder stays apart. The stand-in reports a CODEX_HOME inside the client's
+// G8. The owner's Codex folder stays apart. The stand-in reports a CODEX_HOME inside the runner's
 // state folder, a config.toml with only Studio's two keys, and no AGENTS.md or skills. The session holds
-// one tool server, lgtm, with the runner's keys. The owner's .codex folder is unchanged after a
+// one tool server, lgtm, with the agent supervisor's keys. The owner's .codex folder is unchanged after a
 // turn.
 func TestCodexOwnerFolderStaysApart(t *testing.T) {
 	t.Parallel()
@@ -736,10 +736,10 @@ func TestCodexOwnerFolderStaysApart(t *testing.T) {
 // G9. A Codex renewal reaches the server. The stand-in rewrites auth.json through the link, as a
 // renewal does. The server's revision of that session rises by one, and the agent is not started
 // again (rule 21). A second Codex agent on the same machine reads the renewed document. The logs,
-// the threads, the database and the client's records hold no form of the new tokens. After the
-// client lost its copy of the session, the machine fetches the renewed session from the server.
+// the threads, the database and the runner's records hold no form of the new tokens. After the
+// runner lost its copy of the session, the machine fetches the renewed session from the server.
 //
-// The design's "reinstall of the client's state folder" is read as the loss of the client's own
+// The design's "reinstall of the runner's state folder" is read as the loss of the runner's own
 // copy of the session, with the same machine: a new state folder would be a new machine, which has
 // no session of its own (rule 5).
 func TestCodexSignInRenewalReachesTheServer(t *testing.T) {
@@ -772,7 +772,7 @@ func TestCodexSignInRenewalReachesTheServer(t *testing.T) {
 		t.Fatal("The renewal did not reach the machine's session file through the agent's link.")
 	}
 
-	// The client looks at the session files every 15 seconds.
+	// The runner looks at the session files every 15 seconds.
 	waitFor(t, 2*signInWait, "the server's revision of the session to rise", func() bool {
 		revision, _ := f.sessionRevision(t, work, studio.id)
 		return revision == 2
@@ -804,14 +804,14 @@ func TestCodexSignInRenewalReachesTheServer(t *testing.T) {
 
 	f.requireNoCodexSecret(t, renewed.secrets(), []*codexMachine{studio}, first, second)
 
-	// The client loses its copy of the session. The machine fetches the renewed session from the
+	// The runner loses its copy of the session. The machine fetches the renewed session from the
 	// server at its next start.
 	studio.run.stop(t)
 	if os.RemoveAll(studio.sessionFolder(work)) != nil {
-		t.Fatal("Could not remove the client's copy of the session.")
+		t.Fatal("Could not remove the runner's copy of the session.")
 	}
-	studio.run = startClient(t, studio.opts)
-	waitForClient(t, f.page, studio.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	studio.run = startRunner(t, studio.opts)
+	waitForClient(t, f.page, studio.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	third := studio.createCodexLead(t, "codex after the loss goal")
 	thirdStart, _ := studio.latestStart(t, third, 0)
 	if seen := studio.seen(t, thirdStart); !seen.Accepted || seen.TokenSHA256 != signInDigest(renewed.Access) {

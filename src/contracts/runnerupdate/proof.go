@@ -1,4 +1,4 @@
-// Package runnerupdate defines the signed authorization for a managed client update.
+// Package runnerupdate defines the signed authorization for a managed runner update.
 package runnerupdate
 
 import "encoding/binary"
@@ -11,9 +11,9 @@ func ValidArtifact(name string) bool {
 	return false
 }
 
-func Message(machine string, clientNonce, serverNonce []byte, artifact string, current, desired []byte) []byte {
-	message := []byte("LGTM client update v1\x00")
-	for _, field := range [][]byte{[]byte(machine), clientNonce, serverNonce, []byte(artifact), current, desired} {
+func Message(machine string, runnerNonce, serverNonce []byte, artifact string, current, desired []byte) []byte {
+	message := []byte("LGTM runner update v1\x00")
+	for _, field := range [][]byte{[]byte(machine), runnerNonce, serverNonce, []byte(artifact), current, desired} {
 		message = binary.BigEndian.AppendUint32(message, uint32(len(field)))
 		message = append(message, field...)
 	}

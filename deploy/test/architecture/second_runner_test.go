@@ -21,12 +21,12 @@ import (
 // secondName is the name with which the owner approves the second client.
 const secondName = "Second machine"
 
-// TestArchitectureSecondClient checks the row "Modes: in Connect, the chosen client scans its own
+// TestArchitectureSecondRunner checks the row "Modes: in Connect, the chosen runner scans its own
 // checkout, and the server keeps the job" of docs/architecture-floorplan-parity.md.
 //
 // The server runs in the dedicated profile with a disposable PostgreSQL and vault, as a separate
-// server of Connect does. Two clients join it with tokens of the Machines page. The first is the
-// client of the other tests, inside the test process. The second is the built lgtm-runner program
+// server of Connect does. Two runners join it with tokens of the Machines page. The first is the
+// runner of the other tests, inside the test process. The second is the built lgtm-runner program
 // in a process of its own, with its own home, state folder, identity and connection, and a search
 // path that holds only a recording Git, so no harness can start. Both run on this one computer.
 //
@@ -35,20 +35,20 @@ const secondName = "Second machine"
 // the second client's Git ran the scanner.
 //
 // It runs inside deploy/test/with-postgres.sh, and skips without it.
-func TestArchitectureSecondClient(t *testing.T) {
+func TestArchitectureSecondRunner(t *testing.T) {
 	// Serial. The stacks share the Git command log installed by TestMain.
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
 		t.Skip("Run inside deploy/test/with-postgres.sh, which starts the disposable PostgreSQL of the dedicated profile.")
 	}
 	began := time.Now()
-	program := buildClient(t)
+	program := buildRunner(t)
 	s := startStackIn(t, false)
-	t.Logf("The server and the first client are ready after %s.", time.Since(began).Round(time.Millisecond))
+	t.Logf("The server and the first runner are ready after %s.", time.Since(began).Round(time.Millisecond))
 
-	second := s.startSecondClient(t, program)
+	second := s.startSecondRunner(t, program)
 	t.Logf("The second client %s is online after %s.", second.id, time.Since(began).Round(time.Millisecond))
 	if second.id == s.machineID {
-		t.Fatal("The two clients share one identity.")
+		t.Fatal("The two runners share one identity.")
 	}
 
 	// One repository: the first client holds the original checkout, the second client a clone.
@@ -62,24 +62,24 @@ func TestArchitectureSecondClient(t *testing.T) {
 		t.Fatal("The checkout of the second client has the folder of the first.")
 	}
 
-	// The checkouts of the repository name their clients, as the start panel shows them.
+	// The checkouts of the repository name their runners, as the start panel shows them.
 	listed, err := s.files.ListCheckouts(t.Context(), connect.NewRequest(&webv1.ListCheckoutsRequest{RepositoryId: shop.id}))
 	if err != nil {
 		t.Fatalf("ListCheckouts failed (%s: %v).", connect.CodeOf(err), err)
 	}
 	clients := map[string]string{}
 	for _, checkout := range listed.Msg.GetCheckouts() {
-		clients[checkout.GetRef().GetFolderId()] = checkout.GetClientId() + " " + checkout.GetClientName()
-		t.Logf("Checkout %q on %q (%s), online %v.", checkout.GetLabel(), checkout.GetClientName(), checkout.GetClientId(), checkout.GetOnline())
+		clients[checkout.GetRef().GetFolderId()] = checkout.GetRunnerId() + " " + checkout.GetRunnerName()
+		t.Logf("Checkout %q on %q (%s), online %v.", checkout.GetLabel(), checkout.GetRunnerName(), checkout.GetRunnerId(), checkout.GetOnline())
 	}
 	if clients[shop.folderID] != s.machineID+" "+machineName || clients[theirs.folderID] != second.id+" "+secondName {
-		t.Fatalf("The checkouts do not name their clients: %v.", clients)
+		t.Fatalf("The checkouts do not name their runners: %v.", clients)
 	}
 
 	firstBefore, secondBefore := scannerCommands(t), countScanner(t, second.gitLog)
 	scan := time.Now()
 	started := s.start(t, theirs, false, requestKey())
-	if job := started.GetJob(); job.GetClientId() != second.id || job.GetClientName() != secondName || job.GetCheckout().GetFolderId() != theirs.folderID {
+	if job := started.GetJob(); job.GetRunnerId() != second.id || job.GetRunnerName() != secondName || job.GetCheckout().GetFolderId() != theirs.folderID {
 		t.Fatalf("The started job does not name the second client and its checkout: %v.", job)
 	}
 	done, seen := s.follow(t, shop.id, 2*time.Minute, func(state *webv1.ArchitectureState) bool {
@@ -93,11 +93,11 @@ func TestArchitectureSecondClient(t *testing.T) {
 		t.Fatalf("The scan of the second client's checkout did not succeed: %v.", job)
 	}
 	info := done.GetGraph()
-	t.Logf("Graph %s: client %q (%s), checkout %s, revision %s.", info.GetId(), info.GetClientName(), info.GetClientId(), info.GetCheckout().GetFolderId(), info.GetRevision())
-	if info.GetClientId() != second.id || info.GetClientName() != secondName || info.GetCheckout().GetFolderId() != theirs.folderID || info.GetRevision() != head {
+	t.Logf("Graph %s: runner %q (%s), checkout %s, revision %s.", info.GetId(), info.GetRunnerName(), info.GetRunnerId(), info.GetCheckout().GetFolderId(), info.GetRevision())
+	if info.GetRunnerId() != second.id || info.GetRunnerName() != secondName || info.GetCheckout().GetFolderId() != theirs.folderID || info.GetRevision() != head {
 		t.Fatalf("The saved graph does not name the second client and its checkout: %v.", info)
 	}
-	if job.GetClientId() != second.id || job.GetClientName() != secondName {
+	if job.GetRunnerId() != second.id || job.GetRunnerName() != secondName {
 		t.Fatalf("The ended job does not name the second client: %v.", job)
 	}
 
@@ -113,14 +113,14 @@ func TestArchitectureSecondClient(t *testing.T) {
 
 	// The server keeps the job and the graph: a fresh read of the state names the second client.
 	state := s.state(t, shop.id)
-	if state.GetGraph().GetId() != info.GetId() || state.GetGraph().GetClientName() != secondName || state.GetJob().GetClientId() != second.id {
+	if state.GetGraph().GetId() != info.GetId() || state.GetGraph().GetRunnerName() != secondName || state.GetJob().GetRunnerId() != second.id {
 		t.Fatalf("A fresh read of the state does not name the second client: %v.", state)
 	}
 	t.Logf("The whole check took %s.", time.Since(began).Round(time.Millisecond))
 }
 
-// buildClient builds the client program from its sources into a private folder.
-func buildClient(t *testing.T) string {
+// buildRunner builds the runner program from its sources into a private folder.
+func buildRunner(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
@@ -133,24 +133,24 @@ func buildClient(t *testing.T) string {
 	build.Dir = root
 	build.Env = append(slices.Clone(hostEnvironment), "GOPROXY=off")
 	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("Could not build the client: %v. %s", err, output)
+		t.Fatalf("Could not build the runner: %v. %s", err, output)
 	}
 	return program
 }
 
-// secondClient is the client program in a process of its own.
-type secondClient struct {
+// secondRunner is the runner program in a process of its own.
+type secondRunner struct {
 	id, home, state, gitLog, log string
 }
 
-// harnessPrograms are the programs that the client's harness scan runs with --version.
+// harnessPrograms are the programs that the runner's harness scan runs with --version.
 var harnessPrograms = []string{"claude", "codex", "agy", "cursor-agent", "agent"}
 
 // environment is the whole environment of the second client's processes. Nothing of the test
 // process or of the host is passed on. The search path holds the recording Git, and then the
-// folder of the host's Git, because the client inspects a folder only with a Git whose folders
-// belong to the system. startSecondClient checks that this folder holds no harness program.
-func (c secondClient) environment() []string {
+// folder of the host's Git, because the runner inspects a folder only with a Git whose folders
+// belong to the system. startSecondRunner checks that this folder holds no harness program.
+func (c secondRunner) environment() []string {
 	return []string{
 		"HOME=" + c.home, "XDG_CONFIG_HOME=" + filepath.Join(c.home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(c.home, ".cache"),
 		"XDG_DATA_HOME=" + filepath.Join(c.home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(c.home, ".local", "state"),
@@ -159,9 +159,9 @@ func (c secondClient) environment() []string {
 	}
 }
 
-// startSecondClient joins the program to the server with a token of the Machines page, approves the
+// startSecondRunner joins the program to the server with a token of the Machines page, approves the
 // machine, runs it until the test ends, and waits until the server shows it online.
-func (s *stack) startSecondClient(t *testing.T, program string) secondClient {
+func (s *stack) startSecondRunner(t *testing.T, program string) secondRunner {
 	t.Helper()
 	for _, program := range harnessPrograms {
 		if _, err := os.Lstat(filepath.Join(filepath.Dir(realGit), program)); err == nil {
@@ -169,7 +169,7 @@ func (s *stack) startSecondClient(t *testing.T, program string) secondClient {
 		}
 	}
 	home := privateFolder(t)
-	c := secondClient{home: home, state: filepath.Join(home, "state"), gitLog: filepath.Join(home, "git.log"), log: filepath.Join(home, "client.log")}
+	c := secondRunner{home: home, state: filepath.Join(home, "state"), gitLog: filepath.Join(home, "git.log"), log: filepath.Join(home, "runner.log")}
 	for _, dir := range []string{"bin", "repositories", "tmp"} {
 		if os.Mkdir(filepath.Join(home, dir), 0o700) != nil {
 			t.Fatal("Could not create a folder of the second client's home.")
@@ -194,7 +194,7 @@ func (s *stack) startSecondClient(t *testing.T, program string) secondClient {
 	if os.WriteFile(filepath.Join(c.state, "settings.json"), settings, 0o600) != nil {
 		t.Fatal("Could not write the second client's settings.")
 	}
-	if _, err := s.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: c.id, Name: secondName})); err != nil {
+	if _, err := s.page.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: c.id, Name: secondName})); err != nil {
 		t.Fatalf("The server did not approve the second machine: %v.", err)
 	}
 
@@ -225,13 +225,13 @@ func (s *stack) startSecondClient(t *testing.T, program string) secondClient {
 			t.Fatalf("The second client ended: %v.", err)
 		default:
 		}
-		watch, err := s.page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		watch, err := s.page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		if err != nil {
 			return false
 		}
 		defer watch.Close()
-		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetClients(), func(client *webv1.Client) bool {
-			return client.GetId() == c.id && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE
+		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetRunners(), func(client *webv1.Runner) bool {
+			return client.GetId() == c.id && client.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE
 		})
 	})
 	return c
@@ -242,7 +242,7 @@ func (s *stack) attachCheckout(t *testing.T, repositoryID, machineID, checkout s
 	t.Helper()
 	added := repository{id: repositoryID, checkout: checkout}
 	s.waitFor(t, "the second machine to add its checkout", func(ctx context.Context) bool {
-		reply, err := s.projects.AddRepository(ctx, keyed(&webv1.AddRepositoryRequest{ClientId: machineID, Path: checkout, RepositoryId: &repositoryID}, requestKey()))
+		reply, err := s.projects.AddRepository(ctx, keyed(&webv1.AddRepositoryRequest{RunnerId: machineID, Path: checkout, RepositoryId: &repositoryID}, requestKey()))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
 		}

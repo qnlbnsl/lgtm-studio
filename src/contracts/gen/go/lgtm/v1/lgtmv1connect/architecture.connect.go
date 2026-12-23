@@ -5,10 +5,10 @@
 // 2026-12-15 that Architecture is built into LGTM Studio and opens on demand.
 //
 // Nothing here runs until a person starts it. Opening the page reads the saved graph. A first
-// analysis is one job that the person starts on purpose: the client that holds the chosen checkout
+// analysis is one job that the person starts on purpose: the runner that holds the chosen checkout
 // scans it without running any repository code, and a dedicated agent may then choose and explain
 // the boundaries. The server owns the job, the graph and its history. A saved graph stays readable
-// while a job runs and while its client is offline.
+// while a job runs and while its runner is offline.
 //
 // A graph is too large to send whole. The server computes one bounded board at a time, and the
 // website draws it.

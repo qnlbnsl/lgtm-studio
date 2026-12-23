@@ -13,7 +13,7 @@ import (
 )
 
 // These tests hold issue 2033: an attached folder is identified by its resolved path and the set
-// of root commits of the repository that it holds, and the client writes nothing into it.
+// of root commits of the repository that it holds, and the runner writes nothing into it.
 
 // attachedTarget names the attached folder whose stored roots are roots.
 func attachedTarget(roots ...string) *linkv1.FolderTarget {

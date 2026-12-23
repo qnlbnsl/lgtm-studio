@@ -18,7 +18,7 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	if err := CheckClient(ctx, tx, machine, false); err != nil {
+	if err := CheckRunner(ctx, tx, machine, false); err != nil {
 		return err
 	}
 	p := start.GetLaunchPolicy()

@@ -2,7 +2,7 @@ import { modelOptions } from './model-options';
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
 import { HarnessDescriptionFailure, type HarnessChoice, type HarnessOption } from '@lgtm/api/agents';
-import { FailedClientRequestKind } from '@lgtm/api/clients';
+import { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import { LevelMode } from '@lgtm/api/agent_files';
 import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -29,7 +29,7 @@ import { SUPPORTED } from './screens/harness-catalog';
 /** The harnesses that can run a lead today, in the order the website offers them. */
 export const LEAD_HARNESSES = HARNESS_ORDER;
 
-/** The harnesses whose pinned downloads the client can install. */
+/** The harnesses whose pinned downloads the runner can install. */
 const INSTALLABLE_HARNESSES: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
 
 export const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
@@ -40,8 +40,8 @@ function choices(): readonly HarnessChoice[] {
   return (scope && currentChoices(scope)) ?? [];
 }
 
-function choiceOf(list: readonly HarnessChoice[], clientId: string, harness: string): HarnessChoice | undefined {
-  return list.find((choice) => choice.clientId === clientId && choice.harness === harness);
+function choiceOf(list: readonly HarnessChoice[], runnerId: string, harness: string): HarnessChoice | undefined {
+  return list.find((choice) => choice.runnerId === runnerId && choice.harness === harness);
 }
 
 /** The state of one harness on one machine, as a word and a tone. */
@@ -87,7 +87,7 @@ export function machineHarnesses(machine: Machine): string[] {
 /** The harnesses a machine found or described. */
 function reportedHarnesses(machine: Machine): string[] {
   const found = Object.keys(machine.harnesses ?? {});
-  const described = choices().filter((choice) => choice.clientId === machine.id).map((choice) => choice.harness);
+  const described = choices().filter((choice) => choice.runnerId === machine.id).map((choice) => choice.harness);
   return [...found, ...described];
 }
 
@@ -152,7 +152,7 @@ export async function rescanHarnesses(machine: Machine): Promise<void> {
     if (!queued || !scope.isCurrent() || !server.machineWatchReady(scope)) return;
     const later = store.state.machines.find(({ id }) => id === machine.id);
     if (!later || later.status !== 'online' || later.failedRequests?.some(({ id, kind }) =>
-      kind === FailedClientRequestKind.SCAN_HARNESSES && !priorFailures.has(id))) {
+      kind === FailedRunnerRequestKind.SCAN_HARNESSES && !priorFailures.has(id))) {
       stop();
       return;
     }
@@ -184,7 +184,7 @@ export async function rescanHarnesses(machine: Machine): Promise<void> {
   pending.set(machine.id, stop);
   scope.signal.addEventListener('abort', stop, { once: true });
   try {
-    await server.scanClientHarnesses(scope, machine.id);
+    await server.scanRunnerHarnesses(scope, machine.id);
     if (!scope.isCurrent() || pending.get(machine.id) !== stop) return;
     queued = true;
     act.toast(t('harnesses.scan.requested_for_machine', { machine: machine.name }));
@@ -518,7 +518,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
 }
 registerDialog('real-harness-install', InstallHarnessDialog);
 
-// These are display copies of the release facts in the client's adapter pins.
+// These are display copies of the release facts in the runner's adapter pins.
 // The machine chooses and verifies its own archive when it handles InstallHarness.
 const claudeRelease = 'https://github.com/agentclientprotocol/claude-agent-acp/releases';
 const codexRelease = 'https://github.com/openai/codex/releases';

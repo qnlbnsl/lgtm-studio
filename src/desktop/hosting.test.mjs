@@ -335,7 +335,7 @@ test('a verified watch survives silence beyond the handshake deadline and stops 
   const host = await startHosting({ resources, serverURL, verify: async () => {} });
   t.after(host.close);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const reply = await open(host.url, '/lgtm.v1.ClientService/WatchClients', { method: 'POST', body: 'watch' });
+  const reply = await open(host.url, '/lgtm.v1.RunnerService/WatchRunners', { method: 'POST', body: 'watch' });
   assert.equal((await once(reply, 'data'))[0].toString(), 'first');
   t.mock.timers.tick(60000);
   stream.write('second');

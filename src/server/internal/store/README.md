@@ -1,10 +1,10 @@
 # How the Go server stores local state
 
 On 2026-12-12, the owner chose SQLite for the desktop installation.
-The [deployment modes](../../../../docs/modes.md) describe where the server runs and how many clients connect.
-In both local modes, the desktop server can keep its SQLite database when another client joins.
+The [deployment modes](../../../../docs/modes.md) describe where the server runs and how many runners connect.
+In both local modes, the desktop server can keep its SQLite database when another runner joins.
 Only the server computer opens that file.
-A dedicated server uses PostgreSQL with one or many clients, whether the server runs locally or remotely.
+A dedicated server uses PostgreSQL with one or many runners, whether the server runs locally or remotely.
 
 ## How the server opens a database
 

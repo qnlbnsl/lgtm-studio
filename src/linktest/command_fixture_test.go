@@ -39,7 +39,7 @@ const (
 
 type commandFixture struct {
 	server   *servertest.Server
-	page     lgtmv1connect.ClientServiceClient
+	page     lgtmv1connect.RunnerServiceClient
 	relay    *relay
 	opts     runnertest.Options
 	probe    *versionProbe
@@ -74,10 +74,10 @@ func newCommandFixtureWithOptions(t *testing.T, options servertest.Options, cont
 	return f
 }
 
-func (f *commandFixture) startApproved(t *testing.T, exitCode int) (*runningClient, *relayLeg) {
+func (f *commandFixture) startApproved(t *testing.T, exitCode int) (*runningRunner, *relayLeg) {
 	t.Helper()
 	approve(t, f.page, f.id, "Command fixture")
-	run := startClientExpecting(t, f.opts, exitCode)
+	run := startRunnerExpecting(t, f.opts, exitCode)
 	leg := receive(t, f.relay.legs, "the approved command stream")
 	waitForInventory(t, f, "1.0.0")
 	notice := waitForCommand(t, leg, stateAction, 0)
@@ -88,12 +88,12 @@ func (f *commandFixture) startApproved(t *testing.T, exitCode int) (*runningClie
 }
 
 func (f *commandFixture) scan(ctx context.Context) error {
-	_, err := f.page.ScanClientHarnesses(ctx, connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: f.id}))
+	_, err := f.page.ScanRunnerHarnesses(ctx, connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: f.id}))
 	return err
 }
 
 func (f *commandFixture) restart(ctx context.Context) error {
-	_, err := f.page.ReconnectClient(ctx, connect.NewRequest(&webv1.ReconnectClientRequest{Id: f.id}))
+	_, err := f.page.ReconnectRunner(ctx, connect.NewRequest(&webv1.ReconnectRunnerRequest{Id: f.id}))
 	return err
 }
 
@@ -130,7 +130,7 @@ func waitForInventory(t *testing.T, f *commandFixture, version string) {
 	waitFor(t, 25*time.Second, "online presence with the fixture inventory", func() bool {
 		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
-			if row.GetId() == f.id && row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetHarnessesScanned() {
+			if row.GetId() == f.id && row.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && row.GetHarnessesScanned() {
 				return slices.ContainsFunc(row.GetHarnesses(), func(item *webv1.InstalledHarness) bool {
 					return item.GetHarness() == "claude" && item.GetVersion() == version
 				})
@@ -381,17 +381,17 @@ type savedCommandReceipt struct {
 	Result          []byte    `json:"result"`
 }
 
-func withClosedClientDB(t *testing.T, opts runnertest.Options, writable bool, inspect func(*bolt.DB) error) {
+func withClosedRunnerDB(t *testing.T, opts runnertest.Options, writable bool, inspect func(*bolt.DB) error) {
 	t.Helper()
-	db, err := bolt.Open(filepath.Join(opts.StateDir, "client.db"), 0o600, &bolt.Options{
+	db, err := bolt.Open(filepath.Join(opts.StateDir, "runner.db"), 0o600, &bolt.Options{
 		ReadOnly: !writable, Timeout: time.Second,
 	})
 	if err != nil {
-		t.Fatal("Could not open the stopped client's command receipts.")
+		t.Fatal("Could not open the stopped runner's command receipts.")
 	}
 	defer db.Close()
 	if inspect(db) != nil {
-		t.Fatal("Could not inspect or prepare the command receipt in the stopped client database.")
+		t.Fatal("Could not inspect or prepare the command receipt in the stopped runner database.")
 	}
 }
 
@@ -407,7 +407,7 @@ func commandReceipt(tx *bolt.Tx, id string) (savedCommandReceipt, error) {
 
 func requireReceipt(t *testing.T, opts runnertest.Options, delivery commandDelivery, outcome linkv1.CommandOutcome) {
 	t.Helper()
-	withClosedClientDB(t, opts, false, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {
 			receipt, err := commandReceipt(tx, delivery.id)
 			if err != nil || receipt.Version != 2 || receipt.State != "finished" ||
@@ -420,22 +420,22 @@ func requireReceipt(t *testing.T, opts runnertest.Options, delivery commandDeliv
 	})
 }
 
-// observeClientTransactions reads a disposable copy so it does not take the
-// live client's database lock. Callers drain the event queue before comparing
+// observeRunnerTransactions reads a disposable copy so it does not take the
+// live runner's database lock. Callers drain the event queue before comparing
 // transactions while the requested scan is held.
-func observeClientTransactions(t *testing.T, opts runnertest.Options) func() (int, int) {
+func observeRunnerTransactions(t *testing.T, opts runnertest.Options) func() (int, int) {
 	t.Helper()
-	source := filepath.Join(opts.StateDir, "client.db")
-	copyPath := filepath.Join(t.TempDir(), "client.db")
+	source := filepath.Join(opts.StateDir, "runner.db")
+	copyPath := filepath.Join(t.TempDir(), "runner.db")
 	return func() (int, int) {
 		t.Helper()
 		data, err := os.ReadFile(source)
 		if err != nil || os.WriteFile(copyPath, data, 0o600) != nil {
-			t.Fatal("Could not copy the fixture's client database for inspection.")
+			t.Fatal("Could not copy the fixture's runner database for inspection.")
 		}
 		db, err := bolt.Open(copyPath, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 		if err != nil {
-			t.Fatal("Could not open the copied client database.")
+			t.Fatal("Could not open the copied runner database.")
 		}
 		defer db.Close()
 		var revision, queued int
@@ -447,7 +447,7 @@ func observeClientTransactions(t *testing.T, opts runnertest.Options) func() (in
 			revision, queued = tx.ID(), events.Stats().KeyN
 			return nil
 		}) != nil {
-			t.Fatal("Could not inspect the transaction and outbox of the copied client database.")
+			t.Fatal("Could not inspect the transaction and outbox of the copied runner database.")
 		}
 		return revision, queued
 	}

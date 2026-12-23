@@ -3,7 +3,7 @@ import { create, equals, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, HarnessDescriptionFailure, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { RunMode } from '@lgtm/api/harness_settings';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { CreateProjectRequestSchema, CreateRepositoryRequestSchema, ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { SessionService, SignInResult } from '@lgtm/api/session';
@@ -13,14 +13,14 @@ import { observeRepositoryWatch, serveWebsite, test } from './support/repository
 
 const exact = { exact: true };
 const promptly = { timeout: 2500 };
-const machine = { id: 'build-machine', name: 'Build machine', state: ClientState.ONLINE, agentLimit: 3, workspace: '/checkouts' };
+const machine = { id: 'build-machine', name: 'Build machine', state: RunnerState.ONLINE, agentLimit: 3, workspace: '/checkouts' };
 const second = { ...machine, id: 'second-machine', name: 'Second machine' };
-const offline = { ...machine, id: 'offline-machine', name: 'Offline machine', state: ClientState.OFFLINE };
-const folder = { id: 'existing-folder', clientId: machine.id, resolvedPath: '/checkouts/existing' };
-const secondFolder = { ...folder, id: 'second-folder', clientId: second.id };
+const offline = { ...machine, id: 'offline-machine', name: 'Offline machine', state: RunnerState.OFFLINE };
+const folder = { id: 'existing-folder', runnerId: machine.id, resolvedPath: '/checkouts/existing' };
+const secondFolder = { ...folder, id: 'second-folder', runnerId: second.id };
 const existing = { id: 'existing-repo', name: 'Existing checkout', mainBranch: 'main', folders: [folder, secondFolder] };
 const newName = 'new-checkout';
-const createdFolder = { id: 'created-folder', clientId: machine.id, resolvedPath: '/checkouts/' + newName };
+const createdFolder = { id: 'created-folder', runnerId: machine.id, resolvedPath: '/checkouts/' + newName };
 const created = { id: 'created-repo', name: newName, mainBranch: 'main', folders: [createdFolder] };
 const sameName = { ...created, id: 'same-name-repo', folders: [{ ...createdFolder, id: 'same-name-folder', resolvedPath: '/checkouts/other' }] };
 const repositoryReply = { repository: created, folder: createdFolder };
@@ -40,17 +40,17 @@ const invalidName = 'The repository name is invalid.';
 const unauthenticated = new ConnectError('Sign in to continue.', Code.Unauthenticated);
 const { createRepository, createProject, inspectFolder, addRepository } = ProjectService.method;
 
-function choices(clientId: string, models = [model, alternate]): MessageInitShape<typeof HarnessChoiceSchema> {
+function choices(runnerId: string, models = [model, alternate]): MessageInitShape<typeof HarnessChoiceSchema> {
   return {
     // Claude Code needs a Studio sign-in even when its machine login is active (issue 2099).
-    id: clientId + '-claude', clientId, harness: 'claude', signInId: 'studio-claude',
+    id: runnerId + '-claude', runnerId, harness: 'claude', signInId: 'studio-claude',
     result: { case: 'description', value: { signedIn: true, cut: true, models, defaultModelEfforts: [defaultEffort] } },
   };
 }
 
 // A saved lead level adds the permission settings of the Requests service to the rig.
 async function serveCreation(pageOrigin: string, savedLeadLevel?: PermissionLevel) {
-  const machines = controlledAgentWatch(ClientService.method.watchClients);
+  const machines = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -236,7 +236,7 @@ async function signIn(page: Page, peer: Peer) {
 
 async function snapshots(page: Page, peer: Peer, repos: RepositoryFixture[], index = 0) {
   await expect.poll(() => Object.values(peer.watches).every((watch) => watch.attempts.length > index)).toBe(true);
-  peer.machines.attempts[index]!.send({ change: { case: 'all', value: { clients: [offline, machine, second] } } });
+  peer.machines.attempts[index]!.send({ change: { case: 'all', value: { runners: [offline, machine, second] } } });
   peer.repositories.attempts[index]!.send({ change: { case: 'all', value: { repositories: repos } } });
   peer.projects.attempts[index]!.send({ change: { case: 'all', value: { projects: [] } } });
   peer.agents.attempts[index]!.send({ change: { case: 'all', value: { agents: [] } } });
@@ -312,9 +312,9 @@ function differentKey(first: { requestKey: string | null }, later: { requestKey:
   expect(first.requestKey !== later.requestKey, 'Independent intents used different keys.').toBe(true);
 }
 
-function repositoryBody(call: RepositoryCall, clientId = machine.id, repoName = newName) {
+function repositoryBody(call: RepositoryCall, runnerId = machine.id, repoName = newName) {
   keyed(call);
-  expect(call.body).toEqual(create(CreateRepositoryRequestSchema, { clientId, name: repoName }));
+  expect(call.body).toEqual(create(CreateRepositoryRequestSchema, { runnerId, name: repoName }));
 }
 
 type ProjectInputs = MessageInitShape<typeof CreateProjectRequestSchema>;
@@ -322,7 +322,7 @@ const explicit = { modelId: model.id, effortId: model.efforts[0]!.id };
 function projectBody(call: ProjectCall, inputs: ProjectInputs = {}) {
   keyed(call);
   const expected = create(CreateProjectRequestSchema, {
-    clientId: machine.id, repositoryId: existing.id, goal: goalText, harness: 'claude',
+    runnerId: machine.id, repositoryId: existing.id, goal: goalText, harness: 'claude',
     // The sample machine reports no support for Interactive, so the form shows and sends the ACP mode.
     permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, runMode: RunMode.ACP, ...inputs,
   });
@@ -337,10 +337,10 @@ async function feedback(page: Page, text: string) {
   await expect(dialog(page)).toBeVisible();
 }
 
-async function machinePresence(page: Page, peer: Peer, state: ClientState) {
+async function machinePresence(page: Page, peer: Peer, state: RunnerState) {
   peer.machines.attempts[0]!.send({ change: { case: 'saved', value: { ...machine, state } } });
   await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.machines.find((item) => item.id === id)?.status, machine.id))
-    .toBe(state === ClientState.ONLINE ? 'online' : 'offline');
+    .toBe(state === RunnerState.ONLINE ? 'online' : 'offline');
   await render(page);
 }
 
@@ -366,15 +366,15 @@ async function publishRepository(page: Page, peer: Peer, repository: RepositoryF
   await render(page);
 }
 
-function records(repository = created, agentId = projectReply.leadAgentId, clientId = machine.id) {
+function records(repository = created, agentId = projectReply.leadAgentId, runnerId = machine.id) {
   const project = {
-    id: projectReply.projectId, leadAgentId: agentId, repositoryId: repository.id, clientId,
-    folderId: repository.folders.find((item) => item.clientId === clientId)!.id,
+    id: projectReply.projectId, leadAgentId: agentId, repositoryId: repository.id, runnerId,
+    folderId: repository.folders.find((item) => item.runnerId === runnerId)!.id,
     name: 'Fixture project', goal: goalText,
   };
   return {
     project,
-    agent: { id: agentId, projectId: project.id, clientId, role: AgentRole.PROJECT_LEAD, name: 'Fixture lead',
+    agent: { id: agentId, projectId: project.id, runnerId, role: AgentRole.PROJECT_LEAD, name: 'Fixture lead',
       harness: 'claude', state: AgentState.STARTING, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, holdsFolder: true },
   };
 }
@@ -441,7 +441,7 @@ creationTest('create sends an explicit default-model effort without a model and 
   await choose(page, 'Effort', defaultEffort.label);
   await clickCreate(page);
   projectBody(await callAt(rig.peer.makeProject.calls, 0, 'CreateProject with a default-model effort'),
-    { clientId: second.id, effortId: defaultEffort.id });
+    { runnerId: second.id, effortId: defaultEffort.id });
 });
 
 creationTest('new repository and project replay their own receipts', async ({ page, rig }) => {
@@ -454,7 +454,7 @@ creationTest('new repository and project replay their own receipts', async ({ pa
   repositoryBody(firstRepository);
   await loseCommittedReply(page, createRepository, () => firstRepository.commitReply(repositoryReply));
 
-  await machinePresence(page, peer, ClientState.OFFLINE);
+  await machinePresence(page, peer, RunnerState.OFFLINE);
   await clickCreate(page);
   const replayedRepository = await callAt(peer.makeRepo.calls, 1, 'Offline CreateRepository replay');
   sameKey(firstRepository, replayedRepository);
@@ -463,7 +463,7 @@ creationTest('new repository and project replay their own receipts', async ({ pa
   await expect(submit(page)).toBeVisible();
   expect(peer.makeProject.calls).toHaveLength(0);
 
-  await machinePresence(page, peer, ClientState.ONLINE);
+  await machinePresence(page, peer, RunnerState.ONLINE);
   expect(peer.makeProject.calls, 'Restored eligibility alone cannot start the lead.').toHaveLength(0);
   await clickCreate(page);
   const firstProject = await callAt(peer.makeProject.calls, 0, 'CreateProject using the confirmed repository before its watch');
@@ -528,7 +528,7 @@ askByDefault('a saved default level that Codex does not offer gives way to the n
   await visit(page, rig);
   const { peer } = rig;
   await publishChoice(page, peer, {
-    id: machine.id + '-codex', clientId: machine.id, harness: 'codex',
+    id: machine.id + '-codex', runnerId: machine.id, harness: 'codex',
     result: { case: 'description', value: { signedIn: true, models: [], defaultModelEfforts: [], levels: [
       PermissionLevel.READ_ONLY, PermissionLevel.EDIT_WITHOUT_ASKING, PermissionLevel.AUTOMATIC_REVIEW, PermissionLevel.FULL_ACCESS,
     ] } },
@@ -619,7 +619,7 @@ for (const clock of ['wall clock', 'elapsed clock'] as const) {
     const original = await callAt(peer.makeProject.calls, 0, 'CreateProject before retention expires');
     projectBody(original);
     await loseCommittedReply(page, createProject, () => original.commitReply(projectReply));
-    await machinePresence(page, peer, ClientState.OFFLINE);
+    await machinePresence(page, peer, RunnerState.OFFLINE);
 
     const windowMs = 23 * 60 * 60 * 1000;
     if (clock === 'wall clock') {
@@ -638,7 +638,7 @@ for (const clock of ['wall clock', 'elapsed clock'] as const) {
     expect(peer.makeProject.calls, 'An expired intent cannot bypass fresh connectivity.').toHaveLength(1);
     await expect(goal(page)).toHaveValue(goalText);
 
-    await machinePresence(page, peer, ClientState.ONLINE);
+    await machinePresence(page, peer, RunnerState.ONLINE);
     await clickCreate(page);
     const fresh = await callAt(peer.makeProject.calls, 1, 'A fresh CreateProject after retention expires');
     projectBody(fresh);
@@ -684,7 +684,7 @@ creationTest('a replacement machine snapshot preserves the lost repository recei
 
   peer.machines.attempts[0]!.send(Code.Aborted);
   await expect.poll(() => peer.machines.attempts.length).toBe(2);
-  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [] } } });
+  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { runners: [] } } });
   await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.length)).toBe(0);
   await render(page);
   await expect(goal(page)).toHaveValue(goalText);
@@ -831,7 +831,7 @@ for (const selectFirst of ['Run on', 'Repository'] as const) {
     peer.machines.attempts[0]!.send(Code.Aborted);
     peer.repositories.attempts[0]!.send(Code.Aborted);
     await expect.poll(() => [peer.machines.attempts.length, peer.repositories.attempts.length]).toEqual([2, 2]);
-    peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+    peer.machines.attempts[1]!.send({ change: { case: 'all', value: { runners: [second] } } });
     peer.repositories.attempts[1]!.send({ change: { case: 'all', value: { repositories: [replacement] } } });
     await expect.poll(() => page.evaluate(() => ({
       machines: window.lgtm.store.state.machines.map((item) => item.id),
@@ -871,7 +871,7 @@ for (const selectFirst of ['Run on', 'Repository'] as const) {
     await untouched.selectOption(machineFirst ? replacement.id : second.id);
     await clickCreate(page);
     const fresh = await callAt(peer.makeProject.calls, 1, 'CreateProject after both selections are explicitly replaced');
-    projectBody(fresh, { clientId: second.id, repositoryId: replacement.id });
+    projectBody(fresh, { runnerId: second.id, repositoryId: replacement.id });
     differentKey(first, fresh);
   });
 }
@@ -887,7 +887,7 @@ creationTest('an open folder wait disables Create project at replay expiry while
 
   peer.machines.attempts[0]!.send(Code.Aborted);
   await expect.poll(() => peer.machines.attempts.length).toBe(2);
-  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { runners: [second] } } });
   await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.map((item) => item.id))).toEqual([second.id]);
   await render(page);
   const waiting = 'The machine did not answer the folder request.';
@@ -973,7 +973,7 @@ creationTest('a terminal folder refusal keeps the selected machine when it leave
 
   peer.machines.attempts[0]!.send(Code.Aborted);
   await expect.poll(() => peer.machines.attempts.length).toBe(2);
-  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { runners: [second] } } });
   await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.map((item) => item.id))).toEqual([second.id]);
   await render(page);
   const terminal = 'The machine did not take the folder command.';
@@ -1162,16 +1162,16 @@ for (const edit of ['goal', 'model withdrawal', 'machine', 'name'] as const) {
       projectBody(next, { repositoryId: created.id, ...(edit === 'goal' ? { goal: replacementGoal } : { modelId: alternate.id }) });
       expect(peer.makeRepo.calls, 'A project-only edit preserves the confirmed repository.').toHaveLength(1);
     } else {
-      const clientId = edit === 'machine' ? second.id : machine.id;
+      const runnerId = edit === 'machine' ? second.id : machine.id;
       const repoName = edit === 'name' ? 'edited-checkout' : newName;
       const next = await callAt(peer.makeRepo.calls, 1, 'CreateRepository for the edited identity');
-      repositoryBody(next, clientId, repoName);
+      repositoryBody(next, runnerId, repoName);
       differentKey(first, next);
-      const folder = { ...createdFolder, id: 'edited-folder', clientId, resolvedPath: '/checkouts/' + repoName };
+      const folder = { ...createdFolder, id: 'edited-folder', runnerId, resolvedPath: '/checkouts/' + repoName };
       const repository = { ...created, id: 'edited-repo', name: repoName, folders: [folder] };
       expect(next.reply({ repository, folder })).toBe(true);
       projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject for the edited repository'),
-        { repositoryId: repository.id, clientId });
+        { repositoryId: repository.id, runnerId });
     }
   });
 }
@@ -1184,7 +1184,7 @@ for (const mismatch of ['missing folder', 'wrong machine', 'folder missing from 
     await clickCreate(page);
     const pending = await callAt(peer.makeRepo.calls, 0, 'CreateRepository with a contradictory reply');
     repositoryBody(pending);
-    const wrongMachine = { ...createdFolder, clientId: second.id };
+    const wrongMachine = { ...createdFolder, runnerId: second.id };
     const reply = mismatch === 'missing folder' ? { repository: created }
       : mismatch === 'wrong machine' ? { repository: { ...created, folders: [wrongMachine] }, folder: wrongMachine }
         : { repository: { ...created, folders: [] }, folder: createdFolder };
@@ -1204,12 +1204,12 @@ async function verifiedAttachment(page: Page, peer: Peer, repository: Repository
   await add.getByRole('textbox', { name: 'Folder on ' + machine.name, ...exact }).fill(folder.resolvedPath);
   const inspection = await callAt(peer.inspect.calls, 0, 'InspectFolder from the existing attachment dialog');
   keyed(inspection);
-  expect(inspection.body).toMatchObject({ clientId: machine.id, path: folder.resolvedPath });
+  expect(inspection.body).toMatchObject({ runnerId: machine.id, path: folder.resolvedPath });
   expect(inspection.reply({ facts: { resolvedPath: folder.resolvedPath, mainBranch: 'main', clean: true } })).toBe(true);
   await add.getByRole('button', { name: 'Add repository', ...exact }).click();
   const save = await callAt(peer.attach.calls, 0, 'AddRepository for the verified folder');
   keyed(save);
-  expect(save.body).toMatchObject({ clientId: machine.id, path: folder.resolvedPath });
+  expect(save.body).toMatchObject({ runnerId: machine.id, path: folder.resolvedPath });
   expect(save.body.repositoryId).toBe(repositoryId);
   expect(save.reply({ repository, folder })).toBe(true);
   return add;
@@ -1328,7 +1328,7 @@ for (const absent of ['Repository', 'Run on'] as const) {
     } else {
       peer.machines.attempts[0]!.send(Code.Aborted);
       await expect.poll(() => peer.machines.attempts.length).toBe(2);
-      peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+      peer.machines.attempts[1]!.send({ change: { case: 'all', value: { runners: [second] } } });
       await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.map((item) => item.id))).toEqual([second.id]);
     }
     await page.getByRole('dialog').getByRole('button', { name: 'Back', ...exact }).click();
@@ -1387,7 +1387,7 @@ async function attachOnSecondMachine(page: Page, peer: Peer) {
   const add = addToDialog(page);
   await add.getByRole('combobox', { name: 'Machine', ...exact }).selectOption(second.id);
   await add.getByRole('textbox', { name: 'Folder on ' + second.name, ...exact }).fill(secondFolder.resolvedPath);
-  const asked = (call: Peer['inspect']['calls'][number]) => call.body.clientId === second.id && call.body.path === secondFolder.resolvedPath;
+  const asked = (call: Peer['inspect']['calls'][number]) => call.body.runnerId === second.id && call.body.path === secondFolder.resolvedPath;
   await expect.poll(() => peer.inspect.calls.some(asked), { ...promptly, message: 'InspectFolder ran on Second machine.' }).toBe(true);
   const inspection = peer.inspect.calls.find(asked)!;
   keyed(inspection);
@@ -1395,7 +1395,7 @@ async function attachOnSecondMachine(page: Page, peer: Peer) {
   await add.getByRole('button', { name: 'Add repository', ...exact }).click();
   const save = await callAt(peer.attach.calls, 0, 'AddRepository on Second machine');
   keyed(save);
-  expect(save.body).toMatchObject({ clientId: second.id, path: secondFolder.resolvedPath, repositoryId: existing.id });
+  expect(save.body).toMatchObject({ runnerId: second.id, path: secondFolder.resolvedPath, repositoryId: existing.id });
   const attached = { ...existing, folders: [secondFolder] };
   expect(save.reply({ repository: attached, folder: secondFolder })).toBe(true);
   await publishRepository(page, peer, attached);
@@ -1419,7 +1419,7 @@ creationTest('Add to hand-back follows the machine chosen in the Add dialog befo
   await expect(repo(page), 'Repository follows the repository that the Add dialog handed back.').toHaveValue(existing.id);
   await expect(goal(page)).toHaveValue(goalText);
   await clickCreate(page);
-  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject on the handed-back machine'), { clientId: second.id, ...explicit });
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject on the handed-back machine'), { runnerId: second.id, ...explicit });
   await render(page);
   expect(peer.makeProject.calls).toHaveLength(1);
   expect(peer.makeRepo.calls).toHaveLength(0);
@@ -1446,7 +1446,7 @@ creationTest('Add to hand-back follows a different machine after a submission wi
   await expect(goal(page)).toHaveValue(goalText);
   await clickCreate(page);
   const fresh = await callAt(peer.makeProject.calls, 1, 'CreateProject on the handed-back machine after a submission');
-  projectBody(fresh, { clientId: second.id, ...explicit });
+  projectBody(fresh, { runnerId: second.id, ...explicit });
   differentKey(first, fresh);
   await render(page);
   expect(fresh.replayed, 'The request on the handed-back machine is not a replay of the dropped one.').toBe(false);

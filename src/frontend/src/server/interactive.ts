@@ -18,7 +18,7 @@ export const modeChanging = (agent: Agent): boolean => agent.runModeChange === R
 export const modeChangeFailed = (agent: Agent): boolean => agent.runModeChange === RunModeChangeState.FAILED;
 
 export function agentInteractiveSupport(agent: Agent, choices: readonly HarnessChoice[]): InteractiveSupport | undefined {
-  return choices.find((choice) => choice.clientId === agent.clientId && choice.harness === agent.harness)?.interactiveSupport;
+  return choices.find((choice) => choice.runnerId === agent.runnerId && choice.harness === agent.harness)?.interactiveSupport;
 }
 
 export function canChangeRunMode(agent: Agent, choices: readonly HarnessChoice[]): boolean {

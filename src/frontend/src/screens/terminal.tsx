@@ -769,7 +769,7 @@ export function serverTermPlace(s: State, id: string | null | undefined): srv.Pl
     const r = byId(s.repos, id.slice('repository:'.length));
     return r?.folderRecords?.length ? { repositoryId: r.id } : null;
   }
-  if (id.startsWith('machine:')) { const m = byId(s.machines, id.slice('machine:'.length)); return m ? { clientId: m.id } : null; }
+  if (id.startsWith('machine:')) { const m = byId(s.machines, id.slice('machine:'.length)); return m ? { runnerId: m.id } : null; }
   return null;
 }
 
@@ -815,15 +815,15 @@ export function openServerAgentTerminal(place: srv.Place, agentId: string): void
 /** Where a new terminal of a place can open, as the control "New session" lists it. */
 interface ServerOption { value: string; label: string; folder: string; reason: string | null; place: srv.Place }
 function serverOptions(s: State, place: srv.Place): ServerOption[] {
-  const offline = (clientId: string) => { const m = byId(s.machines, clientId); return !m || m.status === 'online' ? null : t('terminal.terminal_tab.name_is_offline', { name: m.name }); };
-  if ('clientId' in place) {
-    const m = byId(s.machines, place.clientId);
-    return [{ value: 'machine', label: m?.name ?? place.clientId, folder: m?.workspace ?? '', reason: offline(place.clientId), place }];
+  const offline = (runnerId: string) => { const m = byId(s.machines, runnerId); return !m || m.status === 'online' ? null : t('terminal.terminal_tab.name_is_offline', { name: m.name }); };
+  if ('runnerId' in place) {
+    const m = byId(s.machines, place.runnerId);
+    return [{ value: 'machine', label: m?.name ?? place.runnerId, folder: m?.workspace ?? '', reason: offline(place.runnerId), place }];
   }
   if ('repositoryId' in place) {
     const r = byId(s.repos, place.repositoryId);
     return (r?.folderRecords ?? []).map((f) => ({
-      value: 'f:' + f.id, label: `${r!.name} · ${byId(s.machines, f.clientId)?.name ?? f.clientId}`, folder: f.resolvedPath, reason: offline(f.clientId),
+      value: 'f:' + f.id, label: `${r!.name} · ${byId(s.machines, f.runnerId)?.name ?? f.runnerId}`, folder: f.resolvedPath, reason: offline(f.runnerId),
       place: { repositoryId: place.repositoryId, checkout: { place: { case: 'folderId', value: f.id } } } as srv.Place,
     }));
   }
@@ -831,7 +831,7 @@ function serverOptions(s: State, place: srv.Place): ServerOption[] {
   const view = filesOffered() ? placeView({ projectId: place.projectId }) : undefined;
   if (view?.checkouts.length) {
     return ordered(view.checkouts).filter((c) => c.ref).map((c) => ({
-      value: refKey(c.ref), label: `${c.label} · ${c.clientName}`, folder: c.branch ?? c.label, reason: c.online ? null : t('terminal.terminal_tab.name_is_offline', { name: c.clientName }),
+      value: refKey(c.ref), label: `${c.label} · ${c.runnerName}`, folder: c.branch ?? c.label, reason: c.online ? null : t('terminal.terminal_tab.name_is_offline', { name: c.runnerName }),
       place: { projectId: place.projectId, checkout: c.ref } as srv.Place,
     }));
   }
@@ -1018,7 +1018,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
 
   const att = srv.attachmentOf(sess.id);
   const screen = screenOf(sess.id);
-  const m = byId(s.machines, sess.clientId);
+  const m = byId(s.machines, sess.runnerId);
   const shell = ownerContext(sess, att);
   const directory = shell?.directory;
   const ref = shell?.gitRef;
@@ -1182,7 +1182,7 @@ function ServerTerminalWhere({ s }: { s: State }) {
     <div class="tw" role="group" aria-label={t('terminal.terminal_where.repositories')}>
       <h3>{t('terminal.terminal_where.repositories')}</h3>
       {repos.length === 0 && <p class="muted" data-empty>{t('terminal.terminal_where.no_repositories')}</p>}
-      {repos.map((r) => { const f = r.folderRecords![0]!; const m = byId(s.machines, f.clientId); const off = m?.status !== 'online';
+      {repos.map((r) => { const f = r.folderRecords![0]!; const m = byId(s.machines, f.runnerId); const off = m?.status !== 'online';
         return <button type="button" key={r.id} class="menu-item" disabled={off} onClick={() => open('repository:' + r.id)}>
           <Icon name="folder-git-2" size={15} class="faint" />
           <span class="mono">{r.name}</span>
@@ -1206,7 +1206,7 @@ registerDialog('server-terminal-where', ServerTerminalWhere);
 // Only one panel can mount the same xterm. Keep named host sessions in Super chat.
 export const ownerChatPrefix = 'Super chat · ';
 export function isOwnerChat(x: srv.Terminal) {
-  return !x.agentId && x.place?.place.case === 'clientId' && x.place.place.value === x.clientId &&
+  return !x.agentId && x.place?.place.case === 'runnerId' && x.place.place.value === x.runnerId &&
     x.name.startsWith(ownerChatPrefix) && /^(Codex|Claude) · [0-9a-f]{1,8}$/.test(x.name.slice(ownerChatPrefix.length));
 }
 

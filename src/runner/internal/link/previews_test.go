@@ -30,8 +30,8 @@ func (f *fakePreviewRunner) Stop(stop *linkv1.StopPreviewCommand, emit previews.
 	return outcomeDone
 }
 
-// The shape of RunPreview and StopPreviewCommand is checked, and each reaches the runner of
-// previews; a client without one answers them unsupported.
+// The shape of RunPreview and StopPreviewCommand is checked, and each reaches the agent supervisor of
+// previews; a runner without one answers them unsupported.
 func TestPreviewCommandsReachTheRunner(t *testing.T) {
 	t.Parallel()
 	valid := &linkv1.RunPreview{PreviewId: testPreviewID, CheckoutPath: "/work/repo", Command: "pnpm dev", Port: 5173}
@@ -80,7 +80,7 @@ func TestPreviewCommandsReachTheRunner(t *testing.T) {
 	var none *previews.Runner
 	h.runner.previews = none
 	if outcome := previewOutcome(run(nil), runnerPreviewRun); outcome != outcomeUnsupported {
-		t.Fatalf("a client without previews answered %v", outcome)
+		t.Fatalf("a runner without previews answered %v", outcome)
 	}
 }
 

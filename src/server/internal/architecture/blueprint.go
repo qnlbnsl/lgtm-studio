@@ -305,7 +305,7 @@ func (s *Service) StartArchitectureBlueprint(ctx context.Context, req *connect.R
 				return nil, err
 			}
 			if !s.online(place.machineID) {
-				return nil, errClientOffline
+				return nil, errRunnerOffline
 			}
 			job := jobRow{blueprint: true, specification: specification, specificationPath: path, change: change}
 			if change != "" {
@@ -523,7 +523,7 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 		}
 		started := false
 		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
-			choice := AgentChoice{ClientID: j.machineID, Harness: j.harness, SignInID: j.signInID, ModelID: j.modelID, EffortID: j.effortID}
+			choice := AgentChoice{RunnerID: j.machineID, Harness: j.harness, SignInID: j.signInID, ModelID: j.modelID, EffortID: j.effortID}
 			var conversation Conversation
 			err := s.checkAvailable(ctx, tx, repo)
 			if err == nil {

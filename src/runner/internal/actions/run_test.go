@@ -353,8 +353,8 @@ func TestRunRefusesWithoutThePinnedRunner(t *testing.T) {
 	}
 }
 
-// TestRestartReportsACutRun checks that a run that a stop of the client cut off is reported errored
-// by the next client, and that its temporary worktree is removed.
+// TestRestartReportsACutRun checks that a run that a stop of the runner cut off is reported errored
+// by the next runner, and that its temporary worktree is removed.
 func TestRestartReportsACutRun(t *testing.T) {
 	t.Parallel()
 	id := newActionRunID()
@@ -379,7 +379,7 @@ func TestRestartReportsACutRun(t *testing.T) {
 	rec := newRecorder()
 	second.Bind(context.Background(), rec.emit)
 	ended := rec.wait(t, 10*time.Second)
-	if ended.GetRunId() != id || ended.GetOutcome() != linkv1.RunState_RUN_STATE_ERRORED || ended.GetReason() != reasonClientStopped {
+	if ended.GetRunId() != id || ended.GetOutcome() != linkv1.RunState_RUN_STATE_ERRORED || ended.GetReason() != reasonRunnerStopped {
 		t.Fatalf("end = %v", ended)
 	}
 	waitFor(t, func() bool { return !fileExists(second.recordPath(id)) && !fileExists(worktree) }, "the record or the worktree stays")

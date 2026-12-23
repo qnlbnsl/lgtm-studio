@@ -27,7 +27,7 @@ func KeySettings(keyPath string) []gitenv.Setting {
 // GIT_CONFIG_COUNT after any settings env holds already. The owner decided on 2026-12-07 that
 // Studio's commits are signed through the environment, not the repository's settings, so a folder
 // that the person added keeps its own settings. A nil identity returns env unchanged; a nil env
-// means the client's own environment.
+// means the runner's own environment.
 func IdentityEnvironment(env []string, identity *linkv1.GitIdentity, keyPath string) []string {
 	if identity == nil {
 		return env

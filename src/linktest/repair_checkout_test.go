@@ -8,7 +8,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// Exercise the real lead tool, link, server assignment and client Git operation.
+// Exercise the real lead tool, link, server assignment and runner Git operation.
 // The worker stays in its folder while a sibling prunes the legacy registration.
 func TestLeadRepairCheckout(t *testing.T) {
 	t.Parallel()

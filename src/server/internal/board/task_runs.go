@@ -81,7 +81,7 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_
 	case len(selection.Uncovered) > 0:
 		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", selection.Uncovered[0]))
 	case indexed && missing != "":
-		return nil, refuse(refusal, fmt.Sprintf("The held source lacks changed logic at %q. Check export-ignore or rerun with a client that reports Git deletions.", missing))
+		return nil, refuse(refusal, fmt.Sprintf("The held source lacks changed logic at %q. Check export-ignore or rerun with a runner that reports Git deletions.", missing))
 	case proof == "pending" || proof == "inconclusive" || proof == "failed":
 		return nil, refuse(refusal, "Mutation proof is "+proof+". "+strings.Join(findings, " "))
 	}
@@ -93,7 +93,7 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_
 		strings.ReplaceAll(newestState, "_", " ")+". "+need+" One run must cover exactly the required tests, suites and operating systems for this change under the current test definition.")
 }
 
-// A run of uncommitted work counts for the commit of the same tree. The client
+// A run of uncommitted work counts for the commit of the same tree. The runner
 // computes the changed paths from its worktree base. A different base can give
 // a different selection even on that tree, so check the task's files as well.
 func matchingTaskRun(ctx context.Context, tx querier, task taskRow, req *linkv1.FinishTaskRequest, testsFirst bool) (*taskTestEvidence, error) {
@@ -174,7 +174,7 @@ func missingLogic(selection testdefinition.Selection, hashes map[string]string) 
 	return ""
 }
 
-// With no client diff the scheduler runs every suite. Otherwise use its path
+// With no runner diff the scheduler runs every suite. Otherwise use its path
 // matcher. Unaffected legs cannot stand in for a required suite or platform.
 // For tests written first, the failed item must belong to a suite of this task.
 func (run runCoverage) covers(definition testdefinition.Definition, assigned, reported []string) bool {
@@ -200,7 +200,7 @@ func (run runCoverage) covers(definition testdefinition.Definition, assigned, re
 			return false
 		}
 	}
-	// The client diff is authoritative. A task report can establish relevance
+	// The runner diff is authoritative. A task report can establish relevance
 	// but cannot exclude an uncovered file, even for a suite-only definition.
 	if len(selection.Uncovered) > 0 || indexed && missingLogic(selection, run.hashes) != "" {
 		return false

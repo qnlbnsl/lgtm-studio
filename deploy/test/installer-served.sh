@@ -4,7 +4,7 @@ set +a
 # Tests of the installer that the server hands out to a machine without a checkout (issue 1661).
 #
 # A local web server stands in for the LGTM Studio server: it serves a copy of
-# deploy/install-runner.sh with its checksum line filled in, a stand-in client program and the
+# deploy/install-runner.sh with its checksum line filled in, a stand-in runner program and the
 # service template, as the server's /install/ routes do. Each run fetches the installer with the
 # real curl and runs it through bash, as step 1 of "Add machine" shows. Stand-ins cover the service
 # managers and the processor name. The home folder and every file sit inside one folder made by
@@ -51,7 +51,7 @@ for need in "$real_python" "$real_curl" "$(command -v sha256sum)"; do
     [[ -n $need ]] || { printf 'FAIL a tool the tests need is missing\n'; exit 1; }
 done
 
-# The files that the server hands out. The stand-in client answers its version and its run.
+# The files that the server hands out. The stand-in runner answers its version and its run.
 served=$WORK/served
 mkdir -p "$served/install" || exit 1
 cat >"$served/install/lgtm-runner-linux-amd64" <<PROGRAM
@@ -317,7 +317,7 @@ for platform in linux-amd64 linux-arm64 darwin-arm64; do
         darwin-arm64) enroll Darwin arm64 "$platform" ;;
     esac
     check "$platform installs and joins" test "$RC" -eq 0
-    check "$platform asks for approval" grep -q 'Approve this client' "$OUT"
+    check "$platform asks for approval" grep -q 'Approve this runner' "$OUT"
     check "$platform checks the selected program" grep -q "/install/lgtm-runner-$platform$" "$T/calls.log.curl"
     check "$platform joins with the installed binary and state folder" grep -Fxq \
         "$H/.local/bin/lgtm-runner join $LAN - $H/.local/state/lgtm-runner" "$T/calls.log.join"
@@ -332,7 +332,7 @@ enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "$p
 check 'a pinned self-signed HTTPS server installs and joins' test "$RC" -eq 0
 check 'all three downloads require the certificate and pin' \
     test "$(grep -Fc -- "--proto =https --cacert $cert --pinnedpubkey $pin " "$T/calls.log.curl")" -eq 3
-check 'the installed client joins the HTTPS address' grep -Fq " join $SECURE - " "$T/calls.log.join"
+check 'the installed runner joins the HTTPS address' grep -Fq " join $SECURE - " "$T/calls.log.join"
 fresh_home
 enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "sha256//$(printf 'A%.0s' {1..43})="
 check 'a trusted certificate with a wrong public key pin fails the download' grep -q 'could not be downloaded' "$OUT"
@@ -364,7 +364,7 @@ printf 'existing binary\n' >"$H/.local/bin/lgtm-runner" || exit 1
 enroll Linux x86_64 linux-amd64
 check 'a second enrollment stops before the prompt' grep -q 'already has an enrollment' "$OUT"
 check 'the existing enrollment is unchanged' grep -qx 'existing identity' "$H/.local/state/lgtm-runner/identity.json"
-check 'the existing client is unchanged' grep -qx 'existing binary' "$H/.local/bin/lgtm-runner"
+check 'the existing runner is unchanged' grep -qx 'existing binary' "$H/.local/bin/lgtm-runner"
 
 printf '%s passed, %s failed\n' "$PASSED" "$FAILED"
 ((FAILED == 0))

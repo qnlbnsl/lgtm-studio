@@ -18,14 +18,14 @@ import (
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-const testClientAddress = "https://192.168.1.10:18879"
+const testRunnerAddress = "https://192.168.1.10:18879"
 
-// FixtureClientAccess redirects the selected synthetic private address to an ephemeral
+// FixtureRunnerAccess redirects the selected synthetic private address to an ephemeral
 // loopback port. The real HTTPS server still handles the machine's connection.
-func FixtureClientAccess(t *testing.T, folder string, endpoint *atomic.Value) *ClientAccess {
+func FixtureRunnerAccess(t *testing.T, folder string, endpoint *atomic.Value) *RunnerAccess {
 	t.Helper()
-	access := NewClientAccess(folder)
-	access.addresses = func() []string { return []string{testClientAddress} }
+	access := NewRunnerAccess(folder)
+	access.addresses = func() []string { return []string{testRunnerAddress} }
 	access.listen = func(network, address string) (net.Listener, error) {
 		if network != "tcp" || address != "192.168.1.10:18879" {
 			t.Fatalf("unexpected listener %s %s", network, address)
@@ -66,22 +66,22 @@ func TestRemoteEnrollmentAddresses(t *testing.T) {
 	for _, ip := range []string{"192.168.1.10", "192.168.1.10", "fd00::1", "::1", "0.0.0.0", "192.0.2.12", "fe80::1", "127.0.0.1"} {
 		addrs = append(addrs, &net.IPNet{IP: net.ParseIP(ip)})
 	}
-	if got := clientAddresses(addrs); !slices.Equal(got, []string{testClientAddress, "https://[fd00::1]:18879"}) {
+	if got := runnerAddresses(addrs); !slices.Equal(got, []string{testRunnerAddress, "https://[fd00::1]:18879"}) {
 		t.Fatalf("private interfaces = %v", got)
 	}
 }
 
-func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testing.T) {
+func TestRunnerAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
 	var endpoint atomic.Value
-	a := FixtureClientAccess(t, folder, &endpoint)
+	a := FixtureRunnerAccess(t, folder, &endpoint)
 	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
 	}
 	service := new(Service).WithEnrollment(a, "digest")
 	call := func(address *string) error {
-		_, err := service.SetClientAccess(t.Context(), connect.NewRequest(&lgtmv1.SetClientAccessRequest{Address: address}))
+		_, err := service.SetRunnerAccess(t.Context(), connect.NewRequest(&lgtmv1.SetRunnerAccessRequest{Address: address}))
 		return err
 	}
 	if err := call(nil); connect.CodeOf(err) != connect.CodeInvalidArgument {
@@ -95,40 +95,40 @@ func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testi
 	if endpoint.Load() != nil {
 		t.Fatal("a listener opened without confirmation")
 	}
-	if err := call(proto.String(testClientAddress)); err != nil {
+	if err := call(proto.String(testRunnerAddress)); err != nil {
 		t.Fatal(err)
 	}
 	if endpoint.Load() == nil {
 		t.Fatal("missing listener")
 	}
 	first := endpoint.Load()
-	if err := call(proto.String(testClientAddress)); err != nil || endpoint.Load() != first {
+	if err := call(proto.String(testRunnerAddress)); err != nil || endpoint.Load() != first {
 		t.Fatal("retry replaced the listener")
 	}
 	a.Close()
 
 	endpoint = atomic.Value{}
-	a = FixtureClientAccess(t, folder, &endpoint)
+	a = FixtureRunnerAccess(t, folder, &endpoint)
 	expected := a.addresses
 	a.addresses = func() []string { return []string{"https://10.0.0.5:18879"} }
 	if err := a.Start(t.Context(), http.NotFoundHandler()); !errors.Is(err, errAccessAddress) {
 		t.Fatalf("missing interface: %v", err)
 	}
 	_, active, configured, _ := a.snapshot()
-	if active != "" || endpoint.Load() != nil || configured != testClientAddress {
+	if active != "" || endpoint.Load() != nil || configured != testRunnerAddress {
 		t.Fatal("unexpected fallback or lost configuration")
 	}
 	if err := a.set("https://10.0.0.5:18879"); err == nil {
 		t.Fatal("silently switched interfaces")
 	}
 	a.addresses = expected
-	if err := a.set(testClientAddress); err != nil {
+	if err := a.set(testRunnerAddress); err != nil {
 		t.Fatal(err)
 	}
 	a.Close()
 
 	endpoint = atomic.Value{}
-	a = FixtureClientAccess(t, folder, &endpoint)
+	a = FixtureRunnerAccess(t, folder, &endpoint)
 	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil || endpoint.Load() == nil {
 		t.Fatalf("restart failed: %v", err)
 	}
@@ -143,15 +143,15 @@ func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testi
 	}
 }
 
-func TestClientAccessFailsClosed(t *testing.T) {
+func TestRunnerAccessFailsClosed(t *testing.T) {
 	t.Parallel()
 	var endpoint atomic.Value
-	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
+	a := FixtureRunnerAccess(t, t.TempDir(), &endpoint)
 	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
 	}
 	a.listen = func(string, string) (net.Listener, error) { return nil, errors.New("private details") }
-	if err := a.set(testClientAddress); err != errAccessBusy {
+	if err := a.set(testRunnerAddress); err != errAccessBusy {
 		t.Fatalf("unexpected listen error: %v", err)
 	}
 	if _, err := os.Stat(a.path); !os.IsNotExist(err) {
@@ -160,17 +160,17 @@ func TestClientAccessFailsClosed(t *testing.T) {
 	if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), a.path); err != nil {
 		t.Skip("no symlinks")
 	}
-	b := FixtureClientAccess(t, filepath.Dir(a.path), &endpoint)
+	b := FixtureRunnerAccess(t, filepath.Dir(a.path), &endpoint)
 	if err := b.Start(t.Context(), http.NotFoundHandler()); err != errAccessState || endpoint.Load() != nil {
 		t.Fatal("restored an invalid settings file")
 	}
 }
 
-func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
+func TestRunnerAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	t.Parallel()
 	var endpoint atomic.Value
 	folder := t.TempDir()
-	a := FixtureClientAccess(t, folder, &endpoint)
+	a := FixtureRunnerAccess(t, folder, &endpoint)
 	if err := os.WriteFile(a.path, []byte("http://192.168.1.10:18879\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	}
 	_, active, _, first := a.snapshot()
 	saved, err := os.ReadFile(a.path)
-	if err != nil || string(saved) != testClientAddress+"\n" || active != testClientAddress || first == nil {
+	if err != nil || string(saved) != testRunnerAddress+"\n" || active != testRunnerAddress || first == nil {
 		t.Fatal("preview choice was not upgraded to TLS")
 	}
 	protocols := new(http.Protocols)
@@ -189,10 +189,10 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	http2 := &http.Client{Transport: &http.Transport{Protocols: protocols}, Timeout: 5 * time.Second}
 	defer http2.CloseIdleConnections()
 	if _, err := http2.Get("http://" + endpoint.Load().(string)); err == nil || calls.Load() != 0 {
-		t.Fatal("served a cleartext client")
+		t.Fatal("served a cleartext runner")
 	}
 	a.Close()
-	b := FixtureClientAccess(t, folder, &endpoint)
+	b := FixtureRunnerAccess(t, folder, &endpoint)
 	if err := b.Start(t.Context(), handler); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	if err := b.set(""); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.set(testClientAddress); err != nil {
+	if err := b.set(testRunnerAddress); err != nil {
 		t.Fatal(err)
 	}
 	_, _, _, again := b.snapshot()
@@ -213,46 +213,46 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	b.Close()
 	path := a.path + ".pem"
 	next, err := b.certificate("fd00::1", true)
-	if err != nil || next.Leaf.VerifyHostname("fd00::1") != nil || next.Leaf.VerifyHostname("192.168.1.10") == nil || !slices.Equal(clientPin(first), clientPin(next.Leaf)) {
+	if err != nil || next.Leaf.VerifyHostname("fd00::1") != nil || next.Leaf.VerifyHostname("192.168.1.10") == nil || !slices.Equal(runnerPin(first), runnerPin(next.Leaf)) {
 		t.Fatal("address change did not preserve the key with a new host")
 	}
-	other, err := NewClientAccess(t.TempDir()).certificate("fd00::1", true)
-	if err != nil || slices.Equal(clientPin(first), clientPin(other.Leaf)) {
+	other, err := NewRunnerAccess(t.TempDir()).certificate("fd00::1", true)
+	if err != nil || slices.Equal(runnerPin(first), runnerPin(other.Leaf)) {
 		t.Fatal("installations shared an identity")
 	}
 	if err := os.WriteFile(path, []byte("corrupt"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := FixtureClientAccess(t, folder, &endpoint)
-	if err := c.Start(t.Context(), handler); err != errClientIdentity {
+	c := FixtureRunnerAccess(t, folder, &endpoint)
+	if err := c.Start(t.Context(), handler); err != errRunnerIdentity {
 		t.Fatalf("invalid key was replaced: %v", err)
 	}
 	if _, active, _, leaf := c.snapshot(); active != "" || leaf != nil {
 		t.Fatal("served without a valid identity")
 	}
-	if err := c.set(testClientAddress); err != errClientIdentity {
+	if err := c.set(testRunnerAddress); err != errRunnerIdentity {
 		t.Fatal("retry replaced the damaged key")
 	}
 }
 
-func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
+func TestRunnerAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 	t.Parallel()
 	var endpoint atomic.Value
-	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
-	if err := os.WriteFile(a.path, []byte(testClientAddress+"\n"), 0600); err != nil {
+	a := FixtureRunnerAccess(t, t.TempDir(), &endpoint)
+	if err := os.WriteFile(a.path, []byte(testRunnerAddress+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Start(t.Context(), http.NotFoundHandler()); err != errClientIdentity {
+	if err := a.Start(t.Context(), http.NotFoundHandler()); err != errRunnerIdentity {
 		t.Fatalf("missing identity: %v", err)
 	}
-	if err := a.set(testClientAddress); err != errClientIdentity {
+	if err := a.set(testRunnerAddress); err != errRunnerIdentity {
 		t.Fatal("retry silently generated a new identity")
 	}
 	path := a.path + ".pem"
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatal("retry created a key")
 	}
-	otherAccess := NewClientAccess(t.TempDir())
+	otherAccess := NewRunnerAccess(t.TempDir())
 	other := otherAccess.path + ".pem"
 	if _, err := otherAccess.certificate("127.0.0.1", true); err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 		if err := os.Chmod(other, 0644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := otherAccess.certificate("127.0.0.1", true); err != errClientIdentity {
+		if _, err := otherAccess.certificate("127.0.0.1", true); err != errRunnerIdentity {
 			t.Fatal("read a world-readable TLS key")
 		}
 		if err := os.Chmod(other, 0600); err != nil {
@@ -274,15 +274,15 @@ func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 	if err := os.Symlink(other, path); err != nil {
 		t.Skip("no symlinks")
 	}
-	if err := a.set(testClientAddress); err != errClientIdentity {
+	if err := a.set(testRunnerAddress); err != errRunnerIdentity {
 		t.Fatal("followed a symlink for the key")
 	}
 }
 
-func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
+func TestRunnerAccessSyncsKeyBeforeAddress(t *testing.T) {
 	t.Parallel()
 	var endpoint atomic.Value
-	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
+	a := FixtureRunnerAccess(t, t.TempDir(), &endpoint)
 	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
 		}
 		return syncAccessDir(path)
 	}
-	if err := a.set(testClientAddress); err != errClientIdentity {
+	if err := a.set(testRunnerAddress); err != errRunnerIdentity {
 		t.Fatalf("failed key sync: %v", err)
 	}
 	if _, err := os.Stat(a.path); !os.IsNotExist(err) {
@@ -307,7 +307,7 @@ func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
 	if _, active, _, _ := a.snapshot(); active != "" {
 		t.Fatal("listener active after failed key sync")
 	}
-	if err := a.set(testClientAddress); err != nil {
+	if err := a.set(testRunnerAddress); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(synced, []string{key, key, a.path}) {
@@ -315,11 +315,11 @@ func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
 	}
 }
 
-func TestClientAccessFailedAddressSyncDoesNotEnableOnRestart(t *testing.T) {
+func TestRunnerAccessFailedAddressSyncDoesNotEnableOnRestart(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
 	var endpoint atomic.Value
-	a := FixtureClientAccess(t, folder, &endpoint)
+	a := FixtureRunnerAccess(t, folder, &endpoint)
 	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestClientAccessFailedAddressSyncDoesNotEnableOnRestart(t *testing.T) {
 		}
 		return syncAccessDir(path)
 	}
-	if err := a.set(testClientAddress); err == nil {
+	if err := a.set(testRunnerAddress); err == nil {
 		t.Fatal("ignored failed address sync")
 	}
 	if _, active, configured, _ := a.snapshot(); active != "" || configured != "" {
@@ -348,16 +348,16 @@ func TestClientAccessFailedAddressSyncDoesNotEnableOnRestart(t *testing.T) {
 	}
 	a.Close()
 	var after atomic.Value
-	b := FixtureClientAccess(t, folder, &after)
+	b := FixtureRunnerAccess(t, folder, &after)
 	if err := b.Start(t.Context(), http.NotFoundHandler()); err != nil || after.Load() != nil {
 		t.Fatalf("restart after failed enable: %v", err)
 	}
-	if err := b.set(testClientAddress); err != nil {
+	if err := b.set(testRunnerAddress); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestClientAccessReportsUncertainRemoval(t *testing.T) {
+func TestRunnerAccessReportsUncertainRemoval(t *testing.T) {
 	t.Parallel()
 	for _, rollback := range []bool{false, true} {
 		name := "disable"
@@ -367,12 +367,12 @@ func TestClientAccessReportsUncertainRemoval(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var endpoint atomic.Value
-			a := FixtureClientAccess(t, t.TempDir(), &endpoint)
+			a := FixtureRunnerAccess(t, t.TempDir(), &endpoint)
 			if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
 				t.Fatal(err)
 			}
 			if !rollback {
-				if err := a.set(testClientAddress); err != nil {
+				if err := a.set(testRunnerAddress); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -384,7 +384,7 @@ func TestClientAccessReportsUncertainRemoval(t *testing.T) {
 			}
 			choice := ""
 			if rollback {
-				choice = testClientAddress
+				choice = testRunnerAddress
 			}
 			if err := a.set(choice); err != errAccessOffUnsynced {
 				t.Fatalf("missing crash warning: %v", err)

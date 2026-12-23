@@ -322,7 +322,7 @@ func TestTerminalsSwitch(t *testing.T) {
 
 	f.enable(true)
 	terminal, callID := f.open(stream, "")
-	if terminal.GetName() != "Terminal 1" || terminal.GetFolderLabel() != "Project lead" || terminal.GetClientId() != machine {
+	if terminal.GetName() != "Terminal 1" || terminal.GetFolderLabel() != "Project lead" || terminal.GetRunnerId() != machine {
 		t.Fatalf("The new terminal is %v, want Terminal 1 in the lead's worktree on the machine.", terminal)
 	}
 
@@ -538,7 +538,7 @@ func waitState(t *testing.T, f *fixture, id, state string) {
 
 // TestOpenNamesItsFolderTarget holds issues 1718 and 2033 for terminals: a terminal of the machine
 // names the machine's workspace, a terminal of a project names the folder at its path, and a
-// machine's refusal of its folder reaches the page with the client's sentence of the fault, apart
+// machine's refusal of its folder reaches the page with the runner's sentence of the fault, apart
 // from a missing checkout.
 func TestOpenNamesItsFolderTarget(t *testing.T) {
 	t.Parallel()
@@ -558,7 +558,7 @@ func TestOpenNamesItsFolderTarget(t *testing.T) {
 		return call.GetOpenTerminal(), <-done
 	}
 
-	machinePlace := &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_ClientId{ClientId: machine}}
+	machinePlace := &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_RunnerId{RunnerId: machine}}
 	open, err := openAt(machinePlace, linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND)
 	if open.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE {
 		t.Fatalf("The terminal of the machine named %v, want the workspace.", open.GetFolderTarget())
@@ -570,7 +570,7 @@ func TestOpenNamesItsFolderTarget(t *testing.T) {
 	if open.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		t.Fatalf("The terminal of the lead's worktree named %v, want a worktree.", open.GetFolderTarget())
 	}
-	// The client's detail names the fault (issue 2033). Another detail is not passed on.
+	// The runner's detail names the fault (issue 2033). Another detail is not passed on.
 	wantCode(t, err, connect.CodeFailedPrecondition, sentenceMachine)
 	for _, sentence := range []string{foldertarget.FolderGoneSentence, foldertarget.NotGitRepositorySentence, foldertarget.OtherRepositorySentence} {
 		refusalDetail = sentence
@@ -587,7 +587,7 @@ func TestStudioViewFollowsMachineInputHolder(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		_, err := f.service.OpenTerminal(t.Context(), keyed(f, &lgtmv1.OpenTerminalRequest{
-			Place: &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_ClientId{ClientId: machine}},
+			Place: &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_RunnerId{RunnerId: machine}},
 			Name:  "Owner shell", Cols: 80, Rows: 24}))
 		done <- err
 	}()

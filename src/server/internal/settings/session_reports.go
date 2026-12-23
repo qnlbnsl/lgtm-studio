@@ -30,8 +30,8 @@ func (s *Service) ListSessionReports(ctx context.Context, req *connect.Request[v
 	result := &v1.ListSessionReportsResponse{}
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var last *time.Time
-		if err := tx.QueryRow(ctx, "SELECT enabled, automatic_review, last_review_at, review_client_id, model_review_state FROM session_report_settings WHERE id = 1").
-			Scan(&result.Enabled, &result.AutomaticReview, &last, &result.ReviewClientId, &result.ModelReviewState); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT enabled, automatic_review, last_review_at, review_runner_id, model_review_state FROM session_report_settings WHERE id = 1").
+			Scan(&result.Enabled, &result.AutomaticReview, &last, &result.ReviewRunnerId, &result.ModelReviewState); err != nil {
 			return err
 		}
 		if last != nil {
@@ -153,7 +153,7 @@ func (s *Service) changeReports(ctx context.Context, h http.Header, procedure st
 
 func (s *Service) ConfigureSessionReports(ctx context.Context, req *connect.Request[v1.ConfigureSessionReportsRequest]) (*connect.Response[v1.ConfigureSessionReportsResponse], error) {
 	err := s.changeReports(ctx, req.Header(), lgtmv1connect.SettingsServiceConfigureSessionReportsProcedure, req.Msg, func(ctx context.Context, tx *store.Tx) error {
-		client := req.Msg.ReviewClientId
+		client := req.Msg.ReviewRunnerId
 		if !req.Msg.Enabled {
 			client = ""
 		}
@@ -170,7 +170,7 @@ func (s *Service) ConfigureSessionReports(ctx context.Context, req *connect.Requ
 			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE session_report_settings SET enabled = $1, automatic_review = $2,
-			model_review_state=CASE WHEN review_client_id=$3 THEN model_review_state ELSE '' END, review_client_id=$3 WHERE id = 1`,
+			model_review_state=CASE WHEN review_runner_id=$3 THEN model_review_state ELSE '' END, review_runner_id=$3 WHERE id = 1`,
 			req.Msg.Enabled, req.Msg.Enabled && req.Msg.AutomaticReview, client)
 		if err == nil && client == "" {
 			_, err = tx.Exec(ctx, "UPDATE session_reports SET model_pending=false WHERE model_pending")

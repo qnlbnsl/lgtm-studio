@@ -39,14 +39,14 @@ func TestMain(m *testing.M) {
 }
 
 // usePrivateTempFolder moves the temporary folders of this process, and so every t.TempDir, out of the shared
-// temporary folder. The client's scan runs a scripted harness only when no folder above it holds a .git entry
+// temporary folder. The runner's scan runs a scripted harness only when no folder above it holds a .git entry
 // and no other account can write those folders. Other programs leave entries in the shared /tmp: on 2026-12-01
 // the bubblewrap sandbox of a Codex agent left empty .git, .codex and .agents folders there, the scan refused
 // every scripted harness below /tmp, and 34 paired cases timed out waiting for a description.
 //
 // The user's runtime folder, or else the user's cache folder, is written by this user only. The folder itself
 // becomes the temporary folder, with no folder of its own inside, to keep socket paths short (see newClient).
-// The client subprocess of the lifecycle cases receives its folders from its parent and keeps the default.
+// The runner subprocess of the lifecycle cases receives its folders from its parent and keeps the default.
 // Without either folder the default stays.
 func usePrivateTempFolder() error {
 	if os.Getenv(lifecycleProcessVariable) != "" {

@@ -1,7 +1,7 @@
 // The sample workspace of the Architecture page: everything that the website reads around
 // ArchitectureService, so that the page can be opened against the mock server.
 //
-// The workspace has one client and four repositories:
+// The workspace has one runner and four repositories:
 // - `dockside` holds a saved graph of the made-up product in architecture-sample.ts from the start.
 // - `dockside-new` has no graph. An analysis draws the same product.
 // - `fieldnotes` has no graph. An analysis draws a small unrelated program.
@@ -13,7 +13,7 @@
 // its flows across repositories: `storefront`, a website; `billing`, an interface for programs and a worker; and
 // `ledger`, with a worker named like the one of `billing`.
 //
-// The workspace also answers what the page needs beside the graph: the clients, the repositories,
+// The workspace also answers what the page needs beside the graph: the runners, the repositories,
 // the main checkout of each repository and its source files, the accounts of the agent, and the
 // dedicated conversation of each repository with its agent and its thread. The source files are
 // written from the model, so that the line of a piece of evidence shows that piece.
@@ -28,7 +28,7 @@ import { ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind } from '
 import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
 import { CheckoutKind, FileEntryKind, FileKind, FileService, RepositorySetupRead } from '@lgtm/api/checkouts';
 import { sampleImportScan } from './import-estimate.ts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -66,7 +66,7 @@ export const architectureSample = {
   ledger: { id: 'ledger', name: 'Ledger' },
   /** The repository of a fixture file. It exists only when a fixture is given. */
   fixture: { id: 'fixture', name: 'Fixture graph' },
-  /** The account that the agent can use on the client. */
+  /** The account that the agent can use on the runner. */
   account: { harness: 'claude', signInId: 'work-account', modelId: 'sonnet', effortId: 'high' },
 } as const;
 
@@ -118,7 +118,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       { ...sample.ledger, model: ledgerModel, saved: true },
     ] : []),
     ...(options.fixture ? [{ ...sample.fixture, fixture: options.fixture }] : []),
-  ].map((repository) => ({ ...repository, checkout: { place: { case: 'folderId', value: 'folder-' + repository.id } }, clientId: sample.client.id, clientName: sample.client.name }));
+  ].map((repository) => ({ ...repository, checkout: { place: { case: 'folderId', value: 'folder-' + repository.id } }, runnerId: sample.client.id, runnerName: sample.client.name }));
   const models = new Map<string, GraphModel>();
   const modelOf = (repositoryId: string): GraphModel | undefined => {
     const repository = repositories.find((one) => one.id === repositoryId);
@@ -132,13 +132,13 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
   const agentWatchers = new Set<(conversation: Conversation) => void>();
   let position = 0n;
   const agentOf = (c: Conversation) => ({
-    id: c.agentId, chatId: c.chatId, clientId: sample.client.id, harness: c.account.harness || sample.account.harness, name: 'Architecture', state: c.state,
+    id: c.agentId, chatId: c.chatId, runnerId: sample.client.id, harness: c.account.harness || sample.account.harness, name: 'Architecture', state: c.state,
     threadRevision: c.revision, signInId: c.account.signInId || sample.account.signInId, modelId: c.account.modelId || sample.account.modelId,
     effortId: c.account.effortId || sample.account.effortId, startedAt: timestampFromMs(c.createdAt), canResume: true,
   });
   const chatOf = (c: Conversation) => ({
     id: c.chatId, scope: ChatScope.GLOBAL, agentId: c.agentId, title: c.title, state: ChatState.OPEN, createdAt: timestampFromMs(c.createdAt),
-    updatedAt: timestampFromMs(c.items.at(-1)?.at ?? c.createdAt), signInId: c.account.signInId || sample.account.signInId, clientId: sample.client.id,
+    updatedAt: timestampFromMs(c.items.at(-1)?.at ?? c.createdAt), signInId: c.account.signInId || sample.account.signInId, runnerId: sample.client.id,
     architectureRepositoryId: c.repositoryId,
   });
   const itemOf = (item: ThreadItem) => ({
@@ -173,10 +173,10 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
   const clientWatchers = new Set<() => void>();
   const architecture = sampleArchitecture({
     repositories, ...(options.stepMs !== undefined && { stepMs: options.stepMs }), chat: { open, say: (agentId, from, text) => { say(agentId, from, text); } },
-    onSwitch: (switches) => { if (switches.clientOffline !== offline) { offline = switches.clientOffline; for (const watcher of clientWatchers) watcher(); } },
+    onSwitch: (switches) => { if (switches.runnerOffline !== offline) { offline = switches.runnerOffline; for (const watcher of clientWatchers) watcher(); } },
   });
   // The saved graph of the sample came from a job with an agent, so its conversation exists already.
-  architecture.adoptChat(sample.saved.id, open(sample.saved.id, { ...sample.account, clientId: sample.client.id }));
+  architecture.adoptChat(sample.saved.id, open(sample.saved.id, { ...sample.account, runnerId: sample.client.id }));
 
   const untilAborted = (signal: AbortSignal) => new Promise<void>((resolve) => { if (signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true }); });
   // A watch that sends one first message and then one message for each change, until the caller ends it.
@@ -197,7 +197,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       signal.removeEventListener('abort', stop);
     }
   }
-  const client = () => ({ id: sample.client.id, name: sample.client.name, state: offline ? ClientState.OFFLINE : ClientState.ONLINE, agentLimit: 4, harnessesScanned: true,
+  const client = () => ({ id: sample.client.id, name: sample.client.name, state: offline ? RunnerState.OFFLINE : RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true,
     harnesses: [{ harness: 'claude', version: '2.4.1' }, { harness: 'codex' }], lastSeen: timestampFromMs(Date.now()) });
   const description = { signedIn: true, models: [
     { id: 'sonnet', label: 'Sonnet', efforts: [{ id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }] },
@@ -206,7 +206,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
   const accounts = [
     { id: sample.account.signInId, harness: 'claude', name: 'Maya Okafor (work)', enabled: true },
     { id: 'spare-account', harness: 'codex', name: 'Maya Okafor (spare)', enabled: true },
-  ].map((account) => ({ ...account, machines: [{ clientId: sample.client.id, state: SignInMachineState.WORKS, preferred: true, description }] }));
+  ].map((account) => ({ ...account, machines: [{ runnerId: sample.client.id, state: SignInMachineState.WORKS, preferred: true, description }] }));
   const repositoryOfFolder = (folderId: string | undefined) => repositories.find((one) => 'folder-' + one.id === folderId);
   const filesOf = (folderId: string | undefined): { model: GraphModel; paths: string[] } => {
     const repository = repositoryOfFolder(folderId);
@@ -221,8 +221,8 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
 
   const routes = (router: ConnectRouter): void => {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', version: '0.9.0-sample', contract: WEB_CONTRACT, signedIn: true, services }));
-    router.rpc(ClientService.method.watchClients, (_, { signal }) => follow(signal,
-      { change: { case: 'all' as const, value: { clients: [client()] } } },
+    router.rpc(RunnerService.method.watchRunners, (_, { signal }) => follow(signal,
+      { change: { case: 'all' as const, value: { runners: [client()] } } },
       (push: (value: { change: { case: 'saved'; value: ReturnType<typeof client> } }) => void) => {
         const watcher = () => push({ change: { case: 'saved', value: client() } });
         clientWatchers.add(watcher);
@@ -230,7 +230,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       }));
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { repositories: repositories.map((one) => ({
-        id: one.id, name: one.name, mainBranch: 'main', folders: [{ id: 'folder-' + one.id, clientId: sample.client.id, resolvedPath: '/sample/' + one.id }],
+        id: one.id, name: one.name, mainBranch: 'main', folders: [{ id: 'folder-' + one.id, runnerId: sample.client.id, resolvedPath: '/sample/' + one.id }],
       })) } } };
       await untilAborted(signal);
     });
@@ -261,7 +261,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       }));
     router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { choices: accounts.map((account) => ({
-        id: account.harness, clientId: sample.client.id, harness: account.harness, signInId: account.id, result: { case: 'description' as const, value: description },
+        id: account.harness, runnerId: sample.client.id, harness: account.harness, signInId: account.id, result: { case: 'description' as const, value: description },
       })) } } };
       await untilAborted(signal);
     });
@@ -295,7 +295,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       const repository = repositories.find((one) => one.id === request.repositoryId);
       return { checkouts: repository ? [{
         ref: { place: { case: 'folderId' as const, value: 'folder-' + repository.id } }, label: 'main', kind: CheckoutKind.MAIN, branch: 'main',
-        clientId: sample.client.id, clientName: sample.client.name, readOnly: true, online: !offline,
+        runnerId: sample.client.id, runnerName: sample.client.name, readOnly: true, online: !offline,
       }] : [] };
     });
     router.rpc(FileService.method.listFolder, ({ checkout, path }) => {

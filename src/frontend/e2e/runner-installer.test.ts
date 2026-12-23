@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
-import { clientInstallCommand, enrollmentCommand, installCommand, shellArgument, validClientTls } from '../src/server/runner-installer';
+import { runnerInstallCommand, enrollmentCommand, installCommand, shellArgument, validRunnerTls } from '../src/server/runner-installer';
 
 // The line that step 1 of "Add machine" shows runs under a real sh, with stand-ins for curl and
 // bash that record what they receive (review round 1 of issue 1661).
@@ -116,7 +116,7 @@ test('local enrollment requires one public certificate, a canonical SHA-256 pin 
   const box = scratch();
   try {
     const { tls } = selfSigned(box.folder);
-    expect(validClientTls(tls)).toBe(true);
+    expect(validRunnerTls(tls)).toBe(true);
     expect(enrollmentCommand('http://studio.example.test', 'a'.repeat(64), undefined, tls)).toBe('');
     for (const invalid of [
       ...['', '-----BEGIN CERTIFICATE-----\nMIIAAA==\n-----END CERTIFICATE-----', tls.certificatePem.repeat(2),
@@ -124,7 +124,7 @@ test('local enrollment requires one public certificate, a canonical SHA-256 pin 
         tls.certificatePem.replace(/\n.{4}/, '\n'), tls.certificatePem + '$(touch pwned)'].map(certificatePem => ({ ...tls, certificatePem })),
       ...['', 'a'.repeat(43), 'a'.repeat(43) + '=', tls.publicKeyPin + ';bad'].map(publicKeyPin => ({ ...tls, publicKeyPin })),
     ]) {
-      expect(validClientTls(invalid)).toBe(false);
+      expect(validRunnerTls(invalid)).toBe(false);
       expect(enrollmentCommand('https://studio.example.test', 'a'.repeat(64), undefined, invalid)).toBe('');
     }
   } finally {
@@ -235,10 +235,10 @@ test('every address and scheme gets the line when the server serves the installe
   globalThis.fetch = (async (input: RequestInfo | URL) => { fetched.push(String(input)); return new Response(filled); }) as typeof fetch;
   try {
     for (const url of ['http://studio.example.net', 'http://192.0.2.10:8080', 'https://studio.example.net/lgtm', 'http://127.0.0.1:4180']) {
-      expect(await clientInstallCommand(url), url).toBe(installCommand(url));
+      expect(await runnerInstallCommand(url), url).toBe(installCommand(url));
     }
     expect(fetched).toContain('http://studio.example.net/install/lgtm-runner.sh');
-    expect(await clientInstallCommand('sample')).toBeNull();
+    expect(await runnerInstallCommand('sample')).toBeNull();
   } finally {
     globalThis.fetch = real;
   }
@@ -261,10 +261,10 @@ test('a redirect on the same origin to a filled-in installer gets the served lin
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    expect(await clientInstallCommand(origin)).toBe(installCommand(origin));
-    expect(await clientInstallCommand(origin + '/away')).toBeNull();
+    expect(await runnerInstallCommand(origin)).toBe(installCommand(origin));
+    expect(await runnerInstallCommand(origin + '/away')).toBeNull();
     // The final script is checked as a direct answer is, so an installer without checksums gets none.
-    expect(await clientInstallCommand(origin + '/empty')).toBeNull();
+    expect(await runnerInstallCommand(origin + '/empty')).toBeNull();
   } finally {
     await new Promise<void>((done) => server.close(() => done()));
     await new Promise<void>((done) => other.close(() => done()));

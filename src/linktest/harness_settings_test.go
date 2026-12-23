@@ -76,7 +76,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	m.rescan(t)
 	for harness, program := range map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy", "cursor": "cursor-agent"} {
 		wantPath := filepath.Join(m.home, "bin", program)
-		waitFor(t, filesWait, "the scanned "+harness+" path on WatchClients", func() bool {
+		waitFor(t, filesWait, "the scanned "+harness+" path on WatchRunners", func() bool {
 			row := settingsInventory(t, f, m.id, harness)
 			return row.GetVersion() != "" && row.GetPath() == wantPath
 		})
@@ -84,7 +84,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 
 	repository := settingsRepository(t, m)
 	explicit, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-		ClientId: m.id, RepositoryId: repository, Goal: "Use the lead preselection",
+		RunnerId: m.id, RepositoryId: repository, Goal: "Use the lead preselection",
 		Harness: choice.GetHarness(), ModelId: &choice.ModelId, EffortId: &choice.EffortId,
 	}))
 	if err != nil {
@@ -94,7 +94,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	f.idle(t, explicit.Msg.GetLeadAgentId(), "the lead using the preselection")
 
 	inherited, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-		ClientId: m.id, RepositoryId: repository, Goal: "Use the saved default",
+		RunnerId: m.id, RepositoryId: repository, Goal: "Use the saved default",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 		return row.GetHarness() == "claude" && row.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE &&
 			row.GetInteractiveSupport() == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE
 	}) {
-		// The fixture machine runs Claude Code on Linux, which the client offers in interactive mode.
+		// The fixture machine runs Claude Code on Linux, which the runner offers in interactive mode.
 		t.Fatalf("Claude's saved mode should be Interactive on the fixture machine that offers it: %v.", saved.Msg.GetSettings())
 	}
 	// The assignment cases start scripted agents through the Agent Client Protocol.
@@ -196,11 +196,11 @@ func harnessSettingsPage(f *filesFixture) lgtmv1connect.HarnessSettingsServiceCl
 	return lgtmv1connect.NewHarnessSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 }
 
-func settingsInventory(t *testing.T, f *filesFixture, clientID, harness string) *webv1.InstalledHarness {
+func settingsInventory(t *testing.T, f *filesFixture, runnerID, harness string) *webv1.InstalledHarness {
 	t.Helper()
 	clients, _ := snapshot(t, f.page)
 	for _, client := range clients {
-		if client.GetId() == clientID {
+		if client.GetId() == runnerID {
 			for _, row := range client.GetHarnesses() {
 				if row.GetHarness() == harness {
 					return row
@@ -286,7 +286,7 @@ func settingsRepository(t *testing.T, m *filesMachine) string {
 }
 
 // H12. An explicit install publishes the recipe and progress on the real link, before
-// the scripted parts are available in the cache. The client's automatic rescan and
+// the scripted parts are available in the cache. The runner's automatic rescan and
 // description publish the installed harness, which can then run a lead.
 func TestHarnessSettingsInstallCodex(t *testing.T) {
 	// Serial. This case changes the process environment.
@@ -330,7 +330,7 @@ func TestHarnessSettingsInstallCodex(t *testing.T) {
 	f.signInWithDevice(t, f.addCodexSignIn(t, "Work"), codex, tokens)
 	waitInstalledChoice(t, f, "codex")
 	if _, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{
-		ClientId: m.id, Harness: "codex", Update: true,
+		RunnerId: m.id, Harness: "codex", Update: true,
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestHarnessSettingsImportAtInstall(t *testing.T) {
 	peek := func() *webv1.ReadOwnSettingsResponse {
 		t.Helper()
 		reply, err := settings.ReadOwnSettings(t.Context(), connect.NewRequest(&webv1.ReadOwnSettingsRequest{
-			ClientId: m.id, Harness: "claude",
+			RunnerId: m.id, Harness: "claude",
 		}))
 		if err != nil {
 			t.Fatal(err)
@@ -512,7 +512,7 @@ func settingsInstallMachine(t *testing.T, harness string) (*filesFixture, *setti
 	m.opts.Stderr = m.log
 	m.home = m.opts.Getenv("HOME")
 	if harness == "claude" {
-		// The real service-stream reader uses os.UserHomeDir, even in an in-process client.
+		// The real service-stream reader uses os.UserHomeDir, even in an in-process runner.
 		t.Setenv("HOME", m.home)
 	}
 	m.scripts = filepath.Join(m.home, "scripts")
@@ -581,8 +581,8 @@ func settingsInstallMachine(t *testing.T, harness string) (*filesFixture, *setti
 	attachSprintFiveRunner(&m.opts, tools)
 	m.writeDescription(t)
 	approve(t, f.page, m.id, "Studio")
-	m.run = startClient(t, m.opts)
-	initial := waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	m.run = startRunner(t, m.opts)
+	initial := waitForClient(t, f.page, m.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	for _, row := range initial.GetHarnesses() {
 		if row.GetHarness() == harness && (row.GetVersion() != "" || row.GetPath() != "") {
 			t.Fatalf("The target harness already appears installed: %v.", row)
@@ -611,7 +611,7 @@ func installMissingHarness(t *testing.T, f *filesFixture, tap *settingsInstallTa
 		t.Fatal(err)
 	}
 	if _, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{
-		ClientId: f.m.id, Harness: harness,
+		RunnerId: f.m.id, Harness: harness,
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +624,7 @@ func installMissingHarness(t *testing.T, f *filesFixture, tap *settingsInstallTa
 
 func waitInstalledHarness(t *testing.T, f *filesFixture, harness, version, program string) {
 	t.Helper()
-	waitFor(t, filesWait, "the automatic install rescan on WatchClients", func() bool {
+	waitFor(t, filesWait, "the automatic install rescan on WatchRunners", func() bool {
 		row := settingsInventory(t, f, f.m.id, harness)
 		return row.GetPath() == program && row.GetVersion() == version
 	})
@@ -641,7 +641,7 @@ func waitInstalledChoice(t *testing.T, f *filesFixture, harness string) {
 		}
 		defer watch.Close()
 		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == f.m.id && choice.GetHarness() == harness && choice.GetDescription().GetSignedIn()
+			return choice.GetRunnerId() == f.m.id && choice.GetHarness() == harness && choice.GetDescription().GetSignedIn()
 		})
 	})
 }
@@ -721,7 +721,7 @@ func (tap *settingsInstallTap) untilDescription(t *testing.T, harness, command s
 	}
 }
 
-// This test can exercise the install fixture without a server, a real client or a harness.
+// This test can exercise the install fixture without a server, a real runner or a harness.
 func TestHarnessSettingsInstallStandIn(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

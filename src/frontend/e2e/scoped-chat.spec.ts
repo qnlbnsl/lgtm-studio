@@ -3,7 +3,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, type AgentSchema, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState, type ChatSchema } from '@lgtm/api/chats';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService, type ProjectSchema, type WatchProjectsResponseSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { RequestService, RequestState } from '@lgtm/api/requests';
@@ -12,12 +12,12 @@ import { expect, type Page } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
-const client = { id: 'machine', name: 'Fixture', state: ClientState.ONLINE };
-const folder = { id: 'folder', clientId: client.id, resolvedPath: '/fixture' };
+const client = { id: 'machine', name: 'Fixture', state: RunnerState.ONLINE };
+const folder = { id: 'folder', runnerId: client.id, resolvedPath: '/fixture' };
 const repo = { id: 'repo', name: 'Notebook', folders: [folder] };
-const project = { id: 'work', name: 'Release notes', leadAgentId: 'lead', repositoryId: repo.id, clientId: client.id, folderId: folder.id };
+const project = { id: 'work', name: 'Release notes', leadAgentId: 'lead', repositoryId: repo.id, runnerId: client.id, folderId: folder.id };
 const main = { ...project, id: 'checkout', name: repo.name, kind: ProjectKind.REPOSITORY, leadAgentId: 'canonical' };
-const lead = { id: 'lead', name: 'Project lead', clientId: client.id, harness: 'codex', projectId: project.id,
+const lead = { id: 'lead', name: 'Project lead', runnerId: client.id, harness: 'codex', projectId: project.id,
   role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, threadRevision: 1n };
 const canonical = { ...lead, id: 'canonical', name: 'Repository agent', role: AgentRole.REPOSITORY_AGENT, projectId: main.id };
 const agent = (chatId: string, parent = canonical) => ({ ...parent, id: 'session-' + chatId, chatId, name: 'Chat agent' });
@@ -52,8 +52,8 @@ async function serveChats(pageOrigin: string) {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService, AgentService, ChatService, WorkService, RequestService].map((s) => s.typeName),
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [client] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [client] } } };
       await wait(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

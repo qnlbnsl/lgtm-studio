@@ -173,7 +173,7 @@ func (d *createProjectAgentsDouble) CreateLead(ctx context.Context, tx *store.Tx
 	if err := tx.QueryRow(ctx, `
 INSERT INTO project_test_leads (id, machine_id, agent, state, holds_folder, created_at)
 VALUES ($1, $2, $3, $4, $5, transaction_timestamp()) RETURNING created_at`,
-		lead.GetId(), lead.GetClientId(), encoded, int32(lead.GetState()), lead.GetHoldsFolder()).Scan(&created); err != nil {
+		lead.GetId(), lead.GetRunnerId(), encoded, int32(lead.GetState()), lead.GetHoldsFolder()).Scan(&created); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -310,7 +310,7 @@ func (f *createProjectFixture) requireUnchanged(t *testing.T, before [7]int64) {
 }
 
 func createProjectRequest(machine, repository string) *webv1.CreateProjectRequest {
-	return &webv1.CreateProjectRequest{ClientId: machine, RepositoryId: repository, Goal: createGoal, Harness: "claude"}
+	return &webv1.CreateProjectRequest{RunnerId: machine, RepositoryId: repository, Goal: createGoal, Harness: "claude"}
 }
 
 func runCreateProject(ctx context.Context, service *projects.Service, msg *webv1.CreateProjectRequest, keys ...string) operationResult {
@@ -378,7 +378,7 @@ SELECT EXISTS (
     WHERE p.id = $1 AND p.lead_agent_id = $2 AND p.repository_id = $3 AND p.machine_id = $4
       AND p.folder_id = $5 AND p.name = $6 AND p.goal = $7 AND p.branch = $8 AND p.kind = 'work'
       AND p.merge_target = $9 AND NOT p.archived AND f.held_by_agent_id IS DISTINCT FROM $2
-)`, projectID, leadID, msg.GetRepositoryId(), msg.GetClientId(), folder.id, name, msg.GetGoal(), branch, mergeTarget) {
+)`, projectID, leadID, msg.GetRepositoryId(), msg.GetRunnerId(), folder.id, name, msg.GetGoal(), branch, mergeTarget) {
 		t.Error("The work project must preserve its selection, goal and name, carry the server's branch and its merge target, and hold no folder.")
 	}
 	if !observeCreateProject[bool](t, f, `
@@ -395,7 +395,7 @@ SELECT EXISTS (
 	savedLead := observeCreateProject[[]byte](t, f, "SELECT agent FROM project_test_leads WHERE id = $1", leadID)
 	var lead webv1.Agent
 	if proto.Unmarshal(savedLead, &lead) != nil || lead.GetId() != leadID || lead.GetProjectId() != projectID ||
-		lead.GetClientId() != msg.GetClientId() || lead.GetRole() != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD ||
+		lead.GetRunnerId() != msg.GetRunnerId() || lead.GetRole() != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD ||
 		lead.GetName() != "Project lead" || lead.GetState() != webv1.AgentState_AGENT_STATE_STARTING ||
 		lead.GetBranch() != branch ||
 		!lead.GetHoldsFolder() || lead.ActiveTurn != nil || lead.StartedAt != nil ||
@@ -406,7 +406,7 @@ SELECT EXISTS (
 	payload := observeCreateProject[[]byte](t, f, `
 SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = c.id
 WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome IS NULL
-  AND c.attempt = 1 AND NOT c.dispatched AND c.expires_at - c.created_at = interval '5 minutes'`, leadID, msg.GetClientId())
+  AND c.attempt = 1 AND NOT c.dispatched AND c.expires_at - c.created_at = interval '5 minutes'`, leadID, msg.GetRunnerId())
 	var command linkv1.Command
 	wantStart := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.GetHarness(), ResolvedPath: folder.path, FirstCommit: folder.commit,
@@ -439,7 +439,7 @@ SELECT count(*) = 4
 FROM (SELECT topic, scope, key, change FROM feed ORDER BY position DESC LIMIT 4) AS recent
 WHERE change = 'saved' AND (topic, scope, key) IN (
     ('projects', '', $1), ('agents', '', $2), ('agent_thread', $2, '1/1'), ('machine_outbox', '', $3)
-)`, projectID, leadID, msg.GetClientId()) || after[6] != before[6]+4 {
+)`, projectID, leadID, msg.GetRunnerId()) || after[6] != before[6]+4 {
 		t.Error("The commit must publish one global project save with the lead, first item and outbox references.")
 	}
 }
@@ -530,7 +530,7 @@ func TestCreateProjectAtomicReplay(t *testing.T) {
 		func(copy *webv1.CreateProjectRequest) { copy.ModelId, copy.EffortId = new("mode"), new("leffort") },
 		func(copy *webv1.CreateProjectRequest) { copy.EffortId = nil },
 		// Each of these fields alone changes the request, so the reused key must conflict.
-		func(copy *webv1.CreateProjectRequest) { copy.ClientId = otherMachine },
+		func(copy *webv1.CreateProjectRequest) { copy.RunnerId = otherMachine },
 		func(copy *webv1.CreateProjectRequest) { copy.RepositoryId = otherRepository },
 		func(copy *webv1.CreateProjectRequest) { copy.Harness = "codex" },
 		func(copy *webv1.CreateProjectRequest) { copy.ModelId = new("mode") },
@@ -623,8 +623,8 @@ func testCreateProjectMalformedInputs(t *testing.T) {
 		change func(*webv1.CreateProjectRequest)
 		want   string
 	}{
-		{"MalformedMachine", func(m *webv1.CreateProjectRequest) { m.ClientId = "invalid" }, createInvalidChoice},
-		{"UppercaseMachine", func(m *webv1.CreateProjectRequest) { m.ClientId = strings.ToUpper(m.ClientId) }, createInvalidChoice},
+		{"MalformedMachine", func(m *webv1.CreateProjectRequest) { m.RunnerId = "invalid" }, createInvalidChoice},
+		{"UppercaseMachine", func(m *webv1.CreateProjectRequest) { m.RunnerId = strings.ToUpper(m.RunnerId) }, createInvalidChoice},
 		{"WrongRepositoryVersion", func(m *webv1.CreateProjectRequest) { m.RepositoryId = "019ae900-0000-4aba-8000-000000000002" }, createInvalidChoice},
 		{"WrongRepositoryVariant", func(m *webv1.CreateProjectRequest) { m.RepositoryId = "019ae900-0000-7aba-c000-000000000002" }, createInvalidChoice},
 		{"BlankGoal", func(m *webv1.CreateProjectRequest) { m.Goal = " \t\u2003\n" }, createInvalidGoal},
@@ -1369,7 +1369,7 @@ func TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer(t *testing.T) {
 		f.requireUnchanged(t, before)
 	}
 
-	// The levels come from the machine's description of Codex, as the client's profile reports
+	// The levels come from the machine's description of Codex, as the runner's profile reports
 	// them (review M5): Codex offers no "Ask before every change".
 	f.setMachineIsolation(t, &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP,
 		State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}})
@@ -1380,7 +1380,7 @@ INSERT INTO permission_settings (id, lead_level, worker_level, rules_answer) VAL
 		int32(ask), int32(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
 	refused("codex-settings", request("codex-settings", "codex", nil))
 	requireCreatedProject(t, runCreateProject(t.Context(), s, request("claude-settings", "claude", nil), "claude-settings"))
-	// Without a description, this rule refuses nothing: the client refuses the level at the start.
+	// Without a description, this rule refuses nothing: the runner refuses the level at the start.
 	delete(f.agents.levels, "codex")
 	requireCreatedProject(t, runCreateProject(t.Context(), s, request("codex-unknown", "codex", &ask), "codex-unknown"))
 }

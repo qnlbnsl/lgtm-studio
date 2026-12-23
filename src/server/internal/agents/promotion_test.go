@@ -128,7 +128,7 @@ func TestPromoteRepositoryChat(t *testing.T) {
 			source, other := f.seedCountLead(t, machine, state, state == "idle"), f.seedCountLead(t, machine, "idle", true)
 			session := recordsID(t)
 			chat := &webv1.Chat{Id: recordsID(t), Scope: webv1.ChatScope_CHAT_SCOPE_REPOSITORY, Title: "A renamed chat", AgentId: source,
-				ClientId: machine, SignInId: choice.GetSignInId(), RepositoryId: parent.repository, Promotion: &webv1.ChatPromotion{Goal: "Original proposal"}}
+				RunnerId: machine, SignInId: choice.GetSignInId(), RepositoryId: parent.repository, Promotion: &webv1.ChatPromotion{Goal: "Original proposal"}}
 			for _, id := range []string{source, other} {
 				chatID := chat.Id
 				if id == other {

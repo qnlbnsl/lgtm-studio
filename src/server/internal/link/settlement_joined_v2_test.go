@@ -568,7 +568,7 @@ func testJoinedRemoval(t *testing.T) {
 
 	owner := machines.NewService(f.s, nil, f.r, f.tokens).WithLink(f.state)
 	remove := func() error {
-		_, err := owner.RemoveClient(t.Context(), connect.NewRequest(&webv1.RemoveClientRequest{Id: m.ID}))
+		_, err := owner.RemoveRunner(t.Context(), connect.NewRequest(&webv1.RemoveRunnerRequest{Id: m.ID}))
 		return err
 	}
 	fail.Store(true)
@@ -592,7 +592,7 @@ func testJoinedRemoval(t *testing.T) {
 	requireJoinedRemovalState(t, f, m.ID, false, 1)
 	for _, command := range []claimFixtureRow{old, next} {
 		requireSettlementTerminal(t, f.presenceFixture, command.id, "removed")
-		// Removal supersedes the stored client result, so it reports a server-origin outcome.
+		// Removal supersedes the stored runner result, so it reports a server-origin outcome.
 		requireSettlementAudit(t, f.presenceFixture, command.id, OutcomeRemoved, nil, 0)
 	}
 	if !storetest.Scalar[bool](t, f.obs, "SELECT count(*) = 2 FROM link_commands WHERE machine_id = $1", m.ID) {
@@ -632,7 +632,7 @@ func testJoinedRemovalWithoutCommands(t *testing.T) {
 	}
 	owner := machines.NewService(f.s, nil, f.r, f.tokens).WithLink(f.state)
 	head := f.head(t)
-	if _, err := owner.RemoveClient(t.Context(), connect.NewRequest(&webv1.RemoveClientRequest{Id: m.ID})); err != nil {
+	if _, err := owner.RemoveRunner(t.Context(), connect.NewRequest(&webv1.RemoveRunnerRequest{Id: m.ID})); err != nil {
 		t.Fatal("The service could not remove the machine with an empty ledger.")
 	}
 	requireJoinedRemovalState(t, f, m.ID, false, 1)
@@ -668,23 +668,23 @@ func testJoinedTokenRevocation(t *testing.T, approved bool) {
 	pending := seedClaimRow(t, f.presenceFixture, id, standingAction(), stream.ServerTime.Add(time.Minute))
 	owner := machines.NewService(f.s, nil, f.r, f.tokens).WithLink(f.state)
 	head := f.head(t)
-	if _, err := owner.RevokeClientToken(t.Context(), connect.NewRequest(&webv1.RevokeClientTokenRequest{TokenId: token.GetTokenId()})); err != nil {
+	if _, err := owner.RevokeRunnerToken(t.Context(), connect.NewRequest(&webv1.RevokeRunnerTokenRequest{TokenId: token.GetTokenId()})); err != nil {
 		t.Fatal("The service could not revoke the machine's used token.")
 	}
-	if !storetest.Scalar[bool](t, f.obs, "SELECT revoked_at IS NOT NULL FROM client_join_tokens WHERE id = $1", token.GetTokenId()) {
+	if !storetest.Scalar[bool](t, f.obs, "SELECT revoked_at IS NOT NULL FROM runner_join_tokens WHERE id = $1", token.GetTokenId()) {
 		t.Error("The token was not revoked in the write.")
 	}
 	if approved {
 		requireJoinedRemovalState(t, f, id, true, 0)
 		requireClaimStored(t, f.presenceFixture, pending.id, "", 1)
 		refs := joinedFeedRefs(t, f, head)
-		if len(refs) != 1 || !strings.HasPrefix(refs[0], "client_join_tokens//") || !strings.HasSuffix(refs[0], "/saved") {
+		if len(refs) != 1 || !strings.HasPrefix(refs[0], "runner_join_tokens//") || !strings.HasSuffix(refs[0], "/saved") {
 			t.Error("Approved token revocation did not limit the feed to the changed token.")
 		}
 	} else {
 		requireJoinedRemovalState(t, f, id, false, 1)
 		requireSettlementTerminal(t, f.presenceFixture, pending.id, "removed")
-		requireJoinedRemovalFeed(t, f, head, id, "client_join_tokens//"+token.GetTokenId()+"/saved")
+		requireJoinedRemovalFeed(t, f, head, id, "runner_join_tokens//"+token.GetTokenId()+"/saved")
 	}
 }
 

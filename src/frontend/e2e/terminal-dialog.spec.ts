@@ -3,7 +3,7 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { createClient, createRouterTransport } from '@connectrpc/connect';
 import { AgentFailureReason, AgentRole, AgentSchema, AgentService, AgentState, type Agent } from '@lgtm/api/agents';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { ProjectKind } from '@lgtm/api/projects';
 import { RequestAction, RequestState, type RequestSchema } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -57,8 +57,8 @@ async function sampleServer(pageOrigin: string, variant: Variant) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: interactiveServices }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [sample.machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [sample.machine] } } };
       await untilAborted(signal);
     });
     agents.register(router);
@@ -173,7 +173,7 @@ test('The bell entry of a repository worker opens its terminal', async ({ page, 
 test('The bell keeps a dialog selectable beside its cap of requests', async ({ page, website }) => {
   const sample = interactiveSample();
   const requests = Array.from({ length: 7 }, (_, i) => ({
-    id: `req-${i}`, agentId: sample.lead.id, projectId: sample.project.id, clientId: sample.machine.id, turn: 1n, state: RequestState.OPEN,
+    id: `req-${i}`, agentId: sample.lead.id, projectId: sample.project.id, runnerId: sample.machine.id, turn: 1n, state: RequestState.OPEN,
     askedAt: timestampFromMs(Date.now() - (30 + i) * 60_000), threadItem: BigInt(i + 1),
     body: { case: 'permission' as const, value: { action: RequestAction.EXECUTE, title: `Run step ${i}`, subject: { case: 'command' as const, value: `make step-${i}` }, folder: '/fixture/interactive' } },
   }));

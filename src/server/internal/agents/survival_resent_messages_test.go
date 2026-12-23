@@ -42,7 +42,7 @@ func TestAutomaticResumeResendsLargeMessages(t *testing.T) {
 		}
 	}
 
-	oldRun, newRun := f.restartClient(t)
+	oldRun, newRun := f.restartRunner(t)
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: f.connected, PreviousRunID: oldRun, RunID: newRun, FirstEventNumber: 1})
 	})

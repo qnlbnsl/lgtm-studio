@@ -1,7 +1,7 @@
 // The account of the Architecture agent: its harness, sign-in, model and effort.
 //
-// The agent runs on the client that holds the checkout, so the client is given and the person does not choose it.
-// The four choices follow the rules of a new global chat: only a harness with a working sign-in on that client is
+// The agent runs on the runner that holds the checkout, so the runner is given and the person does not choose it.
+// The four choices follow the rules of a new global chat: only a harness with a working sign-in on that runner is
 // offered, and the model and the effort come from what that sign-in reports. The page remembers the last choice in
 // the browser, so the next analysis and the first question start from it.
 import { useEffect, useState } from 'preact/hooks';
@@ -20,11 +20,11 @@ export interface AccountChoice { harness: string; signInId: string; modelId: str
 interface Option { id: string; label?: string }
 export interface AccountView {
   choice: AccountChoice;
-  /** True when the agent can start with the choice on the client. */
+  /** True when the agent can start with the choice on the runner. */
   valid: boolean;
   /** Why the agent cannot start, as one sentence. Empty when it can. */
   problem: string;
-  /** True when the problem is that no sign-in works on the client. */
+  /** True when the problem is that no sign-in works on the runner. */
   needsAccount: boolean;
   harnesses: Option[];
   accounts: Option[];
@@ -36,31 +36,31 @@ export interface AccountView {
 const STORE = 'architecture-account';
 const NONE: AccountChoice = { harness: '', signInId: '', modelId: '', effortId: '' };
 
-/** Works out the account for an agent on one client. `on` is false while the choice is not shown. */
-export function useAccount(s: State, scope: SessionScope | null, clientId: string, clientName: string, on: boolean): AccountView {
+/** Works out the account for an agent on one runner. `on` is false while the choice is not shown. */
+export function useAccount(s: State, scope: SessionScope | null, runnerId: string, runnerName: string, on: boolean): AccountView {
   const { rows, ready } = useSignIns(on ? scope : null);
   const [saved, setSaved] = useState<Partial<AccountChoice>>(() => persist<Partial<AccountChoice>>(STORE, {}));
-  const offered = scope && clientId && on ? realLeadChoiceOptions(scope, clientId)
+  const offered = scope && runnerId && on ? realLeadChoiceOptions(scope, runnerId)
     .filter(({ harness }) => harness === 'claude' || harness === 'codex') : [];
   const harness = offered.some((c) => c.harness === saved.harness) ? saved.harness! : offered[0]?.harness ?? '';
-  const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, clientId));
+  const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, runnerId));
   const signInId = accounts.some((a) => a.id === saved.signInId) && saved.harness === harness
     ? saved.signInId! : offered.find((c) => c.harness === harness)?.signInId ?? '';
-  const report = scope && signInId ? realLeadChoiceOptions(scope, clientId, signInId).find((c) => c.harness === harness) : undefined;
+  const report = scope && signInId ? realLeadChoiceOptions(scope, runnerId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
   const models = modelOptions(description?.models ?? []);
   const modelId = models.some((m) => m.id === saved.modelId) ? saved.modelId! : '';
   const efforts = modelId ? models.find((m) => m.id === modelId)?.efforts ?? [] : description?.defaultModelEfforts ?? [];
   const effortId = efforts.some((e) => e.id === saved.effortId) ? saved.effortId! : '';
-  const machine = s.machines.find((m) => m.id === clientId);
+  const machine = s.machines.find((m) => m.id === runnerId);
   const online = machine?.status === 'online';
   const valid = !!scope && on && online && !!harness && !!signInId && (!signInsOffered() || (ready && accounts.some((a) => a.id === signInId)))
-    && !!resolveRealLeadChoice(scope, clientId, { harness, signInId, ...(modelId && { modelId }), ...(effortId && { effortId }) });
+    && !!resolveRealLeadChoice(scope, runnerId, { harness, signInId, ...(modelId && { modelId }), ...(effortId && { effortId }) });
   const needsAccount = on && online && (!signInsOffered() || ready) && !offered.length;
   const problem = !on || valid ? ''
-    : !online ? t('architecture.account.client_offline', { client: machine?.name || clientName || t('architecture.words.the_client') })
+    : !online ? t('architecture.account.runner_offline', { runner: machine?.name || runnerName || t('architecture.words.the_runner') })
     : signInsOffered() && !ready ? t('app.app.loading')
-    : needsAccount ? t('architecture.account.no_account', { client: machine?.name || clientName || t('architecture.words.the_client') })
+    : needsAccount ? t('architecture.account.no_account', { runner: machine?.name || runnerName || t('architecture.words.the_runner') })
     : t('architecture.account.unavailable');
   const choice = { harness, signInId, modelId, effortId };
   // The shown defaults become the remembered choice once they are usable, so a later visit starts from them.

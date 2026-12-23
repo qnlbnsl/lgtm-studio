@@ -1,27 +1,27 @@
-// The keeper protocol, between the client and the keeper of one agent. Stage 1, part 1.
+// The keeper protocol, between the runner and the keeper of one agent. Stage 1, part 1.
 //
-// The keeper is a process of the client program that holds one agent's harness session and
-// outlives the client process. The two are processes of the same program, and they can be of
+// The keeper is a process of the runner program that holds one agent's harness session and
+// outlives the runner process. The two are processes of the same program, and they can be of
 // different builds after an update. This contract lives beside the link so that the Contract
 // team's rules on changes apply to it.
 //
-// The two speak over a Unix socket in the client's state folder, whose folder only the user can
+// The two speak over a Unix socket in the runner's state folder, whose folder only the user can
 // read. Each frame is a 4-byte big-endian length followed by one encoded KeeperFrame, at most
-// 65,536 bytes, like every message of the link. The client sends Attach first, and the keeper
-// answers Attached first. The client proves itself with the secret that the keeper wrote into its
+// 65,536 bytes, like every message of the link. The runner sends Attach first, and the keeper
+// answers Attached first. The runner proves itself with the secret that the keeper wrote into its
 // journal.
 //
 // The protocol has a version of its own, and its first version is 1. The Contract team raises it
 // when a frame changes, or when a link message that a keeper sends changes, in a way other than an
 // added field. Every version keeps three things unchanged: the length prefix of a frame, the
-// version in field 1 of the first frame of each side, and the frame EndNow at its number. A client
+// version in field 1 of the first frame of each side, and the frame EndNow at its number. A runner
 // that finds a keeper of another version sends EndNow, and the keeper ends its agent at once, as a
 // stop does. The frames of the tools socket, which the harness's tools process speaks to the
 // keeper, are covered by the same version.
 //
 // The keeper numbers nothing. It keeps its reports in memory in order, each with a sequence of its
-// own, until a client says that it wrote them into its buffer, and it keeps at most 16 mebibytes of
-// them. The client numbers each report into its event buffer with its own run, and writes the
+// own, until a runner says that it wrote them into its buffer, and it keeps at most 16 mebibytes of
+// them. The runner numbers each report into its event buffer with its own run, and writes the
 // keeper's sequence of the last report it took in the same write of its history file. The keeper
 // sends a command's outcome after the reports that the command caused, on the same socket.
 syntax = "proto3";
@@ -41,62 +41,62 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/ke
 message KeeperFrame {
   // The frame. Exactly one is present. The numbers of attach, attached and end_now never change.
   oneof frame {
-    // The client attaches to the keeper. Always the client's first frame.
+    // The runner attaches to the keeper. Always the runner's first frame.
     Attach attach = 1;
     // The keeper answers the attach. Always the keeper's first frame.
     Attached attached = 2;
-    // The client ends the agent at once.
+    // The runner ends the agent at once.
     EndNow end_now = 3;
-    // The client hands a command of the agent to the keeper.
+    // The runner hands a command of the agent to the keeper.
     AgentCommand agent_command = 10;
     // The keeper gives the outcome of a command it took.
     CommandDone command_done = 11;
     // The keeper gives one report of the agent.
     Report report = 12;
-    // The client says which reports it wrote into its buffer.
+    // The runner says which reports it wrote into its buffer.
     ReportsTaken reports_taken = 13;
     // The keeper relays a call of LGTM Studio's tools.
     ToolCall tool_call = 14;
-    // The client answers a relayed tool call.
+    // The runner answers a relayed tool call.
     ToolAnswer tool_answer = 15;
     // The keeper asks for the start's role instructions.
     GetInstructions get_instructions = 16;
-    // The client answers with the start's role instructions.
+    // The runner answers with the start's role instructions.
     Instructions instructions = 17;
-    // The client gives the keeper the current secrets of the filter.
+    // The runner gives the keeper the current secrets of the filter.
     FilterSecrets filter_secrets = 18;
-    // The client asks the keeper to hand its agent over at the next idle moment.
+    // The runner asks the keeper to hand its agent over at the next idle moment.
     HandOver hand_over = 19;
     // The keeper says that it handed its agent over.
     HandedOver handed_over = 20;
     // The keeper says that the agent's process group is gone.
     GroupGone group_gone = 21;
-    // The keeper's runner reached a checkpoint. Only a keeper whose client runs with checkpoints,
-    // which only tests do, sends it.
+    // The keeper's agent supervisor reached a checkpoint. Only a keeper
+    // whose supervisor runs with checkpoints, which only tests do, sends it.
     Checkpoint checkpoint = 22;
-    // The client lets a checkpoint pass, or refuses it.
+    // The runner lets a checkpoint pass, or refuses it.
     CheckpointPassed checkpoint_passed = 23;
   }
 }
 
-// Attach is the client's first frame. The keeper refuses a wrong secret by closing the socket.
+// Attach is the runner's first frame. The keeper refuses a wrong secret by closing the socket.
 message Attach {
-  // The version of the keeper protocol that the client speaks. Field 1 is never renumbered.
+  // The version of the keeper protocol that the runner speaks. Field 1 is never renumbered.
   uint32 protocol_version = 1;
   // The secret that the keeper wrote into its journal.
   bytes secret = 2;
-  // The run of the attaching client process.
-  string client_run_id = 3;
-  // The SHA-256 of the client's program, exactly 32 bytes.
-  bytes client_program_sha256 = 4;
-  // The keeper's sequence of the last report that this client's history file holds. The keeper
+  // The run of the attaching runner process.
+  string runner_run_id = 3;
+  // The SHA-256 of the runner's program, exactly 32 bytes.
+  bytes runner_program_sha256 = 4;
+  // The keeper's sequence of the last report that this runner's history file holds. The keeper
   // forgets every report up to it.
   uint64 reports_taken = 5;
   // Secrets of the filter, as many as fit in the frame. FilterSecrets frames right after the
   // Attach carry the rest.
   FilterSecrets secrets = 6;
-  // The client that started the keeper attaches it for the first time. The secrets of the keeper's
-  // handoff are then this client's frame 1, and the Attach's secrets its frame 2. Otherwise the
+  // The runner that started the keeper attaches it for the first time. The secrets of the keeper's
+  // handoff are then this runner's frame 1, and the Attach's secrets its frame 2. Otherwise the
   // Attach's secrets are frame 1.
   bool continues_handoff = 7;
 }
@@ -105,7 +105,7 @@ message Attach {
 message Attached {
   // The version of the keeper protocol that the keeper speaks. Field 1 is never renumbered.
   uint32 protocol_version = 1;
-  // The SHA-256 of the keeper's program, exactly 32 bytes. The client compares it with its own.
+  // The SHA-256 of the keeper's program, exactly 32 bytes. The runner compares it with its own.
   bytes keeper_program_sha256 = 2;
   // The identifier of the agent.
   string agent_id = 3;
@@ -117,7 +117,7 @@ message Attached {
   bool idle = 6;
   // Every command that the keeper took during its life, with its outcome once it has one.
   repeated TakenCommand commands = 7;
-  // The numbers of the requests that wait in the keeper, at most 16. The client names them in its
+  // The numbers of the requests that wait in the keeper, at most 16. The runner names them in its
   // inventory of held starts.
   repeated uint64 open_requests = 8;
 }
@@ -130,7 +130,7 @@ message TakenCommand {
   optional lgtm.link.v1.CommandOutcome outcome = 2;
 }
 
-// AgentCommand hands a command of the agent to the keeper. The client hands it over only after its
+// AgentCommand hands a command of the agent to the keeper. The runner hands it over only after its
 // receipt says that the command began.
 message AgentCommand {
   // The identifier of the command.
@@ -167,7 +167,7 @@ message CommandDone {
   lgtm.link.v1.CommandOutcome outcome = 2;
 }
 
-// Report is one report of the agent, which the client numbers into its event buffer.
+// Report is one report of the agent, which the runner numbers into its event buffer.
 message Report {
   // The keeper's own sequence of the report, from 1, without gaps.
   uint64 sequence = 1;
@@ -195,25 +195,25 @@ message Report {
     // The keeper's answer to CloseWhenIdle. The interactive parity design.
     lgtm.link.v1.AgentIdleClose agent_idle_close = 12;
   }
-  // For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
+  // For a text piece or a piece of a tool's output: the last frame of secrets of the attached runner
   // that the keeper had added when it screened the piece. Zero says that the keeper screened it
-  // before this client attached. The client masks the end of a piece that can still grow into a
+  // before this runner attached. The runner masks the end of a piece that can still grow into a
   // secret of a later frame, and the start of the next piece that completes it.
   uint64 secret_frames = 9;
 }
 
-// ReportsTaken says that the client wrote every report through a sequence into its buffer.
+// ReportsTaken says that the runner wrote every report through a sequence into its buffer.
 message ReportsTaken {
-  // The sequence of the last report that the client wrote.
+  // The sequence of the last report that the runner wrote.
   uint64 through_sequence = 1;
 }
 
 // ToolCall relays one call of LGTM Studio's tools from the harness's tools process. The keeper
-// holds a call while no client is attached, and sends it once one attaches.
+// holds a call while no runner is attached, and sends it once one attaches.
 message ToolCall {
   // The identifier of the call, a version 7 UUID that the keeper makes. A repeated try keeps it.
   string call_id = 1;
-  // The typed request. The keeper fills its tool. The client sets its agent, start, run and call
+  // The typed request. The keeper fills its tool. The runner sets its agent, start, run and call
   // identifier before it sends the call to the server.
   lgtm.link.v1.CallToolRequest request = 2;
 }
@@ -226,7 +226,7 @@ message ToolAnswer {
   oneof answer {
     // The typed result or the server's refusal.
     lgtm.link.v1.CallToolResponse response = 2;
-    // The client could not reach the server within the call's budget.
+    // The runner could not reach the server within the call's budget.
     ToolUnavailable unavailable = 3;
   }
 }
@@ -234,7 +234,7 @@ message ToolAnswer {
 // ToolUnavailable says that no answer of the server arrived within the call's budget of 10 minutes.
 message ToolUnavailable {}
 
-// GetInstructions asks the client for the start's role instructions, as
+// GetInstructions asks the runner for the start's role instructions, as
 // LinkService.GetStartInstructions returns them.
 message GetInstructions {}
 
@@ -244,21 +244,21 @@ message Instructions {
   oneof answer {
     // The start's composed instructions.
     lgtm.link.v1.GetStartInstructionsResponse response = 1;
-    // The client could not fetch them within the start's 120 seconds.
+    // The runner could not fetch them within the start's 120 seconds.
     InstructionsUnavailable unavailable = 2;
   }
 }
 
-// InstructionsUnavailable says that the client could not fetch the instructions.
+// InstructionsUnavailable says that the runner could not fetch the instructions.
 message InstructionsUnavailable {}
 
 // FilterSecrets gives the keeper secrets of the filter. The keeper adds them to its list and never
 // forgets one, as the filter never does, so a list that outgrows one frame travels in several.
-// Text that the keeper takes while no client is attached is filtered with its whole list.
+// Text that the keeper takes while no runner is attached is filtered with its whole list.
 message FilterSecrets {
-  // Secrets that the keeper does not have yet, in every form the client holds them.
+  // Secrets that the keeper does not have yet, in every form the runner holds them.
   repeated bytes secrets = 1;
-  // The number of the frame among the frames of secrets that one attached client sends, from 1.
+  // The number of the frame among the frames of secrets that one attached runner sends, from 1.
   // The Attach's secrets count as a frame.
   uint64 frame = 2;
 }
@@ -275,7 +275,7 @@ message HandedOver {
 }
 
 // GroupGone says that the agent's process group is gone and the proof is written, for every end
-// except a handover. The client then writes AgentEnded or AgentStartFailed itself.
+// except a handover. The runner then writes AgentEnded or AgentStartFailed itself.
 message GroupGone {
   // The fixed reason of the end.
   lgtm.link.v1.AgentReportReason reason = 1;
@@ -288,9 +288,9 @@ message GroupGone {
 // EndNow ends the agent at once, as a stop does, and the keeper writes the proof. It never changes.
 message EndNow {}
 
-// Checkpoint names a step of the keeper's runner that a test can observe or hold. The keeper's
-// runner waits at the step until the client answers with CheckpointPassed. A keeper without a
-// client holds the checkpoint and sends it to the next client that attaches.
+// Checkpoint names a step of the keeper's agent supervisor that a test can observe or hold. The
+// supervisor waits at the step until the runner answers with CheckpointPassed. A keeper without a
+// runner holds the checkpoint and sends it to the next runner that attaches.
 message Checkpoint {
   // The keeper's number of the checkpoint, unique within the keeper.
   uint64 id = 1;
@@ -308,7 +308,7 @@ message Checkpoint {
 message CheckpointPassed {
   // The number of the checkpoint.
   uint64 id = 1;
-  // True when the client refused the step. The keeper's runner then ends the step as a refused
-  // checkpoint ends it in the client.
+  // True when the runner refused the step. The keeper's agent supervisor then ends the
+  // step, as a refused checkpoint ends it in the runner.
   bool refused = 2;
 }

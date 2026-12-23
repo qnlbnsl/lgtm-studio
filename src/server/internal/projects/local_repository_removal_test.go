@@ -46,7 +46,7 @@ SELECT $2, folder_id, lead_agent_id FROM projects WHERE id = $1`, work, start)
 	f.requireForgotten(t, repository)
 	if !slices.ContainsFunc(f.listedProjects(t), func(project *webv1.Project) bool {
 		return project.GetId() == work && project.GetRepositoryId() == repository && project.GetFolderId() == "" &&
-			project.GetClientId() == f.machine && project.GetName() == "Sample work" && project.GetArchived() &&
+			project.GetRunnerId() == f.machine && project.GetName() == "Sample work" && project.GetArchived() &&
 			project.GetRemovedRepositoryName() == "sample"
 	}) {
 		t.Error("The work project must keep its identity and machine, and be archived without an attached folder.")

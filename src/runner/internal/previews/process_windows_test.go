@@ -2,7 +2,7 @@ package previews
 
 import "golang.org/x/sys/windows"
 
-// A preview is already bound to the client's lifetime by a job object.
+// A preview is already bound to the runner's lifetime by a job object.
 func watchParent() {}
 
 func groupAlive(pid int) bool {

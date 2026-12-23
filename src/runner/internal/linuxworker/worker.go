@@ -1,5 +1,5 @@
 // Package linuxworker defines the narrow launch interface between the
-// Windows client and a separately enrolled, dedicated Linux client.
+// Windows runner and a separately enrolled, dedicated Linux runner.
 package linuxworker
 
 import (

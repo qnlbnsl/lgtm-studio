@@ -25,7 +25,7 @@ func TestLeadSettings(t *testing.T) {
 	work := requireCreatedProject(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "lead-settings-work"))
 
 	settings := &webv1.ProjectSettings{
-		NewAgentsClientId: proto.String(f.machine),
+		NewAgentsRunnerId: proto.String(f.machine),
 		LeadMayPlan:       &webv1.LeadGrant{Setting: webv1.LeadGrantSetting_LEAD_GRANT_SETTING_ASK},
 		LeadMayStart:      &webv1.LeadGrant{Setting: webv1.LeadGrantSetting_LEAD_GRANT_SETTING_DENIED},
 	}
@@ -37,7 +37,7 @@ func TestLeadSettings(t *testing.T) {
 		t.Fatalf("SetProjectSettings was refused: %v", result.err)
 	}
 	got := reply.GetProject().GetSettings()
-	if got.GetNewAgentsClientId() != f.machine ||
+	if got.GetNewAgentsRunnerId() != f.machine ||
 		got.GetLeadMayPlan().GetSetting() != webv1.LeadGrantSetting_LEAD_GRANT_SETTING_ASK || got.GetLeadMayPlan().GetGranted() ||
 		got.GetLeadMayStart().GetSetting() != webv1.LeadGrantSetting_LEAD_GRANT_SETTING_DENIED {
 		t.Errorf("The project's settings are %v, want the machine, plan on ask and start denied.", got)
@@ -48,7 +48,7 @@ func TestLeadSettings(t *testing.T) {
 
 	// A machine for new agents that the server does not know, and a setting outside the enum.
 	unknown := proto.CloneOf(msg)
-	unknown.Settings.NewAgentsClientId = proto.String(projectMigrationID(t))
+	unknown.Settings.NewAgentsRunnerId = proto.String(projectMigrationID(t))
 	requireOperationRefusal(t, runProjectCall(t.Context(), s.SetProjectSettings, unknown, "lead-settings-machine"),
 		connect.CodeInvalidArgument, "The machine for new agents was not found.")
 	outside := proto.CloneOf(msg)

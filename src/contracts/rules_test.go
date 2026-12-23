@@ -108,7 +108,7 @@ func readTable(t *testing.T) []tableRow {
 const verifiedSentence = "After a Challenge whose signature verified."
 
 // TestLinkCodesAreWritten holds the table of codes in the comment of LinkService to the data file
-// that plans go-s3-client-link and go-s3-server-stream read.
+// that plans go-s3-runner-link and go-s3-server-stream read.
 func TestLinkCodesAreWritten(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("testdata/link-codes.json")
@@ -430,7 +430,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`ready[^.]*once[^.]*mark[^.]*first_event_number\s*-\s*1|mark[^.]*first_event_number\s*-\s*1[^.]*ready[^.]*once`},
 		{"there is no command claim, send permit or cursor advance before readiness",
 			`(before readiness|before [^.]*ready|until [^.]*ready)[^.]*(no |without )[^.]*claim[^.]*permit[^.]*cursor|no [^.]*claim[^.]*permit[^.]*cursor[^.]*(before readiness|before [^.]*ready|until [^.]*ready)`},
-		{"waiting clients can replay retained events and send heartbeats",
+		{"waiting runners can replay retained events and send heartbeats",
 			`(waiting|waits?) for approval[^.]*replay[^.]*retained[^.]*event[^.]*heartbeat`},
 		{"during waiting replay, valid Facts apply and other eligible events are consumed without effect",
 			`(apply|applies)[^.]*valid facts[^.]*consum[^.]*other[^.]*event[^.]*without effect`},
@@ -451,7 +451,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`(admitting write|admission transaction)[^.]*first[^.]*rais[^.]*mark[^.]*acknowledged|(admitting write|admission transaction)[^.]*first[^.]*mark[^.]*below[^.]*acknowledged[^.]*rais`},
 		{"a raise settles covered waiting results with their own outcomes",
 			`(rais|advanc)[^.]*mark[^.]*\.\s*[^.]*(covered|at or below)[^.]*settl[^.]*outcome|settl[^.]*(covered|at or below)[^.]*result[^.]*outcome`},
-		{"reset applies when the client's last number is below the mark, waiting-result number or earlier pending boundary minus one",
+		{"reset applies when the runner's last number is below the mark, waiting-result number or earlier pending boundary minus one",
 			`reset[^.]*(last number|last_event_number)[^.]*below[^.]*mark[^.]*(waiting|staged) result[^.]*(earlier|previous)[^.]*pending[^.]*boundar[^.]*(minus one|-\s*1)|(last number|last_event_number)[^.]*below[^.]*mark[^.]*(waiting|staged) result[^.]*(earlier|previous)[^.]*pending[^.]*boundar[^.]*(minus one|-\s*1)[^.]*reset`},
 		{"history mismatches reset the run instead of refusing admission",
 			`no admission is refused because of history|history mismatch[^.]*reset[^.]*(instead of|rather than)[^.]*refus|reset[^.]*(rather than|instead of)[^.]*refus[^.]*history`},
@@ -465,8 +465,8 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`save[^.]*run[^.]*boundar[^.]*together`},
 	})
 	// Check the complete reset paragraph so an extra exception cannot override its comparisons.
-	const resetStart = "The client is behind, and the server resets,"
-	const resetRule = resetStart + " when the client's last number is below the mark, below the number of a waiting result, or below the earlier pending run's boundary minus one. " +
+	const resetStart = "The runner is behind, and the server resets,"
+	const resetRule = resetStart + " when the runner's last number is below the mark, below the number of a waiting result, or below the earlier pending run's boundary minus one. " +
 		"For a run new to the server, starting at or below the mark also causes a reset unless the mark was raised in this admission. " +
 		"Starting at or below the number of a waiting result or the earlier pending run's boundary minus one still causes a reset for a new run, even when this admission raises the mark. " +
 		"No admission is refused because of history."
@@ -478,18 +478,18 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 	if regexp.MustCompile(`history refusal|refus[^.]*(when|if|because)[^.]*(waiting result|staged (result|watermark)|pending (run )?boundar)`).MatchString(strings.ToLower(open)) {
 		t.Error("LinkService.Open still describes a refusal based on a history mismatch")
 	}
-	if regexp.MustCompile(`before [^.]*proof[^.]*(compar|validat)[^.]*(run (id|identifier)|client's last number|acknowledged number)`).MatchString(strings.ToLower(open)) {
+	if regexp.MustCompile(`before [^.]*proof[^.]*(compar|validat)[^.]*(run (id|identifier)|runner's last number|acknowledged number)`).MatchString(strings.ToLower(open)) {
 		t.Error("LinkService.Open describes checking run history before verified Proof")
 	}
 	requireWrittenRules(t, "LinkService.Open", open, [][2]string{
 		{"Welcome includes the mark from the committing admission, including the incumbent's writes and any admission advance",
 			`welcome\.last_event_number[^.]*(admission|admitting write)[^.]*(incumbent|older stream)[^.]*advance|welcome\.last_event_number[^.]*(admission|admitting write)[^.]*\.\s*[^.]*(incumbent|older stream)[^.]*advance`},
-		{"after reset the server waits for a client frame after Welcome before sending any command other than SetState",
-			`after a reset[^.]*(no command other than setstate|only setstate)[^.]*(before|until)[^.]*(receiv|arriv)[^.]*frame[^.]*client[^.]*after[^.]*welcome|after a reset[^.]*wait[^.]*first[^.]*client[^.]*frame[^.]*after[^.]*welcome[^.]*before[^.]*(ordinary command|command other than setstate)`},
-		{"the client sends no frame after Welcome before saving its requested history changes",
-			`client[^.]*(sends no frame|does not send any frame)[^.]*after[^.]*welcome[^.]*(before|until)[^.]*(saved|saving|committed)[^.]*history`},
+		{"after reset the server waits for a runner frame after Welcome before sending any command other than SetState",
+			`after a reset[^.]*(no command other than setstate|only setstate)[^.]*(before|until)[^.]*(receiv|arriv)[^.]*frame[^.]*runner[^.]*after[^.]*welcome|after a reset[^.]*wait[^.]*first[^.]*runner[^.]*frame[^.]*after[^.]*welcome[^.]*before[^.]*(ordinary command|command other than setstate)`},
+		{"the runner sends no frame after Welcome before saving its requested history changes",
+			`runner[^.]*(sends no frame|does not send any frame)[^.]*after[^.]*welcome[^.]*(before|until)[^.]*(saved|saving|committed)[^.]*history`},
 		{"the pending wait survives a lost Welcome and keeps the standing exception",
-			`after a reset, when its welcome is lost, the server carries the pending first-frame wait to the succeeding stream until it has received a qualifying client frame after that stream's welcome\. setstate retains its standing exception\.`},
+			`after a reset, when its welcome is lost, the server carries the pending first-frame wait to the succeeding stream until it has received a qualifying runner frame after that stream's welcome\. setstate retains its standing exception\.`},
 		{"repeating a reset after a lost Welcome adds no failures",
 			`repeat[^.]*reset[^.]*lost welcome[^.]*no (additional|new|further) failures|lost welcome[^.]*repeat[^.]*reset[^.]*no (additional|new|further) failures`},
 	})
@@ -535,7 +535,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 	})
 	hello := normalize(commentBefore(t, link, "string run_id"))
 	requireWrittenRules(t, "Hello.run_id", hello, [][2]string{
-		{"the client chooses a version 7 identifier once per process", `version 7[^.]* (once |each |per )[^.]*process`},
+		{"the runner chooses a version 7 identifier once per process", `version 7[^.]* (once |each |per )[^.]*process`},
 	})
 	first := normalize(commentBefore(t, link, "uint64 first_event_number"))
 	requireWrittenRules(t, "Hello.first_event_number", first, [][2]string{
@@ -577,7 +577,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 		{"a gap receives no acknowledgement", `gap[^.]*\b(no|none) (eventack|acknowledgement)|gap[^.]*receive none`},
 		{"bad numbers, undecodable frames, failed writes and obsolete streams receive no acknowledgement",
 			`(bad|invalid) number[^.]*undecodable[^.]*failed writ[^.]*(obsolete|noncurrent)[^.]*(no (eventack|acknowledgement)|receive none)`},
-		{"the client may hand over up to 32 events ahead of Welcome or the latest acknowledgement",
+		{"the runner may hand over up to 32 events ahead of Welcome or the latest acknowledgement",
 			`(up to|at most) 32 event[^.]*ahead[^.]*welcome[^.]*(latest|last)[^.]*(acknowledg|eventack)`},
 		{"an out-of-range Event is rejected before comparison or arithmetic",
 			`a number of 0, or above 2\^63 - 1, ends the stream with invalid_argument, before any comparison or arithmetic`},
@@ -587,7 +587,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`repeat[^.]*one cumulative (eventack|acknowledgement)[^.]*through[^.]*mark[^.]*\.\s*nothing is applied again`},
 		{"a gap ends the stream with failed_precondition and event_gap",
 			`gap[^.]*\.\s*[^.]*ends[^.]*stream[^.]*failed_precondition[^.]*event_gap|gap[^.]*ends[^.]*stream[^.]*failed_precondition[^.]*event_gap`},
-		{"redial after a gap replays the retained suffix above a Welcome mark the client can apply",
+		{"redial after a gap replays the retained suffix above a Welcome mark the runner can apply",
 			`(redial|dials? again|later stream)[^.]*replay[^.]*retained[^.]*above[^.]*welcome[^.]*(mark[^.]*(can apply|usable)|usable[^.]*mark|can apply)`},
 		{"ordinary appends use consecutive numbers, and each event is applied at most once",
 			`appl[^.]*at most once[^.]*\.\s*[^.]*append[^.]*consecutiv|append[^.]*consecutiv[^.]*\.\s*[^.]*appl[^.]*at most once|append[^.]*consecutiv[^.]*appl[^.]*at most once`},
@@ -623,7 +623,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 		{"a valid folder report in the same write wins over settlement",
 			`valid folder report[^.]*same write[^.]*wins[^.]*settlement|valid folder report[^.]*wins[^.]*settlement[^.]*same write`},
 		{"removal ends pending results as removed", `removal[^.]*pending result[^.]*as removed`},
-		{"expiry and unsupported are client declines and clock skew can decline a ran command",
+		{"expiry and unsupported are runner declines and clock skew can decline a ran command",
 			`expired[^.]*unsupported[^.]*declin[^.]*(clock[^.]*(ran|execut))|clock[^.]*declin[^.]*(ran|execut)`},
 	})
 	commandLife := normalize(commentBefore(t, commands, "syntax ="))
@@ -694,8 +694,8 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 	requireWrittenRules(t, "the outgoing report rules", normalize(link)+" "+normalize(events)+" "+folderText, [][2]string{
 		{"the shared filter covers existing Facts and harness inventory and new FolderSeen reports",
 			`(shared|one|same) filter[^.]*\bfacts\b[^.]*(harnessesfound|harness inventory)[^.]*folderseen`},
-		{"the filter screens the client key and connection token in every held form",
-			`client key[^.]*connection token[^.]*every form`},
+		{"the filter screens the runner key and connection token in every held form",
+			`runner key[^.]*connection token[^.]*every form`},
 		{"unsafe display text is masked and unsafe workspace or identifier is omitted",
 			`mask[^.]*display text[^.]*omit[^.]*workspace[^.]*identifier|display text[^.]*mask[^.]*omit[^.]*workspace[^.]*identifier`},
 		{"safe legacy bytes replay unchanged and unsafe required legacy events stop without discarding bytes or numbers",

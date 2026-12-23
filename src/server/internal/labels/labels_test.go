@@ -55,7 +55,7 @@ func (c *commandsDouble) take() []sentCommand {
 	return sent
 }
 
-// machinesDouble answers machine calls in place of the clients.
+// machinesDouble answers machine calls in place of the runners.
 type machinesDouble struct {
 	mu     sync.Mutex
 	online map[string]bool
@@ -382,7 +382,7 @@ func TestListFolderCarriesLabels(t *testing.T) {
 // The tool request_personal_file: a path that is not labelled "Personal" is refused. A personal
 // path stores one open request of the action "Personal file" and tells the agent that the owner was
 // asked, also when it calls again. After "Allow once" the next call returns the path for the
-// client's copy, once; the call after it asks again. After "Deny" the next call is refused.
+// runner's copy, once; the call after it asks again. After "Deny" the next call is refused.
 func TestRequestPersonalFile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -470,7 +470,7 @@ func TestRequestPersonalFile(t *testing.T) {
 
 // The archive calls reach the folder of the checkout's repository on the checkout's machine: the
 // folder itself, or the main checkout on an agent's machine. Each names that attached folder by its
-// target, so the client resolves the archive by the attachment (review of issue 2033). A restore
+// target, so the runner resolves the archive by the attachment (review of issue 2033). A restore
 // carries the identifier of its receipt, and a path that is taken is refused.
 func TestArchiveCalls(t *testing.T) {
 	t.Parallel()

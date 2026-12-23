@@ -1,21 +1,21 @@
-# How the client installs a toolset
+# How the runner installs a toolset
 
 A toolset describes one development tool. It names the top-level checkout files
 that declare a version, the release source, the executable, and the version probe.
-When the checkout requires a tool, the client first looks through the person's
+When the checkout requires a tool, the runner first looks through the person's
 installations and its own saved versions. It downloads a release when none matches.
 
-The client keeps a verified installation at `tools/<name>/<version>` under
-`LGTM_RUNNER_STATE_DIR` or the default client state directory. It locks each
+The runner keeps a verified installation at `tools/<name>/<version>` under
+`LGTM_RUNNER_STATE_DIR` or the default runner state directory. It locks each
 version during installation and publishes it only after a successful probe.
 A failed probe of an existing version selected for installation causes the
-client to remove that version and reinstall it under the lock.
+runner to remove that version and reinstall it under the lock.
 Each tool has ten minutes, a two-gibibyte limit on downloads and unpacked
 contents, and a limit of 100,000 unpacked entries. Direct extraction counts
-implicit directories as well as files and links. The client also checks the
+implicit directories as well as files and links. The runner also checks the
 trees created by delegated installers before publication.
 The sandbox sees the selected installation read-only.
-Set `LGTM_RUNNER_INSTALL_TOOLS=0` in the client's environment to use only
+Set `LGTM_RUNNER_INSTALL_TOOLS=0` in the runner's environment to use only
 existing installations.
 
 The rules apply in all [four deployment modes](../../../../docs/modes.md).

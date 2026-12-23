@@ -26,14 +26,14 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	owner := server.Clients(t)
 	machine := joinAppLink(t, server, owner, "waiting to install a harness")
 	open, _ := applicationLinkStream(t, machine, server.Link())
-	if _, err := owner.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{
+	if _, err := owner.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{
 		Id: machine.ID, Name: "Install machine",
 	})); err != nil {
 		t.Fatal(err)
 	}
 	appSendCommandDone(t, open, appReceiveCommand(t, open, "The machine did not receive its approval."))
 	appLinkEvent(t, open, 1)
-	// A client reports a row with no version for a harness it could not find.
+	// A runner reports a row with no version for a harness it could not find.
 	sendAppOpen(t, open, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
 		Number: 2, Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
 			Harnesses: []*linkv1.Harness{{Name: "claude"}, {Name: "codex"}, {Name: "antigravity"}, {Name: "cursor"}},
@@ -44,13 +44,13 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	}
 	appLinkAgentStarts(t, open, 3)
 	settings := lgtmv1connect.NewHarnessSettingsServiceClient(server.HTTPClient, server.URL)
-	update := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "claude", Update: true})
+	update := connect.NewRequest(&webv1.InstallHarnessRequest{RunnerId: machine.ID, Harness: "claude", Update: true})
 	update.Header().Set(store.RequestKeyHeader, "update-missing-claude")
 	if _, err := settings.InstallHarness(t.Context(), update); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("Updating an absent harness returned %v.", err)
 	}
 	for _, harness := range []string{"claude", "codex", "antigravity", "cursor"} {
-		request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: harness})
+		request := connect.NewRequest(&webv1.InstallHarnessRequest{RunnerId: machine.ID, Harness: harness})
 		request.Header().Set(store.RequestKeyHeader, "install-missing-"+harness)
 		if _, err := settings.InstallHarness(t.Context(), request); err != nil {
 			t.Fatalf("Installing absent %s returned %v.", harness, err)
@@ -60,7 +60,7 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 			t.Fatalf("The install command describes %v, want %s with install set.", action, harness)
 		}
 	}
-	request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "unknown"})
+	request := connect.NewRequest(&webv1.InstallHarnessRequest{RunnerId: machine.ID, Harness: "unknown"})
 	request.Header().Set(store.RequestKeyHeader, "install-unknown")
 	if _, err := settings.InstallHarness(t.Context(), request); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("Installing an unsupported harness returned %v.", err)
@@ -80,12 +80,12 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 
 	watch := fixtureMachinesWatch(t, owner)
 	initial := fixtureMachinesSnapshot(t, watch)
-	if len(initial) != 1 || initial[0].GetId() != machine.ID || initial[0].GetState() != webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL {
+	if len(initial) != 1 || initial[0].GetId() != machine.ID || initial[0].GetState() != webv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL {
 		t.Fatal("The signed-in watch did not start with the waiting machine.")
 	}
-	reply, err := owner.ApproveClient(appOpenContext(t), connect.NewRequest(&webv1.ApproveClientRequest{Id: machine.ID, Name: "  Command machine  "}))
-	if err != nil || reply.Msg.GetClient().GetName() != "Command machine" ||
-		reply.Msg.GetClient().GetState() != webv1.ClientState_CLIENT_STATE_JOINING {
+	reply, err := owner.ApproveRunner(appOpenContext(t), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: machine.ID, Name: "  Command machine  "}))
+	if err != nil || reply.Msg.GetRunner().GetName() != "Command machine" ||
+		reply.Msg.GetRunner().GetState() != webv1.RunnerState_RUNNER_STATE_JOINING {
 		t.Fatal("The owner route did not approve the waiting stream and return its joining record.")
 	}
 	if !storetest.Scalar[bool](t, obs, `SELECT count(*) = 1 FROM link_commands
@@ -98,23 +98,23 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 		standing.GetName() != "Command machine" || standing.GetRevision() != 2 {
 		t.Fatal("The original stream did not receive the approved standing on its first attempt.")
 	}
-	appWatchMachine(t, watch, machine.ID, "The signed-in watch did not see the live machine join after approval.", func(m *webv1.Client) bool {
-		return m.GetState() == webv1.ClientState_CLIENT_STATE_JOINING && !m.GetHarnessesScanned()
+	appWatchMachine(t, watch, machine.ID, "The signed-in watch did not see the live machine join after approval.", func(m *webv1.Runner) bool {
+		return m.GetState() == webv1.RunnerState_RUNNER_STATE_JOINING && !m.GetHarnessesScanned()
 	})
 	appSendCommandDone(t, open, notice)
 	appLinkEvent(t, open, 1)
-	appWatchMachine(t, watch, machine.ID, "Approved facts did not appear while the machine was still joining.", func(m *webv1.Client) bool {
-		return m.GetState() == webv1.ClientState_CLIENT_STATE_JOINING && m.GetOs() == "Startup report" && m.GetCores() == 2
+	appWatchMachine(t, watch, machine.ID, "Approved facts did not appear while the machine was still joining.", func(m *webv1.Runner) bool {
+		return m.GetState() == webv1.RunnerState_RUNNER_STATE_JOINING && m.GetOs() == "Startup report" && m.GetCores() == 2
 	})
 	appCommandInventory(t, open, 2, "1.0")
 	appLinkAgentStarts(t, open, 3)
-	appWatchMachine(t, watch, machine.ID, "The fresh report suffix did not bring the original stream online.", func(m *webv1.Client) bool {
-		return m.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && m.GetOs() == "Startup report" && appHasHarnessVersion(m, "1.0")
+	appWatchMachine(t, watch, machine.ID, "The fresh report suffix did not bring the original stream online.", func(m *webv1.Runner) bool {
+		return m.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && m.GetOs() == "Startup report" && appHasHarnessVersion(m, "1.0")
 	})
 	if !storetest.Scalar[bool](t, obs, "SELECT generation = 1 FROM link_connections WHERE machine_id = $1", machine.ID) {
 		t.Fatal("The approved machine changed streams before it came online.")
 	}
-	if _, err := owner.ScanClientHarnesses(appOpenContext(t), connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: machine.ID})); err != nil {
+	if _, err := owner.ScanRunnerHarnesses(appOpenContext(t), connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: machine.ID})); err != nil {
 		t.Fatal("The signed-in scan route did not accept the online machine.")
 	}
 	scan := appReceiveCommand(t, open, "The signed-in scan did not reach the online machine.")
@@ -123,12 +123,12 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 	}
 	appCommandInventory(t, open, 4, "2.0")
 	appSendCommandDone(t, open, scan)
-	appWatchMachine(t, watch, machine.ID, "The signed-in watch did not publish the inventory reported for the scan.", func(m *webv1.Client) bool {
-		return m.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && appHasHarnessVersion(m, "2.0")
+	appWatchMachine(t, watch, machine.ID, "The signed-in watch did not publish the inventory reported for the scan.", func(m *webv1.Runner) bool {
+		return m.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && appHasHarnessVersion(m, "2.0")
 	})
 	appAwaitCommandDone(t, obs, machine.ID, scan, "The application link did not persist the scan result.")
 
-	if _, err := owner.ReconnectClient(appOpenContext(t), connect.NewRequest(&webv1.ReconnectClientRequest{Id: machine.ID})); err != nil {
+	if _, err := owner.ReconnectRunner(appOpenContext(t), connect.NewRequest(&webv1.ReconnectRunnerRequest{Id: machine.ID})); err != nil {
 		t.Fatal("The application restart route did not accept the connected machine.")
 	}
 	first := appReceiveCommand(t, open, "The queued restart did not reach the original stream.")
@@ -213,7 +213,7 @@ func appCommandInventory(t *testing.T, stream *appOpenStream, number uint64, ver
 	appSendCommandDone(t, stream, description)
 }
 
-func appWatchMachine(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchClientsResponse], id, failure string, match func(*webv1.Client) bool) {
+func appWatchMachine(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchRunnersResponse], id, failure string, match func(*webv1.Runner) bool) {
 	t.Helper()
 	for watch.Receive() {
 		if m := watch.Msg().GetSaved(); m.GetId() == id && match(m) {
@@ -223,7 +223,7 @@ func appWatchMachine(t *testing.T, watch *connect.ServerStreamForClient[webv1.Wa
 	t.Fatal(failure)
 }
 
-func appHasHarnessVersion(machine *webv1.Client, version string) bool {
+func appHasHarnessVersion(machine *webv1.Runner, version string) bool {
 	harnesses := machine.GetHarnesses()
 	return machine.GetHarnessesScanned() && len(harnesses) == 1 &&
 		harnesses[0].GetHarness() == "antigravity" && harnesses[0].GetVersion() == version
@@ -386,8 +386,8 @@ func TestServerCommandOwnerBoundary(t *testing.T) {
 	online := joinAppLink(t, server, owner, "online authorization")
 	const replayName = "Previously approved"
 	replayKey := ownerCommandKey(t)
-	replay := func(ctx context.Context, client lgtmv1connect.ClientServiceClient, headers http.Header) error {
-		_, err := client.ApproveClient(ctx, ownerCommandRequest(&webv1.ApproveClientRequest{Id: online.ID, Name: replayName}, replayKey, headers))
+	replay := func(ctx context.Context, client lgtmv1connect.RunnerServiceClient, headers http.Header) error {
+		_, err := client.ApproveRunner(ctx, ownerCommandRequest(&webv1.ApproveRunnerRequest{Id: online.ID, Name: replayName}, replayKey, headers))
 		return err
 	}
 	if replay(appOpenContext(t), owner, nil) != nil || storetest.Scalar[int64](t, obs, "SELECT count(*) FROM receipts") != 1 {
@@ -405,8 +405,8 @@ func TestServerCommandOwnerBoundary(t *testing.T) {
 	watch := fixtureMachinesWatch(t, owner)
 	var canApprove, canAct bool
 	for _, m := range fixtureMachinesSnapshot(t, watch) {
-		canApprove = canApprove || (m.GetId() == waiting.ID && m.GetState() == webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL)
-		canAct = canAct || (m.GetId() == online.ID && m.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE)
+		canApprove = canApprove || (m.GetId() == waiting.ID && m.GetState() == webv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL)
+		canAct = canAct || (m.GetId() == online.ID && m.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE)
 	}
 	_ = watch.Close()
 	if !canApprove || !canAct {
@@ -426,27 +426,27 @@ func TestServerCommandOwnerBoundary(t *testing.T) {
 	if cookie == "" {
 		t.Fatal("The owner-boundary fixture did not have a live owner cookie.")
 	}
-	unsigned := lgtmv1connect.NewClientServiceClient(&http.Client{Transport: server.HTTPClient.Transport}, server.URL)
+	unsigned := lgtmv1connect.NewRunnerServiceClient(&http.Client{Transport: server.HTTPClient.Transport}, server.URL)
 	approveKey, renameKey, scanKey, restartKey := ownerCommandKey(t), ownerCommandKey(t), ownerCommandKey(t), ownerCommandKey(t)
-	type commandCall func(context.Context, lgtmv1connect.ClientServiceClient, http.Header) error
+	type commandCall func(context.Context, lgtmv1connect.RunnerServiceClient, http.Header) error
 	routes := []struct {
 		name string
 		call commandCall
 	}{
-		{"approval", func(ctx context.Context, c lgtmv1connect.ClientServiceClient, h http.Header) error {
-			_, err := c.ApproveClient(ctx, ownerCommandRequest(&webv1.ApproveClientRequest{Id: waiting.ID, Name: "New approval"}, approveKey, h))
+		{"approval", func(ctx context.Context, c lgtmv1connect.RunnerServiceClient, h http.Header) error {
+			_, err := c.ApproveRunner(ctx, ownerCommandRequest(&webv1.ApproveRunnerRequest{Id: waiting.ID, Name: "New approval"}, approveKey, h))
 			return err
 		}},
-		{"rename", func(ctx context.Context, c lgtmv1connect.ClientServiceClient, h http.Header) error {
-			_, err := c.RenameClient(ctx, ownerCommandRequest(&webv1.RenameClientRequest{Id: online.ID, Name: "Changed name"}, renameKey, h))
+		{"rename", func(ctx context.Context, c lgtmv1connect.RunnerServiceClient, h http.Header) error {
+			_, err := c.RenameRunner(ctx, ownerCommandRequest(&webv1.RenameRunnerRequest{Id: online.ID, Name: "Changed name"}, renameKey, h))
 			return err
 		}},
-		{"scan", func(ctx context.Context, c lgtmv1connect.ClientServiceClient, h http.Header) error {
-			_, err := c.ScanClientHarnesses(ctx, ownerCommandRequest(&webv1.ScanClientHarnessesRequest{Id: online.ID}, scanKey, h))
+		{"scan", func(ctx context.Context, c lgtmv1connect.RunnerServiceClient, h http.Header) error {
+			_, err := c.ScanRunnerHarnesses(ctx, ownerCommandRequest(&webv1.ScanRunnerHarnessesRequest{Id: online.ID}, scanKey, h))
 			return err
 		}},
-		{"restart", func(ctx context.Context, c lgtmv1connect.ClientServiceClient, h http.Header) error {
-			_, err := c.ReconnectClient(ctx, ownerCommandRequest(&webv1.ReconnectClientRequest{Id: online.ID}, restartKey, h))
+		{"restart", func(ctx context.Context, c lgtmv1connect.RunnerServiceClient, h http.Header) error {
+			_, err := c.ReconnectRunner(ctx, ownerCommandRequest(&webv1.ReconnectRunnerRequest{Id: online.ID}, restartKey, h))
 			return err
 		}},
 		{"keyed approval replay", replay},

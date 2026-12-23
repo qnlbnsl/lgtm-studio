@@ -42,7 +42,7 @@ func TestIsolationInstallsPinnedPasta(t *testing.T) {
 		fetches++
 		return io.NopCloser(bytes.NewReader(archive)), nil
 	}
-	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: build.helper,
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, RunnerProgram: build.helper,
 		SearchPath: "/usr/bin:/bin", Bubblewrap: program, Pasta: filepath.Join(layout.root, "missing-pasta")})
 	iso.pasta = cache
 	result := iso.Probe(t.Context())

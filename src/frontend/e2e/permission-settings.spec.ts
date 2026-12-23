@@ -9,7 +9,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -21,16 +21,16 @@ import { serveWebsite, test } from './support/repository-server';
 const exact = { exact: true };
 const entry = fileURLToPath(new URL('./support/permission-settings.probe.tsx', import.meta.url));
 
-const machine = { id: 'set-machine', name: 'Settings machine', state: ClientState.ONLINE, agentLimit: 4, workspace: '/fixture' };
-const folder = { id: 'set-folder', clientId: machine.id, resolvedPath: '/fixture/set' };
+const machine = { id: 'set-machine', name: 'Settings machine', state: RunnerState.ONLINE, agentLimit: 4, workspace: '/fixture' };
+const folder = { id: 'set-folder', runnerId: machine.id, resolvedPath: '/fixture/set' };
 const repository = { id: 'set-repo', name: 'Settings repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'set-project', name: 'Settings project', leadAgentId: 'set-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const project = { id: 'set-project', name: 'Settings project', leadAgentId: 'set-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
 const lead = {
-  id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD,
+  id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD,
   harness: 'claude', state: AgentState.IDLE, permissionLevel: PermissionLevel.ASK_BEFORE_EVERY_CHANGE,
 };
 const choice = {
-  id: machine.id + '-claude', clientId: machine.id, harness: 'claude',
+  id: machine.id + '-claude', runnerId: machine.id, harness: 'claude',
   signInId: '11111111-1111-4111-8111-111111111111',
   result: { case: 'description' as const, value: { signedIn: true, cut: true, models: [], defaultModelEfforts: [] } },
 };
@@ -58,12 +58,12 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{
           id: choice.signInId, harness: 'claude', name: 'Personal', enabled: true, hasToken: true,
-          machines: [{ clientId: machine.id, state: SignInMachineState.WORKS, preferred: true }],
+          machines: [{ runnerId: machine.id, state: SignInMachineState.WORKS, preferred: true }],
         }] } } };
         await untilAborted(signal);
       });
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

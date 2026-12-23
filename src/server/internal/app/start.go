@@ -433,7 +433,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		WaitFirst: seams.Limits.WorkerWaitFirst,
 		Dialog:    seams.Limits.TerminalDialog,
 	})
-	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
+	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireRunnerPolicy: true, ReadUsage: modelPolicyUsage})
 	if err := modelPolicy.LoadTeamModels(st.life); err != nil {
 		return nil, st.unreconciled("Studio could not load the approved team models.")
 	}
@@ -667,7 +667,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// machines through the two calls beside the stream, and deletes a removed machine's sessions.
 	// It also runs the attempts of a sign-in on a machine: the settlement of BeginSignIn, the
 	// relayed output, the code of a device sign-in and the end of an attempt, and the end of the
-	// attempts of a client's earlier run. Stage 2, part 6.
+	// attempts of a runner's earlier run. Stage 2, part 6.
 	signInService := signins.NewService(signins.Options{
 		Store: s, Sessions: sessions, Secrets: client, Registry: registry, Commands: state,
 		Follower: follower, Shutdown: st.life, Logger: log,
@@ -849,8 +849,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	var installer *runnerinstall.Installer
 	var artifactSum func(string) (string, bool)
-	if cfg.ClientDownloads != "" {
-		installer, err = runnerinstall.Load(cfg.ClientDownloads, log)
+	if cfg.RunnerDownloads != "" {
+		installer, err = runnerinstall.Load(cfg.RunnerDownloads, log)
 		if err != nil {
 			return nil, []string{err.Error()}
 		}
@@ -858,7 +858,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	streamService := link.NewStreamingService(st.life, s, tokens, registry, state, hub, identity.SigningKey, link.Options{
 		SessionBackupKeys: client,
-		ClientArtifactSum: artifactSum,
+		RunnerArtifactSum: artifactSum,
 		PrivateStack:      cfg.AllowPrivateStack,
 		Logger:            log,
 		Seams: link.Seams{
@@ -1048,12 +1048,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetNightlyNotification(notificationService.RecordNightlyRun)
 	st.workers.Go(func() { actionService.RunLoop(st.life) })
 	st.workers.Go(func() { notificationService.Run(st.life) })
-	var clientAccess *machines.ClientAccess
+	var runnerAccess *machines.RunnerAccess
 	if cfg.Profile == "local" {
-		clientAccess = machines.NewClientAccess(cfg.DataFolder)
+		runnerAccess = machines.NewRunnerAccess(cfg.DataFolder)
 	}
 	clients := machines.NewService(s, sessions, registry, tokens).
-		WithEnrollment(clientAccess, installer.Digest()).
+		WithEnrollment(runnerAccess, installer.Digest()).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	if st.local {
 		githubChecks := make(chan struct{}, 1)
@@ -1132,7 +1132,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		GitHubAppCallback: http.HandlerFunc(connectionService.AppCallback),
 	})
 	handler = settingsService.WebsiteGateway(handler)
-	// A machine without a checkout installs the client from the files that the image carries. They
+	// A machine without a checkout installs the runner from the files that the image carries. They
 	// stay reachable while the website is off, as the machine link does (issue 1661).
 	if installer != nil {
 		handler = installer.Wrap(handler)
@@ -1195,13 +1195,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
-	if clientAccess != nil {
-		clientsOnly := api.LinkOnly(httpServer.Handler)
+	if runnerAccess != nil {
+		runnersOnly := api.LinkOnly(httpServer.Handler)
 		if installer != nil {
-			clientsOnly = installer.Wrap(clientsOnly)
+			runnersOnly = installer.Wrap(runnersOnly)
 		}
-		if err := clientAccess.Start(requestContext, clientsOnly); err != nil {
-			log.Warn("client_access_unavailable", "message", err.Error())
+		if err := runnerAccess.Start(requestContext, runnersOnly); err != nil {
+			log.Warn("runner_access_unavailable", "message", err.Error())
 		}
 	}
 	server := &Server{
@@ -1218,12 +1218,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()
-	go st.serve(server, httpServer, clientAccess, served, cancelRequests)
+	go st.serve(server, httpServer, runnerAccess, served, cancelRequests)
 	return server, nil
 }
 
 // serve waits for the end of the lifetime, then drains requests and releases the workers, the lock and the Store.
-func (st *startup) serve(server *Server, httpServer *http.Server, clientAccess *machines.ClientAccess, served <-chan error, cancelRequests context.CancelFunc) {
+func (st *startup) serve(server *Server, httpServer *http.Server, runnerAccess *machines.RunnerAccess, served <-chan error, cancelRequests context.CancelFunc) {
 	var failure error
 	stopped := false
 	select {
@@ -1243,18 +1243,18 @@ func (st *startup) serve(server *Server, httpServer *http.Server, clientAccess *
 	} else {
 		drain, cancel := context.WithTimeout(context.Background(), drainTimeout)
 		// Stop accepting on both listeners together. A slow upload has the
-		// same budget whether it arrived over loopback or encrypted client access.
+		// same budget whether it arrived over loopback or encrypted runner access.
 		var clients sync.WaitGroup
-		if clientAccess != nil {
-			clients.Go(func() { _ = clientAccess.Shutdown(drain) })
+		if runnerAccess != nil {
+			clients.Go(func() { _ = runnerAccess.Shutdown(drain) })
 		}
 		_ = httpServer.Shutdown(drain)
 		clients.Wait()
 		cancel()
 	}
 	cancelRequests()
-	if clientAccess != nil {
-		clientAccess.Close()
+	if runnerAccess != nil {
+		runnerAccess.Close()
 	}
 	_ = httpServer.Close()
 	if !stopped {

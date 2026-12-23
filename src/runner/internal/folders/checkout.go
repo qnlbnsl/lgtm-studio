@@ -695,8 +695,8 @@ func (v *checkoutView) readConfig(path string, config folderConfig) error {
 	if err != nil || data == nil {
 		return err
 	}
-	// The client parses the file itself, because it can hold a credential in an origin address,
-	// and the credential stays inside the client.
+	// The runner parses the file itself, because it can hold a credential in an origin address,
+	// and the credential stays inside the runner.
 	entries, err := parseFolderConfig(data)
 	if err != nil {
 		return errFolderUnreadable
@@ -1148,7 +1148,7 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 const remoteHeadLimit = 2 * time.Second
 
 // remoteDefaultBranch asks the configured origin for the branch that its HEAD names, with
-// git ls-remote --symref, under the client's own Git settings and keys and remoteHeadLimit. Only
+// git ls-remote --symref, under the runner's own Git settings and keys and remoteHeadLimit. Only
 // an origin that the facts would send, and that is an HTTPS or SSH link, is asked. Git runs
 // outside the checkout, so the checkout's configuration takes no part. It returns an empty string
 // when the lookup fails, runs out of time or names no valid branch.

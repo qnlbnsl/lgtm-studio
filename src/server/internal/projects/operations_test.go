@@ -215,7 +215,7 @@ type operationResult struct {
 
 func (c operationCall) run(ctx context.Context, s *projects.Service, keys ...string) operationResult {
 	if c.add {
-		req := connect.NewRequest(&webv1.AddRepositoryRequest{ClientId: c.machine, Path: c.path, RepositoryId: c.target})
+		req := connect.NewRequest(&webv1.AddRepositoryRequest{RunnerId: c.machine, Path: c.path, RepositoryId: c.target})
 		for _, key := range keys {
 			req.Header().Add(store.RequestKeyHeader, key)
 		}
@@ -225,7 +225,7 @@ func (c operationCall) run(ctx context.Context, s *projects.Service, keys ...str
 		}
 		return operationResult{reply: res.Msg, err: err}
 	}
-	req := connect.NewRequest(&webv1.InspectFolderRequest{ClientId: c.machine, Path: c.path})
+	req := connect.NewRequest(&webv1.InspectFolderRequest{RunnerId: c.machine, Path: c.path})
 	for _, key := range keys {
 		req.Header().Add(store.RequestKeyHeader, key)
 	}
@@ -556,7 +556,7 @@ END;
 $$;
 CREATE TRIGGER operation_refuse_insert BEFORE INSERT ON folder_operations
 FOR EACH ROW EXECUTE FUNCTION operation_refuse_insert();`)
-	request := connect.NewRequest(&webv1.InspectFolderRequest{ClientId: call.machine, Path: call.path})
+	request := connect.NewRequest(&webv1.InspectFolderRequest{RunnerId: call.machine, Path: call.path})
 	const cookie = "synthetic-operation-cookie"
 	request.Header().Set("Cookie", auth.CookieName+"="+cookie)
 	request.Header().Set(store.RequestKeyHeader, call.key)
@@ -720,10 +720,10 @@ func testOperationConflicts(t *testing.T) {
 		})
 	}
 	// Machines shares the caller-wide key space with Projects.
-	request := connect.NewRequest(&webv1.RenameClientRequest{Id: f.machine, Name: "Renamed fixture"})
+	request := connect.NewRequest(&webv1.RenameRunnerRequest{Id: f.machine, Name: "Renamed fixture"})
 	request.Header().Set(store.RequestKeyHeader, original.key)
 	machineService := machines.NewService(f.db, nil, f.registry, nil)
-	response, err := machineService.RenameClient(t.Context(), request)
+	response, err := machineService.RenameRunner(t.Context(), request)
 	if response != nil {
 		t.Error("The Machines call returned a response for a key held by Projects.")
 	}
@@ -736,7 +736,7 @@ func testOperationConflicts(t *testing.T) {
 
 func addOperationReply(t *testing.T, machine, repository string) *webv1.AddRepositoryResponse {
 	t.Helper()
-	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), ClientId: machine, ResolvedPath: "/workspace/checkout"}
+	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), RunnerId: machine, ResolvedPath: "/workspace/checkout"}
 	return &webv1.AddRepositoryResponse{
 		Repository: &webv1.Repository{Id: repository, Name: "checkout", MainBranch: "main", Folders: []*webv1.RepositoryFolder{folder}},
 		Folder:     folder,

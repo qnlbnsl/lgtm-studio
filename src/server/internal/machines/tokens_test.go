@@ -89,7 +89,7 @@ func (e *tokEnv) row(t *testing.T, id string) tokenRow {
 	var r tokenRow
 	err := e.obs.QueryRow(t.Context(), `
 SELECT secret_sha256, created_at, expires_at, hosts_server, revoked_at, used_at, used_key, used_by
-FROM client_join_tokens WHERE id = $1`, id).
+FROM runner_join_tokens WHERE id = $1`, id).
 		Scan(&r.secretSHA256, &r.createdAt, &r.expiresAt, &r.hostsServer, &r.revokedAt, &r.usedAt, &r.usedKey, &r.usedBy)
 	if err != nil {
 		t.Fatalf("reading the token row %q failed: %v", id, err)
@@ -99,7 +99,7 @@ FROM client_join_tokens WHERE id = $1`, id).
 
 func (e *tokEnv) tokenCount(t *testing.T) int64 {
 	t.Helper()
-	return storetest.Scalar[int64](t, e.obs, "SELECT count(*) FROM client_join_tokens")
+	return storetest.Scalar[int64](t, e.obs, "SELECT count(*) FROM runner_join_tokens")
 }
 
 func TestCreateTokenText(t *testing.T) {
@@ -138,7 +138,7 @@ func TestCreateTokenText(t *testing.T) {
 	// The change feed names the token by its identifier, in the topic of the table, with an empty scope.
 	var saved int
 	for _, entry := range e.feed(t) {
-		if entry.Topic == "client_join_tokens" && entry.Scope == "" && entry.Change == "saved" && entry.Key == tok.ID {
+		if entry.Topic == "runner_join_tokens" && entry.Scope == "" && entry.Change == "saved" && entry.Key == tok.ID {
 			saved++
 		}
 	}
@@ -214,7 +214,7 @@ func TestTokenLifetime(t *testing.T) {
 
 	row := e.row(t, tok.ID)
 	exact := storetest.Scalar[bool](t, e.obs,
-		"SELECT expires_at - created_at = interval '15 minutes' FROM client_join_tokens WHERE id = $1", tok.ID)
+		"SELECT expires_at - created_at = interval '15 minutes' FROM runner_join_tokens WHERE id = $1", tok.ID)
 	if !exact {
 		t.Errorf("the token lasts %v, want exactly 15 minutes", row.expiresAt.Sub(row.createdAt))
 	}
@@ -259,7 +259,7 @@ func TestTokenStoresOnlyVerifier(t *testing.T) {
 		"unpadded base64u": base64.RawURLEncoding.EncodeToString(secret),
 	}
 	dumps := map[string][]string{
-		"the token table": storetest.Rows[string](t, e.obs, "SELECT row_to_json(t)::text FROM client_join_tokens t"),
+		"the token table": storetest.Rows[string](t, e.obs, "SELECT row_to_json(t)::text FROM runner_join_tokens t"),
 		"the feed":        storetest.Rows[string](t, e.obs, "SELECT row_to_json(f)::text FROM feed f"),
 		"the machines":    storetest.Rows[string](t, e.obs, "SELECT row_to_json(m)::text FROM machines m"),
 	}
@@ -391,7 +391,7 @@ func TestRevoke(t *testing.T) {
 	if row.revokedAt == nil {
 		t.Fatal("revoked_at is empty after the revocation")
 	}
-	if moved := e.feedSince(t, head); len(moved) != 1 || moved[0] != (regFeedEntry{"client_join_tokens", "", tok.ID, "saved"}) {
+	if moved := e.feedSince(t, head); len(moved) != 1 || moved[0] != (regFeedEntry{"runner_join_tokens", "", tok.ID, "saved"}) {
 		t.Errorf("the revocation wrote the feed entries %+v, want one saved entry of the token", moved)
 	}
 
@@ -421,7 +421,7 @@ func TestRevoke(t *testing.T) {
 	used, _ := e.create(t, machines.TokenOptions{})
 	machine := randomID(t)
 	storetest.Exec(t, e.obs,
-		"UPDATE client_join_tokens SET used_at = clock_timestamp(), used_key = $1, used_by = $2 WHERE id = $3",
+		"UPDATE runner_join_tokens SET used_at = clock_timestamp(), used_key = $1, used_by = $2 WHERE id = $3",
 		bytes.Repeat([]byte{9}, 32), machine, used.ID)
 	usedBy, err = revoke(used.ID)
 	if err != nil || usedBy != machine {
@@ -438,7 +438,7 @@ func TestTokenCreateKeepsExpiredRows(t *testing.T) {
 	e := newTokEnv(t, loopbackURL)
 	old, _ := e.create(t, machines.TokenOptions{})
 	storetest.Exec(t, e.obs,
-		"UPDATE client_join_tokens SET created_at = created_at - interval '3 days', expires_at = expires_at - interval '3 days' WHERE id = $1",
+		"UPDATE runner_join_tokens SET created_at = created_at - interval '3 days', expires_at = expires_at - interval '3 days' WHERE id = $1",
 		old.ID)
 	e.create(t, machines.TokenOptions{})
 	e.create(t, machines.TokenOptions{})

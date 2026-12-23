@@ -128,9 +128,9 @@ const probe = {
     return view && { ready: view.ready, revision: view.revision };
   },
   currentAgent: (agentId: string) => currentLead(session(), agentId)?.agent,
-  machineState: (clientId: string) => {
+  machineState: (runnerId: string) => {
     const scope = captureSession();
-    return scope ? currentMachine(scope, clientId)?.state ?? null : null;
+    return scope ? currentMachine(scope, runnerId)?.state ?? null : null;
   },
   shownState: (agentId: string) => store.state.agents.find((agent) => agent.id === agentId)?.state ?? null,
   toasts: () => store.state.toasts.map(({ text }) => text),

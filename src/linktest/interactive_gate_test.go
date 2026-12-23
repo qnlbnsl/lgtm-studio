@@ -28,13 +28,13 @@ type interactiveGateRecord struct {
 
 // Item X2 of docs/specs/2026-12-04-interactive-parity-design.md, rules 11, 13, 21 and 25. An
 // interactive agent's tool calls open requests on the server through the hook of its program, which
-// runs the client's own program. The owner allows the first call and keeps a rule for its command;
+// runs the runner's own program. The owner allows the first call and keeps a rule for its command;
 // the rule answers the second call; the owner denies the third. A message sent to the agent while
 // the third request waits arrives during the same turn, through the hook at the end of the turn,
 // and the turn continues. The stand-in plays Claude Code's own program and records each decision.
 //
 // The agent is a lead, which the server starts in the interactive mode when the owner saved that
-// mode for Claude Code. The case starts a server, a client and the stand-in, and waits for no limit
+// mode for Claude Code. The case starts a server, a runner and the stand-in, and waits for no limit
 // of the product.
 func TestInteractiveRequestsAndSteering(t *testing.T) {
 	t.Parallel()
@@ -75,7 +75,7 @@ func TestInteractiveRequestsAndSteering(t *testing.T) {
 	if _, err := f.agents.SendMessage(t.Context(), keyed(&webv1.SendMessageRequest{AgentId: lead, Text: message})); err != nil {
 		t.Fatalf("The server refused a message to the working interactive lead: %v.", err)
 	}
-	// The message waits in the client's keeper before the owner answers, so that it can only arrive
+	// The message waits in the runner's keeper before the owner answers, so that it can only arrive
 	// through a hook of the running turn.
 	time.Sleep(time.Second)
 	if _, err := stageOneAnswer(t, requests, &webv1.AnswerRequestRequest{RequestId: push.GetId(),

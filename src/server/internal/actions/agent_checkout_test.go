@@ -54,7 +54,7 @@ VALUES ('main-worker', 'p1', '`+laptop+`', 'f1', '`+lead+`'),
 				return
 			}
 			if err != nil || run.GetProjectId() != test.project || run.GetRepositoryId() != "r1" ||
-				run.GetBranch() != test.branch || run.GetClientId() != test.machine {
+				run.GetBranch() != test.branch || run.GetRunnerId() != test.machine {
 				t.Fatalf("The queued run was %v, %v.", run, err)
 			}
 			if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {

@@ -75,7 +75,7 @@ func (l smallBufferListener) Accept() (net.Conn, error) {
 }
 
 // realWriterWatch is the repository watch served through net/http's own response writer over HTTP/1.1.
-// The first watch uses small socket buffers on both ends. The reopening client keeps the usual buffers,
+// The first watch uses small socket buffers on both ends. The reopening runner keeps the usual buffers,
 // because 1 MiB through 4 KiB buffers can take longer than the send limit.
 type realWriterWatch struct {
 	first, reopen lgtmv1connect.ProjectServiceClient
@@ -201,7 +201,7 @@ func TestRepositoryWatchLagEndingsWithTheRealWriter(t *testing.T) {
 		writeWatchSeed(t, db, func(ctx context.Context, tx *store.Tx) error {
 			return insertWatchRepository(ctx, tx, repository)
 		})
-		// The client reads nothing now, so the large write stays blocked in the socket.
+		// The runner reads nothing now, so the large write stays blocked in the socket.
 		storetest.Receive(t, "the watch writing the large saved frame", served.entered)
 		appendUnrelatedProjectWatchReferences(t, db, store.MaxWatchLag-1)
 		var write largeWriteResult

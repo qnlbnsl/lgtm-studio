@@ -10,7 +10,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// TestSprint5PermissionAtFullToolTable is the test of finding 1 of the review of the client
+// TestSprint5PermissionAtFullToolTable is the test of finding 1 of the review of the runner
 // item. A permission request with a title of 1,024 bytes arrives once the tool table is full.
 // The agent receives its answer, the thread receives the note, and the agent keeps running.
 // Untitled starts leave the smallest margin after the table is full, so that case fails while

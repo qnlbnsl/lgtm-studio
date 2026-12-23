@@ -264,8 +264,8 @@ func (h *commandHandler) runningFolderOperations(kind runnerKind) int {
 	return count
 }
 
-// clientStateDir is the client's state folder, which holds client.db.
-func (h *commandHandler) clientStateDir() string {
+// runnerStateDir is the runner's state folder, which holds runner.db.
+func (h *commandHandler) runnerStateDir() string {
 	if h.store == nil || h.store.db == nil {
 		return ""
 	}
@@ -303,8 +303,8 @@ func (h *commandHandler) startFolderOperation(ctx context.Context, attempt comma
 	return nil
 }
 
-// runClone clones a repository. The client may run a clone for 30 minutes after it took it, so
-// only its start waits on the clock. Without a stop of the client, a clone always ends in a
+// runClone clones a repository. The runner may run a clone for 30 minutes after it took it, so
+// only its start waits on the clock. Without a stop of the runner, a clone always ends in a
 // report, unless it published its folder and the facts could not be read.
 func (h *commandHandler) runClone(ctx context.Context, id string, request *linkv1.CloneRepository, canStart func() bool, emit requiredEmitter) {
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
@@ -313,7 +313,7 @@ func (h *commandHandler) runClone(ctx context.Context, id string, request *linkv
 		opts := folders.CloneOptions{
 			SafeKey:  func(value string) bool { return !filter.ContainsSecret(value) },
 			Home:     h.folderHome,
-			StateDir: h.clientStateDir(),
+			StateDir: h.runnerStateDir(),
 		}
 		if tokens := h.cloneTokens; tokens != nil {
 			// A clone of a link on GitHub asks GetPushToken with its operation (2026-12-07).
@@ -358,7 +358,7 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 			SafeKey:   func(value string) bool { return !filter.ContainsSecret(value) },
 		}
 		if request.GetIdentity().GetSign() {
-			opts.SigningKey = signing.ReadyKey(h.clientStateDir())
+			opts.SigningKey = signing.ReadyKey(h.runnerStateDir())
 		}
 		result, err := h.mergeOrSync(ctx, id, request, opts)
 		switch {
@@ -468,14 +468,14 @@ const packBudget = 10 * time.Minute
 // packTestSource packs the head of a branch of a main checkout and sends it. Tests replace it.
 var packTestSource = packCheckout
 
-// runPack packs the source of a run that the owner started, by rule 22 of the testing client, and
+// runPack packs the source of a run that the owner started, by rule 22 of the testing runner, and
 // reports it with TestSourcePacked. Its start waits on the clock. A source that cannot be made is
 // reported with its fault.
 func (h *commandHandler) runPack(ctx context.Context, id string, request *linkv1.PackTestSource, canStart func() bool, emit requiredEmitter) {
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if canStart() {
 		packCtx, cancel := context.WithTimeout(ctx, packBudget)
-		packed := packTestSource(packCtx, request, h.sources, h.clientStateDir())
+		packed := packTestSource(packCtx, request, h.sources, h.runnerStateDir())
 		cancel()
 		if ctx.Err() != nil {
 			// The started receipt stays, and the next run answers it as interrupted.
@@ -558,7 +558,7 @@ func (f *OutgoingFilter) screenTestSourcePacked(packed *linkv1.TestSourcePacked)
 	return nil
 }
 
-// Limits of TestSourcePacked, from the design of the testing client.
+// Limits of TestSourcePacked, from the design of the testing runner.
 const (
 	sourceMarkersMax = 16
 	sourceMarkerMax  = 64

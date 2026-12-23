@@ -63,7 +63,7 @@ func (s *Service) StartAgentProject(ctx context.Context, tx *store.Tx, start Age
 	}
 	permission := start.Permission
 	msg := &webv1.CreateProjectRequest{
-		ClientId: start.MachineID, RepositoryId: start.RepositoryID, Goal: start.Goal, Harness: start.Harness,
+		RunnerId: start.MachineID, RepositoryId: start.RepositoryID, Goal: start.Goal, Harness: start.Harness,
 		ModelId: start.ModelID, EffortId: start.EffortID, PermissionLevel: &permission,
 		Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: start.MergeTarget, PlanGoalId: start.PlanGoalID,
 	}
@@ -71,7 +71,7 @@ func (s *Service) StartAgentProject(ctx context.Context, tx *store.Tx, start Age
 	ctx = context.WithValue(ctx, agentProjectStartKey{}, start)
 	reply, err := s.startProject(ctx, tx, msg, permission)
 	if errors.Is(err, errProjectStartNotReady) {
-		// The start gate opens again shortly, and the client tries the call again.
+		// The start gate opens again shortly, and the runner tries the call again.
 		return AgentProjectStarted{}, link.ErrAgentStartsNotReady
 	}
 	if err != nil {

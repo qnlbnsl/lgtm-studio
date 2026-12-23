@@ -19,7 +19,7 @@ var teamBranchPattern = regexp.MustCompile(`^lgtm/team-1-[0-9a-z]{6}$`)
 // completed turns stay in their own threads, and WatchTeams shows both teams. The Team page belongs to the
 // website item s1-loop-B-W2.
 //
-// The case starts a server, a client, a project lead, a team lead and a builder, so it takes longer
+// The case starts a server, a runner, a project lead, a team lead and a builder, so it takes longer
 // than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestPartThreeBTeamLead(t *testing.T) {
 	t.Parallel()

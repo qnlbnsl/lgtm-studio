@@ -18,10 +18,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// The stopped client receives the payload format that it would have kept from a prior process.
+// The stopped runner receives the payload format that it would have kept from a prior process.
 func seedPairedEvents(t *testing.T, opts runnertest.Options, events ...[]byte) {
 	t.Helper()
-	withClosedClientDB(t, opts, true, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, opts, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {
 			bucket := tx.Bucket([]byte("events"))
 			for i, payload := range events {
@@ -95,7 +95,7 @@ func testWaitingApproval(t *testing.T) {
 		retainedPairedEvent(t, pairedFacts(0, "retained waiting facts")),
 		retainedPairedEvent(t, pairedFolder(0, operation, command)),
 	)
-	run := startClient(t, opts)
+	run := startRunner(t, opts)
 	leg := receive(t, r.legs, "the waiting stream")
 	receive(t, atFinalAck, "the consumed waiting folder event to reach the acknowledgement barrier")
 	trace := leg.observe()
@@ -108,7 +108,7 @@ func testWaitingApproval(t *testing.T) {
 	}
 	var facts linkv1.Facts
 	if err := proto.Unmarshal(scalar[[]byte](t, db, "SELECT facts FROM machines WHERE id=$1", id), &facts); err != nil ||
-		facts.GetClientVersion() != "retained waiting facts" {
+		facts.GetRunnerVersion() != "retained waiting facts" {
 		t.Fatal("The retained Facts did not take effect on the waiting stream.")
 	}
 	waitForAck(t, leg, 1)
@@ -116,7 +116,7 @@ func testWaitingApproval(t *testing.T) {
 	requireProjectRows(t, db, 0)
 	requireProjectSaveCount(t, db, 0)
 	if slices.Contains(leg.observe().acks, uint64(2)) {
-		t.Fatal("The held folder acknowledgement reached the waiting client.")
+		t.Fatal("The held folder acknowledgement reached the waiting runner.")
 	}
 	approve(t, page, id, "Waiting replay fixture")
 	unblock()
@@ -124,7 +124,7 @@ func testWaitingApproval(t *testing.T) {
 	standing := waitForCommand(t, leg, stateAction, 0)
 	waitForResult(t, leg, standing, commandDone)
 	waitForStoredResult(t, db, standing, "done")
-	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	// After approval the stream sends Facts 3, HarnessesFound 4 and an empty
 	// AgentStarts 5 above the two retained reports.
 	fresh := waitForFreshAgentStarts(t, leg, 2)

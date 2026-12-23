@@ -29,7 +29,7 @@ import (
 // The fixture of the paired checks H1 to H8, H13 to H15, H17 and H18 of stage 2, part 10: guardrail
 // files and harness settings (docs/specs/2026-12-02-guardrail-files-design.md, "How part 10 is
 // proven done"). The real server runs against a real PostgreSQL and the server's test OpenBao. The
-// machine is a real client behind a relay of its own, with the stand-in of testdata/stand-in as
+// machine is a real runner behind a relay of its own, with the stand-in of testdata/stand-in as
 // Claude Code and as Codex. Every start of the stand-in reports its harness folder with each file,
 // its environment and the setting sources of its session (testdata/stand-in/agentfiles.go), and the
 // journal holds the opening request with its system prompt. No check runs a real harness.
@@ -117,14 +117,14 @@ type filesFixture struct {
 	m     *filesMachine
 }
 
-// filesMachine is one real client behind its own relay, on which Claude Code and Codex are found.
+// filesMachine is one real runner behind its own relay, on which Claude Code and Codex are found.
 type filesMachine struct {
 	f       *filesFixture
 	id      string
 	opts    runnertest.Options
 	log     *rawLog
 	relay   *relay
-	run     *runningClient
+	run     *runningRunner
 	link    *filesLink
 	home    string
 	scripts string
@@ -138,7 +138,7 @@ type filesMachine struct {
 	failed   bool
 	// plan gives the turns of a start, or nil for the default answer to each prompt.
 	plan func(startID string, start *linkv1.StartAgent) [][]sprintSevenAction
-	// onStart runs before the client receives a start.
+	// onStart runs before the runner receives a start.
 	onStart func(startID string, start *linkv1.StartAgent)
 }
 
@@ -203,12 +203,12 @@ func (f *filesFixture) addFilesMachine(t *testing.T, name string) *filesMachine 
 	tools.ScriptDirectory = m.scripts
 	attachSprintFiveRunner(&m.opts, tools)
 	approve(t, f.page, m.id, name)
-	m.run = startClient(t, m.opts)
-	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	m.run = startRunner(t, m.opts)
+	waitForClient(t, f.page, m.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	return m
 }
 
-// beforeReply writes the stand-in's configuration of a start before the client receives it.
+// beforeReply writes the stand-in's configuration of a start before the runner receives it.
 func (m *filesMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse) bool {
 	command := frame.GetCommand()
 	start := command.GetStartAgent()
@@ -288,7 +288,7 @@ func (m *filesMachine) writeDescription(t *testing.T) {
 func (m *filesMachine) rescan(t *testing.T) {
 	t.Helper()
 	m.writeDescription(t)
-	if _, err := m.f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: m.id})); err != nil {
+	if _, err := m.f.page.ScanRunnerHarnesses(t.Context(), keyed(&webv1.ScanRunnerHarnessesRequest{Id: m.id})); err != nil {
 		t.Fatalf("The harness rescan failed (%s).", connect.CodeOf(err))
 	}
 }
@@ -308,7 +308,7 @@ func (m *filesMachine) waitChoice(t *testing.T) {
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == m.id && choice.GetHarness() == "claude" && choice.GetSignInId() != "" && choice.Result != nil &&
+			return choice.GetRunnerId() == m.id && choice.GetHarness() == "claude" && choice.GetSignInId() != "" && choice.Result != nil &&
 				choice.GetDescription().GetSignedIn()
 		})
 	})
@@ -432,12 +432,12 @@ func (m *filesMachine) startsOf(agentID string) int {
 	return count
 }
 
-// agentHome is the agent's own harness folder in the client's state folder.
+// agentHome is the agent's own harness folder in the runner's state folder.
 func (m *filesMachine) agentHome(agentID string) string {
 	return filepath.Join(m.opts.StateDir, "harness-homes", agentID)
 }
 
-// ownedDigest is a digest of the paths that the client owns in an agent's Claude Code folder, with
+// ownedDigest is a digest of the paths that the runner owns in an agent's Claude Code folder, with
 // their names, modes and contents (rule 25).
 func (m *filesMachine) ownedDigest(t *testing.T, agentID string) string {
 	t.Helper()
@@ -482,7 +482,7 @@ func (m *filesMachine) createProject(t *testing.T, repositoryID, goal, harness s
 	var project, lead string
 	waitFor(t, filesWait, "the machine to accept the project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-			ClientId: m.id, RepositoryId: repositoryID, Goal: goal, Harness: harness, ModelId: &model, EffortId: new("medium")}))
+			RunnerId: m.id, RepositoryId: repositoryID, Goal: goal, Harness: harness, ModelId: &model, EffortId: new("medium")}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
 		}
@@ -621,7 +621,7 @@ func (f *filesFixture) waitSetup(t *testing.T, agentID, startID string) *webv1.G
 }
 
 // waitRepositoryFile waits until the Setup of an agent's start names its repository file, which the
-// client reports after the session opened, and returns it.
+// runner reports after the session opened, and returns it.
 func (f *filesFixture) waitRepositoryFile(t *testing.T, agentID, startID string) *webv1.RepositoryFile {
 	t.Helper()
 	var file *webv1.RepositoryFile
@@ -746,7 +746,7 @@ func (m *filesMachine) requireCall(t *testing.T, startID, name string) {
 }
 
 // requireNoValue fails when a table of the database, a log of either program, a file of the
-// client's state folder, or a thread holds any form of a secret's value.
+// runner's state folder, or a thread holds any form of a secret's value.
 func (f *filesFixture) requireNoValue(t *testing.T, value string, agents ...string) {
 	t.Helper()
 	forms := signInForms(value)
@@ -774,7 +774,7 @@ WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'informat
 		t.Error("The server's log holds a form of the secret's value.")
 	}
 	if holds([]byte(f.m.log.String())) {
-		t.Error("The client's log holds a form of the secret's value.")
+		t.Error("The runner's log holds a form of the secret's value.")
 	}
 	_ = filepath.WalkDir(f.m.opts.StateDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
@@ -782,7 +782,7 @@ WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'informat
 		}
 		if data, err := os.ReadFile(path); err == nil && holds(data) {
 			rel, _ := filepath.Rel(f.m.opts.StateDir, path)
-			t.Errorf("The client's file %s holds a form of the secret's value.", rel)
+			t.Errorf("The runner's file %s holds a form of the secret's value.", rel)
 		}
 		return nil
 	})

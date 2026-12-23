@@ -22,12 +22,12 @@ import (
 )
 
 type watchDeadlineProbe struct {
-	webrpc.UnimplementedClientServiceHandler
+	webrpc.UnimplementedRunnerServiceHandler
 }
 
-func (watchDeadlineProbe) WatchClients(ctx context.Context, _ *connect.Request[webv1.WatchClientsRequest], stream *connect.ServerStream[webv1.WatchClientsResponse]) error {
+func (watchDeadlineProbe) WatchRunners(ctx context.Context, _ *connect.Request[webv1.WatchRunnersRequest], stream *connect.ServerStream[webv1.WatchRunnersResponse]) error {
 	return transport.Send(ctx, func() error {
-		return stream.Send(&webv1.WatchClientsResponse{Change: &webv1.WatchClientsResponse_RemovedId{RemovedId: "watch probe"}})
+		return stream.Send(&webv1.WatchRunnersResponse{Change: &webv1.WatchRunnersResponse_RemovedId{RemovedId: "watch probe"}})
 	})
 }
 
@@ -72,23 +72,23 @@ func TestRouterWrapsLongStreams(t *testing.T) {
 	client := &http.Client{Transport: &http.Transport{Protocols: protocols}}
 	t.Cleanup(client.CloseIdleConnections)
 
-	t.Run("WatchClients", func(t *testing.T) {
+	t.Run("WatchRunners", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		web := webrpc.NewClientServiceClient(client, server.URL)
-		req := connect.NewRequest(&webv1.WatchClientsRequest{})
+		web := webrpc.NewRunnerServiceClient(client, server.URL)
+		req := connect.NewRequest(&webv1.WatchRunnersRequest{})
 		req.Header().Set("Cookie", (&http.Cookie{Name: auth.CookieName, Value: token}).String())
-		stream, err := web.WatchClients(ctx, req)
+		stream, err := web.WatchRunners(ctx, req)
 		if err != nil {
-			t.Fatalf("Opening the WatchClients probe failed: %v", err)
+			t.Fatalf("Opening the WatchRunners probe failed: %v", err)
 		}
 		defer stream.Close()
 		if !stream.Receive() || stream.Msg().GetRemovedId() != "watch probe" {
-			t.Fatalf("The WatchClients deadline probe got %v with %v, want the probe's streamed response.", stream.Msg(), stream.Err())
+			t.Fatalf("The WatchRunners deadline probe got %v with %v, want the probe's streamed response.", stream.Msg(), stream.Err())
 		}
 		if stream.Receive() || stream.Err() != nil {
-			t.Fatalf("The WatchClients deadline probe did not close successfully: %v", stream.Err())
+			t.Fatalf("The WatchRunners deadline probe did not close successfully: %v", stream.Err())
 		}
 	})
 

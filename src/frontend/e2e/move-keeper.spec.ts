@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentFailureReason, AgentRole, AgentService, AgentState, HarnessDescriptionFailure, type AgentSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, type ApproveRunnerRequest, type RunnerSchema } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -12,19 +12,19 @@ import { serveWebsite, test } from './support/repository-server';
 import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
-const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true,
+const machine = { id: 'machine', name: 'Build machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true,
   harnesses: [{ harness: 'claude', version: '2.4.1' }] };
-const pending = { id: machine.id, name: 'build-box', state: ClientState.WAITING_FOR_APPROVAL };
-const folder = { id: 'folder', clientId: machine.id, resolvedPath: '/fixture/repository' };
+const pending = { id: machine.id, name: 'build-box', state: RunnerState.WAITING_FOR_APPROVAL };
+const folder = { id: 'folder', runnerId: machine.id, resolvedPath: '/fixture/repository' };
 const repository = { id: 'repo', name: 'Repository', mainBranch: 'main', folders: [folder] };
 const agent: MessageInitShape<typeof AgentSchema> = {
-  id: 'lead', name: 'Repository agent', projectId: 'project', clientId: machine.id,
+  id: 'lead', name: 'Repository agent', projectId: 'project', runnerId: machine.id,
   role: AgentRole.REPOSITORY_AGENT, harness: 'claude', state: AgentState.FAILED, threadRevision: 1n,
   signInId: 'account', failure: { beforeStart: true, reason: AgentFailureReason.OTHER },
 };
 const project = {
   id: 'project', kind: ProjectKind.REPOSITORY, name: repository.name, repositoryId: repository.id,
-  folderId: folder.id, clientId: machine.id, leadAgentId: agent.id,
+  folderId: folder.id, runnerId: machine.id, leadAgentId: agent.id,
 };
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -34,9 +34,9 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function open(page: Page, website: string, path: string, firstRun = false) {
   const site = await serveWebsite(website);
-  const approvals: ApproveClientRequest[] = [];
-  let approve!: (value: MessageInitShape<typeof ClientSchema>) => void;
-  const approval = new Promise<MessageInitShape<typeof ClientSchema>>((resolve) => { approve = resolve; });
+  const approvals: ApproveRunnerRequest[] = [];
+  let approve!: (value: MessageInitShape<typeof RunnerSchema>) => void;
+  const approval = new Promise<MessageInitShape<typeof RunnerSchema>>((resolve) => { approve = resolve; });
   const server = await serveAgentServer({
     pageOrigin: site.origin, tls: true,
     routes(router) {
@@ -48,15 +48,15 @@ async function open(page: Page, website: string, path: string, firstRun = false)
         yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: !firstRun } }] } } };
         await untilAborted(signal);
       });
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [firstRun ? pending : machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [firstRun ? pending : machine] } } };
         if (firstRun) {
           const saved = await Promise.race([approval, untilAborted(signal)]);
           if (saved) yield { change: { case: 'saved', value: saved } };
         }
         await untilAborted(signal);
       });
-      router.rpc(ClientService.method.approveClient, (body) => {
+      router.rpc(RunnerService.method.approveRunner, (body) => {
         approvals.push(body);
         approve({ ...machine, name: body.name });
         return {};
@@ -79,7 +79,7 @@ async function open(page: Page, website: string, path: string, firstRun = false)
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: firstRun ? [] : [{
-          id: 'machine-claude', clientId: machine.id, harness: 'claude', result: { case: 'failure', value: HarnessDescriptionFailure.SIGNED_OUT },
+          id: 'machine-claude', runnerId: machine.id, harness: 'claude', result: { case: 'failure', value: HarnessDescriptionFailure.SIGNED_OUT },
         }] } } };
         await untilAborted(signal);
       });
@@ -111,7 +111,7 @@ test('a repository agent start failure without an account refusal shows its reas
     }
     const state = page.locator('.composer-state');
     await expect(state).toContainText('Repository agent errored while starting.');
-    await expect(state).toContainText('The client could not start the agent.');
+    await expect(state).toContainText('The runner could not start the agent.');
     await expect(state.getByRole('button', { name: /^Sign in on / })).toHaveCount(0);
     await expect(state.getByRole('button', { name: 'Resume', ...exact })).toBeVisible();
   } finally {

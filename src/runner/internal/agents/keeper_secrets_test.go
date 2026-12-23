@@ -27,7 +27,7 @@ func keeperSecretsList(count, size int) []string {
 	return values
 }
 
-// Issue 1868: a list of secrets above one keeper frame reaches a keeper whole when the client
+// Issue 1868: a list of secrets above one keeper frame reaches a keeper whole when the runner
 // attaches it. The Attach carries what fits, and FilterSecrets frames carry the rest.
 func TestKeeperAttachGivesAListAboveOneFrame(t *testing.T) {
 	t.Parallel()
@@ -103,7 +103,7 @@ func TestKeeperAttachGivesAListAboveOneFrame(t *testing.T) {
 	}
 }
 
-// Issue 1868: the client gives an attached keeper only the secrets that it does not have yet, each
+// Issue 1868: the runner gives an attached keeper only the secrets that it does not have yet, each
 // frame within the limit, however long the list grows.
 func TestKeeperSecretsTravelInFrames(t *testing.T) {
 	t.Parallel()
@@ -164,7 +164,7 @@ func TestKeeperReportScreenedAgainWithTheCurrentList(t *testing.T) {
 		return uint64(len(numbered)), nil
 	}
 	link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{AgentId: "agent-rotated", StartId: "start-rotated"}, 0)
-	l := newLead("agent-rotated", "start-rotated", "run-client")
+	l := newLead("agent-rotated", "start-rotated", "run-runner")
 	l.keeper, l.kept = link, true
 	r := &Runner{
 		ctx: t.Context(), dir: t.TempDir(), leads: map[string]*lead{l.id: l},

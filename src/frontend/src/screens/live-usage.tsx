@@ -23,9 +23,9 @@ import { t } from '../texts';
 
 // ---- names --------------------------------------------------------------------------------
 const harnessName = (harness: string): string => HARNESSES[harness]?.name || harness;
-const machineName = (s: State, clientId: string): string => s.machines.find((m) => m.id === clientId)?.name || clientId;
+const machineName = (s: State, runnerId: string): string => s.machines.find((m) => m.id === runnerId)?.name || runnerId;
 /** The name of an account: its harness and its machine. */
-export const accountName = (s: State, a: AccountView): string => t('usage.live.account_on_machine', { harness: harnessName(a.harness), machine: machineName(s, a.clientId) });
+export const accountName = (s: State, a: AccountView): string => t('usage.live.account_on_machine', { harness: harnessName(a.harness), machine: machineName(s, a.runnerId) });
 
 /** The name of a window: its length, or the provider's key when the length is unknown, and its model. */
 export function windowName(l: LimitView): string {
@@ -143,7 +143,7 @@ function Limits({ a, now }: { a: AccountView; now: number }) {
 // part 6, rule 48). The row names the sign-in when the account view carries its identifier.
 function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountView[]; totals: GetUsageResponse | null; target: string | null; now: number }) {
   const signIns = useSignIns(captureSession()).rows;
-  const rowName = (a: AccountView): string => signIns.find((x) => x.id === a.signInId)?.name ?? machineName(s, a.clientId);
+  const rowName = (a: AccountView): string => signIns.find((x) => x.id === a.signInId)?.name ?? machineName(s, a.runnerId);
   const byAccount = new Map((totals?.groups ?? []).map((g) => [g.key, g.amount]));
   const whole = totals?.periodTotal?.tokens ?? 0n;
   const harnesses = [...new Set([...Object.keys(HARNESSES), ...rows.map((r) => r.harness)])].filter((h) => rows.some((r) => r.harness === h));
@@ -156,7 +156,7 @@ function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountVie
       <thead><tr><th>{t('usage.accounts.account')}</th><th>{t('usage.live.plan_limits')}</th><th class="num">{t('usage.accounts.tokens')}</th><th>{t('usage.live.token_share')}</th><th class="num">{t('usage.accounts.api_price')}</th></tr></thead>
       <tbody>
         {harnesses.map((harness) => {
-          const own = rows.filter((r) => r.harness === harness).sort((a, b) => machineName(s, a.clientId).localeCompare(machineName(s, b.clientId)));
+          const own = rows.filter((r) => r.harness === harness).sort((a, b) => machineName(s, a.runnerId).localeCompare(machineName(s, b.runnerId)));
           // The turns of an account whose identity is unknown are keyed by its row.
           const sum = own.reduce((n, r) => n + (byAccount.get(r.accountId || r.id)?.tokens ?? 0n), 0n);
           return [<tr key={harness} class="usg-group">

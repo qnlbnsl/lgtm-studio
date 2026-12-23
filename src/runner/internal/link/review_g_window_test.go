@@ -70,7 +70,7 @@ func TestReviewGUnacknowledgedEventWindow(t *testing.T) {
 		// Pass the original silence deadline while keeping all events unacknowledged.
 		time.Sleep(streamSilence - reportInterval + time.Nanosecond)
 		requireEmpty(t, leg.closed, "The original stream closed after the heartbeat acknowledgement and command.")
-		requireEmpty(t, f.peer.opens, "The client opened another stream while the event window was full.")
+		requireEmpty(t, f.peer.opens, "The runner opened another stream while the event window was full.")
 		if len(events) != wantEvents {
 			t.Errorf("The peer received %d events without an event acknowledgement, want %d.", len(events), wantEvents)
 		}

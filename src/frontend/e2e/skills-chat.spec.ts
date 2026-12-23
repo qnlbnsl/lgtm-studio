@@ -2,7 +2,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentFilesService } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState, type CreateChatRequest } from '@lgtm/api/chats';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInMachineState, SignInService } from '@lgtm/api/signins';
@@ -15,10 +15,10 @@ const wait = (signal: AbortSignal) => new Promise<void>((done) => signal.addEven
 test.use({ ignoreHTTPSErrors: true });
 test('Skills chat sends only selected excerpts and keeps its own history after a rename', async ({ page, website }) => {
   const web = await serveWebsite(website);
-  const clientId = 'machine';
+  const runnerId = 'machine';
   const signInId = 'account';
   const scope = ChatScope.GLOBAL;
-  const chat = { id: 'created', agentId: 'organizer', title: 'Skills · review', state: ChatState.OPEN, scope, clientId, skillsLevel: 'global' };
+  const chat = { id: 'created', agentId: 'organizer', title: 'Skills · review', state: ChatState.OPEN, scope, runnerId, skillsLevel: 'global' };
   const history = [
     { ...chat, id: 'ordinary', agentId: 'other', skillsLevel: '', title: 'Ordinary chat' },
     { ...chat, id: 'elsewhere', agentId: 'different', skillsLevel: 'r:other', title: 'Other level' },
@@ -32,8 +32,8 @@ test('Skills chat sends only selected excerpts and keeps its own history after a
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService, AgentService, AgentFilesService, ChatService, SignInService].map((service) => service.typeName),
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [{ id: clientId, name: 'Desktop', state: ClientState.ONLINE }] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [{ id: runnerId, name: 'Desktop', state: RunnerState.ONLINE }] } } };
         await wait(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -45,18 +45,18 @@ test('Skills chat sends only selected excerpts and keeps its own history after a
         await wait(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { agents: [{ id: chat.agentId, chatId: chat.id, clientId, harness: 'codex',
+        yield { change: { case: 'all', value: { agents: [{ id: chat.agentId, chatId: chat.id, runnerId, harness: 'codex',
           signInId, name: 'Organizer', state: AgentState.IDLE, threadRevision: 1n }] } } };
         await wait(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [{ id: 'codex', harness: 'codex', clientId, signInId,
+        yield { change: { case: 'all', value: { choices: [{ id: 'codex', harness: 'codex', runnerId, signInId,
           result: { case: 'description', value: { signedIn: true } } }] } } };
         await wait(signal);
       });
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{ id: signInId, harness: 'codex', name: 'Work', enabled: true,
-          machines: [{ clientId, state: SignInMachineState.WORKS, preferred: true }] }] } } };
+          machines: [{ runnerId, state: SignInMachineState.WORKS, preferred: true }] }] } } };
         await wait(signal);
       });
       router.rpc(AgentFilesService.method.watchLevel, async function* (_, { signal }) {
@@ -112,7 +112,7 @@ test('Skills chat sends only selected excerpts and keeps its own history after a
     await send.click();
     await expect(panel.getByText('Assign review to reviewers.')).toBeVisible();
     expect(launches).toHaveLength(1);
-    expect(launches[0]).toMatchObject({ scope, skillsLevel: 'global', clientId, signInId, harness: 'codex',
+    expect(launches[0]).toMatchObject({ scope, skillsLevel: 'global', runnerId, signInId, harness: 'codex',
       repositoryId: '', projectId: '', text: 'Check roles.\n\n' + context, title: chat.title });
     await expect(list.locator('option')).toHaveCount(2);
     expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

@@ -215,7 +215,7 @@ func testPairedReplayWithOccupiedPermits(t *testing.T) {
 		opts := newClient(t, new(diagnostics))
 		id := join(t, page, opts, r.address)
 		approve(t, page, id, fmt.Sprintf("Permit holder fixture %d", i+1))
-		startClient(t, opts)
+		startRunner(t, opts)
 		receive(t, r.legs, "the holder's stream")
 		hold := receive(t, holders, "a hold inside a real server send permit")
 		if hold.machineID != id {
@@ -233,7 +233,7 @@ func testPairedReplayWithOccupiedPermits(t *testing.T) {
 	db := openObserver(t, server)
 	payload := retainedPairedEvent(t, pairedFacts(0, "permit replay fixture"))
 	seedPairedEvents(t, opts, payload, payload)
-	run := startClient(t, opts)
+	run := startRunner(t, opts)
 	leg := receive(t, r.legs, "the target replay stream")
 	receive(t, atFinal, "the target's final retained event to reach its commit seam")
 	waitForAck(t, leg, 1)
@@ -291,7 +291,7 @@ func testPairedReplayWindow(t *testing.T) {
 		events[i] = payload
 	}
 	seedPairedEvents(t, opts, events...)
-	run := startClient(t, opts)
+	run := startRunner(t, opts)
 	first := receive(t, r.legs, "the initial replay stream")
 	receive(t, held, "the first acknowledgement to be held after commit")
 	waitFor(t, 15*time.Second, "another heartbeat after the replay window filled", func() bool {

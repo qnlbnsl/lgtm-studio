@@ -63,7 +63,7 @@ export function permissionLevel(mode: string): PermissionLevel {
  */
 export type RequestOutcomeWord =
   | 'allowed' | 'denied' | 'allowed-by-rule' | 'denied-by-rule' | 'refused-by-level' | 'chosen' | 'answered'
-  | 'withdrawn' | 'turn-ended' | 'agent-ended' | 'client-restarted' | 'not-delivered' | 'no-active-turn';
+  | 'withdrawn' | 'turn-ended' | 'agent-ended' | 'runner-restarted' | 'not-delivered' | 'no-active-turn';
 
 const outcomeWords: Record<RequestOutcome, RequestOutcomeWord | undefined> = {
   [RequestOutcome.UNSPECIFIED]: undefined,
@@ -77,7 +77,7 @@ const outcomeWords: Record<RequestOutcome, RequestOutcomeWord | undefined> = {
   [RequestOutcome.WITHDRAWN]: 'withdrawn',
   [RequestOutcome.TURN_ENDED]: 'turn-ended',
   [RequestOutcome.AGENT_ENDED]: 'agent-ended',
-  [RequestOutcome.CLIENT_RESTARTED]: 'client-restarted',
+  [RequestOutcome.RUNNER_RESTARTED]: 'runner-restarted',
   [RequestOutcome.NOT_DELIVERED]: 'not-delivered',
   [RequestOutcome.NO_ACTIVE_TURN]: 'no-active-turn',
 };

@@ -275,8 +275,8 @@ func TestNativeInputTypesOnlyText(t *testing.T) {
 	}
 }
 
-// TestWriterFenceRefusesALowerFence checks that the client keeps the highest fence of each agent
-// and refuses a lower one, also after a restart of the runner.
+// TestWriterFenceRefusesALowerFence checks that the runner keeps the highest fence of each agent
+// and refuses a lower one, also after a restart of the agent supervisor.
 func TestWriterFenceRefusesALowerFence(t *testing.T) {
 	t.Parallel()
 	r := &Runner{dir: t.TempDir()}

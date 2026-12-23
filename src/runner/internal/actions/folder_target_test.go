@@ -12,13 +12,13 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
-// inWorktree names the fixture's folder as a worktree that the client made.
+// inWorktree names the fixture's folder as a worktree that the runner made.
 func inWorktree() *linkv1.FolderTarget {
 	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
 }
 
 // TestRunUsesOnlyTheFolderThatItNames holds issues 1718 and 2033 for an action run: a run without a
-// folder target, or whose attached folder holds another repository, ends errored with the client's
+// folder target, or whose attached folder holds another repository, ends errored with the runner's
 // sentence, makes no worktree from the folder and runs no Git there, also not to clean up.
 func TestRunUsesOnlyTheFolderThatItNames(t *testing.T) {
 	t.Parallel()

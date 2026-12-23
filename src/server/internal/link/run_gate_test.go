@@ -390,13 +390,13 @@ func testWaitingReplayApproval(t *testing.T) {
 	watch := machinesClient.watch(t)
 	waiting := recoverySnapshot(t, watch, m.ID)
 	closeRecoveryWatch(t, watch)
-	if waiting.GetState() != webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL ||
+	if waiting.GetState() != webv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL ||
 		waiting.GetOs() != "Waiting replay facts" || waiting.GetHarnessesScanned() || len(waiting.GetHarnesses()) != 0 {
 		t.Error("The Machines watch did not show the waiting Facts and unchanged inventory.")
 	}
 	owner := machines.NewService(f.s, nil, f.r, f.tokens).WithLink(f.state).WithCommands(f.state)
-	reply, err := owner.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: m.ID, Name: "Approved during replay"}))
-	if err != nil || reply.Msg.GetClient().GetId() != m.ID {
+	reply, err := owner.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: m.ID, Name: "Approved during replay"}))
+	if err != nil || reply.Msg.GetRunner().GetId() != m.ID {
 		t.Fatal("The fixture could not approve the machine while its final acknowledgement was held.")
 	}
 	if claims.Load() != 0 || !storetest.Scalar[bool](t, f.obs, `
@@ -747,7 +747,7 @@ func testStaleReplayAck(t *testing.T, removed bool) {
 	// The durable identity changes while the original handle is still live.
 	if removed {
 		owner := machines.NewService(f.s, nil, f.r, f.tokens).WithLink(f.state)
-		if _, err := owner.RemoveClient(t.Context(), connect.NewRequest(&webv1.RemoveClientRequest{Id: m.ID})); err != nil {
+		if _, err := owner.RemoveRunner(t.Context(), connect.NewRequest(&webv1.RemoveRunnerRequest{Id: m.ID})); err != nil {
 			t.Fatal("The fixture could not remove the machine while holding its acknowledgement.")
 		}
 	} else {

@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -80,7 +80,7 @@ func validFolderScanned(report *linkv1.FolderScanned) bool {
 	}
 	for _, repository := range report.GetRepositories() {
 		if repository == nil || !validResolvedPath(repository.GetPath()) ||
-			repository.GetName() != clientpath.Base(repository.GetPath()) ||
+			repository.GetName() != runnerpath.Base(repository.GetPath()) ||
 			!validOptionalReportText(repository.Branch, branchNameLimit) ||
 			!validOptionalReportText(repository.Remote, cloneLinkLimit) {
 			return false
@@ -99,7 +99,7 @@ func validChildrenListed(report *linkv1.ChildrenListed) bool {
 	for _, folder := range report.GetFolders() {
 		name := folder.GetName()
 		if folder == nil || !validRequiredReportText(name, childNameLimit) || name == "." || name == ".." ||
-			strings.ContainsRune(name, '/') || clientpath.Windows(report.GetResolvedPath()) && !clientpath.WindowsName(name) {
+			strings.ContainsRune(name, '/') || runnerpath.Windows(report.GetResolvedPath()) && !runnerpath.WindowsName(name) {
 			return false
 		}
 	}

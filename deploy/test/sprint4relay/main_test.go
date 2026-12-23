@@ -140,7 +140,7 @@ func TestSprintFourRelayPreservesProofAndSelectsFrames(t *testing.T) {
 		upstream.requireTraffic(t, 1, oldTraffic...)
 
 		next, _ := openLink(t, t.Context(), client, upstream, serverKey, 2)
-		// An old copy would reach the upstream before the client sends the replay.
+		// An old copy would reach the upstream before the runner sends the replay.
 		heartbeatBarrier(t, next)
 		upstream.requireTraffic(t, 2, "heartbeat")
 		sendFrame(t, next, heldEvent)

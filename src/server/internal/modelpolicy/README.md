@@ -129,10 +129,10 @@ A reply uses the original post author's saved binding.
 It cannot acquire the author's newer assignment.
 A stale queued wake is retired with a durable per-recipient refusal.
 
-## The client enforcement boundary
+## The runner enforcement boundary
 
-The command link saves independent client policy versions for agent starts and text generation.
-A client that lacks the relevant version cannot receive governed work.
+The command link saves independent runner policy versions for agent starts and text generation.
+A runner that lacks the relevant version cannot receive governed work.
 The runner validates bounded approved metadata and the fetched credential revision before the first prompt.
 It retains observed choices separately from requested choices.
 A later adapter configuration discrepancy blocks further prompts and steering.
@@ -145,7 +145,7 @@ They pin effort and disable fast mode through the program controls.
 Unknown or changed observations block prompts and completion.
 The existing native capability check still applies to the selected machine and harness.
 A configured native mode cannot silently become an Agent Client Protocol start.
-Verified model aliases use the same approved canonical mapping on the client and server.
+Verified model aliases use the same approved canonical mapping on the runner and server.
 
 An ad hoc test writer names a saved builder assignment through `paired_assignment_id`.
 The builder must have a verified process in the same project.
@@ -171,8 +171,8 @@ A duplicate refusal returns the same retry.
 An exact user grant does not transfer to a different selection.
 Diagnostic prose, timeouts, and disconnects never establish a definitive quota refusal.
 
-Governed text generation requires client policy version 2.
-The client writes a private pending receipt before execution and durably retains its screened reply and observation.
+Governed text generation requires runner policy version 2.
+The runner writes a private pending receipt before execution and durably retains its screened reply and observation.
 A reconnect reads that receipt through a nonexecuting outcome query.
 An interrupted pending receipt requires proof from the exact machine's guard journal before it becomes a terminal failure.
 Missing or unreadable cleanup evidence keeps the outcome uncertain.

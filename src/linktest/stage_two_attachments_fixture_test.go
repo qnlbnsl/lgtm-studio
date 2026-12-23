@@ -22,7 +22,7 @@ const (
 )
 
 // attachmentFaults maps an upload identifier to whether its first returned part was changed.
-// The hook runs after the server answered the authenticated read and before the client gets it.
+// The hook runs after the server answered the authenticated read and before the runner gets it.
 var attachmentFaults sync.Map
 
 func (r *relay) ReadAttachment(ctx context.Context, call *connect.Request[linkv1.ReadAttachmentRequest]) (*connect.Response[linkv1.ReadAttachmentResponse], error) {

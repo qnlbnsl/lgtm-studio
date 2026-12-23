@@ -182,7 +182,7 @@ export interface Picker {
 export function usePicker({ s, scope, machine, workspace, active, initialTab }: {
   s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string; active: boolean; initialTab?: Picker['tab'];
 }): Picker {
-  const clientId = machine?.id ?? '';
+  const runnerId = machine?.id ?? '';
   const machineName = machine?.name ?? t('repositories.tracking.the_machine');
   const sample = scope?.url === SAMPLE;
   const [tab, setTab] = useState<Picker['tab']>(initialTab ?? 'folders');
@@ -200,8 +200,8 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
   const [nameEdited, setNameEdited] = useState(false);
   const [dest, setDest] = useState(workspace);
   const [tree, setTree] = useState<Record<string, TreeListing>>({});
-  const currentClient = useRef(clientId);
-  currentClient.current = clientId;
+  const currentRunner = useRef(runnerId);
+  currentRunner.current = runnerId;
   const life = useRef(new AbortController());
   useEffect(() => () => life.current.abort(), []);
   const signal = () => AbortSignal.any([life.current.signal, ...(scope ? [scope.signal] : [])]);
@@ -211,20 +211,20 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
   // The Studio folder is scanned once the step opens. Another machine starts over.
   const scanned = useRef('');
   useEffect(() => {
-    if (!active || !scope || !clientId || machine?.status !== 'online' || scanned.current === clientId) return;
-    scanned.current = clientId;
+    if (!active || !scope || !runnerId || machine?.status !== 'online' || scanned.current === runnerId) return;
+    scanned.current = runnerId;
     setRoots([{ typed: workspace, loading: true }]); setScanError(''); setDest(workspace); setTree({}); setPicked(new Map());
-    scanFolders(clientId, [workspace], reader()).then(
+    scanFolders(runnerId, [workspace], reader()).then(
       (reply) => {
-        if (currentClient.current !== clientId || !scope.isCurrent()) return;
+        if (currentRunner.current !== runnerId || !scope.isCurrent()) return;
         const result = reply.folders[0];
         if (!result) return setRoots([{ typed: workspace, loading: false, error: folderRejected }]);
         // A scanned folder selects nothing, as the owner decided on 2026-12-07, so the person chooses each repository.
         setRoots([{ typed: workspace, loading: false, result, ...(result.refusal !== FolderScanRefusal.UNSPECIFIED && { error: folderScanRefusal(result.refusal, workspace, machineName) }) }]);
       },
-      (error) => { if (currentClient.current === clientId && scope.isCurrent()) setRoots([{ typed: workspace, loading: false, error: failed(error) }]); },
+      (error) => { if (currentRunner.current === runnerId && scope.isCurrent()) setRoots([{ typed: workspace, loading: false, error: failed(error) }]); },
     );
-  }, [active, scope, clientId, workspace, machine?.status]);
+  }, [active, scope, runnerId, workspace, machine?.status]);
 
   const toggle = (pick: RepoPick, on?: boolean) => setPicked((now) => {
     const next = new Map(now);
@@ -235,10 +235,10 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
     const path = trimPath(typed);
     if (!path) return t('setup.folders.enter_a_folder');
     if (roots.some((r) => r.typed === path)) return t('setup.folders.already_listed', { path });
-    if (!scope || !clientId) return folderRejected;
+    if (!scope || !runnerId) return folderRejected;
     try {
-      const reply = await scanFolders(clientId, [path], reader());
-      if (currentClient.current !== clientId || !scope.isCurrent()) return folderRejected;
+      const reply = await scanFolders(runnerId, [path], reader());
+      if (currentRunner.current !== runnerId || !scope.isCurrent()) return folderRejected;
       const result = reply.folders[0];
       if (!result) return folderRejected;
       if (result.refusal !== FolderScanRefusal.UNSPECIFIED) return folderScanRefusal(result.refusal, path, machineName);
@@ -335,9 +335,9 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
 
   // ---- Git link
   const listTree = async (path: string): Promise<TreeListing> => {
-    if (!scope || !clientId) return { loading: false, error: folderRejected };
+    if (!scope || !runnerId) return { loading: false, error: folderRejected };
     try {
-      const reply = await listFolders(clientId, path, reader());
+      const reply = await listFolders(runnerId, path, reader());
       if (reply.refusal !== FolderScanRefusal.UNSPECIFIED) return { loading: false, error: folderScanRefusal(reply.refusal, path, machineName) };
       return { loading: false, resolved: reply.resolvedPath, children: reply.folders.map((f) => ({ name: f.name, isRepository: f.isRepository })) };
     } catch (error) {
@@ -349,7 +349,7 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
     setTree((now) => ({ ...now, [path]: { loading: true } }));
     void listTree(path).then((listing) => setTree((now) => ({ ...now, [path]: listing })));
   };
-  useEffect(() => { if (active && tab === 'link') { open(dest); } }, [active, tab, dest, clientId]);
+  useEffect(() => { if (active && tab === 'link') { open(dest); } }, [active, tab, dest, runnerId]);
   const choose = async (typed: string): Promise<string> => {
     const path = trimPath(typed);
     if (!/^(~|\/)/.test(path)) return t('auth.check_path.use_a_full_path_such_as');
@@ -381,9 +381,9 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
 }
 
 /** True when Studio already has the scanned repository on the machine. */
-function inStudio(s: State, clientId: string, r: { path: string; repositoryId?: string }): boolean {
+function inStudio(s: State, runnerId: string, r: { path: string; repositoryId?: string }): boolean {
   if (r.repositoryId) return true;
-  return s.repos.some((repo) => repo.folders[clientId] === r.path || (repo.folderRecords ?? []).some((f) => f.clientId === clientId && f.resolvedPath === r.path));
+  return s.repos.some((repo) => repo.folders[runnerId] === r.path || (repo.folderRecords ?? []).some((f) => f.runnerId === runnerId && f.resolvedPath === r.path));
 }
 
 // ---- the repository step --------------------------------------------------------------------------------------
@@ -450,13 +450,13 @@ const FILTER_FROM = 8;
 function FoldersTab({ s, p, machine }: { s: State; p: Picker; machine: Machine | undefined }) {
   const [picking, setPicking] = useState(false);
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const clientId = machine?.id ?? '';
+  const runnerId = machine?.id ?? '';
   return <>
     {p.roots.map((root) => {
       const list = root.result?.repositories ?? [];
       const filter = (filters[root.typed] ?? '').trim().toLowerCase();
       const shown = filter ? list.filter((r) => (r.name + '\n' + shownPath(r.path, root.result!)).toLowerCase().includes(filter)) : list;
-      const free = root.result ? list.filter((r) => !inStudio(s, clientId, r)).map((r) => folderRepoPick(r, root.result!)) : [];
+      const free = root.result ? list.filter((r) => !inStudio(s, runnerId, r)).map((r) => folderRepoPick(r, root.result!)) : [];
       const visible = new Set(shown.map((r) => 'folder:' + r.path));
       const freeShown = free.filter((pick) => visible.has(pick.key));
       const chosen = free.filter((pick) => p.picked.has(pick.key)).length;
@@ -481,7 +481,7 @@ function FoldersTab({ s, p, machine }: { s: State; p: Picker; machine: Machine |
           : <div class={cx('gs-pick', list.length > FILTER_FROM && 'long')} role="group" aria-label={root.typed}>
             {shown.map((r) => {
               const pick = folderRepoPick(r, root.result!);
-              const here = inStudio(s, clientId, r);
+              const here = inStudio(s, runnerId, r);
               const on = !here && p.picked.has(pick.key);
               const details = r.detailsUnavailable ? [t('setup.folders.details_unavailable')]
                 : [r.branch ?? t('setup.folders.detached'), r.clean ? t('setup.folders.clean') : t('setup.folders.changed')];
@@ -506,10 +506,10 @@ const folderRepoPick = (r: ScannedFolder['repositories'][number], root: ScannedF
 
 function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine: Machine | undefined; workspace: string }) {
   const { gh } = p;
-  const clientId = machine?.id ?? '';
+  const runnerId = machine?.id ?? '';
   // A repository is on this machine when Studio has its folder there, or when a scanned folder has its remote.
   const scannedRemotes = useMemo(() => new Set(p.roots.flatMap((r) => r.result?.repositories ?? []).flatMap((r) => r.remote ? [remoteKey(r.remote)] : [])), [p.roots]);
-  const onMachine = (r: GitHubRepositoryRow) => (r.repositoryId && s.repos.some((x) => x.id === r.repositoryId && !!x.folders[clientId]))
+  const onMachine = (r: GitHubRepositoryRow) => (r.repositoryId && s.repos.some((x) => x.id === r.repositoryId && !!x.folders[runnerId]))
     || scannedRemotes.has(remoteKey(r.httpsLink)) || scannedRemotes.has(remoteKey(r.sshLink));
   const [failedCopy, setFailedCopy] = useState<string>();
   const [copying, setCopying] = useState(false);
@@ -663,7 +663,7 @@ export function useAdding({ s, scope, machine, workspace }: {
   s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string;
 }) {
   const [rows, setRows] = useState<AddRow[]>([]);
-  const clientId = machine?.id ?? '';
+  const runnerId = machine?.id ?? '';
   const machineName = machine?.name ?? t('repositories.tracking.the_machine');
   const sample = scope?.url === SAMPLE;
   const patch = (key: string, change: Partial<AddRow>) => setRows((now) => now.map((r) => r.pick.key === key ? { ...r, ...change } : r));
@@ -676,9 +676,9 @@ export function useAdding({ s, scope, machine, workspace }: {
         const id = act.slug(pick.name);
         update((st) => {
           const known = st.repos.find((r) => r.id === id);
-          if (known) known.folders[clientId] = path;
+          if (known) known.folders[runnerId] = path;
           else st.repos.push({ id, name: pick.name, prefix: sampleIdentifiers.trackRepository(pick.name), main: pick.kind === 'folder' ? pick.branch ?? 'main' : 'main',
-            remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), sampleImport: { state: 'new' }, folders: { [clientId]: path } });
+            remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), sampleImport: { state: 'new' }, folders: { [runnerId]: path } });
           st.expanded['repo:' + (known ? known.id : id)] = true;
         });
         patch(pick.key, { phase: pick.kind === 'folder' ? 'added' : 'cloned', repositoryId: id, path });
@@ -686,7 +686,7 @@ export function useAdding({ s, scope, machine, workspace }: {
       if (pick.kind === 'folder' || !scope) { finish(); return; }
       const projects = scope.clients.projects;
       void projects.trackRepository({ link: pick.link }, { signal: scope.signal }).then((reply) => projects.setUpRepository({
-        repositoryId: reply.repository?.id ?? '', clientId,
+        repositoryId: reply.repository?.id ?? '', runnerId,
         ...(pick.name !== reply.repository?.name && { name: pick.name }),
         ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
       }, { signal: scope.signal })).then(
@@ -701,21 +701,21 @@ export function useAdding({ s, scope, machine, workspace }: {
     const isCurrent = () => scope.isCurrent();
     try {
       if (pick.kind === 'folder') {
-        const reply = await addRepository(folderIntent({ procedure: 'add', clientId, path: pick.path }), { client: scope.clients.projects, signal: scope.signal, isCurrent });
+        const reply = await addRepository(folderIntent({ procedure: 'add', runnerId, path: pick.path }), { client: scope.clients.projects, signal: scope.signal, isCurrent });
         if (!reply) return;
         if (!reply.repository?.id) return patch(pick.key, { phase: 'failed', text: folderRejected });
         return patch(pick.key, { phase: 'added', repositoryId: reply.repository.id });
       }
       const repository = await trackRepository(scope, pick.link);
       if (!repository) return patch(pick.key, { phase: 'failed', text: folderRejected });
-      if (repository.folders.some((f) => f.clientId === clientId)) return patch(pick.key, { phase: 'added', repositoryId: repository.id });
+      if (repository.folders.some((f) => f.runnerId === runnerId)) return patch(pick.key, { phase: 'added', repositoryId: repository.id });
       await setUpRepository(scope, {
-        repositoryId: repository.id, clientId,
+        repositoryId: repository.id, runnerId,
         ...(pick.name !== repository.name && { name: pick.name }),
         ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
       });
       patch(pick.key, { phase: 'cloning', repositoryId: repository.id });
-      await waitForClone(scope, repository, clientId);
+      await waitForClone(scope, repository, runnerId);
     } catch (error) {
       if (expireSession(scope, error)) return;
       patch(pick.key, { phase: 'failed', text: pick.kind === 'folder' ? folderFailure(error).text : actionText(error) });
@@ -747,7 +747,7 @@ export function useAdding({ s, scope, machine, workspace }: {
     if (!repo) return row;
     const setup = repoTracking(repo).setup;
     if (setup?.state === 'failed') return { ...row, phase: 'failed', text: cloneFailure(setup.failure, row.pick.name, machineName) };
-    const folder = repo.folders[clientId];
+    const folder = repo.folders[runnerId];
     return folder ? { ...row, phase: 'cloned', path: folder } : row;
   });
   const running = shown.some((r) => r.phase === 'adding' || r.phase === 'queued' || r.phase === 'cloning');

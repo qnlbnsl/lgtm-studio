@@ -578,7 +578,7 @@ func callError(failure *linkv1.CallError) error {
 // which holds the lock of the agent's machine. The path must be labelled "Personal" in the agent's
 // repository. The first call stores a permission request of the action "Personal file" and tells
 // the agent that the owner was asked; the owner's answer reaches the agent as a message. The next
-// call after "Allow once" returns the path in copy_path, once, and the client copies that file into
+// call after "Allow once" returns the path in copy_path, once, and the runner copies that file into
 // the agent's attachment folder and returns the copy's path in its place. The next call after
 // "Deny" returns a refusal, once. A request that closed without the owner's answer is asked again.
 func (s *Service) RequestPersonalFile(ctx context.Context, tx *store.Tx, machineID, agentID string, req *linkv1.RequestPersonalFileRequest) (*linkv1.RequestPersonalFileResult, error) {

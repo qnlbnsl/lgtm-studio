@@ -11,7 +11,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// This check starts a paired server and client and downloads the published artifact actions.
+// This check starts a paired server and runner and downloads the published artifact actions.
 func TestWorkflowCompatibilityAcrossTheLink(t *testing.T) {
 	t.Parallel()
 	restFRequireRunner(t)

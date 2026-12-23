@@ -1,7 +1,7 @@
 import { modelOptions } from '../model-options';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentState, type Agent, type ContextUse, type HarnessChoice } from '@lgtm/api/agents';
-import type { Client, WatchClientsResponse } from '@lgtm/api/clients';
+import type { Runner, WatchRunnersResponse } from '@lgtm/api/runners';
 import { ProjectKind, type Project } from '@lgtm/api/projects';
 import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
@@ -25,7 +25,7 @@ interface AgentRecords {
   /** Whether an attempt of the agents watch has delivered a snapshot in this binding. */
   agentsSeen: boolean;
   choices: Map<string, HarnessChoice>;
-  machines: Map<string, Client>;
+  machines: Map<string, Runner>;
 }
 
 let binding: AgentRecords | undefined;
@@ -116,7 +116,7 @@ export function repositoryAgentOf(s: State, repoId: string): RepositoryAgent | u
 }
 
 /** The machine and the worktree of an agent, as the agents watch last sent them. */
-export interface AgentPlace { clientId: string; branch?: string; worktreePath?: string }
+export interface AgentPlace { runnerId: string; branch?: string; worktreePath?: string }
 export const placeOf = (agent: DisplayAgent): AgentPlace => agent as DisplayAgent & AgentPlace;
 
 /**
@@ -132,7 +132,7 @@ export function contextPercent(use: ContextUse | undefined, target?: number): nu
 function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
   return {
     id: agent.id, project: agent.projectId, team: agent.teamId || null, role, name: agent.name,
-    harness: agent.harness, subscription: JSON.stringify([agent.clientId, agent.harness]),
+    harness: agent.harness, subscription: JSON.stringify([agent.runnerId, agent.harness]),
     model: agent.modelId ?? '', effort: agent.effortId ?? null, permission: PERMISSION_MODES[agent.permissionLevel - 1] ?? '',
     // The screens read a null share as no reading, as they do in the live mode.
     state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: contextPercent(agent.context, agent.contextTarget?.tokens) as number,
@@ -142,7 +142,7 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
     ...(agent.terminalDialog !== undefined && agent.terminalDialogSince && { dialog: agent.terminalDialog, dialogSince: timestampMs(agent.terminalDialogSince) }),
-    clientId: agent.clientId,
+    runnerId: agent.runnerId,
     ...(agent.branch && { branch: agent.branch }),
     ...(agent.worktreePath && { worktreePath: agent.worktreePath }),
   };
@@ -200,9 +200,9 @@ export function projectAgentRecords(s: State): void {
       continue;
     }
     if (lead.role !== AgentRole.PROJECT_LEAD && !(removedRepositoryName && lead.role === AgentRole.REPOSITORY_AGENT)) continue;
-    const folder = repo?.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
+    const folder = repo?.folderRecords?.find((f) => f.id === project.folderId && f.runnerId === project.runnerId);
     projects.push({
-      id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.clientId, name: project.name,
+      id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.runnerId, name: project.name,
       ...(project.importRequestId && { importRequestId: project.importRequestId }),
       ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
         importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, localImportBase: project.localImportBase,
@@ -246,7 +246,7 @@ function usesSlot(agent: Agent): boolean {
 function projectMachineSlots(s: State, records: AgentRecords): void {
   const counts = new Map<string, number>();
   for (const agent of records.agents.values()) {
-    if (usesSlot(agent)) counts.set(agent.clientId, (counts.get(agent.clientId) ?? 0) + 1);
+    if (usesSlot(agent)) counts.set(agent.runnerId, (counts.get(agent.runnerId) ?? 0) + 1);
   }
   for (const machine of s.machines) machine.slots.used = counts.get(machine.id) ?? 0;
 }
@@ -293,9 +293,9 @@ export function lostAgents(s: State, now: number): LostAgents[] {
     const project = s.projects.find((p) => p.id === agent.projectId);
     const record = records.projects.get(agent.projectId);
     const repo = !project && record?.kind === ProjectKind.REPOSITORY ? s.repos.find((r) => r.id === record.repositoryId) : undefined;
-    const clientId = project?.machine ?? (repo && record?.clientId);
-    if (!clientId) continue;
-    const machineName = s.machines.find((m) => m.id === clientId)?.name || records.machines.get(clientId)?.name || clientId;
+    const runnerId = project?.machine ?? (repo && record?.runnerId);
+    if (!runnerId) continue;
+    const machineName = s.machines.find((m) => m.id === runnerId)?.name || records.machines.get(runnerId)?.name || runnerId;
     groups.set(agent.projectId, {
       projectId: agent.projectId, projectName: project?.name ?? repo?.name ?? '', machineName, count: 1, lostAt, ...(repo && { repoId: repo.id }),
     });
@@ -303,10 +303,10 @@ export function lostAgents(s: State, now: number): LostAgents[] {
   return [...groups.values()].sort((a, b) => b.lostAt - a.lostAt);
 }
 
-export function applyAgentMachineChange(s: State, frame: WatchClientsResponse): void {
+export function applyAgentMachineChange(s: State, frame: WatchRunnersResponse): void {
   const records = currentRecords();
   if (!records) return;
-  applyRecordChange(records.machines, frame.change, 'clients');
+  applyRecordChange(records.machines, frame.change, 'runners');
   projectMachineSlots(s, records);
 }
 
@@ -401,8 +401,8 @@ export function retainedAgent(scope: SessionScope, agentId: string): { agent: Ag
   if (records?.agentsSeen) return { agent: records.agents.get(agentId) };
 }
 
-export function currentMachine(scope: SessionScope, clientId: string): Client | undefined {
-  if (machineWatchReady(scope)) return currentRecords(scope)?.machines.get(clientId);
+export function currentMachine(scope: SessionScope, runnerId: string): Runner | undefined {
+  if (machineWatchReady(scope)) return currentRecords(scope)?.machines.get(runnerId);
 }
 
 export function currentChoices(scope: SessionScope): readonly HarnessChoice[] | undefined {
@@ -443,13 +443,13 @@ export function agentHarnessDescription(scope: SessionScope, agentId: string, ac
   const agent = records?.agentsSeen ? records.agents.get(agentId) : undefined;
   if (!records || !agent) return undefined;
   const signInId = account ?? agent.signInId;
-  const description = verifiedAccountChoices(scope, agent.clientId)
+  const description = verifiedAccountChoices(scope, agent.runnerId)
     .find((entry) => entry.account === signInId && entry.harness === agent.harness)?.description;
   // Registry accounts need their own verified profile. A machine report can
-  // describe a different account, even for the same harness on this client.
+  // describe a different account, even for the same harness on this runner.
   if (description || registrySignIn(scope, signInId)) return description;
   for (const choice of records.choices.values()) {
-    if (choice.clientId === agent.clientId && choice.harness === agent.harness && choice.signInId === signInId &&
+    if (choice.runnerId === agent.runnerId && choice.harness === agent.harness && choice.signInId === signInId &&
         choice.result.case === 'description' && choice.result.value.signedIn) {
       return choice.result.value;
     }

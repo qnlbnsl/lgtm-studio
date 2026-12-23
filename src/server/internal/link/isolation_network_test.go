@@ -20,7 +20,7 @@ func TestPrivateNetworkStoredFromFacts(t *testing.T) {
 	m := f.machine(t, bytes.Repeat([]byte{9}, 32), "private network facts")
 	s := f.admit(t, m.ID, 1)
 	f.approve(t, m.ID)
-	shown := func() lgtmv1.ClientIsolationState {
+	shown := func() lgtmv1.RunnerIsolationState {
 		t.Helper()
 		var machine machines.Machine
 		if err := f.s.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
@@ -41,19 +41,19 @@ func TestPrivateNetworkStoredFromFacts(t *testing.T) {
 	}
 
 	report(1, linkv1.IsolationState_ISOLATION_STATE_WORKS)
-	if got := shown(); got != lgtmv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS {
+	if got := shown(); got != lgtmv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS {
 		t.Errorf("A working private network must show Works, got %v.", got)
 	}
 	report(2, linkv1.IsolationState_ISOLATION_STATE_MISSING)
-	if got := shown(); got != lgtmv1.ClientIsolationState_CLIENT_ISOLATION_STATE_MISSING {
+	if got := shown(); got != lgtmv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_MISSING {
 		t.Errorf("A probe without pasta must show the private network Missing, got %v.", got)
 	}
 	report(3, linkv1.IsolationState_ISOLATION_STATE_REFUSED)
-	if got := shown(); got != lgtmv1.ClientIsolationState_CLIENT_ISOLATION_STATE_REFUSED {
+	if got := shown(); got != lgtmv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_REFUSED {
 		t.Errorf("A failed network check must show the private network Refused, got %v.", got)
 	}
 	report(4, linkv1.IsolationState_ISOLATION_STATE_UNSPECIFIED)
-	if got := shown(); got != lgtmv1.ClientIsolationState_CLIENT_ISOLATION_STATE_UNSPECIFIED {
+	if got := shown(); got != lgtmv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_UNSPECIFIED {
 		t.Errorf("A probe without a private network must show none, got %v.", got)
 	}
 }

@@ -281,7 +281,7 @@ func (s *acpSession) writeRequestOutcome(ctx context.Context, id json.RawMessage
 }
 
 // cancelRequests answers every request held for the turn, or for an earlier turn, with the outcome
-// cancelled, as ACP asks of a client once a turn ends or is cancelled. The server closes these
+// cancelled, as ACP asks of a runner once a turn ends or is cancelled. The server closes these
 // requests itself when it applies the end of the turn.
 func (s *acpSession) cancelRequests(ctx context.Context, turn uint64) error {
 	q := &s.requests

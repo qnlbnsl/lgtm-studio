@@ -11,7 +11,7 @@ import {
   type ThreadItemSchema,
 } from '@lgtm/api/agents';
 import { AttachmentService } from '@lgtm/api/attachments';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -23,16 +23,16 @@ type Item = MessageInitShape<typeof ThreadItemSchema>;
 type Stored = MessageInitShape<typeof AttachmentSchema>;
 const exact = { exact: true };
 const part = 1_048_576;
-const machine = { id: 'files-machine', name: 'Files machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'files-folder', clientId: machine.id, resolvedPath: '/fixture/files' };
+const machine = { id: 'files-machine', name: 'Files machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'files-folder', runnerId: machine.id, resolvedPath: '/fixture/files' };
 const repository = { id: 'files-repository', name: 'Files repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'files-project', name: 'Files project', goal: 'Read the attached files.',
-  leadAgentId: 'files-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'files-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'Files lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', holdsFolder: true, startedAt: timestampFromMs(Date.UTC(2026, 11, 2, 12)),
+  runnerId: machine.id, harness: 'claude', holdsFolder: true, startedAt: timestampFromMs(Date.UTC(2026, 11, 2, 12)),
 };
 const idle = (threadRevision: bigint): Agent => ({ ...lead, state: AgentState.IDLE, threadRevision });
 const text = (number: bigint, turn: bigint, kind: ThreadItemKind, value: string): Item =>
@@ -46,7 +46,7 @@ const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 interface Upload { id: string; agentId: string; name: string; size: number; declared: string; resizedFrom?: bigint | undefined; bytes: Buffer[]; received: number }
 
 async function servePeer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -140,7 +140,7 @@ const fileInput = (page: Page) => region(page).locator('input[type=file]');
 async function openLead(page: Page, peer: Peer, agent: Agent, items: Item[]) {
   await expect.poll(() => [peer.clients, peer.repositories, peer.projects, peer.agents].map(({ attempts }) => attempts.length),
     { message: 'The browser opened the four workspace watches.' }).toEqual([1, 1, 1, 1]);
-  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
   peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [agent] } } });

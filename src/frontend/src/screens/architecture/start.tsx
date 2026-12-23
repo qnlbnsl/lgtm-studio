@@ -106,10 +106,10 @@ export function StartPanel({ s, scope, repositoryId, busy, error, onStart }: Sta
   }, [scope, repositoryId, turn]);
   const checkout = checkouts?.find((c) => refKey(c.ref) === chosen);
   const estimate = useEstimate(scope, repositoryId, checkout?.ref, !!checkout?.online);
-  const account = useAccount(s, scope, checkout?.clientId ?? '', checkout?.clientName ?? '', !!checkout && useAgent);
+  const account = useAccount(s, scope, checkout?.runnerId ?? '', checkout?.runnerName ?? '', !!checkout && useAgent);
   const ready = !!checkout && checkout.online && (!useAgent || account.valid) && !busy;
   const why = !checkout ? t('architecture.start.choose_first')
-    : !checkout.online ? t('architecture.start.client_offline', { client: checkout.clientName })
+    : !checkout.online ? t('architecture.start.runner_offline', { runner: checkout.runnerName })
     : useAgent && !account.valid ? t('architecture.start.account_first') : '';
   const start = () => {
     if (!ready || !checkout) return;
@@ -138,14 +138,14 @@ export function StartPanel({ s, scope, repositoryId, busy, error, onStart }: Sta
           <span>
             <strong>{c.label}{c.branch ? ' · ' + c.branch : ''}</strong>
             <span class={cx(c.online ? 'muted' : 'warn-text')}>
-              {c.online ? t('architecture.start.on_client', { client: c.clientName }) : t('architecture.start.on_client_offline', { client: c.clientName })}
+              {c.online ? t('architecture.start.on_runner', { runner: c.runnerName }) : t('architecture.start.on_runner_offline', { runner: c.runnerName })}
             </span>
           </span>
         </label>;
       })}
     </fieldset>
 
-    {checkout && !checkout.online && <p class="arch-note warn" role="status">{t('architecture.start.client_offline', { client: checkout.clientName })}</p>}
+    {checkout && !checkout.online && <p class="arch-note warn" role="status">{t('architecture.start.runner_offline', { runner: checkout.runnerName })}</p>}
     {checkout && <EstimateFacts view={estimate} useAgent={useAgent} refresh={false} />}
 
     {checkout && <AgentChoice name="arch-agent" useAgent={useAgent} onChange={setUseAgent} disabled={busy} />}
@@ -185,7 +185,7 @@ function jobFacts(job: ArchitectureJob): [string, string | false | undefined][] 
     [t('architecture.job.fact_files'), job.filesTotal > 0 && t('architecture.job.files_of', { done: job.filesDone, total: job.filesTotal })],
     [t('architecture.job.fact_reused'), job.filesReused > 0 && t('architecture.job.reused', { count: job.filesReused })],
     [t('architecture.job.fact_cost'), costText(job)],
-    [t('architecture.job.fact_client'), job.clientName],
+    [t('architecture.job.fact_runner'), job.runnerName],
     [t('architecture.job.fact_revision'), shortRevision(job.revision)],
   ];
 }
@@ -333,7 +333,7 @@ export function FreshnessStrip({ s, scope, repositoryId, graph, freshness, earli
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
   const view = freshnessView(graph, earlier ? undefined : freshness);
-  const online = !!freshness?.clientOnline;
+  const online = !!freshness?.runnerOnline;
   useEffect(() => { if (running) setOpen(false); }, [running]);
   return <div class={cx('arch-fresh', view.tone)}>
     <div class="arch-strip-row">
@@ -363,15 +363,15 @@ function RefreshPanel({ s, scope, repositoryId, graph, online, busy, onStart, on
 }) {
   const [useAgent, setUseAgent] = useState(false);
   const estimate = useEstimate(scope, repositoryId, graph.checkout, online);
-  const account = useAccount(s, scope, graph.clientId, graph.clientName, useAgent);
+  const account = useAccount(s, scope, graph.runnerId, graph.runnerName, useAgent);
   const ready = online && !busy && (!useAgent || account.valid);
-  const client = graph.clientName || t('architecture.words.the_client');
+  const client = graph.runnerName || t('architecture.words.the_runner');
   return <form class="arch-refresh" aria-label={t('architecture.refresh.title')} onSubmit={(e) => {
     e.preventDefault();
     if (ready) onStart({ checkout: graph.checkout, useAgent, refresh: true, ...(useAgent ? account.choice : { harness: '', signInId: '', modelId: '', effortId: '' }) });
   }}>
-    <p>{t('architecture.refresh.what_it_does', { client })}</p>
-    {!online && <p class="arch-note warn" role="status">{t('architecture.refresh.client_offline', { client })}</p>}
+    <p>{t('architecture.refresh.what_it_does', { runner: client })}</p>
+    {!online && <p class="arch-note warn" role="status">{t('architecture.refresh.runner_offline', { runner: client })}</p>}
     <EstimateFacts view={estimate} useAgent={useAgent} refresh />
     <label class="arch-option">
       <input type="checkbox" checked={useAgent} disabled={busy} onChange={(e) => setUseAgent(e.currentTarget.checked)} />

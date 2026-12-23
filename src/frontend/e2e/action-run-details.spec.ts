@@ -2,7 +2,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { ActionService, RunState, type WatchActionRunsResponseSchema } from '@lgtm/api/actions';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { MockupService } from '@lgtm/api/mockups';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -50,8 +50,8 @@ const test = base.extend<{ firstRun: boolean; rig: {
             product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
             services: [ProjectService.typeName, SettingsService.typeName],
           }));
-          router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-            yield { change: { case: 'all', value: { clients: [] } } };
+          router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+            yield { change: { case: 'all', value: { runners: [] } } };
             await untilAborted(signal);
           });
           router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

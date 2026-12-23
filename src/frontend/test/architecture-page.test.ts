@@ -78,10 +78,10 @@ function feed() {
 }
 
 const info = (id: string, extra: Record<string, unknown> = {}) => ({
-  id, repositoryId: 'repo', rootId: 'sys', title: 'Shop', checkout: folder('main'), clientId: 'client-1', clientName: 'Laptop',
+  id, repositoryId: 'repo', rootId: 'sys', title: 'Shop', checkout: folder('main'), runnerId: 'runner-1', runnerName: 'Laptop',
   revision: '0123456789abcdef', branch: 'main', agentReviewed: true, ...extra,
 });
-const fresh = { checked: true, clientOnline: true };
+const fresh = { checked: true, runnerOnline: true };
 
 // The sample graph: the system holds the website, the server and one store. The website holds one folder and one file.
 const LABELS: Record<string, string> = {
@@ -170,15 +170,15 @@ describe('the Architecture page', () => {
     architecture = client();
     files = {
       listCheckouts: vi.fn(async () => ({ checkouts: [
-        { ref: folder('main'), label: 'shop', branch: 'main', clientId: 'client-1', clientName: 'Laptop', online: true },
-        { ref: folder('old'), label: 'shop-old', branch: 'release', clientId: 'client-2', clientName: 'Tower', online: false },
-        { ref: { place: { case: 'agentId', value: 'agent-1' } }, label: 'agent copy', clientId: 'client-1', clientName: 'Laptop', online: true },
+        { ref: folder('main'), label: 'shop', branch: 'main', runnerId: 'runner-1', runnerName: 'Laptop', online: true },
+        { ref: folder('old'), label: 'shop-old', branch: 'release', runnerId: 'runner-2', runnerName: 'Tower', online: false },
+        { ref: { place: { case: 'agentId', value: 'agent-1' } }, label: 'agent copy', runnerId: 'runner-1', runnerName: 'Laptop', online: true },
       ] })),
       repositorySetup: vi.fn(),
     };
     const scope = { clients: { architecture, files, chats: { listChats: vi.fn(async () => ({ chats: [] })) } }, url: 'https://studio.example', signal: new AbortController().signal, isCurrent: () => true };
     vi.spyOn(sync, 'captureSession').mockReturnValue(scope as unknown as sync.SessionScope);
-    vi.mocked(useAccount).mockImplementation((_s, _scope, _clientId, _clientName, on) => ({
+    vi.mocked(useAccount).mockImplementation((_s, _scope, _runnerId, _runnerName, on) => ({
       choice: account, valid: on, problem: '', needsAccount: false, harnesses: [{ id: 'claude', label: 'Claude Code' }], accounts: [{ id: 'account-1', label: 'Work' }],
       models: [], efforts: [], pick() {},
     }));
@@ -212,7 +212,7 @@ describe('the Architecture page', () => {
     watch.all({});
     await shown('Draw the Architecture of this repository');
     await shown('shop · main');
-    // Only saved folders are offered, and an offline client is named.
+    // Only saved folders are offered, and an offline runner is named.
     expect(text()).toContain('On Tower, which is offline');
     expect(text()).not.toContain('agent copy');
     expect(button('Start the analysis').disabled).toBe(true);
@@ -222,7 +222,7 @@ describe('the Architecture page', () => {
     const radios = root.querySelectorAll<HTMLInputElement>('input[name="arch-checkout"]');
     expect([...radios].some((radio) => radio.checked)).toBe(false);
     radios[1]!.click();
-    await shown('Tower is offline. Connect that client, and then start the analysis.');
+    await shown('Tower is offline. Connect that runner, and then start the analysis.');
     expect(button('Start the analysis').disabled).toBe(true);
     expect(architecture.estimateArchitectureAnalysis).not.toHaveBeenCalled();
 
@@ -261,9 +261,9 @@ describe('the Architecture page', () => {
     await open();
     watch.all({ job: {
       id: 'job-7', state: ArchitectureJobState.RUNNING, stage: ArchitectureJobStage.SCANNING, activity: 'src/web', filesDone: 40, filesTotal: 100, filesReused: 12,
-      useAgent: true, tokens: 12_400n, priced: false, clientName: 'Laptop',
+      useAgent: true, tokens: 12_400n, priced: false, runnerName: 'Laptop',
     } });
-    await shown('The client is reading the checkout');
+    await shown('The runner is reading the checkout');
     expect(text()).toContain('src/web');
     expect(text()).toContain('40 of 100 files');
     expect(text()).toContain('12 files reused');
@@ -315,14 +315,14 @@ describe('the Architecture page', () => {
   });
 
   it('keeps a failed Start as a sentence and lets the person start again', async () => {
-    architecture.startArchitectureAnalysis.mockRejectedValueOnce(new ConnectError('The client is offline.', Code.FailedPrecondition));
+    architecture.startArchitectureAnalysis.mockRejectedValueOnce(new ConnectError('The runner is offline.', Code.FailedPrecondition));
     await open();
     watch.all({});
     await shown('shop · main');
     root.querySelectorAll<HTMLInputElement>('input[name="arch-checkout"]')[0]!.click();
     await vi.waitFor(() => expect(button('Start the analysis').disabled).toBe(false));
     button('Start the analysis').click();
-    await shown('The client is offline.');
+    await shown('The runner is offline.');
     await vi.waitFor(() => expect(button('Start the analysis').disabled).toBe(false));
   });
 
@@ -514,9 +514,9 @@ describe('the Architecture page', () => {
     expect(text()).toContain('tools/old/gone.py is no longer in this graph. The page shows the system view instead.');
   });
 
-  it('says when the checkout moved on, refreshes only when asked, and stays readable while the client is offline', async () => {
+  it('says when the checkout moved on, refreshes only when asked, and stays readable while the runner is offline', async () => {
     await open();
-    watch.all({ graph: info('g1'), freshness: { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210', compared: true, changedFiles: 3, paths: ['src/a.ts'] } });
+    watch.all({ graph: info('g1'), freshness: { checked: true, runnerOnline: true, stale: true, revision: 'fedcba9876543210', compared: true, changedFiles: 3, paths: ['src/a.ts'] } });
     await boardShown('sys');
     // The path at the top of the map says the graph is out of date, and opens what it was drawn from.
     expect(text()).toContain('Out of date');
@@ -542,12 +542,12 @@ describe('the Architecture page', () => {
     button('Refresh').click();
     expect(architecture.startArchitectureAnalysis).toHaveBeenCalledTimes(1);
 
-    watch.saved({ graph: info('g1'), freshness: { checked: false, clientOnline: false } });
+    watch.saved({ graph: info('g1'), freshness: { checked: false, runnerOnline: false } });
     await shown('Laptop is offline, so the page cannot compare the checkout. The graph stays readable.');
     expect(root.querySelector('.arch-fresh')!.classList.contains('offline')).toBe(true);
     expect(view().board?.focus?.id).toBe('sys');
     button('Refresh').click();
-    await shown('Laptop is offline. Connect that client to refresh.');
+    await shown('Laptop is offline. Connect that runner to refresh.');
     expect(button('Start the refresh').disabled).toBe(true);
     expect(architecture.estimateArchitectureAnalysis).toHaveBeenCalledTimes(1);
   });
@@ -555,7 +555,7 @@ describe('the Architecture page', () => {
   it('keeps a failed job beside the saved graph, with Retry', async () => {
     await open();
     watch.all({ graph: info('g1'), freshness: fresh, job: {
-      id: 'job-5', state: ArchitectureJobState.FAILED, failure: ArchitectureFailureKind.CLIENT_OFFLINE, clientName: 'Laptop', checkout: folder('main'), refresh: true,
+      id: 'job-5', state: ArchitectureJobState.FAILED, failure: ArchitectureFailureKind.RUNNER_OFFLINE, runnerName: 'Laptop', checkout: folder('main'), refresh: true,
     } });
     await boardShown('sys');
     expect(text()).toContain('Laptop went offline while it read the checkout. The saved graph below is unchanged.');

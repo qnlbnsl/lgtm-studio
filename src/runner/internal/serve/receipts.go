@@ -7,7 +7,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// receiptLife is how long the client keeps the reply of a changing call.
+// receiptLife is how long the runner keeps the reply of a changing call.
 const receiptLife = 10 * time.Minute
 
 // receipts keeps the reply of each changing call for 10 minutes, so that a call that the server

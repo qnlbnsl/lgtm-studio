@@ -12,7 +12,7 @@ import (
 )
 
 // TestAutomaticResumeAfterASecondRestart restarts the machine twice: the second time while the
-// automatic resumes of a working lead and an idle worker are still in their setup. The client
+// automatic resumes of a working lead and an idle worker are still in their setup. The runner
 // reports both resumed starts as failed with "machine restarted". The next inventory resumes both
 // again in their saved sessions: the lead with the fixed message of a restart, and the worker
 // without a turn. Neither starts over with its original goal or task (review conform2 of full
@@ -24,7 +24,7 @@ func TestAutomaticResumeAfterASecondRestart(t *testing.T) {
 	worker := f.idleSurvivalWorker(t)
 
 	restart := func() string {
-		oldRun, newRun := f.restartClient(t)
+		oldRun, newRun := f.restartRunner(t)
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: f.connected, PreviousRunID: oldRun, RunID: newRun, FirstEventNumber: 1})
 		})

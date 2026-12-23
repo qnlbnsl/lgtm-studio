@@ -1,6 +1,6 @@
 // Package testsource makes the source of a test run on the machine of an agent or of a main
 // checkout, and sends it to the server. Stage 2, part 11, rules 15 to 23 of the design of the
-// testing client.
+// testing runner.
 //
 // A source is a compressed archive of one Git tree. Without a named commit, the tree holds every
 // file that Git would see in the folder: the tracked files and the new files that are not ignored.
@@ -492,7 +492,7 @@ func runGit(ctx context.Context, git, folder string, env []string, stdin io.Read
 // gitCommand makes one Git command in folder. The folder's hooks, its file system monitor, a split
 // index and the automatic collection of garbage are off, Git asks no question, and its standard
 // error is dropped. The user's own Git settings stay in use, so that the ignore rules are the ones
-// that the agent's Git sees. No variable of Git from the client's environment reaches it, except
+// that the agent's Git sees. No variable of Git from the runner's environment reaches it, except
 // those that env names.
 func gitCommand(ctx context.Context, git, folder string, env []string, args ...string) *exec.Cmd {
 	prefix := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false",
@@ -513,7 +513,7 @@ func executeGit(cmd *exec.Cmd) error {
 	return cmd.Wait()
 }
 
-// gitEnvironment returns the client's environment without any variable of Git or of an askpass
+// gitEnvironment returns the runner's environment without any variable of Git or of an askpass
 // program, with fixed settings and extra.
 func gitEnvironment(extra []string) []string {
 	env := make([]string, 0, 40)

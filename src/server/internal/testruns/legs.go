@@ -77,7 +77,7 @@ func runnerFor(machine machines.Machine) runner {
 	return r
 }
 
-// legOS is the operating system of a leg for the system that a client reports.
+// legOS is the operating system of a leg for the system that a runner reports.
 func legOS(system string) string {
 	switch strings.ToLower(system) {
 	case "linux":

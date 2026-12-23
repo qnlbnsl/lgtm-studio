@@ -6,10 +6,10 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// TestRequestFetchWithoutHost checks finding 14 of the review of the client's runner in stage 1.
+// TestRequestFetchWithoutHost checks finding 14 of the review of the runner's agent supervisor in stage 1.
 // Claude Code's adapter reports a web search as a call of the kind fetch that names a query and
-// no address. The runner reports it as Fetch without a subject, so the owner is asked and no rule
-// for a host can answer it. Before, the runner refused it by itself.
+// no address. The agent supervisor reports it as Fetch without a subject, so the owner is asked and no rule
+// for a host can answer it. Before, the agent supervisor refused it by itself.
 func TestRequestFetchWithoutHost(t *testing.T) {
 	t.Parallel()
 	session, _ := requestTestSession(t, claudeHarness)

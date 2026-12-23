@@ -1,6 +1,6 @@
-// The testing client on the website (stage 2, part 11, items s2-tests-web and s2-tests-web-pool).
+// The testing runner on the website (stage 2, part 11, items s2-tests-web and s2-tests-web-pool).
 //
-// The roles of a machine and a runner's facts on the Machines page, the test runs of a project in its Actions tab and of
+// The roles of a machine and an agent supervisor's facts on the Machines page, the test runs of a project in its Actions tab and of
 // a repository in its Tests view, the repository's approved test definition with its proposals and budgets, the bell's
 // entries of a proposal and of a failed run of the owner, and "Waiting for tests" for an idle agent with an open run.
 // The run views keep the classes of the mock's Actions view, so a run reads as the mock's run does.
@@ -11,7 +11,7 @@ import { Icon, ago, cx, go, href, swap, useNow } from '../lib';
 import * as act from '../actions';
 import type { Machine, Project, Repo, Route, State } from '../types';
 import { t as tx } from '../texts';
-import { captureSession, projectRecord, reason, setClientRoles, type ClientRoles } from '../server/sync';
+import { captureSession, projectRecord, reason, setRunnerRoles, type RunnerRoles } from '../server/sync';
 import * as tests from '../server/tests';
 import type { GetTestRunResponse, GetTestSettingsResponse, TestLeg, TestResult, TestRun } from '../server/tests';
 import '../css/tests.css';
@@ -28,7 +28,7 @@ function RoleSwitch({ on, label, onChange, disabled }: { on: boolean; label: str
 }
 
 /** The two roles of a machine in its approval (rule 2). Both are on at first, and at least one stays on to approve. */
-export function ApprovalRoles({ value, onChange }: { value: ClientRoles; onChange: (roles: ClientRoles) => void }) {
+export function ApprovalRoles({ value, onChange }: { value: RunnerRoles; onChange: (roles: RunnerRoles) => void }) {
   if (!tests.testsOffered()) return null;
   return <span class="ts-roles" role="group" aria-label={tx('tests.roles.roles')}>
     <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents })} />
@@ -36,9 +36,9 @@ export function ApprovalRoles({ value, onChange }: { value: ClientRoles; onChang
   </span>;
 }
 /** The roles of a new approval: both on. */
-export const BOTH_ROLES: ClientRoles = { runsAgents: true, runsTests: true };
+export const BOTH_ROLES: RunnerRoles = { runsAgents: true, runsTests: true };
 /** True when an approval may be sent with these roles. */
-export const rolesChosen = (roles: ClientRoles): boolean => !tests.testsOffered() || roles.runsAgents || roles.runsTests;
+export const rolesChosen = (roles: RunnerRoles): boolean => !tests.testsOffered() || roles.runsAgents || roles.runsTests;
 
 /** The facts of a runner under its name on the Machines page, with "No memory cap" when no cap holds there (rule 66). */
 export function RunnerFacts({ m }: { m: Machine }) {
@@ -67,15 +67,15 @@ export function MachineRolesDetail({ m }: { m: Machine }) {
   const roles = tests.machineRoles(m);
   const [busy, setBusy] = useState(false);
   if (!roles) return null;
-  const save = (next: ClientRoles, slots: number) => {
+  const save = (next: RunnerRoles, slots: number) => {
     const scope = captureSession();
     if (!scope?.isCurrent() || busy) return;
     setBusy(true);
-    void setClientRoles(scope, m.id, next, slots).then(() => setBusy(false), (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
+    void setRunnerRoles(scope, m.id, next, slots).then(() => setBusy(false), (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
   };
-  const current: ClientRoles = { runsAgents: roles.runsAgents, runsTests: roles.runsTests };
+  const current: RunnerRoles = { runsAgents: roles.runsAgents, runsTests: roles.runsTests };
   // The last role on cannot be turned off: the server refuses a machine without a role.
-  const flip = (key: keyof ClientRoles) => (on: boolean) => save({ ...current, [key]: on }, roles.testSlots);
+  const flip = (key: keyof RunnerRoles) => (on: boolean) => save({ ...current, [key]: on }, roles.testSlots);
   const most = m.cores || 4096;
   return <div class="ts-machine">
     <h3>{tx('tests.roles.roles')}</h3>
@@ -248,7 +248,7 @@ function LegDetail({ s, leg }: { s: State; leg: TestLeg }) {
     {leg.parts.length > 0 && <ul class="svc-lines ts-parts" aria-label={tx('tests.runs.machines')}>
       {leg.parts.map((part) => <li key={part.id}>
         <Icon name="server" size={14} class="faint" />
-        <b class="truncate">{machineName(s, part.clientId)}</b>
+        <b class="truncate">{machineName(s, part.runnerId)}</b>
         <span class="muted">{tests.partWord(part.state)}</span>
         <span class="muted num">{tx('tests.runs.part_done', { done: part.itemsDone, items: part.items })}</span>
         <span class="ts-part-times">
@@ -567,7 +567,7 @@ function ProposedBudget({ repoId, budget, runs, onSaved }: { repoId: string; bud
 
 // ---- the bell ------------------------------------------------------------------------------------
 export interface TestBellEntries { entries: { id: string; label: string; hint: string; onSelect: () => void }[]; proposals: number; failed: number }
-/** The bell's entries of the testing client: an open proposal (rule 62) and a failed run of the owner (rule 63). */
+/** The bell's entries of the testing runner: an open proposal (rule 62) and a failed run of the owner (rule 63). */
 export function useTestBellEntries(s: State): TestBellEntries {
   const now = useNow(30_000);
   const rows = tests.useTestBell(tests.testsOffered() ? captureSession() : null);

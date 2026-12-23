@@ -10,7 +10,7 @@ import (
 )
 
 // TestGlobalChatHistory exercises the same website calls on both storage
-// profiles. Neither chat has a project or even a repository on the client.
+// profiles. Neither chat has a project or even a repository on the runner.
 func TestGlobalChatHistory(t *testing.T) {
 	t.Parallel()
 	for _, local := range []bool{true, false} {
@@ -39,7 +39,7 @@ func TestGlobalChatHistory(t *testing.T) {
 			const scope = webv1.ChatScope_CHAT_SCOPE_GLOBAL
 			open := func(message string) *webv1.Chat {
 				t.Helper()
-				req := keyed(&webv1.CreateChatRequest{Scope: scope, ClientId: m.id, Harness: "claude", SignInId: id, Text: message})
+				req := keyed(&webv1.CreateChatRequest{Scope: scope, RunnerId: m.id, Harness: "claude", SignInId: id, Text: message})
 				res, err := api.CreateChat(t.Context(), req)
 				if err != nil {
 					t.Fatalf("Could not start a global chat: %v", err)
@@ -58,7 +58,7 @@ func TestGlobalChatHistory(t *testing.T) {
 				return chat
 			}
 			const questionA = "How does Studio remember my preferences?"
-			const questionB = "Which clients can run a test?"
+			const questionB = "Which runners can run a test?"
 			first, second := open(questionA), open(questionB)
 			if first.AgentId == second.AgentId {
 				t.Fatal("Two global chats share an agent.")
@@ -89,7 +89,7 @@ func TestGlobalChatHistory(t *testing.T) {
 	}
 }
 
-// TestRepositoryChatPromotion follows the website calls through a real client.
+// TestRepositoryChatPromotion follows the website calls through a real runner.
 // No source edit is needed to promote a conversation about a proposed change.
 func TestRepositoryChatPromotion(t *testing.T) {
 	t.Parallel()
@@ -127,7 +127,7 @@ func TestRepositoryChatPromotion(t *testing.T) {
 			isolationGitRepository(t, checkout)
 			repo := requireAddReply(t, addFolder(t.Context(), f.projects, m.id, newPairedID(), checkout), m.id, checkout).GetRepository().GetId()
 			parent, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-				ClientId: m.id, RepositoryId: repo, Goal: "Read this checkout.", Harness: "claude", SignInId: &account, Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
+				RunnerId: m.id, RepositoryId: repo, Goal: "Read this checkout.", Harness: "claude", SignInId: &account, Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 			}))
 			if err != nil {
 				t.Fatal(err)

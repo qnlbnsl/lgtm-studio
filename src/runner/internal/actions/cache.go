@@ -23,7 +23,7 @@ type actionCache struct {
 	limit int64
 }
 
-// copy prepares one private clone. Only downloads made by the client can enter the shared cache.
+// copy prepares one private clone. Only downloads made by the runner can enter the shared cache.
 func (c actionCache) copy(ctx context.Context, ref actionRef, scratch, dest string, fetch func(context.Context, string, actionRef) error) error {
 	if err := os.MkdirAll(c.root, 0o700); err != nil {
 		return err

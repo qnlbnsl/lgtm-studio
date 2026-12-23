@@ -371,7 +371,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		t.Fatal("stale assignment survived startup")
 	}
 	if fetch(http.MethodGet) == 200 || calls != 1 {
-		t.Fatal("stale assignment still reached the client")
+		t.Fatal("stale assignment still reached the runner")
 	}
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "UPDATE tasks SET state='done'"); err != nil {

@@ -85,7 +85,7 @@ func (s *session) close() error {
 	return s.closeErr
 }
 
-// openSession proves both ends on a new stream. Its client must be configured
+// openSession proves both ends on a new stream. Its runner must be configured
 // with connect.WithReadMaxBytes(64 << 10) when it is constructed.
 func openSession(ctx context.Context, client linkv1connect.LinkServiceClient, server enroll.Server, credential *enroll.Credential, announcement runIdentity) (*session, error) {
 	bounds := historyBounds{last: announcement.firstEventNumber - 1}
@@ -127,8 +127,8 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 		RunId: announcement.id, FirstEventNumber: announcement.firstEventNumber,
 		AcknowledgedEventNumber: bounds.acknowledged, LastEventNumber: bounds.last,
 	}}}
-	managed := currentManagedClient()
-	hello.GetHello().ClientArtifact, hello.GetHello().ClientDigest = managed.artifact, managed.digest
+	managed := currentManagedRunner()
+	hello.GetHello().RunnerArtifact, hello.GetHello().RunnerDigest = managed.artifact, managed.digest
 	first, err := s.exchange(streamCtx, hello, false)
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 	if err := validateWelcome(welcome); err != nil {
 		return nil, err
 	}
-	if update := welcome.ClientUpdate; update != nil {
+	if update := welcome.RunnerUpdate; update != nil {
 		if managed.artifact == "" || welcome.GetState().GetApproval() != linkv1.Approval_APPROVAL_APPROVED ||
 			len(update.Digest) != 32 || !ed25519.Verify(server.PublicKey, updateproof.Message(server.MachineID, machineNonce[:], serverNonce,
 			managed.artifact, managed.digest, update.Digest), update.Signature) {
@@ -172,10 +172,10 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 		if err := managed.install(ctx, server, update.Digest); err != nil {
 			return nil, err
 		}
-		return nil, errClientUpdated
+		return nil, errRunnerUpdated
 	}
 	if welcome.RegistrySha256 != "" && welcome.RegistrySha256 != acpregistry.Digest() {
-		return nil, errors.New("the client registry differs from the enrolled server release; install the client from this server")
+		return nil, errors.New("the runner registry differs from the enrolled server release; install the runner from this server")
 	}
 	s.welcome = welcome
 	return s, nil

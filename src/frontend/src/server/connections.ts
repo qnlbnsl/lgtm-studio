@@ -14,7 +14,7 @@ import { expireSession, type SessionScope } from './sync';
 /** True when the connected server has the connections to GitHub. */
 export function connectionsOffered(): boolean { return offers(ConnectionService.typeName); }
 
-// A real server's client is made here, with the same transport as api.ts makes for a real server: the session is a
+// A real server's runner is made here, with the same transport as api.ts makes for a real server: the session is a
 // cookie of the server, so each call sends the server's cookies. The sample inside the page answers only the
 // GitHub sign-in of the first run, through the clients of api.ts.
 const clients = new Map<string, Client<typeof ConnectionService>>();

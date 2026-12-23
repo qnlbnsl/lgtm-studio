@@ -62,7 +62,7 @@ func TestAntigravitySessionAcrossMachineLinks(t *testing.T) {
 		var attemptID string
 		waitFor(t, 5*time.Second, "the Antigravity machine to accept the sign-in attempt", func() bool {
 			reply, err := signIns.StartMachineSignIn(ctx, keyed(&webv1.StartMachineSignInRequest{
-				SignInId: id, ClientId: machine.machineID, Method: method,
+				SignInId: id, RunnerId: machine.machineID, Method: method,
 			}))
 			switch connect.CodeOf(err) {
 			case connect.CodeFailedPrecondition, connect.CodeAlreadyExists:

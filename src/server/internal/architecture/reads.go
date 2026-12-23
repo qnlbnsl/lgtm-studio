@@ -16,7 +16,7 @@ import (
 const exportPart = 256 << 10
 
 // The reads below are answered from built graphs in memory. They make no machine call, so they
-// work while the client is offline and while a refresh runs.
+// work while the runner is offline and while a refresh runs.
 
 // GetArchitectureGraph reads what a saved graph says about the whole repository. An empty graph
 // identifier means the newest graph of the repository.

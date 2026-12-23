@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-// RememberRepository stores the resolved checkout in the client's private state folder.
+// RememberRepository stores the resolved checkout in the runner's private state folder.
 func RememberRepository(dir, path string) error {
 	if !filepath.IsAbs(dir) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return ErrBadName

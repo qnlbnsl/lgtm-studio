@@ -23,7 +23,7 @@ import (
 // agent_files_fixture_test.go.
 //
 // The checks act through the calls that the website makes; the browser spec of s2-guard-web-files
-// covers the pages themselves against a scripted server. Each check builds the real client and the
+// covers the pages themselves against a scripted server. Each check builds the real runner and the
 // stand-in once, which takes most of its time on a loaded host, and then runs several starts, so
 // each takes longer than 20 seconds.
 
@@ -426,7 +426,7 @@ func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
 	if !slices.ContainsFunc(setup.GetFixed(), func(file *webv1.StartFile) bool { return file.GetText() != "" }) {
 		t.Error("Setup does not show LGTM Studio's own keys.")
 	}
-	// The server loses the record of the start's files before the client asks for them.
+	// The server loses the record of the start's files before the runner asks for them.
 	observer := openObserver(t, f.server)
 	var observerMu sync.Mutex
 	m.mu.Lock()
@@ -533,7 +533,7 @@ func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleT
 // flag, not by a settings key (rule 6 of the Antigravity design of 2026-12-03).
 //
 // The Cursor composition is covered by TestCursorLaunchMergesTheComposedAgentFiles and
-// TestCursorLaunchReceivesTheApprovedRepositoryInstructions in the client runner tests.
+// TestCursorLaunchReceivesTheApprovedRepositoryInstructions in the runner agent supervisor tests.
 // TestAgentFilesCursorLeadIsRefused checks the paired server's Models refusal. The
 // Antigravity half is not here: no stand-in plays Antigravity in this check. The Gemini half left
 // with the Gemini CLI: the Antigravity CLI build of 2026-12-03 replaced its entries and checks.
@@ -749,7 +749,7 @@ func TestAgentFilesLargeComposition(t *testing.T) {
 	}
 	slices.Sort(served)
 	if !slices.Equal(served, []uint32{0, 1, 2}) {
-		t.Errorf("The client fetched the pages %v, want 0, 1 and 2.", served)
+		t.Errorf("The runner fetched the pages %v, want 0, 1 and 2.", served)
 	}
 
 	// A skill of 248 KiB keeps the composition below 1 MiB, and a second one passes it.

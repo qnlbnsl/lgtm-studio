@@ -282,7 +282,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		env = setVariable(env, suite.Services.Postgres.Variable, db.url)
 	}
 
-	// Only the client starts services. Every repository command, including
+	// Only the runner starts services. Every repository command, including
 	// prepare, shares the same private writable part and its tool caches.
 	launch.wrap, err = r.isolate(ctx, r.opts, folders, ws.db, selection.ReadOnly)
 	if err != nil {
@@ -393,7 +393,7 @@ func (j *job) end(fault linkv1.TestJobFault, output string, started time.Time) b
 
 func (j *job) endWith(fault linkv1.TestJobFault, output string, started, prepared time.Time) bool {
 	if j.r.ctx.Err() != nil {
-		// The client stops. The next client reports the job as interrupted.
+		// The runner stops. The next runner reports the job as interrupted.
 		return false
 	}
 	ended := &linkv1.TestPartEnded{

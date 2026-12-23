@@ -23,7 +23,7 @@ import (
 // own style, by their hashes, so the page cannot load anything from a network.
 //
 // The page holds repository-relative paths, labels, the definitions of files, and the short
-// sentences of the graph in plain words and in developer terms. It never holds the client, the
+// sentences of the graph in plain words and in developer terms. It never holds the runner, the
 // checkout, the line text of a source file, or a file that the scan treats as private, and a
 // definition of such a file stays out with its file.
 

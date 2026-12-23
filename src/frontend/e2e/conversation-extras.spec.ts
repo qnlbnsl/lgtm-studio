@@ -8,7 +8,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import {
   AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -18,20 +18,20 @@ import { serveWebsite, test } from './support/repository-server';
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const machine = { id: 'extras-machine', name: 'Extras machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'extras-folder', clientId: machine.id, resolvedPath: '/fixture/extras' };
+const machine = { id: 'extras-machine', name: 'Extras machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'extras-folder', runnerId: machine.id, resolvedPath: '/fixture/extras' };
 const repository = { id: 'extras-repository', name: 'Extras repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'extras-project', name: 'Extras project', goal: 'Keep the conversation small.',
-  leadAgentId: 'extras-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'extras-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'Extras lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', holdsFolder: true, modelId: 'opus', effortId: 'high',
+  runnerId: machine.id, harness: 'claude', holdsFolder: true, modelId: 'opus', effortId: 'high',
   startedAt: timestampFromMs(Date.UTC(2026, 11, 2, 12)),
 };
 const choice = {
-  id: 'extras-claude', clientId: machine.id, harness: lead.harness,
+  id: 'extras-claude', runnerId: machine.id, harness: lead.harness,
   result: {
     case: 'description', value: {
       signedIn: true,
@@ -58,7 +58,7 @@ const goal = text(1n, 1n, 1n, ThreadItemKind.USER, project.goal);
 const answer = text(2n, 1n, 2n, ThreadItemKind.AGENT, 'The first answer of the lead.');
 
 async function servePeer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -128,7 +128,7 @@ async function seed(peer: Peer, agent: Agent) {
   await expect.poll(() => [peer.clients, peer.repositories, peer.projects, peer.agents].map(({ attempts }) => attempts.length),
     { message: 'The browser opened the four workspace watches.' }).toEqual([1, 1, 1, 1]);
   await expect.poll(() => peer.choicesClosed()).toBeGreaterThan(0);
-  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
   saveAgent(peer, agent, true);

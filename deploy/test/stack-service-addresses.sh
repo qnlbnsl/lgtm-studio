@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # This suite checks how deploy/stack-service.sh reads the stack's published website address, with
-# stand-ins for Compose, Docker networks, interface addresses and the client installer.
+# stand-ins for Compose, Docker networks, interface addresses and the runner installer.
 set -u -o pipefail
 export LC_ALL=C
 
@@ -23,7 +23,7 @@ check() {
 
 # The script's functions under test, without running the script.
 source "$root/deploy/web-address.sh"
-for function in local_binding update_client print_addresses; do
+for function in local_binding update_runner print_addresses; do
     eval "$(sed -n "/^$function() {\$/,/^}\$/p" "$root/deploy/stack-service.sh")"
 done
 fail() { printf '%s\n' "$*" >&2; return 1; }
@@ -39,7 +39,7 @@ stack_compose() {
         *) return 1 ;;
     esac
 }
-client_installer() { : >"$work/installed"; }
+runner_installer() { : >"$work/installed"; }
 docker() {
     case "$*" in
         'network ls --filter driver=bridge --quiet')
@@ -68,24 +68,24 @@ ip() {
         '8: br-lan inet 192.0.2.8/24 scope global br-lan'
 }
 
-# A client of this computer, joined at the stack's loopback address as the installer joins it.
+# A runner of this computer, joined at the stack's loopback address as the installer joins it.
 export XDG_CONFIG_HOME=$work/config
-mkdir -p "$XDG_CONFIG_HOME/systemd/user" "$work/client" || exit 1
-printf 'Environment=LGTM_RUNNER_STATE_DIR=%s\n' "$work/client" >"$XDG_CONFIG_HOME/systemd/user/lgtm-runner.service"
-printf '{"address": "http://127.0.0.1:8790"}\n' >"$work/client/identity.json"
+mkdir -p "$XDG_CONFIG_HOME/systemd/user" "$work/runner" || exit 1
+printf 'Environment=LGTM_RUNNER_STATE_DIR=%s\n' "$work/runner" >"$XDG_CONFIG_HOME/systemd/user/lgtm-runner.service"
+printf '{"address": "http://127.0.0.1:8790"}\n' >"$work/runner/identity.json"
 
-# updated BINDING runs the update with Compose publishing BINDING and reports whether the client
+# updated BINDING runs the update with Compose publishing BINDING and reports whether the runner
 # was updated.
 updated() {
     rm -f -- "$work/installed"
     published=$1
-    update_client >/dev/null 2>&1 && [[ -e $work/installed ]]
+    update_runner >/dev/null 2>&1 && [[ -e $work/installed ]]
 }
 
-the_loopback_binding_updates_the_client() { updated 127.0.0.1:8790; }
-the_network_binding_updates_the_client() { updated 0.0.0.0:8790; }
-another_port_leaves_the_client_out() { ! updated 0.0.0.0:8795 && ! updated 127.0.0.1:8795; }
-no_binding_leaves_the_client_out() { ! updated ''; }
+the_loopback_binding_updates_the_runner() { updated 127.0.0.1:8790; }
+the_network_binding_updates_the_runner() { updated 0.0.0.0:8790; }
+another_port_leaves_the_runner_out() { ! updated 0.0.0.0:8795 && ! updated 127.0.0.1:8795; }
+no_binding_leaves_the_runner_out() { ! updated ''; }
 
 # The printed links of the website open in a browser on this computer.
 the_printed_links_name_network_addresses_outside_docker_bridges() {
@@ -116,10 +116,10 @@ the_printed_links_use_loopback_if_interface_names_are_unavailable() (
         grep -q 'The ip command is needed' <<<"$out"
 )
 
-check the_loopback_binding_updates_the_client
-check the_network_binding_updates_the_client
-check another_port_leaves_the_client_out
-check no_binding_leaves_the_client_out
+check the_loopback_binding_updates_the_runner
+check the_network_binding_updates_the_runner
+check another_port_leaves_the_runner_out
+check no_binding_leaves_the_runner_out
 check the_printed_links_name_network_addresses_outside_docker_bridges
 check the_printed_links_use_loopback_if_interface_names_are_unavailable
 printf '%d passed, %d failed\n' "$passed" "$failed"

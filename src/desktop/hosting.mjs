@@ -121,7 +121,7 @@ async function website(root, backend, authorize, path, req, res) {
   if (backend.signal.aborted || !backend.ready()) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
   const host = req.headers.host;
   const forwarded = { host, 'x-forwarded-host': host, 'x-forwarded-proto': 'http' };
-  // The Add client screen probes the installer at its own origin before offering a command.
+  // The Add runner screen probes the installer at its own origin before offering a command.
   const publicRoute = path === '/healthz' || /^\/install\/[\w-][\w.-]*$/.test(path);
   if (!publicRoute) {
     // Match Caddy's website admission check, including the effective website port.

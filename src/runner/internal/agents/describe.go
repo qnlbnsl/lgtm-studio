@@ -365,13 +365,13 @@ func appendDescriptionModel(description *linkv1.HarnessDescription, option *link
 }
 
 // The installation of a harness on a machine (stage 2, part 10, rules 51 and 52). Every description
-// installs the pinned parts of its harness into the client's cache. A description with install set
+// installs the pinned parts of its harness into the runner's cache. A description with install set
 // also streams the recipe of the parts and the course of the installation, and the link scans the
 // machine again afterwards.
 
 // adapterCompanionVersion is the version of Claude Code that the pinned adapter's archive carries
 // as its companion: the companion of 0.119.2 answers --version with "2.1.355 (Claude Code)". The
-// scan reports it for Claude Code that runs from the client's cache.
+// scan reports it for Claude Code that runs from the runner's cache.
 const adapterCompanionVersion = "2.1.355"
 
 // PinnedPart is one archive of the pinned parts of a harness on this machine, with the facts that
@@ -383,7 +383,7 @@ type PinnedPart struct {
 	Asset, URL, SHA256, SHA512 string
 }
 
-// PinnedEntry is one entry of the client's cache of pinned parts: its folder, relative to the
+// PinnedEntry is one entry of the runner's cache of pinned parts: its folder, relative to the
 // cache, and its members.
 type PinnedEntry struct {
 	Folder  string
@@ -446,7 +446,7 @@ func pinnedCaches(harness string) ([]*adapterCache, string) {
 	return nil, ""
 }
 
-// PinnedEntries returns the entries that the pinned parts of a harness take in the client's cache
+// PinnedEntries returns the entries that the pinned parts of a harness take in the runner's cache
 // on this host, as a description publishes them.
 func PinnedEntries(harness string) []PinnedEntry {
 	caches, _ := pinnedCaches(harness)
@@ -546,7 +546,7 @@ func pinnedPart(fact pinnedFact, asset, url string, digest [32]byte) PinnedPart 
 
 // InstallRecipe returns the recipe of a harness's pinned parts on this host, which the output of
 // an installation starts with: each part's name, version, publisher's page, licence, checksum and
-// install commands, in the words of the install dialog. The client itself fetches each archive,
+// install commands, in the words of the install dialog. The runner itself fetches each archive,
 // checks its checksum and unpacks the pinned members into its cache; the commands do the same by
 // hand.
 func InstallRecipe(harness string) []byte {

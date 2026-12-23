@@ -13,8 +13,8 @@ import (
 
 // The Architecture call (decision of 2026-12-15) measures and scans a checkout for the
 // Architecture page. It never changes the checkout, so it takes the path of a reading call. The
-// client scans only when the server sends this call, and the server sends it only when a person
-// asked for it on the Architecture page. Nothing here runs when the client starts.
+// runner scans only when the server sends this call, and the server sends it only when a person
+// asked for it on the Architecture page. Nothing here runs when the runner starts.
 
 const (
 	detailArchitecturePart   = "The part is larger than 1 MiB."
@@ -23,8 +23,8 @@ const (
 	detailArchitectureFailed = "The checkout could not be measured."
 )
 
-// architectureJobs holds the scans of this client. The manager is made by the first call, and it
-// outlives a service stream, so a scan goes on while the client reconnects.
+// architectureJobs holds the scans of this runner. The manager is made by the first call, and it
+// outlives a service stream, so a scan goes on while the runner reconnects.
 type architectureJobs struct {
 	once    sync.Once
 	manager *architecture.Manager
@@ -34,7 +34,7 @@ func (s *Server) architectureManager() *architecture.Manager {
 	s.architecture.once.Do(func() {
 		manager := architecture.NewManager(s.opts.Locator.StateDir)
 		// The sentences that the scan takes from comments leave the machine, so they pass the
-		// outgoing filter like every text that the client sends.
+		// outgoing filter like every text that the runner sends.
 		manager.Screen = s.opts.Screen
 		s.architecture.manager = manager
 	})

@@ -67,7 +67,7 @@ func TestAgentSandboxHomesArePrivateAndSurviveRestart(t *testing.T) {
 		})
 	}
 	removeSandboxTemp(first)
-	iso = newIsolation() // A new client process has no in-memory mapping of the agent's home.
+	iso = newIsolation() // A new runner process has no in-memory mapping of the agent's home.
 	_, resumed := launchHome("agent-1", "start-resumed", codexHarness, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
 	if resumed != home {
 		t.Errorf("a restart changed the agent's home: %s, want %s", resumed, home)

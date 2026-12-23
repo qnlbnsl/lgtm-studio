@@ -49,7 +49,7 @@ func itemSevenLargeSession() itemSevenSession {
 	return session
 }
 
-// itemSevenExpectedDescription returns the description the client must send according to the
+// itemSevenExpectedDescription returns the description the runner must send according to the
 // contract's priority for models and their efforts.
 // Every description carries the permission levels of the harness's profile, which are all five
 // for Claude Code, and they count in the budget before any option (issue 272).
@@ -160,7 +160,7 @@ func itemSevenWebDescription(t *testing.T, description *linkv1.HarnessDescriptio
 }
 
 // This group took 36 seconds alone with the race detector on 2026-11-29. Its case CutAndUnusable alone took 35
-// seconds: the client describes a session of 200 models three times, and each description took about 7.5 seconds,
+// seconds: the runner describes a session of 200 models three times, and each description took about 7.5 seconds,
 // because the adapter answers one configuration request for each model. It waits for no limit of the product.
 func TestSprintFiveHarnessChoices(t *testing.T) {
 	t.Parallel()
@@ -320,7 +320,7 @@ func testItemSevenCutAndUnusable(t *testing.T) {
 	}
 	webWant := itemSevenWebDescription(t, want)
 	choice := f.choices.waitItem(t, "the cut description in the choice watch", func(c *webv1.HarnessChoice) bool {
-		return c.GetClientId() == f.id && c.GetHarness() == "claude" && proto.Equal(c.GetDescription(), webWant)
+		return c.GetRunnerId() == f.id && c.GetHarness() == "claude" && proto.Equal(c.GetDescription(), webWant)
 	})
 	choiceID := choice.GetId()
 	stored := func() []byte {

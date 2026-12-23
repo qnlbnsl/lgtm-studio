@@ -44,7 +44,7 @@ func recoverGroup(ctx context.Context, line record, grace time.Duration) {
 		return
 	}
 	// Sending SIGKILL can return before the last process releases its
-	// port. The new client cannot use Wait on the old client's children.
+	// port. The new runner cannot use Wait on the old runner's children.
 	for ctx.Err() == nil {
 		if groupGone(line.Group, readyPoll) {
 			return

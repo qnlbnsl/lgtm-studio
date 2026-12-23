@@ -75,7 +75,7 @@ func TestNativeRecoveryAfterDisconnect(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.projects.AddRepository(t.Context(), keyed(&webv1.AddRepositoryRequest{ClientId: dst.id, RepositoryId: &repo, Path: clone})); err != nil {
+	if _, err := f.projects.AddRepository(t.Context(), keyed(&webv1.AddRepositoryRequest{RunnerId: dst.id, RepositoryId: &repo, Path: clone})); err != nil {
 		t.Fatal(err)
 	}
 	const fact = "The previous turn contains apricot-845."
@@ -94,14 +94,14 @@ func TestNativeRecoveryAfterDisconnect(t *testing.T) {
 			src.relay.blockNew.Store(true)
 			leg.cut()
 			receive(t, leg.done, "the source link to close")
-			waitForClient(t, f.page, src.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+			waitForClient(t, f.page, src.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 			return
 		}
 	}
 	// The immediate reconnect pass checkpoints the live session without stopping it.
 	cut()
 	src.relay.blockNew.Store(false)
-	waitForClient(t, f.page, src.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, src.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	waitFor(t, signInWait, "a native checkpoint after reconnect", func() bool {
 		var saved bool
 		return f.db.QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM native_session_heads WHERE agent_id=$1)", agent).Scan(&saved) == nil && saved
@@ -121,7 +121,7 @@ func TestNativeRecoveryAfterDisconnect(t *testing.T) {
 	})
 	mode := webv1.RunMode_RUN_MODE_ACP
 	reply, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-		ClientId: dst.id, RepositoryId: repo, Goal: "Continue the previous turn.", SignInId: &account, Harness: "claude", RunMode: &mode,
+		RunnerId: dst.id, RepositoryId: repo, Goal: "Continue the previous turn.", SignInId: &account, Harness: "claude", RunMode: &mode,
 		RecoverAgentId: &agent, RecoverBackupId: backup.BackupId, RecoverDisconnectedStartId: first,
 	}))
 	if err != nil {
@@ -153,7 +153,7 @@ func TestNativeRecoveryAfterDisconnect(t *testing.T) {
 		t.Fatal("the restored history did not contain both turns")
 	}
 	src.relay.blockNew.Store(false)
-	waitForClient(t, f.page, src.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, src.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	f.log.wait(t, signInWait, "exact cleanup of the former writer", agent, func(a *webv1.Agent) bool { return lifecycleStopped(a) && !a.HoldsFolder })
 	if _, err := f.agents.ResumeAgent(t.Context(), keyed(&webv1.ResumeAgentRequest{AgentId: agent})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("source resumed after transfer: %v", err)

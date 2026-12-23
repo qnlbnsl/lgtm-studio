@@ -21,7 +21,7 @@ import (
 func heldReceiptMachineRequest() Request {
 	req := receiptRequest()
 	req.Caller = "owner"
-	req.Procedure = lgtmv1connect.ClientServiceRenameClientProcedure
+	req.Procedure = lgtmv1connect.RunnerServiceRenameRunnerProcedure
 	// Machines frames the identifier and name as length-prefixed fields.
 	var fingerprint []byte
 	for _, field := range []string{"0198fa57-a805-7000-8000-000000000001", "fixture machine"} {

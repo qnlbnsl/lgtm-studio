@@ -19,7 +19,7 @@ const (
 const acpSessionMissing = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING)
 
 // resumeWithoutTurn reports whether a start resumes a saved session without a message: the server's
-// resume of an idle agent, or a keeper of the client's current build after a handover. The runner
+// resume of an idle agent, or a keeper of the runner's current build after a handover. The agent supervisor
 // resumes the session, writes nothing, and reports the start once the session is configured.
 func resumeWithoutTurn(request *linkv1.StartAgent) bool {
 	return request.GetResumeSessionId() != "" && strings.TrimSpace(request.GetGoal()) == ""

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Gives the real server an account that the scripted client can verify offline. */
+/** Gives the real server an account that the scripted runner can verify offline. */
 export async function seedSignInAccount(page: Page, harness: 'claude' | 'codex', name: string): Promise<void> {
   const data = harness === 'claude'
     ? { harness, name, claudeToken: 'browser-fixture-token' }

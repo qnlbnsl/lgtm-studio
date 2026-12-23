@@ -42,7 +42,7 @@ func TestPythonVersionSpecifiers(t *testing.T) {
 func TestCheckoutResolutionReusesUnchangedTools(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("The client resolves tools in the Linux worker on Windows.")
+		t.Skip("The runner resolves tools in the Linux worker on Windows.")
 	}
 	state := t.TempDir()
 	checkout := manifestFixture(t, map[string]string{".nvmrc": "26"})

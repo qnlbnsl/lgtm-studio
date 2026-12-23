@@ -16,7 +16,7 @@ func TestChatValidation(t *testing.T) {
 	if !validMessage(strings.Repeat("é", 16384)) || validMessage(strings.Repeat("é", 16385)) || validMessage("a\x00b") {
 		t.Fatal("The message limit must count decoded bytes.")
 	}
-	global := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: id, SignInId: id, Harness: "codex"}
+	global := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, RunnerId: id, SignInId: id, Harness: "codex"}
 	if !validChoices(global) {
 		t.Fatal("The global selection was rejected.")
 	}

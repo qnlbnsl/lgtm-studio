@@ -14,7 +14,7 @@ import { ArchitectureService } from '@lgtm/api/architecture';
 import { BrowserService } from '@lgtm/api/browser';
 import { ChatService } from '@lgtm/api/chats';
 import { FileService, GitService } from '@lgtm/api/checkouts';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { ConnectionService } from '@lgtm/api/connections';
 import { HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { MapService } from '@lgtm/api/map';
@@ -41,7 +41,7 @@ export interface Api {
   session: Client<typeof SessionService>;
   addons: Client<typeof AddonService>;
   home: Client<typeof HomeService>;
-  clients: Client<typeof ClientService>;
+  runners: Client<typeof RunnerService>;
   harnessSettings: Client<typeof HarnessSettingsService>;
   maps: Client<typeof MapService>;
   architecture: Client<typeof ArchitectureService>;
@@ -88,7 +88,7 @@ export function api(): Api {
 /** Thrown when something answers at the address and it is not a server this website can use. */
 export class WrongServer extends Error {}
 
-/** Validates the server's discovery reply and returns the clients that received it. */
+/** Validates the server's discovery reply and returns the runners that received it. */
 export async function openServer(url: string, sample: { signedIn: boolean }): Promise<ServerCandidate> {
   let transport: Transport;
   let sharing: ReturnType<typeof sharingTransport> | undefined;
@@ -126,7 +126,7 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     session: createClient(SessionService, transport),
     addons: createClient(AddonService, transport),
     home: createClient(HomeService, transport),
-    clients: createClient(ClientService, transport),
+    runners: createClient(RunnerService, transport),
     harnessSettings: createClient(HarnessSettingsService, transport),
     maps: createClient(MapService, transport),
     architecture: createClient(ArchitectureService, transport),

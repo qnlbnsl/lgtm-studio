@@ -1,4 +1,4 @@
-// Package windowscheck exercises the Windows client startup path with a
+// Package windowscheck exercises the Windows runner startup path with a
 // synthetic profile and a loopback-only enrollment server.
 package windowscheck
 
@@ -102,7 +102,7 @@ func TestWindowsPrivateStateAndRestart(t *testing.T) {
 	events, err := reopened.Read(number, 1)
 	check(t, err)
 	if len(events) != 1 || events[0].Seq != number || !bytes.Equal(events[0].Payload, payload) || reopened.Next() != 2 {
-		t.Fatal("the event did not survive reopening client.db")
+		t.Fatal("the event did not survive reopening runner.db")
 	}
 	check(t, reopened.Ack(number))
 	if reopened.Len() != 0 {
@@ -111,7 +111,7 @@ func TestWindowsPrivateStateAndRestart(t *testing.T) {
 }
 
 // Grant read access only to a fictitious non-owner SID on a throwaway
-// fixture. No real profile or client state is involved.
+// fixture. No real profile or runner state is involved.
 func allowForeignReader(t *testing.T, path string) {
 	t.Helper()
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
@@ -159,7 +159,7 @@ func TestWindowsFactsAndLoad(t *testing.T) {
 	t.Parallel()
 	facts, err := sysinfo.ReadFacts("1.0.0-test")
 	check(t, err)
-	if facts.OS != sysinfo.OSWindows || facts.Arch != runtime.GOARCH || facts.Cores == 0 || facts.MemoryBytes == 0 || facts.Hostname == "" || facts.ClientVersion != "1.0.0-test" {
+	if facts.OS != sysinfo.OSWindows || facts.Arch != runtime.GOARCH || facts.Cores == 0 || facts.MemoryBytes == 0 || facts.Hostname == "" || facts.RunnerVersion != "1.0.0-test" {
 		t.Fatal("incomplete Windows machine facts")
 	}
 	for range 2 {
@@ -200,7 +200,7 @@ func (p *peer) Open(ctx context.Context, stream *connect.BidiStream[linkv1.OpenR
 	}
 	hello := frame.GetHello()
 	if hello.GetMachineId() != machineID || len(hello.GetMachineNonce()) != 32 || hello.GetFirstEventNumber() == 0 {
-		return errors.New("invalid client hello")
+		return errors.New("invalid runner hello")
 	}
 	nonce := make([]byte, 32)
 	rand.Read(nonce)
@@ -219,7 +219,7 @@ func (p *peer) Open(ctx context.Context, stream *connect.BidiStream[linkv1.OpenR
 	client := p.client
 	p.mu.Unlock()
 	if len(client) != ed25519.PublicKeySize || !ed25519.Verify(client, proof("machine"), frame.GetProof().GetMachineSignature()) {
-		return errors.New("client proof failed")
+		return errors.New("runner proof failed")
 	}
 	// Wait for approval. No harness scans or job dispatch are needed for this check.
 	welcome := &linkv1.Welcome{LinkRevision: hello.GetLinkRevision(), ServerTime: timestamppb.Now(), State: &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}}
@@ -292,6 +292,6 @@ func TestWindowsJoinAndReconnect(t *testing.T) {
 		}
 	}
 	if strings.Contains(logs.String(), invitation) || strings.Contains(logs.String(), "PRIVATE KEY") {
-		t.Fatal("credential material reached client logs")
+		t.Fatal("credential material reached runner logs")
 	}
 }

@@ -42,7 +42,7 @@ func newRestDStallFixture(t *testing.T) *restDStallFixture {
 
 // D1 and D2 shorten the sweep interval and age only the inputs to the watch in the disposable
 // database. The normal sweep still reads the owner's settings and sends commands to the real
-// client. Starts and stand-in sessions can take these cases over 20 seconds under load.
+// runner. Starts and stand-in sessions can take these cases over 20 seconds under load.
 func TestStageTwoRestDStallSettings(t *testing.T) {
 	t.Parallel()
 	f := newRestDStallFixture(t)

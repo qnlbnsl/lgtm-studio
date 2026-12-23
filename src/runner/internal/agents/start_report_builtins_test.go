@@ -74,7 +74,7 @@ func readStartRefusal(t *testing.T, log string) (startRefusalLine, bool) {
 }
 
 // A start report that lists an entry outside the built-ins ends the start as a refused report,
-// and the client's log names the lists and the entries that refused it. A name that the filter
+// and the runner's log names the lists and the entries that refused it. A name that the filter
 // holds for a secret does not reach the log (issue 1819).
 func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
 	t.Parallel()
@@ -111,7 +111,7 @@ func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
 }
 
 // An agent runs in a keeper, whose standard error was the null device. The keeper writes the
-// refusal to the keepers' log file of the client's state folder (issue 1819).
+// refusal to the keepers' log file of the runner's state folder (issue 1819).
 func TestKeeperLogsStartReportRefusal(t *testing.T) {
 	t.Parallel()
 	f := newKeeperFixture(t, acpAutoScript())
@@ -130,19 +130,19 @@ func TestKeeperLogsStartReportRefusal(t *testing.T) {
 
 	r, err := New(f.ctx, Options{
 		StateDir: f.root, Env: []string{"HOME=" + f.root, "XDG_CONFIG_HOME=" + f.root, "PATH=/usr/bin:/bin"},
-		Limit: 4, HelperExecutable: f.build.helper, RunID: "client-run-one", Keepers: true, KeeperLog: logPath,
+		Limit: 4, HelperExecutable: f.build.helper, RunID: "runner-run-one", Keepers: true, KeeperLog: logPath,
 		Filter: outputFixtureOptions(&outputEventRecorder{}).Filter,
 		Launch: func(_ context.Context, _ string, _ *linkv1.StartAgent) (adapterLaunch, error) { return f.launch, nil },
 		Emit:   f.buffer.emit,
 	})
 	if err != nil {
-		t.Fatal("the client's runner did not open")
+		t.Fatal("the runner's runner did not open")
 	}
 	f.buffer.mu.Lock()
 	f.buffer.runner = r
 	f.buffer.mu.Unlock()
 	if err := r.Recover(f.ctx); err != nil {
-		t.Fatalf("the client's runner did not recover: %v", err)
+		t.Fatalf("the runner's runner did not recover: %v", err)
 	}
 	execute, err := r.Admit(runnerStartCommand(runnerAgent, runnerStart, f.dir, nil), func() bool { return true })
 	if err != nil || execute == nil {

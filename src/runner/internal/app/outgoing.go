@@ -144,7 +144,7 @@ func codexSessionTokens(data []byte) ([]string, bool) {
 	return codexSessionValues(data)
 }
 
-// codexSessionsReader reads the session file of each Codex sign-in that the client holds,
+// codexSessionsReader reads the session file of each Codex sign-in that the runner holds,
 // sign-ins/codex/<sign-in id>/auth.json in the state folder (stage 2, part 6, rule 33). It reads
 // them on every refresh of the filter, so a renewal that Codex wrote is masked from then on.
 func codexSessionsReader(stateDir string) func() ([]string, error) {

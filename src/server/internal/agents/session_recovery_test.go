@@ -127,7 +127,7 @@ func TestAutomaticResumeKeepsActiveAccount(t *testing.T) {
 	lead := f.leadReport
 	saved := recordsID(t)
 	storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$2,sign_in_revision=1 WHERE id=$1", lead.agent, saved)
-	_, run := f.restartClient(t)
+	_, run := f.restartRunner(t)
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, f.connected, lead.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))
 	})

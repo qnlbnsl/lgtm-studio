@@ -42,7 +42,7 @@ func memoryFolder(ctx context.Context, env []string, name string) (string, func(
 	return dir, detach, nil
 }
 
-// leftMemoryFolder returns the mounted memory disk of a job's database that a client before a
+// leftMemoryFolder returns the mounted memory disk of a job's database that a runner before a
 // restart left behind, or "".
 func leftMemoryFolder(name string) string {
 	dir := filepath.Join("/Volumes", name)

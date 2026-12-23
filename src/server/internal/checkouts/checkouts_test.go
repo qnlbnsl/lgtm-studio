@@ -17,7 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
-// fakeMachines answers the machine calls in place of the clients.
+// fakeMachines answers the machine calls in place of the runners.
 type fakeMachines struct {
 	mu      sync.Mutex
 	online  map[string]bool
@@ -179,7 +179,7 @@ func TestListCheckoutsOfAProject(t *testing.T) {
 	for _, c := range res.Msg.GetCheckouts() {
 		key := c.GetRef().GetAgentId() + c.GetRef().GetFolderId()
 		got[key] = row{c.GetKind(), c.GetParentRef(), c.GetReadOnly()}
-		if c.GetClientId() != machine || c.GetClientName() != "Desk" || !c.GetOnline() || c.GetProjectId() != "p1" {
+		if c.GetRunnerId() != machine || c.GetRunnerName() != "Desk" || !c.GetOnline() || c.GetProjectId() != "p1" {
 			t.Fatalf("Checkout %s names the wrong machine or project: %v", key, c)
 		}
 	}

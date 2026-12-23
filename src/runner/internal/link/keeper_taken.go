@@ -9,9 +9,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 )
 
-// keeperTakenBucket holds, for each keeper of the runner, the keeper's sequence of the last report
-// that the client numbered. The survival design asks for it in the same write of the history file
-// as the report, so a client that dies between the two never takes a report twice. The bucket is
+// keeperTakenBucket holds, for each keeper of the agent supervisor, the keeper's sequence of the last report
+// that the runner numbered. The survival design asks for it in the same write of the history file
+// as the report, so a runner that dies between the two never takes a report twice. The bucket is
 // made by the first such write, and a store without it holds no sequence.
 var keeperTakenBucket = []byte("keeper-taken")
 

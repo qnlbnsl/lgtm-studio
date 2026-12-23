@@ -302,7 +302,7 @@ func TestAntigravityCredentialRenewalAndStaleWriter(t *testing.T) {
 	}
 	if !slices.Equal(peer.bases, []uint64{1, 1}) || peer.peerRevision != 2 || string(peer.peerPair.token) != "fixture-renewed" ||
 		!slices.Contains(peer.masked, "fixture-renewed") {
-		t.Fatal("The client must mask the complete replacement and never rebase the rejected bytes.")
+		t.Fatal("The runner must mask the complete replacement and never rebase the rejected bytes.")
 	}
 	next, pair, err := newestAntigravityPair(state, second.Home)
 	if err != nil || next.Revision != 2 || string(pair.token) != "fixture-renewed" {

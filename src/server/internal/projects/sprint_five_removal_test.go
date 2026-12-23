@@ -79,8 +79,8 @@ func seedHeldRemovalProject(t *testing.T, f *reportFixture) (*webv1.Project, *we
 	t.Helper()
 	project, repo := watchedProjectSeed(t, "A project that stays")
 	folder := watchSeedFolder(t, "/workspace/held-project")
-	folder.ClientId = f.machine
-	project.ClientId, project.FolderId = f.machine, folder.Id
+	folder.RunnerId = f.machine
+	project.RunnerId, project.FolderId = f.machine, folder.Id
 	project.Branch = new("work/saved-branch")
 	repo.Folders = []*webv1.RepositoryFolder{folder}
 	writeWatchSeed(t, f.db, func(ctx context.Context, tx *store.Tx) error {
@@ -93,7 +93,7 @@ func seedHeldRemovalProject(t *testing.T, f *reportFixture) (*webv1.Project, *we
 	if !repositoryObserve[bool](t, f, `
 SELECT EXISTS (SELECT FROM repository_folders
                WHERE id = $1 AND machine_id = $2 AND repository_id = $3 AND held_by_agent_id = $4)`,
-		project.FolderId, project.ClientId, project.RepositoryId, project.LeadAgentId) {
+		project.FolderId, project.RunnerId, project.RepositoryId, project.LeadAgentId) {
 		t.Fatal("The fixture did not reserve the project's exact checkout.")
 	}
 	return project, repo
@@ -107,7 +107,7 @@ SELECT EXISTS (SELECT FROM projects
                  AND lead_agent_id = $5 AND name = $6 AND goal = $7 AND branch IS NOT DISTINCT FROM $8::text)
    AND EXISTS (SELECT FROM repositories WHERE id = $2)
    AND NOT EXISTS (SELECT FROM repository_folders WHERE id = $3 OR held_by_agent_id = $5)`,
-		project.Id, project.RepositoryId, project.FolderId, project.ClientId, project.LeadAgentId,
+		project.Id, project.RepositoryId, project.FolderId, project.RunnerId, project.LeadAgentId,
 		project.Name, project.Goal, project.Branch) {
 		t.Fatal("Removal did not preserve the complete project and its repository while deleting its checkout and hold.")
 	}

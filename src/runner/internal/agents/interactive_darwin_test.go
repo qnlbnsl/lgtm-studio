@@ -41,7 +41,7 @@ func TestInteractiveSeatbeltRunsKeeperAndHooks(t *testing.T) {
 		o.SignIns = signIns
 		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return native, nil }
 		o.Isolation = NewIsolation(t.Context(), IsolationOptions{
-			StateFolder: o.StateDir, Home: ownerHome, ClientProgram: build.helper, SearchPath: "/usr/bin:/bin",
+			StateFolder: o.StateDir, Home: ownerHome, RunnerProgram: build.helper, SearchPath: "/usr/bin:/bin",
 		})
 		o.Isolation.record(sandbox.Result{State: sandbox.StateWorks, Program: program})
 	})

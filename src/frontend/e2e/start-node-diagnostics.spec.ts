@@ -1,17 +1,17 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { ActionService, RunState } from '@lgtm/api/actions';
 import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-const machine = { id: 'machine', name: 'Fixture machine', state: ClientState.ONLINE, harnessesScanned: true,
+const machine = { id: 'machine', name: 'Fixture machine', state: RunnerState.ONLINE, harnessesScanned: true,
   harnesses: [{ harness: 'claude', version: 'fixture' }] };
 const repository = { id: 'repository', name: 'Fixture repository', mainBranch: 'main',
-  folders: [{ id: 'folder', clientId: machine.id, resolvedPath: '/fixture/main' }] };
+  folders: [{ id: 'folder', runnerId: machine.id, resolvedPath: '/fixture/main' }] };
 const adapterCause = 'An adapter file is group-writable or world-writable.';
 const nodeCause = "Node.js (node) is not on the action's search path.";
 
@@ -30,8 +30,8 @@ test('Harnesses and Actions show the machine’s failure diagnostics', async ({ 
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [AgentService.typeName, ActionService.typeName, ProjectService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -48,7 +48,7 @@ test('Harnesses and Actions show the machine’s failure diagnostics', async ({ 
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [{
-          id: 'choice', clientId: machine.id, harness: 'claude',
+          id: 'choice', runnerId: machine.id, harness: 'claude',
           result: { case: 'failure', value: HarnessDescriptionFailure.ADAPTER_MISSING }, adapterRefusal: adapterCause,
         }] } } };
         await untilAborted(signal);

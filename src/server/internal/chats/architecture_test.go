@@ -35,7 +35,7 @@ func (f *fixture) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatI
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, active_turn, last_turn, holds_folder,
     last_item_number, thread_revision, state_thread_revision, sign_in_id, sign_in_revision, role, chat_id, architecture_chat)
 VALUES ($1, '', $2, 'Architecture ' || $1, $3, 1, 'working', 1, 1, false, 1, 1, 1, $4, 1, 'global_chat', $5, true)`,
-		id, req.ClientId, req.Harness, req.SignInId, chatID); err != nil {
+		id, req.RunnerId, req.Harness, req.SignInId, chatID); err != nil {
 		return "", err
 	}
 	if f.architecture.failStart {
@@ -82,7 +82,7 @@ func onBothStores(t *testing.T, test func(*testing.T, *fixture)) {
 }
 
 func architectureChoice() architecture.AgentChoice {
-	return architecture.AgentChoice{ClientID: clientID, Harness: "claude", SignInID: signInID, ModelID: "model-a", EffortID: "high"}
+	return architecture.AgentChoice{RunnerID: runnerID, Harness: "claude", SignInID: signInID, ModelID: "model-a", EffortID: "high"}
 }
 
 // startArchitecture starts a conversation in a write that carries no web session, as a job does.
@@ -173,7 +173,7 @@ func testArchitectureConversationStartAndLists(t *testing.T, f *fixture) {
 		t.Fatalf("Start returned %+v after %d starts.", started, len(f.architecture.started))
 	}
 	request := f.architecture.started[0]
-	if request.Scope != global || request.RepositoryId != "" || request.ProjectId != "" || request.ClientId != clientID ||
+	if request.Scope != global || request.RepositoryId != "" || request.ProjectId != "" || request.RunnerId != runnerID ||
 		request.Harness != "claude" || request.SignInId != signInID || request.ModelId != "model-a" || request.EffortId != "high" ||
 		request.Text != "Read the scan and choose the boundaries." || request.SkillsLevel != "" || request.PullReview != "" {
 		t.Fatalf("The agent was started with %v.", request)
@@ -183,14 +183,14 @@ func testArchitectureConversationStartAndLists(t *testing.T, f *fixture) {
 	}
 
 	ordinary := call(t, f.service.CreateChat, "ordinary", &webv1.CreateChatRequest{
-		Scope: global, Text: "How does Studio work?", ClientId: clientID, SignInId: signInID, Harness: "codex",
+		Scope: global, Text: "How does Studio work?", RunnerId: runnerID, SignInId: signInID, Harness: "codex",
 	}).Chat
 	// The list of the overall chats leaves the Architecture conversation out.
 	f.list(global, "", "", ordinary.Id)
 	rows := f.listArchitecture(repoID)
 	if len(rows) != 1 || rows[0].Id != started.ChatID || rows[0].AgentId != started.AgentID || rows[0].Scope != global ||
 		rows[0].ArchitectureRepositoryId != repoID || rows[0].RepositoryId != "" || rows[0].Title != "Library architecture" ||
-		rows[0].ClientId != clientID || rows[0].State != webv1.ChatState_CHAT_STATE_OPEN {
+		rows[0].RunnerId != runnerID || rows[0].State != webv1.ChatState_CHAT_STATE_OPEN {
 		t.Fatalf("The Architecture page lists %v.", rows)
 	}
 	if rows := f.listArchitecture(otherRepoID); len(rows) != 0 {
@@ -261,7 +261,7 @@ func testArchitectureConversationRefusals(t *testing.T, f *fixture) {
 		"a removed repository":  {otherRepoID, architectureChoice(), "Read the scan."},
 		"a bad repository":      {"library", architectureChoice(), "Read the scan."},
 		"no opening":            {repoID, architectureChoice(), "  "},
-		"no client":             {repoID, bad(func(c *architecture.AgentChoice) { c.ClientID = "" }), "Read the scan."},
+		"no runner":             {repoID, bad(func(c *architecture.AgentChoice) { c.RunnerID = "" }), "Read the scan."},
 		"no account":            {repoID, bad(func(c *architecture.AgentChoice) { c.SignInID = "" }), "Read the scan."},
 		"no harness":            {repoID, bad(func(c *architecture.AgentChoice) { c.Harness = "" }), "Read the scan."},
 	} {
@@ -351,7 +351,7 @@ func testArchitectureConversationReplacesAndSends(t *testing.T, f *fixture) {
 	}
 
 	ordinary := call(t, f.service.CreateChat, "ordinary", &webv1.CreateChatRequest{
-		Scope: global, Text: "How does Studio work?", ClientId: clientID, SignInId: signInID, Harness: "codex",
+		Scope: global, Text: "How does Studio work?", RunnerId: runnerID, SignInId: signInID, Harness: "codex",
 	}).Chat
 	for name, chatID := range map[string]string{
 		"a conversation that ended": first.ChatID,

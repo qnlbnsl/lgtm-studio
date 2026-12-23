@@ -8,7 +8,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-func TestActionDispatchDescriptionCrossesTheClientLink(t *testing.T) {
+func TestActionDispatchDescriptionCrossesTheRunnerLink(t *testing.T) {
 	t.Parallel()
 	f := newRestFFixture(t, false)
 	const path = ".github/workflows/dispatch.yml"

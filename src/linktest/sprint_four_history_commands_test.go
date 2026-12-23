@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	failedHistoryScan    = webv1.FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES
-	failedHistoryRestart = webv1.FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_RESTART
+	failedHistoryScan    = webv1.FailedRunnerRequestKind_FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES
+	failedHistoryRestart = webv1.FailedRunnerRequestKind_FAILED_RUNNER_REQUEST_KIND_RESTART
 )
 
 func TestServerAuthorityOnHistoryCommands(t *testing.T) {
@@ -41,7 +41,7 @@ func TestServerAuthorityOnHistoryCommands(t *testing.T) {
 }
 
 // historyResultDrop binds the drop to the first delivery seen before the
-// original client can answer. It ignores those identifiers after the cut.
+// original runner can answer. It ignores those identifiers after the cut.
 type historyResultDrop struct {
 	action        string
 	original      string
@@ -131,7 +131,7 @@ func saveAcknowledgedHistory(t *testing.T, f *commandFixture) ([]byte, uint64) {
 	t.Helper()
 	run, leg := f.startApproved(t, 0)
 	baseline := drainPairedInventory(t, f, leg, "1.0.0")
-	stopHistoryClient(t, f, run, leg)
+	stopHistoryRunner(t, f, run, leg)
 	next, retained, acknowledged := readClosedHistory(t, f.opts)
 	if baseline == 0 || next != baseline+1 || acknowledged != baseline || len(retained) != 0 {
 		t.Fatal("The stopped fixture did not save exactly the acknowledged history.")
@@ -139,11 +139,11 @@ func saveAcknowledgedHistory(t *testing.T, f *commandFixture) ([]byte, uint64) {
 	return saveHistory(t, f.opts), baseline
 }
 
-func advanceHistoryClient(t *testing.T, f *commandFixture, baseline uint64, exit int) (*runningClient, *relayLeg, uint64) {
+func advanceHistoryRunner(t *testing.T, f *commandFixture, baseline uint64, exit int) (*runningRunner, *relayLeg, uint64) {
 	t.Helper()
 	f.probe.setVersion(t, "2.0.0")
-	run := startClientExpecting(t, f.opts, exit)
-	leg := receive(t, f.relay.legs, "the client that advances beyond the saved history")
+	run := startRunnerExpecting(t, f.opts, exit)
+	leg := receive(t, f.relay.legs, "the runner that advances beyond the saved history")
 	through := waitForFreshHistoryReports(t, f, leg, baseline+1, "2.0.0")
 	return run, leg, through
 }
@@ -173,13 +173,13 @@ func requireNoHistoryRedelivery(t *testing.T, leg *relayLeg, id string) {
 	}
 }
 
-type historyMachineWatch = connect.ServerStreamForClient[webv1.WatchClientsResponse]
+type historyMachineWatch = connect.ServerStreamForClient[webv1.WatchRunnersResponse]
 
 func startHistoryMachineWatch(t *testing.T, f *commandFixture) *historyMachineWatch {
 	t.Helper()
 	watch := pairedMachineWatch(t, f.page)
 	if watch.Receive() {
-		for _, row := range watch.Msg().GetAll().GetClients() {
+		for _, row := range watch.Msg().GetAll().GetRunners() {
 			if row.GetId() == f.id && len(row.GetFailedRequests()) == 0 {
 				return watch
 			}
@@ -189,7 +189,7 @@ func startHistoryMachineWatch(t *testing.T, f *commandFixture) *historyMachineWa
 	return nil
 }
 
-func waitHistoryMachineSaved(t *testing.T, watch *historyMachineWatch, id string, match func(*webv1.Client) bool) *webv1.Client {
+func waitHistoryMachineSaved(t *testing.T, watch *historyMachineWatch, id string, match func(*webv1.Runner) bool) *webv1.Runner {
 	t.Helper()
 	for watch.Receive() {
 		row := watch.Msg().GetSaved()
@@ -201,7 +201,7 @@ func waitHistoryMachineSaved(t *testing.T, watch *historyMachineWatch, id string
 	return nil
 }
 
-func requireHistoryFailure(t *testing.T, row *webv1.Client, id string, kind webv1.FailedClientRequestKind, at time.Time) {
+func requireHistoryFailure(t *testing.T, row *webv1.Runner, id string, kind webv1.FailedRunnerRequestKind, at time.Time) {
 	t.Helper()
 	entries := row.GetFailedRequests()
 	if len(entries) != 1 || entries[0].GetId() != id || entries[0].GetKind() != kind ||
@@ -210,10 +210,10 @@ func requireHistoryFailure(t *testing.T, row *webv1.Client, id string, kind webv
 	}
 }
 
-func waitForHistoryFailure(t *testing.T, f *commandFixture, watch *historyMachineWatch, id string, kind webv1.FailedClientRequestKind) time.Time {
+func waitForHistoryFailure(t *testing.T, f *commandFixture, watch *historyMachineWatch, id string, kind webv1.FailedRunnerRequestKind) time.Time {
 	t.Helper()
 	at := requireHistoryResult(t, f, id, "history_restored")
-	row := waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Client) bool {
+	row := waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Runner) bool {
 		return len(row.GetFailedRequests()) > 0
 	})
 	requireHistoryFailure(t, row, id, kind, at)
@@ -222,11 +222,11 @@ func waitForHistoryFailure(t *testing.T, f *commandFixture, watch *historyMachin
 
 func waitForEmptyHistoryFailures(t *testing.T, f *commandFixture, watch *historyMachineWatch) {
 	t.Helper()
-	waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Client) bool {
+	waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Runner) bool {
 		if len(row.GetFailedRequests()) != 0 {
 			t.Fatal("The reset published a failed request for a known result or a folder operation.")
 		}
-		return row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetVersion() == f.opts.Version
+		return row.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && row.GetVersion() == f.opts.Version
 	})
 }
 
@@ -253,13 +253,13 @@ func testHistoryScans(t *testing.T) {
 		dropResult: drop.drop,
 	})
 	saved, baseline := saveAcknowledgedHistory(t, f)
-	run, original, through := advanceHistoryClient(t, f, baseline, 0)
+	run, original, through := advanceHistoryRunner(t, f, baseline, 0)
 	f.probe.arm(t)
 	requestScan(t, f)
 	first := waitForCommand(t, original, scanAction, 0)
 	f.probe.heldPID(t)
 	queued := queueHistoryScan(t, f, first)
-	stopHistoryClient(t, f, run, original)
+	stopHistoryRunner(t, f, run, original)
 	drop.disabled.Store(true)
 	requireHistoryPending(t, f, first.id, true)
 	queued.requireWaiting(t, f)
@@ -270,8 +270,8 @@ func testHistoryScans(t *testing.T) {
 	watch := startHistoryMachineWatch(t, f)
 	restoreHistory(t, f.opts, saved)
 	f.probe.setVersion(t, "3.0.0")
-	run = startClient(t, f.opts)
-	recovered := receive(t, f.relay.legs, "the restored scan client to connect")
+	run = startRunner(t, f.opts)
+	recovered := receive(t, f.relay.legs, "the restored scan runner to connect")
 	failedAt := waitForHistoryFailure(t, f, watch, first.id, failedHistoryScan)
 	queued.requireDone(t, f, recovered)
 	waitForFreshHistoryReports(t, f, recovered, through+1, "3.0.0")
@@ -285,10 +285,10 @@ func testHistoryScans(t *testing.T) {
 
 	reconnected := receive(t, f.relay.legs, "the extra reconnect after the queued scan")
 	waitForFreshHistoryReports(t, f, reconnected, through+1, "4.0.0")
-	row := waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	row := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	requireHistoryFailure(t, row, first.id, failedHistoryScan, failedAt)
-	row = waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Client) bool {
-		return row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE &&
+	row = waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Runner) bool {
+		return row.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE &&
 			slices.ContainsFunc(row.GetHarnesses(), func(h *webv1.InstalledHarness) bool { return h.GetVersion() == "4.0.0" })
 	})
 	requireHistoryFailure(t, row, first.id, failedHistoryScan, failedAt)
@@ -299,7 +299,7 @@ func testHistoryScans(t *testing.T) {
 	if retryID == first.id || retryID == queued.id {
 		t.Fatal("The later scan reused a command identifier.")
 	}
-	waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Client) bool { return len(row.GetFailedRequests()) == 0 })
+	waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Runner) bool { return len(row.GetFailedRequests()) == 0 })
 	requireHistoryPending(t, f, retryID, true)
 	releaseRetry()
 	later := waitForCommand(t, reconnected, scanAction, 0)
@@ -308,7 +308,7 @@ func testHistoryScans(t *testing.T) {
 	}
 	waitForResult(t, reconnected, later, commandDone)
 	waitForStoredResult(t, f.db, later, "done")
-	stopHistoryClient(t, f, run, reconnected)
+	stopHistoryRunner(t, f, run, reconnected)
 	requireNoHistoryRedelivery(t, reconnected, first.id)
 }
 
@@ -322,7 +322,7 @@ func testHistoryRestart(t *testing.T) {
 		dropResult: drop.drop,
 	})
 	saved, baseline := saveAcknowledgedHistory(t, f)
-	run, original, through := advanceHistoryClient(t, f, baseline, 75)
+	run, original, through := advanceHistoryRunner(t, f, baseline, 75)
 	requestRestart(t, f)
 	restart := waitForCommand(t, original, restartAction, 0)
 	waitForResult(t, original, restart, commandDone)
@@ -337,22 +337,22 @@ func testHistoryRestart(t *testing.T) {
 	watch := startHistoryMachineWatch(t, f)
 	restoreHistory(t, f.opts, saved)
 	f.probe.setVersion(t, "3.0.0")
-	run = startClient(t, f.opts)
-	recovered := receive(t, f.relay.legs, "the restored restart client to connect")
+	run = startRunner(t, f.opts)
+	recovered := receive(t, f.relay.legs, "the restored restart runner to connect")
 	waitForHistoryFailure(t, f, watch, restart.id, failedHistoryRestart)
 	waitForFreshHistoryReports(t, f, recovered, through+1, "3.0.0")
 	requestScan(t, f)
 	scan := waitForCommand(t, recovered, scanAction, 0)
 	waitForResult(t, recovered, scan, commandDone)
 	waitForStoredResult(t, f.db, scan, "done")
-	stopHistoryClient(t, f, run, recovered)
+	stopHistoryRunner(t, f, run, recovered)
 	requireNoHistoryRedelivery(t, recovered, restart.id)
 }
 
 const stagedHistoryOutcome = "interrupted"
 
 // historyScanResult changes the outcome of the original scan on the wire.
-// The real client still writes the report and supplies the attempt and watermark.
+// The real runner still writes the report and supplies the attempt and watermark.
 type historyScanResult struct {
 	scanID atomic.Pointer[string]
 }
@@ -442,7 +442,7 @@ func testHistoryFolderOperations(t *testing.T) {
 		}
 		<-ctx.Done()
 	}
-	run, original, through := advanceHistoryClient(t, &f.commandFixture, baseline, 0)
+	run, original, through := advanceHistoryRunner(t, &f.commandFixture, baseline, 0)
 	holdFrom.Store(through + 1)
 	scan := stageHistoryScan(t, &f.commandFixture, original, through)
 
@@ -458,7 +458,7 @@ func testHistoryFolderOperations(t *testing.T) {
 	second := waitProjectOperation(t, f.db, secondKey)
 	requireOpenProject(t, first)
 	requireOpenProject(t, second)
-	stopHistoryClient(t, &f.commandFixture, run, original)
+	stopHistoryRunner(t, &f.commandFixture, run, original)
 	requireHistoryPending(t, &f.commandFixture, first.command, true)
 	requireHistoryPending(t, &f.commandFixture, second.command, false)
 	if slices.ContainsFunc(original.observe().reports, func(report reportDelivery) bool { return report.folder.commandID == first.command }) {
@@ -477,8 +477,8 @@ func testHistoryFolderOperations(t *testing.T) {
 	}
 	f.opts.Version = "0.1.0-linktest"
 	f.probe.setVersion(t, "3.0.0")
-	run = startClient(t, f.opts)
-	recovered := receive(t, f.relay.legs, "the restored folder client to connect")
+	run = startRunner(t, f.opts)
+	recovered := receive(t, f.relay.legs, "the restored folder runner to connect")
 	waitForWelcome(t, recovered)
 	requireStagedHistoryOutcome(t, &f.commandFixture, scan, through)
 	holdFrom.Store(0)
@@ -509,7 +509,7 @@ func testHistoryFolderOperations(t *testing.T) {
 	requireProjectSaveCount(t, f.db, 1)
 	waitForFreshHistoryReports(t, &f.commandFixture, recovered, through+1, "3.0.0")
 	waitForEmptyHistoryFailures(t, &f.commandFixture, watch)
-	stopHistoryClient(t, &f.commandFixture, run, recovered)
+	stopHistoryRunner(t, &f.commandFixture, run, recovered)
 	requireNoHistoryRedelivery(t, recovered, first.command)
 	requireNoHistoryRedelivery(t, recovered, scan.id)
 }
@@ -564,12 +564,12 @@ func (g *lostHistoryWelcome) cut(t *testing.T, f *commandFixture, leg *relayLeg)
 	receive(t, leg.repliesDone, "the lost leg's upstream reader to stop")
 	waitHistoryDisconnect(t, f)
 	trace := leg.observe()
-	if trace.welcomed || trace.heartbeats != 0 || slices.ContainsFunc(trace.sends, isHistoryClientFrame) {
+	if trace.welcomed || trace.heartbeats != 0 || slices.ContainsFunc(trace.sends, isHistoryRunnerFrame) {
 		t.Fatal("The lost Welcome crossed downstream or a post-Welcome frame crossed upstream.")
 	}
 }
 
-func isHistoryClientFrame(send frameSend) bool {
+func isHistoryRunnerFrame(send frameSend) bool {
 	return send.kind == "event" || send.kind == "result" || send.kind == "heartbeat"
 }
 
@@ -586,7 +586,7 @@ func testHistoryLostWelcome(t *testing.T, withStanding bool) {
 		observeUpstreamReply: func(*linkv1.OpenResponse) {},
 	})
 	saved, baseline := saveAcknowledgedHistory(t, f)
-	run, original, through := advanceHistoryClient(t, f, baseline, 0)
+	run, original, through := advanceHistoryRunner(t, f, baseline, 0)
 	f.probe.arm(t)
 	requestScan(t, f)
 	first := waitForCommand(t, original, scanAction, 0)
@@ -595,7 +595,7 @@ func testHistoryLostWelcome(t *testing.T, withStanding bool) {
 	var standing commandDelivery
 	if withStanding {
 		drop.trackStanding.Store(true)
-		if _, err := f.page.RenameClient(t.Context(), connect.NewRequest(&webv1.RenameClientRequest{
+		if _, err := f.page.RenameRunner(t.Context(), connect.NewRequest(&webv1.RenameRunnerRequest{
 			Id: f.id, Name: "Restored standing fixture",
 		})); err != nil {
 			t.Fatal("Could not queue the independent standing change.")
@@ -603,7 +603,7 @@ func testHistoryLostWelcome(t *testing.T, withStanding bool) {
 		standing = waitForCommand(t, original, stateAction, 0)
 		waitForResult(t, original, standing, commandDone)
 	}
-	stopHistoryClient(t, f, run, original)
+	stopHistoryRunner(t, f, run, original)
 	drop.disabled.Store(true)
 	requireHistoryPending(t, f, first.id, true)
 	queued.requireWaiting(t, f)
@@ -630,7 +630,7 @@ func testHistoryLostWelcome(t *testing.T, withStanding bool) {
 	}
 	f.opts.Version = "0.1.0-linktest"
 	f.probe.setVersion(t, "3.0.0")
-	run = startClient(t, f.opts)
+	run = startRunner(t, f.opts)
 	firstReset := receive(t, f.relay.legs, "the first reset leg")
 	if number := lost.wait(t, f, firstReset); number != through {
 		t.Fatal("The first reset Welcome did not carry the original server mark.")
@@ -659,18 +659,18 @@ FROM link_commands WHERE machine_id=$3 AND id=$1`, standing.id, standing.attempt
 	}
 
 	f.relay.blockNew.Store(false)
-	retry := receive(t, f.relay.legs, "the same client process to retry the lost Welcome")
+	retry := receive(t, f.relay.legs, "the same runner process to retry the lost Welcome")
 	retryWelcome := waitForWelcome(t, retry)
 	if retryWelcome.hello != firstReset.observe().hello || retryWelcome.mark != through {
 		t.Fatal("The redial did not receive the same run, boundary and committed mark.")
 	}
-	receive(t, entered, "the retried client to hold after durable adoption")
+	receive(t, entered, "the retried runner to hold after durable adoption")
 	if withStanding {
 		waitForHistoryStandingOffer(t, retry, standing.id)
 	}
 	queued.requireWaiting(t, f)
-	if slices.ContainsFunc(retry.observe().sends, isHistoryClientFrame) {
-		t.Fatal("The client sent a frame before returning from its adoption checkpoint.")
+	if slices.ContainsFunc(retry.observe().sends, isHistoryRunnerFrame) {
+		t.Fatal("The runner sent a frame before returning from its adoption checkpoint.")
 	}
 	requireHistoryStandingOnly(t, retry, standing.id)
 	release()
@@ -683,7 +683,7 @@ FROM link_commands WHERE machine_id=$3 AND id=$1`, standing.id, standing.attempt
 		waitForStoredResult(t, f.db, resent, "done")
 	}
 	sends := retry.observe().sends
-	firstFrame := slices.IndexFunc(sends, isHistoryClientFrame)
+	firstFrame := slices.IndexFunc(sends, isHistoryRunnerFrame)
 	offer := slices.IndexFunc(sends, func(send frameSend) bool {
 		return send.kind == "upstream_command" && send.commandID == queued.id
 	})
@@ -691,18 +691,18 @@ FROM link_commands WHERE machine_id=$3 AND id=$1`, standing.id, standing.attempt
 		return send.kind == "command" && send.commandID == queued.id
 	})
 	if firstFrame < 0 || offer <= firstFrame || downstream <= offer {
-		t.Fatal("The original queued scan must arrive upstream after the first client frame and before downstream delivery.")
+		t.Fatal("The original queued scan must arrive upstream after the first runner frame and before downstream delivery.")
 	}
 	waitForFreshHistoryReports(t, f, retry, through+1, "3.0.0")
-	row := waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Client) bool {
+	row := waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Runner) bool {
 		requireHistoryFailure(t, row, first.id, failedHistoryScan, failedAt)
-		return row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetVersion() == f.opts.Version
+		return row.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && row.GetVersion() == f.opts.Version
 	})
 	requireHistoryFailure(t, row, first.id, failedHistoryScan, failedAt)
 	if finalAt := requireHistoryResult(t, f, first.id, "history_restored"); !finalAt.Equal(failedAt) {
 		t.Fatal("The retry rewrote the original failure time.")
 	}
-	stopHistoryClient(t, f, run, retry)
+	stopHistoryRunner(t, f, run, retry)
 	requireNoHistoryRedelivery(t, retry, first.id)
 }
 
@@ -711,13 +711,13 @@ func requireHistoryStandingOnly(t *testing.T, leg *relayLeg, standingID string) 
 	if slices.ContainsFunc(leg.observe().sends, func(send frameSend) bool {
 		return send.kind == "upstream_command" && (standingID == "" || send.commandID != standingID)
 	}) {
-		t.Fatal("The reset stream offered a command other than the pending SetState before the client's first frame.")
+		t.Fatal("The reset stream offered a command other than the pending SetState before the runner's first frame.")
 	}
 }
 
 func waitForHistoryStandingOffer(t *testing.T, leg *relayLeg, id string) {
 	t.Helper()
-	waitFor(t, 5*time.Second, "the allowed SetState to reach the reset leg before a client frame", func() bool {
+	waitFor(t, 5*time.Second, "the allowed SetState to reach the reset leg before a runner frame", func() bool {
 		return slices.ContainsFunc(leg.observe().sends, func(send frameSend) bool {
 			return send.kind == "upstream_command" && send.commandID == id
 		})
@@ -732,7 +732,7 @@ func saveHistoryAtMark(t *testing.T, f *commandFixture, saved []byte, through ui
 	checkpoint := f.opts
 	checkpoint.StateDir = t.TempDir()
 	restoreHistory(t, checkpoint, saved)
-	withClosedClientDB(t, checkpoint, true, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, checkpoint, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {
 			return tx.Bucket([]byte("meta")).Put([]byte("next"), binary.BigEndian.AppendUint64(nil, through+1))
 		})
@@ -765,11 +765,11 @@ func testHistoryWaitingResult(t *testing.T) {
 		},
 	})
 	saved, baseline := saveAcknowledgedHistory(t, f)
-	run, original, through := advanceHistoryClient(t, f, baseline, 0)
+	run, original, through := advanceHistoryRunner(t, f, baseline, 0)
 	saved = saveHistoryAtMark(t, f, saved, through)
 	holdFrom.Store(through + 1)
 	scan := stageHistoryScan(t, f, original, through)
-	stopHistoryClient(t, f, run, original)
+	stopHistoryRunner(t, f, run, original)
 	requireHistoryReadyAt(t, f, original.observe().hello.runID)
 	if mark(t, f.db, f.id) != through {
 		t.Fatal("The waiting result setup changed the committed mark.")
@@ -783,7 +783,7 @@ func testHistoryWaitingResult(t *testing.T) {
 	retry := retryHistoryAtEqualMark(t, f, lost, firstReset, through)
 	waitForFreshHistoryReports(t, f, retry, through+1, "3.0.0")
 	waitForEmptyHistoryFailures(t, f, watch)
-	stopHistoryClient(t, f, run, retry)
+	stopHistoryRunner(t, f, run, retry)
 	requireNoHistoryRedelivery(t, firstReset, scan.id)
 	requireNoHistoryRedelivery(t, retry, scan.id)
 }
@@ -801,14 +801,14 @@ func testHistoryPendingRun(t *testing.T) {
 		observeUpstreamReply: func(*linkv1.OpenResponse) {},
 	})
 	saved, baseline := saveAcknowledgedHistory(t, f)
-	run, original, through := advanceHistoryClient(t, f, baseline, 0)
+	run, original, through := advanceHistoryRunner(t, f, baseline, 0)
 	saved = saveHistoryAtMark(t, f, saved, through)
 	f.probe.arm(t)
 	requestScan(t, f)
 	scan := waitForCommand(t, original, scanAction, 0)
 	f.probe.heldPID(t)
 	queued := queueHistoryScan(t, f, scan)
-	stopHistoryClient(t, f, run, original)
+	stopHistoryRunner(t, f, run, original)
 	drop.disabled.Store(true)
 	requireHistoryPending(t, f, scan.id, true)
 
@@ -827,7 +827,7 @@ SELECT NOT EXISTS (SELECT FROM link_commands WHERE machine_id=$1 AND staged_even
 		t.Fatal("The pending-run setup introduced an additional reset trigger.")
 	}
 
-	if _, err := f.page.RenameClient(t.Context(), connect.NewRequest(&webv1.RenameClientRequest{
+	if _, err := f.page.RenameRunner(t.Context(), connect.NewRequest(&webv1.RenameRunnerRequest{
 		Id: f.id, Name: "Equal-mark standing fixture",
 	})); err != nil {
 		t.Fatal("Could not queue the standing change for the equal-mark writer turn.")
@@ -840,7 +840,7 @@ WHERE machine_id=$1 AND action='set_state' AND outcome IS NULL AND seq>$2`, f.id
 	failedAt := waitForHistoryFailure(t, f, watch, scan.id, failedHistoryScan)
 	restored := firstReset.observe().hello
 	if restored.runID == pending || restored.first != through+1 {
-		t.Fatal("The restored client did not announce its own boundary below the pending run.")
+		t.Fatal("The restored runner did not announce its own boundary below the pending run.")
 	}
 	script.requireRun(t, restored.runID, restored.runID, through)
 	// The later SetState proves the writer has already had a turn at the earlier scan.
@@ -853,15 +853,15 @@ WHERE machine_id=$1 AND action='set_state' AND outcome IS NULL AND seq>$2`, f.id
 	waitForFreshHistoryReports(t, f, retry, through+1, "3.0.0")
 	completed := queued.requireDone(t, f, retry)
 	sends := retry.observe().sends
-	firstFrame := slices.IndexFunc(sends, isHistoryClientFrame)
+	firstFrame := slices.IndexFunc(sends, isHistoryRunnerFrame)
 	result := slices.IndexFunc(sends, func(send frameSend) bool {
 		return send.kind == "result" && send.commandID == completed.id && send.attempt == completed.attempt
 	})
 	if firstFrame < 0 || result <= firstFrame {
-		t.Fatal("The queued scan did not complete after a client frame on the retry.")
+		t.Fatal("The queued scan did not complete after a runner frame on the retry.")
 	}
-	requireHistoryFailure(t, waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE), scan.id, failedHistoryScan, failedAt)
-	stopHistoryClient(t, f, run, retry)
+	requireHistoryFailure(t, waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE), scan.id, failedHistoryScan, failedAt)
+	stopHistoryRunner(t, f, run, retry)
 	requireNoHistoryRedelivery(t, firstReset, scan.id)
 	requireNoHistoryRedelivery(t, retry, scan.id)
 }
@@ -874,14 +874,14 @@ SELECT admitted_run_id=$2 AND ready_run_id=$2 FROM link_machines WHERE machine_i
 	}
 }
 
-func startHistoryAtEqualMark(t *testing.T, f *commandFixture, lost *lostHistoryWelcome, saved []byte, through uint64) (*runningClient, *relayLeg) {
+func startHistoryAtEqualMark(t *testing.T, f *commandFixture, lost *lostHistoryWelcome, saved []byte, through uint64) (*runningRunner, *relayLeg) {
 	t.Helper()
 	restoreHistory(t, f.opts, saved)
 	lost.armed.Store(true)
 	f.opts.Version = "0.1.0-linktest"
 	f.probe.setVersion(t, "3.0.0")
-	run := startClient(t, f.opts)
-	leg := receive(t, f.relay.legs, "the restored equal-mark client to connect")
+	run := startRunner(t, f.opts)
+	leg := receive(t, f.relay.legs, "the restored equal-mark runner to connect")
 	number := lost.wait(t, f, leg)
 	hello := leg.observe()
 	if number != through || hello.hello.machineID != f.id || hello.hello.first != through+1 ||
@@ -896,7 +896,7 @@ func retryHistoryAtEqualMark(t *testing.T, f *commandFixture, lost *lostHistoryW
 	t.Helper()
 	lost.cut(t, f, first)
 	f.relay.blockNew.Store(false)
-	retry := receive(t, f.relay.legs, "the restored equal-mark client to retry")
+	retry := receive(t, f.relay.legs, "the restored equal-mark runner to retry")
 	welcome := waitForWelcome(t, retry)
 	if welcome.hello != first.observe().hello || welcome.mark != through ||
 		welcome.lastEventNumber != through || welcome.acknowledgedEventNumber != through {

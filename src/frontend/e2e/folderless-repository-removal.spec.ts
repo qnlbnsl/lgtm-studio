@@ -1,5 +1,5 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -8,7 +8,7 @@ import { serveWebsite, test } from './support/repository-server';
 
 test('Repository Settings offers Remove after the last folder is gone', async ({ page, website }) => {
   const repository = { id: 'folderless', name: 'Local sample', mainBranch: 'main', tracked: false, folders: [] };
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const web = await serveWebsite(website);
   const peer = await serveAgentServer({
@@ -32,7 +32,7 @@ test('Repository Settings offers Remove after the last folder is gone', async ({
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
     await page.goto(web.origin + '/#/r/' + repository.id);
     await expect.poll(() => [clients.attempts.length, repositories.attempts.length]).toEqual([1, 1]);
-    clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [] } }, position: { value: 1n } });
+    clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [] } }, position: { value: 1n } });
     repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } }, position: { value: 1n } });
 
     const views = page.getByRole('navigation', { name: 'Repository views', exact: true });

@@ -18,9 +18,9 @@ import (
 
 // The paired checks of stage 1, part 5: repositories in full, with the agent of a repository
 // (docs/specs/2026-12-01-repositories-in-full-design.md, "Paired checks"). They run the real server
-// and the real client against a real PostgreSQL, with the stand-in for the harness and a real Git, as
+// and the real runner against a real PostgreSQL, with the stand-in for the harness and a real Git, as
 // the checks of sprints 7 and 9 do. A stand-in repository agent calls its tools through the real
-// tool process that the client gives its session.
+// tool process that the runner gives its session.
 //
 // The stand-in needed no new action for this part. Its call action already calls any tool of the
 // server lgtm by name, and its arguments file lets a check name a project that it learns later.
@@ -110,9 +110,9 @@ func (f *s1RepoFixture) describeLeadChoice(t *testing.T) {
 	if err != nil || writeLifecycleFile(filepath.Join(f.scripts, "describe.json"), body) != nil {
 		t.Fatal("Could not write the description configuration.")
 	}
-	req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: f.id})
+	req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: f.id})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
-	if _, err := f.page.ScanClientHarnesses(t.Context(), req); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), req); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "a description that offers the registry's choice for a lead", func() bool {
@@ -128,7 +128,7 @@ func (f *s1RepoFixture) describeLeadChoice(t *testing.T) {
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
 			description := choice.GetDescription()
-			return choice.GetClientId() == f.id && choice.GetHarness() == "claude" && description.GetSignedIn() &&
+			return choice.GetRunnerId() == f.id && choice.GetHarness() == "claude" && description.GetSignedIn() &&
 				slices.ContainsFunc(description.GetModels(), func(model *webv1.HarnessModel) bool {
 					return model.GetId() == s1RepoLeadModel && slices.ContainsFunc(model.GetEfforts(), func(effort *webv1.HarnessOption) bool {
 						return effort.GetId() == s1RepoLeadEffort
@@ -149,8 +149,8 @@ func s1RepoKeyed[T any](message *T) *connect.Request[T] {
 // others, and returns the project and its lead. It waits while the machine is not ready yet.
 func (f *s1RepoFixture) create(t *testing.T, request *webv1.CreateProjectRequest) (projectID, leadID string) {
 	t.Helper()
-	if request.ClientId == "" {
-		request.ClientId = f.id
+	if request.RunnerId == "" {
+		request.RunnerId = f.id
 	}
 	if request.RepositoryId == "" {
 		request.RepositoryId = f.repositoryID

@@ -132,7 +132,7 @@ func testFilteredMachineReports(t *testing.T, workspace string) {
 	prefix := strings.Repeat("v", 52)
 	runReportProbes.readFacts = func(string) (sysinfo.Facts, error) {
 		return sysinfo.Facts{
-			OS: "os\x00 " + keyForm + " ready", ClientVersion: prefix + token + "ok",
+			OS: "os\x00 " + keyForm + " ready", RunnerVersion: prefix + token + "ok",
 			Cores: 7, MemoryBytes: 9<<30 + 17,
 		}, nil
 	}
@@ -163,7 +163,7 @@ func testFilteredMachineReports(t *testing.T, workspace string) {
 	f.stop(t, done, nil)
 	store := mustOpen(t, f.opts.Folder, StoreOptions{})
 	wantFacts := &linkv1.Facts{
-		Os: "os [redacted] ready", ClientVersion: prefix + "[redacted]ok", Workspace: wantWorkspace,
+		Os: "os [redacted] ready", RunnerVersion: prefix + "[redacted]ok", Workspace: wantWorkspace,
 		Cores: 7, MemoryBytes: 9<<30 + 17, AgentLimit: 3,
 	}
 	if !proto.Equal(factsFrame.GetFacts(), wantFacts) {
@@ -232,7 +232,7 @@ func testFilteredFolderAppend(t *testing.T) {
 			store := mustCreate(t, folder, StoreOptions{})
 			filter := NewOutgoingFilter()
 			filter.AddSecrets(token, keyForm)
-			run := &clientRun{opts: RunOptions{Filter: filter}, store: store}
+			run := &runnerRun{opts: RunOptions{Filter: filter}, store: store}
 			facts := proto.CloneOf(safe)
 			if tc.change != nil {
 				tc.change(facts)
@@ -324,7 +324,7 @@ func testFilteredPendingInventory(t *testing.T) {
 		t.Error("the replacement failed to replay with the newly known token masked or omitted")
 	}
 	cancel()
-	receiveNow(t, done, "the pending-inventory client did not stop")
+	receiveNow(t, done, "the pending-inventory runner did not stop")
 	store := mustOpen(t, f.opts.Folder, StoreOptions{})
 	rows, err := store.Read(wantNumber, 1)
 	if err != nil || len(rows) != 1 || rows[0].Seq != wantNumber {
@@ -434,12 +434,12 @@ func testFilteredCommand(t *testing.T, action string) {
 	}
 	select {
 	case <-sent:
-		t.Error("the client handed an unsafe command result to the sender")
+		t.Error("the runner handed an unsafe command result to the sender")
 	default:
 	}
 	requireFilterInvalidFrame(t, f)
 	cancel()
-	receiveNow(t, done, "the unsafe-command client did not stop")
+	receiveNow(t, done, "the unsafe-command runner did not stop")
 	after := readReceipts(t, f.file())
 	if len(after) != len(before) || after[cmd.GetId()] != before[cmd.GetId()] {
 		t.Error("the unsafe command wrote or changed a receipt")
@@ -489,7 +489,7 @@ func testFilteredQueuedResult(t *testing.T) {
 	}
 	requireFilterInvalidFrame(t, f)
 	cancel()
-	receiveNow(t, done, "the queued-result client did not stop")
+	receiveNow(t, done, "the queued-result runner did not stop")
 	if len(readReceipts(t, f.file())) != 1 {
 		t.Error("the handoff changed the count of receipts committed before registration")
 	}
@@ -554,7 +554,7 @@ func requireFilterInvalidFrame(t *testing.T, f *runPeerFixture) {
 		}
 	}
 	if count != 1 {
-		t.Error("the client did not emit exactly one fixed invalid-frame diagnostic")
+		t.Error("the runner did not emit exactly one fixed invalid-frame diagnostic")
 	}
 }
 
@@ -591,7 +591,7 @@ func TestOutgoingFilterLegacyReplay(t *testing.T) {
 			f.opts.Filter.AddSecrets(token)
 			close(release)
 			requireRecoveryStop(t, f, done, false)
-			requireEmpty(t, sent, "the client handed off a report that became unsafe after preflight")
+			requireEmpty(t, sent, "the runner handed off a report that became unsafe after preflight")
 			if !bytes.Equal(before, readBytes(t, f.file())) {
 				t.Error("the handoff fault changed the retained report's number or bytes")
 			}
@@ -609,7 +609,7 @@ func testFilteredLegacy(t *testing.T, approval linkv1.Approval, scenario string)
 	f.opts.Filter.AddSecrets(secret)
 	confirmed := fixtureFactsPayload(t, secret)
 	safe := &linkv1.Event{HappenedAt: timestamppb.New(tNow), Report: &linkv1.Event_Facts{
-		Facts: &linkv1.Facts{Cores: 2, Os: "original OS", Workspace: "~/old-work", ClientVersion: "before upgrade"},
+		Facts: &linkv1.Facts{Cores: 2, Os: "original OS", Workspace: "~/old-work", RunnerVersion: "before upgrade"},
 	}}
 	// Appending a repeated known field makes valid legacy bytes with a different encoding.
 	factsTag := safe.ProtoReflect().Descriptor().Fields().ByName("facts").Number()
@@ -621,8 +621,8 @@ func testFilteredLegacy(t *testing.T, approval linkv1.Approval, scenario string)
 		switch scenario {
 		case "display":
 			var facts linkv1.Facts
-			if protojson.Unmarshal([]byte(`{"cores":2,"clientVersion":"before old-\"\\\u96ea after"}`), &facts) != nil ||
-				!strings.Contains(facts.GetClientVersion(), secret) {
+			if protojson.Unmarshal([]byte(`{"cores":2,"runnerVersion":"before old-\"\\\u96ea after"}`), &facts) != nil ||
+				!strings.Contains(facts.GetRunnerVersion(), secret) {
 				t.Fatal("the escaped legacy fixture did not decode to its planted display value")
 			}
 			required.Report = &linkv1.Event_Facts{Facts: &facts}
@@ -658,7 +658,7 @@ func testFilteredLegacy(t *testing.T, approval linkv1.Approval, scenario string)
 		}
 	} else {
 		requireRecoveryStop(t, f, done, false)
-		requireEmpty(t, supplied, "the client sent a report before validating the complete required suffix")
+		requireEmpty(t, supplied, "the runner sent a report before validating the complete required suffix")
 		if !bytes.Equal(before, readBytes(t, f.file())) {
 			t.Error("the recovery stop changed saved bytes or numbers, or acknowledged the confirmed prefix")
 		}

@@ -13,7 +13,7 @@ import (
 
 // TestBusyFolderReadsGiveACode checks point 1 of issue 1703: while two earlier reads hold both
 // permits, for example on a stalled read of the sign-in file, a folder command is refused at once
-// and the client writes a diagnostic code. After one read returns, the next command is inspected.
+// and the runner writes a diagnostic code. After one read returns, the next command is inspected.
 func TestBusyFolderReadsGiveACode(t *testing.T) {
 	// Serial. This case changes the shared inspectFolder setting.
 	original := inspectFolder

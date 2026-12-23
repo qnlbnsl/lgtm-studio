@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import type { MessageInitShape } from '@bufbuild/protobuf';
@@ -11,13 +11,13 @@ import { controlledWatch, serveWebsite, test } from './support/repository-server
 // Sprint 10, item W10-1: a machine that waits for approval is on the Machines page, whatever made its
 // token, and the Go server's sidebar links Machines and leaves out Terminal and Usage.
 const exact = { exact: true };
-const host = { id: 'host', name: 'Service host', state: ClientState.ONLINE, hostsServer: true, agentLimit: 4 };
+const host = { id: 'host', name: 'Service host', state: RunnerState.ONLINE, hostsServer: true, agentLimit: 4 };
 // The installer made this machine's token, so no dialog of the website knows it.
 const joined = {
-  id: 'joined', name: 'build-box.example', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'installer-token',
+  id: 'joined', name: 'build-box.example', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'installer-token',
   address: '127.0.0.1', os: 'linux', cores: 8, memoryGigabytes: 16,
 };
-const spare = { id: 'spare', name: 'spare-box', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'installer-token-2' };
+const spare = { id: 'spare', name: 'spare-box', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'installer-token-2' };
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -44,7 +44,7 @@ const machineTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { webs
 });
 
 async function peer(pageOrigin: string) {
-  const clients = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+  const clients = controlledWatch<MessageInitShape<typeof WatchRunnersResponseSchema>>();
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const approved: { id: string; name: string }[] = [];
@@ -55,12 +55,12 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));
-      router.rpc(ClientService.method.approveClient, ({ id, name }) => {
+      router.rpc(RunnerService.method.watchRunners, (_, { signal }) => clients.read(signal));
+      router.rpc(RunnerService.method.approveRunner, ({ id, name }) => {
         approved.push({ id, name });
         return {};
       });
-      router.rpc(ClientService.method.removeClient, ({ id }) => {
+      router.rpc(RunnerService.method.removeRunner, ({ id }) => {
         removed.push(id);
         return {};
       });
@@ -96,7 +96,7 @@ async function openNavigation(page: Page) {
 
 machineTest('a machine that the installer joined is approved under a name, and another is removed', async ({ page, rig }) => {
   const watch = await enter(page, rig, '/machines');
-  watch.send({ change: { case: 'all', value: { clients: [host, joined, spare] } } });
+  watch.send({ change: { case: 'all', value: { runners: [host, joined, spare] } } });
   await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
 
   const waiting = page.getByRole('region', { name: 'Waiting for approval', ...exact });
@@ -119,7 +119,7 @@ machineTest('a machine that the installer joined is approved under a name, and a
   await waiting.getByRole('button', { name: 'Approve as Builder', ...exact }).click();
   await expect.poll(() => rig.approved).toEqual([{ id: joined.id, name: 'Builder' }]);
 
-  watch.send({ change: { case: 'saved', value: { ...joined, name: 'Builder', state: ClientState.ONLINE } } });
+  watch.send({ change: { case: 'saved', value: { ...joined, name: 'Builder', state: RunnerState.ONLINE } } });
   await expect(waiting.getByText(joined.name, exact)).toHaveCount(0);
   await expect(page.getByRole('row').filter({ has: page.getByText('Builder', exact) }).getByRole('cell', { name: 'Online', ...exact })).toBeVisible();
 
@@ -133,7 +133,7 @@ machineTest('a machine that the installer joined is approved under a name, and a
 
 machineTest('the sidebar of the Go server links Machines and shows neither Terminal nor Usage', async ({ page, rig }) => {
   const watch = await enter(page, rig, '/home');
-  watch.send({ change: { case: 'all', value: { clients: [host] } } });
+  watch.send({ change: { case: 'all', value: { runners: [host] } } });
   await openNavigation(page);
   const sidebar = page.getByRole('complementary', { name: 'Navigation', ...exact });
   await expect(sidebar.getByRole('link', { name: /^Machines/ })).toBeVisible();

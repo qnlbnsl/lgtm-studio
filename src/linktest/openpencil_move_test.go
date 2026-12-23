@@ -21,7 +21,7 @@ import (
 
 // The paired check uses the real link, Git and checkout writer with a stand-in for the
 // document runtime. The image build separately exercises the pinned native tools.
-// The isolated server and client can take more than 20 seconds to start on a loaded host.
+// The isolated server and runner can take more than 20 seconds to start on a loaded host.
 func TestOpenPencilMoveImportsAndEditsRecordedDesign(t *testing.T) {
 	// Serial. This case changes the process environment.
 	initial := moveDesignArchive(t, "Initial canvas")

@@ -31,7 +31,7 @@ case "$*" in
             exec "$COMPOSE_BIN" "$@"
         fi
         printf '%s\n' "lgtm-server:$LGTM_IMAGE_TAG" "lgtm-web:$LGTM_IMAGE_TAG" \
-            "lgtm-editor:$LGTM_DESKTOP_EDITOR_TAG" postgres:fixture openbao/openbao:fixture ;;
+            "lgtm-review-browser:$LGTM_IMAGE_TAG" "lgtm-editor:$LGTM_DESKTOP_EDITOR_TAG" postgres:fixture openbao/openbao:fixture ;;
     *'compose.prebuilt.yaml '*)
         [[ $LGTM_IMAGE_TAG == release-1 && $LGTM_DESKTOP_EDITOR_TAG == editor-2 ]]
         case "$*" in
@@ -39,12 +39,12 @@ case "$*" in
             *' exec -T web cat '*) echo certificate ;;
             *' cp server:'*)
                 if [[ $* == *lgtm-act-* && -n ${FAIL_COPY:-} ]]; then exit 17; fi
-                cat > "${!#}" <<'CLIENT'
+                cat > "${!#}" <<'RUNNER'
 #!/bin/sh
 test "$1" = join && test -z "${LGTM_WEB_PASSWORD:-}" || exit 1
 cat >/dev/null
 echo enrolled > "$LGTM_RUNNER_STATE_DIR/identity.json"
-CLIENT
+RUNNER
                 echo "# version ${SERVER_ID:-1}" >> "${!#}" ;;
             *' join-token --hosts-server') echo fixture ;;
             *' up -d postgres'|*' up -d openbao'|*' up -d --no-build --wait --wait-timeout 600 web') ;;
@@ -90,9 +90,9 @@ grep -q 'images are missing' "$root/output"
 SERVER_ID=2 reject launch "$app"
 [[ ! -e "$data/website.password" && ! -e "$data/stack" ]]
 launch "$app"
-[[ -f "$data/approve-local" && $(cat "$data/client/identity.json") == enrolled ]]
+[[ -f "$data/approve-local" && $(cat "$data/runner/identity.json") == enrolled ]]
 cp "$data/website.password" "$root/original"
-echo existing > "$data/client/identity.json"
+echo existing > "$data/runner/identity.json"
 echo saved > "$data/stack/sentinel"
 launch "$app"
 [[ $(grep -c ' cp server:' "$LOG") == 2 ]]
@@ -106,7 +106,7 @@ grep -q 'version 1' "$data/bin/lgtm-runner"
 launch "$root/upgrade"
 for binary in lgtm-runner lgtm-act; do grep -q 'version 2' "$data/bin/$binary"; done
 cmp "$root/original" "$data/website.password"
-[[ $(cat "$data/client/identity.json") == existing && $(cat "$data/stack/sentinel") == saved ]]
+[[ $(cat "$data/runner/identity.json") == existing && $(cat "$data/stack/sentinel") == saved ]]
 [[ $(grep -c ' join-token ' "$LOG") == 1 ]]
 if grep -Eq 'forbidden| (build|pull|load|tag) ' "$LOG"; then exit 1; fi
 echo 'The staged desktop passed offline startup, reuse, repair and upgrade checks.'

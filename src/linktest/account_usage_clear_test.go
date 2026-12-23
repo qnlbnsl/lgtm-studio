@@ -11,7 +11,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// TestAccountUsageOwnerClear runs the real server and client for G1. It allows for their
+// TestAccountUsageOwnerClear runs the real server and runner for G1. It allows for their
 // startup and machine approval, which can take longer than 20 seconds.
 func TestAccountUsageOwnerClear(t *testing.T) {
 	t.Parallel()

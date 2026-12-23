@@ -87,7 +87,7 @@ func preventionFor(reason string) (string, string) {
 		return "The agent reached its memory limit.", "Split memory-intensive steps into smaller jobs and limit parallelism."
 	case "choice_refused":
 		return "The harness refused the operation.", "Verify the model, effort and required capabilities before dispatch."
-	case "session_missing", "machine_restarted", "client_restarted", "client_updated", "start_interrupted":
+	case "session_missing", "machine_restarted", "runner_restarted", "runner_updated", "start_interrupted":
 		return "The agent session was interrupted.", "Save a checkpoint before long steps and verify the session can resume after an interruption."
 	case "start_timed_out", "cancel_ignored", "process_ended":
 		return "The harness stopped responding or ended unexpectedly.", "Add a readiness check and record a recovery step before retrying the harness."
@@ -131,7 +131,7 @@ WHERE id = 1 AND enabled AND (NOT $2 OR (automatic_review AND (last_review_at IS
 	}
 	tag, err = tx.Exec(ctx, `
 UPDATE session_reports SET reviewed = true,
- model_pending = (SELECT review_client_id<>'' FROM session_report_settings WHERE id=1) AND (improvement<>'' OR what_went_wrong<>'' OR prevention<>''),
+ model_pending = (SELECT review_runner_id<>'' FROM session_report_settings WHERE id=1) AND (improvement<>'' OR what_went_wrong<>'' OR prevention<>''),
  review_number = (SELECT review_number FROM session_report_settings WHERE id = 1), proposal = CASE
     WHEN improvement <> '' THEN improvement
     WHEN prevention <> '' THEN 'Add a prevention step to the workflow. ' || prevention
@@ -146,7 +146,7 @@ WHERE NOT reviewed`)
 		// opts in or retry a failed batch. Never revisit a decided action.
 		if _, err := tx.Exec(ctx, `UPDATE session_reports SET model_pending=true
  WHERE proposal IS NOT NULL AND NOT approved AND NOT synthesized AND NOT model_pending
- AND (SELECT review_client_id<>'' AND model_review_state<>'queued' FROM session_report_settings WHERE id=1)`); err != nil {
+ AND (SELECT review_runner_id<>'' AND model_review_state<>'queued' FROM session_report_settings WHERE id=1)`); err != nil {
 			return err
 		}
 	}
@@ -166,7 +166,7 @@ WHERE proposal IS NOT NULL AND (suggestion_head OR review_number = (SELECT revie
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE session_report_settings SET model_review_state='queued' WHERE id=1 AND review_client_id<>'' AND EXISTS(SELECT 1 FROM session_reports WHERE model_pending)`)
+	_, err = tx.Exec(ctx, `UPDATE session_report_settings SET model_review_state='queued' WHERE id=1 AND review_runner_id<>'' AND EXISTS(SELECT 1 FROM session_reports WHERE model_pending)`)
 	return err
 }
 

@@ -461,7 +461,7 @@ func (folderWireCodec) Name() string { return "proto" }
 func (c folderWireCodec) Marshal(message any) ([]byte, error) {
 	if request, ok := message.(*linkv1.OpenRequest); ok && request.GetEvent() != nil {
 		if wire, ok := c[request.GetEvent().GetNumber()]; ok {
-			// The client's envelope writer can return the output buffer to its pool.
+			// The runner's envelope writer can return the output buffer to its pool.
 			return bytes.Clone(wire), nil
 		}
 	}

@@ -34,7 +34,7 @@ for (const width of widths) {
       await expect(name).toHaveValue(registryName);
       await expect(dialog.getByText(`On ${client.name}`, exact)).toBeVisible();
       await expect(dialog.getByRole('list', { name: 'Ways to sign in', ...exact }).getByRole('listitem')).toHaveCount(1);
-      await expect(dialog.getByText('Studio installs the harness on this client and starts its login.', exact)).toBeVisible();
+      await expect(dialog.getByText('Studio installs the harness on this runner and starts its login.', exact)).toBeVisible();
       await expect(dialog.getByLabel('Token', exact)).toHaveCount(0);
       await expect(login).toBeEnabled();
 

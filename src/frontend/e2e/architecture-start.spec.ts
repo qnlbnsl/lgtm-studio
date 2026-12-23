@@ -95,7 +95,7 @@ test('a deliberate start shows progress, survives a reload on the same job, and 
 
   await expect(runningPanel(page)).toBeVisible();
   await expect(arch(page)).toHaveAttribute('data-phase', 'running');
-  await expect(runningPanel(page)).toContainText('The client is reading the checkout');
+  await expect(runningPanel(page)).toContainText('The runner is reading the checkout');
   expect(site.control.jobs()).toHaveLength(1);
   const job = site.control.jobs()[0]!;
   expect(job).toMatchObject({ repositoryId: repository, useAgent: true, refresh: false, harness: sample.account.harness, signInId: sample.account.signInId });
@@ -174,7 +174,7 @@ test('a failed analysis says why, and Retry starts one new job that succeeds', a
 
   const failed = page.getByRole('region', { name: 'The analysis failed', ...exact });
   await expect(failed).toBeVisible();
-  await expect(failed.getByRole('alert')).toContainText('The client could not read the checkout.');
+  await expect(failed.getByRole('alert')).toContainText('The runner could not read the checkout.');
   await expect(failed).toContainText('Retry uses the same checkout and the same account.');
   expect(site.control.state(repository).job).toMatchObject({ state: JobState.FAILED, failure: FailureKind.SCAN });
   expect(site.control.state(repository).graph).toBeUndefined();

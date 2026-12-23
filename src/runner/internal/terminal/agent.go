@@ -21,7 +21,7 @@ import (
 // An agent's terminal belongs to the interactive run mode (docs/specs/2026-12-03-agent-terminal-design.md,
 // rules 6 and 7). The agent's keeper holds the native program of its harness under a
 // pseudo-terminal, and serves that terminal here with the same record, socket and frames as an
-// owner's shell. The client's Manager therefore attaches to it, resizes it and relays its bytes by
+// owner's shell. The runner's Manager therefore attaches to it, resizes it and relays its bytes by
 // the terminal's identifier, which the server chose in StartAgent.terminal_id. The record names the
 // agent. A close of the terminal ends nothing, and the keeper ends the terminal with its program.
 
@@ -34,7 +34,7 @@ const SubmitPause = 500 * time.Millisecond
 // ErrAgentTerminal says that an agent's terminal could not be served.
 var ErrAgentTerminal = errors.New("terminal: the agent's terminal could not be served")
 
-// RecordsFolder returns the folder of the terminals' records in a client's state folder.
+// RecordsFolder returns the folder of the terminals' records in a runner's state folder.
 func RecordsFolder(stateDir string) string { return filepath.Join(stateDir, recordsFolder) }
 
 // AgentOptions describe the terminal of an agent's native program.
@@ -43,7 +43,7 @@ type AgentOptions struct {
 	ID string
 	// Agent is the identifier of the agent.
 	Agent string
-	// Records is the folder of the terminals' records, RecordsFolder of the client's state folder.
+	// Records is the folder of the terminals' records, RecordsFolder of the runner's state folder.
 	Records string
 	// Master is the master side of the program's pseudo-terminal. The terminal reads the program's
 	// output from it and writes input to it. The caller keeps it open until Done.

@@ -27,7 +27,7 @@ func pageOf(t *testing.T, contents *lgtmv1.ArchitectureExportContents, changes .
 	scan.DirtyPaths = []string{"server/orders/handler.go", ".env", "/home/someone/shop/notes.txt"}
 	g, err := Build(Input{
 		ID: "graph-1", RepositoryID: "repo-1", JobID: "job-1", CreatedAt: time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC),
-		Scan: scan, Plan: plan, AgentReviewed: true, ClientID: "client-1", ClientName: "laptop",
+		Scan: scan, Plan: plan, AgentReviewed: true, RunnerID: "runner-1", RunnerName: "laptop",
 		Corrections: []*lgtmv1.ArchitectureCorrection{{Id: "note", Kind: correctNote, ItemId: "a:web", Text: "A note of a person."}},
 	})
 	if err != nil {
@@ -77,8 +77,8 @@ func TestAnExportedPageOpensOfflineAndKeepsPrivateThingsOut(t *testing.T) {
 		t.Errorf("the page has %d ends of a script", strings.Count(page, "</script>"))
 	}
 
-	// No client, no checkout, no absolute path, no private file and no line text of a source file.
-	for _, banned := range []string{"laptop", "client-1", "/home/", ".env", "notes.txt", "h-web/", "h-server/"} {
+	// No runner, no checkout, no absolute path, no private file and no line text of a source file.
+	for _, banned := range []string{"laptop", "runner-1", "/home/", ".env", "notes.txt", "h-web/", "h-server/"} {
 		if strings.Contains(page, banned) {
 			t.Errorf("the page holds %q", banned)
 		}

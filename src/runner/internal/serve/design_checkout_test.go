@@ -67,12 +67,12 @@ func TestRepeatedDesignSaveReceivesUploadAndReturnsReceipt(t *testing.T) {
 				CallId: id, Offset: uint64(offset), Data: design[offset : offset+ChunkBytes],
 			}}}
 			if frame := stream.next(t); frame.GetCredit().GetChunks() != 1 {
-				t.Fatalf("The client did not credit the upload at byte %d: %v.", offset, frame)
+				t.Fatalf("The runner did not credit the upload at byte %d: %v.", offset, frame)
 			}
 		}
 		stream.down <- &linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: id}}}
 		if reply := stream.next(t).GetReply(); !bytes.Equal(reply.GetWriteFile().GetSha256(), sha(design)) {
-			t.Fatalf("The client did not acknowledge the save: %v.", reply)
+			t.Fatalf("The runner did not acknowledge the save: %v.", reply)
 		}
 	}
 }

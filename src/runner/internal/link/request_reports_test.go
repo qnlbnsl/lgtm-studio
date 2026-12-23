@@ -22,7 +22,7 @@ func requestAskedEvent(permission *linkv1.PermissionAsked) *linkv1.Event {
 }
 
 // TestRequestReportsPassTheLink checks that the link's filter and its report check accept the
-// reports RequestAsked and RequestClosed within the contract's bounds (s1-int-client, item 1). The
+// reports RequestAsked and RequestClosed within the contract's bounds (s1-int-runner, item 1). The
 // filter masks a display text and leaves out a key that holds a secret.
 func TestRequestReportsPassTheLink(t *testing.T) {
 	t.Parallel()
@@ -176,7 +176,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 }
 
 // TestResumeWithoutTurnIsAdmitted checks that the link admits a start with an empty goal only as a
-// resume that writes no message (s1-int-client, item 7).
+// resume that writes no message (s1-int-runner, item 7).
 func TestResumeWithoutTurnIsAdmitted(t *testing.T) {
 	t.Parallel()
 	start := func(goal string, resume *string, opening uint64) *linkv1.Command {

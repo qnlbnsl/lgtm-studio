@@ -45,8 +45,8 @@ func fixtureStatusPaths(root string) checkoutPaths {
 	return checkoutPaths{root: root, gitDir: gitDir, commonDir: gitDir, indexPath: filepath.Join(gitDir, "index")}
 }
 
-// TestPrivateStatusReadsNothingOutside covers points 1 and 2 of issue 1691: while the client
-// reads a checkout's status, Git opens no submodule's Git folder before the client checked
+// TestPrivateStatusReadsNothingOutside covers points 1 and 2 of issue 1691: while the runner
+// reads a checkout's status, Git opens no submodule's Git folder before the runner checked
 // that submodule, and reads no attribute file through a folder that leads elsewhere.
 func TestPrivateStatusReadsNothingOutside(t *testing.T) {
 	t.Parallel()

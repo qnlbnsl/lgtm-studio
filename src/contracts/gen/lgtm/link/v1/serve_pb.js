@@ -1,8 +1,8 @@
 // The calls that the server makes to a machine over the service stream. Stage 2, part 9.
 //
 // LinkService.Serve is a call beside the stream under the rules of GetStartInstructions. The
-// client opens it with ServeOpen and the server answers ServeReady. The server then sends a
-// MachineCall for each call of a website page, and the client answers with a CallReply. Bytes of a
+// runner opens it with ServeOpen and the server answers ServeReady. The server then sends a
+// MachineCall for each call of a website page, and the runner answers with a CallReply. Bytes of a
 // call travel as CallBytes in either direction, with credit for at most 8 chunks in flight, and
 // CallEnd ends a call. Every call identifier is a lowercase UUID.
 

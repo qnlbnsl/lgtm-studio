@@ -116,8 +116,8 @@ func (s *scan) homeCandidates(name string) []string {
 
 func (s *scan) locations(name string) string {
 	// Diagnostics can travel to the server. Name the search locations without
-	// copying arbitrary entries from the client's private search path.
-	locations := []string{"the client's PATH"}
+	// copying arbitrary entries from the runner's private search path.
+	locations := []string{"the runner's PATH"}
 	switch name {
 	case "node":
 		locations = append(locations, "~/.nvm/versions/node", "/opt/homebrew/bin", "/usr/local/bin")
@@ -139,7 +139,7 @@ func (s *scan) locations(name string) string {
 		locations = append(locations, "~/."+name+"/bin")
 	}
 	if s.tools != "" {
-		locations = append(locations, "client tools/"+name)
+		locations = append(locations, "runner tools/"+name)
 	}
 	return strings.Join(locations, ", ")
 }

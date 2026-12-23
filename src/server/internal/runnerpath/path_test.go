@@ -1,11 +1,11 @@
-package clientpath
+package runnerpath
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestClientPaths(t *testing.T) {
+func TestRunnerPaths(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ path, dir, base string }{
 		{"/", "/", "/"},

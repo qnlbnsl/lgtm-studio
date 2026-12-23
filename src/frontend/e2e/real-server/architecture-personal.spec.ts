@@ -1,10 +1,10 @@
-// The Architecture page in the desktop installation (Personal), against the real Go server and its real client. This is
+// The Architecture page in the desktop installation (Personal), against the real Go server and its real runner. This is
 // the acceptance of the row "Modes: the map is made and read on the computer that holds the code" of
 // docs/architecture-floorplan-parity.md.
 //
 // The stack is the one of deploy/test/realserver with the desktop profile (architecture_test.go there): the server in
-// the local profile with SQLite, the client that it enrolled with the local join token, and a checkout that copies the
-// fixture application of the client's scanner. The person starts a scan on the page, the client reads the checkout,
+// the local profile with SQLite, the runner that it enrolled with the local join token, and a checkout that copies the
+// fixture application of the runner's scanner. The person starts a scan on the page, the runner reads the checkout,
 // and the server saves the graph. The person then asks one question. The dedicated agent is the stand-in of
 // src/linktest/, which calls architecture_answer as the spec scripts it. No model and no real harness take part.
 import { expect, test, type Page } from '@playwright/test';
@@ -41,7 +41,7 @@ test('the desktop installation scans the sample repository on its own client and
   await startPanel(page).getByRole('radio', { name: /^Draw from the scan alone/ }).check();
   await startPanel(page).getByRole('button', { name: 'Start the scan', ...exact }).click();
 
-  // The client reads the checkout, and the server saves the graph, which opens on its system view.
+  // The runner reads the checkout, and the server saves the graph, which opens on its system view.
   await expect(arch).toHaveAttribute('data-phase', 'graph', { timeout: 120_000 });
   await expect(card(page, 'a:web')).toBeVisible();
   await expect(card(page, 'a:internal')).toBeVisible();

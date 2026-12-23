@@ -259,7 +259,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		link.options.Logger.Info("link_history_mark_raised", "machine_id", machineID, "old_mark", admitted.previousMark, "new_mark", admitted.Mark)
 	}
 	if h.handle.reset {
-		link.options.Logger.Info("link_history_restored", "machine_id", machineID, "mark", admitted.Mark, "client_last_event_number", announcement.LastEventNumber)
+		link.options.Logger.Info("link_history_restored", "machine_id", machineID, "mark", admitted.Mark, "runner_last_event_number", announcement.LastEventNumber)
 	}
 	if hook := link.options.Seams.AfterAdmission; hook != nil {
 		hook(ctx, machineID)
@@ -269,13 +269,13 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		ServerTime: timestamppb.New(admitted.ServerTime), ConnectionToken: admitted.ConnectionToken,
 		RegistrySha256: acpregistry.Digest(), LinkRevision: LinkRevision, MissingFolderRefusal: true, ModelAttemptRefusals: true,
 	}
-	if welcome.State.GetApproval() == linkv1.Approval_APPROVAL_APPROVED && link.options.ClientArtifactSum != nil &&
-		updateproof.ValidArtifact(hello.ClientArtifact) && len(hello.ClientDigest) == 32 {
-		if sum, ok := link.options.ClientArtifactSum(hello.ClientArtifact); ok {
+	if welcome.State.GetApproval() == linkv1.Approval_APPROVAL_APPROVED && link.options.RunnerArtifactSum != nil &&
+		updateproof.ValidArtifact(hello.RunnerArtifact) && len(hello.RunnerDigest) == 32 {
+		if sum, ok := link.options.RunnerArtifactSum(hello.RunnerArtifact); ok {
 			digest, err := hex.DecodeString(sum)
-			if err == nil && len(digest) == 32 && !bytes.Equal(digest, hello.ClientDigest) {
-				welcome.ClientUpdate = &linkv1.ClientUpdate{Digest: digest, Signature: ed25519.Sign(link.key,
-					updateproof.Message(machineID, hello.MachineNonce, nonce[:], hello.ClientArtifact, hello.ClientDigest, digest))}
+			if err == nil && len(digest) == 32 && !bytes.Equal(digest, hello.RunnerDigest) {
+				welcome.RunnerUpdate = &linkv1.RunnerUpdate{Digest: digest, Signature: ed25519.Sign(link.key,
+					updateproof.Message(machineID, hello.MachineNonce, nonce[:], hello.RunnerArtifact, hello.RunnerDigest, digest))}
 			}
 		}
 	}

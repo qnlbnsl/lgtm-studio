@@ -25,11 +25,11 @@ import (
 func TestStageTwoRestJ1PersonalFile(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	// The isolation fixture adds the system directories to the client's scan path.
+	// The isolation fixture adds the system directories to the runner's scan path.
 	for _, dir := range []string{"/usr/bin", "/bin"} {
 		for _, program := range []string{"gemini", "cursor-agent", "agent"} {
 			if _, err := os.Stat(filepath.Join(dir, program)); err == nil {
-				t.Skipf("The system search path contains %s, which the client's scan could run.", program)
+				t.Skipf("The system search path contains %s, which the runner's scan could run.", program)
 			}
 		}
 	}
@@ -63,7 +63,7 @@ func TestStageTwoRestJ1PersonalFile(t *testing.T) {
 		t.Fatalf("The personal-file repository did not list its main checkout: %v (%v).", checkouts, err)
 	}
 	main := checkouts.Msg.GetCheckouts()[0].GetRef()
-	waitFor(t, 5*time.Second, "the sandboxed client's Files service", func() bool {
+	waitFor(t, 5*time.Second, "the sandboxed runner's Files service", func() bool {
 		ctx, cancel := fixtureContext(t, time.Second)
 		defer cancel()
 		_, err := files.ListFolder(ctx, connect.NewRequest(&webv1.ListFolderRequest{Checkout: main}))
@@ -180,7 +180,7 @@ func TestStageTwoRestJ1PersonalFile(t *testing.T) {
 	t.Error("The owner's prompt did not give the worker the path of the attachment it could read.")
 }
 
-// J2 checks real Git, the client's scratch sweep, and the owner's archive interface.
+// J2 checks real Git, the runner's scratch sweep, and the owner's archive interface.
 func TestStageTwoRestJ2ScratchArchive(t *testing.T) {
 	t.Parallel()
 	f := newRestAFixture(t, true)
@@ -198,8 +198,8 @@ func TestStageTwoRestJ2ScratchArchive(t *testing.T) {
 	restart := func() {
 		t.Helper()
 		f.run.stop(t)
-		f.run = startClient(t, f.opts)
-		f.leg = f.nextWelcomed(t, "the scratch client's next Welcome")
+		f.run = startRunner(t, f.opts)
+		f.leg = f.nextWelcomed(t, "the scratch runner's next Welcome")
 		f.waitService(t)
 	}
 	getenv := f.opts.Getenv
@@ -317,7 +317,7 @@ func TestStageTwoRestJ2ScratchArchive(t *testing.T) {
 	}
 }
 
-// J3 checks repository-wide labels and the command on a later Welcome from another real client.
+// J3 checks repository-wide labels and the command on a later Welcome from another real runner.
 func TestStageTwoRestJ3LabelsAcrossCheckouts(t *testing.T) {
 	t.Parallel()
 	f := newRestAFixture(t, true)
@@ -373,14 +373,14 @@ func TestStageTwoRestJ3LabelsAcrossCheckouts(t *testing.T) {
 	machine := join(t, f.page, opts, wire.address)
 	writeItemSevenSettings(t, opts.StateDir, root, 4)
 	approve(t, f.page, machine, "Second file labels machine")
-	run := startClient(t, opts)
+	run := startRunner(t, opts)
 	leg := receive(t, wire.legs, "the second machine's first stream")
 	waitFor(t, 5*time.Second, "the second machine's first Welcome", func() bool { return leg.observe().welcomed })
-	waitForClient(t, f.page, machine, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, machine, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	added, err := f.projects.AddRepository(t.Context(), s1RepoKeyed(&webv1.AddRepositoryRequest{
-		ClientId: machine, Path: checkout, RepositoryId: proto.String(f.repositoryID),
+		RunnerId: machine, Path: checkout, RepositoryId: proto.String(f.repositoryID),
 	}))
-	if err != nil || added.Msg.GetRepository().GetId() != f.repositoryID || added.Msg.GetFolder().GetClientId() != machine {
+	if err != nil || added.Msg.GetRepository().GetId() != f.repositoryID || added.Msg.GetFolder().GetRunnerId() != machine {
 		t.Fatalf("The second machine did not attach to the same repository: %v (%v).", added, err)
 	}
 
@@ -402,7 +402,7 @@ func TestStageTwoRestJ3LabelsAcrossCheckouts(t *testing.T) {
 	restJWaitForStoredLabel(t, opts.StateDir, folder, path)
 	run.stop(t)
 	receive(t, leg.done, "the second machine's first stream to close")
-	startClient(t, opts)
+	startRunner(t, opts)
 	next := receive(t, wire.legs, "the second machine's next stream")
 	waitFor(t, 5*time.Second, "the second machine's next Welcome", func() bool { return next.observe().welcomed })
 	refreshed := receive(t, commands, "the labels sent after the next Welcome")
@@ -429,7 +429,7 @@ func restJSetLabel(t *testing.T, files lgtmv1connect.FileServiceClient, reposito
 
 func restJWaitForStoredLabel(t *testing.T, state, folder, path string) {
 	t.Helper()
-	waitFor(t, 5*time.Second, "the personal label to reach the client before a start", func() bool {
+	waitFor(t, 5*time.Second, "the personal label to reach the runner before a start", func() bool {
 		data, err := os.ReadFile(filepath.Join(state, "labels", folder+".json"))
 		var record struct {
 			Revision uint64
@@ -444,11 +444,11 @@ func restJWaitForStoredLabel(t *testing.T, state, folder, path string) {
 
 func restJWaitForLabelDone(t *testing.T, leg *relayLeg, id string) {
 	t.Helper()
-	waitFor(t, 5*time.Second, "the client to apply a FileLabels command", func() bool {
+	waitFor(t, 5*time.Second, "the runner to apply a FileLabels command", func() bool {
 		for _, reply := range leg.observe().results {
 			if reply.id == id {
 				if reply.outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
-					t.Fatalf("The client refused a FileLabels command: %s.", reply.outcome)
+					t.Fatalf("The runner refused a FileLabels command: %s.", reply.outcome)
 				}
 				return true
 			}

@@ -14,7 +14,7 @@ import (
 // after the file's base name, with no event.
 //
 // The paired check uses the stand-in harness and the pinned action runner. It can take longer
-// than 20 seconds on a loaded host because it starts the server and client.
+// than 20 seconds on a loaded host because it starts the server and runner.
 func TestRepositoryAgentStartsAndReadsActionRun(t *testing.T) {
 	t.Parallel()
 	restFRequireRunner(t)

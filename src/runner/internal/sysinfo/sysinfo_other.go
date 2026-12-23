@@ -5,7 +5,7 @@ package sysinfo
 import "errors"
 
 // ReadFacts is not supported on this operating system.
-func ReadFacts(clientVersion string) (Facts, error) {
+func ReadFacts(runnerVersion string) (Facts, error) {
 	return Facts{}, errors.ErrUnsupported
 }
 

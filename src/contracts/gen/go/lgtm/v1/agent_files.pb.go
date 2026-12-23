@@ -968,7 +968,7 @@ type SaveSkillRequest struct {
 	RepositoryId *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
 	// Only these roles receive the skill. An empty list includes all roles.
 	Roles []AgentRole `protobuf:"varint,7,rep,packed,name=roles,proto3,enum=lgtm.v1.AgentRole" json:"roles,omitempty"`
-	// A client must explicitly clear an existing restriction.
+	// A runner must explicitly clear an existing restriction.
 	ReplaceRoles  bool `protobuf:"varint,8,opt,name=replace_roles,json=replaceRoles,proto3" json:"replace_roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2088,7 +2088,7 @@ type GetAgentSetupResponse struct {
 	FilesSha256 []byte `protobuf:"bytes,8,opt,name=files_sha256,json=filesSha256,proto3" json:"files_sha256,omitempty"`
 	// True when this machine reported installing the matching files for this start.
 	FilesApplied bool `protobuf:"varint,9,opt,name=files_applied,json=filesApplied,proto3" json:"files_applied,omitempty"`
-	// The client selected for this start.
+	// The runner selected for this start.
 	MachineId     string `protobuf:"bytes,10,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

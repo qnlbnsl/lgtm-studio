@@ -14,12 +14,12 @@ import (
 )
 
 // TestSurvivalFirstCommitAcrossRestart is the paired restart check of issue 1783. The agent of a
-// repository starts in an unborn checkout, and the client restarts while the agent's keeper holds
+// repository starts in an unborn checkout, and the runner restarts while the agent's keeper holds
 // it. The release after the restart records the first commit of the checkout when its Git identity
 // is the one that the start saw, and no first commit when another Git folder took the place of the
-// checkout's own while the client was away.
+// checkout's own while the runner was away.
 //
-// Each case runs the real client as a subprocess, so that the check can end it, and waits for no
+// Each case runs the real runner as a subprocess, so that the check can end it, and waits for no
 // limit of the product.
 func TestSurvivalFirstCommitAcrossRestart(t *testing.T) {
 	t.Parallel()
@@ -69,7 +69,7 @@ func testSurvivalFirstCommit(t *testing.T, swap bool) {
 	f.waitChoice(t)
 	var lead string
 	waitFor(t, sprintSixWait, "the machine to accept the repository's project", func() bool {
-		req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: added.GetRepository().GetId(),
+		req := connect.NewRequest(&webv1.CreateProjectRequest{RunnerId: f.id, RepositoryId: added.GetRepository().GetId(),
 			Goal: goal, Harness: "claude", Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY})
 		req.Header().Set("Lgtm-Request-Key", newPairedID())
 		reply, err := f.projects.CreateProject(t.Context(), req)
@@ -89,13 +89,13 @@ func testSurvivalFirstCommit(t *testing.T, swap bool) {
 	f.waitMarker(t, leadStart, "working")
 	survivalKeeperOf(t, f.opts.StateDir, leadStart)
 
-	// The client ends while the keeper holds the agent. The first commit lands in the checkout, or
+	// The runner ends while the keeper holds the agent. The first commit lands in the checkout, or
 	// another repository's Git folder with a first commit takes the place of the checkout's own.
 	oldRun := f.leg.observe().hello.runID
 	if code := f.proc.terminate(t); code != 0 {
-		t.Fatalf("The client exited with status %d when asked to stop, want 0.", code)
+		t.Fatalf("The runner exited with status %d when asked to stop, want 0.", code)
 	}
-	receive(t, f.leg.done, "the ended client's stream to close")
+	receive(t, f.leg.done, "the ended runner's stream to close")
 	want := ""
 	if swap {
 		other := repository("other")
@@ -119,10 +119,10 @@ func testSurvivalFirstCommit(t *testing.T, swap bool) {
 	}
 
 	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the restarted client's stream")
+	f.leg = f.nextWelcomed(t, "the restarted runner's stream")
 	newRun := f.leg.observe().hello.runID
 	if newRun == "" || newRun == oldRun {
-		t.Fatal("The restarted client did not open the link with a new run.")
+		t.Fatal("The restarted runner did not open the link with a new run.")
 	}
 	waitFor(t, sprintSixWait, "the inventory to adopt the kept start into the new run", func() bool {
 		return f.survivalRun(t, lead) == newRun

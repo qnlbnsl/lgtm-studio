@@ -23,11 +23,11 @@ const (
 	// archiveFolderName is the folder of the state folder that holds the archived scratch files, one
 	// folder per repository.
 	archiveFolderName = "scratch-archive"
-	// ArchiveAfter and DeleteAfter are the ages of a scratch file's last change at which the client
+	// ArchiveAfter and DeleteAfter are the ages of a scratch file's last change at which the runner
 	// archives it and deletes the archived file: the owner's first proposal of 2026-11-29.
 	ArchiveAfter = 7 * 24 * time.Hour
 	DeleteAfter  = 30 * 24 * time.Hour
-	// SweepInterval is how often the client checks.
+	// SweepInterval is how often the runner checks.
 	SweepInterval = time.Hour
 	// maxArchived bounds the files of one reply of ListArchive.
 	maxArchived = 2000

@@ -11,7 +11,7 @@ import (
 
 // TestStageTwoExtrasChoices runs the paired checks E1 and E2 of the extras of a conversation
 // (docs/specs/2026-12-02-conversation-extras-design.md, "Paired checks"). Each case starts a
-// server, a client and the stand-in, and waits for no limit of the product. The two cases run side
+// server, a runner and the stand-in, and waits for no limit of the product. The two cases run side
 // by side, and each takes about 10 to 20 seconds on a loaded host.
 //
 // The change of sign-in of the Subscription menu, a part of E1, is left to the paired checks of

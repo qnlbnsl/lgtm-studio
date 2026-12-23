@@ -89,7 +89,7 @@ func TestExpiredFolderCommandWhileInspectionIsHeld(t *testing.T) {
 		requireFolderCommandResult(t, result, held, commandDone, 2)
 		requireFolderWireReport(t, leg, held, wireReport, 2, refusal)
 		requireEmpty(t, calls, "the peer observed another inspection after the held read settled")
-		requireEmpty(t, peer.peer.opens, "the client opened a replacement stream")
+		requireEmpty(t, peer.peer.opens, "the runner opened a replacement stream")
 		cancel()
 		peer.stop(t, done, nil)
 	})

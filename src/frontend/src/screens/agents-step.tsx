@@ -1,10 +1,10 @@
 // One searchable directory combines installed agents and the Agent Client Protocol (ACP) registry.
 //
-// The connected server supplies the published registry and the accounts verified on each client.
+// The connected server supplies the published registry and the accounts verified on each runner.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { HarnessDescriptionFailure, type HarnessChoice } from '@lgtm/api/agents';
-import { ClientIsolationState } from '@lgtm/api/clients';
+import { RunnerIsolationState } from '@lgtm/api/runners';
 import { Icon, cx, useStore } from '../lib';
 import { HARNESS_ORDER, HARNESSES } from '../data';
 import * as act from '../actions';
@@ -12,7 +12,7 @@ import { GITHUB_MARK } from '../brands';
 import { currentChoices, currentMachine, harnessMissing } from '../server/agent-records';
 import { choiceSignedIn, machineOnlySignIn } from '../server/harness-signin';
 import { harnessSettingsOffered } from '../server/harness-settings';
-import { approveClient, captureSession, reason, type SessionScope } from '../server/sync';
+import { approveRunner, captureSession, reason, type SessionScope } from '../server/sync';
 import { canInstall } from '../harnesses';
 import { accountStateWord, useSignIns, workingAnywhere } from '../signins';
 import { harnessId, useRegistry } from '../server/registry';
@@ -21,7 +21,7 @@ import { attemptOpen, registryIssue, registryProblemOn, type SignIn } from '../s
 import { BOTH_ROLES } from './tests';
 import { WaitingMachines, offeredName } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
-import type { JoiningClient, Machine, State } from '../types';
+import type { JoiningRunner, Machine, State } from '../types';
 import { t } from '../texts';
 import { welcomePath } from '../welcome';
 
@@ -164,13 +164,13 @@ export function AgentsStep({ where, rows, registry, onCustom, customSoon, busy, 
 /** The adapters that run a harness through ACP, by harness. Antigravity CLI and Cursor speak ACP themselves. */
 const ADAPTERS: Record<string, string> = { claude: 'claude-agent-acp', codex: 'codex-acp' };
 
-const choiceOf = (list: readonly HarnessChoice[], clientId: string, harness: string) =>
-  list.find((c) => c.clientId === clientId && c.harness === harness);
+const choiceOf = (list: readonly HarnessChoice[], runnerId: string, harness: string) =>
+  list.find((c) => c.runnerId === runnerId && c.harness === harness);
 
 /** True when the machine reported that its sandbox program is missing or refused, so that it runs no agent. */
 function sandboxMissing(scope: SessionScope | null, m: Machine): boolean {
   const state = scope && currentMachine(scope, m.id)?.isolation?.state;
-  return state === ClientIsolationState.MISSING || state === ClientIsolationState.REFUSED;
+  return state === RunnerIsolationState.MISSING || state === RunnerIsolationState.REFUSED;
 }
 
 /** True when the machine's scan found the harness, or the machine described it before a scan reported it missing. */
@@ -219,12 +219,12 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
 } {
   const choices = (scope && currentChoices(scope)) ?? [];
   const machines = s.machines;
-  const reported = machines.flatMap((m) => [...Object.keys(m.harnesses ?? {}), ...choices.filter((c) => c.clientId === m.id).map((c) => c.harness)]);
+  const reported = machines.flatMap((m) => [...Object.keys(m.harnesses ?? {}), ...choices.filter((c) => c.runnerId === m.id).map((c) => c.harness)]);
   const ids = [...new Set([...HARNESS_ORDER, ...reported, ...signIns.map((account) => account.harness)])];
   const rows: AgentRowView[] = [];
   const registry: RegistryCardView[] = [];
   for (const harness of ids) {
-    const on = machines.filter((m) => hasHarness(m, harness, choices) || signIns.some((account) => account.registryId && account.harness === harness && (account.attempt?.clientId === m.id || account.machines.some((check) => check.clientId === m.id && check.state === SignInMachineState.WORKS))));
+    const on = machines.filter((m) => hasHarness(m, harness, choices) || signIns.some((account) => account.registryId && account.harness === harness && (account.attempt?.runnerId === m.id || account.machines.some((check) => check.runnerId === m.id && check.state === SignInMachineState.WORKS))));
     const name = HARNESSES[harness]?.name ?? catalogue.find((entry) => harnessId(entry) === harness)?.name ?? SUPPORTED[harness]?.name ?? harness;
     if (!on.length) {
       if (!HARNESS_ORDER.includes(harness)) continue;
@@ -264,20 +264,20 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
       const row = rows.find((r) => r.id === id);
       const accounts = signIns.filter((account) => account.enabled && account.registryId === entry.id);
       const onlineAttempts = accounts.filter((account) => account.attempt && machines.some((m) =>
-        m.status === 'online' && m.id === account.attempt?.clientId));
+        m.status === 'online' && m.id === account.attempt?.runnerId));
       const retry = onlineAttempts.find((account) => attemptOpen(account.attempt))
         ?? onlineAttempts.find((account) => account.attempt?.state === SignInAttemptState.FAILED);
       const online = machines.some((m) => m.status === 'online');
       const open = online ? () => act.openDialog({ type: 'agent-sign-in', harness: id, registryId: entry.id,
         registryName: entry.name, another: row?.state === 'ready',
-        ...(row?.state !== 'ready' && retry && { signIn: retry.id, machine: retry.attempt?.clientId }) }) : undefined;
+        ...(row?.state !== 'ready' && retry && { signIn: retry.id, machine: retry.attempt?.runnerId }) }) : undefined;
       const card = registry.find((c) => c.id === id);
       if (card) card.onAdd = open;
       else if (!row) registry.push({ id, name: entry.name, line: entry.version, onAdd: open });
       if (row?.state === 'ready') row.onAddAccount = open;
       else if (row && row.state !== 'preparing') {
         row.onSignIn = open;
-        const client = machines.find((m) => m.id === retry?.attempt?.clientId);
+        const client = machines.find((m) => m.id === retry?.attempt?.runnerId);
         if (retry?.attempt?.state === SignInAttemptState.FAILED && client && !sandboxMissing(scope, client)) {
           row.state = 'error';
           row.stateText = t('signins.attempt.refused');
@@ -299,7 +299,7 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
  * the name and roles that the approval card offers, instead of showing the card. Any other machine keeps the card.
  * The step approves only when exactly one waiting machine is marked and no approved machine hosts the server.
  */
-function useHostApproval(s: State, personal: boolean): { host: JoiningClient | undefined; error: string } {
+function useHostApproval(s: State, personal: boolean): { host: JoiningRunner | undefined; error: string } {
   const marked = personal && !s.machines.some((m) => m.role === 'master') ? s.joining.filter((j) => j.hostsServer) : [];
   const host = marked.length === 1 ? marked[0] : undefined;
   const tried = useRef(new Set<string>());
@@ -314,7 +314,7 @@ function useHostApproval(s: State, personal: boolean): { host: JoiningClient | u
       setErrors((e) => ({ ...e, [host.id]: t('service.pair_machine.a_machine_already_has_that_name') }));
       return;
     }
-    approveClient(scope, host.id, name, BOTH_ROLES).catch((e: unknown) => {
+    approveRunner(scope, host.id, name, BOTH_ROLES).catch((e: unknown) => {
       if (scope.isCurrent()) setErrors((all) => ({ ...all, [host.id]: reason(e) }));
     });
   }, [host?.id]);

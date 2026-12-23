@@ -48,7 +48,7 @@ var nativeInputSettle = 3 * time.Second
 const causeKeepUnsaved = "The machine could not save the decision to keep the checkout."
 
 // admitNativeClose refuses the keys of every page at once and saves the decision to keep the
-// checkout where the client's release reads it. It waits until the program is idle by its hooks and
+// checkout where the runner's release reads it. It waits until the program is idle by its hooks and
 // its screen, with no turn open and no page's key newer than nativeInputSettle, and then reports
 // AgentIdleClose CLOSING, closes the program and releases the start with its checkout kept. The
 // owner's unsent text in the input box does not hold the change: the owner asked for it, so the text
@@ -77,8 +77,8 @@ func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canSta
 			s.host.RefuseInput(false)
 			return actionExpired, nil
 		}
-		// The decision is on disk before the close begins, so a client that dies before it takes
-		// CLOSING still releases the start with its checkout kept. Only the client's committed
+		// The decision is on disk before the close begins, so a runner that dies before it takes
+		// CLOSING still releases the start with its checkout kept. Only the runner's committed
 		// release removes it.
 		if err := r.saveKeepCheckout(l.id); err != nil {
 			s.host.RefuseInput(false)
@@ -216,7 +216,7 @@ func (s *nativeSession) emitIdleClose(outcome linkv1.IdleCloseOutcome, cause str
 }
 
 // keepCheckoutOnClose marks a kept start whose keeper closes the program for a change, so that the
-// client's release keeps its checkout. The keeper saved the decision on disk before it began.
+// runner's release keeps its checkout. The keeper saved the decision on disk before it began.
 func keepCheckoutOnClose(r *Runner, l *lead, event *linkv1.Event) {
 	if event.GetAgentIdleClose().GetOutcome() != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING {
 		return
@@ -226,12 +226,12 @@ func keepCheckoutOnClose(r *Runner, l *lead, event *linkv1.Event) {
 	r.mu.Unlock()
 }
 
-// The decision to keep the checkout belongs to the change, not to one process of the client. One
-// file beside the client's journal of the start holds it, because the start's guard and keeper
-// rewrite the journal from their own copies while the start runs. The client writes it before it
-// admits a start or a stop that keeps the checkout. The keeper's runner writes the same file, through
-// keepMarker, before it begins a close, so a client that restarts at any point releases the start
-// with its checkout kept. Only the client's committed release of the start removes it. Item X4 of the
+// The decision to keep the checkout belongs to the change, not to one process of the runner. One
+// file beside the runner's journal of the start holds it, because the start's guard and keeper
+// rewrite the journal from their own copies while the start runs. The runner writes it before it
+// admits a start or a stop that keeps the checkout. The keeper's agent supervisor writes the same file, through
+// keepMarker, before it begins a close, so a runner that restarts at any point releases the start
+// with its checkout kept. Only the runner's committed release of the start removes it. Item X4 of the
 // interactive parity design, first and second review.
 
 // keepPath is the file whose presence says that the start's release keeps its checkout.
@@ -239,12 +239,12 @@ func (r *Runner) keepPath(start string) string {
 	return keepMarkerFor(r.journalPath(start))
 }
 
-// keepMarkerFor is the marker beside a client's journal of a start.
+// keepMarkerFor is the marker beside a runner's journal of a start.
 func keepMarkerFor(journal string) string {
 	return strings.TrimSuffix(journal, ".json") + ".keep"
 }
 
-// saveKeepCheckout writes the marker. A keeper's runner writes the client's marker of its start.
+// saveKeepCheckout writes the marker. A keeper's agent supervisor writes the runner's marker of its start.
 func (r *Runner) saveKeepCheckout(start string) error {
 	path := r.keepPath(start)
 	if r.opts.keepMarker != "" {
@@ -264,7 +264,7 @@ func (r *Runner) keepsCheckout(start string) bool {
 }
 
 // keepCheckoutOfStart marks a start whose StartAgent asks to keep the checkout: the replacement and
-// the restoring start of a change, and the client's recovery of either. Its release keeps the
+// the restoring start of a change, and the runner's recovery of either. Its release keeps the
 // checkout whatever the reason, a failed start included (rule 5).
 func (r *Runner) keepCheckoutOfStart(l *lead, request *linkv1.StartAgent) error {
 	if !request.GetKeepCheckout() {

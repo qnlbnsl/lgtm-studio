@@ -68,7 +68,7 @@ func TestPackOfAFailedFolderSaysWhichFault(t *testing.T) {
 }
 
 // TestFileLabelsRefusalKeepsItsSentence holds review m1 of issue 1718: a file-label command that
-// its folder refuses fails, and the client's log keeps the refusal's sentence.
+// its folder refuses fails, and the runner's log keeps the refusal's sentence.
 func TestFileLabelsRefusalKeepsItsSentence(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer

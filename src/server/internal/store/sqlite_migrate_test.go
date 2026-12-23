@@ -176,7 +176,7 @@ INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('4', 'F
 	sqliteSchemaCheck(t, db, "FA,SS,FB", "SELECT group_concat(letters, ',' ORDER BY id) FROM repositories")
 	const machine = "00000000-0000-7000-8000-000000000000"
 	sqliteSchemaExec(t, db, `INSERT INTO machines (id, public_key, host_name, name, approval, state_revision, token_id)
-VALUES (?, zeroblob(32), 'fixture', 'Test client', 'approved', 1, 'token')`, machine)
+VALUES (?, zeroblob(32), 'fixture', 'Test runner', 'approved', 1, 'token')`, machine)
 	for i, kind := range []any{"repository", nil, nil} {
 		sqliteSchemaExec(t, db, `INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind)
 VALUES (?, '2', 'folder', ?, ?, 'fixture', 'test', ?)`, i, machine, i, kind)
@@ -186,7 +186,7 @@ VALUES (?, '2', 'folder', ?, ?, 'fixture', 'test', ?)`, i, machine, i, kind)
 		t.Fatal("project code was changed")
 	}
 	sqliteSchemaExec(t, db, "DELETE FROM machines")
-	sqliteSchemaCheck(t, db, "3", "SELECT count(*) FROM projects WHERE removed_machine_name='Test client'")
+	sqliteSchemaCheck(t, db, "3", "SELECT count(*) FROM projects WHERE removed_machine_name='Test runner'")
 	sqliteSchemaExec(t, db, `
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state,
     last_turn, holds_folder, last_item_number, thread_revision, state_thread_revision, requested_model_id)

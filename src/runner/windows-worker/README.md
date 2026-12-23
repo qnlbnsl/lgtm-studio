@@ -2,8 +2,8 @@
 
 On 2026-12-12, the Windows desktop work adopted a dedicated Windows Subsystem for Linux 2 (WSL 2) distribution for local agents and tests.
 The web server runs as a native Windows program.
-The Windows client starts the matching Linux client inside the distribution.
-The Linux client owns the checkouts, agent homes, credentials and test jobs.
+The Windows runner starts the matching Linux runner inside the distribution.
+The Linux runner owns the checkouts, agent homes, credentials and test jobs.
 The website sees one Linux machine for this worker.
 
 ## What the computer needs
@@ -26,10 +26,10 @@ Cancelling leaves the distribution uninstalled.
 Choosing to run the server alone skips local agents and tests for this launch.
 The installation checks the image against its packaged checksum.
 It imports a distribution named `LGTM-Studio` into a new private folder.
-The client records the Windows registration identifier there.
+The runner records the Windows registration identifier there.
 It refuses to use a distribution with the same name and a missing or different identifier.
 
-The client checks the guest account, home, Windows interoperation, drive mounts and client version.
+The runner checks the guest account, home, Windows interoperation, drive mounts and runner version.
 It runs the agent isolation probe and a separate job inside Bubblewrap.
 The job must write to its own folder without reading the adjacent private file.
 The desktop checks the local server from inside the worker before obtaining an invitation.
@@ -42,14 +42,14 @@ An incomplete import, lost key or incompatible guest stops startup.
 Studio preserves the installation for recovery.
 The launcher does not automatically replace or upgrade the guest.
 Closing the last window leaves the worker running.
-Explicit Quit ends the agents and closes the client input before stopping the server.
+Explicit Quit ends the agents and closes the runner input before stopping the server.
 
 ## What changes in other modes
 
-Adding clients to the local server keeps the same local worker.
+Adding runners to the local server keeps the same local worker.
 A server-only host does not import a distribution.
 A viewer connecting to a dedicated server does not need a local worker.
-The standalone native Windows client supports enrollment, repository operations and owner terminals.
+The standalone native Windows runner supports enrollment, repository operations and owner terminals.
 It refuses local agent and test execution because Windows job objects alone cannot isolate a checkout.
 Use a separately enrolled Linux or macOS worker for those jobs.
 The dedicated server distribution and existing Compose installations keep their own startup paths.

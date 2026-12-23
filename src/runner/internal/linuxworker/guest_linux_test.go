@@ -63,7 +63,7 @@ func TestGuestEnrollmentStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := enroll.Server{Address: "https://server.invalid", MachineID: "0190aef2-8c33-7547-a204-1a0f4583c82d", PublicKey: pub, ClientPublicKey: key.PublicKey()}
+	saved := enroll.Server{Address: "https://server.invalid", MachineID: "0190aef2-8c33-7547-a204-1a0f4583c82d", PublicKey: pub, RunnerPublicKey: key.PublicKey()}
 	if err := enroll.SaveServer(f, saved); err != nil {
 		t.Fatal(err)
 	}

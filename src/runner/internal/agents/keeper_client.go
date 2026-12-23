@@ -55,7 +55,7 @@ var (
 
 const (
 	reasonMachineRestarted = linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED
-	reasonClientUpdated    = linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED
+	reasonRunnerUpdated    = linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED
 )
 
 // keeperLink is the client's side of the connection to one keeper.
@@ -451,12 +451,12 @@ func (r *Runner) recoveryEvidence(record guardJournal, ended linkv1.AgentReportR
 		ended = reasonMachineRestarted
 	}
 	if ended == 0 && record.handoverInterrupted() {
-		ended = reasonClientUpdated
+		ended = reasonRunnerUpdated
 	}
 	if ended == 0 {
-		return releaseEvidence{Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED}
+		return releaseEvidence{Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED}
 	}
-	if ended == reasonClientUpdated {
+	if ended == reasonRunnerUpdated {
 		return releaseEvidence{Reason: ended}
 	}
 	// A start whose record is still pending launched no process, so it had not started. A
@@ -558,8 +558,8 @@ func (r *Runner) attachKeeperAfter(ctx context.Context, record guardJournal, han
 	}
 	taken := r.readTaken(record)
 	attach := &keeperv1.Attach{
-		ProtocolVersion: keeperProtocolVersion, Secret: secret, ClientRunId: r.opts.RunID,
-		ClientProgramSha256: r.program(), ReportsTaken: taken, ContinuesHandoff: continues,
+		ProtocolVersion: keeperProtocolVersion, Secret: secret, RunnerRunId: r.opts.RunID,
+		RunnerProgramSha256: r.program(), ReportsTaken: taken, ContinuesHandoff: continues,
 	}
 	attachFrame := uint64(1)
 	if continues {
@@ -1018,7 +1018,7 @@ func (r *Runner) keeperGone(l *lead, link *keeperLink, gone *keeperv1.GroupGone)
 	if link.resuming {
 		// The keeper of the current build could not resume the session of a handover. The start
 		// had started, so the agent ends.
-		gone = &keeperv1.GroupGone{Reason: reasonClientUpdated}
+		gone = &keeperv1.GroupGone{Reason: reasonRunnerUpdated}
 	}
 	link.resuming = false
 	link.endHandover()
@@ -1068,7 +1068,7 @@ func (r *Runner) keeperLost(l *lead, link *keeperLink) {
 		// server does not resume the agent (finding m1 of the review of the client of 2026-12-02).
 		// A handover that such a keeper began reaches handedOver, and the reader then resumes it.
 		if link.resuming || link.handover != nil && !link.heldEnd {
-			l.endReason, l.beforeStart = reasonClientUpdated, false
+			l.endReason, l.beforeStart = reasonRunnerUpdated, false
 		}
 	}
 	link.resuming = false
@@ -1388,7 +1388,7 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 	}
 	link, err := r.attachKeeper(ctx, record)
 	if errors.Is(err, errKeeperVersion) {
-		return nil, reasonClientUpdated
+		return nil, reasonRunnerUpdated
 	}
 	if err != nil {
 		endKeeperProcess(record)
@@ -1625,7 +1625,7 @@ func (r *Runner) handOverLocked(l *lead, link *keeperLink) {
 func (r *Runner) handedOver(l *lead, link *keeperLink, handed *keeperv1.HandedOver) {
 	session := handed.GetSessionId()
 	if !acpIdentifier(session, acpResumedSessionLimit) {
-		r.keeperGone(l, link, &keeperv1.GroupGone{Reason: reasonClientUpdated})
+		r.keeperGone(l, link, &keeperv1.GroupGone{Reason: reasonRunnerUpdated})
 		return
 	}
 	r.mu.Lock()
@@ -1680,7 +1680,7 @@ func (r *Runner) resumeHandover(l *lead, old *keeperLink) {
 		return
 	}
 	if l.endReason == 0 {
-		l.endReason = reasonClientUpdated
+		l.endReason = reasonRunnerUpdated
 	}
 	l.beforeStart = false
 	old.endHandover()

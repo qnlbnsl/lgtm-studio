@@ -23,7 +23,7 @@ func olderShapeAnswer(mode, model string) acpFields {
 	}
 }
 
-// Rule 4 of stage 2, part 7: the client reads configOptions when an answer holds them, and
+// Rule 4 of stage 2, part 7: the runner reads configOptions when an answer holds them, and
 // otherwise reads modes as the choice mode and models as the choice model. A harness that reports
 // no efforts has none.
 func TestChoicesOfBothShapes(t *testing.T) {

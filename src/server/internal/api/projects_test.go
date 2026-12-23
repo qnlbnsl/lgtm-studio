@@ -31,7 +31,7 @@ const (
 	projectAllowedOrigin = "http://127.0.0.1:18788"
 	projectDeniedOrigin  = "https://outside.example.test"
 	projectReadLimit     = 32 << 10
-	projectClientID      = "00000000-0000-7000-8000-000000000001"
+	projectRunnerID      = "00000000-0000-7000-8000-000000000001"
 	projectRepositoryID  = "00000000-0000-7000-8000-000000000002"
 )
 
@@ -51,7 +51,7 @@ func (r projectRoute) jsonBody(t *testing.T, path string) []byte {
 	if r.watch {
 		return []byte("{}")
 	}
-	fields := map[string]string{"clientId": projectClientID, "path": path}
+	fields := map[string]string{"runnerId": projectRunnerID, "path": path}
 	if r.procedure == webrpc.ProjectServiceAddRepositoryProcedure {
 		fields["repositoryId"] = projectRepositoryID
 	}
@@ -279,8 +279,8 @@ func TestProjectRouterDiscovery(t *testing.T) {
 				if err != nil {
 					t.Fatalf("GetServer with signed_in=%t returned %s.", signedIn, connect.CodeOf(err))
 				}
-				if res.Msg.GetContract() != 2 || res.Msg.GetSignedIn() != signedIn || res.Msg.GetSample() {
-					t.Errorf("GetServer must preserve revision 2, signed_in=%t and sample=false.", signedIn)
+				if res.Msg.GetContract() != 3 || res.Msg.GetSignedIn() != signedIn || res.Msg.GetSample() {
+					t.Errorf("GetServer must preserve revision 3, signed_in=%t and sample=false.", signedIn)
 				}
 				count := 0
 				for _, name := range res.Msg.GetServices() {

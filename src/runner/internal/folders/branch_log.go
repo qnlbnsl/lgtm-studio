@@ -21,7 +21,7 @@ const (
 type BranchLogOptions struct {
 	// Display masks known secrets in a text and cuts it to the limit in bytes, at a character.
 	Display func(text string, limit int) string
-	// Git is the Git program. Empty means the one on the client's search path.
+	// Git is the Git program. Empty means the one on the runner's search path.
 	Git string
 }
 

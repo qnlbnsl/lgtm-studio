@@ -17,7 +17,7 @@ import (
 )
 
 // pairedBrowsers is where Playwright keeps its browsers. It is read when the package starts,
-// because a check that gives its client's shells a disposable home sets HOME for the process,
+// because a check that gives its runner's shells a disposable home sets HOME for the process,
 // and Playwright looks for its browsers under HOME.
 var pairedBrowsers = func() string {
 	if dir := os.Getenv("PLAYWRIGHT_BROWSERS_PATH"); dir != "" {

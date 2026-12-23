@@ -9,7 +9,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, MessageDelivery, MessageOrigin, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import {
   RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState,
@@ -30,13 +30,13 @@ const exact = { exact: true };
 const now = Date.now();
 const minute = 60_000;
 
-const machine = { id: 'card-machine', name: 'Card machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'card-folder', clientId: machine.id, resolvedPath: '/fixture/card' };
+const machine = { id: 'card-machine', name: 'Card machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'card-folder', runnerId: machine.id, resolvedPath: '/fixture/card' };
 const repository = { id: 'card-repo', name: 'Card repository', folders: [folder] };
-const project = { id: 'card-project', name: 'Card project', leadAgentId: 'card-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const project = { id: 'card-project', name: 'Card project', leadAgentId: 'card-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
 const quiet = { ...project, id: 'quiet-project', name: 'Quiet project', leadAgentId: 'quiet-lead' };
 const lead = {
-  id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD,
+  id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD,
   harness: 'codex', state: AgentState.WORKING, activeTurn: 1n, threadRevision: 4n,
 };
 const builder = { ...lead, id: 'card-builder', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id, harness: 'claude', threadRevision: 0n };
@@ -48,7 +48,7 @@ const repoAgent = {
 };
 
 const request = (over: RequestInit): RequestInit => ({
-  agentId: lead.id, projectId: project.id, clientId: machine.id, turn: 1n, state: RequestState.OPEN,
+  agentId: lead.id, projectId: project.id, runnerId: machine.id, turn: 1n, state: RequestState.OPEN,
   askedAt: timestampFromMs(now - 5 * minute), ...over,
 });
 const command = request({
@@ -140,8 +140,8 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, ...(fixture.tests ? [TestService.typeName] : [])],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

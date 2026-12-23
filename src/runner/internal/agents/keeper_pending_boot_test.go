@@ -15,11 +15,11 @@ import (
 
 // The tests of finding m2 of the conformance review of full survival: a start whose record was
 // still pending when the machine restarted ends with "machine restarted", so that the server
-// resumes it by itself, and not with "client restarted".
+// resumes it by itself, and not with "runner restarted".
 
-// pendingRecord writes the pending record of a start, as the client leaves it before a keeper
+// pendingRecord writes the pending record of a start, as the runner leaves it before a keeper
 // takes the start over. The record is written as raw JSON, so that the test reads the fields that
-// the client writes, whatever the struct calls them.
+// the runner writes, whatever the struct calls them.
 func pendingRecord(t *testing.T, r *Runner, agent, start, checkout string, fields map[string]any) {
 	t.Helper()
 	var stat unix.Stat_t
@@ -27,7 +27,7 @@ func pendingRecord(t *testing.T, r *Runner, agent, start, checkout string, field
 		t.Fatal("read the start's folder")
 	}
 	record := map[string]any{
-		"agent_id": agent, "start_id": start, "run_id": "client-run-before", "phase": guardPendingLaunch,
+		"agent_id": agent, "start_id": start, "run_id": "runner-run-before", "phase": guardPendingLaunch,
 		"checkout_path": checkout, "device": uint64(stat.Dev), "inode": stat.Ino,
 		"supervisor_pid": 0, "supervisor_start_time": 0, "guard_pid": 0, "group_id": 0, "guard_start_time": 0,
 		"boot_identity": "", "unborn": false,
@@ -63,7 +63,7 @@ func TestPendingRecordsReportAMachineRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := r.Recover(ctx); err != nil {
-		t.Fatalf("the client did not recover: %v", err)
+		t.Fatalf("the runner did not recover: %v", err)
 	}
 	failed := buffer.wait(t, ctx, "the end of the pending start", func(e *linkv1.Event) bool {
 		return e.GetAgentEnded().GetStartId() == "start-pending" || e.GetAgentStartFailed().GetStartId() == "start-pending"
@@ -101,7 +101,7 @@ func TestPendingStartRecordNamesTheBoot(t *testing.T) {
 		pending <- record
 		return nil
 	}
-	r, cancel := f.open(t, "client-run-one")
+	r, cancel := f.open(t, "runner-run-one")
 	defer cancel()
 	path = r.journalPath(runnerStart)
 	if outcome := run(t, f.ctx, r, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
@@ -114,6 +114,6 @@ func TestPendingStartRecordNamesTheBoot(t *testing.T) {
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	defer done()
 	if err := r.EndAgents(shutdown); err != nil {
-		t.Fatalf("the client did not end its agents: %v", err)
+		t.Fatalf("the runner did not end its agents: %v", err)
 	}
 }

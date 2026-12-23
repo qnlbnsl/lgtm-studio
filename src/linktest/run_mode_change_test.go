@@ -16,7 +16,7 @@ import (
 )
 
 // The paired checks of item X4 of the interactive parity design of 2026-12-04: the run mode is the
-// type of an agent. Each case starts a server, a client and the stand-in, whose interactive part is
+// type of an agent. Each case starts a server, a runner and the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_mode.go, and waits for no limit of the product.
 
 const runModeChangeWait = 60 * time.Second

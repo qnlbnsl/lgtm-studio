@@ -18,7 +18,7 @@ type generationReceipt struct {
 }
 
 // A governed replay reads the first result. A pending receipt is reconciled through guard
-// cleanup and never invokes the generator again, even after a client process restart.
+// cleanup and never invokes the generator again, even after a runner process restart.
 func (s *Server) generateGoverned(c *call, id string, request *linkv1.GenerateText) {
 	fail := func() {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN, "The generation outcome could not be reconciled."))

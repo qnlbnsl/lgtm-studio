@@ -12,7 +12,7 @@ import (
 func TestToolsetDeclarationsAndDisabledInstall(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("The client resolves tools inside the Linux worker on Windows.")
+		t.Skip("The runner resolves tools inside the Linux worker on Windows.")
 	}
 	checkout := manifestFixture(t, map[string]string{
 		".nvmrc":              "987654321",
@@ -33,7 +33,7 @@ func TestToolsetDeclarationsAndDisabledInstall(t *testing.T) {
 	}
 	for _, expected := range []string{"node (", "python (", "rust (", "java (", "go (", "bun (", "deno (", "pnpm (",
 		".python-version", "pyproject.toml", "rust-toolchain.toml", ".java-version", ".tool-versions", "mise.toml",
-		"client tools", "/opt/homebrew/bin", "installation is disabled"} {
+		"runner tools", "/opt/homebrew/bin", "installation is disabled"} {
 		if !strings.Contains(err.Error(), expected) {
 			t.Errorf("missing %q from %q", expected, err)
 		}
@@ -49,7 +49,7 @@ func TestToolsetDeclarationsAndDisabledInstall(t *testing.T) {
 func TestManagedToolSelectionMountsOnlyTheVersion(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("The client resolves tools inside the Linux worker on Windows.")
+		t.Skip("The runner resolves tools inside the Linux worker on Windows.")
 	}
 	state := t.TempDir()
 	node := filepath.Join(state, "tools", "node", "26.14.2")

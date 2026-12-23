@@ -237,7 +237,7 @@ func TestCompactionNotes(t *testing.T) {
 	}
 	if len(frames) == 0 || frames[0].Method != "initialize" || json.Unmarshal(frames[0].Params, &init) != nil ||
 		!strings.HasPrefix(string(init.Capabilities.Session.Compaction), "{") {
-		t.Fatal("the client did not declare the capability session.compaction as an object")
+		t.Fatal("the runner did not declare the capability session.compaction as an object")
 	}
 
 	var kinds []linkv1.OutputNoteKind

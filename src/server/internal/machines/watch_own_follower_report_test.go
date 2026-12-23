@@ -32,22 +32,22 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// TestWatchClientsOwnFollowerReportsToTheLog covers issue 1665.
+// TestWatchRunnersOwnFollowerReportsToTheLog covers issue 1665.
 // A service without the shared follower starts one for its watch, and an outage of that follower reaches the log.
-func TestWatchClientsOwnFollowerReportsToTheLog(t *testing.T) {
+func TestWatchRunnersOwnFollowerReportsToTheLog(t *testing.T) {
 	// Serial. The test replaces the process logger.
 	logged := new(lockedBuffer)
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	f := newClientsWatchFixture(t)
+	f := newRunnersWatchFixture(t)
 	httpClient, url, _ := f.serve(t, 0, 0)
-	stream, err := openClientsWatch(t, lgtmv1connect.NewClientServiceClient(httpClient, url), f.cookie, 15*time.Second)
+	stream, err := openRunnersWatch(t, lgtmv1connect.NewRunnerServiceClient(httpClient, url), f.cookie, 15*time.Second)
 	if err != nil {
-		t.Fatalf("Opening WatchClients with a live session failed: %v", err)
+		t.Fatalf("Opening WatchRunners with a live session failed: %v", err)
 	}
-	nextClientsWatchMessage(t, stream, "the snapshot")
+	nextRunnersWatchMessage(t, stream, "the snapshot")
 
 	// The watch's own follower listens on a connection of its own. Ending that connection is an outage of the listener.
 	storetest.Poll(t, "the end of the watch follower's listening connection", func() bool {

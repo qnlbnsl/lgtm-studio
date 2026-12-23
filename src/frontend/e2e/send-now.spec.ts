@@ -1,6 +1,6 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -8,19 +8,19 @@ import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './
 import { serveWebsite, test } from './support/repository-server';
 
 test('the working composer sends an override in a single request and Enter sends ordinarily', async ({ page, website }) => {
-  const machine = { id: 'now-machine', name: 'Test machine', state: ClientState.ONLINE };
-  const folder = { id: 'now-folder', clientId: machine.id, resolvedPath: '/fixture/now' };
+  const machine = { id: 'now-machine', name: 'Test machine', state: RunnerState.ONLINE };
+  const folder = { id: 'now-folder', runnerId: machine.id, resolvedPath: '/fixture/now' };
   const repository = { id: 'now-repository', name: 'Test repository', mainBranch: 'main', folders: [folder] };
   const project = {
     id: 'now-project', name: 'Test project', goal: 'Check the composer.',
-    leadAgentId: 'now-lead', clientId: machine.id, repositoryId: repository.id, folderId: folder.id,
+    leadAgentId: 'now-lead', runnerId: machine.id, repositoryId: repository.id, folderId: folder.id,
   };
   const lead = {
     id: project.leadAgentId, name: 'Test lead', role: AgentRole.PROJECT_LEAD, harness: 'claude',
-    projectId: project.id, clientId: machine.id, state: AgentState.WORKING, threadRevision: 1n, activeTurn: 1n,
+    projectId: project.id, runnerId: machine.id, state: AgentState.WORKING, threadRevision: 1n, activeTurn: 1n,
   };
 
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -48,7 +48,7 @@ test('the working composer sends an override in a single request and Enter sends
     await page.evaluate((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
     await page.goto(web.origin + '/?visit=1#/p/' + project.id + '/end-result');
     await expect.poll(() => [clients, repositories, projects, agents].map((watch) => watch.attempts.length)).toEqual([1, 1, 1, 1]);
-    clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+    clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
     repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
     projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
     agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [lead] } } });

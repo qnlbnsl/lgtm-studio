@@ -157,7 +157,7 @@ func TestNativeTranscriptFlushRetriesPausedScreening(t *testing.T) {
 	}
 }
 
-// A keeper keeps its reports while no client takes them. A tool call that meets a full queue waits
+// A keeper keeps its reports while no runner takes them. A tool call that meets a full queue waits
 // for space for longer than the screening limit of a drain, and the agent goes on.
 func TestNativeTranscriptDrainWaitsForQueueSpace(t *testing.T) {
 	t.Parallel()

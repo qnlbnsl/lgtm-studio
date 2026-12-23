@@ -77,7 +77,7 @@ def main():
     if action != "records":
         raise SystemExit(__doc__)
     lists = {
-        "machines": ("ClientService/WatchClients", "clients"),
+        "machines": ("RunnerService/WatchRunners", "runners"),
         "repositories": ("ProjectService/WatchRepositories", "repositories"),
         "projects": ("ProjectService/WatchProjects", "projects"),
         "agents": ("AgentService/WatchAgents", "agents"),

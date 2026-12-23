@@ -30,9 +30,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 )
 
-// The tests of item 9 kill a real client process while its guard and child live. The fixture
-// client is this test binary entering app.Run with the scripted runner. The guard roles run
-// in a separately built client, as in production.
+// The tests of item 9 kill a real runner process while its guard and child live. The fixture
+// runner is this test binary entering app.Run with the scripted agent supervisor. The guard roles run
+// in a separately built runner, as in production.
 
 const sprint5ClientConfig = "LGTM_TEST_SPRINT5_CLIENT"
 
@@ -47,7 +47,7 @@ type sprint5ClientSetup struct {
 	Holds    []string `json:"holds"`
 }
 
-// TestSprint5GuardClientProcess is the subprocess entry of the fixture client.
+// TestSprint5GuardClientProcess is the subprocess entry of the fixture runner.
 func TestSprint5GuardClientProcess(t *testing.T) {
 	t.Parallel()
 	path := os.Getenv(sprint5ClientConfig)
@@ -133,7 +133,7 @@ func buildSprint5Tools(t *testing.T) *sprint5Tools {
 		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-o", target.path, target.pkg)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off")
 		if cmd.Run() != nil || os.Chmod(target.path, 0o500) != nil {
-			t.Fatal("could not build the scripted agent or the real client helper")
+			t.Fatal("could not build the scripted agent or the real runner helper")
 		}
 	}
 	data, err := os.ReadFile(tools.agent)
@@ -224,7 +224,7 @@ func sprint5Start(t *testing.T, home string, n int, dir string) *linkv1.Command 
 	})
 }
 
-// sprint5Env is one machine: its peer, state folder and the client processes that use it.
+// sprint5Env is one machine: its peer, state folder and the runner processes that use it.
 type sprint5Env struct {
 	t       *testing.T
 	tools   *sprint5Tools
@@ -268,7 +268,7 @@ func newSprint5Env(t *testing.T, tools *sprint5Tools) *sprint5Env {
 	return e
 }
 
-// sprint5Client is a fixture client process. It leads its own process group, which the guard
+// sprint5Client is a fixture runner process. It leads its own process group, which the guard
 // supervisor shares, so a test can end both without touching any other process.
 type sprint5Client struct {
 	cmd    *exec.Cmd
@@ -283,9 +283,9 @@ func (e *sprint5Env) client(t *testing.T, holds ...string) *sprint5Client {
 		StateDir: e.state, Home: e.home, Helper: e.tools.helper, Agent: e.tools.agent,
 		Digest: hex.EncodeToString(e.tools.digest[:]), Scripts: e.scripts, Gates: e.gates, Holds: holds,
 	})
-	config := filepath.Join(e.home, fmt.Sprintf("client-%d.json", time.Now().UnixNano()))
+	config := filepath.Join(e.home, fmt.Sprintf("runner-%d.json", time.Now().UnixNano()))
 	if err != nil || os.WriteFile(config, data, 0o600) != nil {
-		t.Fatal("could not write the fixture client setup")
+		t.Fatal("could not write the fixture runner setup")
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -297,7 +297,7 @@ func (e *sprint5Env) client(t *testing.T, holds ...string) *sprint5Client {
 	c := &sprint5Client{cmd: cmd, done: make(chan struct{}), log: &processLog{change: make(chan struct{}, 1)}}
 	cmd.Stdout, cmd.Stderr = c.log, c.log
 	if cmd.Start() != nil {
-		t.Fatal("could not start the fixture client")
+		t.Fatal("could not start the fixture runner")
 	}
 	group := cmd.Process.Pid
 	go func() {
@@ -328,16 +328,16 @@ func (e *sprint5Env) client(t *testing.T, holds ...string) *sprint5Client {
 	return c
 }
 
-// crash kills only the client process. Its guard and the managed group are left to recovery.
+// crash kills only the runner process. Its guard and the managed group are left to recovery.
 func (c *sprint5Client) crash(t *testing.T) {
 	t.Helper()
 	if c.cmd.Process.Signal(syscall.SIGKILL) != nil {
-		t.Fatal("could not kill the fixture client")
+		t.Fatal("could not kill the fixture runner")
 	}
 	select {
 	case <-c.done:
 	case <-time.After(30 * time.Second):
-		t.Fatal("the killed client did not exit")
+		t.Fatal("the killed runner did not exit")
 	}
 }
 
@@ -364,7 +364,7 @@ func (e *sprint5Env) accept(t *testing.T) *sprint5Leg {
 		})
 		return leg
 	case <-time.After(60 * time.Second):
-		t.Fatal("the client did not open the expected stream")
+		t.Fatal("the runner did not open the expected stream")
 		return nil
 	}
 }
@@ -381,7 +381,7 @@ func (l *sprint5Leg) welcome(mark uint64) {
 	if l.hello.GetLinkRevision() != linkrevision.Current || l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Challenge{Challenge: &linkv1.Challenge{
 		ServerNonce: nonce, ServerSignature: ed25519.Sign(l.peer.key, text),
 	}}}) != nil || receiveCommandProof(l.stream) != nil {
-		l.t.Fatal("the client did not complete the signed opening of the active revision")
+		l.t.Fatal("the runner did not complete the signed opening of the active revision")
 	}
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Revision: 1, Name: "fixture machine"}
 	if l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: &linkv1.Welcome{
@@ -472,7 +472,7 @@ func (e *sprint5Env) gate(t *testing.T, name, id string) uint64 {
 			return number
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the client did not reach " + name)
+			t.Fatal("the runner did not reach " + name)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -586,13 +586,13 @@ func sprint5Checkout(t *testing.T, home, name string) string {
 	return dir
 }
 
-// TestSprint5NativeRecoveryBeforeDial kills the client at four points of a start, and requires the
-// next client to prove the agent's group gone and to release the start before it dials. Since stage
-// 1, part 1, the agent lives in a keeper that outlives the client ("A keeper per agent holds the
-// harness session, and it outlives the client" in docs/specs/2026-12-01-full-survival-design.md),
-// so each case kills the start's keeper with the client, as a crash of both does (issue 1860).
+// TestSprint5NativeRecoveryBeforeDial kills the runner at four points of a start, and requires the
+// next runner to prove the agent's group gone and to release the start before it dials. Since stage
+// 1, part 1, the agent lives in a keeper that outlives the runner ("A keeper per agent holds the
+// harness session, and it outlives the runner" in docs/specs/2026-12-01-full-survival-design.md),
+// so each case kills the start's keeper with the runner, as a crash of both does (issue 1860).
 func TestSprint5NativeRecoveryBeforeDial(t *testing.T) {
-	// Serial. Each case can kill the entire client process group during cleanup.
+	// Serial. Each case can kill the entire runner process group during cleanup.
 	tools := buildSprint5Tools(t)
 	for _, point := range []string{"spawn marker", "before-agent-started-buffered", "after-agent-started-buffered", "guard exits first"} {
 		t.Run(point, func(t *testing.T) {
@@ -657,7 +657,7 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 	}
 	first.crash(t)
 	e.killKeeper(t, start.GetId())
-	leg.end <- connect.NewError(connect.CodeUnavailable, errors.New("the client process ended"))
+	leg.end <- connect.NewError(connect.CodeUnavailable, errors.New("the runner process ended"))
 
 	second := e.client(t, "before-release-buffered", "after-release-buffered")
 	next := e.accept(t)
@@ -690,7 +690,7 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 		t.Fatal("the durable start was not released by AgentEnded at its number")
 	case ended.GetStartId() != start.GetId() && failed.GetStartId() != start.GetId():
 		t.Fatal("the recovered lead was not released at its number")
-	case ended.GetReason()+failed.GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED:
+	case ended.GetReason()+failed.GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED:
 		t.Fatal("the recovered lead was not released with the restarted reason")
 	}
 
@@ -722,7 +722,7 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 }
 
 func TestSprint5OpenedDirectoryLaunch(t *testing.T) {
-	// Serial. Each case can kill the entire client process group during cleanup.
+	// Serial. Each case can kill the entire runner process group during cleanup.
 	tools := buildSprint5Tools(t)
 	for _, substitute := range []bool{true, false} {
 		name := "an unchanged checkout receives one goal"
@@ -789,17 +789,17 @@ func testSprint5OpenedDirectory(t *testing.T, tools *sprint5Tools, substitute bo
 			return leg.find(func(e *linkv1.Event) bool { return e.GetAgentStarted().GetStartId() == start.GetId() }) != nil
 		})
 	}
-	// A refused launch must release the keeper connection so the client can stop.
+	// A refused launch must release the keeper connection so the runner can stop.
 	leg.end <- errors.New("the fixture ended the stream")
 	if err := client.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("could not stop the client: %v", err)
+		t.Fatalf("could not stop the runner: %v", err)
 	}
 	select {
 	case <-client.done:
 		if client.status != 0 {
-			t.Fatalf("the client exited with status %d, want 0", client.status)
+			t.Fatalf("the runner exited with status %d, want 0", client.status)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the client did not exit after the launch settled")
+		t.Fatal("the runner did not exit after the launch settled")
 	}
 }

@@ -22,7 +22,7 @@ func sprint5ID(n int) string { return scanCommand(n, 1, tNow).GetId() }
 
 type sprint5Peer struct {
 	*runPeerFixture
-	run     *clientRun
+	run     *runnerRun
 	elapsed atomic.Int64
 }
 
@@ -39,7 +39,7 @@ func (f *sprint5Peer) configure(t *testing.T, store *Store) {
 	readElapsedClock = func() (time.Duration, error) { return 5 * time.Second, nil }
 	t.Cleanup(func() { readElapsedClock = oldClock })
 	f.opts.Filter = NewOutgoingFilter()
-	r := &clientRun{
+	r := &runnerRun{
 		ctx: ctx, cancel: cancel, opts: f.opts, logger: f.opts.Logger, store: store,
 		announcement: newRunIdentity(store.Next()),
 	}
@@ -97,7 +97,7 @@ func sprint5Commands(root string) []*linkv1.Command {
 	start.Action = &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
 		AgentId: sprint5ID(20), Harness: "claude", ResolvedPath: root,
 		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, Goal: "  Inspect the café.\n",
-		// The fixture's folder is not attached, so the start runs there as in a client's worktree.
+		// The fixture's folder is not attached, so the start runs there as in a runner's worktree.
 		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 	}}
 	prompt.Action = &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
@@ -335,8 +335,8 @@ func testSprint5RepositoryCreationExpiry(t *testing.T, name string) {
 		sprint5Receipt(t, store, cmd, receiptFinished, base)
 	case "shutdown_after_publication":
 		f.run.cancel()
-		if err := receiveNow(t, cancelled, "client shutdown left the creation checkpoint running"); !errors.Is(err, context.Canceled) {
-			t.Fatal("the creation checkpoint did not end with client cancellation")
+		if err := receiveNow(t, cancelled, "runner shutdown left the creation checkpoint running"); !errors.Is(err, context.Canceled) {
+			t.Fatal("the creation checkpoint did not end with runner cancellation")
 		}
 		if store.Next() != base+1 {
 			t.Fatal("shutdown produced a creation report")

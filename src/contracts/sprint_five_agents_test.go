@@ -110,7 +110,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 			all { agents {
 				id: "0193a2b4-0000-7000-8000-000000000001"
 				project_id: "0193a2b4-0000-7000-8000-000000000002"
-				client_id: "0193a2b4-0000-7000-8000-000000000003"
+				runner_id: "0193a2b4-0000-7000-8000-000000000003"
 				role: AGENT_ROLE_PROJECT_LEAD name: "Documentation lead" harness: "claude-code"
 				permission_level: PERMISSION_LEVEL_AUTOMATIC_REVIEW
 				state: AGENT_STATE_STARTING thread_revision: 1 holds_folder: true
@@ -149,7 +149,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 			all {
 				choices {
 					id: "0193a2b4-0000-7000-8000-000000000004"
-					client_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
+					runner_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
 					description {
 						adapter_version: "1.0.0" signed_in: true cut: true
 						modes { id: "auto" label: "Automatic review" }
@@ -159,7 +159,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 				}
 				choices {
 					id: "0193a2b4-0000-7000-8000-000000000005"
-					client_id: "0193a2b4-0000-7000-8000-000000000006" harness: "claude-code"
+					runner_id: "0193a2b4-0000-7000-8000-000000000006" harness: "claude-code"
 					description { adapter_version: "1.0.0" signed_in: false }
 				}
 			}
@@ -168,7 +168,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 		{"choice refusal replaces a description", "WatchHarnessChoicesResponse", `
 			saved {
 				id: "0193a2b4-0000-7000-8000-000000000004"
-				client_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
+				runner_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
 				failure: HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
 			}
 			position { value: 113 }

@@ -153,7 +153,7 @@ func (a *uiActor) invoke(tool string, args uiArgs, wantPrecondition string) *pb.
 				reply = c.reply.(*pb.CallToolResponse)
 				continue
 			}
-			// The client intentionally replaces the server's message before the
+			// The runner intentionally replaces the server's message before the
 			// stand-in sees it. Keep it even if the result marker never arrives.
 			if !loggedFailure {
 				t.Logf("%s on Link: %s, server: %.500q", tool, c.code, c.message)
@@ -333,7 +333,7 @@ func (a *uiActor) launch(name string, failFirst bool) string {
 			}
 		}
 		logs.mu.Unlock()
-		t.Logf("Preview %q (%s) on port %d: %v, %s. Client diagnostics: %q", name, id, args["port"], a.previews.states(id), probe, messages)
+		t.Logf("Preview %q (%s) on port %d: %v, %s. Runner diagnostics: %q", name, id, args["port"], a.previews.states(id), probe, messages)
 	})
 	if failFirst {
 		failure := a.previews.state(t, 25*time.Second, id, web.PreviewState_PREVIEW_STATE_FAILED).ImportFailure

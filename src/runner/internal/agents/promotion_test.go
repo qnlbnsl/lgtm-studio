@@ -53,7 +53,7 @@ func TestPromotionDurableStart(t *testing.T) {
 	require(source, "unrelated", "owner edit")
 	require(target, "tracked", "first\nnew\nlast\n")
 	require(target, "unrelated", "owner\n")
-	// A new client has no in-memory call receipt. Reuse the staged copy
+	// A new runner has no in-memory call receipt. Reuse the staged copy
 	// without replacing it, even if another file has since been edited.
 	file := filepath.Join(target, "tracked")
 	before, err := os.Stat(file)
@@ -154,7 +154,7 @@ func TestPromotionStageRestart(t *testing.T) {
 			cmd.Env = append(os.Environ(), child+"="+f.state, "LGTM_TEST_PROMOTION_SOURCE="+source,
 				"LGTM_TEST_PROMOTION_WORKSPACE="+workspace, "LGTM_TEST_PROMOTION_READY="+ready)
 			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("fresh client: %v, %s", err, out)
+				t.Fatalf("fresh runner: %v, %s", err, out)
 			}
 			_, _, err = sessionfiles.Snapshot(f.state, promotionLead, stage.Harness, stage.SessionId)
 			if (err == nil) != (ready == "yes") {

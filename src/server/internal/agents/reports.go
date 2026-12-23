@@ -535,12 +535,12 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		if lead.activeTurn != nil {
 			note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
 		}
-	case reason == "client_restarted":
-		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED
+	case reason == "runner_restarted":
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_RESTARTED
 	case reason == "machine_restarted":
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_MACHINE_RESTARTED
-	case reason == "client_updated":
-		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_UPDATED
+	case reason == "runner_updated":
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_UPDATED
 	case startFailed || lead.activeTurn != nil:
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
 	}
@@ -576,15 +576,15 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 }
 
 // resumesByItself reports whether an agent that failed for the stored reason resumes by itself:
-// after a restart of the machine, and after a new client program could not keep it.
+// after a restart of the machine, and after a new runner program could not keep it.
 func resumesByItself(reason string) bool {
-	return reason == "machine_restarted" || reason == "client_updated"
+	return reason == "machine_restarted" || reason == "runner_updated"
 }
 
-// RunChanged runs when a new client process of the machine becomes its ready run. It fails no
+// RunChanged runs when a new runner process of the machine becomes its ready run. It fails no
 // agent, because a keeper may have kept the agent's harness session across the restart of the
-// client. The inventory of held starts decides in the write that applies it: it adopts a kept and
-// living start into the new run, and fails a living agent whose start is absent. The client's
+// runner. The inventory of held starts decides in the write that applies it: it adopts a kept and
+// living start into the new run, and fails a living agent whose start is absent. The runner's
 // recovery reports the end of a start whose keeper is gone. RunChanged only queues the stops that
 // waited for a stream that can receive them.
 func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
@@ -620,7 +620,7 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 }
 
 // settleLeadState stores an agent's new state and note without passing a worker's end on. A
-// failure of a restart, "client restarted", "start interrupted", "machine restarted" or "client
+// failure of a restart, "runner restarted", "start interrupted", "machine restarted" or "runner
 // updated", marks the time of the loss, which a resume clears. A failure that resumes by itself
 // also marks the agent to be resumed: with a turn when a turn was active, a message waited or the
 // start never began, and without a turn otherwise. A message that waits for its account's reset
@@ -686,7 +686,7 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
     handoff_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE handoff_stop_id END,
     handoff_closing = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_closing END,
     handoff_replacement = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_replacement END,
-    lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('client_restarted', 'start_interrupted', 'machine_restarted', 'client_updated')
+    lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('runner_restarted', 'start_interrupted', 'machine_restarted', 'runner_updated')
         THEN transaction_timestamp() ELSE lost_at END,
     resume_mark = CASE
         WHEN NOT $6 THEN NULL
@@ -812,14 +812,14 @@ func leadEndReason(reason linkv1.AgentReportReason) string {
 		return "process_ended"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED:
 		return "cancel_ignored"
-	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED:
-		return "client_restarted"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED:
+		return "runner_restarted"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
 		// The machine restarted under the agent. The agent resumes by itself.
 		return "machine_restarted"
-	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED:
-		// A new client program could not keep the agent. The agent resumes by itself.
-		return "client_updated"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED:
+		// A new runner program could not keep the agent. The agent resumes by itself.
+		return "runner_updated"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT:
 		// The memory limit of the machine's agents ended the harness. Stage 2, part 12.
 		return "memory_limit"
@@ -852,7 +852,7 @@ func turnEndNote(outcome linkv1.TurnOutcome) (webv1.ThreadNoteKind, bool) {
 // recordStartRoots records the root commits of the attached folder that a start opened, directly or
 // as the source of its worktree, in the folder's row and the repository's row together, when the
 // server knew none for the folder or they share a root with the stored ones (issue 2033, rule 3). The
-// client opened the folder under the same rule, so a start whose roots share none with the stored
+// runner opened the folder under the same rule, so a start whose roots share none with the stored
 // ones never reports them.
 func recordStartRoots(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarted) error {
 	if len(report.RootCommits) == 0 {

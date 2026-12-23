@@ -2,7 +2,7 @@
 //
 // The website is the real build. A fixture server answers the watches that the pages need, ActionService, the calls
 // of Files and Git that "Open in Files" and the merge review use, and the project's settings, so each check sees what
-// the website sent and what it drew. The paired checks F1 to F5 run the real server and client; these checks cover the
+// the website sent and what it drew. The paired checks F1 to F5 run the real server and runner; these checks cover the
 // website's half of them.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -10,7 +10,7 @@ import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@co
 import { ActionRole, ActionService, RunState } from '@lgtm/api/actions';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { CheckoutKind, FileEntryKind, FileKind, FileService, GitService } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectMergeState, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -20,12 +20,12 @@ import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'ac-machine', name: 'Actions machine', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
-const folder = { id: 'ac-folder', clientId: machine.id, resolvedPath: '/fixture/ac' };
+const machine = { id: 'ac-machine', name: 'Actions machine', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
+const folder = { id: 'ac-folder', runnerId: machine.id, resolvedPath: '/fixture/ac' };
 const repository = { id: 'ac-repo', name: 'Actions repository', mainBranch: 'main', folders: [folder] };
 const branch = 'lgtm/actions-project';
 const root = '/p/ac-project';
-const lead = { id: 'ac-lead', name: 'Project lead', projectId: 'ac-project', clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const lead = { id: 'ac-lead', name: 'Project lead', projectId: 'ac-project', runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const leadRef = { place: { case: 'agentId', value: lead.id } } as const;
 const checkPath = '.github/workflows/check.yml';
 const fullPath = '.github/workflows/full-run.yml';
@@ -71,13 +71,13 @@ type Run = Record<string, unknown> & { id: string; state: RunState };
 const step = (name: string, state: RunState, extra: Record<string, unknown> = {}) => ({ name, state, ...extra });
 const passedCheck: Run = {
   id: 'run-check-1', projectId: 'ac-project', repositoryId: repository.id, path: checkPath, name: 'Check', commit: '1111111aaaaaaa', branch,
-  state: RunState.PASSED, reason: '', createdAt: at(30), startedAt: at(30), endedAt: at(29), clientId: machine.id, role: ActionRole.CHECK,
+  state: RunState.PASSED, reason: '', createdAt: at(30), startedAt: at(30), endedAt: at(29), runnerId: machine.id, role: ActionRole.CHECK,
   tests: { passed: 12, failed: 0, skipped: 1, failures: [] },
   jobs: [{ id: 'check', name: 'Check', state: RunState.PASSED, steps: [step('Check out', RunState.PASSED, { exitCode: 0 }), step('Run the tests', RunState.PASSED, { exitCode: 0 })] }],
 };
 const failedFull: Run = {
   id: 'run-full-1', projectId: 'ac-project', repositoryId: repository.id, path: fullPath, name: 'Full run', commit: '2222222bbbbbbb', branch,
-  state: RunState.FAILED, reason: '', createdAt: at(20), startedAt: at(20), endedAt: at(15), clientId: machine.id, role: ActionRole.FULL_RUN,
+  state: RunState.FAILED, reason: '', createdAt: at(20), startedAt: at(20), endedAt: at(15), runnerId: machine.id, role: ActionRole.FULL_RUN,
   tests: { passed: 40, failed: 1, skipped: 0, failures: [{ name: 'adds two numbers', file: 'src/sum.test.ts', message: 'expected 4, received 5' }] },
   jobs: [{ id: 'tests', name: 'Tests', state: RunState.FAILED, steps: [step('Run the full suite', RunState.FAILED, { exitCode: 1 })] }],
 };
@@ -99,15 +99,15 @@ function fixture() {
   const projectsFeed = feed<object>();
   const project = () => ({
     id: 'ac-project', name: 'Actions project', goal: 'Run the actions.', leadAgentId: lead.id, repositoryId: repository.id, folderId: folder.id,
-    clientId: machine.id, branch, kind: ProjectKind.WORK, mergeTarget: 'main', archived: false, settings: state.settings, merge: state.merge,
+    runnerId: machine.id, branch, kind: ProjectKind.WORK, mergeTarget: 'main', archived: false, settings: state.settings, merge: state.merge,
   });
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, FileService.typeName, GitService.typeName, SettingsService.typeName, ActionService.typeName, WorkService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -158,7 +158,7 @@ function fixture() {
         record('runAction', context, { projectId: request.projectId, path: request.path, workflowSha256: request.workflowSha256 });
         const run: Run = {
           id: 'run-check-2', projectId: 'ac-project', repositoryId: repository.id, path: request.path, name: 'Check', commit: '3333333ccccccc', branch,
-          state: RunState.QUEUED, reason: '', createdAt: at(0), clientId: machine.id, role: ActionRole.CHECK, jobs: [],
+          state: RunState.QUEUED, reason: '', createdAt: at(0), runnerId: machine.id, role: ActionRole.CHECK, jobs: [],
         };
         state.runs.set(run.id, run);
         runsFeed.send({ change: { case: 'saved', value: run } });
@@ -180,7 +180,7 @@ function fixture() {
     });
 
     router.service(FileService, {
-      listCheckouts: () => ({ checkouts: [{ ref: leadRef, label: branch, kind: CheckoutKind.PROJECT, branch, clientId: machine.id, clientName: machine.name,
+      listCheckouts: () => ({ checkouts: [{ ref: leadRef, label: branch, kind: CheckoutKind.PROJECT, branch, runnerId: machine.id, runnerName: machine.name,
         agentId: lead.id, parentRef: 'main', online: true, projectId: 'ac-project' }] }),
       listFolder: ({ path }) => ({ entries: path === '' ? [{ name: '.github', kind: FileEntryKind.FOLDER }]
         : path === '.github' ? [{ name: 'workflows', kind: FileEntryKind.FOLDER }]

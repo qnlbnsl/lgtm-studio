@@ -23,7 +23,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// The paired checks of sprint 9 run the real server and the real client against a real
+// The paired checks of sprint 9 run the real server and the real runner against a real
 // PostgreSQL, with the stand-in as the adapter of every agent and a real Git.
 //
 // The design leaves these names to the builders of sprint 9, and the checks choose them:
@@ -68,7 +68,7 @@ func nineCall(call sprintSevenCall) sprintNineAction {
 }
 
 // nineLinger keeps the stand-in running after its input closes, as an agent does that does not
-// notice the end of its client. Only its supervisor, or a check's own kill, then ends its group.
+// notice the end of its runner. Only its supervisor, or a check's own kill, then ends its group.
 func nineLinger() sprintNineAction { return sprintNineAction{Linger: true} }
 
 func nineWriteFile(path, text string) sprintNineAction {
@@ -131,7 +131,7 @@ func (f *sprintNineFixture) base(id string, start *linkv1.StartAgent) sprintNine
 
 func sprintNineSession(agentID string) string { return "sprint-nine-session-" + agentID }
 
-// startsOf returns the identifiers of every start of an agent that the client received, in order.
+// startsOf returns the identifiers of every start of an agent that the runner received, in order.
 func (f *sprintNineFixture) startsOf(agentID string) []string {
 	f.sprintSixFixture.planMu.Lock()
 	starts := slices.Clone(f.sprintSixFixture.starts)
@@ -254,8 +254,8 @@ func sprintNineRead(t *testing.T, path string) string {
 	return string(data)
 }
 
-// sprintNineGuardRecord is the part of the client's guard record that the checks of issue 1804
-// read. The format is the client's.
+// sprintNineGuardRecord is the part of the runner's guard record that the checks of issue 1804
+// read. The format is the runner's.
 type sprintNineGuardRecord struct {
 	AgentID       string `json:"agent_id"`
 	StartID       string `json:"start_id"`
@@ -277,8 +277,8 @@ func (f *sprintNineFixture) guarded(t *testing.T, startID string) sprintNineGuar
 		!lifecycleProcessAlive(sum.SupervisorPID) {
 		t.Fatal("The guard record names no live agent group and supervisor.")
 	}
-	// The group was recorded by the client for this check's own agent. A check that fails leaves it
-	// to this cleanup, which runs before the fixture stops its client.
+	// The group was recorded by the runner for this check's own agent. A check that fails leaves it
+	// to this cleanup, which runs before the fixture stops its runner.
 	t.Cleanup(func() {
 		if sprintFiveGroupAlive(sum.GroupID) {
 			_ = unix.Kill(-sum.GroupID, unix.SIGKILL)
@@ -293,7 +293,7 @@ func readSprintNineGuardRecord(t *testing.T, stateDir, startID string) sprintNin
 	var record sprintNineGuardRecord
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &record) != nil {
-		t.Fatal("Could not read the client's guard record of the start.")
+		t.Fatal("Could not read the runner's guard record of the start.")
 	}
 	return record
 }
@@ -304,7 +304,7 @@ func sprintNineGuardFile(startID string) string {
 	return hex.EncodeToString(sum[:]) + ".json"
 }
 
-// restartOrExit starts the next client and waits until the server welcomes its stream, or until
+// restartOrExit starts the next runner and waits until the server welcomes its stream, or until
 // the process exits. It returns nil when the process exited first.
 func (f *sprintNineFixture) restartOrExit(t *testing.T) *relayLeg {
 	t.Helper()
@@ -331,13 +331,13 @@ func (f *sprintNineFixture) restartOrExit(t *testing.T) *relayLeg {
 		case <-time.After(time.Until(deadline)):
 		}
 	}
-	t.Fatal("Timed out waiting for the next client to connect or exit.")
+	t.Fatal("Timed out waiting for the next runner to connect or exit.")
 	return nil
 }
 
-// clientLog returns what a client subprocess wrote to its error output.
-func sprintNineClientLog(p *lifecycleProcess) string {
-	data, _ := os.ReadFile(filepath.Join(p.control, "client.log"))
+// runnerLog returns what a runner subprocess wrote to its error output.
+func sprintNineRunnerLog(p *lifecycleProcess) string {
+	data, _ := os.ReadFile(filepath.Join(p.control, "runner.log"))
 	return string(data)
 }
 

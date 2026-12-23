@@ -51,7 +51,7 @@ func watchDesktop(input io.Reader, stop context.CancelFunc) {
 func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	opts := app.Options{Version: version, Stderr: stderr}
 	// Temporary debug installation. Private helper roles never attach.
-	args, stdout, stderr, closeDebug, debugErr := installClientDebug(args, &opts, stdout, stderr)
+	args, stdout, stderr, closeDebug, debugErr := installRunnerDebug(args, &opts, stdout, stderr)
 	if debugErr != nil {
 		fmt.Fprintln(stderr, debugErr)
 		return 2
@@ -73,13 +73,13 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		case "agent-guard":
 			return agents.GuardMain()
 		case agents.KeeperRole:
-			// The keeper of one agent, which the client starts and which outlives it.
+			// The keeper of one agent, which the runner starts and which outlives it.
 			return agents.KeeperMain()
 		case terminal.KeeperRole:
-			// The keeper of one of the owner's shells, which the client starts and which outlives it.
+			// The keeper of one of the owner's shells, which the runner starts and which outlives it.
 			return terminal.KeeperMain()
 		case agents.EndAgentsRole:
-			// The removal of the client ends every agent of the machine first.
+			// The removal of the runner ends every agent of the machine first.
 			dir, err := config.StateDir(os.Getenv)
 			if err != nil {
 				fmt.Fprintln(stderr, "Set LGTM_RUNNER_STATE_DIR to an absolute state folder path.")
@@ -103,7 +103,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			return agents.ViewToolsMain(ctx, args[1], stdin, stdout)
 		}
 		if args[0] == "run" && args[1] == WaitForJoinFlag {
-			// The installed service starts before the join of a new machine: the client leaves the
+			// The installed service starts before the join of a new machine: the runner leaves the
 			// state folder to lgtm-runner join and starts once the machine is enrolled (issue 1661).
 			if !app.WaitForJoin(ctx, opts) {
 				return 0

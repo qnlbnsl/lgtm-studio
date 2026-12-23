@@ -635,7 +635,7 @@ func TestRevisionTwoLegacyStore(t *testing.T) {
 			t.Fatal("opening the revision 1 store changed its bytes or counter")
 		}
 		facts, factsBytes := readReport(t, store, 1)
-		if facts.GetFacts().GetClientVersion() != "revision-one-fixture" ||
+		if facts.GetFacts().GetRunnerVersion() != "revision-one-fixture" ||
 			fmt.Sprintf("%x", sha256.Sum256(factsBytes)) != "bc24402f6332eecc8619bbab9367d3bdaa8c7a86a19b8d380671dd89838a3838" {
 			t.Fatal("retained Facts did not match the revision 1 producer")
 		}

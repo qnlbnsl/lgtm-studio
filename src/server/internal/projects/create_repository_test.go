@@ -62,7 +62,7 @@ type createRepositoryCall struct {
 }
 
 func (c createRepositoryCall) run(ctx context.Context, s *projects.Service, keys ...string) operationResult {
-	req := connect.NewRequest(&webv1.CreateRepositoryRequest{ClientId: c.machine, Name: c.name})
+	req := connect.NewRequest(&webv1.CreateRepositoryRequest{RunnerId: c.machine, Name: c.name})
 	for _, key := range keys {
 		req.Header().Add(store.RequestKeyHeader, key)
 	}
@@ -157,7 +157,7 @@ WHERE o.request_key = $1`, call.key, call.machine, call.name, root).
 func saveCreateRepositoryReply(t *testing.T, f *operationFixture, admission createRepositoryAdmission, machine, name, root string) []byte {
 	t.Helper()
 	folder := &webv1.RepositoryFolder{
-		Id: projectMigrationID(t), ClientId: machine, ResolvedPath: path.Join(root, name),
+		Id: projectMigrationID(t), RunnerId: machine, ResolvedPath: path.Join(root, name),
 	}
 	reply := &webv1.CreateRepositoryResponse{
 		Repository: &webv1.Repository{
@@ -214,7 +214,7 @@ func testCreateRepositoryRequestRefusals(t *testing.T) {
 			requireOperationRefusal(t, call.run(t.Context(), s, key), connect.CodeInvalidArgument, repositoryCreationInvalidName)
 		})
 	}
-	// The client keeps the temporary worktrees of merges and the worktrees of agents in these
+	// The runner keeps the temporary worktrees of merges and the worktrees of agents in these
 	// folders of its repositories folder (m3 of the second conformance review of repositories in
 	// full). A macOS file system ignores case, so every case is refused.
 	for _, name := range []string{"merges", "worktrees", "Merges", "WORKTREES"} {
@@ -475,7 +475,7 @@ WHERE id = $1 AND command_id = $2 AND state = 'open'`, admission.operationID, ad
 	f.requireCounts(t, operationCounts{1, 1, 1, 1})
 
 	f.disconnect(t)
-	req := connect.NewRequest(&webv1.CreateRepositoryRequest{ClientId: call.machine, Name: call.name})
+	req := connect.NewRequest(&webv1.CreateRepositoryRequest{RunnerId: call.machine, Name: call.name})
 	req.Header().Set(store.RequestKeyHeader, call.key)
 	req.Header().Set("Cookie", auth.CookieName+"=synthetic-replay-cookie")
 	req.Msg.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 88, protowire.VarintType), 42))

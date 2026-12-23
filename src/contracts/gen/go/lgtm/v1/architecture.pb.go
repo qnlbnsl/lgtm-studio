@@ -5,10 +5,10 @@
 // 2026-12-15 that Architecture is built into LGTM Studio and opens on demand.
 //
 // Nothing here runs until a person starts it. Opening the page reads the saved graph. A first
-// analysis is one job that the person starts on purpose: the client that holds the chosen checkout
+// analysis is one job that the person starts on purpose: the runner that holds the chosen checkout
 // scans it without running any repository code, and a dedicated agent may then choose and explain
 // the boundaries. The server owns the job, the graph and its history. A saved graph stays readable
-// while a job runs and while its client is offline.
+// while a job runs and while its runner is offline.
 //
 // A graph is too large to send whole. The server computes one bounded board at a time, and the
 // website draws it.
@@ -102,9 +102,9 @@ type ArchitectureJobStage int32
 
 const (
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_UNSPECIFIED ArchitectureJobStage = 0
-	// The client reads the checkout. This step uses no model.
+	// The runner reads the checkout. This step uses no model.
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING ArchitectureJobStage = 1
-	// The server receives the scan from the client.
+	// The server receives the scan from the runner.
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_TRANSFERRING ArchitectureJobStage = 2
 	// The dedicated agent chooses and explains the boundaries. This step uses the chosen account.
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING ArchitectureJobStage = 3
@@ -233,9 +233,9 @@ type ArchitectureFailureKind int32
 
 const (
 	ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_UNSPECIFIED ArchitectureFailureKind = 0
-	// The client went offline or restarted while it scanned.
-	ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE ArchitectureFailureKind = 1
-	// The client could not scan the checkout.
+	// The runner went offline or restarted while it scanned.
+	ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE ArchitectureFailureKind = 1
+	// The runner could not scan the checkout.
 	ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_SCAN ArchitectureFailureKind = 2
 	// The scan was larger than the server accepts.
 	ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_TOO_LARGE ArchitectureFailureKind = 3
@@ -251,7 +251,7 @@ const (
 var (
 	ArchitectureFailureKind_name = map[int32]string{
 		0: "ARCHITECTURE_FAILURE_KIND_UNSPECIFIED",
-		1: "ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE",
+		1: "ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE",
 		2: "ARCHITECTURE_FAILURE_KIND_SCAN",
 		3: "ARCHITECTURE_FAILURE_KIND_TOO_LARGE",
 		4: "ARCHITECTURE_FAILURE_KIND_AGENT",
@@ -260,7 +260,7 @@ var (
 	}
 	ArchitectureFailureKind_value = map[string]int32{
 		"ARCHITECTURE_FAILURE_KIND_UNSPECIFIED":    0,
-		"ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE": 1,
+		"ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE": 1,
 		"ARCHITECTURE_FAILURE_KIND_SCAN":           2,
 		"ARCHITECTURE_FAILURE_KIND_TOO_LARGE":      3,
 		"ARCHITECTURE_FAILURE_KIND_AGENT":          4,
@@ -854,7 +854,7 @@ const (
 	ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN ArchitectureExportFormat = 2
 	// One self-contained page that opens in any browser without a network. It shows the system
 	// view, the boards inside each area, search over labels and summaries, and the tour. It holds
-	// repository-relative paths, and never a client name, a checkout path, the line text of a source
+	// repository-relative paths, and never a runner name, a checkout path, the line text of a source
 	// file, or a file that the scan treats as private.
 	ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML ArchitectureExportFormat = 3
 )
@@ -912,9 +912,9 @@ type ArchitectureJob struct {
 	Stage ArchitectureJobStage `protobuf:"varint,4,opt,name=stage,proto3,enum=lgtm.v1.ArchitectureJobStage" json:"stage,omitempty"`
 	// The checkout that the job scans.
 	Checkout *CheckoutRef `protobuf:"bytes,5,opt,name=checkout,proto3" json:"checkout,omitempty"`
-	// The client that holds the checkout and runs the agent.
-	ClientId   string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	ClientName string `protobuf:"bytes,7,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	// The runner that holds the checkout and runs the agent.
+	RunnerId   string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	RunnerName string `protobuf:"bytes,7,opt,name=runner_name,json=runnerName,proto3" json:"runner_name,omitempty"`
 	// True when the job asks the dedicated agent to choose and explain the boundaries.
 	UseAgent bool `protobuf:"varint,8,opt,name=use_agent,json=useAgent,proto3" json:"use_agent,omitempty"`
 	// True when the job keeps the boundaries of the newest graph and only reads what changed.
@@ -924,7 +924,7 @@ type ArchitectureJob struct {
 	SignInId string `protobuf:"bytes,11,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	ModelId  string `protobuf:"bytes,12,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
 	EffortId string `protobuf:"bytes,13,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
-	// The files that the client read so far, and the files that it will read.
+	// The files that the runner read so far, and the files that it will read.
 	FilesDone  uint32 `protobuf:"varint,14,opt,name=files_done,json=filesDone,proto3" json:"files_done,omitempty"`
 	FilesTotal uint32 `protobuf:"varint,15,opt,name=files_total,json=filesTotal,proto3" json:"files_total,omitempty"`
 	// What the job does now, as one sentence for the page.
@@ -949,7 +949,7 @@ type ArchitectureJob struct {
 	Warnings []string `protobuf:"bytes,26,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	// The commit that the scan read.
 	Revision string `protobuf:"bytes,27,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The files of the scan that the client took from its cache without reading them again.
+	// The files of the scan that the runner took from its cache without reading them again.
 	FilesReused uint32 `protobuf:"varint,28,opt,name=files_reused,json=filesReused,proto3" json:"files_reused,omitempty"`
 	// How far the agent got. Unspecified while the job scans or plans.
 	Analysis ArchitectureAnalysis `protobuf:"varint,29,opt,name=analysis,proto3,enum=lgtm.v1.ArchitectureAnalysis" json:"analysis,omitempty"`
@@ -1040,16 +1040,16 @@ func (x *ArchitectureJob) GetCheckout() *CheckoutRef {
 	return nil
 }
 
-func (x *ArchitectureJob) GetClientId() string {
+func (x *ArchitectureJob) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
 
-func (x *ArchitectureJob) GetClientName() string {
+func (x *ArchitectureJob) GetRunnerName() string {
 	if x != nil {
-		return x.ClientName
+		return x.RunnerName
 	}
 	return ""
 }
@@ -1762,10 +1762,10 @@ type ArchitectureGraphInfo struct {
 	Summary  string                `protobuf:"bytes,11,opt,name=summary,proto3" json:"summary,omitempty"`
 	Counts   *ArchitectureCounts   `protobuf:"bytes,12,opt,name=counts,proto3" json:"counts,omitempty"`
 	Coverage *ArchitectureCoverage `protobuf:"bytes,13,opt,name=coverage,proto3" json:"coverage,omitempty"`
-	// The checkout that was scanned, and its client.
+	// The checkout that was scanned, and its runner.
 	Checkout   *CheckoutRef `protobuf:"bytes,14,opt,name=checkout,proto3" json:"checkout,omitempty"`
-	ClientId   string       `protobuf:"bytes,15,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	ClientName string       `protobuf:"bytes,16,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	RunnerId   string       `protobuf:"bytes,15,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	RunnerName string       `protobuf:"bytes,16,opt,name=runner_name,json=runnerName,proto3" json:"runner_name,omitempty"`
 	// The item of the system view.
 	RootId string `protobuf:"bytes,17,opt,name=root_id,json=rootId,proto3" json:"root_id,omitempty"`
 	// How many corrections of the person the graph applies.
@@ -1911,16 +1911,16 @@ func (x *ArchitectureGraphInfo) GetCheckout() *CheckoutRef {
 	return nil
 }
 
-func (x *ArchitectureGraphInfo) GetClientId() string {
+func (x *ArchitectureGraphInfo) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
 
-func (x *ArchitectureGraphInfo) GetClientName() string {
+func (x *ArchitectureGraphInfo) GetRunnerName() string {
 	if x != nil {
-		return x.ClientName
+		return x.RunnerName
 	}
 	return ""
 }
@@ -1977,7 +1977,7 @@ func (x *ArchitectureGraphInfo) GetBlueprint() bool {
 // ArchitectureFreshness compares the newest graph with its checkout now.
 type ArchitectureFreshness struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// True when the client answered. False when the client is offline, and the rest is the last answer.
+	// True when the runner answered. False when the runner is offline, and the rest is the last answer.
 	Checked   bool                   `protobuf:"varint,1,opt,name=checked,proto3" json:"checked,omitempty"`
 	CheckedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
 	// True when the checkout no longer matches the graph.
@@ -1988,10 +1988,10 @@ type ArchitectureFreshness struct {
 	ChangedFiles uint32 `protobuf:"varint,5,opt,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
 	// Some of those paths, at most 20.
 	Paths []string `protobuf:"bytes,6,rep,name=paths,proto3" json:"paths,omitempty"`
-	// True when the client that holds the checkout is online.
-	ClientOnline bool `protobuf:"varint,7,opt,name=client_online,json=clientOnline,proto3" json:"client_online,omitempty"`
-	// True when the client counted the files that differ. A client that no longer holds the files of the graph, such as
-	// after it was updated or when another client drew the graph, says only that the checkout differs. Then changed_files
+	// True when the runner that holds the checkout is online.
+	RunnerOnline bool `protobuf:"varint,7,opt,name=runner_online,json=runnerOnline,proto3" json:"runner_online,omitempty"`
+	// True when the runner counted the files that differ. A runner that no longer holds the files of the graph, such as
+	// after it was updated or when another runner drew the graph, says only that the checkout differs. Then changed_files
 	// and paths are empty.
 	Compared      bool `protobuf:"varint,8,opt,name=compared,proto3" json:"compared,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2070,9 +2070,9 @@ func (x *ArchitectureFreshness) GetPaths() []string {
 	return nil
 }
 
-func (x *ArchitectureFreshness) GetClientOnline() bool {
+func (x *ArchitectureFreshness) GetRunnerOnline() bool {
 	if x != nil {
-		return x.ClientOnline
+		return x.RunnerOnline
 	}
 	return false
 }
@@ -2753,10 +2753,10 @@ func (x *ArchitectureReview) GetJobId() string {
 type StartArchitectureReviewRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	RepositoryId string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	// A saved folder of the repository. Its client runs the dedicated agent, which reads the
+	// A saved folder of the repository. Its runner runs the dedicated agent, which reads the
 	// blueprint and its specification only and never the checkout.
 	Checkout *CheckoutRef `protobuf:"bytes,2,opt,name=checkout,proto3" json:"checkout,omitempty"`
-	// The account of the agent, on the client of the checkout. Required.
+	// The account of the agent, on the runner of the checkout. Required.
 	Harness  string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
 	SignInId string `protobuf:"bytes,4,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	ModelId  string `protobuf:"bytes,5,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
@@ -2894,10 +2894,10 @@ func (x *StartArchitectureReviewResponse) GetJob() *ArchitectureJob {
 type StartArchitectureBlueprintRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	RepositoryId string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	// A saved folder of the repository. Its client runs the dedicated agent, which reads the
+	// A saved folder of the repository. Its runner runs the dedicated agent, which reads the
 	// specification only and never the checkout.
 	Checkout *CheckoutRef `protobuf:"bytes,2,opt,name=checkout,proto3" json:"checkout,omitempty"`
-	// The account of the agent, on the client of the checkout. Required.
+	// The account of the agent, on the runner of the checkout. Required.
 	Harness  string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
 	SignInId string `protobuf:"bytes,4,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	ModelId  string `protobuf:"bytes,5,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
@@ -3498,13 +3498,13 @@ type ArchitectureEstimate struct {
 	// The commit of the checkout now.
 	Revision string `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
 	Dirty    bool   `protobuf:"varint,4,opt,name=dirty,proto3" json:"dirty,omitempty"`
-	// How long the scan on the client is expected to take, in seconds. The scan uses no model.
+	// How long the scan on the runner is expected to take, in seconds. The scan uses no model.
 	ScanSecondsLow  uint32 `protobuf:"varint,5,opt,name=scan_seconds_low,json=scanSecondsLow,proto3" json:"scan_seconds_low,omitempty"`
 	ScanSecondsHigh uint32 `protobuf:"varint,6,opt,name=scan_seconds_high,json=scanSecondsHigh,proto3" json:"scan_seconds_high,omitempty"`
 	// How long the agent step is expected to take, in minutes. Only time is estimated.
 	AgentMinutesLow  uint32 `protobuf:"varint,7,opt,name=agent_minutes_low,json=agentMinutesLow,proto3" json:"agent_minutes_low,omitempty"`
 	AgentMinutesHigh uint32 `protobuf:"varint,8,opt,name=agent_minutes_high,json=agentMinutesHigh,proto3" json:"agent_minutes_high,omitempty"`
-	// The files that the client already holds from an earlier scan and will not read again.
+	// The files that the runner already holds from an earlier scan and will not read again.
 	FilesCached   uint32 `protobuf:"varint,9,opt,name=files_cached,json=filesCached,proto3" json:"files_cached,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3657,7 +3657,7 @@ type StartArchitectureAnalysisRequest struct {
 	UseAgent bool `protobuf:"varint,3,opt,name=use_agent,json=useAgent,proto3" json:"use_agent,omitempty"`
 	// True to keep the boundaries of the newest graph and read only what changed.
 	Refresh bool `protobuf:"varint,4,opt,name=refresh,proto3" json:"refresh,omitempty"`
-	// The account of the agent, on the client of the checkout.
+	// The account of the agent, on the runner of the checkout.
 	Harness  string `protobuf:"bytes,5,opt,name=harness,proto3" json:"harness,omitempty"`
 	SignInId string `protobuf:"bytes,6,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	ModelId  string `protobuf:"bytes,7,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
@@ -5678,7 +5678,7 @@ type ArchitectureGraph struct {
 	// At most 200.
 	RecentChanges []*ArchitectureChange     `protobuf:"bytes,7,rep,name=recent_changes,json=recentChanges,proto3" json:"recent_changes,omitempty"`
 	Corrections   []*ArchitectureCorrection `protobuf:"bytes,8,rep,name=corrections,proto3" json:"corrections,omitempty"`
-	// The processes of the repository, such as website, server and client.
+	// The processes of the repository, such as website, server and runner.
 	Processes []*ArchitectureProcess `protobuf:"bytes,9,rep,name=processes,proto3" json:"processes,omitempty"`
 	// What each health check read and how many findings it raised, in the order of the checks.
 	Checks []*ArchitectureHealthCheck `protobuf:"bytes,10,rep,name=checks,proto3" json:"checks,omitempty"`
@@ -5891,7 +5891,7 @@ type ArchitectureProcess struct {
 	// A short stable identifier.
 	Id    string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	// The kind in lower case: website, server, client, command, worker, desktop or library.
+	// The kind in lower case: website, server, runner, command, worker, desktop or library.
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The file where the process starts.
 	EntryPath     string `protobuf:"bytes,4,opt,name=entry_path,json=entryPath,proto3" json:"entry_path,omitempty"`
@@ -7228,7 +7228,7 @@ type AskArchitectureRequest struct {
 	// The graph that the person looks at.
 	GraphId string `protobuf:"bytes,4,opt,name=graph_id,json=graphId,proto3" json:"graph_id,omitempty"`
 	// The account for a new conversation. Required when the repository has no Architecture
-	// conversation yet, and ignored otherwise. The agent runs on the client of the graph's checkout.
+	// conversation yet, and ignored otherwise. The agent runs on the runner of the graph's checkout.
 	Harness       string `protobuf:"bytes,5,opt,name=harness,proto3" json:"harness,omitempty"`
 	SignInId      string `protobuf:"bytes,6,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	ModelId       string `protobuf:"bytes,7,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
@@ -8730,9 +8730,9 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05state\x18\x03 \x01(\x0e2\x1d.lgtm.v1.ArchitectureJobStateR\x05state\x123\n" +
 	"\x05stage\x18\x04 \x01(\x0e2\x1d.lgtm.v1.ArchitectureJobStageR\x05stage\x120\n" +
 	"\bcheckout\x18\x05 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x1b\n" +
-	"\tclient_id\x18\x06 \x01(\tR\bclientId\x12\x1f\n" +
-	"\vclient_name\x18\a \x01(\tR\n" +
-	"clientName\x12\x1b\n" +
+	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12\x1f\n" +
+	"\vrunner_name\x18\a \x01(\tR\n" +
+	"runnerName\x12\x1b\n" +
 	"\tuse_agent\x18\b \x01(\bR\buseAgent\x12\x18\n" +
 	"\arefresh\x18\t \x01(\bR\arefresh\x12\x18\n" +
 	"\aharness\x18\n" +
@@ -8833,9 +8833,9 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x06counts\x18\f \x01(\v2\x1b.lgtm.v1.ArchitectureCountsR\x06counts\x129\n" +
 	"\bcoverage\x18\r \x01(\v2\x1d.lgtm.v1.ArchitectureCoverageR\bcoverage\x120\n" +
 	"\bcheckout\x18\x0e \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x1b\n" +
-	"\tclient_id\x18\x0f \x01(\tR\bclientId\x12\x1f\n" +
-	"\vclient_name\x18\x10 \x01(\tR\n" +
-	"clientName\x12\x17\n" +
+	"\trunner_id\x18\x0f \x01(\tR\brunnerId\x12\x1f\n" +
+	"\vrunner_name\x18\x10 \x01(\tR\n" +
+	"runnerName\x12\x17\n" +
 	"\aroot_id\x18\x11 \x01(\tR\x06rootId\x12 \n" +
 	"\vcorrections\x18\x12 \x01(\rR\vcorrections\x129\n" +
 	"\banalysis\x18\x13 \x01(\x0e2\x1d.lgtm.v1.ArchitectureAnalysisR\banalysis\x12/\n" +
@@ -8851,7 +8851,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12#\n" +
 	"\rchanged_files\x18\x05 \x01(\rR\fchangedFiles\x12\x14\n" +
 	"\x05paths\x18\x06 \x03(\tR\x05paths\x12#\n" +
-	"\rclient_online\x18\a \x01(\bR\fclientOnline\x12\x1a\n" +
+	"\rrunner_online\x18\a \x01(\bR\frunnerOnline\x12\x1a\n" +
 	"\bcompared\x18\b \x01(\bR\bcompared\"E\n" +
 	"\x16ArchitectureAnswerItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
@@ -9404,7 +9404,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x1fARCHITECTURE_ANALYSIS_SCAN_ONLY\x10\x04*\xb4\x02\n" +
 	"\x17ArchitectureFailureKind\x12)\n" +
 	"%ARCHITECTURE_FAILURE_KIND_UNSPECIFIED\x10\x00\x12,\n" +
-	"(ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE\x10\x01\x12\"\n" +
+	"(ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE\x10\x01\x12\"\n" +
 	"\x1eARCHITECTURE_FAILURE_KIND_SCAN\x10\x02\x12'\n" +
 	"#ARCHITECTURE_FAILURE_KIND_TOO_LARGE\x10\x03\x12#\n" +
 	"\x1fARCHITECTURE_FAILURE_KIND_AGENT\x10\x04\x12)\n" +

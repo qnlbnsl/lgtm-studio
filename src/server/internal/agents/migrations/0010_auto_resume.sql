@@ -1,4 +1,4 @@
--- Stage 1, part 1: an agent that a restart of the machine or a new client program ended resumes by
+-- Stage 1, part 1: an agent that a restart of the machine or a new runner program ended resumes by
 -- itself. The mark says how: 'with_turn' opens the resumed start with the fixed message of a
 -- restart, or with the original goal when the start never began; 'without_turn' resumes the saved
 -- session of an idle agent and writes nothing. Only a failed agent carries the mark, and a resume

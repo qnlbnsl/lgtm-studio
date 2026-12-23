@@ -121,7 +121,7 @@ function verify(executable, resources, version) {
   });
   if (runtime.stdout.trim() !== `${process.arch}/${metadata.devDependencies.electron}`) throw Error('Wrong Electron runtime');
   const client = run(join(resources, 'bin/lgtm-runner' + suffix), ['version'], { timeout: 30_000 });
-  if (client.stdout.trim() !== version) throw Error('Wrong installed client version');
+  if (client.stdout.trim() !== version) throw Error('Wrong installed runner version');
   const server = run(join(resources, 'bin/lgtm-server' + suffix), ['--help'], { status: 2, timeout: 30_000 });
   if (!server.stderr.includes('Usage: lgtm-server')) throw Error('Installed server failed its command-line check');
   if (!suffix) run(join(resources, 'bin/lgtm-act'), ['--version'], {

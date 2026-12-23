@@ -22,7 +22,7 @@ import (
 
 // The paired checks of sprint H of the rest of the website (docs/specs/2026-12-02-rest-of-the-website-design.md,
 // "Paired checks", H1 to H5): mockups and the design file. They run the real server and the real
-// client against a real PostgreSQL, with the stand-in for the harness and a real Git. They build on
+// runner against a real PostgreSQL, with the stand-in for the harness and a real Git. They build on
 // the fixture of sprint A, because its relay passes the service stream, which the server uses to
 // check the paths of a record at its commit and to read the pages that a frame serves.
 //
@@ -33,7 +33,7 @@ import (
 //     action that commits, and then hands the agent's waiting call the commit through its arguments
 //     file.
 //   - The arguments of a tool are the fields of its request in tools.proto by their names, and an
-//     enumeration is its lowercase word, as the client's schemas of sprint H define them.
+//     enumeration is its lowercase word, as the runner's schemas of sprint H define them.
 //   - "Thumbnails are frames drawn small." A thumbnail is shown when a frame of the screen opens
 //     and serves the screen's page.
 
@@ -44,7 +44,7 @@ const (
 	restHReply      = "The start button is larger in revision 1."
 )
 
-// restHFixture is the fixture of sprint A with a client of MockupService and a client for frames.
+// restHFixture is the fixture of sprint A with a runner of MockupService and a runner for frames.
 type restHFixture struct {
 	*restAFixture
 	mockups lgtmv1connect.MockupServiceClient
@@ -76,7 +76,7 @@ func (f *restHFixture) plan(turns map[linkv1.AgentToolSet][][]sprintSevenAction)
 	})
 }
 
-// starts counts the starts of an agent that the client received, this one included.
+// starts counts the starts of an agent that the runner received, this one included.
 func (f *restHFixture) starts(agentID string) int {
 	f.sprintSixFixture.planMu.Lock()
 	ids := slices.Clone(f.sprintSixFixture.starts)
@@ -111,7 +111,7 @@ func (f *restHFixture) repositoryAgent(t *testing.T, goal string) (agent, start,
 	f.waitChoice(t)
 	waitFor(t, sprintSixWait, "the machine to accept the repository agent", func() bool {
 		reply, err := f.projects.CreateProject(t.Context(), s1RepoKeyed(&webv1.CreateProjectRequest{
-			ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude",
+			RunnerId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude",
 			Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 		}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {

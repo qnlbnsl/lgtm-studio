@@ -9,7 +9,7 @@ import (
 )
 
 // TestAgentEnvironmentSetting checks item C10-1: the setting agent_environment is an object of
-// names and values, which the client keeps in the order of the names.
+// names and values, which the runner keeps in the order of the names.
 func TestAgentEnvironmentSetting(t *testing.T) {
 	t.Parallel()
 	got, err := LoadSettings(writeSettings(t, `{"version":1,"agent_environment":{"SSH_AUTH_SOCK":"/run/user/1000/ssh-agent.socket","GIT_SSH_COMMAND":"ssh -o BatchMode=yes","EMPTY":""}}`), "/home/u")

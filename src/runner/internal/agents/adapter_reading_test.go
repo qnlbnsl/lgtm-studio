@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Tests of the client's reading of the adapter: tool content ahead of its update kind (issue
+// Tests of the runner's reading of the adapter: tool content ahead of its update kind (issue
 // 1742), a large reply and an unknown notification during a turn (1744), an append that the
 // screening source refuses for a moment (1745), blank lines and a late header key (1778), and an
 // answer of the reader beside a parked prompt write (1779).
@@ -101,7 +101,7 @@ func TestReadingUnavailableScreeningHoldsOutput(t *testing.T) {
 	})
 }
 
-// Issue 1745 in the client: a keeper's report that the screening source refuses for a moment
+// Issue 1745 in the runner: a keeper's report that the screening source refuses for a moment
 // waits and is numbered, instead of ending the agent.
 func TestReadingKeeperReportWaitsForScreening(t *testing.T) {
 	t.Parallel()

@@ -73,7 +73,7 @@ func TestMergeKeepsCreditsWhenRemovalIsOff(t *testing.T) {
 		t.Fatalf("the merge message lost a credit while removal was off:\n%s", body)
 	}
 	if author := f.gitCommand(t, root, "log", "-1", "--format=%an", "dev"); author != "Owner" {
-		t.Fatalf("the merge's author is %q, want the client's own Git identity", author)
+		t.Fatalf("the merge's author is %q, want the runner's own Git identity", author)
 	}
 }
 

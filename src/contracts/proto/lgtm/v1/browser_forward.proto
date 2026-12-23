@@ -1,4 +1,4 @@
-// The desktop browser reads a development page through its agent's client.
+// The desktop browser reads a development page through its agent's runner.
 syntax = "proto3";
 
 package lgtm.v1;

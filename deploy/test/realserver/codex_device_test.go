@@ -10,7 +10,7 @@ import (
 
 const codexDeviceSpec = "codex-device-sign-in.spec.ts"
 
-// installCodexDevice installs the scan probe and the verified stand-in before the fixture client joins.
+// installCodexDevice installs the scan probe and the verified stand-in before the fixture runner joins.
 func (s *stack) installCodexDevice(t *testing.T, home string, standIn []byte) {
 	t.Helper()
 	probe := "#!/bin/sh\nprintf '%s\\n' 'codex-cli 0.172.0'\n"

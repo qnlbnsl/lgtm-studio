@@ -167,7 +167,7 @@ func readOne(ctx context.Context, q querier, id string) (*lgtmv1.Preview, error)
 func (r record) view(machineName, branch string) *lgtmv1.Preview {
 	preview := &lgtmv1.Preview{
 		Id: r.id, ProjectId: r.place.projectID, RepositoryId: r.place.repositoryID, Name: r.name, Command: r.command,
-		Port: uint32(r.port), ClientId: r.machineID, ClientName: machineName, Branch: branch,
+		Port: uint32(r.port), RunnerId: r.machineID, RunnerName: machineName, Branch: branch,
 		State: publicState(r.state), Error: r.error, ImportFailure: r.importFailure(),
 	}
 	if r.startedAt != nil {
@@ -302,7 +302,7 @@ func setState(ctx context.Context, tx *store.Tx, r record, state, failure string
 		}
 	}
 	// Queuing a retry is not proof of recovery. Keep the blocker until the
-	// client observes a web response. A duplicate running event must not
+	// runner observes a web response. A duplicate running event must not
 	// erase a browser observation made after that response.
 	if _, err := tx.Exec(ctx, `UPDATE import_preview_launches
  SET failure_reason=CASE WHEN $3 THEN failure_reason ELSE $2 END,

@@ -97,7 +97,7 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 
 	reply, err := p.call(ctx, tx, machineID, req)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
-		// The start gate opens again shortly, and the client tries the call again.
+		// The start gate opens again shortly, and the runner tries the call again.
 		return nil, connect.NewError(connect.CodeUnavailable, errStartsNotReady)
 	}
 	if err != nil {
@@ -601,17 +601,17 @@ var failureSentences = map[string]string{
 	"folder_changed":         "The folder was replaced while the agent worked.",
 	"process_ended":          "The harness's process died.",
 	"cancel_ignored":         "The harness ignored a cancellation.",
-	"client_restarted":       "The client restarted.",
+	"runner_restarted":       "The runner restarted.",
 	"machine_did_not_answer": "The machine did not answer.",
 	"machine_removed":        "The machine was removed.",
 	"history_restored":       "The machine's history was restored to the server's state.",
-	"process_not_reported":   "The client did not report the harness's process.",
+	"process_not_reported":   "The runner did not report the harness's process.",
 	"session_missing":        "The saved session is missing.",
 	"instructions_missing":   "The start's instructions could not be fetched or did not match.",
 	"worktree_refused":       "The worktree could not be made.",
 	"account_changed":        "Studio could not verify the selected account on this machine. Check the sign-in before trying again.",
 	"machine_restarted":      "The machine restarted, and LGTM Studio could not resume the agent.",
-	"client_updated":         "The client was updated, and LGTM Studio could not resume the agent.",
+	"runner_updated":         "The runner was updated, and LGTM Studio could not resume the agent.",
 }
 
 // FailureSentence returns the server's fixed sentence for a stored failure reason of an agent.

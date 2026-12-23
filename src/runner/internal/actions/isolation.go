@@ -59,7 +59,7 @@ func (c *run) resolveTools() (devenv.Selection, error) {
 }
 
 // The artifact server, the action cache and the reports all live in scratch.
-// The client keeps its logs and the shared action cache outside this sandbox.
+// The runner keeps its logs and the shared action cache outside this sandbox.
 func (c *run) isolatedCommand(ctx context.Context, program string, args []string, selection devenv.Selection) (*exec.Cmd, error) {
 	opts := c.runner.opts
 	var path, home string

@@ -52,15 +52,15 @@ func redactMalformed(message string, malformed func(connect.AnyRequest) bool) co
 	)
 }
 
-type redactingClientService struct {
-	lgtmv1connect.ClientServiceHandler
+type redactingRunnerService struct {
+	lgtmv1connect.RunnerServiceHandler
 }
 
-func (s redactingClientService) WatchClients(ctx context.Context, req *connect.Request[lgtmv1.WatchClientsRequest], stream *connect.ServerStream[lgtmv1.WatchClientsResponse]) error {
+func (s redactingRunnerService) WatchRunners(ctx context.Context, req *connect.Request[lgtmv1.WatchRunnersRequest], stream *connect.ServerStream[lgtmv1.WatchRunnersResponse]) error {
 	if isMalformedJSON(req) {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
-	return s.ClientServiceHandler.WatchClients(ctx, req, stream)
+	return s.RunnerServiceHandler.WatchRunners(ctx, req, stream)
 }
 
 type redactingProjectService struct {

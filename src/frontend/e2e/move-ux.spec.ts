@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentFilesService, RepositoryFileDecision } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { MockupService } from '@lgtm/api/mockups';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -15,11 +15,11 @@ import { startSetup } from './support/welcome';
 test.use({ ignoreHTTPSErrors: true });
 
 const exact = { exact: true };
-const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, harnessesScanned: true, harnesses: [{ harness: 'codex', version: '1' }] };
-const folder = { id: 'folder', clientId: machine.id, resolvedPath: '/fixture/repository' };
+const machine = { id: 'machine', name: 'Build machine', state: RunnerState.ONLINE, harnessesScanned: true, harnesses: [{ harness: 'codex', version: '1' }] };
+const folder = { id: 'folder', runnerId: machine.id, resolvedPath: '/fixture/repository' };
 const repository = { id: 'repo', name: 'Test repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'project', repositoryId: repository.id, clientId: machine.id, folderId: folder.id, leadAgentId: 'lead', name: 'First project' };
-const agent = { id: project.leadAgentId, projectId: project.id, clientId: machine.id, role: AgentRole.REPOSITORY_AGENT,
+const project = { id: 'project', repositoryId: repository.id, runnerId: machine.id, folderId: folder.id, leadAgentId: 'lead', name: 'First project' };
+const agent = { id: project.leadAgentId, projectId: project.id, runnerId: machine.id, role: AgentRole.REPOSITORY_AGENT,
   name: 'Repository agent', harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const sha256 = new Uint8Array(32).fill(7);
 const waiting = 'This repository has an instructions file, CLAUDE.md.';
@@ -50,8 +50,8 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
       }
       await untilAborted(signal);
     });
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
@@ -68,7 +68,7 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
     });
     router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { choices: [{
-        id: 'choice', clientId: machine.id, harness: 'codex', result: { case: 'description', value: { signedIn: true, cut: true } },
+        id: 'choice', runnerId: machine.id, harness: 'codex', result: { case: 'description', value: { signedIn: true, cut: true } },
       }] } } };
       await untilAborted(signal);
     });

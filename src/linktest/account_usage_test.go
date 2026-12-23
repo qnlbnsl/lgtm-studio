@@ -16,8 +16,8 @@ import (
 )
 
 // The paired checks of account usage (U1 to U5 of docs/specs/2026-12-01-account-usage-design.md).
-// Each case starts its own server, client and database, so a case takes longer than 20 seconds:
-// the fixture of sprint 8 builds the client and the stand-in, joins and approves a machine, and
+// Each case starts its own server, runner and database, so a case takes longer than 20 seconds:
+// the fixture of sprint 8 builds the runner and the stand-in, joins and approves a machine, and
 // describes both harnesses twice.
 
 // TestAccountUsageAccounts checks the readings of the accounts, the bell's warning, a changed
@@ -40,7 +40,7 @@ func TestAccountUsageWork(t *testing.T) {
 }
 
 // U1 and U3. The machine describes two signed-in harnesses, and Usage shows their distinct readings
-// and reset times. A Codex limit update during a turn travels through the client's relay as a
+// and reset times. A Codex limit update during a turn travels through the runner's relay as a
 // sparse reading and keeps the other window. It crosses 90 percent, so the bell warns, and a
 // duplicate update leaves one row with one window. A fresh reading below the threshold clears the
 // warning. A changed sign-in starts without the earlier account's readings. A reconnect counts
@@ -126,7 +126,7 @@ func testAccountUsageReadings(t *testing.T) {
 	before := f.rows(f.accounts(t), "claude")[0]
 	f.cut(t)
 	f.reopen(t)
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	after := f.rows(f.accounts(t), "claude")
 	if len(after) != 1 || after[0].GetAccountId() != before.GetAccountId() ||
 		!after[0].GetObservedAt().AsTime().Equal(before.GetObservedAt().AsTime()) || len(after[0].GetLimits()) != len(before.GetLimits()) {
@@ -135,7 +135,7 @@ func testAccountUsageReadings(t *testing.T) {
 }
 
 // A new start carries the account that the server bound. When the harness is signed in with
-// another account at the start, the client refuses the start with account changed, the agent fails
+// another account at the start, the runner refuses the start with account changed, the agent fails
 // with that fixed reason, and the server asks for a new description, which binds the new account.
 func testAccountUsageAccountChanged(t *testing.T) {
 	const goal = "account usage changed goal"
@@ -155,7 +155,7 @@ func testAccountUsageAccountChanged(t *testing.T) {
 	})
 }
 
-// A turn that ends with no usage left and no live rejection that explains it makes the client read
+// A turn that ends with no usage left and no live rejection that explains it makes the runner read
 // the account once more, and the server denies the account. A sparse reading cannot clear the
 // denial; a complete reading below the exhaustion point does.
 func testAccountUsageExhaustion(t *testing.T) {
@@ -550,7 +550,7 @@ func testAccountUsageLedger(t *testing.T) {
 
 	f.cut(t)
 	f.reopen(t)
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	check("After a reconnect")
 }
 

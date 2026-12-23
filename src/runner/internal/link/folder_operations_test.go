@@ -106,8 +106,8 @@ func TestFolderOperationsReport(t *testing.T) {
 		}
 		f.finish(t)
 		f.reply(t, cmd, commandDone)
-		if stateDir == "" || filepath.Join(stateDir, "client.db") != f.store.db.Path() {
-			t.Fatalf("the clone's notes go to %q, not the state folder of client.db", stateDir)
+		if stateDir == "" || filepath.Join(stateDir, "runner.db") != f.store.db.Path() {
+			t.Fatalf("the clone's notes go to %q, not the state folder of runner.db", stateDir)
 		}
 	})
 

@@ -10,7 +10,7 @@ import (
 )
 
 // Real Git invokes this test binary in its helper role for the local
-// challenge server in credential_test.go, as it invokes the installed client.
+// challenge server in credential_test.go, as it invokes the installed runner.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == CredentialRole {
 		os.Exit(CredentialMain(os.Args[2:], os.Stdin, os.Stdout))
@@ -33,7 +33,7 @@ func TestUnusedPipeRelease(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
-		t.Fatal("release left an unused pipe waiting for a client")
+		t.Fatal("release left an unused pipe waiting for a runner")
 	}
 }
 

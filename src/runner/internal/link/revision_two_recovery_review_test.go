@@ -62,7 +62,7 @@ func TestRevisionTwoHandshakeFencesBeforeClose(t *testing.T) {
 		welcome := runWelcome(waitingApproval, 2, 2)
 		welcome.LinkRevision = 1
 		second.send(t, welcomeFrame(welcome))
-		receiveNow(t, closing, "the client did not start closing the incompatible handshake")
+		receiveNow(t, closing, "the runner did not start closing the incompatible handshake")
 
 		// Let the earlier scan finish while the rejected handshake is still closing.
 		finishScan()

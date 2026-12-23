@@ -143,7 +143,7 @@ func idleRegistryTeamLead(t *testing.T) (*workersFixture, StartedWorker, reportL
                 VALUES($1,'claude',$2,'works',7,7,$3)`, id, f.connected, profile)
 
 	p := modelpolicy.New(modelpolicy.Options{
-		Store: f.db, RequireClientPolicy: true,
+		Store: f.db, RequireRunnerPolicy: true,
 		Online: func(machine string) bool { return machine == f.connected },
 		ReadUsage: func(context.Context, modelpolicy.Querier, string, string, string) (modelpolicy.UsageState, bool, error) {
 			return modelpolicy.UsageState{}, false, nil

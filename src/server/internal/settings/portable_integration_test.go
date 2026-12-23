@@ -127,7 +127,7 @@ INSERT INTO sign_ins (id, harness, name, position, has_token, added_at, secret_c
 		!proto.Equal(got.Msg.GetSetup().GetChecklist(), &lgtmv1.SetupChecklist{}) {
 		t.Fatalf("The next export included imported hints: %v, %v.", got, err)
 	}
-	for _, table := range []string{"sign_ins", "sign_in_machines", "github_accounts", "machines", "client_join_tokens", "harness_choices",
+	for _, table := range []string{"sign_ins", "sign_in_machines", "github_accounts", "machines", "runner_join_tokens", "harness_choices",
 		"repositories", "repository_folders", "repository_setups", "link_commands", "agents"} {
 		if storetest.Scalar[bool](t, db, "SELECT EXISTS (SELECT FROM "+table+")") {
 			t.Errorf("Restoring a checklist populated %s.", table)

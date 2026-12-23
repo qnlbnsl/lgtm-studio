@@ -2,7 +2,7 @@
 // a repository or the worktree of an agent. It is part 9 of stage 2, sprint A, in
 // docs/specs/2026-12-02-rest-of-the-website-design.md.
 //
-// Every path of a call is relative to its checkout, and no call leaves the checkout: the client
+// Every path of a call is relative to its checkout, and no call leaves the checkout: the runner
 // opens the checkout as an os.Root, and on Linux it checks each path with openat2 and
 // RESOLVE_BENEATH before it uses it. `.git` is never listed, read or written.
 package checkout
@@ -109,9 +109,9 @@ func isGitName(name string) bool {
 // Locator finds saved repositories, checkouts in the workspace, and main checkouts that hold
 // an agent's worktree.
 type Locator struct {
-	// Workspace is the client's repositories folder, the runner's workspace.
+	// Workspace is the runner's repositories folder, the agent supervisor's workspace.
 	Workspace string
-	// StateDir is the client's private state folder.
+	// StateDir is the runner's private state folder.
 	StateDir string
 	// Busy reports whether an agent on the machine is working in this checkout.
 	Busy func(string) bool
@@ -128,7 +128,7 @@ type Checkout struct {
 	root     *os.Root
 	git      string
 	busy     func(string) bool
-	// stateDir is the client's state folder, which holds the machine's signing key.
+	// stateDir is the runner's state folder, which holds the machine's signing key.
 	stateDir string
 }
 
@@ -142,7 +142,7 @@ func (c *Checkout) Close() error {
 
 // Open checks a checkout path of a call again and opens it. The path must be absolute and at most
 // 8,192 bytes. After its symbolic links are resolved, it must be the top of a Git working tree that
-// the client knows. A path that the client does not know gets NOT_FOUND.
+// the runner knows. A path that the runner does not know gets NOT_FOUND.
 func (l Locator) Open(ctx context.Context, path string) (*Checkout, error) {
 	unknown := refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, detailCheckout)
 	if path == "" || len(path) > maxCheckoutBytes || !filepath.IsAbs(path) || strings.IndexByte(path, 0) >= 0 {
@@ -189,8 +189,8 @@ func (l Locator) Open(ctx context.Context, path string) (*Checkout, error) {
 	return &Checkout{Path: resolved, ReadOnly: place != state.PlaceWorktree, root: root, git: git, busy: l.Busy, stateDir: l.StateDir}, nil
 }
 
-// holdsAgentWorktree says whether the main checkout at path has a linked worktree that the runner
-// made for an agent, so that the client saved the repository for its agents.
+// holdsAgentWorktree says whether the main checkout at path has a linked worktree that the agent supervisor
+// made for an agent, so that the runner saved the repository for its agents.
 func (l Locator) holdsAgentWorktree(ctx context.Context, git, workspace, path string) bool {
 	if workspace == "" {
 		return false

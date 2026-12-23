@@ -339,7 +339,7 @@ func TestRepositoryRoutesNeedOwners(t *testing.T) {
 
 // TestRepositoryCommandsTravel stores the three commands through the Link migration, delivers
 // them, routes their reports to the Projects owner and settles them there. The clone answers 30
-// minutes after its expiry, as a clone that the client took may run that long, and the sweep of
+// minutes after its expiry, as a clone that the runner took may run that long, and the sweep of
 // the same moment leaves it open.
 func TestRepositoryCommandsTravel(t *testing.T) {
 	t.Parallel()
@@ -393,7 +393,7 @@ func TestRepositoryCommandsTravel(t *testing.T) {
 		waitIntegrationDispatch(t, f.presenceFixture, claimFixtureRow{id: ids[i]}, streamID, 1)
 	}
 
-	// The client took the clone. It now runs 30 minutes past the command's expiry.
+	// The runner took the clone. It now runs 30 minutes past the command's expiry.
 	outboxFixtureExec(t, f.obs, `UPDATE link_commands SET created_at = clock_timestamp() - interval '30 minutes 20 seconds',
 		expires_at = clock_timestamp() - interval '30 minutes' WHERE id = $1`, ids[0])
 	frames[0].ExpiresAt = readSprintFiveActionRowExpiry(t, f, ids[0])
@@ -401,7 +401,7 @@ func TestRepositoryCommandsTravel(t *testing.T) {
 		t.Fatal("The command sweep did not finish.")
 	}
 	if !storetest.Scalar[bool](t, f.obs, "SELECT outcome IS NULL FROM link_commands WHERE id = $1", ids[0]) {
-		t.Fatal("The sweep ended a clone that the client took 30 minutes after its expiry.")
+		t.Fatal("The sweep ended a clone that the runner took 30 minutes after its expiry.")
 	}
 
 	events := []*linkv1.Event{repositoryClonedReport(), branchMergedReport(), branchLogSeenReport()}

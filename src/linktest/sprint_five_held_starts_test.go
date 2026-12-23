@@ -28,7 +28,7 @@ const (
 )
 
 // This group of 13 paired cases took 51 seconds alone with the race detector on 2026-11-29, four cases at a time
-// (pairedParallel). Its longest case, ServerBehindUnknownStart/Queued, took 26 seconds of client, guard and server
+// (pairedParallel). Its longest case, ServerBehindUnknownStart/Queued, took 26 seconds of runner, guard and server
 // round trips; it waits for no limit of the product.
 func TestSprintFiveHeldStarts(t *testing.T) {
 	t.Parallel()
@@ -46,7 +46,7 @@ func TestSprintFiveHeldStarts(t *testing.T) {
 		t.Parallel()
 		t.Run("Live", func(t *testing.T) { t.Parallel(); testHeldStartsUnknown(t, false) })
 		t.Run("Queued", func(t *testing.T) { t.Parallel(); testHeldStartsUnknown(t, true) })
-		t.Run("HandedClientBehind", parallel(testHeldStartsHanded))
+		t.Run("HandedRunnerBehind", parallel(testHeldStartsHanded))
 	})
 	t.Run("MissingRecordedStart", func(t *testing.T) {
 		t.Parallel()
@@ -82,7 +82,7 @@ type heldStartsFixture struct {
 	scripts     string
 	marks       string
 	leg         *relayLeg
-	run         *runningClient
+	run         *runningRunner
 }
 
 // newHeldStartsFixture starts the pair. Each configure function may change the options of the server first.
@@ -128,7 +128,7 @@ func newHeldStartsFixture(t *testing.T, seams servertest.LinkSeams, lost *lostHi
 	f.scripts, f.marks = t.TempDir(), t.TempDir()
 	tools := itemSevenTools(t, f.scripts, f.checkpoints.callback)
 	if !attachSprintFiveOutputRunner(t, &f.opts, sprintFiveOutputRunnerFixture(tools)) {
-		t.Fatal("The real client does not expose the scripted Runner fixture.")
+		t.Fatal("The real runner does not expose the scripted Runner fixture.")
 	}
 	if os.WriteFile(filepath.Join(f.scripts, "describe.json"),
 		sprintFiveOutputDescribe(t, f.marks, sprintFiveOutputSafeLabel), 0o600) != nil {
@@ -144,7 +144,7 @@ func newHeldStartsFixture(t *testing.T, seams servertest.LinkSeams, lost *lostHi
 			f.scriptError.Store(true)
 			return
 		}
-		// Store the script before the actual offer can reach the client.
+		// Store the script before the actual offer can reach the runner.
 		scenario := newSprintFiveScenario(t, dir, command.GetResolvedPath(), command.GetGoal())
 		if os.WriteFile(filepath.Join(f.scripts, id+".json"), sprintFiveStartScript(scenario.encode(t), command, f.opts), 0o600) != nil {
 			f.scriptError.Store(true)
@@ -204,7 +204,7 @@ func (f *heldStartsFixture) start(t *testing.T, approved bool) *relayLeg {
 		approve(t, f.page, f.id, "Held-start fixture")
 	}
 	f.relay.blockNew.Store(false)
-	f.run = startClient(t, f.opts)
+	f.run = startRunner(t, f.opts)
 	return f.nextLeg(t)
 }
 
@@ -514,7 +514,7 @@ SELECT coalesce(staged_outcome='done' AND staged_event_number=$2, false) FROM li
 	receive(t, claim.done, "the prepared scan writer to exit before the next leg")
 
 	// The preceding real stream emits the old snapshot. Leave that snapshot and
-	// the preceding scan report in the running client's durable replay suffix.
+	// the preceding scan report in the running runner's durable replay suffix.
 	predecessor := f.nextLeg(t)
 	old := waitHeldReport(t, predecessor, "the previous stream's real inventory to be retained", func(report sprintFiveRelayReport) bool {
 		return report.kind == "agent_starts" && report.stage == "held"
@@ -539,7 +539,7 @@ SELECT coalesce(staged_outcome='done' AND staged_event_number=$2, false) FROM li
 	firstHello := first.observe()
 	if firstMark != baseline || firstHello.acknowledgedEventNumber != baseline ||
 		firstHello.lastEventNumber < old.number || firstHello.lastEventNumber >= stagedBeyondFixtureHistory {
-		t.Fatal("The lost reset Welcome did not preserve the committed mark and the client's longer retained history.")
+		t.Fatal("The lost reset Welcome did not preserve the committed mark and the runner's longer retained history.")
 	}
 	waitForHistoryStandingOffer(t, first, standing)
 	f.requireUnoffered(t, first, scan.id, scan.seq)
@@ -556,14 +556,14 @@ SELECT coalesce(staged_outcome='done' AND staged_event_number=$2, false) FROM li
 		welcome.acknowledgedEventNumber != baseline || welcome.lastEventNumber < firstHello.lastEventNumber {
 		t.Fatal("The retry did not preserve the run, mark and retained prefix of the lost leg.")
 	}
-	receive(t, entered, "durable history adoption before the first client frame")
+	receive(t, entered, "durable history adoption before the first runner frame")
 	openFresh := f.holdEvent(welcome.lastEventNumber + 1)
 	defer openFresh()
 	waitForHistoryStandingOffer(t, retry, standing)
 	f.requireUnoffered(t, retry, scan.id, scan.seq)
 	f.requireUnoffered(t, retry, startID, startSeq)
-	if slices.ContainsFunc(retry.observe().sends, isHistoryClientFrame) {
-		t.Fatal("A client frame crossed before the adoption checkpoint was released.")
+	if slices.ContainsFunc(retry.observe().sends, isHistoryRunnerFrame) {
+		t.Fatal("A runner frame crossed before the adoption checkpoint was released.")
 	}
 	f.requireRefused(t, repository, connect.CodeUnavailable, heldStartsGate)
 	close(resume)
@@ -579,7 +579,7 @@ SELECT coalesce(staged_outcome='done' AND staged_event_number=$2, false) FROM li
 	}
 	scanOffer := waitForCommand(t, retry, scanAction, 0)
 	trace := retry.observe()
-	firstFrame := slices.IndexFunc(trace.sends, isHistoryClientFrame)
+	firstFrame := slices.IndexFunc(trace.sends, isHistoryRunnerFrame)
 	if scanOffer.id != scan.id || scanOffer.attempt < 1 || firstFrame < 0 ||
 		trace.sends[firstFrame] == (frameSend{kind: "event", number: old.number}) ||
 		heldOfferPosition(retry, scan.id) <= firstFrame {
@@ -605,7 +605,7 @@ SELECT coalesce(staged_outcome='done' AND staged_event_number=$2, false) FROM li
 
 func (f *heldStartsFixture) rename(t *testing.T, name string) string {
 	t.Helper()
-	if _, err := f.page.RenameClient(t.Context(), connect.NewRequest(&webv1.RenameClientRequest{Id: f.id, Name: name})); err != nil {
+	if _, err := f.page.RenameRunner(t.Context(), connect.NewRequest(&webv1.RenameRunnerRequest{Id: f.id, Name: name})); err != nil {
 		t.Fatal("Could not enqueue the independent standing update.")
 	}
 	return scalar[string](t, f.db, `
@@ -654,7 +654,7 @@ func testHeldStartsWaitingApproval(t *testing.T) {
 	})
 	f.requireRefused(t, repository, connect.CodeUnavailable, heldStartsGate)
 	// The Welcome of this stream had no connection token. The description of a sign-in calls the server
-	// for its material and needs one, so the client opens a new stream as soon as it receives the
+	// for its material and needs one, so the runner opens a new stream as soon as it receives the
 	// description (issue 1643, item 8). Hold that offer until the gate of this stream was read.
 	describe, offerDescription := f.holdOffer(func(command *linkv1.Command) bool {
 		return command.GetDescribeHarness().GetSignInId() != ""
@@ -741,7 +741,7 @@ func testHeldStartsUnknown(t *testing.T, queued bool) {
 	welcome := waitForWelcome(t, leg)
 	if welcome.mark != head || welcome.acknowledgedEventNumber != head || welcome.hello.runID != start.runID ||
 		mark(t, f.db, f.id) != head {
-		t.Fatal("Server-behind admission did not raise the mark to the live client's acknowledged floor.")
+		t.Fatal("Server-behind admission did not raise the mark to the live runner's acknowledged floor.")
 	}
 	if queued {
 		f.requireUnoffered(t, leg, pendingID, pendingSeq)
@@ -821,7 +821,7 @@ func testHeldStartsHanded(t *testing.T) {
 	f.run.stop(t)
 	saved := saveHistory(t, f.opts)
 	// The cut comes before the stop, so the saved image keeps the Facts report
-	// that the client numbered when its stream ended. Hello names that number.
+	// that the runner numbered when its stream ended. Hello names that number.
 	savedNext, _, _ := readClosedHistory(t, f.opts)
 	old := savedNext - 1
 
@@ -830,13 +830,13 @@ func testHeldStartsHanded(t *testing.T) {
 	offer, release := f.holdOffer(func(command *linkv1.Command) bool { return command.GetStartAgent() != nil })
 	project := f.startProject(t, repository)
 	id := f.startID(t, project)
-	if receive(t, offer.arrived, "the handed StartAgent to wait before client delivery") != id ||
+	if receive(t, offer.arrived, "the handed StartAgent to wait before runner delivery") != id ||
 		!scalar[bool](t, f.db, "SELECT handoff_started AND outcome IS NULL FROM link_commands WHERE id=$1", id) {
 		t.Fatal("The handed control did not record the durable offer.")
 	}
 	through := mark(t, f.db, f.id)
 	if through <= old {
-		t.Fatal("The handed control did not advance beyond the saved client image.")
+		t.Fatal("The handed control did not advance beyond the saved runner image.")
 	}
 	f.cut(t)
 	release()
@@ -845,7 +845,7 @@ func testHeldStartsHanded(t *testing.T) {
 	retry := f.start(t, false)
 	welcome := waitForWelcome(t, retry)
 	if welcome.mark != through || welcome.lastEventNumber != old {
-		t.Fatal("The handed control did not return with earlier client history.")
+		t.Fatal("The handed control did not return with earlier runner history.")
 	}
 	requireHistoryResult(t, &f.commandFixture, id, "history_restored")
 	f.ready(t, retry)
@@ -854,7 +854,7 @@ func testHeldStartsHanded(t *testing.T) {
 	waitForStoredResult(t, f.db, scan, "done")
 	requireNoHistoryRedelivery(t, retry, id)
 	if heldOfferPosition(retry, id) >= 0 {
-		t.Fatal("The client-behind admission reoffered the original handed start.")
+		t.Fatal("The runner-behind admission reoffered the original handed start.")
 	}
 }
 
@@ -899,7 +899,7 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 		if sprintFiveGroupAlive(group.PGID) || f.web.agent(t, start.agentID).GetHoldsFolder() {
 			t.Fatal("The original stop did not free the checkout before restoring the earlier server.")
 		}
-		// A client that is still running numbers a Facts report when its stream
+		// A runner that is still running numbers a Facts report when its stream
 		// ends. Stopping it first leaves the old run without an event above its
 		// acknowledged release, which would wait behind the inventory gate.
 		if variant == "run-changed" {
@@ -939,7 +939,7 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 	}
 	// Since stage 1, part 1, a new run fails nothing before its inventory, and the inventory fails a
 	// living agent whose start is absent as "process not reported", also for a changed run ("What
-	// the server does when the client process changes" in docs/specs/2026-12-01-full-survival-design.md).
+	// the server does when the runner process changes" in docs/specs/2026-12-01-full-survival-design.md).
 	f.requireWorking(t, start)
 	openInventory()
 	if variant == "run-changed" {
@@ -961,7 +961,7 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 	// repository, because each work project starts in a worktree of its own ("Several projects on one
 	// repository at once" in docs/specs/2026-12-01-repositories-in-full-design.md). The lead's own
 	// hold until its release is the check above and requireFailure's.
-	receive(t, offer.arrived, "the exact missing-start cleanup to reach the client link")
+	receive(t, offer.arrived, "the exact missing-start cleanup to reach the runner link")
 
 	if variant == "dead" {
 		// Another current-stream report of the same dead start preserves the

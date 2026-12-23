@@ -11,7 +11,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// The check starts a server and client and runs the pinned runner twice. The disposable Git
+// The check starts a server and runner and runs the pinned agent runner twice. The disposable Git
 // repository supplies a tagged action without network traffic. A loaded host can take over 20 seconds.
 func TestStageTwoRestFActionCacheReusesAPinnedRepository(t *testing.T) {
 	// Serial. This case changes the process environment.

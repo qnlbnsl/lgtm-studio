@@ -81,16 +81,16 @@ export declare type Preview = Message<"lgtm.v1.Preview"> & {
   port: number;
 
   /**
-   * The machine that runs the command. It is a client of the server.
+   * The machine that runs the command. It is a runner of the server.
    *
-   * @generated from field: string client_id = 6;
+   * @generated from field: string runner_id = 6;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
-   * @generated from field: string client_name = 7;
+   * @generated from field: string runner_name = 7;
    */
-  clientName: string;
+  runnerName: string;
 
   /**
    * The branch of the worktree the command runs in.
@@ -408,9 +408,9 @@ export declare type SavePreviewRequest = Message<"lgtm.v1.SavePreviewRequest"> &
   /**
    * The machine that runs the command. Empty keeps the machine, or takes the project's machine for a new preview.
    *
-   * @generated from field: string client_id = 6;
+   * @generated from field: string runner_id = 6;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * Set in place of `project_id` to add a preview to a repository's main checkout.

@@ -8,7 +8,7 @@ import (
 )
 
 // Every command that a keeper runs names its start for the link, which writes it into the
-// command's receipt. Review client-link-app, finding M1.
+// command's receipt. Review runner-link-app, finding M1.
 func TestKeptCommandStartNamesEveryKeptCommand(t *testing.T) {
 	t.Parallel()
 	const agent, start = "agent-kept", "start-kept"
@@ -42,7 +42,7 @@ func TestKeptCommandStartNamesEveryKeptCommand(t *testing.T) {
 	}
 }
 
-// keptRunner returns a runner with one lead whose keeper, when the client attached, named the
+// keptRunner returns an agent supervisor with one lead whose keeper, when the runner attached, named the
 // commands it took.
 func keptRunner(t *testing.T, agent, start string, taken ...*keeperv1.TakenCommand) (*Runner, *keeperLink) {
 	t.Helper()
@@ -52,7 +52,7 @@ func keptRunner(t *testing.T, agent, start string, taken ...*keeperv1.TakenComma
 	return &Runner{opts: Options{Keepers: true}, ctx: t.Context(), leads: map[string]*lead{start: l}}, link
 }
 
-// pushedCommands returns the identifiers of the commands that the client queued for its keeper.
+// pushedCommands returns the identifiers of the commands that the runner queued for its keeper.
 func pushedCommands(link *keeperLink) []string {
 	link.conn.mu.Lock()
 	defer link.conn.mu.Unlock()
@@ -65,9 +65,9 @@ func pushedCommands(link *keeperLink) []string {
 	return ids
 }
 
-// A command past its expiry that the keeper took before the client restarted is handed to the
+// A command past its expiry that the keeper took before the runner restarted is handed to the
 // keeper, which answers with its own outcome. One that the keeper never took is answered expired
-// and never reaches it. Review client-link-app, finding M2.
+// and never reaches it. Review runner-link-app, finding M2.
 func TestKeptCommandPastItsExpiryIsAnsweredByItsKeeper(t *testing.T) {
 	t.Parallel()
 	const agent, start = "agent-kept", "start-kept"
@@ -86,7 +86,7 @@ func TestKeptCommandPastItsExpiryIsAnsweredByItsKeeper(t *testing.T) {
 			t.Fatal("the command of a kept start took the path of a start without a keeper")
 		}
 		if ids := pushedCommands(link); len(ids) != 1 || ids[0] != "taken" {
-			t.Fatalf("the client queued %v for the keeper, want the taken command", ids)
+			t.Fatalf("the runner queued %v for the keeper, want the taken command", ids)
 		}
 		link.settle(&keeperv1.CommandDone{CommandId: "taken", Outcome: actionDone})
 		if outcome, err := run(t.Context()); outcome != actionDone || err != nil {
@@ -118,7 +118,7 @@ func TestKeptCommandPastItsExpiryIsAnsweredByItsKeeper(t *testing.T) {
 			t.Fatalf("an expired command that the keeper never took was answered %s, %v", outcome, err)
 		}
 		if ids := pushedCommands(link); len(ids) != 0 {
-			t.Fatalf("the client handed %v to the keeper after its expiry", ids)
+			t.Fatalf("the runner handed %v to the keeper after its expiry", ids)
 		}
 	})
 }

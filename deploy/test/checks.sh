@@ -9,7 +9,7 @@ cd -- "${BASH_SOURCE[0]%/*}/../.." || exit 2
 
 compose_file=deploy/compose.yaml
 up_file=deploy/up.sh
-client_package=./src/runner/cmd/lgtm-runner
+runner_package=./src/runner/cmd/lgtm-runner
 mutation_hook=deploy/test/mutate-feed-lock.sh
 
 fail() {
@@ -111,11 +111,11 @@ unauthenticated() {
         jq -e '.code == "unauthenticated"' <<< "$body" >/dev/null
 }
 
-stop_client() {
-    if [[ -n $client_pid ]]; then
-        kill -KILL "$client_pid" 2>/dev/null || :
-        wait "$client_pid" 2>/dev/null || :
-        client_pid=''
+stop_runner() {
+    if [[ -n $runner_pid ]]; then
+        kill -KILL "$runner_pid" 2>/dev/null || :
+        wait "$runner_pid" 2>/dev/null || :
+        runner_pid=''
     fi
 }
 
@@ -131,7 +131,7 @@ close_watch() {
 cleanup() {
     local status=$? id data cookie_file
     close_watch
-    stop_client
+    stop_runner
     for cookie_file in "${extra_jars[@]}"; do
         if [[ -f $cookie_file ]]; then
             rpc SessionService/SignOut '{}' "$cookie_file" >/dev/null 2>&1 || :
@@ -146,11 +146,11 @@ cleanup() {
     fi
     for id in "${fixture_ids[@]}"; do
         data=$(jq -nc --arg id "$id" '{id: $id}')
-        rpc ClientService/RemoveClient "$data" "$jar" >/dev/null 2>&1 || :
+        rpc RunnerService/RemoveRunner "$data" "$jar" >/dev/null 2>&1 || :
     done
     for id in "${fixture_tokens[@]}"; do
         data=$(jq -nc --arg id "$id" '{tokenId: $id}')
-        rpc ClientService/RevokeClientToken "$data" "$jar" >/dev/null 2>&1 || :
+        rpc RunnerService/RevokeRunnerToken "$data" "$jar" >/dev/null 2>&1 || :
     done
     if [[ -f $jar ]]; then
         rpc SessionService/SignOut '{}' "$jar" >/dev/null 2>&1 || :
@@ -215,31 +215,31 @@ web_session() {
 
 machines() {
     [[ -f go.mod ]] || fail "The root Go module is missing."
-    [[ -d $client_package ]] || fail "The lgtm-runner command package is missing."
+    [[ -d $runner_package ]] || fail "The lgtm-runner command package is missing."
     need go
     web_session
-    go build -o "$scratch/lgtm-runner" "$client_package" >"$scratch/build.log" 2>&1 ||
+    go build -o "$scratch/lgtm-runner" "$runner_package" >"$scratch/build.log" 2>&1 ||
         fail "The lgtm-runner command did not build."
-    client_bin=$scratch/lgtm-runner
+    runner_bin=$scratch/lgtm-runner
 }
 
 new_token() {
-    rpc ClientService/CreateClientToken '{}' "$jar" && [[ $http_code == 200 ]] ||
+    rpc RunnerService/CreateRunnerToken '{}' "$jar" && [[ $http_code == 200 ]] ||
         fail "The Machines page could not create a join token."
     token=$(jq -er '.token | strings | select(length > 0)' <<< "$body" 2>/dev/null) &&
         token_id=$(jq -er '.tokenId | strings | select(length > 0)' <<< "$body" 2>/dev/null) ||
-        fail "CreateClientToken returned no token or token identifier."
+        fail "CreateRunnerToken returned no token or token identifier."
     fixture_tokens+=("$token_id")
     token_expiry=$(jq -er '.expiresAt | strings | select(length > 0)' <<< "$body" 2>/dev/null) ||
-        fail "CreateClientToken returned no expiry."
+        fail "CreateRunnerToken returned no expiry."
 }
 
-client_join() {
+runner_join() {
     local pid deadline=$((SECONDS + 15))
     local -a fixture_env
-    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$1/lgtm-runner" || exit 1
-    env -i "${fixture_env[@]}" "$client_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 &
+    source deploy/test/checks-s5.sh || fail 'The private runner environment could not be prepared.'
+    s5_runner_environment "$1/lgtm-runner" || exit 1
+    env -i "${fixture_env[@]}" "$runner_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         if ((SECONDS >= deadline)); then
@@ -252,12 +252,12 @@ client_join() {
     wait "$pid"
 }
 
-start_client() {
+start_runner() {
     local -a fixture_env
-    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$state_home/lgtm-runner" || exit 1
-    env -i "${fixture_env[@]}" "$client_bin" run >"$scratch/client.log" 2>&1 &
-    client_pid=$!
+    source deploy/test/checks-s5.sh || fail 'The private runner environment could not be prepared.'
+    s5_runner_environment "$state_home/lgtm-runner" || exit 1
+    env -i "${fixture_env[@]}" "$runner_bin" run >"$scratch/runner.log" 2>&1 &
+    runner_pid=$!
 }
 
 # Connect uses an uncompressed five-byte header before each streaming message.
@@ -267,7 +267,7 @@ open_watch() {
         curl --silent --noproxy '*' --max-time 240 --no-buffer --cookie "$jar" \
             --header 'Content-Type: application/connect+json' \
             --header 'Connect-Protocol-Version: 1' --data-binary @- \
-            "$web_url/lgtm.v1.ClientService/WatchClients" < <(printf '\000\000\000\000\002{}')
+            "$web_url/lgtm.v1.RunnerService/WatchRunners" < <(printf '\000\000\000\000\002{}')
     )
     watch_pid=$!
     read_frame "$((SECONDS + 5))" &&
@@ -307,29 +307,29 @@ wait_saved() {
     return 1
 }
 
-online='(.state == "CLIENT_STATE_ONLINE" or .state == 3)'
-offline='(.state == "CLIENT_STATE_OFFLINE" or .state == 4)'
-waiting='(.state == "CLIENT_STATE_WAITING_FOR_APPROVAL" or .state == 1)'
+online='(.state == "RUNNER_STATE_ONLINE" or .state == 3)'
+offline='(.state == "RUNNER_STATE_OFFLINE" or .state == 4)'
+waiting='(.state == "RUNNER_STATE_WAITING_FOR_APPROVAL" or .state == 1)'
 
 watch_join() {
     state_home=$scratch/state-$1
-    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
+    source deploy/test/checks-s5.sh || fail 'The private runner environment could not be prepared.'
     s5_smoke_git_dir >/dev/null || fail 'The smoke check requires a trusted Git-only directory.'
     new_token
-    open_watch || fail "WatchClients did not send its initial machine list."
-    client_join "$state_home" || fail "lgtm-runner join refused a fresh token."
+    open_watch || fail "WatchRunners did not send its initial machine list."
+    runner_join "$state_home" || fail "lgtm-runner join refused a fresh token."
     wait_saved 15 "$waiting and .tokenId == \$token" --arg token "$token_id" ||
-        fail "The open WatchClients stream did not announce the joined machine as waiting for approval."
+        fail "The open WatchRunners stream did not announce the joined machine as waiting for approval."
     machine_id=$(jq -er '.id | strings | select(length > 0)' <<< "$record" 2>/dev/null) ||
         fail "The waiting machine had no identifier."
     fixture_ids+=("$machine_id")
 }
 
-approve_client() {
+approve_runner() {
     local data
     machine_name="Wave 1 $machine_id"
     data=$(jq -nc --arg id "$machine_id" --arg name "$machine_name" '{id: $id, name: $name}')
-    rpc ClientService/ApproveClient "$data" "$jar" && [[ $http_code == 200 ]] ||
+    rpc RunnerService/ApproveRunner "$data" "$jar" && [[ $http_code == 200 ]] ||
         fail "The Machines page could not approve the waiting machine."
 }
 
@@ -339,9 +339,9 @@ wait_online() {
 
 approve_and_run() {
     watch_join "$1"
-    approve_client
-    start_client
-    wait_online 35 || fail "The approved machine did not come online on WatchClients."
+    approve_runner
+    start_runner
+    wait_online 35 || fail "The approved machine did not come online on WatchRunners."
 }
 
 running_machine() {
@@ -362,7 +362,7 @@ log_has() {
 }
 
 refused_join() {
-    if client_join "$1"; then
+    if runner_join "$1"; then
         fail "lgtm-runner joined with a $2 token."
     fi
     log_has "$scratch/join.log" join_refused "token_$2" ||
@@ -371,9 +371,9 @@ refused_join() {
 
 wait_refusal() {
     local deadline=$((SECONDS + 20))
-    until log_has "$scratch/client.log" link_refused "$1"; do
-        if ((SECONDS >= deadline)) || ! kill -0 "$client_pid" 2>/dev/null; then
-            log_has "$scratch/client.log" link_refused "$1"
+    until log_has "$scratch/runner.log" link_refused "$1"; do
+        if ((SECONDS >= deadline)) || ! kill -0 "$runner_pid" 2>/dev/null; then
+            log_has "$scratch/runner.log" link_refused "$1"
             return
         fi
         pause
@@ -486,7 +486,7 @@ check_c5() {
         ($expiry | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) - now | . >= 885 and . <= 905
     ' >/dev/null 2>&1 || fail "The new join token did not have a 15-minute lifetime."
     expired=$(psql_in_stack --set "id=$token_id" 2>/dev/null <<'SQL'
-UPDATE client_join_tokens
+UPDATE runner_join_tokens
 SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second'
 WHERE id = :'id'
 RETURNING id;
@@ -500,14 +500,14 @@ SQL
 check_c6() {
     machines
     watch_join pending
-    printf '%s\n' "The open WatchClients stream showed the joined machine waiting for approval."
+    printf '%s\n' "The open WatchRunners stream showed the joined machine waiting for approval."
 }
 
 check_c7() {
     machines
     watch_join facts
-    approve_client
-    start_client
+    approve_runner
+    start_runner
     wait_saved 35 "
         .id == \$id and .name == \$name and $online and
         ([.os, .version, .workspace] | all(type == \"string\" and length > 0)) and
@@ -517,7 +517,7 @@ check_c7() {
         ([.harnesses[].harness] | sort) == [\"claude\", \"codex\", \"cursor\", \"gemini\"] and
         all(.harnesses[]; .version == null or (.version | type == \"string\" and length > 0))
     " --arg id "$machine_id" --arg name "$machine_name" ||
-        fail "WatchClients did not show the approved machine online with its facts, load, and four harness results."
+        fail "WatchRunners did not show the approved machine online with its facts, load, and four harness results."
     printf '%s\n' "The Machines page showed the approved machine online with its facts, load, and harness results."
 }
 
@@ -525,70 +525,70 @@ check_c8() {
     local deadline remaining
     running_machine stop
     deadline=$((SECONDS + 30))
-    stop_client
+    stop_runner
     remaining=$((deadline - SECONDS))
     wait_saved "$remaining" ".id == \$id and $offline" --arg id "$machine_id" ||
-        fail "The open WatchClients stream did not show the stopped machine offline within 30 seconds."
-    start_client
-    wait_online 35 || fail "The open WatchClients stream did not show the restarted machine online."
-    printf '%s\n' "The machine went offline within 30 seconds and came online when the client restarted."
+        fail "The open WatchRunners stream did not show the stopped machine offline within 30 seconds."
+    start_runner
+    wait_online 35 || fail "The open WatchRunners stream did not show the restarted machine online."
+    printf '%s\n' "The machine went offline within 30 seconds and came online when the runner restarted."
 }
 
 check_c9() {
     local previous deadline
     running_machine reconnect
     previous=$(jq -er '.connectedAt | strings | select(length > 0)' <<< "$record" 2>/dev/null) ||
-        fail "WatchClients did not report the original connection time."
+        fail "WatchRunners did not report the original connection time."
     restore_service=server
     compose restart server >/dev/null 2>&1 || fail "Compose could not restart the server."
     await_server || fail "The server did not answer after its restart."
     deadline=$((SECONDS + 35))
     while ((SECONDS < deadline)); do
         if open_watch && jq -e --arg id "$machine_id" --arg previous "$previous" "
-            any(.all.clients[]?; .id == \$id and $online and
+            any(.all.runners[]?; .id == \$id and $online and
                 (.connectedAt | type == \"string\" and length > 0 and . != \$previous))
         " <<< "$frame" >/dev/null 2>&1; then
-            printf '%s\n' "The same client came online on a new connection after the server restarted."
+            printf '%s\n' "The same runner came online on a new connection after the server restarted."
             return 0
         fi
         pause
     done
-    fail "WatchClients did not show a new connection for the client that kept running."
+    fail "WatchRunners did not show a new connection for the runner that kept running."
 }
 
 check_c10() {
     local data identity replacement
     running_machine unknown
-    stop_client
+    stop_runner
     data=$(jq -nc --arg id "$machine_id" '{id: $id}')
-    rpc ClientService/RemoveClient "$data" "$jar" && [[ $http_code == 200 ]] ||
+    rpc RunnerService/RemoveRunner "$data" "$jar" && [[ $http_code == 200 ]] ||
         fail "The server did not remove the machine and forget its key."
-    start_client
-    wait_refusal unknown_machine || fail "The client did not report the server's refusal of the removed identity."
-    stop_client
+    start_runner
+    wait_refusal unknown_machine || fail "The runner did not report the server's refusal of the removed identity."
+    stop_runner
 
     approve_and_run wrong-key
-    stop_client
+    stop_runner
     wait_saved 30 ".id == \$id and $offline" --arg id "$machine_id" ||
         fail "The second fixture did not go offline before its saved server key changed."
     identity=$state_home/lgtm-runner/identity.json
     [[ -f $identity ]] || fail "The enrolled fixture has no identity.json with a saved server key."
     replacement=$(jq -ce '
-        select((.clientPublicKey | type == "string" and length > 0) and
-            (.serverPublicKey | type == "string" and length > 0) and .clientPublicKey != .serverPublicKey) |
-        .serverPublicKey = .clientPublicKey
+        select((.runnerPublicKey | type == "string" and length > 0) and
+            (.serverPublicKey | type == "string" and length > 0) and .runnerPublicKey != .serverPublicKey) |
+        .serverPublicKey = .runnerPublicKey
     ' "$identity" 2>/dev/null) || fail "The fixture did not have two distinct public keys."
     printf '%s\n' "$replacement" >"$identity" || fail "The fixture's saved server key could not be replaced."
-    start_client
-    wait_refusal server_key_mismatch || fail "The client did not report refusal of a server with a different key."
-    printf '%s\n' "The server refused a removed machine, and the client refused a mismatched server key."
+    start_runner
+    wait_refusal server_key_mismatch || fail "The runner did not report refusal of a server with a different key."
+    printf '%s\n' "The server refused a removed machine, and the runner refused a mismatched server key."
 }
 
-client_sequences() {
+runner_sequences() {
     jq -Rsc '
         [split("\n")[:-1][] | fromjson? |
          select(.msg == "link_event_buffered" and (.sequence | type == "number")) | .sequence]
-    ' "$scratch/client.log"
+    ' "$scratch/runner.log"
 }
 
 server_sequences() {
@@ -605,26 +605,26 @@ check_c11() {
     running_machine replay
     restore_service=server
     compose stop server >/dev/null 2>&1 || fail "Compose could not stop the server for the outage."
-    baseline=$(client_sequences | jq -e length) || fail "The client event buffer log could not be read."
+    baseline=$(runner_sequences | jq -e length) || fail "The runner event buffer log could not be read."
     deadline=$((SECONDS + 50))
     while :; do
-        expected=$(client_sequences | jq -c --argjson baseline "$baseline" '.[$baseline:]') ||
-            fail "The client event buffer log could not be read during the outage."
+        expected=$(runner_sequences | jq -c --argjson baseline "$baseline" '.[$baseline:]') ||
+            fail "The runner event buffer log could not be read during the outage."
         if jq -e 'length >= 3' <<< "$expected" >/dev/null; then
             break
         fi
-        ((SECONDS < deadline)) || fail "The client did not log at least three durable events while the server was stopped."
+        ((SECONDS < deadline)) || fail "The runner did not log at least three durable events while the server was stopped."
         pause
     done
-    kill -STOP "$client_pid" 2>/dev/null || fail "The client exited during the outage."
-    expected=$(client_sequences | jq -c --argjson baseline "$baseline" '.[$baseline:]') ||
+    kill -STOP "$runner_pid" 2>/dev/null || fail "The runner exited during the outage."
+    expected=$(runner_sequences | jq -c --argjson baseline "$baseline" '.[$baseline:]') ||
         fail "The final list of events buffered during the outage could not be read."
     jq -e '. == (sort | unique)' <<< "$expected" >/dev/null ||
         fail "The events buffered during the outage were not numbered in strictly increasing order."
     last=$(jq -er 'last' <<< "$expected")
     compose up -d --no-deps server >/dev/null 2>&1 || fail "Compose could not bring the server back."
     await_server || fail "The server did not answer after the outage."
-    kill -CONT "$client_pid" 2>/dev/null || fail "The original client could not resume after the outage."
+    kill -CONT "$runner_pid" 2>/dev/null || fail "The original runner could not resume after the outage."
     deadline=$((SECONDS + 45))
     while :; do
         applied=$(server_sequences) || fail "The server event application log could not be read."
@@ -714,7 +714,7 @@ check_c13() {
 run_check() {
     local number=$1 observation
     if observation=$(
-        scratch='' scratch_helper='' jar='' client_pid='' watch_fd='' watch_pid='' restore_service=''
+        scratch='' scratch_helper='' jar='' runner_pid='' watch_fd='' watch_pid='' restore_service=''
         fixture_ids=() fixture_tokens=() restore_flags=() extra_jars=() restore_timeout=60
         trap cleanup EXIT
         "check_c$number" 2>/dev/null
@@ -731,7 +731,7 @@ usage() {
     exit 2
 }
 
-# The offline launch test sources the client functions without running the stack checks.
+# The offline launch test sources the runner functions without running the stack checks.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 checks=(1 2 3 4 5 6 7 8 9 10 11 12 13)

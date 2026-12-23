@@ -21,7 +21,7 @@ import (
 // writes. The server stores it without the post's identifier, so the purge does not reach it. The
 // case names those columns, and a text in any other column fails it.
 //
-// The case starts a server, a client, a lead and a worker; it waits for no limit of the product.
+// The case starts a server, a runner, a lead and a worker; it waits for no limit of the product.
 func TestPartThreeAPurgePost(t *testing.T) {
 	t.Parallel()
 	const (

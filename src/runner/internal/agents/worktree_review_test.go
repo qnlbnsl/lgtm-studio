@@ -11,7 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The tests of the findings 9, 10 and 12 of the review of the client's runner in stage 1.
+// The tests of the findings 9, 10 and 12 of the review of the runner's agent supervisor in stage 1.
 
 // TestStage1WorktreeAddErrorRefuses checks that a `git worktree add` that exits with an error
 // refuses the start, also when it left a usable worktree behind. The test's Git runs the real

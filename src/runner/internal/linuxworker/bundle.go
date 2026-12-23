@@ -13,21 +13,21 @@ import (
 
 const (
 	bundleLimit = 1 << 31 // The release job rejects archives at or above this size.
-	clientLimit = 128 << 20
+	runnerLimit = 128 << 20
 )
 
-var errBundleClient = errors.New("the packaged Linux worker image does not contain a trusted client")
+var errBundleRunner = errors.New("the packaged Linux worker image does not contain a trusted runner")
 
-// bundledClient verifies the same bytes it parses. The archive may be
-// much larger than the client, so only the client is retained in memory.
-func bundledClient(archive, checksum io.Reader) ([]byte, error) {
+// bundledRunner verifies the same bytes it parses. The archive may be
+// much larger than the runner, so only the runner is retained in memory.
+func bundledRunner(archive, checksum io.Reader) ([]byte, error) {
 	want, err := expectedBundleDigest(checksum)
 	if err != nil {
 		return nil, err
 	}
 	h := sha256.New()
 	stream := bufio.NewReaderSize(io.TeeReader(archive, h), 32<<10)
-	data, err := readBundleClient(&io.LimitedReader{R: stream, N: bundleLimit})
+	data, err := readBundleRunner(&io.LimitedReader{R: stream, N: bundleLimit})
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func bundledClient(archive, checksum io.Reader) ([]byte, error) {
 	return data, nil
 }
 
-func readBundleClient(stream *io.LimitedReader) ([]byte, error) {
+func readBundleRunner(stream *io.LimitedReader) ([]byte, error) {
 	const block = 512
 	target := strings.TrimPrefix(client, "/")
 	files := tar.NewReader(stream)
@@ -49,44 +49,44 @@ func readBundleClient(stream *io.LimitedReader) ([]byte, error) {
 			// archive/tar also returns EOF for a missing end marker. The
 			// exported image must end with two complete zero blocks.
 			if data == nil || before-stream.N < 2*block {
-				return nil, errBundleClient
+				return nil, errBundleRunner
 			}
 			break
 		}
 		if err != nil {
-			return nil, errBundleClient
+			return nil, errBundleRunner
 		}
 		name := strings.TrimSuffix(header.Name, "/")
 		if name != path.Clean(name) || path.IsAbs(name) || name == ".." ||
 			strings.HasPrefix(name, "../") || strings.ContainsAny(name, "\\\x00") ||
 			strings.HasPrefix(name, target+"/") ||
 			strings.HasPrefix(target, name+"/") && header.Typeflag != tar.TypeDir {
-			return nil, errBundleClient
+			return nil, errBundleRunner
 		}
 		if header.Typeflag == tar.TypeGNUSparse {
-			return nil, errBundleClient
+			return nil, errBundleRunner
 		}
 		for key := range header.PAXRecords {
 			if strings.HasPrefix(key, "GNU.sparse.") {
-				return nil, errBundleClient
+				return nil, errBundleRunner
 			}
 		}
 		if name != target {
 			// Consume the body here so the next header's byte count
 			// includes only padding and the header itself.
 			if _, err := io.Copy(io.Discard, files); err != nil {
-				return nil, errBundleClient
+				return nil, errBundleRunner
 			}
 			continue
 		}
 		if data != nil || header.Name != target || header.Typeflag != tar.TypeReg ||
 			header.Linkname != "" || header.Uid != 0 || header.Gid != 0 || header.Mode != 0o755 ||
-			header.Size <= 0 || header.Size > clientLimit {
-			return nil, errBundleClient
+			header.Size <= 0 || header.Size > runnerLimit {
+			return nil, errBundleRunner
 		}
 		data = make([]byte, header.Size)
 		if _, err := io.ReadFull(files, data); err != nil {
-			return nil, errBundleClient
+			return nil, errBundleRunner
 		}
 	}
 
@@ -99,7 +99,7 @@ func readBundleClient(stream *io.LimitedReader) ([]byte, error) {
 			return data, nil
 		}
 		if err != nil || padding != [block]byte{} {
-			return nil, errBundleClient
+			return nil, errBundleRunner
 		}
 	}
 }

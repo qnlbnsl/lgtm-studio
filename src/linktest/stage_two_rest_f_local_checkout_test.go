@@ -38,9 +38,9 @@ jobs:
 // the checkout's folder, which no run may reach. A run of a file whose checkout names a ref, fetch-depth 0
 // and a token passes without a GitHub token and without a fetch. Its next step reads a file that only the
 // run's commit holds, sees that commit as HEAD, and sees the repository as the remote's owner/name, not
-// the client's fallback of local/ and the folder's name.
+// the runner's fallback of local/ and the folder's name.
 //
-// The check starts a server and a client and runs the pinned runner once, so it can take longer than 20
+// The check starts a server and a runner and runs the pinned agent runner once, so it can take longer than 20
 // seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestFCheckoutUsesTheLocalWorktree(t *testing.T) {
 	t.Parallel()

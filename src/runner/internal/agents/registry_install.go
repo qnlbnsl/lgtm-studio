@@ -89,7 +89,7 @@ func registryPlatform() string {
 }
 
 // registryAccountRuntime keeps a native account with its original executable on
-// every client. Older documents belong to the registry distribution.
+// every runner. Older documents belong to the registry distribution.
 type registryAccountRuntime struct {
 	launch adapterLaunch
 	native bool
@@ -179,7 +179,7 @@ func (r *Runner) registryLaunch(ctx context.Context, entry registryEntry) (adapt
 		base.RegistryEnv = dist.Env
 		return base, nil
 	}
-	return base, errors.New("This client has no runtime for the agent's published distributions.")
+	return base, errors.New("This runner has no runtime for the agent's published distributions.")
 }
 
 func registryBinary(ctx context.Context, cache string, entry registryEntry, dist registryPackage) (adapterLaunch, error) {
@@ -226,7 +226,7 @@ func registryMember(name string) (string, error) {
 	return name, nil
 }
 
-// The package runtimes are owned by Studio. A fresh client never depends on a
+// The package runtimes are owned by Studio. A fresh runner never depends on a
 // system npm installation or on packages from the owner's home.
 func (r *Runner) registryPackageRuntime(ctx context.Context, name string) (adapterLaunch, error) {
 	cache, err := privateHarnessFolder(filepath.Join(r.opts.StateDir, "registry"))

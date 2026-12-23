@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create } from '@bufbuild/protobuf';
 import { AgentService, PermissionLevel } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { RunMode } from '@lgtm/api/harness_settings';
 import { CreateProjectRequestSchema, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -12,18 +12,18 @@ import { serveWebsite, test } from './support/repository-server';
 
 // Sprint 10, item W10-2: New project offers the five permission levels of the lead, with "Automatic review" first chosen.
 const exact = { exact: true };
-const machine = { id: 'level-machine', name: 'Level machine', state: ClientState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
-const folder = { id: 'level-folder', clientId: machine.id, resolvedPath: '/checkouts/level' };
+const machine = { id: 'level-machine', name: 'Level machine', state: RunnerState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
+const folder = { id: 'level-folder', runnerId: machine.id, resolvedPath: '/checkouts/level' };
 const repository = { id: 'level-repo', name: 'Level checkout', mainBranch: 'main', folders: [folder] };
 const choice = {
-  id: machine.id + '-claude', clientId: machine.id, harness: 'claude',
+  id: machine.id + '-claude', runnerId: machine.id, harness: 'claude',
   signInId: '11111111-1111-4111-8111-111111111111',
   result: { case: 'description' as const, value: { signedIn: true, cut: true, models: [], defaultModelEfforts: [] } },
 };
 const levels = ['Read only', 'Ask before every change', 'Edit files without asking', 'Automatic review', 'Full access'];
 
 async function peer(pageOrigin: string) {
-  const machines = controlledAgentWatch(ClientService.method.watchClients);
+  const machines = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -39,7 +39,7 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{
           id: choice.signInId, harness: 'claude', name: 'Personal', enabled: true, hasToken: true,
-          machines: [{ clientId: machine.id, state: SignInMachineState.WORKS, preferred: true }],
+          machines: [{ runnerId: machine.id, state: SignInMachineState.WORKS, preferred: true }],
         }] } } };
         await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
       });
@@ -70,7 +70,7 @@ async function openNewProject(page: Page, rig: { web: string; peer: Awaited<Retu
   await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); }, rig.peer.origin);
   await page.goto(rig.web + '/#/machines');
   await expect.poll(() => Object.values(rig.peer.watches).every((watch) => watch.attempts.length > 0)).toBe(true);
-  rig.peer.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  rig.peer.machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   rig.peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   rig.peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [] } } });
   rig.peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
@@ -92,7 +92,7 @@ levelTest('New project offers the five levels and sends the chosen one', async (
   await dialog(page).getByRole('button', { name: 'Create project', ...exact }).click();
   await expect.poll(() => rig.peer.makeProject.calls.length).toBe(1);
   expect(rig.peer.makeProject.calls[0]!.body).toEqual(create(CreateProjectRequestSchema, {
-    clientId: machine.id, repositoryId: repository.id, goal: 'Build the level.', harness: 'claude',
+    runnerId: machine.id, repositoryId: repository.id, goal: 'Build the level.', harness: 'claude',
     permissionLevel: PermissionLevel.FULL_ACCESS, runMode: RunMode.ACP, signInId: choice.signInId,
   }));
 });

@@ -17,7 +17,7 @@ import (
 // design.md, "How part 6 is proven done"). The fixture is in sign_ins_fixture_test.go.
 //
 // The checks act through the calls that the website makes; the browser specs of s2-signin-web
-// cover the pages themselves. Each check builds the real client and the stand-in once, which takes
+// cover the pages themselves. Each check builds the real runner and the stand-in once, which takes
 // most of its time on a loaded host, and then runs two or more machines and several starts, so
 // each takes longer than 20 seconds.
 
@@ -29,7 +29,7 @@ const (
 // G1. A Claude Code sign-in reaches every machine. Two machines run the scripted Claude Code, and
 // neither has a sign-in of its own. The owner adds a sign-in, and both machines show "Works". A
 // lead starts on each with the token in CLAUDE_CODE_OAUTH_TOKEN and a CLAUDE_CONFIG_DIR inside the
-// client's state folder. No record holds any form of the token.
+// runner's state folder. No record holds any form of the token.
 //
 // The second half is the server's part of G6: a machine's details count the sign-ins of each
 // harness that work there, from the states that the watch of sign-ins shows.
@@ -97,7 +97,7 @@ func TestSignInReachesEveryMachine(t *testing.T) {
 		count := 0
 		for _, signIn := range signInsOf(t, f.signIns) {
 			for _, machine := range signIn.GetMachines() {
-				if signIn.GetHarness() == "claude" && machine.GetClientId() == m.id && machine.GetState() == works {
+				if signIn.GetHarness() == "claude" && machine.GetRunnerId() == m.id && machine.GetState() == works {
 					count++
 				}
 			}
@@ -119,7 +119,7 @@ func TestSignInReachesEveryMachine(t *testing.T) {
 
 // G2. The owner's Claude Code folder stays apart. After a turn of a lead, the owner's .claude is
 // unchanged, and the agent's own folder holds its conversation. A resume continues it, also after
-// the client is replaced by a newer build. A description leaves no folder behind.
+// the runner is replaced by a newer build. A description leaves no folder behind.
 func TestSignInOwnerFolderStaysApart(t *testing.T) {
 	t.Parallel()
 	f := newSignInFixture(t)
@@ -160,13 +160,13 @@ func TestSignInOwnerFolderStaysApart(t *testing.T) {
 	f.idle(t, lead, "the resumed lead")
 	requireResumed(t, studio, resumed, "sign-in-session-"+first)
 
-	// The client is replaced by a newer build on the same state folder, and the resume still finds
+	// The runner is replaced by a newer build on the same state folder, and the resume still finds
 	// the conversation (rule 61).
 	f.stop(t, lead)
 	studio.run.stop(t)
 	studio.opts.Version = "0.0.1-linktest"
-	studio.run = startClient(t, studio.opts)
-	waitForClient(t, f.page, studio.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	studio.run = startRunner(t, studio.opts)
+	waitForClient(t, f.page, studio.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	before = studio.startCount()
 	f.resume(t, lead)
 	updated, _ := studio.latestStart(t, lead, before)

@@ -14,7 +14,7 @@ import (
 
 // The checks M1 and M2 of sprint 6: a message steers a running turn.
 //
-// Each case starts a server, a client and the stand-in, and waits for no limit of the product.
+// Each case starts a server, a runner and the stand-in, and waits for no limit of the product.
 func TestSprintSixSteering(t *testing.T) {
 	t.Parallel()
 	t.Run("RunningTurn", parallel(testSprintSixSteerRunningTurn))
@@ -30,7 +30,7 @@ func (s *sprintSixFixture) workingOn(t *testing.T, agentID string, turn uint64) 
 	})
 }
 
-// steersSent counts the Steer commands for an agent that the server sent toward the client.
+// steersSent counts the Steer commands for an agent that the server sent toward the runner.
 func (s *sprintSixFixture) steersSent(agentID string) int {
 	s.upstream.mu.Lock()
 	defer s.upstream.mu.Unlock()
@@ -170,8 +170,8 @@ func testSprintSixHeldWithoutSteering(t *testing.T) {
 			t.Fatalf("A message to the working lead did not join its running turn (%s).", connect.CodeOf(err))
 		}
 	}
-	// Both messages reach the client while the turn still runs, so the runner holds them.
-	waitFor(t, sprintSixWait, "both messages to be sent to the client", func() bool { return f.steersSent(lead) == len(messages) })
+	// Both messages reach the runner while the turn still runs, so the agent supervisor holds them.
+	waitFor(t, sprintSixWait, "both messages to be sent to the runner", func() bool { return f.steersSent(lead) == len(messages) })
 	f.release(t, start, "release")
 
 	items := f.waitThread(t, lead, "the answers to both held messages", func(items []*webv1.ThreadItem) bool {

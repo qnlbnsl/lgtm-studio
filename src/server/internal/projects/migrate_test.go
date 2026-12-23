@@ -364,16 +364,16 @@ func seedProjectUpgrade(t *testing.T, s *store.Store) func() {
 	}
 
 	service := machines.NewService(s, nil, registry, nil)
-	approve := func() *connect.Request[webv1.ApproveClientRequest] {
-		req := connect.NewRequest(&webv1.ApproveClientRequest{Id: machine.ID, Name: "Machine at approval"})
+	approve := func() *connect.Request[webv1.ApproveRunnerRequest] {
+		req := connect.NewRequest(&webv1.ApproveRunnerRequest{Id: machine.ID, Name: "Machine at approval"})
 		req.Header().Set(store.RequestKeyHeader, "projects-upgrade-approval")
 		return req
 	}
-	saved, err := service.ApproveClient(ctx, approve())
-	if err != nil || saved.Msg.GetClient().GetName() != "Machine at approval" {
+	saved, err := service.ApproveRunner(ctx, approve())
+	if err != nil || saved.Msg.GetRunner().GetName() != "Machine at approval" {
 		t.Fatal("The prior server could not save the ordinary Machines reply.")
 	}
-	if _, err := service.RenameClient(ctx, connect.NewRequest(&webv1.RenameClientRequest{
+	if _, err := service.RenameRunner(ctx, connect.NewRequest(&webv1.RenameRunnerRequest{
 		Id: machine.ID, Name: "Machine after approval",
 	})); err != nil {
 		t.Fatal("The prior server could not change the machine after saving the approval reply.")
@@ -384,7 +384,7 @@ func seedProjectUpgrade(t *testing.T, s *store.Store) func() {
 		if err := auth.NewSessions(s, password).Check(ctx, verifier); err != nil {
 			t.Fatal("The live session from the prior server could not be verified.")
 		}
-		got, err := service.ApproveClient(ctx, approve())
+		got, err := service.ApproveRunner(ctx, approve())
 		if err != nil || !proto.Equal(got.Msg, saved.Msg) {
 			t.Fatal("The ordinary Machines replay did not return the original approval reply.")
 		}

@@ -30,7 +30,7 @@ func (c *signInCallerDouble) GetSignIn(_ context.Context, id string) (*linkv1.Ge
 const signInAppTestID = "4b1e0c55-2d6f-4a8e-9c1d-1f2e3a4b5c6d"
 
 // TestFetchedSignInIsMaskedFirst checks rules 32 and 74 of stage 2, part 6: the output filter masks
-// a token that the client fetched, in every form that secretForms makes, before the runner holds it.
+// a token that the runner fetched, in every form that secretForms makes, before the agent supervisor holds it.
 func TestFetchedSignInIsMaskedFirst(t *testing.T) {
 	t.Parallel()
 	token := strings.Join([]string{"planted", "server", "token"}, "-")
@@ -68,7 +68,7 @@ func TestFetchedSignInIsMaskedFirst(t *testing.T) {
 	}
 }
 
-// TestRunnerGetsTheSignInCaller checks that the runner of a client with calls beside the stream
+// TestRunnerGetsTheSignInCaller checks that the agent supervisor of a runner with calls beside the stream
 // fetches its sign-ins through the filter.
 func TestRunnerGetsTheSignInCaller(t *testing.T) {
 	t.Parallel()
@@ -80,7 +80,7 @@ func TestRunnerGetsTheSignInCaller(t *testing.T) {
 		t.Fatalf("the runner's sign-in caller is %T, want the filtered caller of the link", settings.SignIns)
 	}
 	if settings := runnerOptions(&link.RunOptions{Filter: filter}, Options{Getenv: getenv}, t.TempDir()); settings.SignIns != nil {
-		t.Error("a client without calls beside the stream gave its runner a sign-in caller")
+		t.Error("a runner without calls beside the stream gave its runner a sign-in caller")
 	}
 }
 

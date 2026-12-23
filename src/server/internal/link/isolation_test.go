@@ -74,7 +74,7 @@ func TestIsolationFactsBounds(t *testing.T) {
 	}
 }
 
-// TestIsolationReportReasons checks that the client's reasons of part 12 reach the Agents part:
+// TestIsolationReportReasons checks that the runner's reasons of part 12 reach the Agents part:
 // isolation unavailable and the memory limit on a failed start, and the memory limit on an end.
 func TestIsolationReportReasons(t *testing.T) {
 	t.Parallel()
@@ -149,10 +149,10 @@ func TestIsolationStoredFromFacts(t *testing.T) {
 	if !machine.IsolationWorks() {
 		t.Error("A working probe must make the machine's isolation work.")
 	}
-	want := &lgtmv1.ClientIsolation{
-		Kind: lgtmv1.ClientIsolationKind_CLIENT_ISOLATION_KIND_BUBBLEWRAP, State: lgtmv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS,
+	want := &lgtmv1.RunnerIsolation{
+		Kind: lgtmv1.RunnerIsolationKind_RUNNER_ISOLATION_KIND_BUBBLEWRAP, State: lgtmv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_WORKS,
 		Version: proto.String("0.11.0"), NestedHarnesses: []string{"codex"}, ProbedAt: timestamppb.New(probed),
-		Limits: &lgtmv1.ClientIsolationLimits{MemoryMax: 8 << 30, MemoryHigh: 6 << 30, CpuQuotaPercent: 300},
+		Limits: &lgtmv1.RunnerIsolationLimits{MemoryMax: 8 << 30, MemoryHigh: 6 << 30, CpuQuotaPercent: 300},
 	}
 	if got := machines.Project(machine).GetIsolation(); !proto.Equal(got, want) {
 		t.Errorf("The Machines page shows the isolation %v, want %v.", got, want)
@@ -174,7 +174,7 @@ func TestIsolationStoredFromFacts(t *testing.T) {
 	refused := &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_REFUSED}
 	requireEvent(t, f, m.ID, s.ID, &linkv1.Event{Number: 4,
 		Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Linux", Cores: 2, Isolation: refused}}}, 4, true)
-	if read().IsolationWorks() || machines.Project(read()).GetIsolation().GetState() != lgtmv1.ClientIsolationState_CLIENT_ISOLATION_STATE_REFUSED {
+	if read().IsolationWorks() || machines.Project(read()).GetIsolation().GetState() != lgtmv1.RunnerIsolationState_RUNNER_ISOLATION_STATE_REFUSED {
 		t.Error("A refused probe must replace the working one.")
 	}
 
@@ -191,7 +191,7 @@ func TestIsolationStoredFromFacts(t *testing.T) {
 		State: linkv1.IsolationState_ISOLATION_STATE_WORKS}
 	requireEvent(t, f, m.ID, s.ID, older, 6, true)
 	if read().LastIsolation().GetCodexExternalSandbox() {
-		t.Error("An older client's probe must clear the previous external isolation capability.")
+		t.Error("An older runner's probe must clear the previous external isolation capability.")
 	}
 }
 

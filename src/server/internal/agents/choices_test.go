@@ -151,7 +151,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		machine := f.machine(t)
-		pending := &webv1.HarnessChoice{Id: recordsID(t), ClientId: machine, Harness: "claude"}
+		pending := &webv1.HarnessChoice{Id: recordsID(t), RunnerId: machine, Harness: "claude"}
 		savedChoiceDouble(t, f, pending, true, nil)
 		command := storetest.Scalar[string](t, f.observer, "SELECT describe_command_id FROM harness_choices WHERE id = $1", pending.GetId())
 		description := scriptedCutDescription(t)
@@ -228,7 +228,7 @@ func readScriptedChoice(t *testing.T, f *leadRecordsFixture, machine string, pre
 	if proto.Unmarshal(result, &choice) != nil {
 		t.Fatal("The stored website choice could not be decoded.")
 	}
-	choice.Id, choice.ClientId, choice.Harness = id, machine, "claude"
+	choice.Id, choice.RunnerId, choice.Harness = id, machine, "claude"
 	return &choice
 }
 

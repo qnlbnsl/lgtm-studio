@@ -21,7 +21,7 @@ import (
 )
 
 // This file builds the private network of each agent on Linux (stage 2, part 12, sprint B, rules 52
-// to 57). Bubblewrap gives the sandbox its own network namespace, and the client joins pasta to it
+// to 57). Bubblewrap gives the sandbox its own network namespace, and the runner joins pasta to it
 // before the sandbox's first program runs. Pasta forwards no port in either direction and maps no
 // address to the machine's loopback, so outbound connections leave through the machine's network as
 // connections of the owner's user, and the machine's loopback services stay unreachable.
@@ -39,7 +39,7 @@ const resolvConfName = "resolv.conf"
 // pastaTimeout bounds pasta's set-up of a namespace. Pasta forks into the background after it.
 const pastaTimeout = 10 * time.Second
 
-// ChoosePasta returns the pasta that the client runs, when it exists and is owned by root in a
+// ChoosePasta returns the pasta that the runner runs, when it exists and is owned by root in a
 // folder that only root can change (rule 54). Empty means SystemPasta.
 func ChoosePasta(path string) (string, bool) {
 	if path == "" {
@@ -80,7 +80,7 @@ type network struct {
 
 // UsePrivateNetwork gives the plan its own network namespace with pasta joined to it (rule 52), and
 // shows the resolver file of the private network over the machine's. It refuses a pasta that the
-// client does not trust. A plan without it shares the machine's network (rules 24 and 57).
+// runner does not trust. A plan without it shares the machine's network (rules 24 and 57).
 func (p *Plan) UsePrivateNetwork(pasta string) error {
 	if p.net != nil {
 		return errors.New("sandbox: the plan already has a private network")
@@ -173,7 +173,7 @@ func (p *Plan) PrivateNetwork() bool { return p != nil && p.net != nil }
 
 // JoinNetwork waits in the background for the sandbox of the plan to start, joins pasta to its
 // network namespace, and then lets the sandbox's first program run. When pasta fails, it ends the
-// sandbox, so that no program runs in a namespace that the client did not set up. The channel
+// sandbox, so that no program runs in a namespace that the runner did not set up. The channel
 // receives the outcome once. A plan without a private network returns nil.
 //
 // The caller calls it after Wrap and starts the command before it closes the plan.
@@ -328,7 +328,7 @@ func resolvedTarget(path string) string {
 }
 
 // probePrivateNetwork runs the two checks of rule 55 in a sandbox with a private network: a
-// connection to a loopback port that the client opened outside fails, also through the gateway
+// connection to a loopback port that the runner opened outside fails, also through the gateway
 // address, and a name lookup succeeds (rule 56).
 func probePrivateNetwork(ctx context.Context, program string, opts ProbeOptions) (State, string) {
 	pasta, ok := ChoosePasta(opts.Pasta)
@@ -367,7 +367,7 @@ func gatewayAddresses() []string {
 			continue
 		}
 		// The table holds the address in the byte order of the machine, which is little-endian
-		// on every platform that the client supports.
+		// on every platform that the runner supports.
 		out = append(out, net.IPv4(raw[3], raw[2], raw[1], raw[0]).String())
 	}
 	return out

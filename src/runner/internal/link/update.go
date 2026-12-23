@@ -18,51 +18,51 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/transport"
 )
 
-var errClientUpdated = errors.New("server-authorized client update installed")
-var errUpdateFailed = errors.New("could not install the client release selected by the server")
+var errRunnerUpdated = errors.New("server-authorized runner update installed")
+var errUpdateFailed = errors.New("could not install the runner release selected by the server")
 
-type managedClient struct {
+type managedRunner struct {
 	path, artifact string
 	digest         []byte
 	file           os.FileInfo
 }
 
-func currentManagedClient() managedClient {
+func currentManagedRunner() managedRunner {
 	path := os.Getenv("LGTM_MANAGED_RUNNER")
 	if path == "" || !filepath.IsAbs(path) {
-		return managedClient{}
+		return managedRunner{}
 	}
 	exe, err := os.Executable()
 	if err != nil || exe != path {
-		return managedClient{}
+		return managedRunner{}
 	}
 	artifact := "lgtm-runner-" + runtime.GOOS + "-" + runtime.GOARCH
 	if !runnerupdate.ValidArtifact(artifact) {
-		return managedClient{}
+		return managedRunner{}
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return managedClient{}
+		return managedRunner{}
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err == nil && runtime.GOOS == "linux" {
 		running, statErr := os.Stat("/proc/self/exe")
 		if statErr != nil || !os.SameFile(running, info) {
-			return managedClient{}
+			return managedRunner{}
 		}
 	}
 	if err != nil || !info.Mode().IsRegular() {
-		return managedClient{}
+		return managedRunner{}
 	}
 	hash := sha256.New()
 	if _, err = io.Copy(hash, file); err != nil {
-		return managedClient{}
+		return managedRunner{}
 	}
-	return managedClient{path: path, artifact: artifact, digest: hash.Sum(nil), file: info}
+	return managedRunner{path: path, artifact: artifact, digest: hash.Sum(nil), file: info}
 }
 
-func (c managedClient) install(ctx context.Context, server enroll.Server, desired []byte) error {
+func (c managedRunner) install(ctx context.Context, server enroll.Server, desired []byte) error {
 	client, err := transport.NewHTTPClient(server.Address, server.CertificateKeySHA256)
 	if err != nil {
 		return errUpdateFailed
@@ -86,7 +86,7 @@ func (c managedClient) install(ctx context.Context, server enroll.Server, desire
 	return c.replace(res.Body, desired)
 }
 
-func (c managedClient) replace(src io.Reader, desired []byte) error {
+func (c managedRunner) replace(src io.Reader, desired []byte) error {
 	const limit = 256 << 20
 	stage, err := os.CreateTemp(filepath.Dir(c.path), ".lgtm-runner-update-*")
 	if err != nil {

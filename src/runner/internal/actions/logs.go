@@ -17,9 +17,9 @@ import (
 
 // Limits of the logs, from the rule "Logs stay on the machine".
 const (
-	// LogsFolder is the folder of the client's state folder that holds the logs of the runs.
+	// LogsFolder is the folder of the runner's state folder that holds the logs of the runs.
 	LogsFolder = "action-logs"
-	// LogLife is how long the client keeps the logs of a run after their last change.
+	// LogLife is how long the runner keeps the logs of a run after their last change.
 	LogLife = 7 * 24 * time.Hour
 	// MaxLogRead is the most bytes of one read of a log.
 	MaxLogRead = 262144
@@ -36,7 +36,7 @@ const (
 	logCutLine    = "\n[The log of this step is longer than 64 MiB, and the rest is left out.]\n"
 )
 
-// LogsRoot returns the folder of the logs in the client's state folder.
+// LogsRoot returns the folder of the logs in the runner's state folder.
 func LogsRoot(stateDir string) string { return filepath.Join(stateDir, LogsFolder) }
 
 // logPath returns the file of one step's log.

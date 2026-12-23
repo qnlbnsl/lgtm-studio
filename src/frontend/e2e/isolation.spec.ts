@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentFailureReason, AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientIsolationKind, ClientIsolationState, ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerIsolationKind, RunnerIsolationState, RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInService } from '@lgtm/api/signins';
@@ -12,28 +12,28 @@ import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
 const gibibyte = 1024n ** 3n;
-const machine = { id: 'iso-studio', name: 'Studio', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
+const machine = { id: 'iso-studio', name: 'Studio', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
 const claude = verifiedClaude(machine.id, 'Studio Claude', { models: [{ id: 'model', label: 'Fixture model' }] });
-const bubblewrap = { kind: ClientIsolationKind.BUBBLEWRAP, state: ClientIsolationState.WORKS, version: '0.11.0' };
+const bubblewrap = { kind: RunnerIsolationKind.BUBBLEWRAP, state: RunnerIsolationState.WORKS, version: '0.11.0' };
 const mac = { ...machine, id: 'iso-mac', name: 'Mac', hostsServer: false,
-  isolation: { kind: ClientIsolationKind.SEATBELT, state: ClientIsolationState.MISSING } };
-const folder = { id: 'iso-folder', clientId: machine.id, resolvedPath: '/fixture/work' };
+  isolation: { kind: RunnerIsolationKind.SEATBELT, state: RunnerIsolationState.MISSING } };
+const folder = { id: 'iso-folder', runnerId: machine.id, resolvedPath: '/fixture/work' };
 const repository = { id: 'iso-repo', name: 'Workspace', mainBranch: 'main', folders: [folder] };
 const project = { id: 'iso-project', name: 'Isolated work', kind: ProjectKind.WORK, goal: 'Build the file view.',
-  leadAgentId: 'iso-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'iso-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
   readOnlyFolders: ['~/.cargo'] };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id,
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id,
   role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const worker = { ...lead, id: 'iso-worker', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id,
   state: AgentState.FAILED, canResume: true, failure: { beforeStart: true, reason: AgentFailureReason.ISOLATION_UNAVAILABLE } };
 
 async function servePeer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const updates: { paths?: string[]; key: string | null }[] = [];
-  const starts: { clientId: string | undefined; signInId: string | undefined }[] = [];
+  const starts: { runnerId: string | undefined; signInId: string | undefined }[] = [];
   const server = await serveAgentServer({
     pageOrigin,
     tls: true,
@@ -63,8 +63,8 @@ async function servePeer(pageOrigin: string) {
         projects.attempts[0]!.send({ change: { case: 'saved', value: saved } });
         return { project: saved };
       });
-      router.rpc(ProjectService.method.createProject, ({ clientId, signInId }) => {
-        starts.push({ clientId, signInId });
+      router.rpc(ProjectService.method.createProject, ({ runnerId, signInId }) => {
+        starts.push({ runnerId, signInId });
         throw new ConnectError('Isolation unavailable on Studio', Code.FailedPrecondition);
       });
     },
@@ -85,7 +85,7 @@ const isolationTest = test.extend<{ rig: { peer: Peer; open(path: string): Promi
         const open = async (path: string) => {
           await page.goto(`${web.origin}/#${path}`);
           await expect.poll(() => [peer.clients, peer.projects, peer.agents].every((watch) => watch.attempts.length > 0)).toBe(true);
-          peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [{ ...machine, isolation: {
+          peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [{ ...machine, isolation: {
             ...bubblewrap, limits: { memoryHigh: 4n * gibibyte, memoryMax: 8n * gibibyte, cpuQuotaPercent: 300 },
           } }, mac] } } });
           peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
@@ -121,7 +121,7 @@ isolationTest('machine details follow the isolation probe and the current memory
   await expect(detail.getByText(/Seatbelt.*Missing/)).toBeVisible();
   await expect(detail.getByText('No limits', exact)).toBeVisible();
   rig.peer.clients.attempts[0]!.send({ change: { case: 'saved', value: { ...mac, isolation: {
-    ...mac.isolation, state: ClientIsolationState.REFUSED,
+    ...mac.isolation, state: RunnerIsolationState.REFUSED,
   } } } });
   await expect(detail.getByText(/Seatbelt.*Refused/)).toBeVisible();
 });
@@ -163,14 +163,14 @@ isolationTest('New project shows the server refusal with the machine name', asyn
   await rig.open('/machines');
   await expect(page.getByRole('button', { name: 'Show details for Studio', ...exact })).toBeVisible();
   rig.peer.clients.attempts[0]!.send({ change: { case: 'saved', value: { ...machine, isolation: {
-    ...bubblewrap, state: ClientIsolationState.REFUSED,
+    ...bubblewrap, state: RunnerIsolationState.REFUSED,
   } } } });
-  await page.evaluate(({ clientId, repo }) => window.lgtm.act.openDialog({ type: 'new-project', machine: clientId, repo }),
-    { clientId: machine.id, repo: repository.id });
+  await page.evaluate(({ runnerId, repo }) => window.lgtm.act.openDialog({ type: 'new-project', machine: runnerId, repo }),
+    { runnerId: machine.id, repo: repository.id });
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
   await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Start a project.');
   await expect(dialog.getByRole('button', { name: `${claude.signIn.name} (Account)`, ...exact })).toBeVisible();
   await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
-  await expect.poll(() => rig.peer.starts).toEqual([{ clientId: machine.id, signInId: claude.signIn.id }]);
+  await expect.poll(() => rig.peer.starts).toEqual([{ runnerId: machine.id, signInId: claude.signIn.id }]);
   await expect(dialog.getByText('Isolation unavailable on Studio', exact)).toBeVisible();
 });

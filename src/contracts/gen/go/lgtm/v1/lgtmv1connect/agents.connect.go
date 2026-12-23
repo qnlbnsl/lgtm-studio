@@ -156,7 +156,7 @@ type AgentServiceClient interface {
 	// "The harness is not signed in on the machine."
 	// From stage 1, an agent of an archived project returns `failed_precondition`.
 	// From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
-	// its machine and after a new client program could not keep it. An agent that was working then
+	// its machine and after a new runner program could not keep it. An agent that was working then
 	// resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
 	// without a turn and becomes idle again.
 	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)
@@ -490,7 +490,7 @@ type AgentServiceHandler interface {
 	// "The harness is not signed in on the machine."
 	// From stage 1, an agent of an archived project returns `failed_precondition`.
 	// From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
-	// its machine and after a new client program could not keep it. An agent that was working then
+	// its machine and after a new runner program could not keep it. An agent that was working then
 	// resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
 	// without a turn and becomes idle again.
 	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)

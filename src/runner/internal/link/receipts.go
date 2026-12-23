@@ -49,7 +49,7 @@ type receipt struct {
 	Standing        bool      `json:"standing"`
 	LastEventNumber *uint64   `json:"last_event_number"`
 	Result          []byte    `json:"result,omitempty"`
-	// Start names the start of a command of an agent. The client writes it before it hands the
+	// Start names the start of a command of an agent. The runner writes it before it hands the
 	// command to the start's keeper, and a later process uses it to ask that keeper again. Only a
 	// revision 2 receipt that is started or interrupted holds it.
 	Start string `json:"start,omitempty"`

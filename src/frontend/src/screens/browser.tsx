@@ -1,4 +1,4 @@
-// The desktop Browser opens an address. Previews shows a product running on a Studio client.
+// The desktop Browser opens an address. Previews shows a product running on a Studio runner.
 // A preview is a command that a machine runs in a worktree. The server passes the product's
 // pages on, so the owner sees the product from any device. The page comes through the contract
 // only; see src/contracts/proto/lgtm/v1/preview.proto.
@@ -70,7 +70,7 @@ const startPreview = (scope: server.SessionScope | null, id: string) => keyedCal
 const stopPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o), 'start-preview:' + id);
 const removePreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'remove-preview:' + id, (c, o) => c.previews.removePreview({ id }, o));
 function savePreview(scope: server.SessionScope | null, p: { id?: string; projectId: string; name: string; command: string; port: number; machineId: string }) {
-  const request = { id: p.id ?? '', ...placeOf(p.projectId), name: p.name, command: p.command, port: p.port, clientId: p.machineId };
+  const request = { id: p.id ?? '', ...placeOf(p.projectId), name: p.name, command: p.command, port: p.port, runnerId: p.machineId };
   return keyedCall(scope, 'save-preview:' + JSON.stringify(request), (c, o) => c.previews.savePreview(request, o));
 }
 // A frame on a port of its own is its own origin, so it keeps its cookie apart from the website. A frame on the

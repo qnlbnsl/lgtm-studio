@@ -425,7 +425,7 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 	var placements []md.Placement
 	for _, option := range []struct{ harness, model string }{{"codex", "gpt-6.1-sol"}, {"claude", "claude-sonnet-5-5"}} {
 		harness, model := option.harness, option.model
-		choice := &webv1.HarnessChoice{Id: recordsID(t), ClientId: f.machine, Harness: harness,
+		choice := &webv1.HarnessChoice{Id: recordsID(t), RunnerId: f.machine, Harness: harness,
 			Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "1.0.0", SignedIn: true, Levels: []webv1.PermissionLevel{levelReadOnly, levelEdit, levelAutomatic}}}}
 		savedChoiceDouble(t, f.leadRecordsFixture, choice, true, choice)
 		placements = append(placements, md.Placement{
@@ -434,7 +434,7 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 			Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}},
 		})
 	}
-	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
 		return modelpolicy.Inventory{Revision: "snapshot", Placements: placements}, nil
 	}}))
 	request := WorkerStart{

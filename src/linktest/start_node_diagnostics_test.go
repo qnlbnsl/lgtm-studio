@@ -41,7 +41,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 		})
 	})
 	if logs := f.opts.Stderr.(*diagnostics); !logs.has("Agent start refused during the account check", "") {
-		t.Fatal("The client did not log the start refusal.")
+		t.Fatal("The runner did not log the start refusal.")
 	}
 	waitFor(t, sprintSixWait, "the automatically refreshed harness choice to show the adapter refusal", func() bool {
 		ctx, cancel := fixtureContext(t, 5*time.Second)
@@ -52,7 +52,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 		}
 		defer watch.Close()
 		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == f.id && choice.GetHarness() == "claude" &&
+			return choice.GetRunnerId() == f.id && choice.GetHarness() == "claude" &&
 				choice.GetFailure() == webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING &&
 				choice.GetAdapterRefusal() == cause
 		})

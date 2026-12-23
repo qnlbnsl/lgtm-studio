@@ -13,7 +13,7 @@ type folderConfigEntry struct {
 	value *string
 }
 
-// parseFolderConfig reads a Git configuration file inside the client, so that a credential in
+// parseFolderConfig reads a Git configuration file inside the runner, so that a credential in
 // the file never reaches the memory of another process. It follows the rules of Git's own
 // reader in config.c and refuses every file that Git refuses. It also refuses a file with a NUL
 // byte, which Git would read in its own odd way. Includes are not followed; an include is an

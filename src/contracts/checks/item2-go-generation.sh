@@ -11,8 +11,8 @@ cd "$ROOT" || exit 1
 
 CONTRACT="pnpm --filter ./src/contracts"
 
-[ -f src/contracts/gen/go/lgtm/v1/lgtmv1connect/clients.connect.go ] && pass "the generated Connect file for clients exists" || fail "the generated Connect file for clients exists"
-for f in clients map preview session; do
+[ -f src/contracts/gen/go/lgtm/v1/lgtmv1connect/runners.connect.go ] && pass "the generated Connect file for runners exists" || fail "the generated Connect file for clients exists"
+for f in runners map preview session; do
   grep -q 'option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";' "src/contracts/proto/lgtm/v1/$f.proto" \
     && pass "$f.proto has the go_package option" || fail "$f.proto has the go_package option"
 done

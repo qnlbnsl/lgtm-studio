@@ -57,7 +57,7 @@ export function useSuperChatView(s: State, attachment: Attachment | undefined, s
           { signal: scope.signal, timeoutMs: 3000 });
         previous = key;
         if (result.toolReady) tool = result.windows ? 'cmd' : 'posix';
-      } catch { /* An older client or server can still open a normal shell. */ }
+      } catch { /* An older runner or server can still open a normal shell. */ }
       sending = false;
       if (stopped || !scope.isCurrent() || !attachment.acceptsInput() || attachment.attachId !== attachId) return;
       const command = current.current.takeCommand(tool);

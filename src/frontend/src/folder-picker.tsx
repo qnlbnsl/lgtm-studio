@@ -8,7 +8,7 @@ import { captureSession, expireSession, type SessionScope } from './server/sync'
 import { folderFailure, folderScanRefusal, listFolders } from './server/folders';
 import { t } from './texts';
 
-/** Browses only the opened folder on the chosen client. ListFolders already marks Git repositories. */
+/** Browses only the opened folder on the chosen runner. ListFolders already marks Git repositories. */
 export function FolderPickerDialog({ title, machine, initialPath, onPick, onClose, scope: supplied }: {
   title: string; machine: Machine | undefined; initialPath?: string;
   onPick(path: string): Promise<string> | string; onClose(): void; scope?: SessionScope | null;

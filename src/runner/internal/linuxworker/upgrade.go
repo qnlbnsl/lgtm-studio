@@ -93,7 +93,7 @@ func inspectWorker(target string, run func([]string) ([]byte, error)) (Status, s
 	}
 	if old != target {
 		// A pending upgrade never authorizes a join or exposes stale routing data.
-		return Status{State: upgradeRequired, Message: "Update the installed Linux worker client to use this version of Studio."}, old, nil
+		return Status{State: upgradeRequired, Message: "Update the installed Linux worker runner to use this version of Studio."}, old, nil
 	}
 	reply.Status.Enrolled = *reply.Enrollment
 	return reply.Status, old, nil
@@ -102,7 +102,7 @@ func inspectWorker(target string, run func([]string) ([]byte, error)) (Status, s
 // Run a fixed installer in the verified distribution only. No user input,
 // token, shell command, host filesystem path or Windows environment is passed.
 func installCommand(old, target string, data []byte) ([]string, error) {
-	if !newerRelease(old, target) || len(data) == 0 || len(data) > clientLimit {
+	if !newerRelease(old, target) || len(data) == 0 || len(data) > runnerLimit {
 		return nil, errUpgrade
 	}
 	return []string{"--distribution", distribution, "--user", "root", "--cd", "/", "--exec", "/usr/bin/env", "-i",

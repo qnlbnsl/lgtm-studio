@@ -361,7 +361,7 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 			{4294967295, [3]int{8609, 8641, 8644}},
 		} {
 			payload := fixtureMessage(t, linkV3Package+arm.message, fmt.Sprintf(
-				"os: %q cores: 4294967295 memory_bytes: 18446744073709551615 client_version: %q workspace: %q agent_limit: %d repository_root: %q",
+				"os: %q cores: 4294967295 memory_bytes: 18446744073709551615 runner_version: %q workspace: %q agent_limit: %d repository_root: %q",
 				strings.Repeat("o", 64), strings.Repeat("v", 64), strings.Repeat("w", 256), tc.limit, "/"+strings.Repeat("r", 8191)))
 			inner, outer := linkV3Wrap(t, linkV3Event, arm, payload)
 			linkV3Measure(t, payload, inner, outer, tc.size)
@@ -613,7 +613,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 	t.Run("lost Welcome", func(t *testing.T) {
 		t.Parallel()
 		open := normalize(commentBefore(t, readLines(t, "link.proto"), "rpc Open("))
-		const carryover = "After a reset, when its Welcome is lost, the server carries the pending first-frame wait to the succeeding stream until it has received a qualifying client frame after that stream's Welcome. SetState retains its standing exception."
+		const carryover = "After a reset, when its Welcome is lost, the server carries the pending first-frame wait to the succeeding stream until it has received a qualifying runner frame after that stream's Welcome. SetState retains its standing exception."
 		if !strings.Contains(open, carryover) {
 			t.Error("LinkService.Open must carry the pending first-frame wait through a lost Welcome")
 		}
@@ -710,7 +710,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		agents := readLines(t, "agents.proto")
 		agentText := normalize(agents)
 		requireWrittenRules(t, "StartAgent", normalize(commentBefore(t, agents, "message StartAgent {")), [][2]string{
-			{"the client checks the saved checkout under the rule of identity and launches in the same opened directory",
+			{"the runner checks the saved checkout under the rule of identity and launches in the same opened directory",
 				`exact saved checkout[^.]*folder_target[^.]*rule of identity[^.]*launch[^.]*same opened directory`},
 			{"the rule compares the target's whole set, and an empty or unknown set is accepted",
 				`whole set of folder_target\.root_commits[^.]*empty or unknown set[^.]*accepted`},
@@ -823,7 +823,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		t.Parallel()
 		agentText := normalize(readLines(t, "agents.proto"))
 		requireWrittenRules(t, "thread output", agentText, [][2]string{
-			{"the client numbers output before TurnEnded and AgentEnded and buffers evidence before the command result",
+			{"the runner numbers output before TurnEnded and AgentEnded and buffers evidence before the command result",
 				`number[^.]*output[^.]*before[^.]*(turnended|turn end)[^.]*(agentended|agent end)[^.]*\.\s*[^.]*buffer[^.]*report[^.]*before[^.]*command result`},
 			{"the filter runs before offsets are counted",
 				`(position|offset)[^.]*(after|post.filter)[^.]*filter|filter[^.]*before[^.]*(offset|position)`},
@@ -831,7 +831,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 				`filter[^.]*before[^.]*logging[^.]*buffering`},
 			{"the filter stays active across input pieces and timer flushes preserve its pending content",
 				`filter[^.]*active[^.]*across[^.]*pieces[^.]*\.\s*[^.]*timer flush[^.]*preserv[^.]*pending|timer flush[^.]*preserv[^.]*filter[^.]*pending`},
-			{"the client batches for 300 milliseconds",
+			{"the runner batches for 300 milliseconds",
 				`300 milliseconds`},
 			{"malformed or zero display bytes are replaced before measuring",
 				`replace[^.]*zero[^.]*malformed[^.]*u\+fffd[^.]*before measur|replace[^.]*malformed[^.]*zero[^.]*u\+fffd[^.]*before measur`},
@@ -857,7 +857,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		t.Parallel()
 		folders := normalize(readLines(t, "folders.proto"))
 		requireWrittenRules(t, "repository creation", folders, [][2]string{
-			{"the client compares the expected root to the opened configured root before mutation",
+			{"the runner compares the expected root to the opened configured root before mutation",
 				`compare[^.]*expected root[^.]*opened configured root[^.]*before mutation`},
 			{"the successful folder is the exact requested direct child, on main and clean, with no first commit or origin",
 				`exact requested name[^.]*direct child[^.]*main[^.]*clean[^.]*absent first commit[^.]*origin[^.]*remote_omitted=false`},
@@ -912,9 +912,9 @@ func linkV3SizeRules(t *testing.T) {
 			`(text piece|chunk)[^.]*16,?384 bytes|16,?384.byte[^.]*(text piece|chunk)`},
 		{"the item cap is 32,768 bytes",
 			`(text item|item of text|item cap|total)[^.]*32,?768 bytes|32,?768.byte[^.]*(text item|item cap)`},
-		{"the client charges the base and cut before taking modes, default efforts, the default model and remaining models in order",
+		{"the runner charges the base and cut before taking modes, default efforts, the default model and remaining models in order",
 			`base[^.]*cut[^.]*before[^.]*recognized[^.]*permission modes[^.]*default.model efforts[^.]*default model[^.]*remaining models[^.]*adapter order`},
-		{"the client keeps the longest fitting group prefix and fitting nested effort prefix",
+		{"the runner keeps the longest fitting group prefix and fitting nested effort prefix",
 			`longest fitting prefix[^.]*next group[^.]*\.\s*[^.]*model[^.]*longest fitting effort prefix`},
 		{"choice identifiers are validated, deduplicated, and omission uses adapter defaults",
 			`invalid identifiers[^.]*first occurrence[^.]*\.\s*[^.]*\.\s*[^.]*omitted choices[^.]*adapter defaults`},

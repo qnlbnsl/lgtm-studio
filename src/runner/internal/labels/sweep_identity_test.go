@@ -191,7 +191,7 @@ func emptyTarget() *linkv1.FolderTarget {
 // TestAReplayedLabelNeverRebindsToAnotherHistory is the reconnect scenario of the narrow look at the
 // scratch sweep (issue 2033). The first commit of an attached folder is made while the server knows
 // no roots, a Scratch label binds the record to the roots observed there, and a file is archived.
-// Another repository then takes the path, and the client reconnects, so the same revision arrives
+// Another repository then takes the path, and the runner reconnects, so the same revision arrives
 // again with an empty target. The replay is refused, the binding stays, and neither the archived file
 // nor the other repository's file is moved or deleted. A restore with the empty target is refused.
 func TestAReplayedLabelNeverRebindsToAnotherHistory(t *testing.T) {

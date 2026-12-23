@@ -159,7 +159,7 @@ func ValidTestSourceHeader(header *linkv1.TestSourceHeader) bool {
 	return false
 }
 
-// ValidTestSource checks a source that the client added to run_tests.
+// ValidTestSource checks a source that the runner added to run_tests.
 func ValidTestSource(source *linkv1.TestSource) bool {
 	if source == nil || !TestTreeID.MatchString(source.GetTreeId()) ||
 		(source.Commit != nil && !testCommit.MatchString(source.GetCommit())) ||

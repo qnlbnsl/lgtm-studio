@@ -637,7 +637,7 @@ func (r *Runner) deliverCancel(ctx context.Context, l *lead, t *runnerTurn, tick
 	if !result.written {
 		return r.waitCancelEvidence(ctx, l, t)
 	}
-	// ACP asks the client to answer every request of a cancelled turn with the outcome cancelled.
+	// ACP asks the runner to answer every request of a cancelled turn with the outcome cancelled.
 	if err := l.session.cancelRequests(ctx, t.number); err != nil {
 		r.endUnansweredTurn(l, t, reasonOther)
 		return r.waitCancelEvidence(ctx, l, t)

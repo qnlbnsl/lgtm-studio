@@ -46,7 +46,7 @@ const (
 	commandMachineID = "0195977c-0000-7000-8000-000000000008"
 	commandTokenID   = "0195977c-0000-7000-8000-000000000009"
 	commandVersion   = "0.0.0-test"
-	clientUsage      = "Usage: lgtm-runner {join|run|version}\n"
+	runnerUsage      = "Usage: lgtm-runner {join|run|version}\n"
 )
 
 var commandRunIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -392,7 +392,7 @@ func seedCommandState(t *testing.T, dir string, p *commandPeer, buffered, wrongS
 	}
 	if enroll.SaveServer(f, enroll.Server{
 		Address: p.server.URL, MachineID: commandMachineID,
-		PublicKey: p.public, ClientPublicKey: credential.PublicKey(),
+		PublicKey: p.public, RunnerPublicKey: credential.PublicKey(),
 	}) != nil {
 		t.Fatal("could not save the command fixture identity")
 	}
@@ -400,11 +400,11 @@ func seedCommandState(t *testing.T, dir string, p *commandPeer, buffered, wrongS
 		path := f.Paths().Identity
 		var identity map[string]json.RawMessage
 		if json.Unmarshal(commandFile(t, path), &identity) != nil ||
-			len(identity["clientPublicKey"]) == 0 || len(identity["serverPublicKey"]) == 0 ||
-			bytes.Equal(identity["clientPublicKey"], identity["serverPublicKey"]) {
+			len(identity["runnerPublicKey"]) == 0 || len(identity["serverPublicKey"]) == 0 ||
+			bytes.Equal(identity["runnerPublicKey"], identity["serverPublicKey"]) {
 			t.Fatal("the identity fixture does not have two distinct keys")
 		}
-		identity["serverPublicKey"] = identity["clientPublicKey"]
+		identity["serverPublicKey"] = identity["runnerPublicKey"]
 		replacement, err := json.Marshal(identity)
 		if err != nil || os.WriteFile(path, replacement, 0o600) != nil {
 			t.Fatal("could not replace the saved server key as in C10")
@@ -503,7 +503,7 @@ func TestRunJoinTokenInput(t *testing.T) {
 			process := startLinkCommand(t, dir, "normal", strings.NewReader(tc.input), "join", peer.server.URL, "-")
 			process.exit(t, 2)
 			process.checkOutput(t, peer)
-			if process.stderr.text() != clientUsage || process.stdout.Len() != 0 {
+			if process.stderr.text() != runnerUsage || process.stdout.Len() != 0 {
 				t.Error("invalid token input did not produce only the fixed usage line on standard error")
 			}
 			if len(attempts) != 0 {
@@ -530,7 +530,7 @@ func TestRunJoinTokenInput(t *testing.T) {
 		}()
 		process.exit(t, 2)
 		process.checkOutput(t, peer)
-		if process.stderr.text() != clientUsage || process.stdout.Len() != 0 || len(attempts) != 0 {
+		if process.stderr.text() != runnerUsage || process.stdout.Len() != 0 || len(attempts) != 0 {
 			t.Error("oversized input did not stop at usage before enrollment or end of input")
 		}
 	})
@@ -621,7 +621,7 @@ func TestRunCommandExitStatus(t *testing.T) {
 			bad := startLinkCommand(t, dir, "normal", nil, args...)
 			bad.exit(t, 2)
 			bad.checkOutput(t, peer)
-			if bad.stdout.Len() != 0 || bad.stderr.text() != clientUsage {
+			if bad.stdout.Len() != 0 || bad.stderr.text() != runnerUsage {
 				t.Error("bad command arity did not print only the fixed usage line on standard error")
 			}
 		}
@@ -718,7 +718,7 @@ func TestRunCommandExitStatus(t *testing.T) {
 		peer.start(t)
 		dir := commandStateDir(t)
 		seedCommandState(t, dir, peer, true, false)
-		path := filepath.Join(dir, "client.db")
+		path := filepath.Join(dir, "runner.db")
 		before := commandFile(t, path)
 		p := startLinkCommand(t, dir, "commit-fault", nil, "run")
 		waitCommandPeer(t, p, welcomed)
@@ -870,7 +870,7 @@ func TestRunCommandReportsAndReconnects(t *testing.T) {
 
 	p := startLinkCommand(t, dir, "normal", nil, "run")
 	initial := waitCommandPeer(t, p, observed)
-	if initial.facts.GetClientVersion() != commandVersion || initial.facts.GetOs() == "" ||
+	if initial.facts.GetRunnerVersion() != commandVersion || initial.facts.GetOs() == "" ||
 		initial.facts.GetCores() == 0 || initial.facts.GetWorkspace() == "" || initial.facts.GetAgentLimit() == 0 {
 		t.Error("run did not report local facts with the injected version")
 	}

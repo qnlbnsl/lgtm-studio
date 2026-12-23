@@ -24,9 +24,9 @@ import (
 )
 
 // Files and images of a message, stage 2, part 8 (docs/specs/2026-12-02-conversation-extras-design.md).
-// The client fetches each file of a Prompt or a Steer from the server before it hands the command
+// The runner fetches each file of a Prompt or a Steer from the server before it hands the command
 // to the keeper, and writes it into a folder of the message outside every worktree:
-// <client state folder>/attachments/<agent>/<item>/<n><extension>. The keeper checks each file again
+// <runner state folder>/attachments/<agent>/<item>/<n><extension>. The keeper checks each file again
 // before it writes the prompt. The agent reads the folder as an additional directory of its session.
 
 const (
@@ -60,13 +60,13 @@ var errAttachmentMismatch = errors.New("An attached file does not match its mess
 // errAttachmentFolder says that the folder of a message's files could not be made private.
 var errAttachmentFolder = errors.New("The folder of the attached files could not be prepared.")
 
-// AttachmentsRoot returns the folder of every agent's attached files in a client state folder.
+// AttachmentsRoot returns the folder of every agent's attached files in a runner state folder.
 func AttachmentsRoot(stateDir string) string {
 	return filepath.Join(stateDir, attachmentsFolderName)
 }
 
 // AttachmentReader reads one part of an attachment from the server: the bytes from offset, at most
-// 1 MiB, and the whole size. The link's LinkService.ReadAttachment is the reader of the client.
+// 1 MiB, and the whole size. The link's LinkService.ReadAttachment is the reader of the runner.
 type AttachmentReader func(ctx context.Context, attachmentID string, offset uint64) ([]byte, uint64, error)
 
 // messageFiles are the files of one message in the folder of that message.
@@ -75,7 +75,7 @@ type messageFiles struct {
 	list []*linkv1.MessageAttachment
 }
 
-// attachmentsRoot is the folder of every agent's files. A keeper's runner gets its client's folder
+// attachmentsRoot is the folder of every agent's files. A keeper's agent supervisor gets its runner's folder
 // through the handoff, because its own state folder is the keeper's.
 func (r *Runner) attachmentsRoot() string {
 	if r.opts.attachmentsRoot != "" {
@@ -228,10 +228,10 @@ func privateAttachmentFolders(root, agent string) (string, error) {
 // FetchMessageFiles writes every file of a message of agent, whose thread item is item, into the
 // message's folder under root, and checks each again: its size and its SHA-256 must match the
 // message, and its type, found from its bytes by the server's rule, must match the stored type. A
-// file that is already there and matches is not fetched again, so a restart of the client fetches
+// file that is already there and matches is not fetched again, so a restart of the runner fetches
 // only a file that is missing or that does not match. A file that does not match is never left in
 // the folder. Each file is written to a temporary file of the folder and renamed into place.
-// After verification, the client tries to make a JPEG copy of each HEIC photo.
+// After verification, the runner tries to make a JPEG copy of each HEIC photo.
 func FetchMessageFiles(ctx context.Context, root, agent string, item uint64, list []*linkv1.MessageAttachment, read AttachmentReader) error {
 	if item == 0 || read == nil || !validMessageFiles(list) {
 		return errAttachmentMismatch
@@ -402,7 +402,7 @@ func promptBlocks(text string, files *messageFiles) ([]map[string]string, error)
 }
 
 // SweepAttachments removes the folder of every agent whose newest file was written more than 30 days
-// before now. The client runs it when it starts. A missing folder of attachments is not an error.
+// before now. The runner runs it when it starts. A missing folder of attachments is not an error.
 func SweepAttachments(root string, now time.Time) error {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {

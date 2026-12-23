@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func installClientDebug(args []string, opts *app.Options, stdout, stderr io.Writer) ([]string, io.Writer, io.Writer, func(), error) {
+func installRunnerDebug(args []string, opts *app.Options, stdout, stderr io.Writer) ([]string, io.Writer, io.Writer, func(), error) {
 	if len(args) == 0 || args[0] != "run" {
 		return args, stdout, stderr, func() {}, nil
 	}
@@ -24,7 +24,7 @@ func installClientDebug(args []string, opts *app.Options, stdout, stderr io.Writ
 		return nil, stdout, stderr, func() {}, err
 	}
 	if cfg != nil {
-		cfg.Build = "client-" + version
+		cfg.Build = "runner-" + version
 	}
 	p, err := debuglog.StartProcess(cfg, nil)
 	if err != nil {
@@ -77,5 +77,5 @@ func installClientDebug(args []string, opts *app.Options, stdout, stderr io.Writ
 		})
 	}
 
-	return remaining, p.Writer(stdout, "client", "stdout"), p.Writer(stderr, "client", "stderr"), p.Close, nil
+	return remaining, p.Writer(stdout, "runner", "stdout"), p.Writer(stderr, "runner", "stderr"), p.Close, nil
 }

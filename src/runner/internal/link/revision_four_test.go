@@ -38,7 +38,7 @@ func revisionFourStart() *linkv1.Command {
 func TestRevisionFourCommandShapes(t *testing.T) {
 	t.Parallel()
 	if linkRevision != linkrevision.Current {
-		t.Fatalf("the client speaks revision %d, want %d", linkRevision, linkrevision.Current)
+		t.Fatalf("the runner speaks revision %d, want %d", linkRevision, linkrevision.Current)
 	}
 	if kind, err := runnerCommandKind(revisionFourSteer()); err != nil || kind != runnerSteer {
 		t.Fatalf("a valid Steer was kind %d, error %v", kind, err)

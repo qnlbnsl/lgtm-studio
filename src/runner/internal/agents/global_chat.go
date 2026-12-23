@@ -12,13 +12,13 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
-// ValidGlobalChatStart is shared by the link, the runner and the keeper. The
+// ValidGlobalChatStart is shared by the link, the agent supervisor and the keeper. The
 // server never chooses a local path, even when continuing an existing session.
 //
 // A global chat has no checkout and no project, so it gets none of the tool sets that act on one.
 // The owner decided on 2026-12-15 that the dedicated Architecture agent is a global chat with the
 // tool set AGENT_TOOL_SET_ARCHITECTURE. That set is the only one accepted here. Its tools are
-// answered by the server, and the client reads source lines for it outside the sandbox
+// answered by the server, and the runner reads source lines for it outside the sandbox
 // (tools_architecture.go). Every other property of a global chat stays: read-only, no folder of a
 // checkout, no terminal and no agent files.
 func ValidGlobalChatStart(s *linkv1.StartAgent) bool {

@@ -74,7 +74,7 @@ func requireMode(t *testing.T, path string, want os.FileMode) {
 	}
 }
 
-// The client fetches every file of a message into the message's folder, private to the user, as
+// The runner fetches every file of a message into the message's folder, private to the user, as
 // <n><extension>, checks its size, digest and type, and fetches again only a file that is missing or
 // that does not match (s2-extras-C2).
 func TestFetchMessageFiles(t *testing.T) {
@@ -231,7 +231,7 @@ func blockTypes(blocks []map[string]string) []string {
 	return types
 }
 
-// The sweep at the client's start removes an agent's folder 30 days after its newest file was
+// The sweep at the runner's start removes an agent's folder 30 days after its newest file was
 // written, and keeps a folder with a newer file (s2-extras-C2).
 func TestSweepAttachments(t *testing.T) {
 	t.Parallel()

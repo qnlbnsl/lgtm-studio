@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// ProbeRole is the role of the client program that runs the checks inside the sandbox (rule 31).
+// ProbeRole is the role of the runner program that runs the checks inside the sandbox (rule 31).
 const ProbeRole = "sandbox-probe"
 
 // probeTimeout bounds each run of the probe when the options give no other bound.
@@ -27,12 +27,12 @@ const probeTimeout = 20 * time.Second
 // probeOK is the last line that the probe prints when every check inside passed.
 const probeOK = "sandbox-probe ok"
 
-// ProbeOptions say how the client probes its sandbox.
+// ProbeOptions say how the runner probes its sandbox.
 type ProbeOptions struct {
-	// StateFolder is the client's state folder, and Home the owner's home folder.
+	// StateFolder is the runner's state folder, and Home the owner's home folder.
 	StateFolder, Home string
-	// ClientProgram is the client program, which the probe starts with ProbeRole inside.
-	ClientProgram string
+	// RunnerProgram is the runner program, which the probe starts with ProbeRole inside.
+	RunnerProgram string
 	// SearchPath is the search path inside the probe, as an agent's.
 	SearchPath string
 	// SystemBubblewrap is the system's bubblewrap. Empty means SystemBubblewrap.
@@ -66,7 +66,7 @@ const probeLookupName = "github.com"
 // scan of harnesses may come at the same time.
 var probeMu sync.Mutex
 
-// Probe checks whether the sandbox works on this machine (rules 30 to 35): it runs the client
+// Probe checks whether the sandbox works on this machine (rules 30 to 35): it runs the runner
 // program in a sandbox with the command line of a start, and the five checks inside. Then it runs
 // Codex with the isolation policy for this platform, if installed.
 func Probe(ctx context.Context, opts ProbeOptions) Result {
@@ -121,14 +121,14 @@ type probeArgs struct {
 	Planted string
 	// Agent is the agent's folder of the probe.
 	Agent string
-	// Beside is a path beside the agent's folder. The probe writes it, and the client checks
+	// Beside is a path beside the agent's folder. The probe writes it, and the runner checks
 	// outside that the write did not reach the machine.
 	Beside string
 	// TempPlanted is the name of a file that the probe planted in the machine's /tmp.
 	TempPlanted string
 	// TempAllowed are the names in /tmp that the rows of the plan made as their mount points.
 	TempAllowed []string
-	// Loopback is a port on the machine's loopback that the client opened outside. A connection
+	// Loopback is a port on the machine's loopback that the runner opened outside. A connection
 	// to it must fail inside a private network (rule 55). Empty skips the check.
 	Loopback string
 	// Lookup is a name that must resolve inside a private network (rule 55). Empty skips it.
@@ -147,7 +147,7 @@ func (a probeArgs) list() []string {
 	return list
 }
 
-// ProbeMain runs the checks inside the sandbox. The client program calls it for ProbeRole.
+// ProbeMain runs the checks inside the sandbox. The runner program calls it for ProbeRole.
 func ProbeMain(args []string) int {
 	flags := flag.NewFlagSet(ProbeRole, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -191,7 +191,7 @@ func probeInside(a probeArgs) error {
 	if err != nil || string(data) != "probe" {
 		return errors.New("a write to the agent's folder did not read back")
 	}
-	// A write beside the agent's folder either fails here, or lands in the agent home. The client
+	// A write beside the agent's folder either fails here, or lands in the agent home. The runner
 	// checks outside that it did not reach the machine.
 	_ = os.WriteFile(a.Beside, []byte("probe"), 0o600)
 	// macOS has no private /tmp, so there the start's own temporary folder is the one that is empty
@@ -247,7 +247,7 @@ func checkNetworkInside(loopback, lookup string) error {
 }
 
 // runNetworkProbe runs the probe in a sandbox whose plan private changes, with a port that the
-// client opened on the machine's loopback, and the lookup of a name that resolves outside. It
+// runner opened on the machine's loopback, and the lookup of a name that resolves outside. It
 // passes when every check inside passed.
 func runNetworkProbe(ctx context.Context, program string, opts ProbeOptions, private func(*Plan) error) error {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -296,7 +296,7 @@ func runNetworkProbe(ctx context.Context, program string, opts ProbeOptions, pri
 	defer RemoveTempFolder(opts.StateFolder, startID)
 	plan, err := NewPlan(Spec{
 		StateFolder: opts.StateFolder, Home: opts.Home, StartID: startID, AgentFolder: agent,
-		SearchPath: opts.SearchPath, ClientProgram: opts.ClientProgram,
+		SearchPath: opts.SearchPath, RunnerProgram: opts.RunnerProgram,
 	})
 	if err != nil {
 		return err
@@ -309,7 +309,7 @@ func runNetworkProbe(ctx context.Context, program string, opts ProbeOptions, pri
 	}
 	args := probeArgs{Planted: planted, Agent: agent, Beside: beside, TempPlanted: ".lgtm-sandbox-probe-" + nonce,
 		TempAllowed: tempMountPoints(plan), Loopback: listener.Addr().String(), Lookup: lookup}
-	out, err := runInSandbox(ctx, program, plan, opts, append([]string{opts.ClientProgram, ProbeRole}, args.list()...))
+	out, err := runInSandbox(ctx, program, plan, opts, append([]string{opts.RunnerProgram, ProbeRole}, args.list()...))
 	if err != nil {
 		return err
 	}
@@ -347,14 +347,14 @@ func probeChecks(ctx context.Context, program string, opts ProbeOptions) error {
 	defer RemoveTempFolder(opts.StateFolder, startID)
 	plan, err := NewPlan(Spec{
 		StateFolder: opts.StateFolder, Home: opts.Home, StartID: startID, AgentFolder: agent,
-		SearchPath: opts.SearchPath, ClientProgram: opts.ClientProgram,
+		SearchPath: opts.SearchPath, RunnerProgram: opts.RunnerProgram,
 	})
 	if err != nil {
 		return err
 	}
 	defer plan.Close()
 	args := probeArgs{Planted: planted, Agent: agent, Beside: beside, TempPlanted: tempName, TempAllowed: tempMountPoints(plan)}
-	out, err := runInSandbox(ctx, program, plan, opts, append([]string{opts.ClientProgram, ProbeRole}, args.list()...))
+	out, err := runInSandbox(ctx, program, plan, opts, append([]string{opts.RunnerProgram, ProbeRole}, args.list()...))
 	if err != nil {
 		return err
 	}

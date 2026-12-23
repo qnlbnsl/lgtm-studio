@@ -83,7 +83,7 @@ func (h *commandHandler) onboardingKeysUnsafe(msg *linkv1.Command) bool {
 // saved. The caller holds no filter or store lock. A command over its kind's limit of running work
 // fails at once.
 func (h *commandHandler) startOnboardingCommand(ctx context.Context, attempt commandAttempt, msg *linkv1.Command, kind runnerKind, clock serverClock, admission, expiry time.Time) error {
-	if h.required == nil || kind == folderSigningKey && h.clientStateDir() == "" {
+	if h.required == nil || kind == folderSigningKey && h.runnerStateDir() == "" {
 		return h.finishCommand(ctx, attempt, outcomeUnsupported)
 	}
 	limit := map[runnerKind]int{folderScan: runningScansMax, folderList: runningListsMax, folderSigningKey: 1}[kind]
@@ -178,7 +178,7 @@ func (h *commandHandler) runList(ctx context.Context, id string, request *linkv1
 func (h *commandHandler) runSigningKey(ctx context.Context, id string, canStart func() bool, emit requiredEmitter) {
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if canStart() {
-		key, refusal := makeKey(ctx, h.clientStateDir())
+		key, refusal := makeKey(ctx, h.runnerStateDir())
 		if ctx.Err() != nil {
 			return
 		}

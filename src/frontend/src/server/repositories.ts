@@ -20,7 +20,7 @@ function toGoal({ id, title, state, projectId, note }: Repository['plan'][number
 }
 
 /** The set-up of a tracked repository while it clones, or after the clone failed. */
-export interface RepoSetupRecord { clientId: string; state: 'cloning' | 'failed'; failure: CloneFailureReason; startedAt: number }
+export interface RepoSetupRecord { runnerId: string; state: 'cloning' | 'failed'; failure: CloneFailureReason; startedAt: number }
 /** What a repository carries when the owner tracks it by its link. */
 export interface RepoTracking { tracked?: boolean; cloneLink?: string; setup?: RepoSetupRecord }
 
@@ -28,7 +28,7 @@ function trackingOf({ tracked, cloneLink, setup }: Repository): RepoTracking {
   const state = setup?.state === RepositorySetupState.CLONING ? 'cloning' : setup?.state === RepositorySetupState.FAILED ? 'failed' : undefined;
   return {
     ...(tracked && { tracked }), ...(cloneLink && { cloneLink }),
-    ...(setup && state && { setup: { clientId: setup.clientId, state, failure: setup.failure, startedAt: setup.startedAt ? timestampMs(setup.startedAt) : 0 } }),
+    ...(setup && state && { setup: { runnerId: setup.runnerId, state, failure: setup.failure, startedAt: setup.startedAt ? timestampMs(setup.startedAt) : 0 } }),
   };
 }
 
@@ -37,11 +37,11 @@ export const repoTracking = (r: Repo): RepoTracking => r as RepoTracking;
 
 function toRepo(repository: Repository, previous?: Repo): Repo {
   const folderRecords = repository.folders
-    .map(({ id, clientId, resolvedPath }) => ({ id, clientId, resolvedPath }))
+    .map(({ id, runnerId, resolvedPath }) => ({ id, runnerId, resolvedPath }))
     .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const folders = new Map<string, string>();
-  for (const { clientId, resolvedPath } of folderRecords) {
-    if (!folders.has(clientId)) folders.set(clientId, resolvedPath);
+  for (const { runnerId, resolvedPath } of folderRecords) {
+    if (!folders.has(runnerId)) folders.set(runnerId, resolvedPath);
   }
   return {
     id: repository.id,
@@ -69,7 +69,7 @@ const cloneWaiters = new Set<(state: State) => void>();
 
 /** The client accepts one clone at a time. Wait for the actual result before
  * submitting the next command, even if the owner has already opened Home. */
-export function waitForClone(scope: SessionScope, repository: Repository, clientId: string): Promise<void> {
+export function waitForClone(scope: SessionScope, repository: Repository, runnerId: string): Promise<void> {
   const previous = trackingOf(repository).setup;
   return new Promise((resolve) => {
     const finish = () => {
@@ -79,9 +79,9 @@ export function waitForClone(scope: SessionScope, repository: Repository, client
     };
     const check = (state: State) => {
       const current = state.repos.find((r) => r.id === repository.id);
-      if (!scope.isCurrent() || !current || current.folders[clientId]) return finish();
+      if (!scope.isCurrent() || !current || current.folders[runnerId]) return finish();
       const setup = repoTracking(current).setup;
-      if (setup?.clientId === clientId && setup.state === 'failed' &&
+      if (setup?.runnerId === runnerId && setup.state === 'failed' &&
           (previous?.state !== 'failed' || previous.startedAt !== setup.startedAt)) finish();
     };
     scope.signal.addEventListener('abort', finish, { once: true });
@@ -167,7 +167,7 @@ export async function readBaseBranch(scope: SessionScope, repositoryId: string, 
 /** What the owner chose for the repository agent's start. */
 export interface RepositoryAgentStart {
   ownerHarnessDefault?: boolean; signInId?: string;
-  repositoryId: string; clientId: string; goal: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel; runMode?: RunMode;
+  repositoryId: string; runnerId: string; goal: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel; runMode?: RunMode;
 }
 
 /** The frozen request that starts a repository agent, with its key. */
@@ -223,7 +223,7 @@ export async function setMainBranch(scope: SessionScope, repositoryId: string, m
  * no agent, as the owner decided on 2026-12-07, and the repository's agent starts later from the repository page.
  */
 export interface RepositorySetUp {
-  repositoryId: string; clientId: string; harness?: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel;
+  repositoryId: string; runnerId: string; harness?: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel;
   /** The new folder's name, when it is not the repository's own name. */
   name?: string;
   /** The folder that holds the new folder, when it is not the machine's repository folder. */

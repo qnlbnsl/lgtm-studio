@@ -49,11 +49,11 @@ func TestSprint5GuardJournal(t *testing.T) {
 		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "hold-sync")
-		fixture.startClient(t)
+		fixture.startRunner(t)
 		fixture.await(t, "before-sync", "the supervisor did not reach the guarded journal sync")
 		record := fixture.guardedRecord(t)
-		if fixture.has("adapter-entered") || fixture.has("client-ack") {
-			t.Error("the adapter or client received acknowledgement before the guarded record synced")
+		if fixture.has("adapter-entered") || fixture.has("runner-ack") {
+			t.Error("the adapter or runner received acknowledgement before the guarded record synced")
 		}
 		info, err := os.Stat(fixture.journal())
 		dir, dirErr := os.Stat(filepath.Dir(fixture.journal()))
@@ -74,13 +74,13 @@ func TestSprint5GuardJournal(t *testing.T) {
 		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "hold-sync")
-		fixture.startClient(t)
+		fixture.startRunner(t)
 		fixture.await(t, "before-sync", "the supervisor did not reach the guarded journal sync")
 
 		// Give a concurrent spawn time to reach both witnesses while the sync is held.
 		time.Sleep(300 * time.Millisecond)
-		if fixture.has("client-ack") {
-			t.Error("the client received acknowledgement while the guarded record sync was held")
+		if fixture.has("runner-ack") {
+			t.Error("the runner received acknowledgement while the guarded record sync was held")
 		}
 		if fixture.has("adapter-entered") {
 			t.Error("the adapter entered while the guarded record sync was held")
@@ -192,32 +192,32 @@ func TestSprint5GuardJournal(t *testing.T) {
 	})
 }
 
-// TestSprint5GuardNative starts private guard, client and adapter processes from this binary.
+// TestSprint5GuardNative starts private guard, runner and adapter processes from this binary.
 // Only the identity reuse case runs before the other subtests resume in parallel.
 func TestSprint5GuardNative(t *testing.T) {
 	// Serial. The identity reuse case must reacquire its lease without concurrent forks in this package.
-	for _, action := range []string{"adapter exits", "explicit stop", "client dies before acknowledgement", "client dies after acknowledgement", "guard dies before client"} {
+	for _, action := range []string{"adapter exits", "explicit stop", "runner dies before acknowledgement", "runner dies after acknowledgement", "guard dies before runner"} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
 			fixture := newGuardFixture(t)
-			if action == "client dies before acknowledgement" {
+			if action == "runner dies before acknowledgement" {
 				fixture.mark(t, "hold-sync")
 			}
-			if action == "adapter exits" || action == "guard dies before client" {
+			if action == "adapter exits" || action == "guard dies before runner" {
 				fixture.mark(t, "hold-termination")
 			}
-			if action == "guard dies before client" || action == "explicit stop" {
+			if action == "guard dies before runner" || action == "explicit stop" {
 				fixture.mark(t, "hold-proof-sync")
 			}
-			client := fixture.startClient(t)
-			if action == "client dies before acknowledgement" {
+			client := fixture.startRunner(t)
+			if action == "runner dies before acknowledgement" {
 				fixture.await(t, "before-sync", "the supervisor did not reach the pre-acknowledgement barrier")
 				record := fixture.guardedRecord(t)
 				fixture.crash(t, client)
 				fixture.mark(t, "allow-sync")
 				fixture.requireRecovery(t, record.GuardPID)
 				if fixture.has("adapter-entered") {
-					t.Fatal("the adapter started after the client died before acknowledgement")
+					t.Fatal("the adapter started after the runner died before acknowledgement")
 				}
 				return
 			}
@@ -255,10 +255,10 @@ func TestSprint5GuardNative(t *testing.T) {
 				}
 				fixture.mark(t, "allow-proof-sync")
 				fixture.awaitGroupProof(t)
-			case "client dies after acknowledgement":
+			case "runner dies after acknowledgement":
 				fixture.crash(t, client)
 				fixture.requireRecovery(t, adapter, child, record.GuardPID)
-			case "guard dies before client":
+			case "guard dies before runner":
 				fixture.crash(t, record.GuardPID)
 				fixture.await(t, "before-termination", "the independent supervisor did not observe the guard's exit")
 				if !fixture.live(adapter) || !fixture.live(child) || !fixture.live(record.SupervisorPID) {
@@ -355,7 +355,7 @@ func TestSprint5GuardNative(t *testing.T) {
 				t.Parallel()
 				fixture := newGuardFixture(t)
 				fixture.mark(t, "hold-termination")
-				client := fixture.startClient(t)
+				client := fixture.startRunner(t)
 				fixture.awaitStartup(t)
 				record := fixture.guardedRecord(t)
 				adapter, child := fixture.requireGroup(t, record, client)
@@ -369,14 +369,14 @@ func TestSprint5GuardNative(t *testing.T) {
 					t.Fatal("send the shutdown signal to the fixture supervisor")
 				}
 				fixture.mark(t, "probe-group")
-				fixture.await(t, "probe-finished", "the client did not check for premature group exit")
+				fixture.await(t, "probe-finished", "the runner did not check for premature group exit")
 				if !fixture.live(record.SupervisorPID) || fixture.has("before-termination") ||
 					fixture.has("probe-claimed-absence") || fixture.readRecord(t).GroupGone {
 					t.Fatal("the supervisor did not survive the shutdown signal with the group still guarded")
 				}
 				fixture.requireGroup(t, record, client)
 				fixture.crash(t, client)
-				fixture.await(t, "before-termination", "the surviving supervisor did not observe client death")
+				fixture.await(t, "before-termination", "the surviving supervisor did not observe runner death")
 				fixture.mark(t, "allow-termination")
 				fixture.requireRecovery(t, adapter, child, record.GuardPID)
 			})
@@ -387,7 +387,7 @@ func TestSprint5GuardNative(t *testing.T) {
 		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "observe-final-census")
-		client := fixture.startClient(t)
+		client := fixture.startRunner(t)
 		fixture.awaitStartup(t)
 		record := fixture.guardedRecord(t)
 		adapter, child := fixture.requireGroup(t, record, client)
@@ -435,7 +435,7 @@ func TestSprint5GuardNative(t *testing.T) {
 		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "hold-termination")
-		client := fixture.startClient(t)
+		client := fixture.startRunner(t)
 		fixture.awaitStartup(t)
 		record := fixture.guardedRecord(t)
 		adapter, child := fixture.requireGroup(t, record, client)
@@ -471,7 +471,7 @@ func TestSprint5GuardNative(t *testing.T) {
 		fixture := newGuardFixture(t)
 		guardFixtureCopyExecutable(t, fixture.path("replacement-adapter"))
 		fixture.mark(t, "hold-adapter-start")
-		fixture.startClient(t)
+		fixture.startRunner(t)
 		fixture.await(t, "before-adapter-start", "the leader did not finish hashing the launch members")
 
 		if err := os.Rename(fixture.path("replacement-adapter"), fixture.path("adapter")); err != nil {
@@ -481,13 +481,13 @@ func TestSprint5GuardNative(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
 		defer cancel()
 		if !guardFixtureWait(ctx, func() bool {
-			return fixture.has("client-rejected") || fixture.has("client-ack") || fixture.has("adapter-entered") || fixture.has("fixture-failed")
+			return fixture.has("runner-rejected") || fixture.has("runner-ack") || fixture.has("adapter-entered") || fixture.has("fixture-failed")
 		}) {
 			t.Fatal("the guard did not decide whether to start the replacement adapter")
 		}
-		if !fixture.has("client-rejected") || fixture.has("client-ack") || fixture.has("adapter-entered") {
+		if !fixture.has("runner-rejected") || fixture.has("runner-ack") || fixture.has("adapter-entered") {
 			t.Error("the guard did not refuse the adapter that replaced the hashed file")
-			if fixture.has("client-ack") || fixture.has("adapter-entered") {
+			if fixture.has("runner-ack") || fixture.has("adapter-entered") {
 				fixture.awaitStartup(t)
 				fixture.mark(t, "stop")
 				fixture.awaitGroupProof(t)
@@ -527,15 +527,15 @@ func TestSprint5GuardNative(t *testing.T) {
 		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "relative-path")
-		fixture.startClient(t)
+		fixture.startRunner(t)
 		ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
 		defer cancel()
 		if !guardFixtureWait(ctx, func() bool {
-			return fixture.has("client-rejected") || fixture.has("adapter-ready") || fixture.has("fixture-failed")
+			return fixture.has("runner-rejected") || fixture.has("adapter-ready") || fixture.has("fixture-failed")
 		}) {
 			t.Fatal("the guard did not handle a relative search path")
 		}
-		if fixture.has("client-rejected") {
+		if fixture.has("runner-rejected") {
 			if fixture.has("adapter-entered") {
 				t.Fatal("the adapter was started despite rejection of its search path")
 			}
@@ -553,7 +553,7 @@ func TestSprint5GuardNative(t *testing.T) {
 		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "check-launch")
-		fixture.startClient(t)
+		fixture.startRunner(t)
 		fixture.awaitStartup(t)
 		var entry guardFixtureAdapterEntry
 		if !fixture.read("adapter-entered", &entry) || !entry.DirectoryOK || !entry.EnvironmentOK {
@@ -564,7 +564,7 @@ func TestSprint5GuardNative(t *testing.T) {
 		fixture.awaitGroupProof(t)
 		logged, err := os.ReadFile(fixture.path("service-stderr"))
 		if err != nil || fixture.has("unexpected-output") || bytes.Contains(logged, []byte("fixture standard error")) {
-			t.Fatal("the adapter's standard error escaped into the output stream or client logs")
+			t.Fatal("the adapter's standard error escaped into the output stream or runner logs")
 		}
 	})
 
@@ -574,7 +574,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	t.Run("adapter starts with the default shutdown signals", func(t *testing.T) {
 		t.Parallel()
 		fixture := newGuardFixture(t)
-		fixture.startClient(t)
+		fixture.startRunner(t)
 		fixture.awaitStartup(t)
 		var entry guardFixtureAdapterEntry
 		if !fixture.read("adapter-entered", &entry) {
@@ -766,10 +766,10 @@ func (f guardFixture) start(t *testing.T, mode string) int {
 	cmd := exec.Command(f.path("helper"), mode)
 	cmd.Env = []string{"GORACE=atexit_sleep_ms=0"}
 	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
-	if mode == "guard-fixture-client" && f.has("check-launch") {
+	if mode == "guard-fixture-runner" && f.has("check-launch") {
 		stderr, err := os.OpenFile(f.path("service-stderr"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			t.Fatal("capture the guard fixture client's standard error")
+			t.Fatal("capture the guard fixture runner's standard error")
 		}
 		defer stderr.Close()
 		cmd.Stderr = stderr
@@ -786,10 +786,10 @@ func (f guardFixture) start(t *testing.T, mode string) int {
 	return cmd.Process.Pid
 }
 
-func (f guardFixture) startClient(t *testing.T) int {
+func (f guardFixture) startRunner(t *testing.T) int {
 	t.Helper()
 	f.writeRecord(t, f.record(t, "pending_launch"))
-	return f.start(t, "guard-fixture-client")
+	return f.start(t, "guard-fixture-runner")
 }
 
 func (f guardFixture) requireRefused(t *testing.T) {
@@ -812,15 +812,15 @@ func (f guardFixture) requireRefused(t *testing.T) {
 
 func (f guardFixture) awaitStartup(t *testing.T) {
 	t.Helper()
-	f.await(t, "client-ack", "the client did not receive guarded launch acknowledgement")
+	f.await(t, "runner-ack", "the runner did not receive guarded launch acknowledgement")
 	f.await(t, "adapter-ready", "the guard did not launch the inert adapter and child")
 }
 
 func (f guardFixture) awaitGroupProof(t *testing.T) {
 	t.Helper()
-	f.await(t, "group-proven", "the client did not receive group exit proof")
+	f.await(t, "group-proven", "the runner did not receive group exit proof")
 	if f.has("live-at-group-proof") || !f.readRecord(t).GroupGone {
-		t.Fatal("the client received group exit proof before all members were gone and proof was saved")
+		t.Fatal("the runner received group exit proof before all members were gone and proof was saved")
 	}
 }
 
@@ -829,7 +829,7 @@ func (f guardFixture) requireRecovery(t *testing.T, pids ...int) {
 	ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
 	defer cancel()
 	if err := recoverGuard(ctx, f.journal(), nil); err != nil {
-		t.Fatal("the replacement failed to recover the group after the client died")
+		t.Fatal("the replacement failed to recover the group after the runner died")
 	}
 	f.requireGone(t, pids...)
 	if !f.readRecord(t).GroupGone {
@@ -951,14 +951,14 @@ func (f guardFixture) crash(t *testing.T, pid int) {
 		case err := <-done:
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) {
-				t.Fatal("the fixture client did not exit with a crash signal")
+				t.Fatal("the fixture runner did not exit with a crash signal")
 			}
 			status, ok := exit.Sys().(syscall.WaitStatus)
 			if !ok || status.Signal() != syscall.SIGKILL {
-				t.Fatal("the fixture client did not die from its crash signal")
+				t.Fatal("the fixture runner did not die from its crash signal")
 			}
 		case <-ctx.Done():
-			t.Fatal("the fixture client was not reaped after its crash")
+			t.Fatal("the fixture runner was not reaped after its crash")
 		}
 	}
 }
@@ -980,7 +980,7 @@ func TestMain(m *testing.M) {
 	}
 	mode := os.Args[1]
 	switch mode {
-	case "agent-guard", "guard-fixture-client", "guard-fixture-adapter", "guard-fixture-child",
+	case "agent-guard", "guard-fixture-runner", "guard-fixture-adapter", "guard-fixture-child",
 		"guard-fixture-unrelated", "guard-fixture-supervisor-witness":
 	default:
 		os.Exit(runWithFixturePrograms(m))
@@ -1017,8 +1017,8 @@ func (f guardFixture) run(mode string) int {
 	switch mode {
 	case "agent-guard":
 		return f.runGuard(ctx)
-	case "guard-fixture-client":
-		return f.runClient(ctx)
+	case "guard-fixture-runner":
+		return f.runRunner(ctx)
 	case "guard-fixture-adapter":
 		return f.runAdapter(ctx)
 	case "guard-fixture-child":
@@ -1209,7 +1209,7 @@ func (f guardFixture) spec() (guardSpec, bool) {
 	}, true
 }
 
-func (f guardFixture) runClient(ctx context.Context) int {
+func (f guardFixture) runRunner(ctx context.Context) int {
 	spec, ok := f.spec()
 	if !ok {
 		f.write("fixture-failed", true)
@@ -1218,11 +1218,11 @@ func (f guardFixture) runClient(ctx context.Context) int {
 	defer spec.Directory.Close()
 	process, err := startGuard(ctx, spec)
 	if err != nil && process == nil && f.has("relative-path") {
-		f.write("client-rejected", true)
+		f.write("runner-rejected", true)
 		return 0
 	}
 	if errors.Is(err, errGuardAdapter) && process == nil && f.has("hold-adapter-start") {
-		f.write("client-rejected", true)
+		f.write("runner-rejected", true)
 		return 0
 	}
 	if err != nil || process == nil || process.Input == nil || process.Output == nil {
@@ -1231,7 +1231,7 @@ func (f guardFixture) runClient(ctx context.Context) int {
 	}
 	defer process.Input.Close()
 	defer process.Output.Close()
-	if !f.write("client-ack", true) {
+	if !f.write("runner-ack", true) {
 		return 91
 	}
 	if f.has("check-launch") {

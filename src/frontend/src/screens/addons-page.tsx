@@ -307,7 +307,7 @@ function KeyField({ addon, busy, save, remove, cancel }: {
 function AddonDetails({ addon }: { addon: Addon }) {
   const source = addon.installed?.sourceLabel || tx('addons.page.index_source');
   const where = addon.installed?.runsOn?.where ?? addon.manifest?.run?.where ?? 'browser';
-  const runsOn = where === 'machine' ? addon.installed?.runsOn?.machineName || tx('addons.shared.client_machine')
+  const runsOn = where === 'machine' ? addon.installed?.runsOn?.machineName || tx('addons.shared.runner_machine')
     : tx(where === 'server' ? 'addons.page.server' : 'addons.page.browser');
   return <PanelSection title={tx('addons.page.details')}>
     <dl>

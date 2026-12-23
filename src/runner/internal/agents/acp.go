@@ -327,7 +327,7 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 		} `json:"_meta"`
 	}
 	// terminal_output_delta gives a command's output a channel of its own, which toolMeta reads.
-	// Without it, the pinned Codex adapter sends an AIR client no output of a shell command, and the
+	// Without it, the pinned Codex adapter sends an AIR runner no output of a shell command, and the
 	// pinned Claude Code adapter sends the command's description and a Markdown console block.
 	// The capability of a form elicitation lets a harness ask the owner a question (elicitation.go).
 	// The capability session.compaction makes both pinned adapters report a compaction as

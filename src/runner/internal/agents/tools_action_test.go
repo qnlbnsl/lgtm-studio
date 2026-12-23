@@ -10,7 +10,7 @@ import (
 
 func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
 	t.Parallel()
-	const agent, start, run = "agent-worker", "start-worker", "run-client"
+	const agent, start, run = "agent-worker", "start-worker", "run-runner"
 	const path = ".github/workflows/check.yml"
 	const commit = "1234567890abcdef1234567890abcdef12345678"
 	const actionRunID = "0190a000-0000-7000-8000-000000000001"

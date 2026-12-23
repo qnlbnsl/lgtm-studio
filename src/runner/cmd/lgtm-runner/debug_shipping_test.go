@@ -14,7 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 )
 
-func TestClientDebugCapturedReportsReachSharedSession(t *testing.T) {
+func TestRunnerDebugCapturedReportsReachSharedSession(t *testing.T) {
 	t.Parallel()
 	const session = "0123456789abcdef0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "logs")
@@ -30,12 +30,12 @@ func TestClientDebugCapturedReportsReachSharedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := app.Options{}
-	args, _, _, close, err := installClientDebug([]string{"run", "--debug=" + strings.TrimPrefix(server.URL, "https://"), "--debug-pin=" + debuglog.CertificatePin(server.Certificate()), "--debug-session=" + session, "--debug-credential-file=" + credential}, &opts, io.Discard, io.Discard)
+	args, _, _, close, err := installRunnerDebug([]string{"run", "--debug=" + strings.TrimPrefix(server.URL, "https://"), "--debug-pin=" + debuglog.CertificatePin(server.Certificate()), "--debug-session=" + session, "--debug-credential-file=" + credential}, &opts, io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(args) != 1 || opts.DebugOutput == nil {
-		t.Fatal("client did not attach")
+		t.Fatal("runner did not attach")
 	}
 	opts.DebugOutput(&linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{AgentId: "agent-one", StartId: "start-one", Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: "full arbitrary output planted/+secret="}}}}}, func() ([]string, bool) { return []string{"planted/+secret="}, true })
 	close()
@@ -50,13 +50,13 @@ func TestClientDebugCapturedReportsReachSharedSession(t *testing.T) {
 	}
 }
 
-func TestClientDebugDoesNotAttachWithoutDestinationOrToHelpers(t *testing.T) {
+func TestRunnerDebugDoesNotAttachWithoutDestinationOrToHelpers(t *testing.T) {
 	// Serial. This case changes the process environment.
 	t.Setenv("LGTM_DEBUG_PIN", "invalid")
 	t.Setenv("LGTM_DEBUG_CREDENTIAL_FILE", "missing")
 	t.Setenv("LGTM_DEBUG_DESTINATION", "")
 	opts := app.Options{}
-	_, out, _, close, err := installClientDebug([]string{"run"}, &opts, io.Discard, io.Discard)
+	_, out, _, close, err := installRunnerDebug([]string{"run"}, &opts, io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestClientDebugDoesNotAttachWithoutDestinationOrToHelpers(t *testing.T) {
 	}
 	t.Setenv("LGTM_DEBUG_DESTINATION", "invalid")
 	for _, role := range []string{"version", "agent-keeper", "agent-guard"} {
-		if _, _, _, close, err := installClientDebug([]string{role}, &opts, io.Discard, io.Discard); err != nil {
+		if _, _, _, close, err := installRunnerDebug([]string{role}, &opts, io.Discard, io.Discard); err != nil {
 			t.Fatal(err)
 		} else {
 			close()

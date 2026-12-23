@@ -197,7 +197,7 @@ func (s *Service) logAttemptOutcome(a attempt, state, refusalRule string) {
 		"duration_ms", time.Since(a.startedAt).Milliseconds())
 }
 
-// SweepExpiredAttempts ends attempts whose clients never reported SignInFinished. The row change,
+// SweepExpiredAttempts ends attempts whose runners never reported SignInFinished. The row change,
 // feed entry and post-commit outcome record therefore describe the same committed end.
 func (s *Service) SweepExpiredAttempts(ctx context.Context) (int, error) {
 	ended := 0
@@ -289,7 +289,7 @@ func publicAttemptState(a attempt) lgtmv1.SignInAttemptState {
 // open.
 func publicAttempt(a attempt) *lgtmv1.SignInAttempt {
 	shown := &lgtmv1.SignInAttempt{
-		Id: a.id, ClientId: a.machineID, State: publicAttemptState(a), ExpiresAt: timestamppb.New(a.expiresAt), ErrorMessage: a.errorMessage,
+		Id: a.id, RunnerId: a.machineID, State: publicAttemptState(a), ExpiresAt: timestamppb.New(a.expiresAt), ErrorMessage: a.errorMessage,
 	}
 	if a.open && a.verificationURL != nil && a.userCode != nil {
 		shown.VerificationUrl, shown.UserCode = proto.String(*a.verificationURL), proto.String(*a.userCode)
@@ -329,7 +329,7 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		return nil, err
 	}
 	msg := req.Msg
-	id, machineID := msg.GetSignInId(), msg.GetClientId()
+	id, machineID := msg.GetSignInId(), msg.GetRunnerId()
 	if !lowerUUID.MatchString(id) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
@@ -545,7 +545,7 @@ func (s *Service) CancelMachineSignIn(ctx context.Context, req *connect.Request[
 }
 
 // The caller holds the machine and attempt locks. Retire queued starts and input
-// before asking the client to stop any program that already received its start.
+// before asking the runner to stop any program that already received its start.
 func (s *Service) cancelAttempt(ctx context.Context, tx *store.Tx, a attempt) error {
 	if err := s.endAttempt(ctx, tx, a, attemptCancelled, "", ""); err != nil {
 		return err
@@ -861,7 +861,7 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 	return s.endAttempt(ctx, tx, a, state, message, finished.GetRefusalRule())
 }
 
-// AttemptsRunChanged ends the attempts that a machine's earlier run of its client held: a new run
+// AttemptsRunChanged ends the attempts that a machine's earlier run of its runner held: a new run
 // holds none of their programs. An attempt whose BeginSignIn has not settled waits for it.
 func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.PreviousRunID != change.RunID && s.commands != nil {
@@ -1081,7 +1081,7 @@ WHERE sign_in_id = $1 AND (NOT $3 OR machine_id = $2 OR state <> 'signed_out')`,
 		}
 	}
 	if a.method == methodRegistry {
-		// The client opened a fresh ACP session using only the restored home before publishing it.
+		// The runner opened a fresh ACP session using only the restored home before publishing it.
 		// A late report from a previous check of this same revision must not undo the login.
 		if _, err := tx.Exec(ctx, `UPDATE sign_in_machines SET state='works', checked_at=clock_timestamp(),
             check_failure=0, registry_check_id=NULL, retry_count=0, retry_after=NULL

@@ -388,7 +388,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 			return nil, errInvalidReport
 		}
 		facts.Os = f.displayText(normalizeReportString(facts.GetOs()), 64)
-		facts.ClientVersion = f.displayText(normalizeReportString(facts.GetClientVersion()), 64)
+		facts.RunnerVersion = f.displayText(normalizeReportString(facts.GetRunnerVersion()), 64)
 		if f.containsSecret(facts.GetWorkspace()) {
 			facts.Workspace = ""
 		}
@@ -1195,7 +1195,7 @@ const (
 // validMessageAttachments checks the files of a Prompt or a Steer: at most 10, each with a version 7
 // UUID that no other file of the message has, a masked display name of 1 to 255 bytes without a
 // slash, a backslash or a control character, a type of 1 to 128 printable ASCII bytes, a kind, a size
-// from 1 byte to 100 MiB and a SHA-256 of 32 bytes, and at most 200 MiB together. The client checks
+// from 1 byte to 100 MiB and a SHA-256 of 32 bytes, and at most 200 MiB together. The runner checks
 // each file's bytes again when it fetches them.
 func validMessageAttachments(files []*linkv1.MessageAttachment) bool {
 	if len(files) > messageAttachmentCount {

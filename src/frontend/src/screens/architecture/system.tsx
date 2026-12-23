@@ -28,7 +28,7 @@
 // address and the browser's back and forward return to the same place, and the board offers the way back.
 //
 // The view behaves the same in every deployment mode, because the server composes it from saved graphs. In Connect the
-// repositories may live on different clients, and any of them may be offline.
+// repositories may live on different runners, and any of them may be offline.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ArchitectureCard, ArchitectureSystem } from '@lgtm/api/architecture';
 import { go, Icon, parseRoute, swap } from '../../lib';

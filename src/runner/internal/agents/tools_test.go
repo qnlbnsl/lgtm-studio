@@ -66,7 +66,7 @@ func TestToolsSessionOptions(t *testing.T) {
 	}
 	server := params.MCPServers[0]
 	if server.Name != "lgtm" || server.Type != nil || server.Command != tools.Command || !slices.Equal(server.Args, tools.Args) {
-		t.Fatalf("the MCP server is %+v, want the client's program in the role tools as a child process", server)
+		t.Fatalf("the MCP server is %+v, want the runner's program in the role tools as a child process", server)
 	}
 	if len(server.Env) != 1 || server.Env[0].Name != "LGTM_TOOLS_TICKET" || server.Env[0].Value != "${"+toolsTicketVariable+"}" {
 		t.Fatalf("the MCP server's environment is %+v, want the ticket by reference", server.Env)
@@ -315,9 +315,9 @@ func (h *mcpHarness) call(tool string, arguments map[string]any) (text string, i
 	return result.Content[0].Text, result.IsError
 }
 
-// TestToolsRelay checks the relay of item C7-1 end to end inside the client: the tool server of
-// a start speaks MCP, relays each call over the runner's socket with the start's secret, and the
-// runner sends it to the link with the agent, the start and the run of that secret. A refusal
+// TestToolsRelay checks the relay of item C7-1 end to end inside the runner: the tool server of
+// a start speaks MCP, relays each call over the agent supervisor's socket with the start's secret, and the
+// agent supervisor sends it to the link with the agent, the start and the run of that secret. A refusal
 // reaches the agent as an error. A call after the start ended never reaches the link.
 func TestToolsRelay(t *testing.T) {
 	t.Parallel()

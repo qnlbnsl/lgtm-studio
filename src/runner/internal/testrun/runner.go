@@ -29,19 +29,19 @@ type Emit func(context.Context, *linkv1.Event) (uint64, error)
 type Options struct {
 	// SandboxProgram resolves the verified system or pinned sandbox for each job.
 	SandboxProgram func(context.Context) (string, error)
-	// StateDir is the client's state folder. The runner keeps its folders under tests/ there.
+	// StateDir is the runner's state folder. The agent supervisor keeps its folders under tests/ there.
 	StateDir string
 	// DisableToolInstall restricts tool selection to existing installations.
 	DisableToolInstall bool
-	// Env is the client's environment that a test process may get, from BaseEnvironment.
+	// Env is the runner's environment that a test process may get, from BaseEnvironment.
 	Env []string
 	// SystemEnv is the environment of the runner's own helpers: Docker, systemd and the PostgreSQL
 	// programs. It holds the search path, the user's home and runtime folders, and Docker's
 	// address. A test process never sees it.
 	SystemEnv []string
-	// OS is the operating system of the legs that this runner takes, linux or macos. Empty means
-	// the one it runs on. A named system is also the one that the client reports in its facts:
-	// the paired checks make a Linux machine a runner of macOS this way.
+	// OS is the operating system of the legs that this agent supervisor takes, linux or macos. Empty means
+	// the one it runs on. A named system is also the one that the runner reports in its facts:
+	// the paired checks make a Linux machine an agent supervisor of macOS this way.
 	OS string
 	// Processors and MemoryBytes are the machine's facts.
 	Processors  int
@@ -117,7 +117,7 @@ func New(opts Options) (*Runner, error) {
 }
 
 // ReportedOS returns the operating system that the options named in place of the machine's, or
-// an empty string. The client reports it in its facts, so that the server sends this runner the
+// an empty string. The runner reports it in its facts, so that the server sends this agent supervisor the
 // legs of that system.
 func (r *Runner) ReportedOS() string {
 	if r == nil {
@@ -137,7 +137,7 @@ func (r *Runner) folder(parts ...string) string {
 	return filepath.Join(append([]string{r.opts.StateDir, "tests"}, parts...)...)
 }
 
-// Bind gives the runner the emitter of the client's reports, and reports every job that a client
+// Bind gives the agent supervisor the emitter of the runner's reports, and reports every job that a runner
 // before a restart left unfinished as interrupted (rule 47). It returns at once; the reports
 // follow when the link can number them.
 func (r *Runner) Bind(emit Emit) {
@@ -302,7 +302,7 @@ func (r *Runner) Begin(cmd *linkv1.Command, slots uint32) linkv1.CommandOutcome 
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 }
 
-// mark records a job on disk, so that a later client reports it as interrupted.
+// mark records a job on disk, so that a later runner reports it as interrupted.
 func (r *Runner) mark(id string) error {
 	if err := os.MkdirAll(r.folder("jobs"), 0o700); err != nil {
 		return err
@@ -320,9 +320,9 @@ func (r *Runner) start(j *job) {
 	})
 }
 
-// release frees the runner from a job whose work ended, before the job reports its end: a list
+// release frees the agent supervisor from a job whose work ended, before the job reports its end: a list
 // hands its prepared folder over, and a job that waited for the end starts. The record of a list
-// that keeps its folder says so, and a later client removes the folder without a report.
+// that keeps its folder says so, and a later runner removes the folder without a report.
 func (r *Runner) release(j *job) {
 	kept := j.handover
 	if kept != nil && (r.ctx.Err() != nil || os.WriteFile(r.folder("jobs", j.id), []byte(keptMarker), 0o600) != nil) {
@@ -353,7 +353,7 @@ func (r *Runner) release(j *job) {
 }
 
 // keptMarker is the content of the record of a list job that ended and keeps its folder for its
-// part. A later client removes the folder without a report.
+// part. A later runner removes the folder without a report.
 const keptMarker = "kept"
 
 // keepFor is how long a list keeps its prepared folder for its part. The server sends the part at
@@ -423,7 +423,7 @@ func (r *Runner) takeKept(spec jobSpec) *prepared {
 	return nil
 }
 
-// expire removes a kept folder that no part took in time, or when the client stops.
+// expire removes a kept folder that no part took in time, or when the runner stops.
 func (r *Runner) expire(kept *prepared) {
 	timer := time.NewTimer(keepFor)
 	defer timer.Stop()
@@ -493,7 +493,7 @@ func (r *Runner) stopLocked(j *job) {
 }
 
 // Shutdown ends every job without a report and waits for their processes and databases. Their
-// records stay, so the next client reports them as interrupted.
+// records stay, so the next runner reports them as interrupted.
 func (r *Runner) Shutdown() {
 	r.cancel()
 	r.jobs.Wait()

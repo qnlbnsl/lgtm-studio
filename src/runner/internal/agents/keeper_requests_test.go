@@ -57,7 +57,7 @@ func TestKeeperRequestsAcrossHandover(t *testing.T) {
 		t.Fatal("write the scenario of the resumed session")
 	}
 
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	if outcome := run(t, f.ctx, first, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
 		t.Fatalf("the start ended with %s", outcome)
 	}
@@ -71,13 +71,13 @@ func TestKeeperRequestsAcrossHandover(t *testing.T) {
 	f.marker(t, "first-read")
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the older client did not end: %v", err)
+		t.Fatalf("the older runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
 
 	f.build.helper, f.launch = current, resumeLaunch
-	second, cancelSecond := f.open(t, "client-run-two")
+	second, cancelSecond := f.open(t, "runner-run-two")
 	defer cancelSecond()
 	second.InventoryNumbered()
 	if err := os.WriteFile(filepath.Join(f.dir, "go"), nil, 0o600); err != nil {
@@ -115,7 +115,7 @@ func TestKeeperRequestsAcrossHandover(t *testing.T) {
 	asked = f.buffer.wait(t, f.ctx, "the request of the resumed session", func(e *linkv1.Event) bool {
 		return e.GetRequestAsked().GetTurn() == 2
 	}).GetRequestAsked()
-	if asked.GetRequest() != 2 || asked.GetRunId() != "client-run-two" || asked.GetPermission().GetCommand() != "rm -rf build" {
+	if asked.GetRequest() != 2 || asked.GetRunId() != "runner-run-two" || asked.GetPermission().GetCommand() != "rm -rf build" {
 		t.Fatalf("the request of the resumed session was reported as %v, want the number 2", asked)
 	}
 	if outcome := run(t, f.ctx, second, keeperAnswer("answer-two", 2, linkv1.RequestDecision_REQUEST_DECISION_DENY)); outcome != runnerDone {

@@ -214,7 +214,7 @@ func antigravityRevisionFolder(state string) string {
 	return filepath.Join(state, codexSignInsName, antigravityHarness+"-profiles")
 }
 
-// The revision lock also serializes a keeper marking a boundary with its client's
+// The revision lock also serializes a keeper marking a boundary with its runner's
 // upload. The locked file has no contents and sits outside every agent profile.
 func lockAntigravityRevisions(ctx context.Context, state string) (func(), error) {
 	folder := antigravityRevisionFolder(state)
@@ -326,7 +326,7 @@ func removeAntigravityRevision(state, home string) error {
 }
 
 // noteAntigravityChange records a stable complete pair at a turn or process boundary.
-// A keeper only records the digest. The linked client submits the pair.
+// A keeper only records the digest. The linked runner submits the pair.
 func noteAntigravityChange(state, home string) {
 	if home == "" {
 		return
@@ -438,7 +438,7 @@ func (r *Runner) watchAntigravitySessions() {
 	}
 }
 
-// AntigravityProfileSecrets reads only the client's private copies, never the host login.
+// AntigravityProfileSecrets reads only the runner's private copies, never the host login.
 func AntigravityProfileSecrets(state string) ([]string, error) {
 	root := filepath.Join(state, harnessHomesName)
 	entries, err := os.ReadDir(root)
@@ -704,7 +704,7 @@ func newestAntigravityPair(state, home string) (antigravityRevision, antigravity
 		return antigravityRevision{}, antigravityPair{}, nil
 	}
 	if record.Pending != ([32]byte{}) {
-		// A changed local pair keeps its original base until the client uploads it.
+		// A changed local pair keeps its original base until the runner uploads it.
 		return antigravityRevision{}, antigravityPair{}, nil
 	}
 	machine := antigravityMachineHome(state, record.SignIn)

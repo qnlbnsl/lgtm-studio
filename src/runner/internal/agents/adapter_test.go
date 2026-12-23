@@ -61,7 +61,7 @@ func TestSprint5AdapterPin(t *testing.T) {
 
 		t.Run("install_into_a_new_state_folder", func(t *testing.T) {
 			t.Parallel()
-			// The pinned bubblewrap's cache sits in the adapter cache, which a new client has not
+			// The pinned bubblewrap's cache sits in the adapter cache, which a new runner has not
 			// made when its first probe installs the pinned copy.
 			f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 			f.cache.root = filepath.Join(f.root, "adapter", "bubblewrap")

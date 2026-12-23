@@ -50,7 +50,7 @@ func TestStopOfAChangeKeepsTheCheckout(t *testing.T) {
 	}
 }
 
-// TestCloseWhenIdleWaitsForTheIdleProgram checks rule 4 on the client: CloseWhenIdle refuses a
+// TestCloseWhenIdleWaitsForTheIdleProgram checks rule 4 on the runner: CloseWhenIdle refuses a
 // page's keys at once, waits while a turn runs, and at the program's idle moment reports CLOSING
 // and then ends the start as stopped.
 func TestCloseWhenIdleWaitsForTheIdleProgram(t *testing.T) {
@@ -106,7 +106,7 @@ func TestCloseWhenIdleWaitsForTheIdleProgram(t *testing.T) {
 	}
 }
 
-// TestCloseWhenIdleKeepsABusyProgram checks rule 6 on the client: a program that is not idle within
+// TestCloseWhenIdleKeepsABusyProgram checks rule 6 on the runner: a program that is not idle within
 // the limit keeps running, the keeper reports NOT_IDLE, and a page's keys reach it again.
 func TestCloseWhenIdleKeepsABusyProgram(t *testing.T) {
 	// Serial. This case changes the shared nativeCloseLimit setting.

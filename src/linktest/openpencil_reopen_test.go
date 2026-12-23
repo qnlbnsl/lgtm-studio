@@ -12,7 +12,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// Starting the client and the stand-in agent can take more than 20 seconds on a loaded host.
+// Starting the runner and the stand-in agent can take more than 20 seconds on a loaded host.
 func TestOpenPencilReopensTheSavedCheckoutFile(t *testing.T) {
 	// Serial. This case changes the process environment.
 	t.Setenv("LGTM_OPENPENCIL_URL", "http://127.0.0.1:1")

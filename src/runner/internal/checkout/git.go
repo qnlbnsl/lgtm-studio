@@ -40,7 +40,7 @@ const (
 	messageLimit = 65536 - 1024
 )
 
-// gitEnvironment is the environment of every Git command: the client's own without Git's variables,
+// gitEnvironment is the environment of every Git command: the runner's own without Git's variables,
 // so that no setting of the process points Git at another repository, and without prompts.
 func gitEnvironment() []string {
 	env := make([]string, 0, len(os.Environ())+4)

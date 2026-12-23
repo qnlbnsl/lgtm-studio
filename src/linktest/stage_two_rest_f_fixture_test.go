@@ -26,8 +26,8 @@ import (
 )
 
 // The paired checks F1 to F5 of sprint F, Actions, of docs/specs/2026-12-02-rest-of-the-website-design.md.
-// They run the real server and the real client against a real PostgreSQL, with the stand-in harness, a real
-// Git, and the pinned runner of GitHub Actions files on the host. The client finds the runner on the search
+// They run the real server and the real runner against a real PostgreSQL, with the stand-in harness, a real
+// Git, and the pinned agent runner of GitHub Actions files on the host. The runner finds the agent supervisor on the search
 // path of the test process, as it does on a machine; no harness of the host is reachable from the agents.
 //
 // The checks choose these readings of the design:
@@ -38,8 +38,8 @@ import (
 //     website from WatchActionRuns. These checks observe the runs that the website derives them from, by the
 //     website's rules in src/frontend/src/server/actions.ts.
 //   - ActionRun has no field for who started a run. The checks read the server's record of the starter.
-//   - "A client that never takes the run" is a RunAction whose checkout the client does not hold: the relay
-//     rewrites the command's checkout, so the client refuses it at once. A command that only expires would
+//   - "A runner that never takes the run" is a RunAction whose checkout the runner does not hold: the relay
+//     rewrites the command's checkout, so the runner refuses it at once. A command that only expires would
 //     take its whole life of 2 minutes.
 
 const (
@@ -47,7 +47,7 @@ const (
 	restFFull   = ".github/workflows/full.yml"
 	restFMatrix = ".github/workflows/matrix.yml"
 	restFSlow   = ".github/workflows/slow.yml"
-	// restFPinned is the release of the runner that the client requires.
+	// restFPinned is the release of the agent supervisor that the runner requires.
 	restFPinned = "act version 0.2.82"
 	// restFRunWait bounds the wait for one run. A run of the pinned runner takes about a second; a loaded
 	// host and a queue of runs on the machine take longer.
@@ -60,7 +60,7 @@ type restFFixture struct {
 	*restAFixture
 	actions lgtmv1connect.ActionServiceClient
 	home    string
-	// untaken names an action file whose RunAction the relay sends with a checkout that the client
+	// untaken names an action file whose RunAction the relay sends with a checkout that the runner
 	// does not hold.
 	untaken atomic.Pointer[string]
 }
@@ -76,7 +76,7 @@ func restFRequireRunner(t *testing.T) {
 }
 
 // restFNodeFolder returns a private folder that holds only a copy of the host's Node.js, or nothing
-// without one. Node's own folder can also hold real harnesses, which the client's scan would start.
+// without one. Node's own folder can also hold real harnesses, which the runner's scan would start.
 func restFNodeFolder(t *testing.T, home string) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
@@ -108,7 +108,7 @@ func restFNodeFolder(t *testing.T, home string) string {
 	return dir
 }
 
-// newRestFFixture starts the server and the client as the fixture of Files and Git does. The agents'
+// newRestFFixture starts the server and the runner as the fixture of Files and Git does. The agents'
 // search path also holds the system's folders, because a step runs bash and Git.
 func newRestFFixture(t *testing.T, withAgents bool) *restFFixture {
 	return newRestFFixtureNode(t, withAgents, true)
@@ -189,7 +189,7 @@ func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture 
 		return system
 	}
 	approve(t, life.page, life.id, "Actions machine")
-	life.run = startClient(t, life.opts)
+	life.run = startRunner(t, life.opts)
 	life.leg = life.nextWelcomed(t, "the Actions machine's Welcome")
 	f.restAFixture = &restAFixture{
 		sprintSevenFixture: seven, wire: wire,
@@ -200,7 +200,7 @@ func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture 
 	}
 	f.actions = lgtmv1connect.NewActionServiceClient(httpClient, life.server.URL)
 	f.waitService(t)
-	waitForClient(t, life.page, life.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, life.page, life.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	checkout, _, _ := gitCheckout(t)
 	life.checkout = filepath.Join(life.root, "checkout")
 	if err := os.Rename(checkout, life.checkout); err != nil {
@@ -238,7 +238,7 @@ func (f *restFFixture) project(t *testing.T, goal string, kind webv1.ProjectKind
 	f.waitChoice(t)
 	waitFor(t, 45*time.Second, "the machine to accept the project", func() bool {
 		reply, err := f.projects.CreateProject(t.Context(), s1RepoKeyed(&webv1.CreateProjectRequest{
-			ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude", Kind: kind, MergeTarget: target,
+			RunnerId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude", Kind: kind, MergeTarget: target,
 		}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
@@ -444,7 +444,7 @@ func (f *restFFixture) waitForProcess(t *testing.T, runID, name string) func() {
 	}
 }
 
-// restFExplain logs, for a failed check, what the client said and what the server holds of the
+// restFExplain logs, for a failed check, what the runner said and what the server holds of the
 // commands and runs of actions.
 func restFExplain(t *testing.T, logs *diagnostics, life *lifecycleFixture) {
 	if !t.Failed() {
@@ -452,7 +452,7 @@ func restFExplain(t *testing.T, logs *diagnostics, life *lifecycleFixture) {
 	}
 	logs.mu.Lock()
 	for _, entry := range logs.entries {
-		t.Logf("The client logged %q %q %q.", entry.Message, entry.Code, entry.Remedy)
+		t.Logf("The runner logged %q %q %q.", entry.Message, entry.Code, entry.Remedy)
 	}
 	logs.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), fixtureWait(t, 5*time.Second))

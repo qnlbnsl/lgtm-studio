@@ -89,7 +89,7 @@ func kindOf(err error) linkv1.CallErrorKind {
 	return AsCallError(err).GetKind()
 }
 
-// A6: paths never leave a checkout, a folder that the client does not know is refused, and the
+// A6: paths never leave a checkout, a folder that the runner does not know is refused, and the
 // main checkout refuses a save and a commit.
 func TestPathsNeverLeaveTheCheckout(t *testing.T) {
 	t.Parallel()

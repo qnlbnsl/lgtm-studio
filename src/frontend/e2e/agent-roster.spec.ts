@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ModelRejectionCode } from '@lgtm/api/model_defaults';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService, RequestState } from '@lgtm/api/requests';
@@ -12,14 +12,14 @@ import { expect } from '@playwright/test';
 import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
-const siteMachine = { id: 'roster-machine', name: 'Project machine', state: ClientState.ONLINE };
-const workerMachine = { id: 'roster-worker-machine', name: 'Worker machine', state: ClientState.ONLINE };
-const folder = { id: 'roster-folder', clientId: siteMachine.id, resolvedPath: '/fixture/roster' };
+const siteMachine = { id: 'roster-machine', name: 'Project machine', state: RunnerState.ONLINE };
+const workerMachine = { id: 'roster-worker-machine', name: 'Worker machine', state: RunnerState.ONLINE };
+const folder = { id: 'roster-folder', runnerId: siteMachine.id, resolvedPath: '/fixture/roster' };
 const repository = { id: 'roster-repo', name: 'Roster repository', folders: [folder] };
-const project = { id: 'roster-project', name: 'Roster project', leadAgentId: 'roster-lead', repositoryId: repository.id, folderId: folder.id, clientId: siteMachine.id };
+const project = { id: 'roster-project', name: 'Roster project', leadAgentId: 'roster-lead', repositoryId: repository.id, folderId: folder.id, runnerId: siteMachine.id };
 const root = '/p/' + project.id;
 const lead = {
-  id: project.leadAgentId, projectId: project.id, clientId: siteMachine.id, role: AgentRole.PROJECT_LEAD, teamId: project.leadAgentId,
+  id: project.leadAgentId, projectId: project.id, runnerId: siteMachine.id, role: AgentRole.PROJECT_LEAD, teamId: project.leadAgentId,
   name: 'Project lead', state: AgentState.IDLE, harness: 'claude', threadRevision: 1n, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
 };
 const teamLead = (id: string, name: string) => ({
@@ -32,7 +32,7 @@ const workerBinding = { recipientAgentId: 'roster-worker', assignmentId: 'roster
   classificationRevision: 3n, assignmentResolutionId: 'roster-resolution', activeLaunchId: 'roster-launch' };
 const worker = {
   ...alpha, modelSelection: { continuationBinding: workerBinding }, id: 'roster-worker', name: 'Waiting worker', startedByAgentId: alpha.id, role: AgentRole.BUILDER,
-  clientId: workerMachine.id, state: AgentState.WORKING, modelId: 'quick', effortId: 'low', permissionLevel: PermissionLevel.ASK_BEFORE_EVERY_CHANGE,
+  runnerId: workerMachine.id, state: AgentState.WORKING, modelId: 'quick', effortId: 'low', permissionLevel: PermissionLevel.ASK_BEFORE_EVERY_CHANGE,
 };
 const stopped = { ...worker, modelSelection: undefined, id: 'roster-stopped', name: 'Stopped worker', state: AgentState.STOPPED };
 const sprint = { id: 'roster-sprint', projectId: project.id, label: '1', name: 'Roster sprint', number: 1, lane: SprintLane.IN_PROGRESS, teamId: alpha.id };
@@ -67,8 +67,8 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, RequestService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [siteMachine, workerMachine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [siteMachine, workerMachine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -86,14 +86,14 @@ async function peer(pageOrigin: string) {
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [{
-          id: 'roster-choices', clientId: workerMachine.id, harness: worker.harness,
+          id: 'roster-choices', runnerId: workerMachine.id, harness: worker.harness,
           result: { case: 'description', value: { signedIn: true, models: [
             { id: 'quick', label: 'Quick', efforts: [{ id: 'low', label: 'Low' }] },
             { id: 'careful', label: 'Careful', efforts: [{ id: 'high', label: 'High' }] },
           ] } },
         }, {
-          // The levels come from the client's profile of Codex, which offers no "Ask before every change" (issue 272).
-          id: 'roster-codex-choices', clientId: workerMachine.id, harness: 'codex',
+          // The levels come from the runner's profile of Codex, which offers no "Ask before every change" (issue 272).
+          id: 'roster-codex-choices', runnerId: workerMachine.id, harness: 'codex',
           result: { case: 'description', value: { signedIn: true, levels: [
             PermissionLevel.READ_ONLY, PermissionLevel.EDIT_WITHOUT_ASKING, PermissionLevel.AUTOMATIC_REVIEW, PermissionLevel.FULL_ACCESS,
           ] } },
@@ -134,7 +134,7 @@ async function peer(pageOrigin: string) {
       });
       router.rpc(RequestService.method.watchRequests, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { requests: [{
-          id: 'roster-request', agentId: worker.id, projectId: project.id, clientId: workerMachine.id, state: RequestState.OPEN,
+          id: 'roster-request', agentId: worker.id, projectId: project.id, runnerId: workerMachine.id, state: RequestState.OPEN,
           body: { case: 'question', value: { message: 'Which roster layout should ship?' } },
         }] } } };
         await untilAborted(signal);
@@ -322,8 +322,8 @@ rosterTest('G4 leaves Ask before every change out of the level menu of a Codex a
   expect(codexLevels).not.toContain('Ask before every change');
   expect(await levels(worker)).toContain('Ask before every change');
   // The levels come from the description of the harness on the agent's machine, not from the harness's name (review
-  // M5). Without a description every level shows, and the server or the client refuses one that is not offered.
-  const elsewhere = { ...codex, id: 'roster-codex-elsewhere', name: 'Codex elsewhere', clientId: siteMachine.id };
+  // M5). Without a description every level shows, and the server or the runner refuses one that is not offered.
+  const elsewhere = { ...codex, id: 'roster-codex-elsewhere', name: 'Codex elsewhere', runnerId: siteMachine.id };
   rig.agentSaved(elsewhere);
   expect(await levels(elsewhere)).toContain('Ask before every change');
 });

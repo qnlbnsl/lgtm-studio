@@ -11,7 +11,7 @@ import (
 
 // Review client-runner, finding 8: the keeper's sequence of a report goes into the same write of
 // the history file as the report. A write that fails stores neither, and the sequence survives a
-// restart of the client until the start's release forgets it.
+// restart of the runner until the start's release forgets it.
 func TestKeeperTakenInTheWriteOfItsReport(t *testing.T) {
 	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
@@ -26,7 +26,7 @@ func TestKeeperTakenInTheWriteOfItsReport(t *testing.T) {
 		t.Fatalf("another keeper's sequence is %d", taken)
 	}
 
-	// The client dies inside the write of the next report.
+	// The runner dies inside the write of the next report.
 	restore := swapCommit(func(db *bolt.DB, fn func(*bolt.Tx) error) error {
 		return db.Update(func(tx *bolt.Tx) error {
 			if err := fn(tx); err != nil {

@@ -1,8 +1,8 @@
 // LGTM Studio's tools for an agent, carried by the call LinkService.CallTool from revision 4.
 //
-// The client runs a small tool server beside each agent that the server offers tools to. The
+// The runner runs a small tool server beside each agent that the server offers tools to. The
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
-// the client over a local socket. The client sends the call to the server beside the stream.
+// the runner over a local socket. The runner sends the call to the server beside the stream.
 //
 // From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
 // the set of a worker, or the set of the agent of a repository. The tool server lists only the
@@ -30,7 +30,7 @@
 //   living worker's worktree already holds is refused.
 //
 // A value that the agent chose and that breaks a rule, such as a blank task or a branch that Git
-// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the client
+// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the runner
 // made and that breaks a rule, such as a malformed call identifier, gets `invalid_argument`.
 // Every identifier is a canonical version 7 UUID. A string is valid UTF-8 and holds no zero byte.
 
@@ -1919,9 +1919,9 @@ type CallToolRequest struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The calling agent's current start.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The client run that holds the start.
+	// The runner run that holds the start.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	// A version 7 UUID that the client makes for the call. A repeated call keeps it.
+	// A version 7 UUID that the runner makes for the call. A repeated call keeps it.
 	CallId string `protobuf:"bytes,4,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
 	// The tool and its request. Exactly one is present.
 	//
@@ -3976,7 +3976,7 @@ type CallToolResponse_DeferImportBaseline struct {
 }
 
 type CallToolResponse_RepairCheckout struct {
-	// The client consumes the assignment before returning a status to the lead.
+	// The runner consumes the assignment before returning a status to the lead.
 	RepairCheckout *RepairCheckoutResult `protobuf:"bytes,62,opt,name=repair_checkout,json=repairCheckout,proto3,oneof"`
 }
 
@@ -4239,7 +4239,7 @@ type StartImportPreviewResult struct {
 	PreviewId string `protobuf:"bytes,1,opt,name=preview_id,json=previewId,proto3" json:"preview_id,omitempty"`
 	// Its current state, such as starting or running.
 	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	// A bounded, client-screened diagnostic for the launcher when startup failed.
+	// A bounded, runner-screened diagnostic for the launcher when startup failed.
 	Diagnostic string `protobuf:"bytes,3,opt,name=diagnostic,proto3" json:"diagnostic,omitempty"`
 	// A failure pauses interface work.
 	PreviewFailure *v1.ImportPreviewFailure `protobuf:"bytes,4,opt,name=preview_failure,json=previewFailure,proto3" json:"preview_failure,omitempty"`
@@ -8126,7 +8126,7 @@ type FinishTaskRequest struct {
 	Flags []LedgerFlag `protobuf:"varint,8,rep,packed,name=flags,proto3,enum=lgtm.link.v1.LedgerFlag" json:"flags,omitempty"`
 	// The findings of a review task of a round, at most 48.
 	Findings []*Finding `protobuf:"bytes,9,rep,name=findings,proto3" json:"findings,omitempty"`
-	// The tree of the checkout that the client packed for the finish. The client fills it, never the
+	// The tree of the checkout that the runner packed for the finish. The runner fills it, never the
 	// agent. Stage 2, part 11.
 	TreeId        *string `protobuf:"bytes,10,opt,name=tree_id,json=treeId,proto3,oneof" json:"tree_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -12866,7 +12866,7 @@ func (x *RequestPersonalFileResult) GetCopyPath() string {
 	return ""
 }
 
-// RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the
+// RunTestsRequest starts a test run of the caller's checkout. The runner fills source, never the
 // agent: the tool server refuses an argument source or tree_id from the agent as an undeclared
 // argument. A request whose tree the server does not hold for that agent gets invalid_argument.
 // Stage 2, part 11.
@@ -12878,9 +12878,9 @@ type RunTestsRequest struct {
 	Suites []string `protobuf:"bytes,2,rep,name=suites,proto3" json:"suites,omitempty"`
 	// The commit to test. Absent for the checkout as it is.
 	Commit *string `protobuf:"bytes,3,opt,name=commit,proto3,oneof" json:"commit,omitempty"`
-	// The source that the client packed.
+	// The source that the runner packed.
 	Source *TestSource `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
-	// Only the client can supply this instead of source for an import lead.
+	// Only the runner can supply this instead of source for an import lead.
 	// Use too_large, unreadable or upload_failed. Never include local paths.
 	SourcePreparationFailure string `protobuf:"bytes,5,opt,name=source_preparation_failure,json=sourcePreparationFailure,proto3" json:"source_preparation_failure,omitempty"`
 	unknownFields            protoimpl.UnknownFields
@@ -13940,12 +13940,12 @@ func (x *RepairCheckoutRequest) GetWorkerId() string {
 	return ""
 }
 
-// The client verifies the assignment before recovery.
+// The runner verifies the assignment before recovery.
 type RepairCheckoutResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Only the authenticated client may consume the assignment.
+	// Only the authenticated runner may consume the assignment.
 	Assignment *CheckoutRecovery `protobuf:"bytes,1,opt,name=assignment,proto3" json:"assignment,omitempty"`
-	// The client returns true after restoring the registration, false if already protected.
+	// The runner returns true after restoring the registration, false if already protected.
 	Repaired      bool `protobuf:"varint,2,opt,name=repaired,proto3" json:"repaired,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -83,15 +83,15 @@ func TestOwnerMachineFactsOmitTheOutsideWorkspace(t *testing.T) {
 	}
 	writeItemSevenSettings(t, f.opts.StateDir, outside, 4)
 	approve(t, f.page, f.id, "Workspace fixture")
-	startClient(t, f.opts)
-	waitFor(t, signInWait, "the approved facts to appear in WatchClients", func() bool {
+	startRunner(t, f.opts)
+	waitFor(t, signInWait, "the approved facts to appear in WatchRunners", func() bool {
 		rows, _ := snapshot(t, f.page)
-		return slices.ContainsFunc(rows, func(row *webv1.Client) bool {
+		return slices.ContainsFunc(rows, func(row *webv1.Runner) bool {
 			if row.GetId() != f.id || row.GetCores() == 0 {
 				return false
 			}
 			if row.GetWorkspace() != "" {
-				t.Fatal("WatchClients published the outside-home workspace")
+				t.Fatal("WatchRunners published the outside-home workspace")
 			}
 			return true
 		})

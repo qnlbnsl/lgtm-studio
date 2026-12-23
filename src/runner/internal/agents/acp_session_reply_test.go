@@ -34,7 +34,7 @@ func (w *replyBeforeWriteReturns) Write(p []byte) (int, error) {
 func (*replyBeforeWriteReturns) SetWriteDeadline(time.Time) error { return nil }
 
 // TestSprint5CancelledCallReleasesQueuedReply is the test of finding 3 of the review of the
-// client item. It extends TestSprint5AgentReplyBudget, which is frozen. A call is cancelled after
+// runner item. It extends TestSprint5AgentReplyBudget, which is frozen. A call is cancelled after
 // the reader has queued its reply and before the call reads it. The session's count must return
 // to the reader and lookahead, and the next call must receive its own reply.
 func TestSprint5CancelledCallReleasesQueuedReply(t *testing.T) {
@@ -74,7 +74,7 @@ func TestSprint5CancelledCallReleasesQueuedReply(t *testing.T) {
 	})
 }
 
-// TestSprint5SessionReaderReplyBoundary is the test of finding 4 of the review of the client
+// TestSprint5SessionReaderReplyBoundary is the test of finding 4 of the review of the runner
 // item. It proves the reply budget through the session's own reader, not through the
 // readACPControl wrapper of the frozen TestSprint5ControlReplyBudget. The largest reply fits
 // exactly, and one more byte ends the session.

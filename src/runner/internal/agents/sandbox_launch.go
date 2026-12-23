@@ -28,7 +28,7 @@ import (
 // machine without working isolation (rules 27 and 37), the sandbox that a start, a description and a
 // sign-in carry to the guard's leader, the Git settings file, and the leader's command line.
 
-// sandboxLaunch is the sandbox of one launch. The client fills it, and the guard's leader builds the
+// sandboxLaunch is the sandbox of one launch. The runner fills it, and the guard's leader builds the
 // plan of the start from it, with the agent's folder from the descriptor that the start checked.
 type sandboxLaunch struct {
 	// GlobalChat uses only the verified runtime and this chat's managed sign-in.
@@ -43,7 +43,7 @@ type sandboxLaunch struct {
 	// Program is the sandbox program. It is a member of the launch, so the guard checks its bytes
 	// before the start (rule 4).
 	Program string
-	// StateFolder is the client's state folder, and Home the owner's home folder.
+	// StateFolder is the runner's state folder, and Home the owner's home folder.
 	StateFolder string
 	Home        string
 	// StartID names the start's temporary folder.
@@ -52,10 +52,10 @@ type sandboxLaunch struct {
 	AgentID string `json:",omitempty"`
 	// AgentFolder is the path of the folder that the start opens.
 	AgentFolder string
-	// GitFolder is the common Git folder of the agent's folder, when the client trusts it.
+	// GitFolder is the common Git folder of the agent's folder, when the runner trusts it.
 	GitFolder string `json:",omitempty"`
-	// ClientProgram is the client program, which the harness starts as the tool server.
-	ClientProgram string `json:",omitempty"`
+	// RunnerProgram is the runner program, which the harness starts as the tool server.
+	RunnerProgram string `json:",omitempty"`
 	// ToolSocket is the socket of the start's tool server, or empty without tools.
 	ToolSocket string `json:",omitempty"`
 	// RelaySocket is the usage relay's socket for this Codex launch.
@@ -97,18 +97,18 @@ var errIsolationUnavailable = acpStartError(linkv1.AgentReportReason_AGENT_REPOR
 // sandboxReadOnlyLimit bounds the read-only folders of a start, as the link does.
 const sandboxReadOnlyLimit = 16
 
-// IsolationOptions say how the client probes its sandbox and confines its launches.
+// IsolationOptions say how the runner probes its sandbox and confines its launches.
 type IsolationOptions struct {
-	// StateFolder is the client's state folder, and Home the owner's home folder.
+	// StateFolder is the runner's state folder, and Home the owner's home folder.
 	StateFolder, Home string
-	// ClientProgram is the client program: the probe runs it inside, and a harness starts it as
+	// RunnerProgram is the runner program: the probe runs it inside, and a harness starts it as
 	// the tool server.
-	ClientProgram string
+	RunnerProgram string
 	// SearchPath is the agents' search path.
 	SearchPath string
 	// DisableToolInstall restricts tool selection to existing installations.
 	DisableToolInstall bool
-	// AdapterCacheDir is the client's adapter cache, which holds the pinned bubblewrap, pasta and Codex.
+	// AdapterCacheDir is the runner's adapter cache, which holds the pinned bubblewrap, pasta and Codex.
 	// Empty means that no pinned program exists.
 	AdapterCacheDir string
 	// SystemBubblewrap replaces the system's bubblewrap. Empty means sandbox.SystemBubblewrap.
@@ -117,12 +117,12 @@ type IsolationOptions struct {
 	// tests set it.
 	Bubblewrap string
 	// StandIn reports a working sandbox without a program and confines nothing. Only the scripted
-	// clients of tests that do not check isolation set it.
+	// runners of tests that do not check isolation set it.
 	StandIn bool
 	// Limits puts every sandbox into the agents' slice, when the machine has a systemd user session
 	// (rules 51e to 51j).
 	Limits bool
-	// ScopeVariables are XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS of the client, with which
+	// ScopeVariables are XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS of the runner, with which
 	// systemd-run reaches the user's manager.
 	ScopeVariables []string
 	// Timeout bounds each run of the probe. Zero means the sandbox package's bound.
@@ -131,7 +131,7 @@ type IsolationOptions struct {
 	Pasta string
 }
 
-// Isolation holds the last probe of the machine's sandbox. The client probes at the start of each
+// Isolation holds the last probe of the machine's sandbox. The runner probes at the start of each
 // run and with each scan of harnesses (rule 30), reports the result in Facts (rule 34), and refuses
 // every start while the last probe is not "Works" (rule 37).
 type Isolation struct {
@@ -149,7 +149,7 @@ type Isolation struct {
 	notify  []func()
 }
 
-// NewIsolation returns the isolation of a client. It reads the adapter cache's hooks of tests from ctx.
+// NewIsolation returns the isolation of a runner. It reads the adapter cache's hooks of tests from ctx.
 func NewIsolation(ctx context.Context, opts IsolationOptions) *Isolation {
 	i := &Isolation{opts: opts}
 	i.hooks, _ = ctx.Value(adapterCacheHooksKey{}).(adapterCacheHooks)
@@ -220,7 +220,7 @@ func (i *Isolation) probe(ctx context.Context) sandbox.Result {
 		return result
 	}
 	options := sandbox.ProbeOptions{
-		StateFolder: i.opts.StateFolder, Home: i.opts.Home, ClientProgram: i.opts.ClientProgram,
+		StateFolder: i.opts.StateFolder, Home: i.opts.Home, RunnerProgram: i.opts.RunnerProgram,
 		SearchPath: i.opts.SearchPath, SystemBubblewrap: i.opts.SystemBubblewrap, Pinned: i.opts.Bubblewrap,
 		Codex: i.codexMembers(ctx), Limiter: i.limiter, Agents: i.runningStarts, Timeout: i.opts.Timeout,
 		Pasta: i.opts.Pasta,
@@ -449,7 +449,7 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	if globalChat {
 		return launch, nil
 	}
-	box.ClientProgram = i.opts.ClientProgram
+	box.RunnerProgram = i.opts.RunnerProgram
 	box.GitFolder = trustedGitFolder(agentFolder, i.opts.StateFolder, i.opts.Home)
 	// The sandbox shows this file as ~/.gitconfig. A start without it shows no Git settings.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -567,7 +567,7 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
-	for _, path := range []string{box.GitFolder, box.ClientProgram, box.ToolSocket, box.RelaySocket, box.HookSocket} {
+	for _, path := range []string{box.GitFolder, box.RunnerProgram, box.ToolSocket, box.RelaySocket, box.HookSocket} {
 		if path != "" && !cleanSandboxPath(path) {
 			return false
 		}
@@ -612,7 +612,7 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 
 // validGlobalChatTools checks the tools of a global chat's launch for the guard. A global chat has
 // no tool server and no tool socket. The one exception is the dedicated Architecture agent: its
-// tool server is the client program in the role tools, on the socket that its sandbox shows, and
+// tool server is the runner program in the role tools, on the socket that its sandbox shows, and
 // its harness is one of the two that a global chat may use.
 func validGlobalChatTools(launch adapterLaunch) bool {
 	box, tools := launch.Sandbox, launch.Tools
@@ -622,7 +622,7 @@ func validGlobalChatTools(launch adapterLaunch) bool {
 	// The empty harness name is Claude Code's, as everywhere in a launch.
 	profile := harnessProfileOf(launch.Harness)
 	return tools != nil && profile != nil && (profile.name == claudeHarness || profile.name == codexHarness) &&
-		validToolsSocket(box.ToolSocket) && cleanSandboxPath(box.ClientProgram) && tools.Command == box.ClientProgram &&
+		validToolsSocket(box.ToolSocket) && cleanSandboxPath(box.RunnerProgram) && tools.Command == box.RunnerProgram &&
 		len(tools.Args) == 2 && tools.Args[0] == ToolsRole && tools.Args[1] == box.ToolSocket && validToolsSecret(tools.Ticket)
 }
 
@@ -677,7 +677,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		StateFolder:       box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members, ToolFolders: box.Development.ReadOnly,
-		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
+		RunnerProgram: box.RunnerProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
 		AttachmentsFolder: box.AttachmentsFolder, RelaySocket: box.RelaySocket, HookSocket: box.HookSocket,
 		AntigravityPathFilter: launch.Harness == antigravityHarness,
 	}
@@ -898,7 +898,7 @@ func findProgram(name, searchPath string) string {
 }
 
 // trustedGitFolder returns the common Git folder of the agent's folder, or "" when it has none or
-// the client does not trust it. The agent can rewrite its .git file, so a Git folder outside the
+// the runner does not trust it. The agent can rewrite its .git file, so a Git folder outside the
 // agent's folder is shown only when the worktree's own Git folder names the agent's folder back,
 // and the common folder holds neither the owner's home folder nor the state folder.
 func trustedGitFolder(agent, state, home string) string {

@@ -18,11 +18,11 @@ import (
 )
 
 // The tests of item s1-surv-C3: a restart of the machine, the resume of a session without a turn,
-// and an update of the client program.
+// and an update of the runner program.
 
 const (
 	survivalMachineRestarted = linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED
-	survivalClientUpdated    = linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED
+	survivalRunnerUpdated    = linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED
 )
 
 // A resume with a session and no goal resumes the session and writes no message. The agent's next
@@ -60,17 +60,17 @@ func TestSurvivalResumeWithoutTurn(t *testing.T) {
 	}
 }
 
-// survivalRunner opens a client's runner with keepers on a state folder, without recovering.
+// survivalRunner opens a runner's agent supervisor with keepers on a state folder, without recovering.
 func survivalRunner(t *testing.T, root, workspace string, buffer *keeperBuffer) *Runner {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	r, err := New(ctx, Options{
-		StateDir: root, Limit: 4, RunID: "client-run-after", Keepers: true, Workspace: workspace,
+		StateDir: root, Limit: 4, RunID: "runner-run-after", Keepers: true, Workspace: workspace,
 		Emit: buffer.emit,
 	})
 	if err != nil {
-		t.Fatal("the client's runner did not open")
+		t.Fatal("the runner's runner did not open")
 	}
 	buffer.runner = r
 	t.Cleanup(func() {
@@ -82,7 +82,7 @@ func survivalRunner(t *testing.T, root, workspace string, buffer *keeperBuffer) 
 }
 
 // keptRecord writes the journal of a start whose keeper wrote its record, as a keeper of an
-// earlier client process leaves it. taken is the keeper's sequence that the earlier client took.
+// earlier runner process leaves it. taken is the keeper's sequence that the earlier runner took.
 func keptRecord(t *testing.T, r *Runner, agent, start, checkout, boot, socket string, secret []byte, taken uint64, worktree bool) guardJournal {
 	t.Helper()
 	var stat unix.Stat_t
@@ -90,7 +90,7 @@ func keptRecord(t *testing.T, r *Runner, agent, start, checkout, boot, socket st
 		t.Fatal("read the start's folder")
 	}
 	record := guardJournal{
-		AgentID: agent, StartID: start, RunID: "client-run-before", Phase: guardKept,
+		AgentID: agent, StartID: start, RunID: "runner-run-before", Phase: guardKept,
 		CheckoutPath: checkout, Device: uint64(stat.Dev), Inode: stat.Ino,
 		// The process number of the test itself, with a start time that never matches it, so no
 		// recovery can take this process for the keeper.
@@ -102,12 +102,12 @@ func keptRecord(t *testing.T, r *Runner, agent, start, checkout, boot, socket st
 		t.Fatal("write the kept record")
 	}
 	if taken > 0 && r.writeTaken(start, taken) != nil {
-		t.Fatal("write the sequence that the earlier client took")
+		t.Fatal("write the sequence that the earlier runner took")
 	}
 	return record
 }
 
-// After a restart of the machine, the client reports "machine restarted": AgentEnded for an agent
+// After a restart of the machine, the runner reports "machine restarted": AgentEnded for an agent
 // that had started, AgentStartFailed for a start that had not. The worktree stays for the resume.
 func TestSurvivalMachineRestartReports(t *testing.T) {
 	t.Parallel()
@@ -124,7 +124,7 @@ func TestSurvivalMachineRestartReports(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := r.Recover(ctx); err != nil {
-		t.Fatalf("the client did not recover: %v", err)
+		t.Fatalf("the runner did not recover: %v", err)
 	}
 	ended := buffer.wait(t, ctx, "the end of the started agent", func(e *linkv1.Event) bool {
 		return e.GetAgentEnded().GetStartId() == "start-worked" || e.GetAgentStartFailed().GetStartId() == "start-worked"
@@ -145,7 +145,7 @@ func TestSurvivalMachineRestartReports(t *testing.T) {
 }
 
 // A keeper that speaks another version of the keeper protocol gets EndNow. Its agent is reported
-// ended with "client updated".
+// ended with "runner updated".
 func TestSurvivalOtherKeeperProtocolEnds(t *testing.T) {
 	t.Parallel()
 	root := claimTestRoot(t)
@@ -215,28 +215,28 @@ func TestSurvivalOtherKeeperProtocolEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := r.Recover(ctx); err != nil {
-		t.Fatalf("the client did not recover: %v", err)
+		t.Fatalf("the runner did not recover: %v", err)
 	}
 	if !<-endNow {
-		t.Fatal("the client did not send EndNow to the keeper of another version")
+		t.Fatal("the runner did not send EndNow to the keeper of another version")
 	}
 	ended := buffer.wait(t, ctx, "the end of the agent", func(e *linkv1.Event) bool {
 		return e.GetAgentEnded().GetStartId() == "start-other" || e.GetAgentStartFailed().GetStartId() == "start-other"
 	}).GetAgentEnded()
-	if ended == nil || ended.GetReason() != survivalClientUpdated {
-		t.Fatal("the agent of the keeper of another version was not reported ended with client updated")
+	if ended == nil || ended.GetReason() != survivalRunnerUpdated {
+		t.Fatal("the agent of the keeper of another version was not reported ended with runner updated")
 	}
 }
 
-// olderBuild copies the client program with one byte more, which is a program of another build
+// olderBuild copies the runner program with one byte more, which is a program of another build
 // that behaves the same.
 func olderBuild(t *testing.T, helper, root string) string {
 	t.Helper()
 	data, err := os.ReadFile(helper)
 	if err != nil {
-		t.Fatal("read the client program")
+		t.Fatal("read the runner program")
 	}
-	path := filepath.Join(root, "older-client")
+	path := filepath.Join(root, "older-runner")
 	if os.WriteFile(path, append(data, 0), 0o700) != nil {
 		t.Fatal("write the program of the older build")
 	}
@@ -280,7 +280,7 @@ func TestSurvivalHandoverToCurrentBuild(t *testing.T) {
 		t.Fatal("write the scenario of the resumed session")
 	}
 
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	if outcome := run(t, f.ctx, first, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
 		t.Fatalf("the start ended with %s", outcome)
 	}
@@ -288,20 +288,20 @@ func TestSurvivalHandoverToCurrentBuild(t *testing.T) {
 	before := f.record(t, first)
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the older client did not end: %v", err)
+		t.Fatalf("the older runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
 
-	// The current client runs the program of the current build, and its next keeper resumes.
+	// The current runner runs the program of the current build, and its next keeper resumes.
 	f.build.helper, f.launch = current, resumeLaunch
-	second, cancelSecond := f.open(t, "client-run-two")
+	second, cancelSecond := f.open(t, "runner-run-two")
 	defer cancelSecond()
 	if err := os.WriteFile(filepath.Join(f.dir, "go"), nil, 0o600); err != nil {
 		t.Fatal("could not release the scripted agent")
 	}
 	f.buffer.wait(t, f.ctx, "the end of the first turn", func(e *linkv1.Event) bool {
-		return e.GetTurnEnded().GetTurn() == 1 && e.GetTurnEnded().GetRunId() == "client-run-two"
+		return e.GetTurnEnded().GetTurn() == 1 && e.GetTurnEnded().GetRunId() == "runner-run-two"
 	})
 	if err := second.WithInventory(func(starts *linkv1.AgentStarts) error {
 		if len(starts.Starts) != 1 || !starts.Starts[0].GetKept() || !starts.Starts[0].GetProcessAlive() {
@@ -321,9 +321,9 @@ func TestSurvivalHandoverToCurrentBuild(t *testing.T) {
 		defer second.mu.Unlock()
 		return link != nil && link.handover != nil
 	}) {
-		t.Fatal("the client did not ask the keeper of the older build to hand over")
+		t.Fatal("the runner did not ask the keeper of the older build to hand over")
 	}
-	// The message waits in the client until the keeper of the current build has the session.
+	// The message waits in the runner until the keeper of the current build has the session.
 	prompt := &linkv1.Command{Id: "prompt-after-update", Action: &linkv1.Command_Prompt{
 		Prompt: &linkv1.Prompt{AgentId: runnerAgent, StartId: runnerStart, Turn: 2, Text: runnerNext},
 	}}
@@ -333,8 +333,8 @@ func TestSurvivalHandoverToCurrentBuild(t *testing.T) {
 	turn := f.buffer.wait(t, f.ctx, "the answer in the resumed session", func(e *linkv1.Event) bool {
 		return e.GetTurnEnded().GetTurn() == 2
 	}).GetTurnEnded()
-	if turn.GetRunId() != "client-run-two" || turn.GetOutcome() != runnerFinished {
-		t.Fatal("the resumed session did not finish the next turn for the current client")
+	if turn.GetRunId() != "runner-run-two" || turn.GetOutcome() != runnerFinished {
+		t.Fatal("the resumed session did not finish the next turn for the current runner")
 	}
 	after := f.record(t, second)
 	if after.Phase != guardKept || after.KeeperPID == before.KeeperPID || !keeperAlive(after) {

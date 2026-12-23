@@ -19,8 +19,8 @@ import (
 )
 
 // The machine's SSH signing key, as the owner decided on 2026-12-07 that Studio's commits are
-// signed. It lives in the folder signing of the client's state folder, readable only by the
-// client's user, and its public half is registered on the person's GitHub account by the server.
+// signed. It lives in the folder signing of the runner's state folder, readable only by the
+// runner's user, and its public half is registered on the person's GitHub account by the server.
 const (
 	keyFolder = "signing"
 	keyName   = "id_ed25519"
@@ -33,14 +33,14 @@ const (
 	keygenLimit = 10 * time.Second
 )
 
-// makeKey keeps two commands of one client from making two keys at once.
+// makeKey keeps two commands of one runner from making two keys at once.
 var makeKey sync.Mutex
 
 // KeyPath returns the path of the private half of the machine's signing key in the state folder.
 func KeyPath(stateDir string) string { return filepath.Join(stateDir, keyFolder, keyName) }
 
 // ReadyKey returns the path of the machine's signing key when it exists as a regular file of the
-// client's user that only that user can read, and an empty string otherwise.
+// runner's user that only that user can read, and an empty string otherwise.
 func ReadyKey(stateDir string) string {
 	if !filepath.IsAbs(stateDir) {
 		return ""
@@ -52,7 +52,7 @@ func ReadyKey(stateDir string) string {
 	return path
 }
 
-// privateFile reports a regular file, not a link, that belongs to the client's user and has the
+// privateFile reports a regular file, not a link, that belongs to the runner's user and has the
 // mode 0600 or less.
 func privateFile(path string) bool {
 	info, err := os.Lstat(path)

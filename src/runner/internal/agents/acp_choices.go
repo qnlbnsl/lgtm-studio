@@ -4,8 +4,8 @@ package agents
 //
 // The pinned Claude Code and Codex adapters answer session/new, session/resume and session/load with
 // configOptions, and change an option with session/set_config_option. The older shape of the Agent
-// Client Protocol (ACP), which the pinned Cursor adapter can speak, answers with modes and models instead, and
-// changes them with session/set_mode and a method of its own for a change of model. The client reads
+// Runner Protocol (ACP), which the pinned Cursor adapter can speak, answers with modes and models instead, and
+// changes them with session/set_mode and a method of its own for a change of model. The runner reads
 // configOptions when the answer holds them. Otherwise it reads modes as the choice mode and models as
 // the choice model, with no efforts. The session keeps both shapes as configuration options, so that
 // the description, the configuration of a start, a change of level and a change of model read them
@@ -14,7 +14,7 @@ package agents
 const (
 	acpSetModeMethod  = "session/set_mode"
 	acpSetModelMethod = "session/set_model"
-	// The identifiers of the two options that the client makes from the older shape. They are never
+	// The identifiers of the two options that the runner makes from the older shape. They are never
 	// sent: a change of the older shape names the mode or the model itself.
 	acpOlderModeOption  = "mode"
 	acpOlderModelOption = "model"

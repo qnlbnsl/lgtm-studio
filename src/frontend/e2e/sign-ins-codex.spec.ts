@@ -5,7 +5,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -25,8 +25,8 @@ const MIN = 60_000;
 const ts = (ms: number) => timestampFromMs(ms);
 
 const harnesses = [{ harness: 'claude', version: '2.4.1' }, { harness: 'codex', version: '0.172.0' }];
-const desk = { id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses };
-const laptop = { id: 'laptop', name: 'Laptop machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses };
+const desk = { id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses };
+const laptop = { id: 'laptop', name: 'Laptop machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses };
 
 const WORK = '55555555-5555-4555-8555-555555555555';
 const ADDED = '66666666-6666-4666-8666-666666666666';
@@ -38,8 +38,8 @@ const CODE = 'QTRX-7H2M';
 const work: SignInInit = {
   id: WORK, harness: 'codex', name: 'Work', enabled: true, position: 0, addedAt: ts(NOW - 60 * MIN),
   machines: [
-    { clientId: desk.id, state: SignInMachineState.WORKS, account: 'owner@example.com', checkedAt: ts(NOW - 2 * MIN) },
-    { clientId: laptop.id, state: SignInMachineState.NO_SESSION },
+    { runnerId: desk.id, state: SignInMachineState.WORKS, account: 'owner@example.com', checkedAt: ts(NOW - 2 * MIN) },
+    { runnerId: laptop.id, state: SignInMachineState.NO_SESSION },
   ],
 };
 
@@ -65,8 +65,8 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [desk, laptop] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [desk, laptop] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -90,7 +90,7 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.startMachineSignIn, (body, context) => {
         calls.start.push({ body, key: key(context.requestHeader) });
         const id = attemptIds[calls.start.length - 1] ?? SECOND_ATTEMPT;
-        return { attempt: { id, clientId: body.clientId, state: SignInAttemptState.STARTING, expiresAt: ts(NOW + 15 * MIN) } };
+        return { attempt: { id, runnerId: body.runnerId, state: SignInAttemptState.STARTING, expiresAt: ts(NOW + 15 * MIN) } };
       });
       router.rpc(SignInService.method.cancelMachineSignIn, (body, context) => {
         calls.cancel.push({ body, key: key(context.requestHeader) });
@@ -149,7 +149,7 @@ for (const advanced of [false, true]) {
     }
     await dialog.getByRole('button', { name: 'Add account', ...exact }).click();
     const start = await recorded(rig.calls.start, 0, 'Codex folder import');
-    expect(start.body).toMatchObject({ clientId: laptop.id, method: SignInMethod.EXISTING_FOLDER });
+    expect(start.body).toMatchObject({ runnerId: laptop.id, method: SignInMethod.EXISTING_FOLDER });
     expect(start.body.loginFolder).toBe(advanced ? '/fixture/codex-login' : undefined);
   });
 }
@@ -159,8 +159,8 @@ async function recorded<T>(list: readonly T[], index: number, label: string): Pr
 }
 const codexCard = (page: Page) => page.getByRole('region', { name: 'Codex', ...exact });
 const row = (page: Page, name: string) => codexCard(page).getByRole('group', { name, ...exact });
-const waiting = (id: string, clientId: string): AttemptInit => ({
-  id, clientId, state: SignInAttemptState.WAITING_FOR_OWNER, verificationUrl: ADDRESS, userCode: CODE, expiresAt: ts(NOW + 15 * MIN),
+const waiting = (id: string, runnerId: string): AttemptInit => ({
+  id, runnerId, state: SignInAttemptState.WAITING_FOR_OWNER, verificationUrl: ADDRESS, userCode: CODE, expiresAt: ts(NOW + 15 * MIN),
 });
 
 codexTest('"Add account" for Codex starts the device sign-in on the chosen machine and shows the address and the code', async ({ page, rig }) => {
@@ -180,7 +180,7 @@ codexTest('"Add account" for Codex starts the device sign-in on the chosen machi
   expect(add.body).toMatchObject({ harness: 'codex', name: 'Home' });
   expect(add.body.secret.case, 'A Codex subscription carries no secret.').toBeUndefined();
   const start = await recorded(rig.calls.start, 0, 'StartMachineSignIn reached the server.');
-  expect(start.body).toMatchObject({ signInId: ADDED, clientId: laptop.id, method: SignInMethod.DEVICE_CODE });
+  expect(start.body).toMatchObject({ signInId: ADDED, runnerId: laptop.id, method: SignInMethod.DEVICE_CODE });
   expect(start.body.loginFolder, 'The device sign-in names no login folder.').toBeUndefined();
   expect(start.key, 'The change carries a request key.').toBeTruthy();
   // The device sign-in has no terminal: no output is followed and no terminal is shown.
@@ -189,7 +189,7 @@ codexTest('"Add account" for Codex starts the device sign-in on the chosen machi
   await expect(dialog).toBeVisible();
 
   const home: SignInInit = { id: ADDED, harness: 'codex', name: 'Home', enabled: true, position: 1,
-    machines: [{ clientId: desk.id, state: SignInMachineState.NO_SESSION }, { clientId: laptop.id, state: SignInMachineState.NO_SESSION }] };
+    machines: [{ runnerId: desk.id, state: SignInMachineState.NO_SESSION }, { runnerId: laptop.id, state: SignInMachineState.NO_SESSION }] };
   save(rig, { ...home, attempt: waiting(FIRST_ATTEMPT, laptop.id) });
   await expect(dialog.getByRole('status')).toHaveText('Waiting for approval');
   const link = dialog.getByRole('link', { name: ADDRESS, ...exact });
@@ -198,7 +198,7 @@ codexTest('"Add account" for Codex starts the device sign-in on the chosen machi
   await expect(dialog.getByText(CODE, exact)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Cancel sign-in', ...exact })).toBeVisible();
 
-  save(rig, { ...home, machines: [home.machines![0]!, { clientId: laptop.id, state: SignInMachineState.WORKS }],
+  save(rig, { ...home, machines: [home.machines![0]!, { runnerId: laptop.id, state: SignInMachineState.WORKS }],
     attempt: { ...waiting(FIRST_ATTEMPT, laptop.id), state: SignInAttemptState.SIGNED_IN } });
   await expect(dialog.getByRole('status')).toHaveText('Signed in');
   await expect(dialog.getByRole('button', { name: 'Cancel sign-in', ...exact })).toHaveCount(0);
@@ -221,7 +221,7 @@ codexTest('"Sign in on" a machine runs the device sign-in there, and the owner c
   await expect(dialog.getByLabel('Token', exact)).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   const start = await recorded(rig.calls.start, 0, 'StartMachineSignIn reached the server.');
-  expect(start.body).toMatchObject({ signInId: WORK, clientId: laptop.id, method: SignInMethod.DEVICE_CODE });
+  expect(start.body).toMatchObject({ signInId: WORK, runnerId: laptop.id, method: SignInMethod.DEVICE_CODE });
   await expect(dialog.getByRole('button', { name: 'Sign in here', ...exact }), 'A second attempt waits for the first.').toBeDisabled();
 
   save(rig, { ...work, attempt: waiting(FIRST_ATTEMPT, laptop.id) });
@@ -252,6 +252,6 @@ codexTest('"Sign in on" a machine runs the device sign-in there, and the owner c
   // A new attempt after the cancellation is a new request.
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   const again = await recorded(rig.calls.start, 1, 'The second StartMachineSignIn reached the server.');
-  expect(again.body).toMatchObject({ signInId: WORK, clientId: laptop.id, method: SignInMethod.DEVICE_CODE });
+  expect(again.body).toMatchObject({ signInId: WORK, runnerId: laptop.id, method: SignInMethod.DEVICE_CODE });
   expect(again.key).not.toBe(start.key);
 });

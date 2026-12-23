@@ -3,7 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentSchema, AgentService, AgentState, RunModeChangeState } from '@lgtm/api/agents';
 import { FileService } from '@lgtm/api/checkouts';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { HarnessSettingsService, InteractiveSupport, RunMode, type HarnessSettings } from '@lgtm/api/harness_settings';
 import { ProjectKind, ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -34,7 +34,7 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
   const input: string[] = [];
   const claims: string[] = [];
   const saves: HarnessSettings[] = [];
-  const leads: Pick<CreateProjectRequest, 'clientId' | 'repositoryId' | 'kind' | 'harness' | 'runMode'>[] = [];
+  const leads: Pick<CreateProjectRequest, 'runnerId' | 'repositoryId' | 'kind' | 'harness' | 'runMode'>[] = [];
   let inputClosed = false;
 
   const publish = (runModeChange: RunModeChangeState, runMode = agent.runMode, state = agent.state) => {
@@ -52,8 +52,8 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, TerminalService.typeName, FileService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine, otherMachine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine, otherMachine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -89,8 +89,8 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
         ...entry, interactiveSupport: sample.settings.harnesses.find((item) => item.harness === entry.harness)?.interactiveSupport ?? InteractiveSupport.UNSPECIFIED,
       })) } };
     });
-    router.rpc(ProjectService.method.createProject, ({ clientId, repositoryId, kind, harness, runMode }) => {
-      leads.push({ clientId, repositoryId, kind, harness, runMode });
+    router.rpc(ProjectService.method.createProject, ({ runnerId, repositoryId, kind, harness, runMode }) => {
+      leads.push({ runnerId, repositoryId, kind, harness, runMode });
       return { projectId: project.id, leadAgentId: agent.id };
     });
     router.rpc(change, (request, ctx) => {
@@ -294,7 +294,7 @@ test('New project follows the harness default until the run mode is chosen', asy
     await dialog.getByLabel('Goal').fill('Review the sample repository.');
     await dialog.getByRole('button', { name: 'Create project' }).click();
     await expect.poll(() => rig.leads).toEqual([{
-      clientId: machine.id, repositoryId: repository.id, kind: ProjectKind.UNSPECIFIED, harness: 'claude', runMode: RunMode.ACP,
+      runnerId: machine.id, repositoryId: repository.id, kind: ProjectKind.UNSPECIFIED, harness: 'claude', runMode: RunMode.ACP,
     }]);
   });
 });
@@ -319,7 +319,7 @@ test('Start repository agent sends the run mode that its form shows', async ({ p
     await column.getByLabel('Message', { exact: true }).fill('Read the repository.');
     await column.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => rig.leads).toEqual([{
-      clientId: machine.id, repositoryId: repository.id, kind: ProjectKind.REPOSITORY, harness: 'claude', runMode: RunMode.INTERACTIVE,
+      runnerId: machine.id, repositoryId: repository.id, kind: ProjectKind.REPOSITORY, harness: 'claude', runMode: RunMode.INTERACTIVE,
     }]);
   });
 });

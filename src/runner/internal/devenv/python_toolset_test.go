@@ -9,7 +9,7 @@ import (
 func TestPython3SuiteUsesSelectedPython(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("The client resolves tools inside the Linux worker on Windows.")
+		t.Skip("The runner resolves tools inside the Linux worker on Windows.")
 	}
 	state := t.TempDir()
 	put(t, filepath.Join(state, "tools", "python", "3.15.1", "bin", "python3"), "#!/bin/sh\necho Python 3.15.1\n")
@@ -21,6 +21,6 @@ func TestPython3SuiteUsesSelectedPython(t *testing.T) {
 		t.Fatalf("suite selected %v: %v", selected, err)
 	}
 	if found := Available(t.Context(), env); found["python3"] != "3.15.1" {
-		t.Fatalf("client reported %v", found)
+		t.Fatalf("runner reported %v", found)
 	}
 }

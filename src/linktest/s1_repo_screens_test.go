@@ -12,7 +12,7 @@ import (
 
 // P7 of stage 1, part 5: the owner's screens. The design asks for this check in the browser against
 // a real server. A paired check cannot drive a browser, so it makes the calls that the owner's
-// screens make, in the order of the design's sentence, against the real server and client: the
+// screens make, in the order of the design's sentence, against the real server and runner: the
 // owner starts the repository agent on a folder, talks to it, approves a waiting merge, sees the
 // base branch's activity, starts a project from a plan line, archives the finished project, and
 // finds it among all projects as archived. The screens' own rendering of these records is checked

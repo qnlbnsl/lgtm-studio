@@ -136,7 +136,7 @@ func TestHistoryHelloSamplesAcrossAppend(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		r := &clientRun{
+		r := &runnerRun{
 			ctx: ctx, cancel: cancel, opts: f.opts, store: store, logger: f.log.logger(),
 			announcement: newRunIdentity(5),
 		}

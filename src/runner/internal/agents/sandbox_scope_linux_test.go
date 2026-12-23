@@ -43,7 +43,7 @@ test -n "$value"
 	defer dir.Close()
 	prefix := limiter.Wrap(sandbox.Command{}).Args
 	// Without MemorySwapMax=0 a host with swap moves the allocation out instead of ending it, as the
-	// client's own slice prevents (sandbox.Limiter.Start).
+	// runner's own slice prevents (sandbox.Limiter.Start).
 	scope := &sandboxScope{Prefix: slices.Insert(prefix, 1, "--property=MemoryMax=32M", "--property=MemorySwapMax=0"), Systemctl: limiter.ControlProgram()}
 	for _, name := range []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
 		if value, ok := os.LookupEnv(name); ok {

@@ -141,7 +141,7 @@ type Chat struct {
 	CreatedAt    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	SignInId     string                 `protobuf:"bytes,10,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
-	ClientId     string                 `protobuf:"bytes,11,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId     string                 `protobuf:"bytes,11,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// Present while the owner has a promotion request to answer.
 	Promotion *ChatPromotion `protobuf:"bytes,12,opt,name=promotion,proto3" json:"promotion,omitempty"`
 	// Only for read-only Skills chats. The level identifies their history and grants no access.
@@ -256,9 +256,9 @@ func (x *Chat) GetSignInId() string {
 	return ""
 }
 
-func (x *Chat) GetClientId() string {
+func (x *Chat) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -485,7 +485,7 @@ type CreateChatRequest struct {
 	Text  string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	// Global and explicit Studio workspace chats choose an account. Other chats inherit.
-	ClientId string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	Harness  string `protobuf:"bytes,7,opt,name=harness,proto3" json:"harness,omitempty"`
 	SignInId string `protobuf:"bytes,8,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	ModelId  string `protobuf:"bytes,9,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
@@ -496,7 +496,7 @@ type CreateChatRequest struct {
 	// A read-only pull review label. It grants no repository access.
 	PullReview string `protobuf:"bytes,12,opt,name=pull_review,json=pullReview,proto3" json:"pull_review,omitempty"`
 	// The owner selected a repository in Studio chat. Require a writable
-	// repository lead on the named client and enforce its permission ceiling.
+	// repository lead on the named runner and enforce its permission ceiling.
 	StudioWorkspace bool `protobuf:"varint,13,opt,name=studio_workspace,json=studioWorkspace,proto3" json:"studio_workspace,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -567,9 +567,9 @@ func (x *CreateChatRequest) GetTitle() string {
 	return ""
 }
 
-func (x *CreateChatRequest) GetClientId() string {
+func (x *CreateChatRequest) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -1178,7 +1178,7 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\n" +
 	"sign_in_id\x18\n" +
 	" \x01(\tR\bsignInId\x12\x1b\n" +
-	"\tclient_id\x18\v \x01(\tR\bclientId\x124\n" +
+	"\trunner_id\x18\v \x01(\tR\brunnerId\x124\n" +
 	"\tpromotion\x18\f \x01(\v2\x16.lgtm.v1.ChatPromotionR\tpromotion\x12!\n" +
 	"\fskills_level\x18\r \x01(\tR\vskillsLevel\x12\x1f\n" +
 	"\vpull_review\x18\x0e \x01(\tR\n" +
@@ -1204,7 +1204,7 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"project_id\x18\x03 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x14\n" +
 	"\x05title\x18\x05 \x01(\tR\x05title\x12\x1b\n" +
-	"\tclient_id\x18\x06 \x01(\tR\bclientId\x12\x18\n" +
+	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\a \x01(\tR\aharness\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\b \x01(\tR\bsignInId\x12\x19\n" +

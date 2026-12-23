@@ -25,7 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// Each stack runs a server, client, scripted agents and database work.
+// Each stack runs a server, runner, scripted agents and database work.
 // Budget four processors for those roles. Even four full stacks contended
 // with other packages on the large host, so keep at most three live.
 type stackSlots chan struct{}
@@ -43,7 +43,7 @@ func (slots stackSlots) acquire(t *testing.T, ctx context.Context) error {
 	}
 	select {
 	case slots <- struct{}{}:
-		// Register first so the server, clients and database clean up before release.
+		// Register first so the server, runners and database clean up before release.
 		t.Cleanup(func() { <-slots })
 		return nil
 	case <-ctx.Done():
@@ -189,20 +189,20 @@ func (d *diagnostics) joinFailureCode() string {
 	return "unrecognized"
 }
 
-// newClient returns the options of a client with a disposable home. The home has a short name of its own instead
-// of a t.TempDir, whose name holds the test's name: the runner's tools socket lies in the client's state folder,
+// newClient returns the options of a runner with a disposable home. The home has a short name of its own instead
+// of a t.TempDir, whose name holds the test's name: the agent supervisor's tools socket lies in the runner's state folder,
 // a Unix socket address holds at most 107 bytes, and with a long test name a t.TempDir in the private temporary
 // folder of TestMain made the socket fail on 2026-12-01.
 func newClient(t *testing.T, logs *diagnostics) runnertest.Options {
 	t.Helper()
 	created, err := os.MkdirTemp("", "c")
 	if err != nil {
-		t.Fatal("Could not create the disposable client home.")
+		t.Fatal("Could not create the disposable runner home.")
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(created) })
 	home, err := filepath.EvalSymlinks(created)
 	if err != nil {
-		t.Fatal("Could not resolve the disposable client home.")
+		t.Fatal("Could not resolve the disposable runner home.")
 	}
 	return runnertest.Options{
 		StateDir: filepath.Join(home, "state"),
@@ -221,26 +221,26 @@ func newClient(t *testing.T, logs *diagnostics) runnertest.Options {
 // pairedReconnectDelays are the production reconnect delays of 1, 2, 4, 8 and 15 seconds, ten times shorter.
 // Many paired cases cut a stream or lose a Welcome several times. With the production delays the waits
 // alone took 36 seconds of one case of history effects, measured on 2026-11-29. No paired case proves the
-// delays themselves; the client's own tests do.
+// delays themselves; the runner's own tests do.
 var pairedReconnectDelays = []time.Duration{
 	100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1500 * time.Millisecond,
 }
 
-type runningClient struct {
+type runningRunner struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	code   int
 }
 
-func startClient(t *testing.T, opts runnertest.Options) *runningClient {
+func startRunner(t *testing.T, opts runnertest.Options) *runningRunner {
 	t.Helper()
-	return startClientExpecting(t, opts, 0)
+	return startRunnerExpecting(t, opts, 0)
 }
 
-func startClientExpecting(t *testing.T, opts runnertest.Options, code int) *runningClient {
+func startRunnerExpecting(t *testing.T, opts runnertest.Options, code int) *runningRunner {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	run := &runningClient{cancel: cancel, done: make(chan struct{})}
+	run := &runningRunner{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		run.code = runnertest.Run(ctx, opts)
 		close(run.done)
@@ -253,38 +253,38 @@ func startClientExpecting(t *testing.T, opts runnertest.Options, code int) *runn
 	return run
 }
 
-// endKeepers ends the agents that the client of stateDir left in keepers. Since stage 1, part 1
-// (s1-surv-C1), every agent runs in a keeper that outlives its client, so a stopped client no
+// endKeepers ends the agents that the runner of stateDir left in keepers. Since stage 1, part 1
+// (s1-surv-C1), every agent runs in a keeper that outlives its runner, so a stopped runner no
 // longer ends its agents. Issue 1863 records keepers that tests left behind for hours.
 func endKeepers(t *testing.T, stateDir string) {
 	t.Helper()
 	if runnertest.EndAgents(stateDir) != 0 {
-		t.Error("Could not end the agents that the client left in keepers.")
+		t.Error("Could not end the agents that the runner left in keepers.")
 	}
 }
 
-func (r *runningClient) stop(t *testing.T) {
+func (r *runningRunner) stop(t *testing.T) {
 	t.Helper()
 	r.cancel()
 	r.expectCleanExit(t)
 }
 
-func (r *runningClient) expectCleanExit(t *testing.T) {
+func (r *runningRunner) expectCleanExit(t *testing.T) {
 	t.Helper()
 	r.expectExit(t, 0)
 }
 
-func (r *runningClient) expectExit(t *testing.T, code int) {
+func (r *runningRunner) expectExit(t *testing.T, code int) {
 	t.Helper()
-	receive(t, r.done, "the client to exit and release its state")
+	receive(t, r.done, "the runner to exit and release its state")
 	if r.code != code {
-		t.Fatalf("The client exited with status %d, want %d.", r.code, code)
+		t.Fatalf("The runner exited with status %d, want %d.", r.code, code)
 	}
 }
 
-func issueToken(t *testing.T, clients lgtmv1connect.ClientServiceClient, address string) string {
+func issueToken(t *testing.T, clients lgtmv1connect.RunnerServiceClient, address string) string {
 	t.Helper()
-	result, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	result, err := clients.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatal("Could not issue a fixture enrollment token.")
 	}
@@ -312,7 +312,7 @@ func relayToken(t *testing.T, token, address string) string {
 	return prefix + base64.RawURLEncoding.EncodeToString(wire)
 }
 
-func join(t *testing.T, clients lgtmv1connect.ClientServiceClient, opts runnertest.Options, address string) string {
+func join(t *testing.T, clients lgtmv1connect.RunnerServiceClient, opts runnertest.Options, address string) string {
 	t.Helper()
 	return joinWithToken(t, opts, address, issueToken(t, clients, address))
 }
@@ -322,14 +322,14 @@ func joinWithToken(t *testing.T, opts runnertest.Options, address, token string)
 	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	if runnertest.Join(ctx, opts, address, token) != nil {
-		t.Fatalf("The real client did not complete enrollment (%s).", opts.Stderr.(*diagnostics).joinFailureCode())
+		t.Fatalf("The real runner did not complete enrollment (%s).", opts.Stderr.(*diagnostics).joinFailureCode())
 	}
 	return readIdentity(t, opts).MachineID
 }
 
 type savedIdentity struct {
 	MachineID       string `json:"machineId"`
-	ClientPublicKey []byte `json:"clientPublicKey"`
+	RunnerPublicKey []byte `json:"runnerPublicKey"`
 	ServerPublicKey []byte `json:"serverPublicKey"`
 }
 
@@ -338,7 +338,7 @@ func readIdentity(t *testing.T, opts runnertest.Options) savedIdentity {
 	path := filepath.Join(opts.StateDir, "identity.json")
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-		t.Fatal("The client did not save one private identity file.")
+		t.Fatal("The runner did not save one private identity file.")
 	}
 	body, err := os.ReadFile(path)
 	var saved savedIdentity
@@ -348,29 +348,29 @@ func readIdentity(t *testing.T, opts runnertest.Options) savedIdentity {
 	return saved
 }
 
-func approve(t *testing.T, clients lgtmv1connect.ClientServiceClient, id, name string) {
+func approve(t *testing.T, clients lgtmv1connect.RunnerServiceClient, id, name string) {
 	t.Helper()
-	if _, err := clients.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: id, Name: name})); err != nil {
+	if _, err := clients.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: id, Name: name})); err != nil {
 		t.Fatal("The website service did not approve the machine.")
 	}
 }
 
-func remove(t *testing.T, clients lgtmv1connect.ClientServiceClient, id string) {
+func remove(t *testing.T, clients lgtmv1connect.RunnerServiceClient, id string) {
 	t.Helper()
-	if _, err := clients.RemoveClient(t.Context(), connect.NewRequest(&webv1.RemoveClientRequest{Id: id})); err != nil {
+	if _, err := clients.RemoveRunner(t.Context(), connect.NewRequest(&webv1.RemoveRunnerRequest{Id: id})); err != nil {
 		t.Fatal("The website service did not remove the machine.")
 	}
 }
 
-func snapshot(t *testing.T, clients lgtmv1connect.ClientServiceClient) ([]*webv1.Client, bool) {
+func snapshot(t *testing.T, clients lgtmv1connect.RunnerServiceClient) ([]*webv1.Runner, bool) {
 	// The first authorized request after a restart may need to derive the session binding.
 	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
-	return clientSnapshot(ctx, clients)
+	return runnerSnapshot(ctx, clients)
 }
 
-func clientSnapshot(ctx context.Context, clients lgtmv1connect.ClientServiceClient) ([]*webv1.Client, bool) {
-	watch, err := clients.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+func runnerSnapshot(ctx context.Context, clients lgtmv1connect.RunnerServiceClient) ([]*webv1.Runner, bool) {
+	watch, err := clients.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		return nil, false
 	}
@@ -378,17 +378,17 @@ func clientSnapshot(ctx context.Context, clients lgtmv1connect.ClientServiceClie
 	if !watch.Receive() || watch.Msg().GetAll() == nil {
 		return nil, false
 	}
-	return watch.Msg().GetAll().GetClients(), true
+	return watch.Msg().GetAll().GetRunners(), true
 }
 
-func waitForClient(t *testing.T, clients lgtmv1connect.ClientServiceClient, id string, state webv1.ClientState) *webv1.Client {
+func waitForClient(t *testing.T, clients lgtmv1connect.RunnerServiceClient, id string, state webv1.RunnerState) *webv1.Runner {
 	t.Helper()
 	ctx, cancel := fixtureContext(t, 29*time.Second)
 	defer cancel()
 	ticks := time.NewTicker(25 * time.Millisecond)
 	defer ticks.Stop()
 	for {
-		rows, _ := clientSnapshot(ctx, clients)
+		rows, _ := runnerSnapshot(ctx, clients)
 		for _, row := range rows {
 			if row.GetId() == id && row.GetState() == state {
 				return row
@@ -397,7 +397,7 @@ func waitForClient(t *testing.T, clients lgtmv1connect.ClientServiceClient, id s
 		select {
 		case <-ticks.C:
 		case <-ctx.Done():
-			t.Fatalf("Timed out waiting for the machine to reach %s in WatchClients.", state)
+			t.Fatalf("Timed out waiting for the machine to reach %s in WatchRunners.", state)
 		}
 	}
 }

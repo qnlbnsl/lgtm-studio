@@ -15,7 +15,7 @@ func TestDesktopPrivateFileHandle(t *testing.T) {
 	dir := t.TempDir()
 	client := filepath.Join(dir, "lgtm-runner.exe")
 	if output, err := exec.Command("go", "build", "-o", client, "../../cmd/lgtm-runner").CombinedOutput(); err != nil {
-		t.Fatalf("build client: %v, %s", err, output)
+		t.Fatalf("build runner: %v, %s", err, output)
 	}
 	path := filepath.Join(dir, "fixture")
 	file, err := platform.Open(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)

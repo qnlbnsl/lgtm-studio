@@ -58,7 +58,7 @@ func TestProjectHTTPClientKeepsSessionAndExtendsTimeout(t *testing.T) {
 	copied := copyProjectHTTPClient(signedIn)
 	if copied == signedIn || copied.Transport != signedIn.Transport ||
 		copied.Timeout <= 25*time.Second || signedIn.Timeout != 10*time.Second {
-		t.Fatal("The copied client did not retain its transport and independently extend its timeout.")
+		t.Fatal("The copied runner did not retain its transport and independently extend its timeout.")
 	}
 	call(copied, "/session-probe")
 }
@@ -66,7 +66,7 @@ func TestProjectHTTPClientKeepsSessionAndExtendsTimeout(t *testing.T) {
 // Reading the closed outbox distinguishes consumption from delivery by the relay.
 func requireAcknowledgedOutbox(t *testing.T, opts runnertest.Options, through uint64) {
 	t.Helper()
-	withClosedClientDB(t, opts, false, func(db *bolt.DB) error {
+	withClosedRunnerDB(t, opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {
 			return checkAcknowledgedOutbox(tx, through)
 		})
@@ -76,15 +76,15 @@ func requireAcknowledgedOutbox(t *testing.T, opts runnertest.Options, through ui
 func checkAcknowledgedOutbox(tx *bolt.Tx, through uint64) error {
 	meta, events := tx.Bucket([]byte("meta")), tx.Bucket([]byte("events"))
 	if meta == nil || events == nil {
-		return errors.New("the closed client store is missing a bucket")
+		return errors.New("the closed runner store is missing a bucket")
 	}
 	next := meta.Get([]byte("next"))
 	if len(next) != 8 || binary.BigEndian.Uint64(next) <= through {
-		return errors.New("the client did not allocate the acknowledged event")
+		return errors.New("the runner did not allocate the acknowledged event")
 	}
 	key, _ := events.Cursor().First()
 	if key != nil && (len(key) != 8 || binary.BigEndian.Uint64(key) <= through) {
-		return errors.New("the client did not consume the acknowledgement")
+		return errors.New("the runner did not consume the acknowledgement")
 	}
 	return nil
 }

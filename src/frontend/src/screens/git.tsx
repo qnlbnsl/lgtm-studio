@@ -734,7 +734,7 @@ function ServerAgentChanges({ s, agent, taskFiles, project }: AgentChangesProps)
   const checkout = own ?? shared;
   const tree = checkout ? serverWorktree(s, checkout, project.repo) : undefined;
   const key = tree?.serverKey;
-  const online = checkout ? (machineOf(s, checkout.clientId)?.status ?? (checkout.online ? 'online' : 'offline')) === 'online' : false;
+  const online = checkout ? (machineOf(s, checkout.runnerId)?.status ?? (checkout.online ? 'online' : 'offline')) === 'online' : false;
   useServerStatus(key, online);
   useEffect(() => { if (own && key) void co.loadHistory(key); }, [own?.agentId, key, online, tree?.head]);
   const files = tree?.files.filter((f) => own || taskFiles.includes(f.path)) ?? [];
@@ -1397,11 +1397,11 @@ export function serverWorktree(s: State, c: co.Checkout, repo: Id): Worktree {
   }
   const commits = v.commits.map((commit) => serverCommit(key, commit));
   const merge: MergeState | null = v.merge ? { from: v.merge.from, by: null, startedAt: null, files: v.merge.paths.map((path) => conflictFile(key, path, !conflicted.has(path))) } : null;
-  const m = machineOf(s, c.clientId);
+  const m = machineOf(s, c.runnerId);
   const online = (m ? m.status === 'online' : c.online) && !v.offline;
   return {
     id: key, serverKey: key, repo, kind: KIND_OF[c.kind] ?? 'agent', branch: st?.branch ?? c.branch ?? c.label, parent: c.parentRef ?? null,
-    machine: c.clientId, machineName: m?.name || c.clientName, folder: '', files, commits, ahead: st?.ahead ?? 0, behind: st?.behind ?? null, merge,
+    machine: c.runnerId, machineName: m?.name || c.runnerName, folder: '', files, commits, ahead: st?.ahead ?? 0, behind: st?.behind ?? null, merge,
     owner: c.agentId ?? null, team: c.agentId ? agentOf(s, c.agentId)?.team ?? null : null, project: c.projectId || null,
     ready: !!st, truncated: !!st?.truncated, head: st?.head ?? '', gitError: v.statusError || null, offline: !online, busy: v.busy, readOnly: c.readOnly,
     historyLoaded: v.historyLoaded, historyReading: !!v.historyRead, moreHistory: v.more, historyError: v.historyError, statusReads: v.statusReads,

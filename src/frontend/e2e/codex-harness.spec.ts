@@ -2,7 +2,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentRole, AgentService, AgentState, HarnessDescriptionFailure, PermissionLevel, ThreadItemKind, type HarnessChoiceSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -13,18 +13,18 @@ type Choice = MessageInitShape<typeof HarnessChoiceSchema>;
 const exact = { exact: true };
 // The desk finds Claude Code on its search path, and runs the pinned Codex that its scan does not see.
 const desk = {
-  id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true,
+  id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true,
   harnesses: [{ harness: 'claude', version: '2.4.1' }],
 };
 const laptop = {
-  id: 'laptop', name: 'Laptop machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true,
+  id: 'laptop', name: 'Laptop machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true,
   harnesses: [{ harness: 'codex', version: '0.172.0' }],
 };
-const folder = { id: 'desk-folder', clientId: desk.id, resolvedPath: '/fixture/desk' };
+const folder = { id: 'desk-folder', runnerId: desk.id, resolvedPath: '/fixture/desk' };
 const repository = { id: 'repo', name: 'Codex repository', folders: [folder] };
-const project = { id: 'codex-project', name: 'Codex project', leadAgentId: 'codex-lead', repositoryId: repository.id, folderId: folder.id, clientId: desk.id };
+const project = { id: 'codex-project', name: 'Codex project', leadAgentId: 'codex-lead', repositoryId: repository.id, folderId: folder.id, runnerId: desk.id };
 const lead = {
-  id: project.leadAgentId, name: 'Codex lead', projectId: project.id, clientId: desk.id, role: AgentRole.PROJECT_LEAD,
+  id: project.leadAgentId, name: 'Codex lead', projectId: project.id, runnerId: desk.id, role: AgentRole.PROJECT_LEAD,
   harness: 'codex', modelId: 'gpt-6.1-sol', effortId: 'high', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, state: AgentState.IDLE, threadRevision: 1n,
 };
 const worker = {
@@ -38,20 +38,20 @@ const codexModes = [
 ];
 const codexEfforts = [{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }];
 const deskCodex: Choice = {
-  id: 'desk-codex', clientId: desk.id, harness: 'codex',
+  id: 'desk-codex', runnerId: desk.id, harness: 'codex',
   result: { case: 'description', value: {
     adapterVersion: '2.12.1', signedIn: true, modes: codexModes, defaultModelEfforts: codexEfforts,
     models: [{ id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', efforts: codexEfforts }, { id: 'gpt-6-luna', label: 'GPT-6 Luna', efforts: [codexEfforts[0]!] }],
   } },
 };
 const deskClaude: Choice = {
-  id: 'desk-claude', clientId: desk.id, harness: 'claude',
+  id: 'desk-claude', runnerId: desk.id, harness: 'claude',
   result: { case: 'description', value: {
     adapterVersion: '0.31.0', signedIn: true, modes: [{ id: 'auto', label: 'Auto' }],
     defaultModelEfforts: [{ id: 'medium', label: 'Medium' }], models: [{ id: 'opus', label: 'Opus 5.5', efforts: [] }], cut: true,
   } },
 };
-const laptopCodex: Choice = { id: 'laptop-codex', clientId: laptop.id, harness: 'codex', result: { case: 'failure', value: HarnessDescriptionFailure.SIGNED_OUT } };
+const laptopCodex: Choice = { id: 'laptop-codex', runnerId: laptop.id, harness: 'codex', result: { case: 'failure', value: HarnessDescriptionFailure.SIGNED_OUT } };
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -59,10 +59,10 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
-  const scan = controlledAgentUnary(ClientService.method.scanClientHarnesses);
+  const scan = controlledAgentUnary(RunnerService.method.scanRunnerHarnesses);
   const server = await serveAgentServer({
     pageOrigin,
     routes(router) {
@@ -110,7 +110,7 @@ const codexTest = test.extend<{ rig: Rig }>({
 async function open(page: Page, rig: Rig, path: string) {
   await page.goto(`${rig.websiteOrigin}/#${path}`);
   await expect.poll(() => rig.clients.attempts.length).toBe(1);
-  rig.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [desk, laptop] } } });
+  rig.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [desk, laptop] } } });
   await expect.poll(() => rig.agents.attempts.length).toBe(1);
   rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [lead, worker] } } });
 }

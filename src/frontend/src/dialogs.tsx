@@ -16,7 +16,7 @@ import * as board from './live/board';
 import * as mocks from './live/mocks';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
-import { ClientState } from '@lgtm/api/clients';
+import { RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, type SessionBackupSummary } from '@lgtm/api/projects';
 import { verifiedOn } from './server/signins';
 import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
@@ -232,7 +232,7 @@ interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; ef
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 // The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
 interface RecoveryPick { scope: SessionScope; lookup: string; agentId: string; backupId: string; disconnectedStartId: string; projectName: string }
-interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; clientId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
+interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; runnerId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
 // What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
@@ -272,7 +272,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const returnedMachine: string | undefined = d.machine;
   const returnedRepo: string | undefined = d.repo;
   const attachmentChanged = carried && (
-    (returnedMachine !== undefined && returnedMachine !== carried.form.clientId) ||
+    (returnedMachine !== undefined && returnedMachine !== carried.form.runnerId) ||
     (returnedRepo !== undefined && returnedRepo !== carried.form.repo)
   );
   // A changed attachment is an explicit edit. Retained requests require the same attachment and session.
@@ -280,12 +280,12 @@ function RealNewProject({ s, d }: DialogProps) {
   const initial = (): CreationForm => {
     if (carried) return attachmentChanged ? {
       ...carried.form,
-      clientId: returnedMachine ?? carried.form.clientId,
+      runnerId: returnedMachine ?? carried.form.runnerId,
       repo: returnedRepo ?? carried.form.repo,
     } : carried.form;
     return {
       goal: d.goal || '',
-      clientId: defaultFolderMachine(s.machines, d.machine),
+      runnerId: defaultFolderMachine(s.machines, d.machine),
       repo: d.repo || s.repos[0]?.id || NEW_REPOSITORY,
       name: d.newRepo ?? '',
       lead: { ...d.lead },
@@ -304,12 +304,12 @@ function RealNewProject({ s, d }: DialogProps) {
   const [progress, renderProgress] = useState(creation.current);
   const [, recheck] = useState({});
   const [feedback, setFeedback] = useState('');
-  const { goal, clientId, repo, name, mergeTarget } = form.current;
+  const { goal, runnerId, repo, name, mergeTarget } = form.current;
 
   const leadFor = (f: CreationForm): LeadPick => {
     const pick = f.lead;
     if (!scope || f.submitted || pick.harness !== undefined || pick.modelId !== undefined || pick.effortId !== undefined || !defaults?.leadHarness) return pick;
-    const option = realLeadChoiceOptions(scope, f.clientId).find((choice) => choice.harness === defaults.leadHarness);
+    const option = realLeadChoiceOptions(scope, f.runnerId).find((choice) => choice.harness === defaults.leadHarness);
     if (option?.result.case !== 'description') return pick;
     const description = option.result.value;
     const model = description.models.find((item) => item.id === defaults.leadModelId);
@@ -329,7 +329,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const edit = (patch: Partial<CreationForm>) => {
     const previous = form.current!;
     const next = { ...previous, ...patch };
-    const repositoryChanged = next.clientId !== previous.clientId || next.repo !== previous.repo ||
+    const repositoryChanged = next.runnerId !== previous.runnerId || next.repo !== previous.repo ||
       (next.repo === NEW_REPOSITORY && next.name !== previous.name);
     if (repositoryChanged || next.lead.harness !== previous.lead.harness || next.lead.signInId !== previous.lead.signInId ||
         next.runMode === RunMode.INTERACTIVE) next.recovery = undefined;
@@ -351,15 +351,15 @@ function RealNewProject({ s, d }: DialogProps) {
   const runModeFor = (harness: string, support: InteractiveSupport | undefined, picked?: RunMode) =>
     leadRunMode(support, defaults?.harnesses.find((item) => item.harness === harness)?.runMode, picked);
   const freshChoice = (f: CreationForm) => {
-    if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
+    if (!scope || currentMachine(scope, f.runnerId)?.state !== RunnerState.ONLINE) return undefined;
     const pick = leadFor(f);
     const { modelId, effortId, permissionLevel } = pick;
-    const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.clientId));
-    const choice = resolveRealLeadChoice(scope, f.clientId, {
+    const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.runnerId));
+    const choice = resolveRealLeadChoice(scope, f.runnerId, {
       harness, signInId: leadSignIn.id, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope), defaultLevel: defaultLeadLevel(scope),
     });
-    const support = realLeadChoiceOptions(scope, f.clientId, leadSignIn.id).find((option) => option.harness === harness)?.interactiveSupport;
+    const support = realLeadChoiceOptions(scope, f.runnerId, leadSignIn.id).find((option) => option.harness === harness)?.interactiveSupport;
     return choice && { ...choice, runMode: runModeFor(harness, support, f.runMode) ?? (f.explicitHarness ? RunMode.ACP : undefined) };
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
@@ -369,11 +369,11 @@ function RealNewProject({ s, d }: DialogProps) {
     // A repository that the first stage just confirmed needs no watch. A watched one needs the current snapshot.
     const snapshot = f.repo === NEW_REPOSITORY ? undefined : server.currentRepositorySnapshot();
     const repositoryId = f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
-      : snapshot && byId(snapshot.repos, f.repo)?.folders[f.clientId] ? f.repo : undefined;
+      : snapshot && byId(snapshot.repos, f.repo)?.folders[f.runnerId] ? f.repo : undefined;
     if (!repositoryId) return undefined;
     const target = f.mergeTarget.trim();
     return {
-      clientId: f.clientId, repositoryId, goal: f.goal, harness: choice.harness,
+      runnerId: f.runnerId, repositoryId, goal: f.goal, harness: choice.harness,
       ...(checkpoint && { recoverAgentId: checkpoint.agentId, recoverBackupId: checkpoint.backupId,
         recoverDisconnectedStartId: checkpoint.disconnectedStartId }),
       ownerHarnessDefault: !!f.explicitHarness && leadSignIn.rows.some((a) => a.id === leadSignIn.id && !!a.registryId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
@@ -460,8 +460,8 @@ function RealNewProject({ s, d }: DialogProps) {
       if (!reply || !current()) return;
       const saved = reply.repository;
       const folder = reply.folder;
-      if (!saved?.id || !folder?.id || folder.clientId !== stage.intent.body.clientId ||
-          !saved.folders.some((f) => f.id === folder.id && f.clientId === folder.clientId)) {
+      if (!saved?.id || !folder?.id || folder.runnerId !== stage.intent.body.runnerId ||
+          !saved.folders.some((f) => f.id === folder.id && f.runnerId === folder.runnerId)) {
         setProgress(null);
         setFeedback(folderRejected);
         return;
@@ -495,7 +495,7 @@ function RealNewProject({ s, d }: DialogProps) {
     const submission = form.current!;
     setFeedback('');
     if (step.kind === 'repository') {
-      void sendRepository(step.stage ?? { intent: repositoryIntent({ clientId: submission.clientId, name: submission.name }) }, submission);
+      void sendRepository(step.stage ?? { intent: repositoryIntent({ runnerId: submission.runnerId, name: submission.name }) }, submission);
     } else {
       void sendProject(step.stage ?? { intent: projectIntent(step.body) });
     }
@@ -524,22 +524,22 @@ function RealNewProject({ s, d }: DialogProps) {
   useLayoutEffect(() => {
     if (form.current!.submitted) return;
     const patch: Partial<CreationForm> = {};
-    if (!byId(s.machines, clientId)) patch.clientId = defaultFolderMachine(s.machines, d.machine);
+    if (!byId(s.machines, runnerId)) patch.runnerId = defaultFolderMachine(s.machines, d.machine);
     if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
-    if ((patch.clientId !== undefined && patch.clientId !== clientId) || (patch.repo !== undefined && patch.repo !== repo)) edit(patch);
+    if ((patch.runnerId !== undefined && patch.runnerId !== runnerId) || (patch.repo !== undefined && patch.repo !== repo)) edit(patch);
   });
 
-  const m = byId(s.machines, clientId); const r = byId(s.repos, repo);
+  const m = byId(s.machines, runnerId); const r = byId(s.repos, repo);
   const isNew = repo === NEW_REPOSITORY;
-  const hasRepo = isNew || !!r?.folders[clientId];
-  const options = scope ? realLeadChoiceOptions(scope, clientId) : [];
+  const hasRepo = isNew || !!r?.folders[runnerId];
+  const options = scope ? realLeadChoiceOptions(scope, runnerId) : [];
   const harness = leadHarness(lead, options);
-  const leadSignIn = useLeadSignIn(harness, clientId, lead.signInId);
+  const leadSignIn = useLeadSignIn(harness, runnerId, lead.signInId);
   const recovery = form.current.recovery;
   const account = leadSignIn.rows.find((row) => row.id === leadSignIn.id);
-  const verified = account && verifiedOn(account, clientId);
+  const verified = account && verifiedOn(account, runnerId);
   const portable = harness === 'claude' || harness === 'codex';
-  const lookup = !isNew && hasRepo && verified && portable ? JSON.stringify([repo, clientId, harness, leadSignIn.id]) : '';
+  const lookup = !isNew && hasRepo && verified && portable ? JSON.stringify([repo, runnerId, harness, leadSignIn.id]) : '';
   const [refresh, setRefresh] = useState(0);
   // Losing verification and regaining it starts a new read even when the lookup key returns to its old value.
   const request = useMemo(() => ({ scope, lookup, refresh }), [scope, lookup, refresh]);
@@ -562,7 +562,7 @@ function RealNewProject({ s, d }: DialogProps) {
     return () => cancel.abort();
   }, [request]);
 
-  const report = scope && realLeadChoiceOptions(scope, clientId, leadSignIn.id).find((choice) => choice.harness === harness);
+  const report = scope && realLeadChoiceOptions(scope, runnerId, leadSignIn.id).find((choice) => choice.harness === harness);
   const offered = report?.result;
   const description = offered?.case === 'description' ? offered.value : undefined;
   const accountDescription = description;
@@ -635,7 +635,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const runModeReason = interactiveOffered ? undefined : interactiveSupportText(report?.interactiveSupport);
   return <Dialog title={tx('dialogs.real_new_project.new_project')} size="new-project" onClose={act.closeDialog} onSubmit={create} initialFocus="#np-goal">
     <div class="np-place" role="group" aria-label={tx('dialogs.real_new_project.where')}>
-      {chip('server', <select id="np-machine" aria-label={tx('dialogs.real_new_project.run_on')} value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value })}>
+      {chip('server', <select id="np-machine" aria-label={tx('dialogs.real_new_project.run_on')} value={runnerId} onChange={(e) => edit({ runnerId: e.currentTarget.value })}>
         {!m && <option value="" />}
         {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>
           {x.name}
@@ -644,7 +644,7 @@ function RealNewProject({ s, d }: DialogProps) {
       </select>)}
       <span class="np-sep" aria-hidden="true">/</span>
       {chip('folder-git-2', <select id="np-repo" aria-label={tx('dialogs.real_new_project.repository')} value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
-        {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
+        {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[runnerId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
         <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
       </select>)}
       {isNew && chip('pencil', <input id="np-newrepo" class="np-name" aria-label={tx('dialogs.real_new_project.new_repository_name')} placeholder={tx('dialogs.real_new_project.new_repository_name')}
@@ -702,7 +702,7 @@ function RealNewProject({ s, d }: DialogProps) {
         <span class="grow">{tx('dialogs.real_new_project.name_is_not_on_name_2', { name: r.name, name_2: m.name })}</span>
         <button type="button" class="btn sm" style={{ maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }} onClick={() => {
           const draft: CreationDraft = { form: form.current!, scope, repository: repository.current, project: project.current };
-          act.openDialog({ type: 'add-repository', machine: clientId, repo, back: { type: 'new-project', machine: clientId, draft } });
+          act.openDialog({ type: 'add-repository', machine: runnerId, repo, back: { type: 'new-project', machine: runnerId, draft } });
         }}>
           {tx('dialogs.real_new_project.add_to_name', { name: m.name })}
         </button>

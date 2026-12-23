@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestParseReadsAnActionFile checks the rule "The client reads each file": its name, its trigger
+// TestParseReadsAnActionFile checks the rule "The runner reads each file": its name, its trigger
 // lines as the file writes them, its jobs with their needs and steps, and the keys that the machine
 // does not run.
 func TestParseReadsAnActionFile(t *testing.T) {

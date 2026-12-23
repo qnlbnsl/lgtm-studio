@@ -42,7 +42,7 @@ func startTree(cmd *exec.Cmd) (func(time.Duration), error) {
 	}, nil
 }
 
-// The job handle dies with the owning client. Remember the preview for
+// The job handle dies with the owning runner. Remember the preview for
 // reporting only. Never signal a process identified by a stale record.
 func (p *preview) runningRecord() record { return record{ID: p.id} }
 

@@ -68,7 +68,7 @@ const options = (...pairs: string[]): Options => {
  * named result.
  */
 export function askCommand(result: string, call: string, command: string, { folder = false } = {}) {
-  // With folder, the input also names the session's folder as cwd, as the Codex adapter 2.12.1 sends it. The client
+  // With folder, the input also names the session's folder as cwd, as the Codex adapter 2.12.1 sends it. The runner
   // reads the folder of a request only from there.
   const input = { command, description: 'Run the command', ...(folder && { cwd: '@cwd@' }) };
   return { call: { server: permissionServer, tool: 'ask', result, arguments: {

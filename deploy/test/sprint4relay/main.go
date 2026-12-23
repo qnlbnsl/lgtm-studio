@@ -563,7 +563,7 @@ func (r *frameRelay) hold(leg *relayStream, frame relayFrame) (bool, error) {
 	for _, rule := range leg.rules {
 		if rule.held != nil && frame.Frame == "event" && rule.selector.Frame == "event" &&
 			frame.EventNumber > rule.selector.EventNumber {
-			// The client owns delivery of every numbered successor on a fresh stream.
+			// The runner owns delivery of every numbered successor on a fresh stream.
 			return true, nil
 		}
 	}

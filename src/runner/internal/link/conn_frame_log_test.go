@@ -38,7 +38,7 @@ func TestOpenFrameDebugDoesNotLogConnectionToken(t *testing.T) {
 		t.Cleanup(httpClient.CloseIdleConnections)
 		server := enroll.Server{
 			Address: url, MachineID: keys.machineID,
-			PublicKey: keys.serverKey.Public().(ed25519.PublicKey), ClientPublicKey: credential.PublicKey(),
+			PublicKey: keys.serverKey.Public().(ed25519.PublicKey), RunnerPublicKey: credential.PublicKey(),
 		}
 		client := linkv1connect.NewLinkServiceClient(httpClient, url, connect.WithReadMaxBytes(64<<10))
 		_, _ = open(t, client, server, credential)

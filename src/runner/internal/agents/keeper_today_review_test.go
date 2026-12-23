@@ -17,11 +17,11 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// Finding m1 of the review of the client of 2026-12-02: a recovered keeper whose lease was free
-// holds its end behind its reports, and the client holds the agent's commands until that end is
+// Finding m1 of the review of the runner of 2026-12-02: a recovered keeper whose lease was free
+// holds its end behind its reports, and the runner holds the agent's commands until that end is
 // read. A connection that closes before the end is read is a keeper lost without a handover, and
-// the start ends with "exited", not "client updated", which the server reads as a resume. A
-// handover that the client asked for still ends with "client updated".
+// the start ends with "exited", not "runner updated", which the server reads as a resume. A
+// handover that the runner asked for still ends with "runner updated".
 func TestKeeperLostBeforeItsHeldEndEndsExited(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -30,7 +30,7 @@ func TestKeeperLostBeforeItsHeldEndEndsExited(t *testing.T) {
 		want    linkv1.AgentReportReason
 	}{
 		{name: "held end", heldEnd: true, want: reasonExited},
-		{name: "handover", heldEnd: false, want: reasonClientUpdated},
+		{name: "handover", heldEnd: false, want: reasonRunnerUpdated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -49,9 +49,9 @@ func TestKeeperLostBeforeItsHeldEndEndsExited(t *testing.T) {
 	}
 }
 
-// Finding m2 of the review of the client of 2026-12-02: a secret that fits a whole frame but not
+// Finding m2 of the review of the runner of 2026-12-02: a secret that fits a whole frame but not
 // the room beside the Attach reaches the keeper, and no secret reaches it twice. Before the fix,
-// the Attach skipped that secret, the frames after it began one secret too early, and the client
+// the Attach skipped that secret, the frames after it began one secret too early, and the runner
 // recorded the skipped secret as given.
 func TestKeeperAttachGivesASecretThatFitsOnlyAWholeFrame(t *testing.T) {
 	t.Parallel()
@@ -74,7 +74,7 @@ func TestKeeperAttachGivesASecretThatFitsOnlyAWholeFrame(t *testing.T) {
 	record := guardJournal{AgentID: "agent-secrets", StartID: "start-secrets", KeeperSocket: socket, KeeperSecret: hex.EncodeToString(key)}
 
 	// The keeper's side counts every secret that it receives, until it has received as many as the
-	// client holds.
+	// runner holds.
 	received := make(map[string]int)
 	var mu sync.Mutex
 	got := make(chan struct{})
@@ -126,7 +126,7 @@ func TestKeeperAttachGivesASecretThatFitsOnlyAWholeFrame(t *testing.T) {
 	select {
 	case <-got:
 	case <-ctx.Done():
-		t.Fatal("the keeper did not receive as many secrets as the client holds")
+		t.Fatal("the keeper did not receive as many secrets as the runner holds")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -137,11 +137,11 @@ func TestKeeperAttachGivesASecretThatFitsOnlyAWholeFrame(t *testing.T) {
 	}
 }
 
-// Finding m3 of the review of the client of 2026-12-02: while the screening source cannot be
+// Finding m3 of the review of the runner of 2026-12-02: while the screening source cannot be
 // read, a keeper's output report waits, and the reader of that keeper stands still. Once an end
 // of the agent is asked for, such as the owner's stop, the report is given up, so that the reader
 // goes on to the stop's outcome and the keeper's end. The output of an ending agent that cannot be
-// screened is not sent, and the client records no fault.
+// screened is not sent, and the runner records no fault.
 func TestKeeperReportWaitingForScreeningGivesWayToAStop(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

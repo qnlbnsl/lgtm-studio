@@ -1211,7 +1211,7 @@ export function taskReviewVerdicts(tasks: readonly WireTask[]): WireTask[] {
     (t.verdict === ReviewVerdict.PASS || t.verdict === ReviewVerdict.CHANGES));
 }
 
-/** The test run that let the build task of a review task complete (testing client, rule 58), or undefined. */
+/** The test run that let the build task of a review task complete (testing runner, rule 58), or undefined. */
 export const testRunOfReview = (review: WireTask): string | undefined =>
   review.subjectTaskId ? wire.tasks.get(review.subjectTaskId)?.testRunId : undefined;
 

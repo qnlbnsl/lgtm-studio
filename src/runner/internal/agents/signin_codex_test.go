@@ -180,7 +180,7 @@ func TestCodexStartLinksTheMachineSession(t *testing.T) {
 
 // TestCodexRenewalReachesTheServer checks rules 19, 20 and 33: a session that Codex rewrote is
 // masked first and sent with PutSignIn and the revision it started from; the stored revision is
-// kept; an unchanged file is not sent again; and when the server has a newer revision, the client
+// kept; an unchanged file is not sent again; and when the server has a newer revision, the runner
 // fetches it and replaces its file.
 func TestCodexRenewalReachesTheServer(t *testing.T) {
 	t.Parallel()
@@ -257,7 +257,7 @@ func TestCodexRenewalReachesTheServer(t *testing.T) {
 		t.Fatalf("a refusal without a newer revision replaced the file with %q", data)
 	}
 
-	// A refusal at a newer revision makes the client fetch the server's document.
+	// A refusal at a newer revision makes the runner fetch the server's document.
 	store.mu.Lock()
 	refusing.revision = 9
 	store.mu.Unlock()

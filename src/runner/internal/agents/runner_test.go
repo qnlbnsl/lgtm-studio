@@ -1127,7 +1127,7 @@ func (f *runnerFixture) admit(t *testing.T, cmd *linkv1.Command, canStart func()
 }
 
 // fixtureFolderTarget names the folder of a fixture start that a test leaves unnamed (issue 1718).
-// A start in the fixture's own folder runs there as in a worktree that the client made. A start
+// A start in the fixture's own folder runs there as in a worktree that the runner made. A start
 // that makes a worktree from the folder needs the folder attached, so the start names it by its
 // first commit (issue 2033). A test of the target names one itself, and an empty target is refused
 // as an unset one.
@@ -1155,7 +1155,7 @@ func runnerStartCommand(agent, start, dir string, firstCommit *string) *linkv1.C
 	return &linkv1.Command{Id: start, Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
 		AgentId: agent, Harness: "claude", ResolvedPath: dir, FirstCommit: firstCommit,
 		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, Goal: runnerGoal,
-		// The fixture's folder is not attached, so a start runs there as in a client's worktree.
+		// The fixture's folder is not attached, so a start runs there as in a runner's worktree.
 		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 	}}}
 }

@@ -4,8 +4,8 @@ import (
 	"testing"
 )
 
-// A StartAgent that an earlier process began is handed to the runner again when this process
-// attached the keeper of that start. A client that restarts while an agent is still starting
+// A StartAgent that an earlier process began is handed to the agent supervisor again when this process
+// attached the keeper of that start. A runner that restarts while an agent is still starting
 // therefore does not answer the start as interrupted, which would end the agent (finding M1 of the
 // conformance review of full survival). The start of a StartAgent is its own command identifier.
 func TestKeptStartAgentIsHandedToItsKeeperAgain(t *testing.T) {

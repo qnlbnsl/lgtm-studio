@@ -140,7 +140,7 @@ ORDER BY `+order+` LIMIT $3 OFFSET $4`, runID, failedOutcomes, limit, offset)
 		result := &lgtmv1.TestResult{}
 		var outcome, duration, budget, testBudget int32
 		if err := rows.Scan(&result.SuiteKey, &result.Os, &result.Item, &outcome, &duration, &budget, &testBudget,
-			&result.Output, &result.ClientId); err != nil {
+			&result.Output, &result.RunnerId); err != nil {
 			return nil, err
 		}
 		result.Outcome = lgtmv1.TestResultOutcome(outcome)

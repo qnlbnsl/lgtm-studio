@@ -440,7 +440,7 @@ ORDER BY created_at DESC, id DESC LIMIT $2`, filter.place.repositoryID, filter.l
 		var started, ended *time.Time
 		var tests []byte
 		if err := row.Scan(&run.Id, &run.ProjectId, &run.RepositoryId, &run.Path, &run.Name, &run.Commit, &run.Branch,
-			&state, &run.Reason, &created, &started, &ended, &tests, &run.ClientId, &role, &attempt, &run.RetryOfRunId); err != nil {
+			&state, &run.Reason, &created, &started, &ended, &tests, &run.RunnerId, &role, &attempt, &run.RetryOfRunId); err != nil {
 			return nil, err
 		}
 		run.State = lgtmv1.RunState(state)

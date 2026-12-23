@@ -1,7 +1,7 @@
 package linktest
 
 // Item 3 of the plan go-s5-stack-checks proves real teardown, stop retries and
-// client death on the real server, the real client and the scripted agent.
+// runner death on the real server, the real runner and the scripted agent.
 // The controls under "Control" run today. Each paired scenario stops at one
 // marked skip until the parts it waits for land in the joint revision 3 candidate.
 
@@ -43,7 +43,7 @@ import (
 )
 
 const (
-	// lifecycleProcessVariable names the private input file of the real-client subprocess.
+	// lifecycleProcessVariable names the private input file of the real-runner subprocess.
 	lifecycleProcessVariable = "LGTM_S5_CLIENT_PROCESS"
 
 	lifecycleAfterGuardSpawn  = "after-guard-spawn"
@@ -94,11 +94,11 @@ const (
 // lifecycleReleaseKinds are the two reports that end a reservation.
 var lifecycleReleaseKinds = []string{"agent_ended", "agent_start_failed"}
 
-func TestSprintFiveClientProcess(t *testing.T) {
+func TestSprintFiveRunnerProcess(t *testing.T) {
 	t.Parallel()
 	if input := os.Getenv(lifecycleProcessVariable); input != "" {
-		// The subprocess runs the real client and leaves without the test framework's output.
-		os.Exit(runLifecycleClientProcess(input))
+		// The subprocess runs the real runner and leaves without the test framework's output.
+		os.Exit(runLifecycleRunnerProcess(input))
 	}
 	t.Run("Control", func(t *testing.T) {
 		t.Parallel()
@@ -129,7 +129,7 @@ func TestSprintFiveTermination(t *testing.T) {
 
 // This group took 25 seconds alone with the race detector on 2026-11-29, four cases at a time (pairedParallel). Its
 // longest case, StartTimeoutUnsent, took 16 seconds with a start lifetime of three seconds and a sweep of one second.
-func TestSprintFiveClientRestart(t *testing.T) {
+func TestSprintFiveRunnerRestart(t *testing.T) {
 	t.Parallel()
 	t.Run("Running", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, "") })
 	t.Run("BeforeStartedBuffer", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, lifecycleBeforeStarted) })
@@ -154,10 +154,10 @@ const (
 	lifecycleFailsSession
 )
 
-// sprintFiveSessionNew holds the parameters of session/new that the client sends
+// sprintFiveSessionNew holds the parameters of session/new that the runner sends
 // for a clean session in the checkout (decision 38). The drivers send the same.
 //
-// Since sprint 7, a start may carry the hash of its role instructions. The runner then adds the
+// Since sprint 7, a start may carry the hash of its role instructions. The agent supervisor then adds the
 // instructions to Claude Code's system prompt, so the parameters for such a start carry them too.
 //
 // Since stage 2, part 10, every start of Claude Code carries the hash of its agent files, because
@@ -233,13 +233,13 @@ func sprintFiveInstructions(digest []byte) string {
 }
 
 // sprintFiveStartScript returns a start's script whose session/new expectation is what the
-// runner of the client of opts sends for that start. The scenarios that are built from a
+// agent supervisor of the runner of opts sends for that start. The scenarios that are built from a
 // checkout alone then expect what sprint 7 adds: the start's role instructions, and for a start
 // that the server offers tools to, the tool server lgtm with the rule that allows its tools. The
-// tool server is the client's helper with the socket that the agent's keeper made, and the
+// tool server is the runner's helper with the socket that the agent's keeper made, and the
 // adapter receives the start's ticket through the environment. A start with a worktree branch
 // opens its session in its worktree. Since stage 2, part 8, every session also names the agent's
-// folder of attached files, attachments/<agent> in the client's state folder, as its additional
+// folder of attached files, attachments/<agent> in the runner's state folder, as its additional
 // directory. A script without a session/new expectation is unchanged.
 func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts runnertest.Options) []byte {
 	var scenario map[string]json.RawMessage
@@ -294,12 +294,12 @@ func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts runnert
 // in a private folder lgtm-k with a random suffix, outside the state folder, to keep the path short.
 const sprintFiveKeeperToolsSocket = `/.+/lgtm-k[0-9]+/t\.sock`
 
-// sprintFiveSessionFolder returns the folder in which the runner opens the session of start. A
+// sprintFiveSessionFolder returns the folder in which the agent supervisor opens the session of start. A
 // start with a worktree branch works in the folder named after its agent in the folder worktrees
-// of the client's repositories folder, the design of stage 1, part 5 (s1-repo-S1 and s1-repo-S2:
+// of the runner's repositories folder, the design of stage 1, part 5 (s1-repo-S1 and s1-repo-S2:
 // a work project's lead works in a new worktree on the project's branch). Any other start works
-// in checkout. The repositories folder is the one of the client's settings, and otherwise the
-// client's default: the folder studio-test in the client's home, or lgtm/repositories when that
+// in checkout. The repositories folder is the one of the runner's settings, and otherwise the
+// runner's default: the folder studio-test in the runner's home, or lgtm/repositories when that
 // folder of an earlier install exists.
 func sprintFiveSessionFolder(checkout string, start *linkv1.StartAgent, opts runnertest.Options) string {
 	if start.WorktreeBranch == nil {
@@ -459,7 +459,7 @@ func lifecycleScenario(kind lifecycleKind, start *linkv1.StartAgent, marker func
 	return script.encode()
 }
 
-// lifecycleDriver plays the client's side of a scenario for the script control.
+// lifecycleDriver plays the runner's side of a scenario for the script control.
 // The agent leads its own process group, and only that verified group is signalled.
 type lifecycleDriver struct {
 	t      *testing.T
@@ -1092,7 +1092,7 @@ func testLifecycleReportHoldControl(t *testing.T) {
 	}
 }
 
-// The checkpoint gate of the real-client subprocess. Each call is appended to a
+// The checkpoint gate of the real-runner subprocess. Each call is appended to a
 // private file. A held call writes its record and waits for its release file or
 // for the end of its context.
 
@@ -1173,9 +1173,9 @@ type lifecycleProcessInput struct {
 	Holds         []string `json:"holds"`
 }
 
-// runLifecycleClientProcess is the body of the subprocess. It reads private
-// inputs, records its own identity and calls the real client's run entry.
-func runLifecycleClientProcess(path string) int {
+// runLifecycleRunnerProcess is the body of the subprocess. It reads private
+// inputs, records its own identity and calls the real runner's run entry.
+func runLifecycleRunnerProcess(path string) int {
 	data, err := os.ReadFile(path)
 	var input lifecycleProcessInput
 	if err != nil || json.Unmarshal(data, &input) != nil || !filepath.IsAbs(input.StateDir) || !filepath.IsAbs(input.Control) {
@@ -1186,7 +1186,7 @@ func runLifecycleClientProcess(path string) int {
 		fmt.Appendf(nil, "{\"pid\":%d,\"pgid\":%d}\n", os.Getpid(), group)) != nil {
 		return 2
 	}
-	log, err := os.OpenFile(filepath.Join(input.Control, "client.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	log, err := os.OpenFile(filepath.Join(input.Control, "runner.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return 2
 	}
@@ -1221,7 +1221,7 @@ func runLifecycleClientProcess(path string) int {
 	return code
 }
 
-// lifecycleProcess is one real-client subprocess. It leads its own process group.
+// lifecycleProcess is one real-runner subprocess. It leads its own process group.
 type lifecycleProcess struct {
 	cmd      *exec.Cmd
 	control  string
@@ -1237,7 +1237,7 @@ func startLifecycleProcess(t *testing.T, input lifecycleProcessInput) *lifecycle
 	body, err := json.Marshal(input)
 	path := filepath.Join(input.Control, "input.json")
 	if err != nil || os.WriteFile(path, body, 0o600) != nil {
-		t.Fatal("Could not write the private input of the client subprocess.")
+		t.Fatal("Could not write the private input of the runner subprocess.")
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -1245,15 +1245,15 @@ func startLifecycleProcess(t *testing.T, input lifecycleProcessInput) *lifecycle
 	}
 	output, err := os.OpenFile(filepath.Join(input.Control, "process.out"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		t.Fatal("Could not open the private output of the client subprocess.")
+		t.Fatal("Could not open the private output of the runner subprocess.")
 	}
 	defer output.Close()
-	cmd := exec.Command(executable, "-test.run=^TestSprintFiveClientProcess$", "-test.count=1", "-test.timeout=0")
+	cmd := exec.Command(executable, "-test.run=^TestSprintFiveRunnerProcess$", "-test.count=1", "-test.timeout=0")
 	cmd.Env = []string{lifecycleProcessVariable + "=" + path, "HOME=" + input.Home, "PATH=" + os.Getenv("PATH")}
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if cmd.Start() != nil {
-		t.Fatal("Could not start the client subprocess.")
+		t.Fatal("Could not start the runner subprocess.")
 	}
 	p := &lifecycleProcess{cmd: cmd, control: input.Control, stateDir: input.StateDir, pid: cmd.Process.Pid, done: make(chan struct{})}
 	go func() {
@@ -1262,12 +1262,12 @@ func startLifecycleProcess(t *testing.T, input lifecycleProcessInput) *lifecycle
 	}()
 	t.Cleanup(func() { p.finish(t) })
 	var identity sprintFiveGroup
-	waitFor(t, 60*time.Second, "the client subprocess to record its identity", func() bool {
+	waitFor(t, 60*time.Second, "the runner subprocess to record its identity", func() bool {
 		data, err := os.ReadFile(filepath.Join(p.control, "process.json"))
 		return err == nil && json.Unmarshal(data, &identity) == nil
 	})
 	if identity.PID != p.pid || identity.PGID != p.pid || p.pid <= 1 || p.pid == unix.Getpgrp() {
-		t.Fatal("The client subprocess does not lead its own process group.")
+		t.Fatal("The runner subprocess does not lead its own process group.")
 	}
 	p.verified = true
 	return p
@@ -1282,44 +1282,44 @@ func (p *lifecycleProcess) exited() bool {
 	}
 }
 
-// kill ends the verified client process without warning, as a crash does. Only the
-// client's own process is signalled. The guard's supervisor runs outside the agent's
-// group but inside the client's, and the design has it survive the client's death so
-// that it ends the agent's group when its pipe closes. A signal to the whole client
+// kill ends the verified runner process without warning, as a crash does. Only the
+// runner's own process is signalled. The guard's supervisor runs outside the agent's
+// group but inside the runner's, and the design has it survive the runner's death so
+// that it ends the agent's group when its pipe closes. A signal to the whole runner
 // group would kill that supervisor too, which the design does not cover.
 func (p *lifecycleProcess) kill(t *testing.T) {
 	t.Helper()
 	if !p.verified || p.exited() {
-		t.Fatal("The client subprocess was not running when the test killed it.")
+		t.Fatal("The runner subprocess was not running when the test killed it.")
 	}
 	if unix.Kill(p.pid, unix.SIGKILL) != nil {
-		t.Fatal("Could not signal the client subprocess.")
+		t.Fatal("Could not signal the runner subprocess.")
 	}
-	receive(t, p.done, "the killed client subprocess to exit")
+	receive(t, p.done, "the killed runner subprocess to exit")
 	status, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus)
 	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
-		t.Fatal("The client subprocess did not end by the kill.")
+		t.Fatal("The runner subprocess did not end by the kill.")
 	}
 }
 
-// terminate asks the client to stop and returns its exit status.
+// terminate asks the runner to stop and returns its exit status.
 func (p *lifecycleProcess) terminate(t *testing.T) int {
 	t.Helper()
 	if p.exited() {
-		t.Fatal("The client subprocess had already exited.")
+		t.Fatal("The runner subprocess had already exited.")
 	}
 	if unix.Kill(p.pid, unix.SIGTERM) != nil {
-		t.Fatal("Could not ask the client subprocess to stop.")
+		t.Fatal("Could not ask the runner subprocess to stop.")
 	}
 	select {
 	case <-p.done:
 	case <-time.After(fixtureWait(t, 45*time.Second)):
-		t.Fatal("The client subprocess did not stop when asked.")
+		t.Fatal("The runner subprocess did not stop when asked.")
 	}
 	return p.cmd.ProcessState.ExitCode()
 }
 
-// finish stops the client subprocess and then ends the agents that it left in keepers.
+// finish stops the runner subprocess and then ends the agents that it left in keepers.
 func (p *lifecycleProcess) finish(t *testing.T) {
 	defer endKeepers(t, p.stateDir)
 	if p.exited() {
@@ -1335,14 +1335,14 @@ func (p *lifecycleProcess) finish(t *testing.T) {
 		_ = unix.Kill(-p.pid, unix.SIGKILL)
 	}
 	<-p.done
-	t.Error("The client subprocess did not stop when asked during cleanup.")
+	t.Error("The runner subprocess did not stop when asked during cleanup.")
 }
 
 func (p *lifecycleProcess) waitHeld(t *testing.T, checkpoint string, seq int) lifecycleFileCall {
 	t.Helper()
 	path := filepath.Join(p.control, fmt.Sprintf("held-%s-%d.json", checkpoint, seq))
 	var call lifecycleFileCall
-	waitFor(t, 60*time.Second, "the client subprocess to reach checkpoint "+checkpoint, func() bool {
+	waitFor(t, 60*time.Second, "the runner subprocess to reach checkpoint "+checkpoint, func() bool {
 		data, err := os.ReadFile(path)
 		return err == nil && json.Unmarshal(data, &call) == nil
 	})
@@ -1364,7 +1364,7 @@ func (p *lifecycleProcess) calls(t *testing.T, checkpoint string) []lifecycleFil
 		return nil
 	}
 	if err != nil {
-		t.Fatal("Could not read the checkpoint record of the client subprocess.")
+		t.Fatal("Could not read the checkpoint record of the runner subprocess.")
 	}
 	var calls []lifecycleFileCall
 	for line := range strings.Lines(string(data)) {
@@ -1546,8 +1546,8 @@ func lifecycleStopped(agent *webv1.Agent) bool {
 	return agent.GetState() == webv1.AgentState_AGENT_STATE_STOPPED && !agent.GetHoldsFolder() && !agent.GetStopping()
 }
 
-// The guard record that the client keeps for a start. The record format is the
-// client's. The test reads it only to compare it with the independently observed group.
+// The guard record that the runner keeps for a start. The record format is the
+// runner's. The test reads it only to compare it with the independently observed group.
 type lifecycleGuardRecord struct {
 	AgentID  string `json:"agent_id"`
 	StartID  string `json:"start_id"`
@@ -1558,9 +1558,9 @@ type lifecycleGuardRecord struct {
 	KeeperDir string `json:"keeper_dir"`
 }
 
-// readLifecycleGuardRecord reads the guard record of a start. Since stage 1, part 1, the client's
+// readLifecycleGuardRecord reads the guard record of a start. Since stage 1, part 1, the runner's
 // record names the start's keeper with the phase "kept", and the record of the guard lies in the
-// keeper's folder ("A keeper per agent holds the harness session, and it outlives the client" in
+// keeper's folder ("A keeper per agent holds the harness session, and it outlives the runner" in
 // docs/specs/2026-12-01-full-survival-design.md). The check then reads the guard's record there.
 func readLifecycleGuardRecord(stateDir, startID string) (lifecycleGuardRecord, bool) {
 	sum := sha256.Sum256([]byte(startID))
@@ -1591,7 +1591,7 @@ func lifecycleProcessAlive(pid int) bool {
 }
 
 // The paired fixture of item 3: the real server, the relay with the upstream
-// observer, the real client in process or as a subprocess, and the scripted agent.
+// observer, the real runner in process or as a subprocess, and the scripted agent.
 
 type lifecycleOptions struct {
 	process     bool
@@ -1604,7 +1604,7 @@ type lifecycleOptions struct {
 
 type lifecycleFixture struct {
 	server       *servertest.Server
-	page         lgtmv1connect.ClientServiceClient
+	page         lgtmv1connect.RunnerServiceClient
 	projects     lgtmv1connect.ProjectServiceClient
 	agents       lgtmv1connect.AgentServiceClient
 	relay        *relay
@@ -1622,7 +1622,7 @@ type lifecycleFixture struct {
 	agentHomes   string // The folder of the agents' private homes, when a sandbox confines them.
 	checkout     string
 	repositoryID string
-	run          *runningClient
+	run          *runningRunner
 	proc         *lifecycleProcess
 	leg          *relayLeg
 	log          *lifecycleAgentLog
@@ -1703,16 +1703,16 @@ func newLifecycleFixture(t *testing.T, options lifecycleOptions) *lifecycleFixtu
 		},
 		(*webv1.Project).GetId)
 
-	// Registered before the client, so it runs after the client has stopped.
+	// Registered before the runner, so it runs after the runner has stopped.
 	t.Cleanup(func() { f.cleanupGroups(t) })
 	approve(t, f.page, f.id, "Lifecycle fixture")
 	if options.process {
 		f.proc = f.startProcess(t, options.firstHolds)
 	} else {
-		f.run = startClient(t, f.opts)
+		f.run = startRunner(t, f.opts)
 	}
 	f.leg = f.nextWelcomed(t, "the approved lifecycle stream")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	f.checkout, _, _ = gitCheckout(t)
 	reply := requireAddReply(t, addFolder(t.Context(), f.projects, f.id, newPairedID(), f.checkout), f.id, f.checkout)
 	f.repositoryID = reply.GetRepository().GetId()
@@ -1762,7 +1762,7 @@ func (f *lifecycleFixture) startProcess(t *testing.T, holds []string) *lifecycle
 }
 
 // nextWelcomed waits for the next leg that the server welcomes. A leg that the
-// client opened while the server refused it ends without a Welcome.
+// runner opened while the server refused it ends without a Welcome.
 func (f *lifecycleFixture) nextWelcomed(t *testing.T, what string) *relayLeg {
 	t.Helper()
 	deadline := time.Now().Add(fixtureWait(t, 60*time.Second))
@@ -1811,7 +1811,7 @@ func (f *lifecycleFixture) beforeReply(_ context.Context, frame *linkv1.OpenResp
 	return true
 }
 
-// writeScript runs on the relay's reader. The start script exists before the client receives its start.
+// writeScript runs on the relay's reader. The start script exists before the runner receives its start.
 func (f *lifecycleFixture) writeScript(id string, start *linkv1.StartAgent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1862,7 +1862,7 @@ func (f *lifecycleFixture) childGroup(t *testing.T, startID string) sprintFiveGr
 	return readSprintFiveGroup(t, f.marker(startID, "child.json"))
 }
 
-// requireGuarded matches the client's guard record with the passive child and its live group.
+// requireGuarded matches the runner's guard record with the passive child and its live group.
 func (f *lifecycleFixture) requireGuarded(t *testing.T, agentID, startID string) (sprintFiveGroup, lifecycleGuardRecord) {
 	t.Helper()
 	group := f.childGroup(t, startID)
@@ -1900,7 +1900,7 @@ func (f *lifecycleFixture) cleanupGroups(t *testing.T) {
 		if sprintFiveGroupAlive(group.PGID) {
 			// The group was recorded by the fixture's own passive child.
 			_ = unix.Kill(-group.PGID, unix.SIGKILL)
-			t.Error("An agent group of the fixture was still alive after the client stopped.")
+			t.Error("An agent group of the fixture was still alive after the runner stopped.")
 		}
 	}
 }
@@ -1920,13 +1920,13 @@ func (f *lifecycleFixture) waitChoice(t *testing.T) {
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == f.id && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn()
+			return choice.GetRunnerId() == f.id && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn()
 		})
 	})
 }
 
 func (f *lifecycleFixture) createProject(ctx context.Context, key, goal string) (*webv1.CreateProjectResponse, error) {
-	req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude", SignInId: &f.claudeAccount})
+	req := connect.NewRequest(&webv1.CreateProjectRequest{RunnerId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude", SignInId: &f.claudeAccount})
 	req.Header().Set("Lgtm-Request-Key", key)
 	res, err := f.projects.CreateProject(ctx, req)
 	if err != nil {
@@ -2027,7 +2027,7 @@ func (f *lifecycleFixture) forwarded(agentID string, kinds ...string) []sprintFi
 	return reports
 }
 
-// delivered lists the commands of one kind for an agent that the relay passed to the client on any leg.
+// delivered lists the commands of one kind for an agent that the relay passed to the runner on any leg.
 func (f *lifecycleFixture) delivered(kind, agentID string) []sprintFiveRelayCommand {
 	var commands []sprintFiveRelayCommand
 	for _, leg := range f.allLegs() {
@@ -2063,7 +2063,7 @@ func (f *lifecycleFixture) accepted(agentID string) uint64 {
 	return most
 }
 
-// replayStart sends the client the same start again with a later attempt. The relay
+// replayStart sends the runner the same start again with a later attempt. The relay
 // keeps the injected attempt and its result off the server.
 func (f *lifecycleFixture) replayStart(t *testing.T, startID string) noticeResult {
 	t.Helper()
@@ -2076,7 +2076,7 @@ func (f *lifecycleFixture) replayStart(t *testing.T, startID string) noticeResul
 	replay.ExpiresAt = timestamppb.New(time.Now().Add(5 * time.Minute))
 	injectCommand(t, f.leg, replay)
 	var result noticeResult
-	waitFor(t, 30*time.Second, "the client to answer the replayed start", func() bool {
+	waitFor(t, 30*time.Second, "the runner to answer the replayed start", func() bool {
 		var ok bool
 		result, ok = f.resultOf(f.leg, startID, replay.GetAttempt())
 		return ok
@@ -2107,21 +2107,21 @@ func testLifecycleLaunchControl(t *testing.T) {
 		t.Fatal("The relay did not observe the subprocess's Hello for the enrolled machine.")
 	}
 	if !lifecycleProcessAlive(f.proc.pid) {
-		t.Fatal("The client subprocess was not alive while its stream was welcomed.")
+		t.Fatal("The runner subprocess was not alive while its stream was welcomed.")
 	}
 	killed := f.proc
 	killed.kill(t)
-	receive(t, f.leg.done, "the killed client's stream to close")
-	waitFor(t, 10*time.Second, "the killed client's group to end", func() bool { return !sprintFiveGroupAlive(killed.pid) })
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	receive(t, f.leg.done, "the killed runner's stream to close")
+	waitFor(t, 10*time.Second, "the killed runner's group to end", func() bool { return !sprintFiveGroupAlive(killed.pid) })
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	f.proc = f.startProcess(t, nil)
 	f.leg = f.nextWelcomed(t, "the replacement subprocess's stream")
 	if next := f.leg.observe().hello; next.machineID != f.id || next.runID == "" || next.runID == first.runID {
 		t.Fatal("The replacement subprocess did not open the link with a new run.")
 	}
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	if code := f.proc.terminate(t); code != 0 {
-		t.Fatalf("The client subprocess exited with status %d after the stop request, want 0.", code)
+		t.Fatalf("The runner subprocess exited with status %d after the stop request, want 0.", code)
 	}
 }
 
@@ -2182,7 +2182,7 @@ func testLifecycleStopWithChild(t *testing.T) {
 		t.Fatal("The server did not keep one attributed stop intent.")
 	}
 	if !sprintFiveGroupAlive(group.PGID) {
-		t.Fatal("The group ended before its stop reached the client.")
+		t.Fatal("The group ended before its stop reached the runner.")
 	}
 	delay.open()
 	waitFor(t, 20*time.Second, "the stop to end the group", func() bool { return !sprintFiveGroupAlive(group.PGID) })
@@ -2256,10 +2256,10 @@ func testLifecycleCancelIgnoredWhileFull(t *testing.T) {
 	credit.open()
 	f.log.wait(t, 45*time.Second, "the lead to fail with cancel ignored and release its folder", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_CANCEL_IGNORED, false, false))
-	// Since stage 1, part 1, the agent's keeper reads the agent's output and keeps what the client
+	// Since stage 1, part 1, the agent's keeper reads the agent's output and keeps what the runner
 	// has not taken, up to 16 mebibytes ("A keeper per agent holds the harness session, and it
-	// outlives the client" in docs/specs/2026-12-01-full-survival-design.md). The client's full
-	// buffer pauses only the client's own take, which the accepted count above shows. The keeper
+	// outlives the runner" in docs/specs/2026-12-01-full-survival-design.md). The runner's full
+	// buffer pauses only the runner's own take, which the accepted count above shows. The keeper
 	// then hands over the rest before the group's end, so the thread holds the whole written
 	// output exactly once.
 	items := f.waitThread(t, lead, "the written output in the thread", func(items []*webv1.ThreadItem) bool {
@@ -2323,7 +2323,7 @@ func testLifecycleStopOffline(t *testing.T) {
 	f.log.wait(t, 45*time.Second, "the lead to work on its goal", lead, lifecycleWorking)
 
 	f.cut(t)
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	f.stopAgent(t, lead)
 	// An already pending owner stop keeps the same intent.
 	f.stopAgent(t, lead)
@@ -2337,7 +2337,7 @@ func testLifecycleStopOffline(t *testing.T) {
 		t.Fatal("The group ended while the machine was away.")
 	}
 	f.reopen(t)
-	waitFor(t, 30*time.Second, "the returned client to end the group", func() bool { return !sprintFiveGroupAlive(group.PGID) })
+	waitFor(t, 30*time.Second, "the returned runner to end the group", func() bool { return !sprintFiveGroupAlive(group.PGID) })
 	f.log.wait(t, 45*time.Second, "the final stopped lead", lead, lifecycleStopped)
 }
 
@@ -2427,13 +2427,13 @@ func testLifecycleExpiredStop(t *testing.T) {
 	}
 	delay.open()
 	var declined noticeResult
-	waitFor(t, 20*time.Second, "the client to decline the expired stop", func() bool {
+	waitFor(t, 20*time.Second, "the runner to decline the expired stop", func() bool {
 		var ok bool
 		declined, ok = f.resultOf(f.leg, stop.GetId(), stop.GetAttempt())
 		return ok
 	})
 	if declined.outcome != commandExpired || !sprintFiveGroupAlive(group.PGID) {
-		t.Fatal("The client did not decline the expired stop with the group still alive.")
+		t.Fatal("The runner did not decline the expired stop with the group still alive.")
 	}
 	waitFor(t, 20*time.Second, "the ledger to record the expired stop", func() bool {
 		return itemSevenCommandOutcome(t, f.db, stop.GetId()) == "expired"
@@ -2455,23 +2455,23 @@ func testLifecycleRemoveWorkingMachine(t *testing.T) {
 	f.waitMarker(t, start, "answered")
 	group, _ := f.requireGuarded(t, lead, start)
 	f.log.wait(t, 45*time.Second, "the lead to work on its goal", lead, lifecycleWorking)
-	// The runner batches text for 300 milliseconds after the agent writes it, so the
+	// The agent supervisor batches text for 300 milliseconds after the agent writes it, so the
 	// answer is witnessed on the server before the cut. Otherwise it can still be in
-	// the client's buffer when the machine is removed, and no thread could hold it.
+	// the runner's buffer when the machine is removed, and no thread could hold it.
 	f.waitThread(t, lead, "the answer before the cut", func(items []*webv1.ThreadItem) bool {
 		return strings.Contains(sprintFiveJoinedText(sprintFiveAgentItems(items, 0)), lifecycleAnswer)
 	})
 
 	f.cut(t)
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	remove(t, f.page, f.id)
 	failed := f.log.wait(t, 45*time.Second, "the removed machine's lead to fail and release its folder", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_MACHINE_REMOVED, false, false))
-	if failed.GetProjectId() != projectID || failed.GetClientId() != f.id {
+	if failed.GetProjectId() != projectID || failed.GetRunnerId() != f.id {
 		t.Fatal("The failed lead lost its original project or machine reference.")
 	}
 	project := f.projectsSeen.waitItem(t, "the retained project", func(project *webv1.Project) bool { return project.GetId() == projectID })
-	if project.GetLeadAgentId() != lead || project.GetClientId() != f.id || project.GetRepositoryId() != f.repositoryID {
+	if project.GetLeadAgentId() != lead || project.GetRunnerId() != f.id || project.GetRepositoryId() != f.repositoryID {
 		t.Fatal("The retained project lost an original reference.")
 	}
 	items := f.waitThread(t, lead, "the retained thread", func(items []*webv1.ThreadItem) bool {
@@ -2483,14 +2483,14 @@ func testLifecycleRemoveWorkingMachine(t *testing.T) {
 		t.Fatal("The retained thread lost the goal.")
 	}
 	if !sprintFiveGroupAlive(group.PGID) {
-		t.Fatal("The group ended before the client learned of the removal.")
+		t.Fatal("The group ended before the runner learned of the removal.")
 	}
 
 	f.relay.blockNew.Store(false)
 	f.run.expectCleanExit(t)
-	waitFor(t, 20*time.Second, "the returning client to end the group", func() bool { return !sprintFiveGroupAlive(group.PGID) })
+	waitFor(t, 20*time.Second, "the returning runner to end the group", func() bool { return !sprintFiveGroupAlive(group.PGID) })
 	if slices.ContainsFunc(f.allLegs(), func(leg *relayLeg) bool { return leg.observe().welcomed && leg != f.leg && !legEnded(leg) }) {
-		t.Fatal("The removed client kept a welcomed stream.")
+		t.Fatal("The removed runner kept a welcomed stream.")
 	}
 }
 
@@ -2503,15 +2503,15 @@ func legEnded(leg *relayLeg) bool {
 	}
 }
 
-// Client restart.
+// Runner restart.
 
-// testLifecycleRestart kills the client while the lead runs or at one of the two
+// testLifecycleRestart kills the runner while the lead runs or at one of the two
 // AgentStarted checkpoints, then proves cleanup before the replacement dials.
 //
-// Since stage 1, part 1, the agent lives in a keeper that outlives the client ("A keeper per agent
-// holds the harness session, and it outlives the client" in
+// Since stage 1, part 1, the agent lives in a keeper that outlives the runner ("A keeper per agent
+// holds the harness session, and it outlives the runner" in
 // docs/specs/2026-12-01-full-survival-design.md). The check therefore kills the start's keeper with
-// the client, as a crash of both does. The survival of an agent whose keeper lives is check V1, in
+// the runner, as a crash of both does. The survival of an agent whose keeper lives is check V1, in
 // survival_restart_test.go.
 func testLifecycleRestart(t *testing.T, position string) {
 	requirePostgres(t)
@@ -2546,7 +2546,7 @@ func testLifecycleRestart(t *testing.T, position string) {
 
 	old.kill(t)
 	killSurvivalKeeper(t, f.opts.StateDir, start)
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	next := f.startProcess(t, []string{lifecycleBeforeFirstDial})
 	if call := next.waitHeld(t, lifecycleBeforeFirstDial, 1); call.Agent != "" || call.ID != "" || call.Number != 0 {
 		t.Fatal("The first-dial checkpoint carried an identity or a number.")
@@ -2559,7 +2559,7 @@ func testLifecycleRestart(t *testing.T, position string) {
 	}
 	next.release(t, lifecycleBeforeFirstDial, 1)
 	f.proc = next
-	f.leg = f.nextWelcomed(t, "the replacement client's stream")
+	f.leg = f.nextWelcomed(t, "the replacement runner's stream")
 	if hello := f.leg.observe().hello; hello.runID == "" || hello.runID == oldRun {
 		t.Fatal("The replacement did not open the link with a new run.")
 	}
@@ -2571,7 +2571,7 @@ func testLifecycleRestart(t *testing.T, position string) {
 	// server sends the start's next attempt only after the fresh inventory that follows it.
 	// So the release always applies first, and a kill before AgentStarted fails the lead as
 	// restarted before its start. The interrupted start result then finds a final lead.
-	reason, beforeStart := webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED, position == lifecycleBeforeStarted
+	reason, beforeStart := webv1.AgentFailureReason_AGENT_FAILURE_REASON_RUNNER_RESTARTED, position == lifecycleBeforeStarted
 	f.log.wait(t, 45*time.Second, "the lead to fail and release its folder after cleanup", lead, lifecycleFailed(reason, beforeStart, false))
 	if position != lifecycleBeforeStarted {
 		if run := scalar[string](t, f.db, "SELECT coalesce((SELECT run_id FROM agents WHERE id=$1), '')", lead); run != oldRun {
@@ -2604,13 +2604,13 @@ func testLifecycleStartNotSent(t *testing.T) {
 	})
 
 	f.proc.kill(t)
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	if receive(t, f.send.returned, "the old writer to end with its stream") == nil {
 		t.Fatal("The old writer's hook returned without its stream ending.")
 	}
 	next := f.startProcess(t, nil)
 	f.proc = next
-	f.leg = f.nextWelcomed(t, "the replacement client's stream")
+	f.leg = f.nextWelcomed(t, "the replacement runner's stream")
 	f.waitMarker(t, start, "goal-read")
 	f.log.wait(t, 45*time.Second, "the lead to work on its goal", lead, lifecycleWorking)
 	deliveries := f.delivered(lifecycleStartCommandKind, lead)
@@ -2628,7 +2628,7 @@ func testLifecycleStartNotSent(t *testing.T) {
 // testLifecycleStartTimeout disconnects after creation and ages the exact lead past the rule of eight minutes.
 // A short sweep stands in for the thirty seconds of production. The unsent start also has a short lifetime,
 // which stands in for the five minutes of production. The retained start keeps the production lifetime,
-// because the client takes it before the cut.
+// because the runner takes it before the cut.
 func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{sendGate: !retained, server: func(o *servertest.Options) {
@@ -2662,7 +2662,7 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 			t.Fatal("The pre-handoff writer's hook returned without its stream ending.")
 		}
 	}
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	f.log.wait(t, 15*time.Second, "the starting lead while the machine is away", lead, func(agent *webv1.Agent) bool {
 		return agent.GetState() == webv1.AgentState_AGENT_STATE_STARTING && agent.GetHoldsFolder()
 	})
@@ -2685,8 +2685,8 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	f.ageLead(t, lead, lifecycleStartLimit+time.Second)
 	f.log.wait(t, 45*time.Second, "the sweep to fail the lead with start timed out", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_START_TIMED_OUT, true, true))
-	if rows, ok := snapshot(t, f.page); !ok || !slices.ContainsFunc(rows, func(row *webv1.Client) bool {
-		return row.GetId() == f.id && row.GetState() == webv1.ClientState_CLIENT_STATE_OFFLINE
+	if rows, ok := snapshot(t, f.page); !ok || !slices.ContainsFunc(rows, func(row *webv1.Runner) bool {
+		return row.GetId() == f.id && row.GetState() == webv1.RunnerState_RUNNER_STATE_OFFLINE
 	}) {
 		t.Fatal("The machine was not offline when its lead timed out.")
 	}
@@ -2722,7 +2722,7 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	if !retained {
 		for _, command := range f.delivered(lifecycleStartCommandKind, lead) {
 			if result, ok := f.resultOf(f.leg, command.commandID, command.attempt); !ok || result.outcome != commandExpired {
-				t.Fatal("The returned client did not decline the expired start.")
+				t.Fatal("The returned runner did not decline the expired start.")
 			}
 		}
 		if !lifecycleFileAbsent(f.marker(start, "child.json")) || len(f.checkpointCalls(itemSevenGuardSpawn, start)) != 0 {

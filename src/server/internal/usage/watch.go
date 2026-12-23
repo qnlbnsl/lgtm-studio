@@ -94,7 +94,7 @@ func (s *Service) WatchAccountUsage(ctx context.Context, _ *connect.Request[webv
 // as a provider that does not allow ordinary usage.
 func publicAccount(account Account) *webv1.AccountUsage {
 	record := &webv1.AccountUsage{
-		Id: account.ID, AccountId: account.AccountID, ClientId: account.MachineID, Harness: account.Harness,
+		Id: account.ID, AccountId: account.AccountID, RunnerId: account.MachineID, Harness: account.Harness,
 		SignedIn: account.SignedIn, ObservedAt: timestamp(account.ObservedAt),
 		OrdinaryUsageAllowed: account.OrdinaryUsageAllowed,
 		ObservationRevision:  strconv.FormatInt(account.ObservationRevision, 10),
@@ -102,7 +102,7 @@ func publicAccount(account Account) *webv1.AccountUsage {
 	if signInID, ok := signInOfSlot(account.ID); ok {
 		// The row of a sign-in of the server belongs to no machine. The website labels it with the
 		// sign-in's name. Stage 2, part 6.
-		record.SignInId, record.ClientId = &signInID, ""
+		record.SignInId, record.RunnerId = &signInID, ""
 	}
 	if account.Denied {
 		denied := false

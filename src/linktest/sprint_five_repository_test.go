@@ -66,7 +66,7 @@ type itemSevenRunner struct {
 	Checkpoint       func(context.Context, string, string, string, uint64) error
 }
 
-// itemSevenTools builds the real client as the helper and the scripted agent as the adapter.
+// itemSevenTools builds the real runner as the helper and the scripted agent as the adapter.
 func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Context, string, string, string, uint64) error) itemSevenRunner {
 	t.Helper()
 	dir := t.TempDir()
@@ -84,7 +84,7 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../runner/cmd/lgtm-runner")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
-		t.Fatal("Could not build the real client helper.")
+		t.Fatal("Could not build the real runner helper.")
 	}
 	agent, err := os.ReadFile(runner.AdapterPath)
 	if err != nil {
@@ -247,7 +247,7 @@ func (w *itemSevenWire) reply(frame *linkv1.OpenResponse) {
 	onStart := w.onStart
 	w.commands = append(w.commands, entry)
 	w.mu.Unlock()
-	// The start script exists before the client receives its start.
+	// The start script exists before the runner receives its start.
 	if entry.start != nil && onStart != nil {
 		onStart(entry.id, entry.start)
 	}
@@ -497,7 +497,7 @@ type itemSevenOptions struct {
 }
 
 // itemSevenShortFolderWait is the short folder wait (production 25 seconds) of the cases whose call outlives it.
-// A folder call that the real client answers still completes well inside it.
+// A folder call that the real runner answers still completes well inside it.
 const itemSevenShortFolderWait = 6 * time.Second
 
 // itemSevenShortSweep is the short interval of the agent sweep (production thirty seconds).
@@ -515,7 +515,7 @@ type itemSevenFixture struct {
 	outside      string
 	scripts      string
 	markers      string
-	run          *runningClient
+	run          *runningRunner
 	leg          *relayLeg
 	session      itemSevenSession
 	scriptFailed atomic.Bool
@@ -524,7 +524,7 @@ type itemSevenFixture struct {
 	projectsSeen *itemSevenWatch[*webv1.Project]
 	agentsSeen   *itemSevenWatch[*webv1.Agent]
 	choices      *itemSevenWatch[*webv1.HarnessChoice]
-	machines     *itemSevenWatch[*webv1.Client]
+	machines     *itemSevenWatch[*webv1.Runner]
 }
 
 func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixture {
@@ -573,7 +573,7 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 	f.startWatches(t)
 
 	approve(t, f.page, f.id, "Item seven fixture")
-	f.run = startClient(t, f.opts)
+	f.run = startRunner(t, f.opts)
 	f.leg = receive(t, f.relay.legs, "the approved fixture stream")
 	waitForInventory(t, &f.commandFixture, "1.0.0")
 	facts := f.wire.waitReport(t, "approved Facts with the repository root", func(report itemSevenReport) bool {
@@ -592,7 +592,7 @@ func writeItemSevenSettings(t *testing.T, stateDir, root string, limit uint32) {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{"version": 1, "repositories_folder": root, "agent_limit": limit})
 	if err != nil || os.WriteFile(filepath.Join(stateDir, "settings.json"), body, 0o600) != nil {
-		t.Fatal("Could not write the client settings of the fixture.")
+		t.Fatal("Could not write the runner settings of the fixture.")
 	}
 }
 
@@ -631,13 +631,13 @@ func (f *itemSevenFixture) startWatches(t *testing.T) {
 		},
 		(*webv1.HarnessChoice).GetId)
 	f.machines = startItemSevenWatch(t,
-		func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchClientsResponse], error) {
-			return f.page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchRunnersResponse], error) {
+			return f.page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		},
-		func(r *webv1.WatchClientsResponse) ([]*webv1.Client, *webv1.Client, string, bool) {
-			return r.GetAll().GetClients(), r.GetSaved(), r.GetRemovedId(), r.GetAll() != nil
+		func(r *webv1.WatchRunnersResponse) ([]*webv1.Runner, *webv1.Runner, string, bool) {
+			return r.GetAll().GetRunners(), r.GetSaved(), r.GetRemovedId(), r.GetAll() != nil
 		},
-		(*webv1.Client).GetId)
+		(*webv1.Runner).GetId)
 }
 
 func (f *itemSevenFixture) writeDescribe(t *testing.T, scenario []byte) {
@@ -673,7 +673,7 @@ func (f *itemSevenFixture) waitMarker(t *testing.T, id, name string) {
 }
 
 func (f *itemSevenFixture) createRepository(ctx context.Context, key, name string) (*webv1.CreateRepositoryResponse, error) {
-	req := connect.NewRequest(&webv1.CreateRepositoryRequest{ClientId: f.id, Name: name})
+	req := connect.NewRequest(&webv1.CreateRepositoryRequest{RunnerId: f.id, Name: name})
 	req.Header().Set("Lgtm-Request-Key", key)
 	res, err := f.projects.CreateRepository(ctx, req)
 	if err != nil {
@@ -683,7 +683,7 @@ func (f *itemSevenFixture) createRepository(ctx context.Context, key, name strin
 }
 
 func (f *itemSevenFixture) createProject(ctx context.Context, service lgtmv1connect.ProjectServiceClient, key string, msg *webv1.CreateProjectRequest) (*webv1.CreateProjectResponse, error) {
-	msg.ClientId = f.id
+	msg.RunnerId = f.id
 	if msg.Harness == "" {
 		msg.Harness = "claude"
 	}
@@ -1037,7 +1037,7 @@ func itemSevenSignedOutScenario(session itemSevenSession, never string) []byte {
 	return script.encode()
 }
 
-// A local driver plays the client's side of a scenario for the fixture controls.
+// A local driver plays the runner's side of a scenario for the fixture controls.
 
 type itemSevenDriver struct {
 	t      *testing.T
@@ -1508,7 +1508,7 @@ func testItemSevenCreateAndFirstCommit(t *testing.T) {
 		t.Fatalf("The created checkout is not an unborn clean main: %v.", err)
 	}
 	repo, folder := reply.GetRepository(), reply.GetFolder()
-	if folder.GetClientId() != f.id || folder.GetResolvedPath() != path || repo.GetMainBranch() != "main" ||
+	if folder.GetRunnerId() != f.id || folder.GetResolvedPath() != path || repo.GetMainBranch() != "main" ||
 		repo.Remote != nil || repo.FirstCommit != nil || repo.GetRemoteOmitted() ||
 		len(repo.GetFolders()) != 1 || !proto.Equal(repo.GetFolders()[0], folder) {
 		t.Fatal("CreateRepository did not return the saved repository and its one new folder.")
@@ -1612,7 +1612,7 @@ func testItemSevenCreateAndFirstCommit(t *testing.T) {
 	}
 }
 
-// LostReport kills the client after publication and before numbering. The original key
+// LostReport kills the runner after publication and before numbering. The original key
 // returns the unknown outcome, and Add repository attaches the checkout.
 func testItemSevenLostReport(t *testing.T) {
 	requirePostgres(t)
@@ -1634,7 +1634,7 @@ func testItemSevenLostReport(t *testing.T) {
 	}
 	f.run.stop(t)
 	if _, ok := f.wire.findReport(itemSevenMadeFor(made)); ok {
-		t.Fatal("The killed client numbered a creation report.")
+		t.Fatal("The killed runner numbered a creation report.")
 	}
 	got := finishItemSeven(t, pending)
 	requireItemSevenRefusal(t, got.err, connect.CodeDeadlineExceeded, itemSevenNoAnswer, "The in-flight CreateRepository")
@@ -1642,8 +1642,8 @@ func testItemSevenLostReport(t *testing.T) {
 		t.Fatal("The in-call timeout did not leave the operation open.")
 	}
 
-	f.run = startClient(t, f.opts)
-	waitFor(t, 30*time.Second, "the restarted client to settle the creation without a report", func() bool {
+	f.run = startRunner(t, f.opts)
+	waitFor(t, 30*time.Second, "the restarted runner to settle the creation without a report", func() bool {
 		outcome := itemSevenCommandOutcome(t, f.db, made.id)
 		return outcome == "interrupted" || outcome == "failed"
 	})
@@ -1662,7 +1662,7 @@ func testItemSevenLostReport(t *testing.T) {
 	_, err = f.createRepository(t.Context(), key, "lost")
 	requireItemSevenRefusal(t, err, connect.CodeDeadlineExceeded, itemSevenOutcomeLost, "The replay after attachment")
 	if _, ok := f.wire.findReport(itemSevenMadeFor(made)); ok {
-		t.Fatal("A creation report arrived after the client was killed before numbering.")
+		t.Fatal("A creation report arrived after the runner was killed before numbering.")
 	}
 }
 
@@ -1703,7 +1703,7 @@ func testItemSevenLateReport(t *testing.T, attachFirst bool) {
 	// Age the private command to the startup sweep of the real server.
 	execute(t, f.db, "UPDATE link_commands SET expires_at = clock_timestamp() - interval '25 hours' WHERE id=$1", made.id)
 	// The sweep skips a machine whose lock another write holds until its hourly pass. The relay
-	// keeps the client away until the startup pass settled the command, so no reconnection holds it.
+	// keeps the runner away until the startup pass settled the command, so no reconnection holds it.
 	f.relay.blockNew.Store(true)
 	f.server.Restart(t)
 	waitFor(t, 30*time.Second, "the real sweep to settle the held creation", func() bool {
@@ -1766,7 +1766,7 @@ func testItemSevenSelection(t *testing.T) {
 	source, _, _ := gitCheckout(t)
 	clone := itemSevenClone(t, source)
 	first := f.addCheckout(t, source)
-	req := connect.NewRequest(&webv1.AddRepositoryRequest{ClientId: f.id, Path: clone, RepositoryId: proto.String(first.GetRepository().GetId())})
+	req := connect.NewRequest(&webv1.AddRepositoryRequest{RunnerId: f.id, Path: clone, RepositoryId: proto.String(first.GetRepository().GetId())})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
 	res, err := f.projects.AddRepository(t.Context(), req)
 	if err != nil || res.Msg.GetRepository().GetId() != first.GetRepository().GetId() || len(res.Msg.GetRepository().GetFolders()) != 2 {
@@ -1853,7 +1853,7 @@ func testItemSevenCapacity(t *testing.T) {
 	requirePostgres(t)
 	// The held start waits for the sweep. A short sweep stands in for the thirty seconds of production.
 	f := newItemSevenFixture(t, itemSevenOptions{limit: 1, server: func(o *servertest.Options) { o.Limits.AgentSweep = itemSevenShortSweep }})
-	f.machines.waitItem(t, "the machine watch to show the agent limit of one", func(row *webv1.Client) bool {
+	f.machines.waitItem(t, "the machine watch to show the agent limit of one", func(row *webv1.Runner) bool {
 		return row.GetId() == f.id && row.GetAgentLimit() == 1
 	})
 	repos := make([]string, 3)
@@ -1865,7 +1865,7 @@ func testItemSevenCapacity(t *testing.T) {
 		n := 0
 		for _, agent := range f.agentsSeen.all() {
 			final := agent.GetState() == webv1.AgentState_AGENT_STATE_STOPPED || agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED
-			if agent.GetClientId() == f.id && (!final || agent.GetHoldsFolder()) {
+			if agent.GetRunnerId() == f.id && (!final || agent.GetHoldsFolder()) {
 				n++
 			}
 		}

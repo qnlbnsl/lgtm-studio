@@ -6,7 +6,7 @@ import {
   DeliveryState, EmailCarrierSchema, NotificationSchema, NotificationService, NotificationSettingsSchema, NotifyCarrier,
   NotifyEvent, SmtpTls, type RetryNotificationRequest, type SetNotificationSettingsRequest,
 } from '@lgtm/api/notifications';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -33,8 +33,8 @@ function emailFixture() {
       // A server's notifications page needs the repository mode that the project service opens.
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, NotificationService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

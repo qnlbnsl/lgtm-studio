@@ -5,7 +5,7 @@ import {
   AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -309,22 +309,22 @@ reviewTest('review g2 finding 5 shows no clock under a second sample reply of th
 
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
-const machine = { id: 'review-machine', name: 'Review machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'review-folder', clientId: machine.id, resolvedPath: '/fixture/review' };
+const machine = { id: 'review-machine', name: 'Review machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'review-folder', runnerId: machine.id, resolvedPath: '/fixture/review' };
 const repository = { id: 'review-repository', name: 'Review repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'review-project', name: 'Review project', goal: 'Check the repaired thread.',
-  leadAgentId: 'review-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'review-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead: Agent = {
   id: project.leadAgentId, name: 'Review lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', state: AgentState.IDLE, threadRevision: 3n,
+  runnerId: machine.id, harness: 'claude', state: AgentState.IDLE, threadRevision: 3n,
 };
 const region = (page: Page) => page.getByRole('region', { name: lead.name!, ...exact });
 
 async function openRealLead(page: Page, website: string, snapshot: { items: Item[]; hasOlderItems?: boolean }) {
   const web = await serveWebsite(website);
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -347,7 +347,7 @@ async function openRealLead(page: Page, website: string, snapshot: { items: Item
     await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); }, peer.origin);
     await page.goto(web.origin + '/#/p/' + project.id + '/end-result');
     await expect.poll(() => [clients, repositories, projects, agents].map(({ attempts }) => attempts.length)).toEqual([1, 1, 1, 1]);
-    clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+    clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
     repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
     projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
     agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [lead] } } });

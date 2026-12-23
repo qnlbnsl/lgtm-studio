@@ -21,7 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
 
-// worktreesFolder is the folder of the client's workspace that holds the worktrees of workers.
+// worktreesFolder is the folder of the runner's workspace that holds the worktrees of workers.
 // Each worktree is the folder named after its agent inside it.
 const worktreesFolder = "worktrees"
 
@@ -47,22 +47,22 @@ func openWorktree(ctx context.Context, workspace, agentID string, request *linkv
 	return checkout, reason
 }
 
-// errNotClientWorktree refuses a worktree target as the source of a new worktree when the folder
-// is not a worktree in the client's own folder of worktrees (issue 1718).
-var errNotClientWorktree = errors.New("The folder at this path is not a worktree that this machine made.")
+// errNotRunnerWorktree refuses a worktree target as the source of a new worktree when the folder
+// is not a worktree in the runner's own folder of worktrees (issue 1718).
+var errNotRunnerWorktree = errors.New("The folder at this path is not a worktree that this machine made.")
 
 // openAttachedWorktree is openWorktree, and it also returns the error of a refused target. The
 // source of the worktree is the folder that StartAgent.folder_target names, and the worktree is
 // made only after its check (issues 1718 and 2033). The source and the new worktree must both
 // share a root with the target's whole set. A worktree source, the lead's own worktree, must also
-// be a worktree in the client's folder of worktrees. The returned checkout carries the roots
+// be a worktree in the runner's folder of worktrees. The returned checkout carries the roots
 // observed in the source, which the start reports.
 func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason, error) {
 	target := request.GetFolderTarget()
 	lead, reason, err := folders.OpenAttached(ctx, request.GetResolvedPath(), target)
-	if lead != nil && target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE && !clientWorktree(workspace, lead.Path) {
+	if lead != nil && target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE && !runnerWorktree(workspace, lead.Path) {
 		_ = lead.Dir.Close()
-		lead, reason, err = nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, errNotClientWorktree
+		lead, reason, err = nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, errNotRunnerWorktree
 	}
 	if lead == nil {
 		return nil, reason, err
@@ -154,9 +154,9 @@ func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *f
 	return importRefreshReady
 }
 
-// clientWorktree says whether the resolved path is a worktree in the client's folder of worktrees
+// runnerWorktree says whether the resolved path is a worktree in the runner's folder of worktrees
 // under workspace: a folder directly inside it.
-func clientWorktree(workspace, path string) bool {
+func runnerWorktree(workspace, path string) bool {
 	if !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace {
 		return false
 	}
@@ -313,7 +313,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 		return "", worktreeFailure(ctx)
 	}
 	// The start commit is the base of the changed paths of a test run of this worktree, and of a
-	// worker in it (rule 54 of the testing client). Without it every suite runs in full, so a
+	// worker in it (rule 54 of the testing runner). Without it every suite runs in full, so a
 	// failure to record it does not refuse the start.
 	if base != "" {
 		_ = testsource.RecordBase(ctx, target, base, testsource.Options{Git: git})
@@ -436,7 +436,7 @@ func ownWorktreePath(workspace, agentID string) string {
 func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
 	// Both recovery paths resume in the recorded checkout. A direct import
 	// cannot recreate an advanced branch from the pinned first-launch commit.
-	if reason == reasonMachineRestarted || reason == reasonClientUpdated {
+	if reason == reasonMachineRestarted || reason == reasonRunnerUpdated {
 		return false
 	}
 	if own := ownWorktreePath(workspace, agentID); own == "" || path != own {

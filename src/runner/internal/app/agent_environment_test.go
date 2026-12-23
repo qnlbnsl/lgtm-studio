@@ -8,7 +8,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 )
 
-// TestRunnerEnvironmentOfAgents checks item C10-1 in the client: the runner's environment takes the
+// TestRunnerEnvironmentOfAgents checks item C10-1 in the runner: the agent supervisor's environment takes the
 // user's runtime folder and the session bus from the service, adds the owner's pairs, and leaves
 // out a variable that only the service has. An owner's pair replaces the service's value.
 func TestRunnerEnvironmentOfAgents(t *testing.T) {

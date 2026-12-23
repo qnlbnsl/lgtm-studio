@@ -33,7 +33,7 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 	ctx, cancel := context.WithCancel(appContext(t))
 	defer cancel()
 	opts, _ := appOptionsIn(t, privateScanRoot(t))
-	opts.Version = "client-" + replacement + "-end"
+	opts.Version = "runner-" + replacement + "-end"
 	credentials := defaultOutgoingCredentials(t, opts, initial)
 	bin := filepath.Join(opts.Getenv("HOME"), "fixture-bin")
 	if err := os.Mkdir(bin, 0o700); err != nil {
@@ -163,7 +163,7 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 				numbers = append(numbers, event.GetNumber())
 				switch event.GetNumber() {
 				case 1:
-					if event.GetFacts().GetClientVersion() != "client-[redacted]-end" {
+					if event.GetFacts().GetRunnerVersion() != "runner-[redacted]-end" {
 						t.Error("the released read did not mask the new sign-in value in the facts")
 					}
 				case 2:
@@ -228,7 +228,7 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 		t.Error("the log emission stopped waiting before the read was released")
 	case <-observe.C:
 	case <-ctx.Done():
-		t.Error("the client stopped while the fixture held its sign-in read")
+		t.Error("the runner stopped while the fixture held its sign-in read")
 	}
 	releaseRead()
 

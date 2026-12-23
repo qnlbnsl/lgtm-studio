@@ -100,7 +100,7 @@ func TestServerStopsWithCommandFlushAndSweepHeld(t *testing.T) {
 	peer := openCommandReviewPeer(t, server.Addr().String(), machine)
 	defer peer.conn.Close()
 
-	if _, err := owner.ReconnectClient(appOpenContext(t), connect.NewRequest(&webv1.ReconnectClientRequest{Id: machine.ID})); err != nil {
+	if _, err := owner.ReconnectRunner(appOpenContext(t), connect.NewRequest(&webv1.ReconnectRunnerRequest{Id: machine.ID})); err != nil {
 		t.Fatal("The owner could not queue a restart on the live stream.")
 	}
 	sender := storetest.Receive(t, "the fenced command read before the held flush", trace.sendChecked)
@@ -271,7 +271,7 @@ func TestServerRestartsAfterInterruptedCommandMigration(t *testing.T) {
 			AND l.locktype = 'advisory' AND l.granted`) {
 		t.Fatal("The restarted application did not hold exactly one instance lock.")
 	}
-	replayed, err := fixture.Clients(t).ApproveClient(appOpenContext(t), approve())
+	replayed, err := fixture.Clients(t).ApproveRunner(appOpenContext(t), approve())
 	if err != nil || !proto.Equal(saved, replayed.Msg) {
 		t.Fatal("The restarted application did not replay the original keyed approval reply.")
 	}
@@ -286,7 +286,7 @@ func TestServerRestartsAfterInterruptedCommandMigration(t *testing.T) {
 	}
 }
 
-func seedCommandReviewUpgrade(t *testing.T, cfg config.Config) (string, func() *connect.Request[webv1.ApproveClientRequest], *webv1.ApproveClientResponse) {
+func seedCommandReviewUpgrade(t *testing.T, cfg config.Config) (string, func() *connect.Request[webv1.ApproveRunnerRequest], *webv1.ApproveRunnerResponse) {
 	t.Helper()
 	old, err := store.Open(t.Context(), cfg.Postgres, store.ConnectionPolicy{})
 	if err != nil {
@@ -319,17 +319,17 @@ func seedCommandReviewUpgrade(t *testing.T, cfg config.Config) (string, func() *
 	}) != nil {
 		t.Fatal("The prior-version fixture could not save the machine.")
 	}
-	approve := func() *connect.Request[webv1.ApproveClientRequest] {
-		req := connect.NewRequest(&webv1.ApproveClientRequest{Id: id, Name: "Machine at approval"})
+	approve := func() *connect.Request[webv1.ApproveRunnerRequest] {
+		req := connect.NewRequest(&webv1.ApproveRunnerRequest{Id: id, Name: "Machine at approval"})
 		req.Header().Set(store.RequestKeyHeader, "interrupted-upgrade-approval")
 		return req
 	}
 	baseline := machines.NewService(old, nil, registry, nil)
-	saved, err := baseline.ApproveClient(t.Context(), approve())
-	if err != nil || saved.Msg.GetClient().GetName() != "Machine at approval" {
+	saved, err := baseline.ApproveRunner(t.Context(), approve())
+	if err != nil || saved.Msg.GetRunner().GetName() != "Machine at approval" {
 		t.Fatal("The prior-version fixture could not save the keyed approval reply.")
 	}
-	if _, err := baseline.RenameClient(t.Context(), connect.NewRequest(&webv1.RenameClientRequest{
+	if _, err := baseline.RenameRunner(t.Context(), connect.NewRequest(&webv1.RenameRunnerRequest{
 		Id: id, Name: "Machine after approval",
 	})); err != nil {
 		t.Fatal("The prior-version fixture could not make the live record differ from the saved reply.")

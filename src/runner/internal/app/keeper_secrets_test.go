@@ -15,7 +15,7 @@ import (
 // the link's filter masks: the forms of the machine's key, the connection token of each Welcome, also
 // after it rotates, and the sign-in values, also after the sign-in changes. Without the key's forms, a
 // keeper sends an agent's print of the key unmasked, the link refuses it, and the agent is ended
-// (issue 1866 and finding M3 of the review of the client's link and app).
+// (issue 1866 and finding M3 of the review of the runner's link and app).
 func TestKeeperSecretsCoverTheLinkFilter(t *testing.T) {
 	t.Parallel()
 	opts, _ := appOptions(t)

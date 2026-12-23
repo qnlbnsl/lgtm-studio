@@ -228,7 +228,7 @@ func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
 	}
 	layout := newSandboxTestLayout(t)
 	helper := buildACPFixture(t).helper
-	opts := IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: helper, SearchPath: "/usr/bin:/bin"}
+	opts := IsolationOptions{StateFolder: layout.state, Home: layout.home, RunnerProgram: helper, SearchPath: "/usr/bin:/bin"}
 	if runtime.GOOS == "linux" {
 		opts.Bubblewrap = testSandboxProgram(t)
 	}
@@ -477,7 +477,7 @@ func TestResolveNativeRegistryAccount(t *testing.T) {
 	const id = "antigravity-acp"
 	r := Runner{antigravity: func(_ context.Context, install bool) (adapterLaunch, error) {
 		if !install {
-			t.Fatal("client did not request installation")
+			t.Fatal("runner did not request installation")
 		}
 		return adapterLaunch{Program: "pinned-fixture", Args: []string{"acp"}}, nil
 	}}

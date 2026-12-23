@@ -6,7 +6,7 @@ import {
   AgentRole, AgentService, AgentState, ThreadItemKind,
   type AgentSchema, type ThreadItemSchema, type WatchThreadResponseSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { expect, test, type Page } from '@playwright/test';
@@ -20,14 +20,14 @@ type Frame = MessageInitShape<typeof WatchThreadResponseSchema>;
 type Method = { parent: { typeName: string }; name: string };
 
 const entry = fileURLToPath(new URL('./support/agent-actions.probe.ts', import.meta.url));
-const machine = { id: 'actions-machine', name: 'Actions machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'actions-folder', clientId: machine.id, resolvedPath: '/fixture/actions' };
+const machine = { id: 'actions-machine', name: 'Actions machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'actions-folder', runnerId: machine.id, resolvedPath: '/fixture/actions' };
 const repository = { id: 'actions-repo', name: 'Actions repository', mainBranch: 'main', folders: [folder] };
-const lead = { id: 'actions-lead', projectId: 'actions-project', clientId: machine.id, role: AgentRole.PROJECT_LEAD,
+const lead = { id: 'actions-lead', projectId: 'actions-project', runnerId: machine.id, role: AgentRole.PROJECT_LEAD,
   harness: 'claude', name: 'Actions lead', holdsFolder: true };
 const otherLead = { ...lead, id: 'other-actions-lead', projectId: 'other-actions-project', name: 'Other lead' };
 const projects = [lead, otherLead].map((agent) => ({
-  id: agent.projectId, leadAgentId: agent.id, clientId: machine.id, repositoryId: repository.id,
+  id: agent.projectId, leadAgentId: agent.id, runnerId: machine.id, repositoryId: repository.id,
   folderId: folder.id, name: agent.name, goal: 'A fixture goal',
 }));
 const { sendMessage, cancelReply, stopAgent } = AgentService.method;
@@ -52,7 +52,7 @@ const path = (method: Method) => '/' + method.parent.typeName + '/' + method.nam
 
 async function serveActionPeer(pageOrigin: string) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
-  const machines = controlledAgentWatch(ClientService.method.watchClients);
+  const machines = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projectWatch = controlledAgentWatch(ProjectService.method.watchProjects);
   const threads = controlledWatch<Frame>();
@@ -94,17 +94,17 @@ async function serveActionPeer(pageOrigin: string) {
 type Peer = Awaited<ReturnType<typeof serveActionPeer>>;
 type Scenario = (peer: Peer, rig: { secondPeer(): Promise<Peer> }) => Promise<void>;
 
-async function prime(peer: Peer, attempt: number, state = ClientState.ONLINE) {
+async function prime(peer: Peer, attempt: number, state = RunnerState.ONLINE) {
   await expect.poll(() => [peer.agents, peer.machines, peer.repositories, peer.projectWatch]
     .map(({ attempts }) => attempts.length), { message: 'The session opened its four record watches.' })
     .toEqual([attempt + 1, attempt + 1, attempt + 1, attempt + 1]);
-  peer.machines.attempts[attempt]!.send({ change: { case: 'all', value: { clients: [{ ...machine, state }] } } });
+  peer.machines.attempts[attempt]!.send({ change: { case: 'all', value: { runners: [{ ...machine, state }] } } });
   peer.repositories.attempts[attempt]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projectWatch.attempts[attempt]!.send({ change: { case: 'all', value: { projects } } });
 }
 
 const actionTest = test.extend<{
-  withPeer: (scenario: Scenario, options?: { machineState?: ClientState }) => Promise<void>;
+  withPeer: (scenario: Scenario, options?: { machineState?: RunnerState }) => Promise<void>;
 }>({
   withPeer: async ({ page }, use) => {
     const site = await serveAgentProbe(entry);
@@ -197,7 +197,7 @@ async function sendAgent(page: Page, peer: Peer, agent: AgentInput, sequence: bi
     .toMatchObject(agent);
 }
 
-async function sendMachine(page: Page, peer: Peer, state: ClientState) {
+async function sendMachine(page: Page, peer: Peer, state: RunnerState) {
   peer.machines.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...machine, state } } });
   await expect.poll(() => machineState(page), { message: 'The machine record reached the current collection.' }).toBe(state);
 }
@@ -269,14 +269,14 @@ async function withGap(page: Page, peer: Peer, gap: Gap, records: { agent: Agent
     await during();
     await page.clock.runFor(1000);
     await expect.poll(() => peer.machines.attempts.length).toBe(attempt + 2);
-    peer.machines.attempts[attempt + 1]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+    peer.machines.attempts[attempt + 1]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   } else {
-    await sendMachine(page, peer, ClientState.OFFLINE);
+    await sendMachine(page, peer, RunnerState.OFFLINE);
     await during();
-    await sendMachine(page, peer, ClientState.ONLINE);
+    await sendMachine(page, peer, RunnerState.ONLINE);
   }
   await expect.poll(() => view(page), { message: `The ${gap} gap closed.` }).toMatchObject({ ready: true });
-  await expect.poll(() => machineState(page)).toBe(ClientState.ONLINE);
+  await expect.poll(() => machineState(page)).toBe(RunnerState.ONLINE);
 }
 
 const gaps: readonly Gap[] = ['Agent', 'thread', 'machine', 'offline machine'];
@@ -405,7 +405,7 @@ actionTest('lead actions use independent readiness', async ({ page, withPeer }) 
         await expect.poll(() => state(page), { message: 'Only Stop agent is available without the thread.' })
           .toMatchObject({ canStop: true, canSend: false, canCancel: false });
         expect(await view(page)).toMatchObject({ ready: false });
-        expect(await machineState(page)).toBe(presence === 'online' ? ClientState.ONLINE : ClientState.OFFLINE);
+        expect(await machineState(page)).toBe(presence === 'online' ? RunnerState.ONLINE : RunnerState.OFFLINE);
 
         await hold(page, stopAgent);
         await act(page, 'stop', undefined, 2);
@@ -431,7 +431,7 @@ actionTest('lead actions use independent readiness', async ({ page, withPeer }) 
         await expect.poll(() => state(page)).toMatchObject({ canStop: false, canSend: false, canCancel: false });
         expect(peer.send.calls).toHaveLength(0);
         expect(peer.cancel.calls).toHaveLength(0);
-      }, { machineState: presence === 'online' ? ClientState.ONLINE : ClientState.OFFLINE });
+      }, { machineState: presence === 'online' ? RunnerState.ONLINE : RunnerState.OFFLINE });
     });
   }
 
@@ -489,7 +489,7 @@ actionTest('lead actions replay the original requests', async ({ page, withPeer 
 
       await sendThread(page, peer, saved(user(3n, 11n, 'The accepted message.')), 11n);
       await sendAgent(page, peer, working(3n, 11n), 801n);
-      await sendMachine(page, peer, ClientState.OFFLINE);
+      await sendMachine(page, peer, RunnerState.OFFLINE);
       await release(page);
       await lost(page, peer, sendMessage);
       await expect.poll(() => state(page), { message: 'The unresolved send can be replayed but not sent fresh.' })
@@ -506,7 +506,7 @@ actionTest('lead actions replay the original requests', async ({ page, withPeer 
         .toMatchObject({ replay: { send: false } });
       expect(peer.send.calls).toHaveLength(2);
 
-      await sendMachine(page, peer, ClientState.ONLINE);
+      await sendMachine(page, peer, RunnerState.ONLINE);
       await sendThread(page, peer, saved(answer(4n, 12n, 'The answer to the long message.', 3n)), 12n);
       await sendAgent(page, peer, idle(12n), 802n);
       await setDraft(page, legal + 'x');
@@ -581,7 +581,7 @@ actionTest('lead actions replay the original requests', async ({ page, withPeer 
 
       await sendAgent(page, peer, { ...idle(10n), stopping: true }, 801n);
       await sendAgent(page, peer, { ...lead, state: AgentState.STOPPED, stopping: false, threadRevision: 11n }, 802n);
-      await sendMachine(page, peer, ClientState.OFFLINE);
+      await sendMachine(page, peer, RunnerState.OFFLINE);
       await release(page);
       await lost(page, peer, stopAgent);
       await expect.poll(() => state(page)).toMatchObject({ canStop: false, replay: { stop: true } });

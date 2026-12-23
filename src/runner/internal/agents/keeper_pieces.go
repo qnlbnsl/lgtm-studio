@@ -7,9 +7,9 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// A keeper masks its agent's output with the secrets that the client gave it. A secret that the
+// A keeper masks its agent's output with the secrets that the runner gave it. A secret that the
 // link's filter learned since then can be cut across two pieces, which the link's final check
-// screens one by one. The client therefore masks the end of a piece that can still grow into a
+// screens one by one. The runner therefore masks the end of a piece that can still grow into a
 // secret that the keeper lacked, and the start of the next piece that completes a secret (issue
 // 1876). Each mask keeps the piece's byte count, so the positions of later pieces stay right.
 
@@ -26,7 +26,7 @@ type keeperPieceEnd struct {
 	tail     string
 }
 
-// keeperPieceItems bounds the items whose ends the client keeps. An item older than that has ended.
+// keeperPieceItems bounds the items whose ends the runner keeps. An item older than that has ended.
 const keeperPieceItems = 64
 
 func stringBytes(values []string) [][]byte {

@@ -81,7 +81,7 @@ func matchingPage(command, page string) bool {
 func (p *BrowserPages) ReadBrowserPage(ctx context.Context, req *connect.Request[webv1.ReadBrowserPageRequest]) (*connect.Response[webv1.ReadBrowserPageResponse], error) {
 	invalid := connect.NewError(connect.CodeInvalidArgument, errors.New("Choose a development page on a loopback port."))
 	denied := connect.NewError(connect.CodePermissionDenied, errors.New("The browser is no longer open for this agent."))
-	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("The agent's client could not verify a running development server."))
+	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("The agent's runner could not verify a running development server."))
 	m := req.Msg
 	if len(m.Url) > 8192 {
 		return nil, invalid

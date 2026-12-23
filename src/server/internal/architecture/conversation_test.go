@@ -30,7 +30,7 @@ func TestRefreshHonorsChangedChoice(t *testing.T) {
 			}
 			f.planning(response.Msg.GetJob().GetId())
 			starts, sends := f.chats.counts()
-			want := AgentChoice{ClientID: f.machine, Harness: req.Harness, SignInID: req.SignInId, ModelID: req.ModelId, EffortID: req.EffortId}
+			want := AgentChoice{RunnerID: f.machine, Harness: req.Harness, SignInID: req.SignInId, ModelID: req.ModelId, EffortID: req.EffortId}
 			if got := f.chats.lastStart().choice; got != want || starts != 2 || sends != 0 {
 				t.Fatalf("requested %+v, active %+v after %d starts and %d sends", want, got, starts, sends)
 			}

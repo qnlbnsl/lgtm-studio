@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ChatScope, ChatService } from '@lgtm/api/chats';
-import { ClientService } from '@lgtm/api/clients';
+import { RunnerService } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, test, type Page } from '@playwright/test';
@@ -27,7 +27,7 @@ async function fixture(page: Page) {
   const propose = controlledAgentUnary(ChatService.method.proposePromotion);
   const answer = controlledAgentUnary(ChatService.method.answerPromotion);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
-  const machines = controlledAgentWatch(ClientService.method.watchClients);
+  const machines = controlledAgentWatch(RunnerService.method.watchRunners);
   const repos = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const server = await serveAgentServer({
@@ -173,7 +173,7 @@ test('A promotion conflict keeps one chat. Approval waits for the project and it
     await retry;
     await expect.poll(() => current(page)).toMatchObject({ first: [], second: [], waiting: true });
     await expect.poll(() => f.agents.attempts.length).toBe(2);
-    f.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [] } } });
+    f.machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [] } } });
     f.repos.attempts[0]!.send({ change: { case: 'all', value: { repositories: [{ id: 'repo' }] } } });
     f.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [{ id: agentId, role: AgentRole.PROJECT_LEAD, projectId }] } } });
     f.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [{ id: projectId, leadAgentId: agentId, repositoryId: 'repo' }] } } });

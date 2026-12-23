@@ -18,7 +18,7 @@ func TestProcessSourcesShareSessionAndScreenBeforeQueue(t *testing.T) {
 	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"synthetic/+credential="})
-	for _, component := range []string{"server", "client", "adapter", "agent", "database", "vault", "editor"} {
+	for _, component := range []string{"server", "runner", "adapter", "agent", "database", "vault", "editor"} {
 		text := strings.Repeat("ordinary λ\n", 9000) + "synthetic%2F%2Bcredential%3D\n"
 		f.Capture(Input{Process: pid, Component: component, Agent: "agent-one", Start: "start-one", MessageID: RandomID(), Message: text, Final: true})
 		var joined strings.Builder
@@ -72,7 +72,7 @@ func TestProcessAdmissionDoesNotWaitForForwarder(t *testing.T) {
 	f.mu.Lock()
 	done := make(chan bool, 1)
 	go func() {
-		done <- f.TryCapture(Input{Process: pid, Component: "client", MessageID: sid, Message: "log", Final: true})
+		done <- f.TryCapture(Input{Process: pid, Component: "runner", MessageID: sid, Message: "log", Final: true})
 	}()
 	select {
 	case ok := <-done:
@@ -244,7 +244,7 @@ func TestProcessInputQueueBoundsAndCopies(t *testing.T) {
 	t.Parallel()
 	p := &ProcessProducer{f: NewForwarder(sid, "test"), process: pid, input: make(chan processInput, 256)}
 	data := []byte("private raw bytes")
-	w := p.Writer(io.Discard, "client", "stderr")
+	w := p.Writer(io.Discard, "runner", "stderr")
 	_, _ = w.Write(data)
 	data[0] = 'X'
 	item := <-p.input

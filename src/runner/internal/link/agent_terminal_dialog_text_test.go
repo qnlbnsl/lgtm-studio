@@ -14,7 +14,7 @@ import (
 )
 
 // TestDialogReportScreensTheNormalizedText checks review round 2, finding 1, of issue 1931 at the
-// link: a dialog whose made-up credential a formatting mark divides leaves the client masked, as
+// link: a dialog whose made-up credential a formatting mark divides leaves the runner masked, as
 // the server's rules would rebuild it, and the keeper's outgoing texts of the shared table pass.
 func TestDialogReportScreensTheNormalizedText(t *testing.T) {
 	t.Parallel()

@@ -46,7 +46,7 @@ func valid(name string) bool {
 	return slug.MatchString(name) && !strings.HasSuffix(name, "/.") && !strings.HasSuffix(name, "/..")
 }
 
-// ValidPush requires the ordinary source branch to be absent. Old clients
+// ValidPush requires the ordinary source branch to be absent. Old runners
 // therefore refuse this command even when they ignore the new message.
 func ValidPush(p *link.PushBranch) bool {
 	v := p.GetVerifiedImport()

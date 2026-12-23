@@ -221,9 +221,9 @@ export declare type SignInMachine = Message<"lgtm.v1.SignInMachine"> & {
   /**
    * The machine.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * Whether the sign-in works there.
@@ -254,7 +254,7 @@ export declare type SignInMachine = Message<"lgtm.v1.SignInMachine"> & {
   preferred: boolean;
 
   /**
-   * The failed stage of the most recent registry check on this client.
+   * The failed stage of the most recent registry check on this runner.
    *
    * @generated from field: lgtm.v1.RegistryCheckFailure check_failure = 6;
    */
@@ -297,9 +297,9 @@ export declare type SignInAttempt = Message<"lgtm.v1.SignInAttempt"> & {
   /**
    * The machine.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * Where the attempt is.
@@ -418,7 +418,7 @@ export declare const SecretVariableSchema: GenMessage<SecretVariable>;
  */
 export declare type AddSignInRequest = Message<"lgtm.v1.AddSignInRequest"> & {
   /**
-   * Store sessions created for this account in the server vault for use on approved clients.
+   * Store sessions created for this account in the server vault for use on approved runners.
    *
    * @generated from field: bool sync_session = 7;
    */
@@ -727,9 +727,9 @@ export declare type StartMachineSignInRequest = Message<"lgtm.v1.StartMachineSig
   /**
    * The machine.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * How the machine signs in.
@@ -915,7 +915,7 @@ export declare type SendSignInInputRequest = Message<"lgtm.v1.SendSignInInputReq
   authorizationCode: boolean;
 
   /**
-   * A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+   * A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older runners.
    *
    * @generated from field: uint32 registry_choice = 7;
    */
@@ -958,9 +958,9 @@ export declare type SignInServiceSignOutRequest = Message<"lgtm.v1.SignInService
   /**
    * The machine whose session ends, for a sign-in with sessions. Absent to remove the secret.
    *
-   * @generated from field: optional string client_id = 2;
+   * @generated from field: optional string runner_id = 2;
    */
-  clientId?: string | undefined;
+  runnerId?: string | undefined;
 };
 
 /**
@@ -999,9 +999,9 @@ export declare type SetMachinePreferredRequest = Message<"lgtm.v1.SetMachinePref
   /**
    * The machine.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * True to mark it, false to unmark it.
@@ -1492,7 +1492,7 @@ export enum SignInMethod {
   EXISTING_FOLDER = 3,
 
   /**
-   * Resolve the registry agent on the client and negotiate its advertised login methods.
+   * Resolve the registry agent on the runner and negotiate its advertised login methods.
    *
    * @generated from enum value: SIGN_IN_METHOD_REGISTRY = 4;
    */

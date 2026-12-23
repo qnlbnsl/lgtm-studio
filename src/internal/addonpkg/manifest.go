@@ -42,7 +42,7 @@ func Parse(data []byte) (*webv1.Manifest, error) {
 	return m, nil
 }
 
-// Validate rechecks a client-provided binary manifest at the server boundary.
+// Validate rechecks a runner-provided binary manifest at the server boundary.
 // Round trip the exact published format so neither reader skips schema checks.
 func Validate(m *webv1.Manifest) error {
 	if m == nil || proto.Size(m) > MaxManifest {

@@ -20,12 +20,12 @@ func TestDesktopStopsOnlyWhenInputCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ctx.Err() != nil {
-		t.Fatal("client stopped before desktop quit")
+		t.Fatal("runner stopped before desktop quit")
 	}
 	writer.Close()
 	select {
 	case <-ctx.Done():
 	case <-time.After(testtime.Prompt(t, time.Second)):
-		t.Fatal("desktop quit did not stop the client")
+		t.Fatal("desktop quit did not stop the runner")
 	}
 }

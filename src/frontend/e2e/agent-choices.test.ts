@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { AgentService, HarnessDescriptionFailure, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, test, type Page } from '@playwright/test';
@@ -11,8 +11,8 @@ import { controlledAgentWatch, serveAgentProbe, serveAgentServer } from './suppo
 import type {} from './support/agent-choices.probe';
 
 const entry = fileURLToPath(new URL('./support/agent-choices.probe.ts', import.meta.url));
-const first = { id: 'desk', name: 'Desk machine', state: ClientState.ONLINE };
-const second = { id: 'laptop', name: 'Laptop machine', state: ClientState.ONLINE };
+const first = { id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE };
+const second = { id: 'laptop', name: 'Laptop machine', state: RunnerState.ONLINE };
 const claude = { harness: 'claude' };
 const defaultEffort = { id: 'default-balanced', label: 'Balanced effort' };
 const firstModel = {
@@ -22,7 +22,7 @@ const firstModel = {
 const otherModel = { id: 'model-a', label: 'Second reported model', efforts: [{ id: 'brief', label: 'Brief effort' }] };
 const laptopModel = { ...firstModel, efforts: [{ id: 'interactive', label: 'Interactive effort' }] };
 const deskChoice = {
-  id: 'record-91', clientId: first.id, ...claude,
+  id: 'record-91', runnerId: first.id, ...claude,
   signInId: 'studio-claude',
   result: { case: 'description', value: {
     signedIn: true, cut: true,
@@ -31,26 +31,26 @@ const deskChoice = {
   } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
 const laptopChoice = {
-  ...deskChoice, id: 'record-18', clientId: second.id,
+  ...deskChoice, id: 'record-18', runnerId: second.id,
   result: { case: 'description', value: { ...deskChoice.result.value, cut: false, models: [laptopModel] } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
 const antigravityModel = { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: [] };
 const antigravityChoice = {
-  id: 'record-32', clientId: first.id, harness: 'antigravity',
+  id: 'record-32', runnerId: first.id, harness: 'antigravity',
   result: { case: 'description', value: {
     signedIn: true, modes: [{ id: 'accept-edits', label: 'Automatic review' }], models: [antigravityModel], defaultModelEfforts: [],
   } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
 const antigravitySelection = { harness: 'antigravity', modelId: antigravityModel.id };
 const codexChoice = {
-  id: 'record-47', clientId: first.id, harness: 'codex',
+  id: 'record-47', runnerId: first.id, harness: 'codex',
   result: { case: 'description', value: { ...deskChoice.result.value, modes: [{ id: 'agent', label: 'Agent' }] } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
 const defaultChoice = { ...claude, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW };
 
 async function serveChoices(pageOrigin: string) {
   const watches = {
-    machines: controlledAgentWatch(ClientService.method.watchClients),
+    machines: controlledAgentWatch(RunnerService.method.watchRunners),
     repositories: controlledAgentWatch(ProjectService.method.watchRepositories),
     projects: controlledAgentWatch(ProjectService.method.watchProjects),
     agents: controlledAgentWatch(AgentService.method.watchAgents),
@@ -110,7 +110,7 @@ choicesTest('real choices keep option presence and the standalone permission', a
   await expect.poll(() => Object.values(peer.watches).map(({ attempts }) => attempts.length), {
     message: 'Standalone discovery opens the production workspace streams.',
   }).toEqual([1, 1, 1, 1, 1]);
-  machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [first, second] } } });
+  machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [first, second] } } });
   repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [] } } });
   projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [] } } });
   agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });

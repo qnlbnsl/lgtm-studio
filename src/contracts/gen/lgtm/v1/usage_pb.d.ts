@@ -117,9 +117,9 @@ export declare type AccountUsage = Message<"lgtm.v1.AccountUsage"> & {
   /**
    * The machine that reported the account.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The harness slug.

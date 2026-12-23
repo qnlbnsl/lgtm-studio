@@ -186,7 +186,7 @@ sexists() { rootsh 'test -e "/s/$1"' "$1"; }
 scat() { rootsh 'cat "/s/$1"' "$1"; }
 ssize() { rootsh 'wc -c < "/s/$1"' "$1" | tr -d ' \n'; }
 # sfp prints a fingerprint of a file: its digest and its modification time.
-# sfp1 prints only the digest line of sfp. Reading the whole output avoids a broken pipe in the container client.
+# sfp1 prints only the digest line of sfp. Reading the whole output avoids a broken pipe in the container runner.
 sfp1() { local o; o=$(sfp "$1") || return 1; printf '%s\n' "${o%%$'\n'*}"; }
 sfp() { rootsh 'sha256sum "/s/$1" | cut -d" " -f1; stat -c %y "/s/$1"' "$1"; }
 # sput writes standard input into a file in place. A new file gets owner and mode from the arguments.
@@ -211,7 +211,7 @@ pw_name() {
     esac
 }
 
-# pgq <role> <database> <sql> runs a query from a client on the data network.
+# pgq <role> <database> <sql> runs a query from a runner on the data network.
 pgq() {
     local f
     f=$(sfind "$(pw_name "$1")") && [[ -n $f ]] || return 1
@@ -251,7 +251,7 @@ kv_rows() {
 # OpenBao
 # ---------------------------------------------------------------------------
 
-# bao_run <token> <arguments> runs the client of the pinned image on the vault network.
+# bao_run <token> <arguments> runs the runner of the pinned image on the vault network.
 bao_run() {
     local tok=$1
     shift
@@ -259,7 +259,7 @@ bao_run() {
         -e BAO_ADDR=http://openbao:8200 ${tok:+-e BAO_TOKEN} --entrypoint bao "$BAOIMG" "$@"
 }
 
-# bao_in <token> <arguments> runs the client inside the daemon's own container.
+# bao_in <token> <arguments> runs the runner inside the daemon's own container.
 bao_in() {
     local tok=$1
     shift
@@ -313,7 +313,7 @@ as_server() {
             role=$(printf %s "$c" | sed -n "s/.*\"role_id\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p")
             secret=$(printf %s "$c" | sed -n "s/.*\"secret_id\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p")
             login=$(bao write -format=json auth/approle/login role_id="$role" secret_id="$secret") || { echo "login failed" >&2; exit 90; }
-            BAO_TOKEN=$(printf %s "$login" | tr -d "\n" | sed -n "s/.*\"client_token\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p")
+            BAO_TOKEN=$(printf %s "$login" | tr -d "\n" | sed -n "s/.*\"runner_token\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p")
             export BAO_TOKEN
             eval "$SCRIPT"'
 }

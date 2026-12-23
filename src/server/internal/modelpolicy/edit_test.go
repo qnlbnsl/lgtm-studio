@@ -28,12 +28,12 @@ func TestEditsPreserveOverridesAndLegacySettings(t *testing.T) {
 	}
 	legacy := settings.NewService(db, nil, nil, t.Context(), settings.Options{})
 	r := connect.NewRequest(&v1.SetServiceSettingsRequest{BaseRevision: v.Sources.ServiceRevision, Settings: &v1.ServiceSettings{FirstRunDone: true}})
-	r.Header().Set(store.RequestKeyHeader, "old-client")
+	r.Header().Set(store.RequestKeyHeader, "old-runner")
 	if _, e := legacy.SetServiceSettings(t.Context(), r); e != nil {
 		t.Fatal(e)
 	}
 	if len(view(t, s, serviceScope()).Local.WorkOverrides) != 1 {
-		t.Fatal("An old client cleared defaults")
+		t.Fatal("An old runner cleared defaults")
 	}
 	r.Msg.BaseRevision++
 	r.Msg.Settings.GitMessages = &v1.GitMessagesModel{Harness: "codex", ModelId: "unrelated"}
@@ -208,6 +208,6 @@ func TestDirectCallsRequireUserAuthority(t *testing.T) {
 	r := connect.NewRequest(&v1.SetModelDefaultsRequest{Scope: serviceScope(), BaseRevision: v.Local.Revision, PreviewSources: v.Sources, Edits: []*v1.ModelDefaultsEdit{emptyLead()}})
 	r.Header().Set(store.RequestKeyHeader, "no-agent-write")
 	if _, e := s.SetModelDefaults(t.Context(), r); connect.CodeOf(e) != connect.CodeUnauthenticated {
-		t.Fatalf("An agent or client without a user session wrote policy: %v", e)
+		t.Fatalf("An agent or runner without a user session wrote policy: %v", e)
 	}
 }

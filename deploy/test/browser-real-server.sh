@@ -6,7 +6,7 @@
 # Without arguments it runs every spec in src/frontend/e2e/real-server/. It builds the website with the server
 # address "/", as the website image does, into a folder of its own. It then starts the test of deploy/test/realserver
 # inside deploy/test/with-postgres.sh. For each spec, that test starts the server with a disposable PostgreSQL, a
-# client whose agents run the stand-in of src/linktest/, and the website on the server's loopback address, and runs
+# runner whose agents run the stand-in of src/linktest/, and the website on the server's loopback address, and runs
 # the spec with Playwright in a network namespace that holds only loopback. No real harness starts.
 set -euo pipefail
 umask 077

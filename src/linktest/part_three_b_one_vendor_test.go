@@ -14,7 +14,7 @@ import (
 // review, and is refused the build task that names its tests, by claim_task and by assign_task.
 //
 // The rule "other required" comes from a kept copy of the sprint's workflow, because the server
-// has no setting for a folder of workflow files yet. The case starts a server, a client, a lead, a
+// has no setting for a folder of workflow files yet. The case starts a server, a runner, a lead, a
 // test writer and a reviewer, so it takes longer than 20 seconds on a loaded host; it waits for no
 // limit of the product.
 func TestPartThreeBOneVendor(t *testing.T) {

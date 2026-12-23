@@ -223,7 +223,7 @@ func (f *messageFixture) fetchStarted(t *testing.T, cmd *linkv1.Command) {
 	}
 }
 
-// The client fetches the files of a message before it hands the message to the runner, and a later
+// The runner fetches the files of a message before it hands the message to the agent supervisor, and a later
 // message of the agent waits behind it. A failed fetch fails the message without a hand-over, and a
 // cancellation of the message's own turn ends its fetch (s2-extras-C2).
 func TestFetchBeforeHandOver(t *testing.T) {

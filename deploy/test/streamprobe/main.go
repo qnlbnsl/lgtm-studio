@@ -28,7 +28,7 @@ const (
 	downClosed    = "down-closed"
 )
 
-// The time limits of the client side.
+// The time limits of the runner side.
 const (
 	echoWait     = 10 * time.Second
 	responseWait = 10 * time.Second
@@ -256,7 +256,7 @@ type event struct {
 	err  error
 }
 
-// stream is the client side of one two-way stream.
+// stream is the runner side of one two-way stream.
 type stream struct {
 	up       *io.PipeWriter
 	response chan responseResult

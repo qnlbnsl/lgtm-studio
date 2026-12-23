@@ -23,7 +23,7 @@ func root(digit string) string { return strings.Repeat(digit, 40) }
 
 // TestTheRuleOfIdentity is the table of the server's comparison (issue 2033, review round 1): the
 // saved set and the folder's set are compared only when both are known and not empty, and then
-// they must share a root. It is the same table as the client's.
+// they must share a root. It is the same table as the runner's.
 func TestTheRuleOfIdentity(t *testing.T) {
 	t.Parallel()
 	a, b, c := root("a"), root("b"), root("c")

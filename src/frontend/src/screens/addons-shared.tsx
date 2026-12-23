@@ -107,7 +107,7 @@ function networkLine({ host, sends, to }: Network, usesKey: boolean | undefined)
 }
 
 function processLine(machine: string | undefined, name?: string) {
-  const target = machine || t('addons.shared.client_machine');
+  const target = machine || t('addons.shared.runner_machine');
   return name ? t('addons.shared.program_named', { machine: target, name }) : t('addons.shared.program', { machine: target });
 }
 

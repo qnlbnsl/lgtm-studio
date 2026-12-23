@@ -23,11 +23,11 @@ siteTest.use({ ignoreHTTPSErrors: true });
 
 const repo = architectureSample.saved;
 const project = {
-  id: 'import-work', name: 'Import Dockside', repositoryId: repo.id, folderId: 'folder-' + repo.id, clientId: architectureSample.client.id,
+  id: 'import-work', name: 'Import Dockside', repositoryId: repo.id, folderId: 'folder-' + repo.id, runnerId: architectureSample.client.id,
   leadAgentId: 'import-lead', kind: ProjectKind.IMPORT, importRequestId: 'owner-proposal', branch: 'import-dockside',
 };
 const lead = {
-  id: project.leadAgentId, projectId: project.id, clientId: project.clientId, role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE,
+  id: project.leadAgentId, projectId: project.id, runnerId: project.runnerId, role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE,
   harness: 'claude', name: 'Import lead', threadRevision: 0n,
 };
 const products = [
@@ -36,7 +36,7 @@ const products = [
   { label: 'Old importer', description: 'Kept for reference.', componentPaths: ['legacy/importer'] },
 ];
 const ask = (id: string, options: typeof products) => ({
-  id, agentId: lead.id, projectId: project.id, clientId: project.clientId, turn: 1n, threadItem: 1n,
+  id, agentId: lead.id, projectId: project.id, runnerId: project.runnerId, turn: 1n, threadItem: 1n,
   state: RequestState.OPEN, askedAt: timestampFromMs(Date.now()),
   body: { case: 'question', value: { importChoice: 'products', suggestedOptions: [0, 1], questions: [{ header: 'Products', text: 'Three products were found.', multiple: true, ownText: true, options }] } },
 }) satisfies MessageInitShape<typeof RequestSchema>;
@@ -96,7 +96,7 @@ const once = (...lists: MessageInitShape<typeof RequestSchema>[][]) => async fun
 siteTest('nine products share one checklist and one saved answer', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
   const options = Array.from({ length: 9 }, (_, i) => ({
-    label: 'Product ' + (i + 1), description: 'An active product.', componentPaths: ['clients/product-' + i],
+    label: 'Product ' + (i + 1), description: 'An active product.', componentPaths: ['runners/product-' + i],
   }));
   const all = options.map((_, i) => i);
   const request = ask('nine-products', options);

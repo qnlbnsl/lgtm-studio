@@ -1,11 +1,11 @@
 // Package terminal runs the owner's shells of a machine (part 9 of stage 2, sprint C, in
 // docs/specs/2026-12-02-rest-of-the-website-design.md, "Terminals").
 //
-// Each shell runs under a pseudo-terminal in a keeper: a process of the client program, started
-// with the role terminal-keeper, which leads a session of its own and so outlives the client. The
-// keeper keeps the last 64 KiB of output in memory, and serves the client on a socket in a private
-// folder. A record in the client's state folder names the keeper, its socket and its secret, and
-// never a byte of the terminal. A restarted client finds every keeper again through these records.
+// Each shell runs under a pseudo-terminal in a keeper: a process of the runner program, started
+// with the role terminal-keeper, which leads a session of its own and so outlives the runner. The
+// keeper keeps the last 64 KiB of output in memory, and serves the runner on a socket in a private
+// folder. A record in the runner's state folder names the keeper, its socket and its secret, and
+// never a byte of the terminal. A restarted runner finds every keeper again through these records.
 package terminal
 
 import (
@@ -31,7 +31,7 @@ import (
 const (
 	// MaxTerminals is the most terminals that a machine runs.
 	MaxTerminals = 8
-	// KeeperRole is the argument with which the client program runs as the keeper of one shell.
+	// KeeperRole is the argument with which the runner program runs as the keeper of one shell.
 	KeeperRole = "terminal-keeper"
 	// The sizes of a terminal.
 	MinCols, MaxCols = 10, 500
@@ -42,12 +42,12 @@ const (
 	maxIDBytes = 64
 )
 
-// The waits of a keeper and of its client.
+// The waits of a keeper and of its runner.
 const (
-	// defaultClientWait is how long a keeper keeps its shell without any client, as the keeper of
+	// defaultRunnerWait is how long a keeper keeps its shell without any runner, as the keeper of
 	// an agent does.
-	defaultClientWait = time.Hour
-	// endedHold is how long a keeper keeps the end of its shell for a client that is not attached,
+	defaultRunnerWait = time.Hour
+	// endedHold is how long a keeper keeps the end of its shell for a runner that is not attached,
 	// as a terminal lives 5 minutes after the last page left it.
 	endedHold = 5 * time.Minute
 	// hangupGrace is how long a shell has after a hangup before it is killed.
@@ -71,7 +71,7 @@ const (
 	keeperReady   = 'k'
 )
 
-// The frames between a client and a keeper: a type byte, a big-endian length of 4 bytes, and the
+// The frames between a runner and a keeper: a type byte, a big-endian length of 4 bytes, and the
 // payload.
 const (
 	frameHello    = 'h' // mode, secret, offset
@@ -127,7 +127,7 @@ func ValidID(id string) bool {
 	return true
 }
 
-// ShellEnv returns the environment of a shell: the client's own, without the variables whose names
+// ShellEnv returns the environment of a shell: the runner's own, without the variables whose names
 // start with LGTM_, with TERM=xterm-256color and COLORTERM=truecolor.
 func ShellEnv(env []string) []string {
 	out := make([]string, 0, len(env)+2)
@@ -155,7 +155,7 @@ type record struct {
 	Agent string `json:"agent,omitempty"`
 }
 
-// handoff is what the client gives a new keeper on its standard input.
+// handoff is what the runner gives a new keeper on its standard input.
 type handoff struct {
 	ID         string        `json:"id"`
 	Cwd        string        `json:"cwd"`
@@ -166,24 +166,24 @@ type handoff struct {
 	Records    string        `json:"records"`
 	SocketBase string        `json:"socket_base"`
 	Secret     string        `json:"secret"`
-	ClientWait time.Duration `json:"client_wait"`
+	RunnerWait time.Duration `json:"runner_wait"`
 }
 
 // Options configure a Manager.
 type Options struct {
-	// StateDir is the client's state folder. The records of the keepers live in its folder
+	// StateDir is the runner's state folder. The records of the keepers live in its folder
 	// terminals.
 	StateDir string
-	// Helper is the client program, which runs the keepers. Empty uses the running program.
+	// Helper is the runner program, which runs the keepers. Empty uses the running program.
 	Helper string
-	// Env is the client's environment. Nil uses the environment of the process.
+	// Env is the runner's environment. Nil uses the environment of the process.
 	Env []string
-	// ClientWait is how long a keeper keeps its shell without any client. Zero means one hour.
-	ClientWait time.Duration
+	// RunnerWait is how long a keeper keeps its shell without any runner. Zero means one hour.
+	RunnerWait time.Duration
 }
 
 // Manager starts the keepers of a machine's shells and attaches to them. Its state is the folder of
-// records, so a restarted client holds the same terminals.
+// records, so a restarted runner holds the same terminals.
 type Manager struct {
 	opts Options
 	mu   sync.Mutex
@@ -191,16 +191,16 @@ type Manager struct {
 
 // NewManager returns a Manager.
 func NewManager(opts Options) *Manager {
-	if opts.ClientWait <= 0 {
-		opts.ClientWait = defaultClientWait
+	if opts.RunnerWait <= 0 {
+		opts.RunnerWait = defaultRunnerWait
 	}
 	return &Manager{opts: opts}
 }
 
 func (m *Manager) folder() string { return filepath.Join(m.opts.StateDir, recordsFolder) }
 
-// Recover forgets the records of keepers that ended while no client ran, and returns how many
-// terminals the machine still holds. A client calls it at its start.
+// Recover forgets the records of keepers that ended while no runner ran, and returns how many
+// terminals the machine still holds. A runner calls it at its start.
 func (m *Manager) Recover() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -358,7 +358,7 @@ func (m *Manager) spawn(ctx context.Context, id, folder string, cols, rows uint1
 	}
 	data, err := json.Marshal(handoff{
 		ID: id, Cwd: folder, Shell: shellPath(env), Env: ShellEnv(env), Cols: cols, Rows: rows,
-		Records: m.folder(), SocketBase: socketBase(), Secret: hex.EncodeToString(secret), ClientWait: m.opts.ClientWait,
+		Records: m.folder(), SocketBase: socketBase(), Secret: hex.EncodeToString(secret), RunnerWait: m.opts.RunnerWait,
 	})
 	if err != nil || len(data) > handoffLimit {
 		return record{}, ErrStart
@@ -532,7 +532,7 @@ type Event struct {
 	ExitCode int32
 }
 
-// Attachment is the one client connection of a terminal that receives its output.
+// Attachment is the one runner connection of a terminal that receives its output.
 type Attachment struct {
 	// Oldest is the oldest offset that the keeper still holds, and Next the offset of the next
 	// byte, when the attachment began.
@@ -609,7 +609,7 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 	return head[0], payload, nil
 }
 
-// KeeperMain runs the keeper of one shell. The client passes the handoff on standard input and
+// KeeperMain runs the keeper of one shell. The runner passes the handoff on standard input and
 // reads one ready byte from standard output.
 func KeeperMain() int {
 	data, err := io.ReadAll(io.LimitReader(os.Stdin, handoffLimit+1))
@@ -623,15 +623,15 @@ func KeeperMain() int {
 	if err != nil || len(secret) != secretBytes {
 		return 1
 	}
-	if h.ClientWait <= 0 {
-		h.ClientWait = defaultClientWait
+	if h.RunnerWait <= 0 {
+		h.RunnerWait = defaultRunnerWait
 	}
 	k, err := startKeeper(h, secret)
 	if err != nil {
 		return 1
 	}
 	_, _ = os.Stdout.Write([]byte{keeperReady})
-	// The keeper writes nothing after its ready byte, and holds no descriptor of the client.
+	// The keeper writes nothing after its ready byte, and holds no descriptor of the runner.
 	releaseHandoff()
 	return k.serve()
 }
@@ -741,8 +741,8 @@ func (k *keeper) serve() int {
 	return 0
 }
 
-// finished says whether the keeper may end, and hangs up a shell that no client attached for the
-// client wait.
+// finished says whether the keeper may end, and hangs up a shell that no runner attached for the
+// runner wait.
 func (k *keeper) finished() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -758,7 +758,7 @@ func (k *keeper) finished() bool {
 		}
 		return k.current == nil && (k.closing || now.Sub(maxTime(k.endedAt, k.lastSeen)) >= endedHold)
 	}
-	if k.agent == nil && k.current == nil && !k.closing && now.Sub(k.lastSeen) >= k.h.ClientWait {
+	if k.agent == nil && k.current == nil && !k.closing && now.Sub(k.lastSeen) >= k.h.RunnerWait {
 		k.hangupLocked()
 	}
 	return false
@@ -1000,7 +1000,7 @@ func (k *keeper) control(conn net.Conn) {
 	}
 }
 
-// apply runs one frame of a client: input, a size, a close or a ping.
+// apply runs one frame of a runner: input, a size, a close or a ping.
 func (k *keeper) apply(kind byte, payload []byte) {
 	switch kind {
 	case frameInput:

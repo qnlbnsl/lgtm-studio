@@ -244,7 +244,7 @@ export interface SystemFacts {
 /** Where a graph belongs and what was scanned. */
 export interface GraphMeta {
   id: string; repositoryId: string; jobId: string; createdAt: number; revision: string; agentReviewed: boolean;
-  dirty?: boolean; dirtyFiles?: number; checkout?: unknown; clientId: string; clientName: string;
+  dirty?: boolean; dirtyFiles?: number; checkout?: unknown; runnerId: string; runnerName: string;
   /** The files that changed since the graph before this one, each with the task whose recorded commit touched it. */
   changes?: { path: string; change: string; task?: string; note?: string; route?: string }[];
   /** The tasks of the teams that explain changes, newest first. */
@@ -676,7 +676,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
       codeFiles: fileNodes.length + model.unassigned, codeMapped: fileNodes.length, codeUnassigned: model.unassigned, codeExcluded: 0,
       unassignedFolders: unassignedFolders(model),
     },
-    checkout: meta.checkout, clientId: meta.clientId, clientName: meta.clientName, rootId: ROOT, corrections: applied.filter((c) => c.applied).length,
+    checkout: meta.checkout, runnerId: meta.runnerId, runnerName: meta.runnerName, rootId: ROOT, corrections: applied.filter((c) => c.applied).length,
     blueprint: !!meta.blueprint,
   };
 

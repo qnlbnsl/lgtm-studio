@@ -28,9 +28,9 @@ function useStore(): void {
 }
 
 /** Selects the machine whose checkout the composer and the Start importing panel both use. */
-export function chooseCheckout(repoId: string, clientId: string): void {
-  if (chosen.get(repoId) === clientId) return;
-  chosen.set(repoId, clientId);
+export function chooseCheckout(repoId: string, runnerId: string): void {
+  if (chosen.get(repoId) === runnerId) return;
+  chosen.set(repoId, runnerId);
   notify();
 }
 
@@ -94,11 +94,11 @@ function useCheckout(s: State, repo: Repo) {
   useStore();
   const agent = repositoryAgentOf(s, repo.id);
   const records = repo.folderRecords ?? [];
-  const machines = s.machines.filter((m) => records.some((f) => f.clientId === m.id));
+  const machines = s.machines.filter((m) => records.some((f) => f.runnerId === m.id));
   const picked = chosen.get(repo.id);
-  const client = agent ? placeOf(agent).clientId
+  const client = agent ? placeOf(agent).runnerId
     : machines.some((m) => m.id === picked) ? picked! : defaultFolderMachine(machines) || machines[0]?.id || '';
-  const folder = records.find((f) => f.clientId === client) ?? records[0];
+  const folder = records.find((f) => f.runnerId === client) ?? records[0];
   return { agent, machines, client, folder, choose: (id: string) => chooseCheckout(repo.id, id) };
 }
 

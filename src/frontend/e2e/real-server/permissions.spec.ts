@@ -1,7 +1,7 @@
 // Check P7 of the permissions design (docs/specs/2026-12-01-permissions-design.md, "How the part is proven done"),
 // in the browser against the real Go server (issue 1887). The owner answers from every place on the website.
 //
-// The stack is the one of deploy/test/realserver: the server with its PostgreSQL, a real client, and the stand-in of
+// The stack is the one of deploy/test/realserver: the server with its PostgreSQL, a real runner, and the stand-in of
 // src/linktest/ as the adapter of Claude Code. The stand-in asks for permission in the shape of the pinned adapter,
 // and the spec reads what the stand-in received through the controls of the harness. The checks P1 to P6 in
 // src/linktest/stage_one_permissions_test.go prove the server's side of the same calls without a browser.

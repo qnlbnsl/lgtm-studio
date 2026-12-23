@@ -79,7 +79,7 @@ func (f *architectureChatFixture) write(t *testing.T, op func(context.Context, *
 
 func (f *architectureChatFixture) request(text string) *webv1.CreateChatRequest {
 	return &webv1.CreateChatRequest{
-		Text: text, ClientId: f.machine, Harness: "claude", SignInId: f.account, ModelId: "first", EffortId: "first-effort",
+		Text: text, RunnerId: f.machine, Harness: "claude", SignInId: f.account, ModelId: "first", EffortId: "first-effort",
 	}
 }
 
@@ -381,7 +381,7 @@ func TestSQLiteArchitectureConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversations := chats.NewArchitectureConversations(f.service)
-	choice := architecture.AgentChoice{ClientID: f.machine, Harness: "claude", SignInID: f.account, ModelID: "first", EffortID: "first-effort"}
+	choice := architecture.AgentChoice{RunnerID: f.machine, Harness: "claude", SignInID: f.account, ModelID: "first", EffortID: "first-effort"}
 	start := func(opening string) architecture.Conversation {
 		t.Helper()
 		var started architecture.Conversation
@@ -460,7 +460,7 @@ FROM chats WHERE id = $1`, first.ChatID, repositoryID, first.AgentID) {
 		t.Fatalf("The repository lists %v.", rows)
 	}
 	for _, row := range rows {
-		if row.ArchitectureRepositoryId != repositoryID || row.ClientId != f.machine {
+		if row.ArchitectureRepositoryId != repositoryID || row.RunnerId != f.machine {
 			t.Fatalf("The listed chat is %v.", row)
 		}
 	}

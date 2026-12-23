@@ -12,7 +12,7 @@ import (
 
 // TestStageTwoExtrasContext runs the paired check E3 of the extras of a conversation
 // (docs/specs/2026-12-02-conversation-extras-design.md, "Paired checks"): context usage shows. It
-// starts a server, a client and the stand-in, restarts the client once, and waits for no limit of
+// starts a server, a runner and the stand-in, restarts the runner once, and waits for no limit of
 // the product: the eleven readings arrive within one turn, so the 10 seconds between two reports
 // never pass. The share and its warning colour on the page belong to the website's item; this
 // check reads the agent's stored reading, from which the page computes them.
@@ -81,17 +81,17 @@ func TestStageTwoExtrasContext(t *testing.T) {
 		t.Fatalf("The server stored %d of the eleven readings, want at most two reports.", len(seen))
 	}
 
-	// A restart of the client keeps the stored reading, and a turn without a reading keeps it too.
+	// A restart of the runner keeps the stored reading, and a turn without a reading keeps it too.
 	f.run.stop(t)
-	f.run = startClient(t, f.opts)
-	f.leg = f.nextWelcomed(t, "the restarted client's stream")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the restarted runner's stream")
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	reply, err = f.message(t, lead, restarted)
 	if err != nil {
-		t.Fatalf("The message after the client's restart was refused (%s).", connect.CodeOf(err))
+		t.Fatalf("The message after the runner's restart was refused (%s).", connect.CodeOf(err))
 	}
 	if ended := stageTwoTurnEnd(t, f, lead, reply.GetTurn()); !stageTwoReading(last, 200000)(ended) {
-		t.Fatalf("After the client's restart the lead holds the reading %v, want the stored one.", ended.GetContext())
+		t.Fatalf("After the runner's restart the lead holds the reading %v, want the stored one.", ended.GetContext())
 	}
 	if journal := f.journal(t, leadStart); stageTwoPrompt(t, journal, restarted) < 0 {
 		t.Fatal("The message after the restart did not reach the kept session.")

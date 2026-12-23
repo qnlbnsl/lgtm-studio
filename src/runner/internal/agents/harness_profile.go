@@ -111,8 +111,8 @@ func newSessionParams(profile *harnessProfile, s *acpSession, directory string) 
 }
 
 // harnessCompactionCommand returns the text of the harness's own compaction command, which the
-// runner writes as the prompt of a compaction by hand, or "" for a harness without one. The command
-// belongs to the client, never to the server. The pinned Claude Code adapter 0.113.0 passes the
+// agent supervisor writes as the prompt of a compaction by hand, or "" for a harness without one. The command
+// belongs to the runner, never to the server. The pinned Claude Code adapter 0.113.0 passes the
 // prompt /compact to Claude Code as its command, and the pinned Codex adapter 2.12.1 runs it as
 // the turn command compact (classifyPrompt). Both run it as a turn.
 func harnessCompactionCommand(harness string) string {
@@ -139,9 +139,9 @@ func harnessHasStartReport(harness string) bool {
 //
 // The pinned Codex adapter 2.12.1 copies only command, args and env of a session's MCP server into
 // Codex's configuration (prepareMcpServer). When the session names no MCP server, it passes the
-// configuration of CODEX_CONFIG on as it is (createSessionConfig). The runner therefore names no
+// configuration of CODEX_CONFIG on as it is (createSessionConfig). The agent supervisor therefore names no
 // MCP server in a Codex session and gives Codex the whole table here, so that a call of lgtm waits
-// as long as the client holds it (issue 1861). Codex starts a tool server with an empty
+// as long as the runner holds it (issue 1861). Codex starts a tool server with an empty
 // environment and does not expand a reference, so the table holds the launch ticket's value.
 func codexSessionConfig(tools *acpToolServer) string {
 	return codexLaunchConfig(tools, false)
@@ -172,8 +172,8 @@ func codexLaunchConfig(tools *acpToolServer, globalChat bool) string {
 }
 
 // codexToolTimeout is the time limit of one call of the server lgtm on Codex. Codex ends a call
-// after 300 seconds when its server sets none. The client holds a call for up to 10 minutes while
-// the server is away, and the limit leaves the client's own answer time to arrive.
+// after 300 seconds when its server sets none. The runner holds a call for up to 10 minutes while
+// the server is away, and the limit leaves the runner's own answer time to arrive.
 const codexToolTimeout = 12 * time.Minute
 
 // withCodexSearchPath returns the environment with the folder of the pinned ripgrep first on its
@@ -278,14 +278,14 @@ func claudeSessionSettings(removeCredits bool) map[string]any {
 	return settings
 }
 
-// withGitIdentity returns the runner's environment of a start with the identity of the account that
+// withGitIdentity returns the agent supervisor's environment of a start with the identity of the account that
 // pushes, which the guard passes to the adapter because the declaration names it. When the identity
 // asks for signing and keyPath names the machine's signing key, the environment also signs commits
 // and tags with that key through GIT_CONFIG_COUNT, after any settings that the owner's pairs hold;
 // the owner decided on 2026-12-07 that Studio's commits are signed this way, not through the
 // repository's settings. A start without an identity keeps the environment as it is, and the
-// checkout's own Git identity stays. An environment that the runner does not choose is the
-// client's own, without a declaration of its own.
+// checkout's own Git identity stays. An environment that the agent supervisor does not choose is the
+// runner's own, without a declaration of its own.
 func withGitIdentity(env []string, identity *linkv1.GitIdentity, keyPath string) []string {
 	if identity == nil || !folders.ValidIdentity(identity) {
 		return env

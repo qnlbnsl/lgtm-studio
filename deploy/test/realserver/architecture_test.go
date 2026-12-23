@@ -19,11 +19,11 @@ import (
 // docs/architecture-floorplan-parity.md). Its stack differs from the others in two ways. The server
 // runs in the local profile, which the packaged desktop starts: SQLite in a temporary folder, keys
 // of the user, and the local enrollment of its own client. The repository is a copy of the fixture
-// application of the client's scanner, so that the scan finds a website, a server and a worker.
+// application of the runner's scanner, so that the scan finds a website, a server and a worker.
 //
 // The browser is a Chromium of Playwright, not the window of the packaged desktop. The dedicated
 // agent is the stand-in of src/linktest/, which calls the Architecture tools that the spec scripts.
-// It is a global chat, so the client starts it inside bubblewrap, as on a real desktop. No model and
+// It is a global chat, so the runner starts it inside bubblewrap, as on a real desktop. No model and
 // no real harness take part.
 const architectureSpec = "architecture-personal.spec.ts"
 

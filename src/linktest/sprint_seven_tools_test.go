@@ -17,7 +17,7 @@ import (
 // The checks T1, T2 and T5 of sprint 7: a lead starts a worker with LGTM Studio's tools, a worker
 // with a branch works in its own worktree, and the server enforces the tools' rules.
 //
-// Each case starts a server, a client and the stand-in, and waits for no limit of the product.
+// Each case starts a server, a runner and the stand-in, and waits for no limit of the product.
 func TestSprintSevenTools(t *testing.T) {
 	t.Parallel()
 	t.Run("StartWorker", parallel(testSprintSevenStartWorker))
@@ -106,7 +106,7 @@ func testSprintSevenStartWorker(t *testing.T) {
 
 	worker := f.worker(t, lead)
 	if worker.GetRole() != webv1.AgentRole_AGENT_ROLE_BUILDER || worker.GetTask() != sprintSevenTask ||
-		worker.GetProjectId() != project || worker.GetClientId() != f.id || worker.GetHarness() != "claude" ||
+		worker.GetProjectId() != project || worker.GetRunnerId() != f.id || worker.GetHarness() != "claude" ||
 		worker.Branch != nil || worker.WorktreePath != nil {
 		t.Fatal("The worker did not appear as a builder of the lead's project, on the lead's machine, with its task and no branch.")
 	}

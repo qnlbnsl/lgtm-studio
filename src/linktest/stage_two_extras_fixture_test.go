@@ -17,7 +17,7 @@ import (
 
 // The paired checks E1 to E5 of the extras of a conversation, part 8 of stage 2
 // (docs/specs/2026-12-02-conversation-extras-design.md, "Paired checks"), run the real server and
-// the real client against a real PostgreSQL, with the stand-in as the adapter of every agent. The
+// the real runner against a real PostgreSQL, with the stand-in as the adapter of every agent. The
 // stand-in changes its options between turns and can refuse a value, reports the context in
 // usage_update, reports a compaction in compaction_update, and runs /compact as a turn
 // (testdata/stand-in/extras.go). The browser halves of E1, E3 and E4 belong to the website's item.
@@ -106,7 +106,7 @@ func newStageTwoChoicesFixture(t *testing.T) (*stageTwoExtrasFixture, string) {
 	if os.WriteFile(filepath.Join(f.opts.Getenv("HOME"), "bin", "codex"), []byte(program), 0o700) != nil {
 		t.Fatal("Could not install the Codex version probe.")
 	}
-	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: f.id})); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), keyed(&webv1.ScanRunnerHarnessesRequest{Id: f.id})); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 
@@ -145,7 +145,7 @@ func (f *stageTwoExtrasFixture) createChosenLead(t *testing.T, account, goal str
 	mode := webv1.RunMode_RUN_MODE_ACP
 	var lead string
 	waitFor(t, sprintSixWait, "the machine to accept the project", func() bool {
-		reply, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID,
+		reply, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{RunnerId: f.id, RepositoryId: f.repositoryID,
 			Goal: goal, Harness: "codex", SignInId: &account, OwnerHarnessDefault: true, RunMode: &mode}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false

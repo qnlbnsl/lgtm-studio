@@ -9,8 +9,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// Issue 2138: exercise the client launch without inventing an approved Cursor lead.
-// The scripted adapter checks the actual first prompt, after the runner has fetched
+// Issue 2138: exercise the runner launch without inventing an approved Cursor lead.
+// The scripted adapter checks the actual first prompt, after the agent supervisor has fetched
 // the server instructions and selected and expanded the approved repository file.
 func TestCursorLaunchReceivesTheApprovedRepositoryInstructions(t *testing.T) {
 	t.Parallel()

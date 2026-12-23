@@ -40,7 +40,7 @@ var errGuardUnproved = errors.New("runner: process group exit is unconfirmed")
 
 // EarlierAgentRunning is the error of a recovery that found an earlier agent of this machine
 // still running: its supervisor is gone, and its recorded process group still has a member. The
-// client names it in its output and exits, and the folder stays held. It wraps errGuardUnproved.
+// runner names it in its output and exits, and the folder stays held. It wraps errGuardUnproved.
 type EarlierAgentRunning struct {
 	AgentID string
 	StartID string
@@ -91,7 +91,7 @@ type guardJournal struct {
 
 	// GitIdentity is the Git association of the checkout that the start saw, and CheckoutBoot is
 	// the boot of the machine when the start saw it and its device numbers. A release after a
-	// restart of the client requires the identity (issue 1783).
+	// restart of the runner requires the identity (issue 1783).
 	GitIdentity  *folders.GitIdentity `json:"git_identity,omitempty"`
 	CheckoutBoot string               `json:"checkout_boot,omitempty"`
 
@@ -104,7 +104,7 @@ type guardJournal struct {
 	// KeeperSocket is the keeper's socket, in a short private folder outside the state folder.
 	KeeperSocket string `json:"keeper_socket,omitempty"`
 	// Worktree says that the start asked for a worktree of its own, which the release removes when
-	// it is clean. SharedClaimAgent is the agent whose claim the start shares. A client that attaches
+	// it is clean. SharedClaimAgent is the agent whose claim the start shares. A runner that attaches
 	// to the start after a restart reads both.
 	Worktree         bool   `json:"worktree,omitempty"`
 	SharedClaimAgent string `json:"shared_claim_agent,omitempty"`
@@ -112,7 +112,7 @@ type guardJournal struct {
 	// A keeper writes it when it hands its agent over, and the session of the next keeper numbers
 	// its requests after it, so that a number stays unique within the start.
 	Requests uint64 `json:"requests,omitempty"`
-	// PendingBoot is the boot identity of the machine when the client wrote the pending record of
+	// PendingBoot is the boot identity of the machine when the runner wrote the pending record of
 	// a start or of a handover. A record that names no process yet proves by it that the machine
 	// restarted since (finding m2 of the conformance review of full survival).
 	PendingBoot string `json:"pending_boot,omitempty"`
@@ -120,7 +120,7 @@ type guardJournal struct {
 	// start that had started. Its start's end is therefore never one before the start.
 	Handover bool `json:"handover,omitempty"`
 	// HandedSession is the session that the start's keeper handed over. The keeper writes it under
-	// its lease before it names the session to the client, and the pending record of the keeper of
+	// its lease before it names the session to the runner, and the pending record of the keeper of
 	// the current build replaces the record.
 	HandedSession string `json:"handed_session,omitempty"`
 }
@@ -128,7 +128,7 @@ type guardJournal struct {
 // handoverInterrupted reports whether the record is of a handover that no keeper of the current
 // build took over: the record of the keeper that handed over, or the pending record of the keeper
 // that would take over, which never launched. Such a handover failed, and its agent ends with
-// "client updated" (finding m2 of the second conformance review of full survival).
+// "runner updated" (finding m2 of the second conformance review of full survival).
 func (r guardJournal) handoverInterrupted() bool {
 	return r.HandedSession != "" || r.Handover && r.pendingWithoutLaunch()
 }
@@ -157,7 +157,7 @@ func (r guardJournal) matchesDirectory(dir *os.File) bool {
 	return ok && r.Device == device && r.Inode == inode
 }
 
-// matchesCheckout is matchesDirectory for a release after a restart of the client. After a
+// matchesCheckout is matchesDirectory for a release after a restart of the runner. After a
 // restart of the machine since the start, a device number may have changed, and the inode alone
 // identifies the folder.
 func (r guardJournal) matchesCheckout(dir *os.File) bool {
@@ -341,7 +341,7 @@ func recoverGuardUnderLease(ctx context.Context, path string, lease *os.File, pr
 		return errGuardJournal
 	}
 	if !nativeAgentExecution && (record.kept() || record.hasProcessIdentity()) {
-		// A native client cannot prove the exit of a Unix worker's processes.
+		// A native runner cannot prove the exit of a Unix worker's processes.
 		return errGuardUnproved
 	}
 	if record.pendingWithoutLaunch() {
@@ -384,7 +384,7 @@ func recoverGuardUnderLease(ctx context.Context, path string, lease *os.File, pr
 			return earlierAgentRunning(record)
 		}
 		// The guard's leader is gone, or a new process took its number. When no process of the
-		// machine belongs to the recorded group any more, the group is gone, and this client writes
+		// machine belongs to the recorded group any more, the group is gone, and this runner writes
 		// the proof that the supervisor could not write. A group whose number a new process took
 		// still has members, so it is never taken as gone. Nothing is signalled.
 		empty, err := guardGroupEmpty(guardCensus, record.GroupID)

@@ -1,8 +1,8 @@
 // Package serve answers the server's machine calls on the service stream, a call beside the link's
-// stream that the client opens after every Welcome. It is part 9 of stage 2, sprint A, in
+// stream that the runner opens after every Welcome. It is part 9 of stage 2, sprint A, in
 // docs/specs/2026-12-02-rest-of-the-website-design.md, "The service stream and machine calls".
 //
-// The client sends ServeOpen first, and the server answers ServeReady. Each MachineCall then runs
+// The runner sends ServeOpen first, and the server answers ServeReady. Each MachineCall then runs
 // by itself. Its reply heads its result, its bytes follow as CallBytes of at most 32,768 bytes, and
 // CallEnd ends a call that carries bytes. A sender has at most 8 chunks of one call that the
 // receiver has not credited. A machine has at most 64 open calls.
@@ -40,7 +40,7 @@ const (
 	detailScreen      = "The machine could not screen the text."
 )
 
-// Stream is the client's side of LinkService.Serve. connect's BidiStreamForClient has this shape.
+// Stream is the runner's side of LinkService.Serve. connect's BidiStreamForClient has this shape.
 type Stream interface {
 	Send(*linkv1.ServeRequest) error
 	Receive() (*linkv1.ServeResponse, error)
@@ -48,7 +48,7 @@ type Stream interface {
 	CloseResponse() error
 }
 
-// Screen masks a text that leaves the machine with the client's outgoing filter. It fails when the
+// Screen masks a text that leaves the machine with the runner's outgoing filter. It fails when the
 // filter cannot be read.
 type Screen func(text []byte) ([]byte, error)
 
@@ -58,9 +58,9 @@ type Options struct {
 	StageChatPromotion func(context.Context, string, string, string, *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError)
 	// GenerationStateDir holds private, durable governed generation receipts.
 	GenerationStateDir string
-	// ReconcileGeneration proves cleanup of a generation interrupted by a client restart.
+	// ReconcileGeneration proves cleanup of a generation interrupted by a runner restart.
 	ReconcileGeneration func(context.Context, *linkv1.GenerateText) *linkv1.CallError
-	// Locator finds the checkouts that the client knows.
+	// Locator finds the checkouts that the runner knows.
 	Locator checkout.Locator
 	// RemoteCredentials requests a scoped credential for GitHub checkout operations.
 	RemoteCredentials func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
@@ -275,7 +275,7 @@ type call struct {
 	cancel  context.CancelFunc
 
 	mu sync.Mutex
-	// window is how many more chunks the client may send before the server credits them.
+	// window is how many more chunks the runner may send before the server credits them.
 	window   int
 	credited chan struct{}
 	// input holds the server's bytes of a call that takes bytes, and inputEnd its end.
@@ -284,7 +284,7 @@ type call struct {
 	overrun  bool
 }
 
-// addCredit lets the client send more chunks. Credit beyond the window is ignored.
+// addCredit lets the runner send more chunks. Credit beyond the window is ignored.
 func (c *call) addCredit(chunks uint32) {
 	if chunks < 1 || chunks > creditWindow {
 		return

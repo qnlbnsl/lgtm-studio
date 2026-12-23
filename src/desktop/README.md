@@ -18,27 +18,27 @@ Quit Studio before changing profiles.
 
 | Profile | What Studio starts |
 | --- | --- |
-| `local` | The app starts the packaged server and, by default, one client. It serves the website and OpenPencil assets on separate loopback ports. |
-| `client` | The app runs one enrolled client and opens the configured website. The existing server keeps its own storage. |
+| `local` | The app starts the packaged server and, by default, one runner. It serves the website and OpenPencil assets on separate loopback ports. |
+| `client` | The app runs one enrolled runner and opens the configured website. The existing server keeps its own storage. |
 | `dedicated` | The app opens the website of an existing deployment. The operator starts and stops that server separately. |
 | `compose` | The development launcher starts the existing Compose project and its local runner. The stack keeps its PostgreSQL database and OpenBao vault. |
 
 For a local host, set `role` or `LGTM_DESKTOP_ROLE` to `single`, `both` or `server`.
 The default is `single`.
-The `server` role omits the client.
-The `both` role labels a host with a local client as a multi-node installation.
-Use Machines to enable incoming client connections explicitly.
-The default tray label changes to “Server + Client” when the host saves that choice.
+The `server` role omits the runner.
+The `both` role labels a host with a local runner as a multi-node installation.
+Use Machines to enable incoming runner connections explicitly.
+The default tray label changes to “Server + Runner” when the host saves that choice.
 The website stays on loopback.
 The same server keeps its SQLite database.
 
-To run a client against another server, set `url` or `LGTM_DESKTOP_URL`.
+To connect a runner to another server, set `url` or `LGTM_DESKTOP_URL`.
 Set `runnerURL` or `LGTM_DESKTOP_RUNNER_URL` if the invitation names a different machine endpoint.
-The default client directory is separate for each server address.
+The default runner directory is separate for each server address.
 Use `runnerDir` or `LGTM_DESKTOP_RUNNER_DIR` for an existing, private enrollment directory.
 Stop any other service that owns that directory first.
 For a fresh enrollment, set `tokenFile` or `LGTM_DESKTOP_TOKEN_FILE` to a private file containing the one-use invitation.
-The app sends it through the client's standard input.
+The app sends it through the runner's standard input.
 Approve that machine on the server.
 The app reuses the enrollment on later launches.
 A website address on its own keeps the original window-only behavior.
@@ -51,15 +51,15 @@ Choose “Set up Linux worker” to verify and import the bundled distribution n
 The worker keeps its repositories under its private Linux home.
 Windows drives and Windows process execution are disabled in this distribution.
 The app checks access to the local server and isolation for agents and test jobs before enrollment.
-The worker is the only local client in this mode.
+The worker is the only local runner in this mode.
 
 “Cancel” exits without importing a worker.
-“Open server only” skips the client for this launch.
+“Open server only” skips the runner for this launch.
 “Try again” repeats the checks after a failed prerequisite.
 Studio leaves existing distributions and Windows settings alone.
 It cannot upgrade an incompatible worker in place.
 Preserve the existing installation if an import failed or a version check fails.
-The separate client-only profile uses a native Windows client for an existing server.
+The separate client profile uses a native Windows runner for an existing server.
 It does not enable isolated Windows agent or test execution.
 
 ## What appears at launch
@@ -85,14 +85,14 @@ Set `LGTM_DESKTOP_DEBUG=true` to label the startup step with `debug true`.
 
 Closing a window with a managed role hides it and leaves the services running.
 Use “Open Studio” from the tray or launch the app again to return to the same window.
-The tray identifies the configured roles even while a client is disconnected.
+The tray identifies the configured roles even while a runner is disconnected.
 A window that only displays a dedicated website has no background role.
 
-“Quit” checks for work and other clients before asking for confirmation.
+“Quit” checks for work and other runners before asking for confirmation.
 “Cancel” keeps the services running.
 “Stop and Quit” requests a stop for local agents and test runs assigned entirely to this computer.
-Shared test runs rely on local client shutdown to avoid cancelling other machines' work.
-The native server stays available until the local client exits.
+Shared test runs rely on local runner shutdown to avoid cancelling other machines' work.
+The native server stays available until the local runner exits.
 A remote server or a separately managed Compose stack keeps running.
 Sleep and power loss still make this computer unavailable.
 
@@ -110,12 +110,12 @@ For development with Docker Compose, run `LGTM_DESKTOP_PROFILE=compose npm start
 Existing `single-node` stack files and staged image manifests keep selecting the Compose launcher.
 A packaged app without that launcher preserves the old profile and explains how to reopen it.
 An explicit `local` choice starts a separate workspace.
-Changing profiles never transfers the database, protected secrets or client identity.
+Changing profiles never transfers the database, protected secrets or runner identity.
 
 Run `node --test *.test.mjs` in this directory on Linux with loopback sockets available.
 The launch window test, `launch.test.mjs`, also needs the root dependencies of the repository for Playwright.
 Set `STUDIO_TEST_WEB` to the production website build directory to exercise its actual assets during the startup tests.
-The Windows fixtures simulate the client program and its guest status.
+The Windows fixtures simulate the runner program and its guest status.
 They never import a distribution.
 
 ## Stage an unpacked desktop with local images
@@ -165,7 +165,7 @@ The desktop therefore opens such a server from a loopback address on this comput
 Each port of the server's host gets a loopback port of its own, so preview frames stay on the same site as the website and keep their cookies.
 The server still receives its own address, and the window title, the sidebar and the microphone prompt name the server.
 The loopback ports close with the connected window, or with the app for a configured website.
-An enrolled client still joins the server at the server's own address.
+An enrolled runner still joins the server at the server's own address.
 This applies to a server on the local network in multi node local mode.
 A hosted server uses HTTPS and opens at its own address.
 Keep the connected window in focus when you start the call and approve the microphone prompt.
@@ -256,7 +256,7 @@ Studio rejects a reference when the control has moved to another position in the
 The visibility check can omit text where page layers overlap.
 The tool sends action results through the server to the agent, even when the agent runs on a different computer.
 Global chats do not have Studio tools.
-Update the server and the client and start a new agent session if an older session lacks the tool.
+Update the server and the runner and start a new agent session if an older session lacks the tool.
 
 Only one agent can use one tab at a time.
 Choose Stop sharing to end access.
@@ -295,9 +295,9 @@ Turning off debugging closes the window and clears its history.
 
 Every desktop profile can record the Studio console and request status.
 Request events omit query strings, headers and bodies.
-The native profiles also include selected structured events from the server and client processes that the app starts.
+The native profiles also include selected structured events from the server and runner processes that the app starts.
 A dedicated website viewer cannot read the logs of a server on another machine.
-Separate containers and remote clients need their own capture settings.
+Separate containers and remote runners need their own capture settings.
 The embedded development browser and raw agent conversations are outside this capture.
 The helper screens registered secrets, but console messages may still contain private information.
 
@@ -368,18 +368,18 @@ Read the files through the receiving computer's ordinary filesystem access.
 
 The independent helper, collector, tests, and contract live under `src/debuglog/` and `src/contracts/proto/lgtm/debug/v1/`.
 
-### Attach the server and client to this launch
+### Attach the server and runner to this launch
 
 The collector's printed command includes `--debug-session=<32-lowercase-hex-session-identifier>`.
 The desktop title also displays that session identifier throughout the debug launch.
-Use the same identifier when starting the server and client as documented in `deploy/README.md`, under "Temporary debug log shipping".
+Use the same identifier when starting the server and runner as documented in `deploy/README.md`, under "Temporary debug log shipping".
 A manually assembled desktop command can supply that flag too.
 Without it, the desktop creates a fresh session identifier for its own launch.
 An ordinary desktop launch still ignores debug environment variables and ships nothing.
-The server and client accept an explicit destination environment variable for their foreground launches.
+The server and runner accept an explicit destination environment variable for their foreground launches.
 
-The collector's `server.jsonl`, `client.jsonl`, `adapter.jsonl`, and `agent.jsonl` files then sit beside `desktop.jsonl` and `renderer.jsonl` in the same session directory.
-The client attaches captured adapter reports and agent and tool text.
+The collector's `server.jsonl`, `runner.jsonl`, `adapter.jsonl`, and `agent.jsonl` files then sit beside `desktop.jsonl` and `renderer.jsonl` in the same session directory.
+The runner attaches captured adapter reports and agent and tool text.
 Agent records retain the agent and start identifiers.
 Existing database, vault, editor, and keeper streams have explicit capture commands in the deployment instructions.
 These processes do not attach merely because the desktop has a debug flag.
@@ -404,5 +404,5 @@ External Chrome requires the owner's connection in Settings and explicit tab sha
 Connect uses a dedicated browser bridge.
 It cannot expose Personal settings, logging or external Chrome.
 An agent's remote loopback address needs a verified preview route.
-The desktop must never substitute the laptop's loopback for a remote client's service.
+The desktop must never substitute the laptop's loopback for a remote runner's service.
 A website opened outside the desktop has no native browser bridge.

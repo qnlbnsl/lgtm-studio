@@ -168,7 +168,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 			leg := f.next(t, 0)
 			f.welcome(t, leg, runWelcome(waitingApproval, 1, 1))
 			event := eventOnLeg(t, leg)
-			if event.GetNumber() != 2 || event.GetFacts().GetClientVersion() != "required" {
+			if event.GetNumber() != 2 || event.GetFacts().GetRunnerVersion() != "required" {
 				t.Error("the verified mark did not skip the confirmed corrupt payload")
 			}
 			cancel()
@@ -205,7 +205,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 			f.peer.prove(t, leg, hello)
 			leg.send(t, welcomeFrame(runWelcome(waitingApproval, 1, math.MaxInt64-1)))
 			if event := eventOnLeg(t, leg); event.GetNumber() != math.MaxInt64 ||
-				event.GetFacts().GetClientVersion() != "last legal event" {
+				event.GetFacts().GetRunnerVersion() != "last legal event" {
 				t.Error("the final legal event was not replayed intact")
 			}
 			leg.send(t, ackEvent(math.MaxInt64))
@@ -466,13 +466,13 @@ func requireRecoveryStop(t *testing.T, f *runPeerFixture, done <-chan runResult,
 	select {
 	case result := <-done:
 		if result.outcome != RunRecoveryStop || result.err != nil {
-			t.Error("the client did not return RunRecoveryStop without a retry error")
+			t.Error("the runner did not return RunRecoveryStop without a retry error")
 		}
 		if result.err != nil {
 			f.checkOutput(t, result.err.Error())
 		}
 	default:
-		t.Error("the client did not stop after the recovery fault")
+		t.Error("the runner did not stop after the recovery fault")
 	}
 	count := 0
 	for _, line := range f.diagnostics(t) {
@@ -481,18 +481,18 @@ func requireRecoveryStop(t *testing.T, f *runPeerFixture, done <-chan runResult,
 		}
 	}
 	if count != 1 {
-		t.Errorf("the client emitted %d actionable recovery instructions, want one", count)
+		t.Errorf("the runner emitted %d actionable recovery instructions, want one", count)
 	}
 }
 
 func recoveryRemedy(message string, revision bool) bool {
 	message = strings.ToLower(message)
 	if revision {
-		return strings.Contains(message, "compatible") && strings.Contains(message, "client") &&
+		return strings.Contains(message, "compatible") && strings.Contains(message, "runner") &&
 			(strings.Contains(message, "install") || strings.Contains(message, "upgrade")) &&
 			(strings.Contains(message, "saved") || strings.Contains(message, "existing")) && strings.Contains(message, "state")
 	}
-	return strings.Contains(message, "client.db") &&
+	return strings.Contains(message, "runner.db") &&
 		(strings.Contains(message, "restor") || strings.Contains(message, "recover")) &&
 		(strings.Contains(message, "histor") || strings.Contains(message, "original") || strings.Contains(message, "backup")) &&
 		strings.Contains(message, "remov") && strings.Contains(message, "enroll") &&

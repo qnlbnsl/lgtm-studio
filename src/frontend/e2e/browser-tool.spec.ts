@@ -2,7 +2,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { BrowserService } from '@lgtm/api/browser';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -10,7 +10,7 @@ import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './
 import { serveWebsite, test } from './support/repository-server';
 
 function browserCalls() {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const open = controlledAgentUnary(BrowserService.method.openBrowser);
   const poll = controlledAgentUnary(BrowserService.method.pollBrowser);
   const answer = controlledAgentUnary(BrowserService.method.answerBrowser);
@@ -70,15 +70,15 @@ async function chat(page: Page, website: string, exercise: (controls: ReturnType
     }, peer.origin);
     await page.goto(web.origin + '/#/settings?section=chrome');
     await expect.poll(() => [clients, repos, projects, agents].every(row => row.attempts.length)).toBe(true);
-    clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [{ id: 'client', name: 'Machine', state: ClientState.ONLINE }] } } });
+    clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [{ id: 'client', name: 'Machine', state: RunnerState.ONLINE }] } } });
     repos.attempts[0]!.send({ change: { case: 'all', value: { repositories: [{
-      id: 'repo', name: 'Demo', mainBranch: 'main', folders: [{ id: 'folder', clientId: 'client', resolvedPath: '/fixture' }],
+      id: 'repo', name: 'Demo', mainBranch: 'main', folders: [{ id: 'folder', runnerId: 'client', resolvedPath: '/fixture' }],
     }] } } });
     projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [{
-      id: 'demo', name: 'Demo', clientId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead',
+      id: 'demo', name: 'Demo', runnerId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead',
     }] } } });
     agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [{
-      id: 'lead', projectId: 'demo', name: 'Demo lead', role: AgentRole.PROJECT_LEAD, clientId: 'client',
+      id: 'lead', projectId: 'demo', name: 'Demo lead', role: AgentRole.PROJECT_LEAD, runnerId: 'client',
       harness: 'claude', state: AgentState.IDLE, holdsFolder: true, threadRevision: 1n,
     }] } } });
     await page.getByRole('button', { name: 'Connect Chrome', exact: true }).click();
@@ -173,14 +173,14 @@ for (const cause of ['desktop revocation', 'server failure', 'machine disconnect
       if (cause === 'desktop revocation') {
         await page.evaluate(() => window.studioBrowserAgent!.command('revoke'));
       } else if (cause === 'machine disconnect') {
-        clients.attempts[0]!.send({ change: { case: 'saved', value: { id: 'client', state: ClientState.OFFLINE } } });
+        clients.attempts[0]!.send({ change: { case: 'saved', value: { id: 'client', state: RunnerState.OFFLINE } } });
       } else {
         poll.calls[0]!.refuse(new ConnectError('Expired.', Code.PermissionDenied));
       }
       await expect.poll(() => closed).toEqual(['active']);
       if (cause === 'machine disconnect') {
         await expect(page.getByRole('button', { name: 'Browser', exact: true })).toHaveCount(0);
-        clients.attempts[0]!.send({ change: { case: 'saved', value: { id: 'client', state: ClientState.ONLINE } } });
+        clients.attempts[0]!.send({ change: { case: 'saved', value: { id: 'client', state: RunnerState.ONLINE } } });
       }
       await expect(page.getByRole('button', { name: 'Browser', exact: true })).toBeVisible();
       expect((await commands(page, 'revoke')).at(-1)).toEqual({ lease: 'local-only' });

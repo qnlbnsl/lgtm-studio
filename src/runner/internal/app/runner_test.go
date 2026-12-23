@@ -220,7 +220,7 @@ func seedApp(t *testing.T, opts Options, p *appPeer, mismatch bool) {
 		t.Fatal("could not prepare the fixture store")
 	}
 	if enroll.SaveServer(f, enroll.Server{
-		Address: p.server.URL, MachineID: appMachineID, PublicKey: p.pub, ClientPublicKey: machineKey,
+		Address: p.server.URL, MachineID: appMachineID, PublicKey: p.pub, RunnerPublicKey: machineKey,
 	}) != nil {
 		t.Fatal("could not prepare the fixture enrollment")
 	}
@@ -263,7 +263,7 @@ func appLogs(t *testing.T, log *bytes.Buffer) []appDiagnostic {
 	for d.More() {
 		var line appDiagnostic
 		if d.Decode(&line) != nil {
-			t.Fatal("a client diagnostic is not valid JSON")
+			t.Fatal("a runner diagnostic is not valid JSON")
 		}
 		lines = append(lines, line)
 	}
@@ -408,7 +408,7 @@ func TestAppJoinCreatesStoreBeforeIdentity(t *testing.T) {
 				return
 			}
 			saved, err := enroll.LoadServer(f)
-			if err != nil || saved.MachineID != appMachineID || !bytes.Equal(saved.ClientPublicKey, req.GetMachinePublicKey()) {
+			if err != nil || saved.MachineID != appMachineID || !bytes.Equal(saved.RunnerPublicKey, req.GetMachinePublicKey()) {
 				t.Error("the published identity does not describe the verified enrollment")
 			}
 			store, err := statetest.Store(t, link.OpenStore, f, link.StoreOptions{})
@@ -776,7 +776,7 @@ func TestAppRunStoreStatus(t *testing.T) {
 			t.Error("sequence exhaustion changed its diagnostic")
 		}
 		if !bytes.Equal(before, appFile(t, paths.Store)) {
-			t.Error("fatal store condition changed client.db")
+			t.Error("fatal store condition changed runner.db")
 		}
 		closeAppFolder(t, appFolder(t, opts.StateDir))
 	})

@@ -268,7 +268,7 @@ async function start() {
     signIn: signInLocal,
     open, describeWork: () => ready ? describeWork(work()) : 'Studio is still starting.', stop });
   // Do not present a machine certificate to a site in a guest session.
-  app.on('select-client-certificate', (event, contents, _url, _list, answer) => {
+  app.on('select-runner-certificate', (event, contents, _url, _list, answer) => {
     if (contents?.session === session.defaultSession) return;
     event.preventDefault();
     answer();
@@ -307,7 +307,7 @@ async function launch() {
   try {
     settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
     // A configured website at a plain HTTP network address opens from a loopback address, where
-    // Chromium offers the microphone. The client still joins the server at its own address.
+    // Chromium offers the microphone. The runner still joins the server at its own address.
     if (['client', 'dedicated'].includes(settings.profile) && needsLoopback(settings.url)) {
       loopback = openLoopback(settings.url);
       settings = { ...settings, server: settings.url, url: new URL(await loopback.local(settings.url.href)) };

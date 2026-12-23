@@ -23,7 +23,7 @@ func openRunnerCheckout(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
 }
 
-// KeeperMain runs the keeper of one agent with the descriptors that the client passed.
+// KeeperMain runs the keeper of one agent with the descriptors that the runner passed.
 func KeeperMain() int {
 	var handoffStat, statusStat unix.Stat_t
 	if !guardPipeFD(keeperHandoffFD, unix.O_RDONLY, &handoffStat) ||
@@ -74,7 +74,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		var err error
 		helper, err = os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("%w: find the client executable: %v", errKeeperStart, err)
+			return nil, fmt.Errorf("%w: find the runner executable: %v", errKeeperStart, err)
 		}
 	}
 	if !filepath.IsAbs(helper) {
@@ -121,7 +121,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		ParentPID: os.Getpid(), JournalPath: path, Dir: dir, Request: encoded, StartID: l.id,
 		Launch: launch, Env: r.opts.Env, RunID: l.run, Workspace: r.opts.Workspace,
 		Checkout: checkout.Path, Branch: checkout.Branch, Unborn: checkout.Unborn, Roots: roots,
-		StartupLimit: r.opts.GuardStartupLimit, ClientWait: r.opts.KeeperClientWait, SocketDir: socketDir,
+		StartupLimit: r.opts.GuardStartupLimit, RunnerWait: r.opts.KeeperClientWait, SocketDir: socketDir,
 		Checkpoints: r.opts.Checkpoint != nil, Attachments: r.attachmentsRoot(),
 		TerminalRecords: r.nativeTerminalRecords(),
 	}
@@ -151,7 +151,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	if len(data) > keeperHandoffLimit {
 		return nil, fmt.Errorf("%w: the handoff exceeds the size limit", errKeeperStart)
 	}
-	// A later client reads the start's command when it moves the agent onto its own build.
+	// A later runner reads the start's command when it moves the agent onto its own build.
 	if err := r.writeStartRequest(l.id, encoded); err != nil {
 		return nil, fmt.Errorf("%w: save the start request: %v", errGuardJournal, err)
 	}
@@ -163,18 +163,18 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	cmd := exec.Command(helper, KeeperRole)
 	cmd.Env = []string{}
 	if r.opts.Env == nil && !request.GetGlobalChat() {
-		// A runner without its own environment gives the agent the client's, as a guard does.
+		// An agent supervisor without its own environment gives the agent the runner's, as a guard does.
 		cmd.Env = os.Environ()
 	}
 	cmd.ExtraFiles = []*os.File{handoffPipe.read, lease, checkout.Dir, status.write}
 	if log := openKeeperLog(r.opts.KeeperLog); log != nil {
-		// The keeper writes its log to a file of the client's state folder (issue 1819), which no
-		// parent of the client waits on.
+		// The keeper writes its log to a file of the runner's state folder (issue 1819), which no
+		// parent of the runner waits on.
 		defer log.Close()
 		cmd.Stderr = log
 	}
-	// The keeper leads a session of its own. Neither a hangup of the client's terminal nor a signal
-	// to the client's process group reaches it.
+	// The keeper leads a session of its own. Neither a hangup of the runner's terminal nor a signal
+	// to the runner's process group reaches it.
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	if err := ctx.Err(); err != nil {
 		return nil, err

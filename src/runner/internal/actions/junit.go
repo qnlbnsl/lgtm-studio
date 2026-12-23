@@ -43,7 +43,7 @@ func NewCounts(folder string) *Counts {
 // Gather reads every report under the folder that it has not read yet, within the run's budget of
 // 20 MiB. A file that is not a JUnit report counts nothing.
 func (c *Counts) Gather() {
-	// A running step can replace a report or a parent folder while the client
+	// A running step can replace a report or a parent folder while the runner
 	// reads it. Keep every lookup inside the run's scratch folder.
 	root, err := os.OpenRoot(filepath.Dir(c.folder))
 	if err != nil {

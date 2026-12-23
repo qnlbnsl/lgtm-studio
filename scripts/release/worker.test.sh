@@ -41,9 +41,9 @@ if sh -eu check-dates.sh; then echo 'Accepted a future index' >&2; exit 1; fi
 rm "$security"
 if sh -eu check-dates.sh; then echo 'Accepted a missing index' >&2; exit 1; fi
 echo 'PASS snapshot validity intervals'
-client=payload/linux-amd64/lgtm-runner
-printf '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n' >"$client"
-chmod 0755 "$client"
+runner=payload/linux-amd64/lgtm-runner
+printf '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n' >"$runner"
+chmod 0755 "$runner"
 echo 'server revision' >payload/runner-downloads/lgtm-runner-linux-amd64
 cat >tools/docker <<'DOCKER'
 #!/usr/bin/env bash
@@ -73,7 +73,7 @@ case "$1" in
         case "$fault" in
             export) exit 1 ;;
             truncated) echo bad >"$3"; exit 0 ;;
-            client) echo changed >>image/usr/local/bin/lgtm-runner ;;
+            runner) echo changed >>image/usr/local/bin/lgtm-runner ;;
             mode) chmod 0777 image/usr/local/bin/lgtm-runner ;;
             owner) owner=1000 ;;
             interop) sed -i 's/appendWindowsPath=false/appendWindowsPath=true/' image/etc/wsl.conf ;;
@@ -86,14 +86,14 @@ case "$1" in
 esac
 DOCKER
 chmod +x tools/docker
-for fault in none version arch missing-tools export truncated client mode owner interop account; do
+for fault in none version arch missing-tools export truncated runner mode owner interop account; do
     export fault
     version=v1.2.3
     if [[ $fault == version ]]; then version=v1.2.4; fi
     if bash scripts/release/worker.sh "$version" payload "$fault" >log 2>&1; then
         [[ $fault == none ]] || { echo "Unexpected success: $fault" >&2; exit 1; }
         (cd none && sha256sum --strict --check rootfs.tar.sha256)
-        tar -xOf none/rootfs.tar usr/local/bin/lgtm-runner | cmp - "$client"
+        tar -xOf none/rootfs.tar usr/local/bin/lgtm-runner | cmp - "$runner"
     else
         [[ $fault != none && ! -e $fault ]] || { cat log >&2; exit 1; }
     fi

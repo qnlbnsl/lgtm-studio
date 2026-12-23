@@ -25,7 +25,7 @@ import (
 // LC4: WatchReviews shows the plan review's three rounds with their findings, points and
 // outcomes, and WatchTasks each reviewer's grade and flags.
 //
-// The case starts a server, a client, a lead and three reviewers, so it takes longer than 20
+// The case starts a server, a runner, a lead and three reviewers, so it takes longer than 20
 // seconds on a loaded host; it waits for no limit of the product.
 func TestPartThreeCStuck(t *testing.T) {
 	t.Parallel()

@@ -68,7 +68,7 @@ type Options struct {
 	Emit           func(context.Context, *linkv1.Event) (uint64, error)
 	SpaceAvailable func() <-chan struct{}
 	// KeeperTaken keeps the keeper's sequence of each report that Emit numbered, in the same
-	// write. Without it, the client keeps the sequence in a file beside the start's journal.
+	// write. Without it, the runner keeps the sequence in a file beside the start's journal.
 	KeeperTaken    KeeperTakenStore
 	Checkpoint     func(context.Context, string, string, string, uint64) error
 	NewCancelTimer func(time.Duration) (<-chan time.Time, func())
@@ -94,11 +94,11 @@ type Options struct {
 	// with a files hash fails as "instructions missing" while it is nil.
 	StartFiles     StartFiles
 	RestoreSession func(context.Context, string, string, string, string, string) error
-	// Isolation is the sandbox of the machine (stage 2, part 12). Every launch of the runner runs in
+	// Isolation is the sandbox of the machine (stage 2, part 12). Every launch of the agent supervisor runs in
 	// it, and a start fails while its last probe is not "Works". Nil runs every launch without a
-	// sandbox, as the runner of a keeper does: its launches carry their sandbox from the client.
+	// sandbox, as the agent supervisor of a keeper does: its launches carry their sandbox from the runner.
 	Isolation *Isolation
-	// Workspace is the client's repositories folder. A start with a worktree branch makes its
+	// Workspace is the runner's repositories folder. A start with a worktree branch makes its
 	// worktree in the folder worktrees inside it.
 	Workspace string
 
@@ -106,30 +106,30 @@ type Options struct {
 	// the first report. Zero means the production value of 120 seconds.
 	GuardStartupLimit time.Duration
 
-	// Keepers starts every agent in a keeper of its own, which outlives the client process. The
-	// client attaches to the keepers that live at its recovery, and leaves them at its end.
+	// Keepers starts every agent in a keeper of its own, which outlives the runner process. The
+	// runner attaches to the keepers that live at its recovery, and leaves them at its end.
 	Keepers bool
 	// Secrets returns the filter's secrets in every form, for the keepers' own filter.
 	Secrets func() []string
-	// KeeperClientWait is how long a keeper waits without any client before it ends its agent.
+	// KeeperClientWait is how long a keeper waits without any runner before it ends its agent.
 	// Zero means one hour.
 	KeeperClientWait time.Duration
 	// KeeperLog is the path of the file to which each keeper appends its standard error, where a
 	// keeper writes its log, for example the refusal of a start report (issue 1819). It is never the
-	// client's standard error: a keeper outlives its client, and a parent that reads the client's
+	// runner's standard error: a keeper outlives its runner, and a parent that reads the runner's
 	// output waits until every holder of it closes it. Empty attaches the null device.
 	KeeperLog string
 	// Logger receives the logs of local agent work and refused launches. Nil writes nothing.
 	Logger *slog.Logger
 
-	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
+	// keeperCheckout is the folder that a keeper's runner prepared. An agent supervisor with it runs inside a
 	// keeper: it opens no folder and makes or removes no worktree.
 	keeperCheckout *folders.Reserved
 	// A keeper's own state disappears on release. Its repository chat records
-	// promotion evidence in the client's private state alongside other chats.
+	// promotion evidence in the runner's private state alongside other chats.
 	promotionStateDir string
 	promotionGit      string
-	// keepMarker is the client's marker of the keeper's start, where a keeper's runner saves the
+	// keepMarker is the runner's marker of the keeper's start, where a keeper's agent supervisor saves the
 	// decision to keep the checkout (native_close.go).
 	keepMarker      string
 	maskAntigravity func(...string)
@@ -139,10 +139,10 @@ type Options struct {
 	// reported. The session numbers its requests after it.
 	requestsBefore uint64
 	// attachmentsRoot replaces the folder of attached files inside a keeper, whose own state folder
-	// is the keeper's: it is the client's (attachments.go).
+	// is the keeper's: it is the runner's (attachments.go).
 	attachmentsRoot string
 	// terminalRecords replaces the folder of the terminals' records inside a keeper, whose own
-	// state folder is the keeper's: it is the client's (interactive.go).
+	// state folder is the keeper's: it is the runner's (interactive.go).
 	terminalRecords string
 	// nativeGateLimit replaces how long the permission gate of an interactive start waits for an
 	// answer (native_gate.go). Zero means the production limit.
@@ -281,12 +281,12 @@ type lead struct {
 	promptWrites sync.WaitGroup
 
 	// keeper is the connection to the start's keeper. kept says that the start's keeper outlived an
-	// earlier client process, and that this process attached it. beforeStart says that the start
+	// earlier runner process, and that this process attached it. beforeStart says that the start
 	// ends before its AgentStarted was numbered.
 	keeper      *keeperLink
 	kept        bool
 	beforeStart bool
-	// textTaken counts the bytes of text that the client numbered from the start's keeper.
+	// textTaken counts the bytes of text that the runner numbered from the start's keeper.
 	textTaken uint64
 	// relayDone removes the usage relay of a Codex start once its group is gone (usage_relay.go).
 	relayDone func()
@@ -377,11 +377,11 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		r.workers.Go(r.refreshKeeperSecrets)
 	}
 	if opts.keeperCheckout == nil {
-		// The client's runner sees every numbered report, also those that its keepers send.
+		// The runner's agent supervisor sees every numbered report, also those that its keepers send.
 		r.opts.Emit = r.observeUsage(opts.Emit)
 	}
 	if nativeAgentExecution && opts.keeperCheckout == nil && opts.SignIns != nil && opts.SignInStore != nil {
-		// The client's runner sends each Codex session that a harness renewed (signin_codex.go).
+		// The runner's agent supervisor sends each Codex session that a harness renewed (signin_codex.go).
 		r.workers.Go(r.watchCodexSessions)
 		r.workers.Go(r.watchClaudeSessions)
 		r.workers.Go(r.watchCursorSessions)
@@ -570,7 +570,7 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	}
 	fence := request.GetWriterFence()
 	if r.opts.keeperCheckout == nil {
-		// The client keeps the highest writer fence of each agent and refuses a lower one.
+		// The runner keeps the highest writer fence of each agent and refuses a lower one.
 		if err := r.acceptFence(request.GetAgentId(), fence); errors.Is(err, errInteractiveFence) {
 			return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 				return refusedAction(ctx, canStart)
@@ -844,7 +844,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 			l.preparationRefusal = "Studio could not verify that Codex can run at this permission level. Choose another machine."
 		}
 	case r.opts.keeperCheckout != nil:
-		// The keeper's client opened and checked the folder, and keeps its claim.
+		// The keeper's runner opened and checked the folder, and keeps its claim.
 		checkout = r.opts.keeperCheckout
 	case r.opts.Refresh != nil && r.opts.Refresh() != nil:
 	case request.GetGlobalChat():
@@ -1026,10 +1026,10 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 			shown := *box
 			shown.ToolSocket = setup.Tools.Args[1]
 			if architectureStart(request) {
-				// The sandbox of a global chat shows no client program and no tool socket. The
+				// The sandbox of a global chat shows no runner program and no tool socket. The
 				// dedicated Architecture agent's shows both, and the guard checks that they are the
 				// tool server of this start (validGlobalChatTools).
-				shown.ArchitectureTools, shown.ClientProgram = true, setup.Tools.Command
+				shown.ArchitectureTools, shown.RunnerProgram = true, setup.Tools.Command
 			}
 			launch.Sandbox = &shown
 		}
@@ -1263,8 +1263,8 @@ func (r *Runner) emit(ctx context.Context, event *linkv1.Event) (uint64, error) 
 
 // saveJournal writes a start's journal. Most callers hold the lifecycle lock, because the journal
 // is the durable half of a start's exclusion. The wait for the lease is bounded by guardLeaseWait.
-// The read or write itself is bounded only by the disk of the client's state folder, which also
-// holds client.db: the link saves a command's receipt there before admission, and numbers every
+// The read or write itself is bounded only by the disk of the runner's state folder, which also
+// holds runner.db: the link saves a command's receipt there before admission, and numbers every
 // report there, inside the gate where CommitRelease and WithInventory take this lock. A stalled disk
 // therefore stalls admission and numbering with or without this lock, and the lock adds no wait.
 func (r *Runner) saveJournal(record guardJournal) error {
@@ -1454,7 +1454,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	var saved releaseEvidence
 	sealed := json.Unmarshal(record.ReleaseReason, &saved) == nil && saved.Sealed
 	if !sealed {
-		if record.MemoryLimit && evidence.Reason != 0 && evidence.Reason != reasonStopped && evidence.Reason != reasonClientUpdated {
+		if record.MemoryLimit && evidence.Reason != 0 && evidence.Reason != reasonStopped && evidence.Reason != reasonRunnerUpdated {
 			evidence.Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT
 			evidence.AdapterRefusal = ""
 		}
@@ -1510,7 +1510,7 @@ func (r *Runner) firstCommit(ctx context.Context, record guardJournal, checkout 
 		return nil
 	}
 	if checkout == nil {
-		// A client that restarted holds no checkout of the start, and requires the Git identity
+		// A runner that restarted holds no checkout of the start, and requires the Git identity
 		// that the start saw (issue 1783).
 		if checkout = reopenCheckout(record); checkout == nil {
 			return nil
@@ -1603,7 +1603,7 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 		r.fault = err
 	}
 	if l.keeper != nil && l.keeper.end != nil {
-		// Acknowledge the keeper's end once the event is durable. The client may stop
+		// Acknowledge the keeper's end once the event is durable. The runner may stop
 		// as soon as the event reaches the peer, while the release worker is still returning.
 		l.keeper.endNow()
 	}
@@ -1672,7 +1672,7 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 
 // keptRequests returns, for a start whose keeper this process attached in its recovery, the
 // numbers of the requests that waited in the keeper when it was attached. The server keeps those
-// requests open when it adopts the start, and closes the start's other open requests as "client
+// requests open when it adopts the start, and closes the start's other open requests as "runner
 // restarted". A request that the keeper asks or closes after the attach reaches the server as a
 // report behind this inventory. Runner.mu guards the lead.
 func (l *lead) keptRequests() []uint64 {
@@ -1700,7 +1700,7 @@ func (r *Runner) KeptStart(start string) (kept, alive bool) {
 	return true, l.keeper != nil && l.keeper.alive()
 }
 
-// EndAgents ends every agent of the client at once and then stops the runner as Shutdown does. The
+// EndAgents ends every agent of the runner at once and then stops the agent supervisor as Shutdown does. The
 // link calls it after a verified removal of the machine: the orchestrator decided on 2026-12-01
 // that a removal ends every agent of the machine at once, as before the keeper. It returns after
 // each keeper's process is gone, or after keeperEndLimit.
@@ -1722,7 +1722,7 @@ func (r *Runner) EndAgents(ctx context.Context) error {
 		if !l.keeper.alive() {
 			continue
 		}
-		// EndNow ends the agent as a stop does, and it also tells the keeper that the client took
+		// EndNow ends the agent as a stop does, and it also tells the keeper that the runner took
 		// the end, so the keeper exits once the agent's group is gone.
 		l.keeper.endNow()
 		if l.record.kept() {
@@ -1770,8 +1770,8 @@ func (r *Runner) Recover(ctx context.Context) error {
 			continue
 		}
 		path := filepath.Join(r.dir, entry.Name())
-		// A keeper that outlived the earlier client keeps its agent, and this client attaches it.
-		// A keeper of another protocol version ends its agent, which ends with "client updated".
+		// A keeper that outlived the earlier runner keeps its agent, and this runner attaches it.
+		// A keeper of another protocol version ends its agent, which ends with "runner updated".
 		var ended linkv1.AgentReportReason
 		if record, err := readGuardJournal(path); err == nil && r.journalPath(record.StartID) == path {
 			var l *lead
@@ -1789,7 +1789,7 @@ func (r *Runner) Recover(ctx context.Context) error {
 	for _, entry := range rest {
 		path, ended := entry.path, entry.ended
 		if err := recoverGuard(ctx, path, nil); err != nil {
-			// An earlier agent that still runs is named, so the client can say which one.
+			// An earlier agent that still runs is named, so the runner can say which one.
 			var running *EarlierAgentRunning
 			if errors.As(err, &running) {
 				return running
@@ -1814,7 +1814,7 @@ func (r *Runner) Recover(ctx context.Context) error {
 				return errGuardJournal
 			}
 		} else if record.Phase != guardCleanupPending {
-			// "client restarted", or "machine restarted" when the record names an earlier boot.
+			// "runner restarted", or "machine restarted" when the record names an earlier boot.
 			evidence = r.recoveryEvidence(record, ended)
 		}
 		l := newLead(record.AgentID, record.StartID, record.RunID)
@@ -1887,13 +1887,13 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 			if l.interrupted && l.endReason == 0 {
 				continue
 			}
-			// The client's end detaches from a keeper. The keeper keeps the agent for the next client,
-			// also when the keeper's reader already left because the client stops (issue 1871).
+			// The runner's end detaches from a keeper. The keeper keeps the agent for the next runner,
+			// also when the keeper's reader already left because the runner stops (issue 1871).
 			if l.keeper != nil && l.keeper.keeps(l) && l.release == nil {
 				l.keeper.conn.close()
 				continue
 			}
-			r.signalEndLocked(l, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED, true)
+			r.signalEndLocked(l, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED, true)
 			if !l.preparing && l.release == nil {
 				r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
 			}

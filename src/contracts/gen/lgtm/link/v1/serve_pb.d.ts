@@ -1,8 +1,8 @@
 // The calls that the server makes to a machine over the service stream. Stage 2, part 9.
 //
 // LinkService.Serve is a call beside the stream under the rules of GetStartInstructions. The
-// client opens it with ServeOpen and the server answers ServeReady. The server then sends a
-// MachineCall for each call of a website page, and the client answers with a CallReply. Bytes of a
+// runner opens it with ServeOpen and the server answers ServeReady. The server then sends a
+// MachineCall for each call of a website page, and the runner answers with a CallReply. Bytes of a
 // call travel as CallBytes in either direction, with credit for at most 8 chunks in flight, and
 // CallEnd ends a call. Every call identifier is a lowercase UUID.
 
@@ -24,7 +24,7 @@ import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_d
 export declare const file_lgtm_link_v1_serve: GenFile;
 
 /**
- * ServeRequest is one frame from the client on the service stream.
+ * ServeRequest is one frame from the runner on the service stream.
  *
  * @generated from message lgtm.link.v1.ServeRequest
  */
@@ -156,7 +156,7 @@ export declare type ServeResponse = Message<"lgtm.link.v1.ServeResponse"> & {
     case: "end";
   } | {
     /**
-     * Credit for more of the client's bytes of a call.
+     * Credit for more of the runner's bytes of a call.
      *
      * @generated from field: lgtm.link.v1.CallCredit credit = 5;
      */
@@ -1273,7 +1273,7 @@ export declare const FileInfoSchema: GenMessage<FileInfo>;
 
 /**
  * WriteFile writes a text file. The server sends the text as CallBytes and a CallEnd, and the
- * client replies after the last byte.
+ * runner replies after the last byte.
  *
  * @generated from message lgtm.link.v1.WriteFile
  */
@@ -1977,7 +1977,7 @@ export declare const GitDoneSchema: GenMessage<GitDone>;
 /**
  * GitIdentity is the name and address that Git records for a commit. Sprint B.
  *
- * The client sets the identity through the environment of the Git command, or of the agent's
+ * The runner sets the identity through the environment of the Git command, or of the agent's
  * processes for StartAgent, and never in the repository's own settings, so that a folder the person
  * added keeps its configuration. It sets GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and
  * GIT_COMMITTER_EMAIL, and, when sign is true, gpg.format ssh, user.signingkey and commit.gpgsign
@@ -2535,7 +2535,7 @@ export declare type GenerateTextReply = Message<"lgtm.link.v1.GenerateTextReply"
 export declare const GenerateTextReplySchema: GenMessage<GenerateTextReply>;
 
 /**
- * OpenTerminal opens a terminal. The call stays open while the terminal lives. The client sends
+ * OpenTerminal opens a terminal. The call stays open while the terminal lives. The runner sends
  * output as CallBytes, whose offset is the terminal's output offset. The server sends input as
  * CallBytes. The shell's end is a CallEnd with its exit code. Sprint C.
  *
@@ -2572,7 +2572,7 @@ export declare type OpenTerminal = Message<"lgtm.link.v1.OpenTerminal"> & {
 
   /**
    * The folder that cwd names: the attached folder of a repository or a project, or an agent's
-   * worktree. The client checks it before the shell starts and refuses the call as not found
+   * worktree. The runner checks it before the shell starts and refuses the call as not found
    * otherwise. Issue 1718.
    *
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
@@ -3207,7 +3207,7 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
 export declare const HttpExchangeSchema: GenMessage<HttpExchange>;
 
 /**
- * The client checks that the listening process and accepted connection both
+ * The runner checks that the listening process and accepted connection both
  * belong to this exact running start. No arbitrary address can be specified.
  *
  * @generated from message lgtm.link.v1.BrowserDevelopmentSite
@@ -3480,7 +3480,7 @@ export declare const StatFileSchema: GenMessage<StatFile>;
  */
 export declare type ListArchive = Message<"lgtm.link.v1.ListArchive"> & {
   /**
-   * The attached folder whose labels and archive the list reads. The client lists nothing for a
+   * The attached folder whose labels and archive the list reads. The runner lists nothing for a
    * folder whose labels are not bound to roots, and refuses a checkout that fails the rule of
    * identity (review of issue 2033).
    *
@@ -3637,7 +3637,7 @@ export declare const OwnSettingsSchema: GenMessage<OwnSettings>;
  * a folder on the machine names one: StartAgent, RunAction, RunPreview, OpenTerminal,
  * PackTestSource, MergeBranch, PushBranch and FileLabels. An attached folder is identified by its
  * Git information, as the owner decided on 2026-12-06 (issue 2033): its resolved path on the
- * machine and the set of root commits of its history. The remote is not compared. Before the client
+ * machine and the set of root commits of its history. The remote is not compared. Before the runner
  * uses an attached folder, it refuses the command with one sentence when the folder at the path is
  * gone ("The folder at this path is gone."), is not a Git repository ("The folder at this path is
  * not a Git repository.") or holds another repository ("The folder at this path holds another
@@ -3679,8 +3679,8 @@ export declare const FolderTargetSchema: GenMessage<FolderTarget>;
 
 /**
  * GenerationOutcome reconciles one original immutable call on its original machine.
- * A missing receipt is durably fenced before the client reports that it did not execute.
- * The server sends it only to a client advertising Hello.generate_text_model_policy_version 2.
+ * A missing receipt is durably fenced before the runner reports that it did not execute.
+ * The server sends it only to a runner advertising Hello.generate_text_model_policy_version 2.
  *
  * @generated from message lgtm.link.v1.GenerationOutcome
  */
@@ -3707,7 +3707,7 @@ export declare type GenerationOutcome = Message<"lgtm.link.v1.GenerationOutcome"
 export declare const GenerationOutcomeSchema: GenMessage<GenerationOutcome>;
 
 /**
- * Only the client holds the edit evidence and the native session files.
+ * Only the runner holds the edit evidence and the native session files.
  *
  * @generated from message lgtm.link.v1.StageChatPromotion
  */
@@ -4028,7 +4028,7 @@ export declare type TerminalView = Message<"lgtm.link.v1.TerminalView"> & {
 export declare const TerminalViewSchema: GenMessage<TerminalView>;
 
 /**
- * A declarative page script. The client runs only its own capture functions.
+ * A declarative page script. The runner runs only its own capture functions.
  *
  * @generated from message lgtm.link.v1.UiPageScript
  */
@@ -4679,16 +4679,16 @@ export enum FolderTargetKind {
   ATTACHED = 1,
 
   /**
-   * A worktree that the client made for an agent, which shares a root with
+   * A worktree that the runner made for an agent, which shares a root with
    * FolderTarget.root_commits. As the source of a new worktree, it must be a worktree in the
-   * client's own folder of worktrees.
+   * runner's own folder of worktrees.
    *
    * @generated from enum value: FOLDER_TARGET_KIND_WORKTREE = 3;
    */
   WORKTREE = 3,
 
   /**
-   * The machine's workspace folder. Only the terminal of a machine names it, and the client
+   * The machine's workspace folder. Only the terminal of a machine names it, and the runner
    * checks that the folder resolves to its configured workspace.
    *
    * @generated from enum value: FOLDER_TARGET_KIND_WORKSPACE = 4;

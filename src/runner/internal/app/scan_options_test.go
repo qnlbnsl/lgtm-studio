@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The scan looks for pinned parts in the cache of the state folder that the client opened, also
+// The scan looks for pinned parts in the cache of the state folder that the runner opened, also
 // when Options.StateDir names a folder apart from the environment's (stage 2, part 10, rule 51).
 func TestScanOptionsUseTheOpenedStateFolder(t *testing.T) {
 	t.Parallel()

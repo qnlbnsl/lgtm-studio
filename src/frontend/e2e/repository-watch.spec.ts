@@ -1,6 +1,6 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { ClientSchema, ClientService, ClientState, type Client, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerService, RunnerState, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import {
   ProjectService, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema,
 } from '@lgtm/api/projects';
@@ -14,17 +14,17 @@ const otherHost = 'other.lgtm.test';
 const repoId = '018f2ad2-bcde-7456-8123-000000000001';
 const orphanId = '018f2ad2-bcde-7456-8123-000000000002';
 const staleId = '018f2ad2-bcde-7456-8123-000000000003';
-const machine = (id: string, name: string) => create(ClientSchema, { id, name, state: ClientState.ONLINE });
+const machine = (id: string, name: string) => create(RunnerSchema, { id, name, state: RunnerState.ONLINE });
 const worker = machine('first-worker', 'First worker');
 const survivor = machine('next-worker', 'Next worker');
-const waiting = create(ClientSchema, {
-  id: 'waiting-worker', name: 'Waiting worker', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
+const waiting = create(RunnerSchema, {
+  id: 'waiting-worker', name: 'Waiting worker', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
 });
-const watchedApproval = create(ClientSchema, {
-  id: waiting.id, name: 'Name from the watch', state: ClientState.OFFLINE, agentLimit: 9,
+const watchedApproval = create(RunnerSchema, {
+  id: waiting.id, name: 'Name from the watch', state: RunnerState.OFFLINE, agentLimit: 9,
 });
-const folder = (suffix: string, client: Client, name: string) => ({
-  id: '018f2ad2-bcde-7456-8123-0000000001' + suffix, clientId: client.id, resolvedPath: '/checkouts/' + name,
+const folder = (suffix: string, client: Runner, name: string) => ({
+  id: '018f2ad2-bcde-7456-8123-0000000001' + suffix, runnerId: client.id, resolvedPath: '/checkouts/' + name,
 });
 const firstFolder = folder('01', worker, 'first');
 const secondFolder = folder('02', worker, 'second');
@@ -40,7 +40,7 @@ const orphan = create(RepositorySchema, {
 });
 const stale = create(RepositorySchema, { id: staleId, name: 'Obsolete checkout', mainBranch: 'main' });
 
-type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
+type MachineFrame = MessageInitShape<typeof WatchRunnersResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 type Listener = Awaited<ReturnType<typeof serveRepositorySession>>;
 
@@ -50,7 +50,7 @@ const watchTest = test.extend<{
   rig: async ({ website }, use) => {
     const web = await serveWebsite(website, firstHost);
     const listeners: Listener[] = [];
-    const services = [ProjectService.typeName, ClientService.typeName, 'lgtm.v1.ProjectServiceLater'];
+    const services = [ProjectService.typeName, RunnerService.typeName, 'lgtm.v1.ProjectServiceLater'];
     const open = async (hostname: string, listener: string, advertised: string[]) => {
       const machines = controlledWatch<MachineFrame>();
       const repositories = controlledWatch<RepositoryFrame>();
@@ -84,9 +84,9 @@ watchTest.use({ launchOptions: {
 const tries = { timeout: 2500 };
 const missingRepository = 'This repository is not known';
 
-const allMachines = (clients: Client[], value = 1n): MachineFrame =>
-  ({ change: { case: 'all', value: { clients } }, position: { value } });
-const savedMachine = (client: Client, value = 2n): MachineFrame =>
+const allMachines = (clients: Runner[], value = 1n): MachineFrame =>
+  ({ change: { case: 'all', value: { runners: clients } }, position: { value } });
+const savedMachine = (client: Runner, value = 2n): MachineFrame =>
   ({ change: { case: 'saved', value: client }, position: { value } });
 const allRepositories = (repositories: Repository[], value = 1n): RepositoryFrame =>
   ({ change: { case: 'all', value: { repositories } }, position: { value } });
@@ -130,8 +130,8 @@ function projection(page: Page) {
   return page.evaluate(() => window.lgtm.store.state.repos.map((repo) => ({
     id: repo.id, name: repo.name, main: repo.main, remote: repo.remote,
     remoteOmitted: repo.remoteOmitted, firstCommit: repo.firstCommit, folders: repo.folders,
-    folderRecords: ((repo.folderRecords ?? []) as Array<{ id: string; clientId: string; resolvedPath: string }>).map(
-      ({ id, clientId, resolvedPath }) => ({ id, clientId, resolvedPath }),
+    folderRecords: ((repo.folderRecords ?? []) as Array<{ id: string; runnerId: string; resolvedPath: string }>).map(
+      ({ id, runnerId, resolvedPath }) => ({ id, runnerId, resolvedPath }),
     ),
   })));
 }
@@ -483,11 +483,11 @@ async function approveInBothOrders(
             repositories.send(allRepositories([]));
             released = true;
           }
-          return browser.getByRole('button', { name: 'Add client', exact: true }).isVisible();
+          return browser.getByRole('button', { name: 'Add runner', exact: true }).isVisible();
         }, tries).toBe(true);
-        await browser.getByRole('button', { name: 'Add client', exact: true }).click();
+        await browser.getByRole('button', { name: 'Add runner', exact: true }).click();
         await browser.getByRole('button', { name: 'Confirm address', exact: true }).click();
-        const dialog = browser.getByRole('dialog', { name: 'Add a client', exact: true });
+        const dialog = browser.getByRole('dialog', { name: 'Add a runner', exact: true });
         const name = dialog.getByLabel('Name', { exact: true });
         await expect.poll(async () => {
           await browser.clock.runFor(16);

@@ -10,7 +10,7 @@ import (
 
 // Promotion relies on handle-relative file operations and atomic exchange.
 // Leave all state with the worker that owns the original checkout and ledger.
-const promotionConflictMessage = "Chat promotion is unavailable on the native Windows client."
+const promotionConflictMessage = "Chat promotion is unavailable on the native Windows runner."
 
 var errPromotionUnsupported = errors.New(promotionConflictMessage)
 

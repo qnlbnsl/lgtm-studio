@@ -105,7 +105,7 @@ func (t *Tokens) issue(ctx context.Context, address string, hostsServer bool, pi
 	err = t.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		err := tx.QueryRow(ctx, `
 WITH sampled AS (SELECT clock_timestamp() AS at)
-INSERT INTO client_join_tokens (id, secret_sha256, created_at, expires_at, hosts_server)
+INSERT INTO runner_join_tokens (id, secret_sha256, created_at, expires_at, hosts_server)
 SELECT $1, $2, at, at + interval '15 minutes', $3 FROM sampled
 RETURNING expires_at`, id, verifier[:], hostsServer).Scan(&expiresAt)
 		if err != nil {
@@ -152,7 +152,7 @@ func (t *Tokens) Revoke(ctx context.Context, tx *store.Tx, id string) (string, e
 	var revoked bool
 	err := tx.QueryRow(ctx, `
 SELECT COALESCE(used_by, ''), revoked_at IS NOT NULL
-FROM client_join_tokens WHERE id = $1 FOR UPDATE`, id).Scan(&usedBy, &revoked)
+FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, id).Scan(&usedBy, &revoked)
 	if err == pgx.ErrNoRows {
 		return "", nil
 	}
@@ -162,7 +162,7 @@ FROM client_join_tokens WHERE id = $1 FOR UPDATE`, id).Scan(&usedBy, &revoked)
 	if revoked {
 		return usedBy, nil
 	}
-	if _, err := tx.Exec(ctx, `UPDATE client_join_tokens SET revoked_at = clock_timestamp() WHERE id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE runner_join_tokens SET revoked_at = clock_timestamp() WHERE id = $1`, id); err != nil {
 		return "", err
 	}
 	if err := recordTokenChange(tx, id); err != nil {
@@ -258,5 +258,5 @@ func tokenVerifier(secret []byte) [sha256.Size]byte {
 }
 
 func recordTokenChange(tx *store.Tx, id string) error {
-	return tx.Record(store.ChangeRef{Topic: "client_join_tokens", Key: id, Change: store.Saved})
+	return tx.Record(store.ChangeRef{Topic: "runner_join_tokens", Key: id, Change: store.Saved})
 }

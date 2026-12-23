@@ -26,7 +26,7 @@ func TestRevisionTwoStoreOpenErrorClassification(t *testing.T) {
 		}
 	}
 
-	err := storeOpenError(&os.PathError{Op: "open", Path: "client.db", Err: syscall.EIO})
+	err := storeOpenError(&os.PathError{Op: "open", Path: "runner.db", Err: syscall.EIO})
 	if !errors.Is(err, ErrStoreFailed) || errors.Is(err, ErrStoreDamaged) {
 		t.Errorf("storeOpenError for an input/output error = %v, want ErrStoreFailed", err)
 	}
@@ -85,14 +85,14 @@ func TestRevisionTwoStoreOpenPermissionFailure(t *testing.T) {
 				for _, line := range f.diagnostics(t) {
 					message := strings.ToLower(line.Message)
 					if strings.Contains(message, "restor") || strings.Contains(message, "recover") || strings.Contains(message, "enroll") {
-						t.Error("the client gave a history recovery instruction for a permission error")
+						t.Error("the runner gave a history recovery instruction for a permission error")
 					}
-					if line.Level == "ERROR" && line.Msg == "link_stopped" && line.Code == "store_failed" && line.Message == "Could not use client.db." {
+					if line.Level == "ERROR" && line.Msg == "link_stopped" && line.Code == "store_failed" && line.Message == "Could not use runner.db." {
 						plainFailures++
 					}
 				}
 				if plainFailures != 1 {
-					t.Errorf("the client logged %d plain store failures, want one", plainFailures)
+					t.Errorf("the runner logged %d plain store failures, want one", plainFailures)
 				}
 
 				if err := os.Chmod(path, 0o600); err != nil {

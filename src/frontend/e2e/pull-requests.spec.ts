@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState, type CreateChatRequest } from '@lgtm/api/chats';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ConnectionService, type SubmitGitHubReviewRequest } from '@lgtm/api/connections';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -15,13 +15,13 @@ const wait = (signal: AbortSignal) => new Promise<void>((done) => signal.addEven
 test.use({ ignoreHTTPSErrors: true });
 test('Pull review keeps an isolated reviewer and requires the owner to preview and submit each GitHub action', async ({ page, website }) => {
   const web = await serveWebsite(website);
-  const clientId = 'machine';
+  const runnerId = 'machine';
   const signInId = 'account';
   const scope = ChatScope.GLOBAL;
   const repositoryId = '0190a000-0000-7000-8000-000000000001';
   const target = { repositoryId, repository: 'octo/demo', head: 'a'.repeat(40), base: 'b'.repeat(40), number: 24 };
   const pullReview = [repositoryId, 24, target.head, target.base].join('/');
-  const chat = { id: 'created', agentId: 'reviewer', title: 'Review #24', state: ChatState.OPEN, scope, clientId, pullReview };
+  const chat = { id: 'created', agentId: 'reviewer', title: 'Review #24', state: ChatState.OPEN, scope, runnerId, pullReview };
   const history = [{ ...chat, id: 'earlier', agentId: 'other', pullReview: pullReview.replace('aaaa', 'cccc'), title: 'Earlier review' }];
   const launches: CreateChatRequest[] = [];
   const posts: SubmitGitHubReviewRequest[] = [];
@@ -33,13 +33,13 @@ test('Pull review keeps an isolated reviewer and requires the owner to preview a
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService, AgentService, ConnectionService, ChatService, SignInService].map((service) => service.typeName),
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [{ id: clientId, name: 'Desktop', state: ClientState.ONLINE }] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [{ id: runnerId, name: 'Desktop', state: RunnerState.ONLINE }] } } };
         await wait(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [{ id: repositoryId, name: 'Demo', mainBranch: 'main',
-          remote: 'https://github.com/octo/demo.git', folders: [{ id: 'folder', clientId, resolvedPath: '/fixture/demo' }] }] } } };
+          remote: 'https://github.com/octo/demo.git', folders: [{ id: 'folder', runnerId, resolvedPath: '/fixture/demo' }] }] } } };
         await wait(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
@@ -47,18 +47,18 @@ test('Pull review keeps an isolated reviewer and requires the owner to preview a
         await wait(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { agents: [{ id: chat.agentId, chatId: chat.id, clientId, harness: 'codex',
+        yield { change: { case: 'all', value: { agents: [{ id: chat.agentId, chatId: chat.id, runnerId, harness: 'codex',
           signInId, name: 'Reviewer', state: AgentState.IDLE, threadRevision: 1n }] } } };
         await wait(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [{ id: 'codex', harness: 'codex', clientId, signInId,
+        yield { change: { case: 'all', value: { choices: [{ id: 'codex', harness: 'codex', runnerId, signInId,
           result: { case: 'description', value: { signedIn: true } } }] } } };
         await wait(signal);
       });
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{ id: signInId, harness: 'codex', name: 'Work', enabled: true,
-          machines: [{ clientId, state: SignInMachineState.WORKS, preferred: true }] }] } } };
+          machines: [{ runnerId, state: SignInMachineState.WORKS, preferred: true }] }] } } };
         await wait(signal);
       });
       router.rpc(ConnectionService.method.listGitHubPulls, () => ({
@@ -97,7 +97,7 @@ test('Pull review keeps an isolated reviewer and requires the owner to preview a
     expect(launches).toHaveLength(0);
     await button('Send').click();
     await expect(panel.getByText('Fix the empty state.')).toBeVisible();
-    expect(launches[0]).toMatchObject({ scope, pullReview, skillsLevel: '', clientId, signInId, harness: 'codex', repositoryId: '', projectId: '' });
+    expect(launches[0]).toMatchObject({ scope, pullReview, skillsLevel: '', runnerId, signInId, harness: 'codex', repositoryId: '', projectId: '' });
     expect(launches[0]?.text).toContain('+added line');
     await button('Use latest reply').click();
     const draft = panel.getByRole('textbox', { name: 'GitHub review draft' });

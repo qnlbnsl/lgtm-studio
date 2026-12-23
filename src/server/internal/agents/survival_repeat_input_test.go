@@ -41,7 +41,7 @@ INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text) VALUES ($1
 
 	restart := func(agent reportLead) (reportLead, string) {
 		t.Helper()
-		oldRun, newRun := f.restartClient(t)
+		oldRun, newRun := f.restartRunner(t)
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: f.connected, PreviousRunID: oldRun, RunID: newRun, FirstEventNumber: 1})
 		})

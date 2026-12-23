@@ -58,7 +58,7 @@ type projectApp struct {
 	server   *Server
 	http     *http.Client
 	web      lgtmv1connect.ProjectServiceClient
-	machines lgtmv1connect.ClientServiceClient
+	machines lgtmv1connect.RunnerServiceClient
 	session  lgtmv1connect.SessionServiceClient
 	link     linkv1connect.LinkServiceClient
 	// limits reaches the server on every start, also after a restart.
@@ -87,7 +87,7 @@ func startProjectAppWith(t *testing.T, tracer pgx.QueryTracer, limits Limits) *p
 	f := &projectApp{
 		cfg: cfg, obs: obs, http: owner,
 		web:      lgtmv1connect.NewProjectServiceClient(owner, cfg.PublicURL),
-		machines: lgtmv1connect.NewClientServiceClient(owner, cfg.PublicURL),
+		machines: lgtmv1connect.NewRunnerServiceClient(owner, cfg.PublicURL),
 		session:  lgtmv1connect.NewSessionServiceClient(owner, cfg.PublicURL),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, cfg.PublicURL),
 		limits:   limits,
@@ -138,7 +138,7 @@ func projectTestID(t *testing.T) string {
 
 func (f *projectApp) join(t *testing.T) *machinetest.Machine {
 	t.Helper()
-	token, err := f.machines.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	token, err := f.machines.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatal("The application did not issue an enrollment token.")
 	}
@@ -146,7 +146,7 @@ func (f *projectApp) join(t *testing.T) *machinetest.Machine {
 	if err != nil {
 		t.Fatal("The signed peer did not enroll.")
 	}
-	_, err = f.machines.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{
+	_, err = f.machines.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{
 		Id: peer.ID, Name: "Projects fixture " + peer.ID[len(peer.ID)-12:],
 	}))
 	if err != nil {
@@ -193,7 +193,7 @@ func (f *projectApp) openProjectPeer(t *testing.T, machine *machinetest.Machine)
 
 func (p *projectPeer) qualify(t *testing.T, facts *linkv1.Facts) {
 	t.Helper()
-	// From stage 2, part 12, a machine runs agents only when its sandbox works, as a client's probe
+	// From stage 2, part 12, a machine runs agents only when its sandbox works, as a runner's probe
 	// reports it.
 	if facts.Isolation == nil {
 		facts = proto.CloneOf(facts)
@@ -291,7 +291,7 @@ func projectFacts(path, name, remote string) *linkv1.FolderFacts {
 
 func (f *projectApp) inspect(t *testing.T, p *projectPeer, machineID, path, key string) (*linkv1.Command, *storetest.Task[projectRPC[webv1.InspectFolderResponse]]) {
 	t.Helper()
-	req := projectRequest(&webv1.InspectFolderRequest{ClientId: machineID, Path: path}, key)
+	req := projectRequest(&webv1.InspectFolderRequest{RunnerId: machineID, Path: path}, key)
 	task := beginProjectRPC(t, func() (*connect.Response[webv1.InspectFolderResponse], error) {
 		return f.web.InspectFolder(t.Context(), req)
 	})
@@ -300,7 +300,7 @@ func (f *projectApp) inspect(t *testing.T, p *projectPeer, machineID, path, key 
 
 func (f *projectApp) add(t *testing.T, p *projectPeer, machineID, path, key string, target *string, facts *linkv1.FolderFacts) projectRPC[webv1.AddRepositoryResponse] {
 	t.Helper()
-	req := projectRequest(&webv1.AddRepositoryRequest{ClientId: machineID, Path: path, RepositoryId: target}, key)
+	req := projectRequest(&webv1.AddRepositoryRequest{RunnerId: machineID, Path: path, RepositoryId: target}, key)
 	task := beginProjectRPC(t, func() (*connect.Response[webv1.AddRepositoryResponse], error) {
 		return f.web.AddRepository(t.Context(), req)
 	})
@@ -315,7 +315,7 @@ func requireProjectAdd(t *testing.T, got projectRPC[webv1.AddRepositoryResponse]
 	}
 	reply := got.reply.Msg
 	if reply.GetRepository().GetId() == "" || reply.GetFolder().GetId() == "" ||
-		reply.GetFolder().GetClientId() != machine || reply.GetFolder().GetResolvedPath() != path ||
+		reply.GetFolder().GetRunnerId() != machine || reply.GetFolder().GetResolvedPath() != path ||
 		!slices.ContainsFunc(reply.GetRepository().GetFolders(), func(folder *webv1.RepositoryFolder) bool {
 			return proto.Equal(folder, reply.GetFolder())
 		}) {
@@ -402,7 +402,7 @@ func testProjectAppGuards(t *testing.T) {
 	public := lgtmv1connect.NewSessionServiceClient(&http.Client{Transport: f.http.Transport}, f.cfg.PublicURL)
 	for i, session := range []lgtmv1connect.SessionServiceClient{public, f.session} {
 		got, err := session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
-		if err != nil || got.Msg.GetContract() != 2 || got.Msg.GetSample() || got.Msg.GetSignedIn() != (i == 1) {
+		if err != nil || got.Msg.GetContract() != 3 || got.Msg.GetSample() || got.Msg.GetSignedIn() != (i == 1) {
 			t.Fatal("Discovery did not preserve the real server's revision and session state.")
 		}
 		count := 0
@@ -456,8 +456,8 @@ func testProjectAppGuards(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			inspect := projectRequest(&webv1.InspectFolderRequest{ClientId: machineID, Path: "/inspect"}, "guard-inspect")
-			add := projectRequest(&webv1.AddRepositoryRequest{ClientId: machineID, Path: "/add"}, "guard-add")
+			inspect := projectRequest(&webv1.InspectFolderRequest{RunnerId: machineID, Path: "/inspect"}, "guard-inspect")
+			add := projectRequest(&webv1.AddRepositoryRequest{RunnerId: machineID, Path: "/add"}, "guard-add")
 			if tc.origin != "" {
 				inspect.Header().Set("Origin", tc.origin)
 				add.Header().Set("Origin", tc.origin)
@@ -487,8 +487,8 @@ func testProjectAppGuards(t *testing.T) {
 	f.publish(t, []store.ChangeRef{{Topic: "repositories", Key: machineID, Change: store.Removed}})
 	requireProjectWatchEnd(t, stream, nil, connect.CodeUnauthenticated, "Sign in again to reopen this watch.")
 	stale := projectWatchRequest("")
-	inspect := projectRequest(&webv1.InspectFolderRequest{ClientId: machineID, Path: "/inspect"}, "stale-inspect")
-	add := projectRequest(&webv1.AddRepositoryRequest{ClientId: machineID, Path: "/add"}, "stale-add")
+	inspect := projectRequest(&webv1.InspectFolderRequest{RunnerId: machineID, Path: "/inspect"}, "stale-inspect")
+	add := projectRequest(&webv1.AddRepositoryRequest{RunnerId: machineID, Path: "/add"}, "stale-add")
 	for _, cookie := range cookies {
 		for _, header := range []http.Header{stale.Header(), inspect.Header(), add.Header()} {
 			header.Add("Cookie", cookie.String())
@@ -517,10 +517,10 @@ func testProjectAppMalformed(t *testing.T) {
 	f.online(t, machine)
 
 	for _, route := range []string{projectInspectRoute, projectAddRoute} {
-		malformed := []byte(`{"clientId":"` + machine.ID + `","path":"/body-marker",`)
+		malformed := []byte(`{"runnerId":"` + machine.ID + `","path":"/body-marker",`)
 		f.rawProjectError(t, route, malformed, false, "invalid_argument", "The request body is invalid.")
 		// The valid fields would start work if a handler read and dispatched this oversized request.
-		oversized := []byte(`{"clientId":"` + machine.ID + `","path":"/valid"}` + strings.Repeat(" ", 32<<10))
+		oversized := []byte(`{"runnerId":"` + machine.ID + `","path":"/valid"}` + strings.Repeat(" ", 32<<10))
 		for _, zipped := range []bool{false, true} {
 			f.rawProjectError(t, route, oversized, zipped, "resource_exhausted", "")
 		}
@@ -607,7 +607,7 @@ func testProjectAppFolderRefusals(t *testing.T) {
 	f.requireMigration(t)
 	m := f.join(t)
 	inspect := func(machine, path, key string) error {
-		_, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{ClientId: machine, Path: path}, key))
+		_, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{RunnerId: machine, Path: path}, key))
 		return err
 	}
 	requireProjectStatus(t, inspect(m.ID, "/offline", "offline"), connect.CodeUnavailable, "The machine is not connected.")
@@ -690,7 +690,7 @@ func testProjectAppFolderRefusals(t *testing.T) {
 	requireProjectStatus(t, result.err, connect.CodeFailedPrecondition, "The folder does not belong to the selected repository.")
 
 	// Let the server's wait end while the dispatched operation remains open.
-	sweepReq := projectRequest(&webv1.InspectFolderRequest{ClientId: m.ID, Path: "/sweep"}, "restart-sweep")
+	sweepReq := projectRequest(&webv1.InspectFolderRequest{RunnerId: m.ID, Path: "/sweep"}, "restart-sweep")
 	pending := beginProjectRPC(t, func() (*connect.Response[webv1.InspectFolderResponse], error) {
 		return f.web.InspectFolder(t.Context(), sweepReq)
 	})
@@ -735,7 +735,7 @@ func testProjectAppFolderRefusals(t *testing.T) {
 	if !storetest.Scalar[bool](t, f.obs, "SELECT outcome='timed_out' FROM link_commands WHERE id=$1", expiring.GetId()) {
 		t.Fatal("The startup sweep did not record the timed-out command.")
 	}
-	replay, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{ClientId: m.ID, Path: typed}, "inspect-replay"))
+	replay, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{RunnerId: m.ID, Path: typed}, "inspect-replay"))
 	if err != nil || replay == nil || !proto.Equal(replay.Msg, got.reply.Msg) {
 		t.Fatal("Restart did not preserve the keyed inspection result and its exact typed path.")
 	}
@@ -752,7 +752,7 @@ func testProjectAppRemovalWithoutPending(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	req := projectRequest(&webv1.InspectFolderRequest{ClientId: m.ID, Path: path}, "remove-open")
+	req := projectRequest(&webv1.InspectFolderRequest{RunnerId: m.ID, Path: path}, "remove-open")
 	call := beginProjectRPC(t, func() (*connect.Response[webv1.InspectFolderResponse], error) {
 		return f.web.InspectFolder(ctx, req)
 	})
@@ -763,7 +763,7 @@ func testProjectAppRemovalWithoutPending(t *testing.T) {
 	addCtx, cancelAdd := context.WithCancel(t.Context())
 	defer cancelAdd()
 	addRequest := func() *connect.Request[webv1.AddRepositoryRequest] {
-		return projectRequest(&webv1.AddRepositoryRequest{ClientId: m.ID, Path: path}, "remove-open-add")
+		return projectRequest(&webv1.AddRepositoryRequest{RunnerId: m.ID, Path: path}, "remove-open-add")
 	}
 	addCall := beginProjectRPC(t, func() (*connect.Response[webv1.AddRepositoryResponse], error) {
 		return f.web.AddRepository(addCtx, addRequest())
@@ -788,7 +788,7 @@ func testProjectAppRemovalWithoutPending(t *testing.T) {
 	}
 	f.start(t)
 	f.remove(t, m.ID, "remove-without-command")
-	_, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{ClientId: m.ID, Path: path}, "remove-open"))
+	_, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{RunnerId: m.ID, Path: path}, "remove-open"))
 	requireProjectStatus(t, err, connect.CodeNotFound, projectMachineRemoved)
 	_, err = f.web.AddRepository(t.Context(), addRequest())
 	requireProjectStatus(t, err, connect.CodeNotFound, projectMachineRemoved)
@@ -797,7 +797,7 @@ func testProjectAppRemovalWithoutPending(t *testing.T) {
 		inspectCommand.GetId(), addCommandID) != 2 {
 		t.Fatal("Removal did not close both retained operations without pending Link work.")
 	}
-	replay, err := f.web.AddRepository(t.Context(), projectRequest(&webv1.AddRepositoryRequest{ClientId: m.ID, Path: path}, "removed-replay"))
+	replay, err := f.web.AddRepository(t.Context(), projectRequest(&webv1.AddRepositoryRequest{RunnerId: m.ID, Path: path}, "removed-replay"))
 	if err != nil || replay == nil || !proto.Equal(replay.Msg, added) {
 		t.Fatal("Removal did not preserve the earlier terminal Add replay.")
 	}
@@ -905,7 +905,7 @@ func (f *projectApp) publish(t *testing.T, refs []store.ChangeRef) {
 
 func (f *projectApp) removeRequest(t *testing.T, machineID, key string) error {
 	t.Helper()
-	_, err := f.machines.RemoveClient(t.Context(), projectRequest(&webv1.RemoveClientRequest{Id: machineID}, key))
+	_, err := f.machines.RemoveRunner(t.Context(), projectRequest(&webv1.RemoveRunnerRequest{Id: machineID}, key))
 	return err
 }
 
@@ -1036,7 +1036,7 @@ func testProjectAppQueuedSave(t *testing.T) {
 	facts := projectFacts("/resolved/race", "race", "https://git.example.test/team/race")
 	const typed, key = "~/race", "queued-save-replay"
 	request := func() *connect.Request[webv1.AddRepositoryRequest] {
-		return projectRequest(&webv1.AddRepositoryRequest{ClientId: machine.ID, Path: typed}, key)
+		return projectRequest(&webv1.AddRepositoryRequest{RunnerId: machine.ID, Path: typed}, key)
 	}
 	watch := f.watch(t)
 	requireProjectSnapshot(t, watch, f.head(t), nil)
@@ -1080,7 +1080,7 @@ func seedProjectRemoval(t *testing.T, f *projectApp, count int, removed, remaini
 	defer tx.Rollback(context.Background())
 	for i := range all {
 		id := projectTestID(t)
-		folder := &webv1.RepositoryFolder{Id: projectTestID(t), ClientId: removed, ResolvedPath: fmt.Sprintf("/removed/repository-%d", i)}
+		folder := &webv1.RepositoryFolder{Id: projectTestID(t), RunnerId: removed, ResolvedPath: fmt.Sprintf("/removed/repository-%d", i)}
 		repo := &webv1.Repository{Id: id, Name: fmt.Sprintf("Repository %d", i), MainBranch: "main", Folders: []*webv1.RepositoryFolder{folder}}
 		storetest.Exec(t, tx, "INSERT INTO repositories(id, name, main_branch, remote_omitted) VALUES ($1,$2,$3,false)",
 			repo.GetId(), repo.GetName(), repo.GetMainBranch())
@@ -1093,7 +1093,7 @@ func seedProjectRemoval(t *testing.T, f *projectApp, count int, removed, remaini
 		all[i] = repo
 	}
 	shared := all[0]
-	other := &webv1.RepositoryFolder{Id: projectTestID(t), ClientId: remaining, ResolvedPath: "/survivor/checkout"}
+	other := &webv1.RepositoryFolder{Id: projectTestID(t), RunnerId: remaining, ResolvedPath: "/survivor/checkout"}
 	storetest.Exec(t, tx, "INSERT INTO repository_folders(id, repository_id, machine_id, resolved_path) VALUES ($1,$2,$3,$4)",
 		other.GetId(), shared.GetId(), remaining, other.GetResolvedPath())
 	shared.Folders = append(shared.Folders, other)
@@ -1117,7 +1117,7 @@ func testProjectAppLargeRemoval(t *testing.T, staged bool) {
 		peer := f.online(t, machine)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		req := projectRequest(&webv1.InspectFolderRequest{ClientId: machine.ID, Path: "/staged"}, "large-staged")
+		req := projectRequest(&webv1.InspectFolderRequest{RunnerId: machine.ID, Path: "/staged"}, "large-staged")
 		call := beginProjectRPC(t, func() (*connect.Response[webv1.InspectFolderResponse], error) {
 			return f.web.InspectFolder(ctx, req)
 		})
@@ -1152,10 +1152,10 @@ func testProjectAppLargeRemoval(t *testing.T, staged bool) {
 		CREATE TRIGGER project_refuse_orphan_delete BEFORE DELETE ON repositories
 		FOR EACH ROW EXECUTE FUNCTION project_refuse_orphan_delete()`)
 	if err := f.removeRequest(t, machine.ID, "large-removal"); err == nil {
-		t.Fatal("RemoveClient succeeded while the orphan deletion was faulted.")
+		t.Fatal("RemoveRunner succeeded while the orphan deletion was faulted.")
 	}
 	if !storetest.Scalar[bool](t, f.obs, "SELECT is_called FROM project_removal_attempts") {
-		t.Fatal("RemoveClient failed before reaching the intended orphan deletion.")
+		t.Fatal("RemoveRunner failed before reaching the intended orphan deletion.")
 	}
 	if after := projectRemovalState(t, f); after != before || f.head(t) != head {
 		t.Fatal("The failed removal changed the machine, staged command, operation, membership, or feed.")
@@ -1173,10 +1173,10 @@ func testProjectAppLargeRemoval(t *testing.T, staged bool) {
 			CREATE TRIGGER project_refuse_link_delete BEFORE DELETE ON link_machines
 			FOR EACH ROW EXECUTE FUNCTION project_refuse_link_delete()`)
 		if err := f.removeRequest(t, machine.ID, "large-removal"); err == nil {
-			t.Fatal("RemoveClient succeeded while its link machine deletion was faulted.")
+			t.Fatal("RemoveRunner succeeded while its link machine deletion was faulted.")
 		}
 		if !storetest.Scalar[bool](t, f.obs, "SELECT is_called FROM project_removal_link_seen") {
-			t.Fatal("RemoveClient failed before its intended link machine deletion fault.")
+			t.Fatal("RemoveRunner failed before its intended link machine deletion fault.")
 		}
 		if after := projectRemovalState(t, f); after != before || f.head(t) != head {
 			t.Fatal("The link deletion fault after the Projects callback left a refresh or another partial removal effect.")
@@ -1194,13 +1194,13 @@ func testProjectAppLargeRemoval(t *testing.T, staged bool) {
 			WHEN (NEW.topic='machines' AND NEW.change='removed')
 			EXECUTE FUNCTION project_refuse_removal_feed()`)
 		if err := f.removeRequest(t, machine.ID, "large-removal"); err == nil {
-			t.Fatal("RemoveClient succeeded while its feed flush was faulted.")
+			t.Fatal("RemoveRunner succeeded while its feed flush was faulted.")
 		}
 		if after := projectRemovalState(t, f); after != before || f.head(t) != head {
 			t.Fatal("The feed flush fault left a refresh or another partial removal effect.")
 		}
 		if !storetest.Scalar[bool](t, f.obs, "SELECT is_called FROM project_removal_flush_seen") {
-			t.Fatal("RemoveClient failed before its intended feed flush fault.")
+			t.Fatal("RemoveRunner failed before its intended feed flush fault.")
 		}
 		storetest.Exec(t, f.obs, "DROP TRIGGER project_refuse_removal_feed ON feed")
 	}
@@ -1233,7 +1233,7 @@ func testProjectAppLargeRemoval(t *testing.T, staged bool) {
 			command.GetLookAtFolder().GetOperationId(), command.GetId()) {
 			t.Fatal("Committed removal did not settle the command, clear its stage, and refuse the open operation.")
 		}
-		_, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{ClientId: machine.ID, Path: "/staged"}, "large-staged"))
+		_, err := f.web.InspectFolder(t.Context(), projectRequest(&webv1.InspectFolderRequest{RunnerId: machine.ID, Path: "/staged"}, "large-staged"))
 		requireProjectStatus(t, err, connect.CodeNotFound, projectMachineRemoved)
 	}
 	requireProjectWatchEnd(t, watch, nil, connect.CodeAborted, projectLagSentence)
@@ -1265,7 +1265,7 @@ func (f *projectApp) fillProjectLag(t *testing.T, total int) {
 	}
 	f.publish(t, fillers)
 	// The witness opens after the fillers, so they do not count toward its own lag.
-	probe, err := f.machines.WatchClients(t.Context(), connect.NewRequest(&webv1.WatchClientsRequest{}))
+	probe, err := f.machines.WatchRunners(t.Context(), connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatal("The follower witness could not open.")
 	}
@@ -1409,7 +1409,7 @@ func testProjectAppSocketLag(t *testing.T) {
 		FROM generate_series(1,$4) AS i`, large.GetId(), machine.ID, pathPrefix, folderCount)
 	for i := 1; i <= folderCount; i++ {
 		large.Folders = append(large.Folders, &webv1.RepositoryFolder{
-			Id: fmt.Sprintf("01900000-0000-7000-8000-%012d", i), ClientId: machine.ID,
+			Id: fmt.Sprintf("01900000-0000-7000-8000-%012d", i), RunnerId: machine.ID,
 			ResolvedPath: fmt.Sprintf("%s%d", pathPrefix, i),
 		})
 	}
@@ -1463,7 +1463,7 @@ func prepareAppLead(t *testing.T, f *projectApp, kind webv1.ProjectKind) (*machi
 	facts := projectFacts("/resolved/lead", "lead", "https://git.example.test/team/lead")
 	repository := requireProjectAdd(t, f.add(t, peer, machine.ID, "/resolved/lead", "lead-folder", nil, facts), machine.ID, facts.GetResolvedPath())
 	return machine, peer, &webv1.CreateProjectRequest{
-		ClientId: machine.ID, RepositoryId: repository.GetRepository().GetId(), Harness: "codex", Kind: kind,
+		RunnerId: machine.ID, RepositoryId: repository.GetRepository().GetId(), Harness: "codex", Kind: kind,
 	}
 }
 
@@ -1726,7 +1726,7 @@ func beginAppRepositoryCreate(t *testing.T, f *projectApp, peer *projectPeer, ma
 ) {
 	t.Helper()
 	call := beginProjectRPC(t, func() (*connect.Response[webv1.CreateRepositoryResponse], error) {
-		return f.web.CreateRepository(t.Context(), projectRequest(&webv1.CreateRepositoryRequest{ClientId: machine, Name: name}, key))
+		return f.web.CreateRepository(t.Context(), projectRequest(&webv1.CreateRepositoryRequest{RunnerId: machine, Name: name}, key))
 	})
 	storetest.Poll(t, "the protected repository request storing its creation command", func() bool {
 		select {
@@ -1787,13 +1787,13 @@ func TestCreateRepositoryIntegratedReport(t *testing.T) {
 		}
 		reply := created.reply.Msg
 		saved := nextProjectFrame(t, watch)
-		if reply.GetRepository().GetId() == "" || reply.GetFolder().GetId() == "" || reply.GetFolder().GetClientId() != machine.ID ||
+		if reply.GetRepository().GetId() == "" || reply.GetFolder().GetId() == "" || reply.GetFolder().GetRunnerId() != machine.ID ||
 			reply.GetFolder().GetResolvedPath() != facts.GetResolvedPath() || !proto.Equal(saved.GetSaved(), reply.GetRepository()) ||
 			saved.GetPosition().GetValue() != f.repositoryPosition(t, reply.GetRepository().GetId(), "saved") {
 			t.Fatal("The creation reply and positioned watch frame did not identify the same saved repository and folder.")
 		}
 		_ = peer.stream.CloseRequest()
-		replayed, err := f.web.CreateRepository(t.Context(), projectRequest(&webv1.CreateRepositoryRequest{ClientId: machine.ID, Name: name}, key))
+		replayed, err := f.web.CreateRepository(t.Context(), projectRequest(&webv1.CreateRepositoryRequest{RunnerId: machine.ID, Name: name}, key))
 		if err != nil || replayed == nil || !proto.Equal(replayed.Msg, reply) ||
 			!storetest.Scalar[bool](t, f.obs, "SELECT count(*)=1 FROM link_commands WHERE action='make_repository'") {
 			t.Fatal("Replaying the keyed create did not return the original repository exactly once.")

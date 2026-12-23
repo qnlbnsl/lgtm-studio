@@ -126,7 +126,7 @@ var (
 // CheckPromotionReservation runs under the source machine lock for agent
 // actions, or under the chat lock for renames. Either lock serializes with
 // reservation. A lost reply or failed commit must keep protecting the copy,
-// even when no client call holds the lease.
+// even when no runner call holds the lease.
 func CheckPromotionReservation(ctx context.Context, tx *store.Tx, agentID string) error {
 	var reserved bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
@@ -196,7 +196,7 @@ FROM chat_promotion_stages WHERE promotion_id=$1 FOR UPDATE`, m.PromotionId).Sca
 	if err != nil {
 		return nil, nil, err
 	}
-	if chat.ClientId != machine {
+	if chat.RunnerId != machine {
 		return nil, nil, errStale
 	}
 	return chat, stage, nil
@@ -224,7 +224,7 @@ func (s *Service) stagePromotion(ctx context.Context, m *webv1.AnswerPromotionRe
 		if err := s.promoter.PrepareChatPromotion(ctx, tx, chat, approvedGoal(chat, m), plan); err != nil {
 			return err
 		}
-		stage, machine = plan, chat.ClientId
+		stage, machine = plan, chat.RunnerId
 		_, err = tx.Exec(ctx, `INSERT INTO chat_promotion_stages
 (promotion_id, project_id, lead_id, call_id, fingerprint, lease_id, lease_until)
 VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp() + $7::bigint * interval '1 microsecond')

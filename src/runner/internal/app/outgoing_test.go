@@ -42,8 +42,8 @@ const (
 	outgoingPeerToken   = "907.806.705"
 	outgoingMask        = "[redacted]"
 	outgoingScanID      = "0195977c-0000-7000-8000-000000000811"
-	outgoingVersion     = "client-" + outgoingSignIn + "-" + outgoingPeerToken + "-end"
-	outgoingVersionSafe = "client-[redacted]-[redacted]-end"
+	outgoingVersion     = "runner-" + outgoingSignIn + "-" + outgoingPeerToken + "-end"
+	outgoingVersionSafe = "runner-[redacted]-[redacted]-end"
 )
 
 var outgoingServerTime = time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
@@ -56,7 +56,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 	build := exec.CommandContext(buildCtx, "go", "build", "-buildvcs=false", "-ldflags",
 		"-X=main.version="+outgoingVersion, "-o", binary, "../../cmd/lgtm-runner")
 	if build.Run() != nil {
-		t.Fatal("could not build the outgoing-filter client fixture")
+		t.Fatal("could not build the outgoing-filter runner fixture")
 	}
 
 	t.Run("startup and rotation on the approved stream", func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 		key := appFile(t, paths.Key)
 		checkOutgoingStreams(t, p, stdout, stderr, key, outgoingSignIn, outgoingRefresh, outgoingPeerToken)
 		if status != 0 || stdout.Len() != 0 || opens.Load() != 1 {
-			t.Error("the approved client did not run through the refresh on one stream and exit cleanly")
+			t.Error("the approved runner did not run through the refresh on one stream and exit cleanly")
 		}
 		checkOutgoingStartup(t, stderr, filepath.Join(home, "workspace-before-"+outgoingMask+"-after"))
 		if _, err := os.Stat(credentials + ".next"); !errors.Is(err, os.ErrNotExist) {
@@ -170,7 +170,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 				t.Error("the third startup report was not the empty held-start inventory")
 			}
 			facts := seen.events[0].GetFacts()
-			if facts.GetWorkspace() != "" || facts.GetClientVersion() != outgoingVersionSafe || facts.GetAgentLimit() != 7 || facts.GetCores() == 0 {
+			if facts.GetWorkspace() != "" || facts.GetRunnerVersion() != outgoingVersionSafe || facts.GetAgentLimit() != 7 || facts.GetCores() == 0 {
 				t.Error("wire Facts did not omit the workspace, mask both values and preserve the numeric facts")
 			}
 			if inventoryVersion(seen.events[1], "claude") != outgoingMask || inventoryVersion(seen.events[3], "claude") != outgoingMask ||
@@ -246,10 +246,10 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 		if !slices.EqualFunc(beforeRows, afterRows, func(a, b link.Event) bool {
 			return a.Seq == b.Seq && bytes.Equal(a.Payload, b.Payload)
 		}) {
-			t.Error("the client did not preserve both the acknowledged and required reports")
+			t.Error("the runner did not preserve both the acknowledged and required reports")
 		}
 		if !bytes.Equal(before, appFile(t, paths.Store)) {
-			t.Error("the client rewrote the database containing the disputed history")
+			t.Error("the runner rewrote the database containing the disputed history")
 		}
 	})
 
@@ -268,7 +268,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 				t.Error("the invalid state path did not stop the command with one error")
 			}
 			lines := appLogs(t, stderr)
-			want := "client_start_failed"
+			want := "runner_start_failed"
 			if args[0] == "join" {
 				want = "join_failed"
 			}
@@ -353,7 +353,7 @@ func testOutgoingStructuredValues(t *testing.T) {
 		if err != nil {
 			t.Fatal("the captured structured log was not valid JSON")
 		}
-		if _, ok := decoded["msg"].(string); ok && decoded["msg"] != "client_starting" {
+		if _, ok := decoded["msg"].(string); ok && decoded["msg"] != "runner_starting" {
 			row = decoded
 		}
 	}
@@ -509,7 +509,7 @@ func runOutgoingProcess(t *testing.T, binary string, opts Options, stop <-chan s
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if cmd.Start() != nil {
-		t.Fatal("could not start the outgoing-filter client fixture")
+		t.Fatal("could not start the outgoing-filter runner fixture")
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -521,13 +521,13 @@ func runOutgoingProcess(t *testing.T, binary string, opts Options, stop <-chan s
 	case err = <-done:
 	}
 	if ctx.Err() != nil {
-		t.Error("the outgoing-filter client exceeded the fixture deadline")
+		t.Error("the outgoing-filter runner exceeded the fixture deadline")
 	}
 	status := 0
 	if err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
-			t.Fatal("could not collect the outgoing-filter client exit")
+			t.Fatal("could not collect the outgoing-filter runner exit")
 		}
 		status = exit.ExitCode()
 	}
@@ -574,7 +574,7 @@ func checkOutgoingStartup(t *testing.T, log *bytes.Buffer, workspace string) {
 		if err != nil {
 			t.Fatal("the startup log is not valid JSON")
 		}
-		if row.Message == "client_starting" {
+		if row.Message == "runner_starting" {
 			found++
 			if row.Workspace != workspace {
 				t.Error("the startup path did not preserve its safe surroundings after masking")
@@ -582,7 +582,7 @@ func checkOutgoingStartup(t *testing.T, log *bytes.Buffer, workspace string) {
 		}
 	}
 	if found != 1 {
-		t.Error("the client did not log one startup record")
+		t.Error("the runner did not log one startup record")
 	}
 }
 
@@ -683,7 +683,7 @@ func seedOutgoingHistory(t *testing.T, dir string) {
 		event := &linkv1.Event{
 			HappenedAt: timestamppb.New(outgoingServerTime),
 			Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{
-				Os: "fixture", Cores: 1, ClientVersion: version,
+				Os: "fixture", Cores: 1, RunnerVersion: version,
 			}},
 		}
 		payload, err := proto.Marshal(event)

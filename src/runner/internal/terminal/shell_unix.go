@@ -34,8 +34,8 @@ func alive(pid int) bool {
 
 func detachKeeper(cmd *exec.Cmd) {
 	cmd.Dir = "/"
-	// The keeper leads a session of its own, so that neither the client's end nor a signal to the
-	// client's process group reaches it.
+	// The keeper leads a session of its own, so that neither the runner's end nor a signal to the
+	// runner's process group reaches it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 

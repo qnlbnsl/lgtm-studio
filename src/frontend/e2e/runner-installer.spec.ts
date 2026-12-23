@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerState, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import { enrollmentCommand } from '../src/server/runner-installer';
@@ -38,7 +38,7 @@ test.use({ timezoneId: 'UTC' });
 async function open(page: Page, website: string, enrollment: Parameters<typeof serveRepositorySession>[0]['enrollment'] = standard,
   tokenAddress?: string) {
   const web = await serveWebsite(website);
-  const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+  const machines = controlledWatch<MessageInitShape<typeof WatchRunnersResponseSchema>>();
   const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
   const server = await serveRepositorySession({
     pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'runner-installer', registry: sessionRegistry(), tokenAddress, enrollment,
@@ -60,15 +60,15 @@ async function open(page: Page, website: string, enrollment: Parameters<typeof s
     await page.getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect.poll(() => machines.attempts.length).toBe(1);
     await expect.poll(() => repositories.attempts.length).toBe(1);
-    machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [
-      { id: 'host', name: 'Service host', state: ClientState.ONLINE, hostsServer: true },
+    machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [
+      { id: 'host', name: 'Service host', state: RunnerState.ONLINE, hostsServer: true },
     ] } }, position: { value: 1n } });
     repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
     await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
     await page.evaluate(() => { location.hash = '/machines'; });
-    const add = page.getByRole('button', { name: 'Add client', ...exact });
+    const add = page.getByRole('button', { name: 'Add runner', ...exact });
     await add.click();
-    const dialog = page.getByRole('dialog', { name: 'Add a client', ...exact });
+    const dialog = page.getByRole('dialog', { name: 'Add a runner', ...exact });
     await expect(dialog).toBeVisible();
     const button = (name: string) => dialog.getByRole('button', { name, ...exact });
     const requests = () => server.calls().map(({ method }) => method).filter((method) => ['access', 'create', 'revoke', 'approve'].includes(method));
@@ -82,8 +82,8 @@ async function open(page: Page, website: string, enrollment: Parameters<typeof s
 test('a dedicated server confirms the proxy prefix and keeps the invitation out of the command and page', async ({ page, website }) => {
   const { button, dialog, requests, copied, trace, stop, watch } = await open(page, website);
   try {
-    await expect(dialog.getByLabel('Server address for the new client')).toHaveValue(proxy);
-    await dialog.getByLabel('Client platform').selectOption('darwin-arm64');
+    await expect(dialog.getByLabel('Server address for the new runner')).toHaveValue(proxy);
+    await dialog.getByLabel('Runner platform').selectOption('darwin-arm64');
     expect(requests()).toEqual([]);
     await button('Confirm address').click();
     const command = enrollmentCommand(proxy, digest, 'darwin-arm64');
@@ -95,12 +95,12 @@ test('a dedicated server confirms the proxy prefix and keeps the invitation out 
     expect(await page.content()).not.toContain(fake);
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(fake);
     watch.send({ change: { case: 'saved', value: {
-      id: 'new-client', name: 'client.example', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
+      id: 'new-runner', name: 'runner.example', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
     } }, position: { value: 2n } });
-    await expect(button('Confirm Client')).toBeEnabled();
+    await expect(button('Confirm Runner')).toBeEnabled();
     await expect(button('Copy private invitation')).toHaveCount(0);
     await expect(dialog.locator('code')).toHaveCount(0);
-    await button('Confirm Client').click();
+    await button('Confirm Runner').click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(requests).toEqual(['create', 'approve', 'revoke']);
     expect(trace.errors).toEqual([]);
@@ -115,10 +115,10 @@ test('a local invitation enables only the selected interface, persists on cancel
     await button('Keep SQLite').click();
     await expect(dialog).toContainText('The website stays local.');
     await expect(dialog).toContainText('use HTTPS');
-    await dialog.getByLabel('Server address for the new client').selectOption(other);
-    await dialog.getByLabel('Client platform').selectOption('linux-arm64');
+    await dialog.getByLabel('Server address for the new runner').selectOption(other);
+    await dialog.getByLabel('Runner platform').selectOption('linux-arm64');
     expect(requests()).toEqual([]);
-    await button('Enable client access').click();
+    await button('Enable runner access').click();
     await expect(dialog.locator('code')).toHaveText(enrollmentCommand(other, digest, 'linux-arm64', tls));
     await expect(dialog.locator('code')).toContainText('--pinnedpubkey sha256//' + tls.publicKeyPin);
     await expect(dialog.locator('code')).toContainText('--cacert');
@@ -132,7 +132,7 @@ test('a local invitation enables only the selected interface, persists on cancel
     await expect(dialog).toContainText(other);
     await button('This computer').click();
     await button('Keep SQLite').click();
-    const address = dialog.getByLabel('Server address for the new client');
+    const address = dialog.getByLabel('Server address for the new runner');
     await expect(address).toBeDisabled();
     await expect(address).toHaveValue(other);
     await button('Confirm address').click();
@@ -141,7 +141,7 @@ test('a local invitation enables only the selected interface, persists on cancel
     await expect.poll(requests).toEqual(['access', 'create', 'revoke', 'create', 'revoke']);
     await page.clock.runFor(64);
     await add.click();
-    await button('Disable client access').click();
+    await button('Disable runner access').click();
     await expect(dialog).toContainText('may interrupt');
     expect(requests().filter((m) => m === 'access')).toHaveLength(1);
     await button('Disconnect clients').click();
@@ -161,8 +161,8 @@ test('a missing interface never switches to another one, and the saved address c
     await button('This computer').click();
     await button('Keep SQLite').click();
     await expect(dialog).toContainText(local);
-    await expect(button('Enable client access')).toHaveCount(0);
-    await button('Disable client access').click();
+    await expect(button('Enable runner access')).toHaveCount(0);
+    await button('Disable runner access').click();
     expect(requests()).toEqual([]);
     await button('Disconnect clients').click();
     await expect(dialog).toHaveCount(0);
@@ -233,9 +233,9 @@ test('retrying an inactive address requires confirmation and a failed bind never
     server.refuse('access', Code.FailedPrecondition);
     await button('This computer').click();
     await button('Keep SQLite').click();
-    await expect(dialog.getByLabel('Server address for the new client')).toHaveValue(local);
+    await expect(dialog.getByLabel('Server address for the new runner')).toHaveValue(local);
     expect(requests()).toEqual([]);
-    await button('Enable client access').click();
+    await button('Enable runner access').click();
     await expect(dialog.getByRole('alert')).toBeVisible();
     expect(requests()).toEqual(['access']);
     await expect(button('Copy private invitation')).toHaveCount(0);
@@ -256,16 +256,16 @@ test('a canceled request revokes the invitation when the server replies late', a
   } finally { await stop(); }
 });
 
-test('the sample client still arrives for approval without a real address or installation command', async ({ page, website }) => {
+test('the sample runner still arrives for approval without a real address or installation command', async ({ page, website }) => {
   const web = await serveWebsite(website);
   try {
     const trace = await observeWebsite(page, [web.origin]);
     await page.goto(web.origin + '/#/machines');
     await passWelcome(page);
     await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
-    await page.getByRole('button', { name: 'Add client', ...exact }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add a client', ...exact });
-    await expect(dialog).toContainText('sample client');
+    await page.getByRole('button', { name: 'Add runner', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a runner', ...exact });
+    await expect(dialog).toContainText('sample runner');
     await expect(dialog.locator('code')).toHaveCount(0);
     await page.clock.runFor(3500);
     await expect(dialog.getByText('Code matched', exact)).toBeVisible();
@@ -281,7 +281,7 @@ test('using loopback requires opting in to the server computer and confirming it
     await expect(button('Confirm address')).toHaveCount(0);
     await expect(dialog.getByRole('link', { name: /Remote access/ })).toBeVisible();
     await button('Install on the server computer').click();
-    const address = dialog.getByLabel('Server address for the new client');
+    const address = dialog.getByLabel('Server address for the new runner');
     await expect(address).toHaveValue(hostAddress);
     await expect(address).toBeDisabled();
     await expect(dialog).toContainText('only on the computer running the server');
@@ -298,9 +298,9 @@ test('a changed local address between enabling access and reading the certificat
     await button('This computer').click();
     await button('Keep SQLite').click();
     const refresh = server.hold('enrollment');
-    await button('Enable client access').click();
+    await button('Enable runner access').click();
     await refresh.arrived;
-    server.changeClientAccess(other);
+    server.changeRunnerAccess(other);
     refresh.release();
     await expect(dialog.getByRole('alert')).toContainText('could not confirm the selected address');
     await expect(dialog.locator('code')).toHaveCount(0);
@@ -308,7 +308,7 @@ test('a changed local address between enabling access and reading the certificat
     expect(requests()).toEqual(['access']);
     await button('Check addresses again').click();
     await expect(dialog).toContainText(other);
-    await expect(button('Disable client access')).toBeVisible();
+    await expect(button('Disable runner access')).toBeVisible();
   } finally { await stop(); }
 });
 
@@ -321,10 +321,10 @@ for (const [label, metadata] of [
     try {
       await button('This computer').click();
       await button('Keep SQLite').click();
-      await button('Enable client access').click();
+      await button('Enable runner access').click();
       await expect(dialog.getByRole('alert')).toContainText('valid server certificate');
       await expect(button('Confirm address')).toHaveCount(0);
-      await expect(button('Disable client access')).toBeVisible();
+      await expect(button('Disable runner access')).toBeVisible();
       await expect(dialog.locator('code')).toHaveCount(0);
       expect(requests()).toEqual(['access']);
     } finally { await stop(); }
@@ -339,10 +339,10 @@ test('local manual enrollment requires HTTPS even without installer downloads', 
     await button('This computer').click();
     await button('Keep SQLite').click();
     await expect(dialog.getByRole('alert')).toContainText('HTTPS');
-    await expect(button('Enable client access')).toHaveCount(0);
+    await expect(button('Enable runner access')).toHaveCount(0);
     expect(requests()).toEqual([]);
-    await dialog.getByLabel('Server address for the new client').selectOption(local);
-    await button('Enable client access').click();
+    await dialog.getByLabel('Server address for the new runner').selectOption(local);
+    await button('Enable runner access').click();
     await expect(dialog.locator('code')).toContainText('go build');
     await expect(dialog.locator('code')).toContainText(local);
     expect(requests()).toEqual(['access', 'create']);
@@ -366,9 +366,9 @@ test('losing the local installer during setup requires a new confirmation before
   try {
     await button('This computer').click();
     await button('Keep SQLite').click();
-    await expect(dialog.getByLabel('Client platform')).toBeVisible();
+    await expect(dialog.getByLabel('Runner platform')).toBeVisible();
     enrollment.installerSha256 = '';
-    await button('Enable client access').click();
+    await button('Enable runner access').click();
     await expect(dialog.getByRole('alert')).toContainText('installation method changed');
     await expect(dialog).toContainText('no installer');
     expect(requests()).toEqual(['access']);

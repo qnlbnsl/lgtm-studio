@@ -46,8 +46,8 @@ func TestShutdownDrainsMachineApproval(t *testing.T) {
 	httpClient := appClient(t)
 	httpClient.Timeout = storetest.ObservationTimeout
 	signIn(t, httpClient, cfg)
-	clients := lgtmv1connect.NewClientServiceClient(httpClient, cfg.PublicURL)
-	tokenReply, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	clients := lgtmv1connect.NewRunnerServiceClient(httpClient, cfg.PublicURL)
+	tokenReply, err := clients.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatalf("Creating the fixture join token failed: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestShutdownDrainsMachineApproval(t *testing.T) {
 	}
 	id := join.Msg.GetMachineId()
 
-	watch, err := clients.WatchClients(t.Context(), connect.NewRequest(&webv1.WatchClientsRequest{}))
+	watch, err := clients.WatchRunners(t.Context(), connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatalf("Opening the Machines watch failed: %v", err)
 	}
@@ -75,8 +75,8 @@ func TestShutdownDrainsMachineApproval(t *testing.T) {
 		_ = watch.Close()
 		t.Fatalf("The Machines watch ended before its snapshot: %v", watch.Err())
 	}
-	list := watch.Msg().GetAll().GetClients()
-	if len(list) != 1 || list[0].GetId() != id || list[0].GetState() != webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL {
+	list := watch.Msg().GetAll().GetRunners()
+	if len(list) != 1 || list[0].GetId() != id || list[0].GetState() != webv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL {
 		_ = watch.Close()
 		t.Fatal("The Machines watch did not start with the waiting machine.")
 	}
@@ -115,15 +115,15 @@ EXECUTE FUNCTION defer_machine_approval_gate();`, commitGate))
 	defer release()
 
 	type approvalResult struct {
-		client *webv1.Client
+		client *webv1.Runner
 		err    error
 	}
 	approval := storetest.Start(t, func() approvalResult {
-		reply, err := clients.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: id, Name: "Drain fixture"}))
+		reply, err := clients.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: id, Name: "Drain fixture"}))
 		if err != nil {
 			return approvalResult{err: err}
 		}
-		return approvalResult{client: reply.Msg.GetClient()}
+		return approvalResult{client: reply.Msg.GetRunner()}
 	})
 
 	blocker := int32(observer.PgConn().PID())
@@ -168,7 +168,7 @@ SELECT EXISTS (
 	release()
 
 	if got := approval.Wait(t); got.err != nil || got.client.GetId() != id ||
-		got.client.GetName() != "Drain fixture" || got.client.GetState() != webv1.ClientState_CLIENT_STATE_OFFLINE {
+		got.client.GetName() != "Drain fixture" || got.client.GetState() != webv1.RunnerState_RUNNER_STATE_OFFLINE {
 		t.Errorf("Shutdown did not let the in-flight approval succeed: %v", got.err)
 	}
 	if got := storetest.Scalar[string](t, observer, "SELECT name FROM machines WHERE id = $1", id); got != "Drain fixture" {

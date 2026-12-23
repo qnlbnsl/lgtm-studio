@@ -69,7 +69,7 @@ func fixtureReportProbes() reportProbes {
 	return reportProbes{
 		now: func() time.Time { return tNow },
 		readFacts: func(version string) (sysinfo.Facts, error) {
-			return sysinfo.Facts{OS: "Linux", Cores: 7, MemoryBytes: 9<<30 + 17, ClientVersion: version}, nil
+			return sysinfo.Facts{OS: "Linux", Cores: 7, MemoryBytes: 9<<30 + 17, RunnerVersion: version}, nil
 		},
 		readLoad: func() (sysinfo.Load, error) { return sysinfo.Load{}, nil },
 		scan: func(context.Context, harness.ScanOptions) []harness.Found {
@@ -144,7 +144,7 @@ func TestReportInventoryAndLoad(t *testing.T) {
 		now := tNow
 		probes.now = func() time.Time { return now }
 		probes.readFacts = func(version string) (sysinfo.Facts, error) {
-			return sysinfo.Facts{OS: "Linux", Cores: 7, MemoryBytes: 9<<30 + 17, ClientVersion: version}, nil
+			return sysinfo.Facts{OS: "Linux", Cores: 7, MemoryBytes: 9<<30 + 17, RunnerVersion: version}, nil
 		}
 		versions := map[harness.Name]string{
 			harness.Claude:      "1.2.3",
@@ -210,11 +210,11 @@ func TestReportInventoryAndLoad(t *testing.T) {
 		facts := event.GetFacts()
 		if !proto.Equal(event.GetHappenedAt(), timestamppb.New(tNow)) ||
 			!proto.Equal(facts, &linkv1.Facts{Os: "Linux", Cores: 7, MemoryBytes: 9<<30 + 17,
-				ClientVersion: "v" + strings.Repeat("界", 21), Workspace: "~/repos", AgentLimit: 8}) {
+				RunnerVersion: "v" + strings.Repeat("界", 21), Workspace: "~/repos", AgentLimit: 8}) {
 			t.Errorf("facts fields or capture time differ from the prepared snapshot")
 		}
 		checkReportString(t, "operating system", facts.GetOs(), 64)
-		checkReportString(t, "client version", facts.GetClientVersion(), 64)
+		checkReportString(t, "runner version", facts.GetRunnerVersion(), 64)
 		checkReportString(t, "workspace", facts.GetWorkspace(), 256)
 		if bytes.Contains(encoded, []byte(home)) {
 			t.Error("facts contain the full home path")
@@ -294,7 +294,7 @@ func TestReportInventoryAndLoad(t *testing.T) {
 			t.Fatal("report did not contain facts")
 		}
 		checkReportString(t, "operating system", facts.GetOs(), 64)
-		checkReportString(t, "client version", facts.GetClientVersion(), 64)
+		checkReportString(t, "runner version", facts.GetRunnerVersion(), 64)
 		checkReportString(t, "workspace", facts.GetWorkspace(), 256)
 		event, _ = readReport(t, store, 2)
 		inventory := event.GetHarnessesFound().GetHarnesses()

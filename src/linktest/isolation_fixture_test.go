@@ -23,10 +23,10 @@ import (
 )
 
 // The paired checks of the isolation of agents (stage 2, part 12) run the real server and the real
-// client against a real PostgreSQL, with the stand-in as the adapter of every agent and a real
+// runner against a real PostgreSQL, with the stand-in as the adapter of every agent and a real
 // bubblewrap around it. The design is docs/specs/2026-12-02-isolation-of-agents-design.md.
 //
-// The runner mounts each start's checked script read-only, including the description probe's
+// The agent supervisor mounts each start's checked script read-only, including the description probe's
 // script. Each agent writes markers in its own home, which the sandbox mounts at the owner's
 // home path. The test reaches those files through the agent's backing directory on the host.
 
@@ -100,13 +100,13 @@ func isoWrite(path, text string) isolationCheck {
 }
 func isoRun(args ...string) isolationCheck { return isolationCheck{Op: "run", Args: args} }
 
-// isolationFixture is the fixture of sprint 9 whose client runs every agent in a real sandbox.
+// isolationFixture is the fixture of sprint 9 whose runner runs every agent in a real sandbox.
 type isolationFixture struct {
 	*sprintNineFixture
 
 	// home is the owner's home folder.
 	home string
-	// program is the sandbox program that the client probes.
+	// program is the sandbox program that the runner probes.
 	program string
 	// homeCheckout is a repository inside the owner's home, where a real one lies, and homeID its
 	// identifier. The checkout of the sprint fixtures lies in the system's temporary folder.
@@ -149,7 +149,7 @@ func isolationBubblewrap(t *testing.T) string {
 	return ""
 }
 
-// newIsolationFixture starts the fixture of sprint 9, then restarts its client with the sandbox
+// newIsolationFixture starts the fixture of sprint 9, then restarts its runner with the sandbox
 // program and the owner's planted files, and waits until the server shows the machine's probe.
 func newIsolationFixture(t *testing.T, program string) *isolationFixture {
 	t.Helper()
@@ -171,13 +171,13 @@ func newIsolationFixture(t *testing.T, program string) *isolationFixture {
 	f.scripts, f.tools.ScriptDirectory, f.opts.Runner.ScriptDirectory = scripts, scripts, scripts
 	f.markers = filepath.Join(f.opts.StateDir, "sandbox", "homes")
 	f.plantOwnerFiles(t)
-	// The client copies the owner's Git identity with the git of its search path, which in the other
+	// The runner copies the owner's Git identity with the git of its search path, which in the other
 	// paired checks holds only the fixture's version probe of the harness. The system's folders hold no harness program on a machine
-	// that runs these checks, because the client's scan runs every harness program it finds there.
+	// that runs these checks, because the runner's scan runs every harness program it finds there.
 	for _, folder := range []string{"/usr/bin", "/bin"} {
 		for _, name := range []string{"claude", "codex"} {
 			if _, err := os.Stat(filepath.Join(folder, name)); err == nil {
-				t.Skipf("%s holds the harness program %s, which the client's scan would run.", folder, name)
+				t.Skipf("%s holds the harness program %s, which the runner's scan would run.", folder, name)
 			}
 		}
 	}
@@ -189,9 +189,9 @@ func newIsolationFixture(t *testing.T, program string) *isolationFixture {
 		return getenv(name)
 	}
 	f.opts.Runner.Bubblewrap = program
-	f.run = startClient(t, f.opts)
-	f.leg = f.nextWelcomed(t, "the stream of the client with a sandbox")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the stream of the runner with a sandbox")
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 
 	// A failed check names what the stand-ins wrote and where each agent stands.
 	t.Cleanup(func() {
@@ -322,7 +322,7 @@ func (f *isolationFixture) record(t *testing.T, startID, name string) sprintSeve
 
 func (f *isolationFixture) release(t *testing.T, startID, name string) {
 	t.Helper()
-	// StartAgent can reach the server before the client creates its private home.
+	// StartAgent can reach the server before the runner creates its private home.
 	waitFor(t, sprintSixWait, "the agent's private home", func() bool {
 		info, err := os.Stat(f.agentHome(f.command(startID).GetAgentId()))
 		return err == nil && info.IsDir()
@@ -358,9 +358,9 @@ func (f *isolationFixture) writeChecks(t *testing.T, startID, name string, check
 }
 
 // isolation waits until the server shows a probe of the machine that matches, and returns it.
-func (f *isolationFixture) isolation(t *testing.T, what string, ready func(*webv1.ClientIsolation) bool) *webv1.ClientIsolation {
+func (f *isolationFixture) isolation(t *testing.T, what string, ready func(*webv1.RunnerIsolation) bool) *webv1.RunnerIsolation {
 	t.Helper()
-	var found *webv1.ClientIsolation
+	var found *webv1.RunnerIsolation
 	waitFor(t, sprintSixWait, what, func() bool {
 		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
@@ -376,9 +376,9 @@ func (f *isolationFixture) isolation(t *testing.T, what string, ready func(*webv
 // rescan asks the machine to describe its harnesses again, which also probes its sandbox.
 func (f *isolationFixture) rescan(t *testing.T) {
 	t.Helper()
-	req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: f.id})
+	req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: f.id})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
-	if _, err := f.page.ScanClientHarnesses(t.Context(), req); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), req); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 }
@@ -389,7 +389,7 @@ func (f *isolationFixture) leadOn(t *testing.T, repositoryID, goal string) (lead
 	t.Helper()
 	f.waitChoice(t)
 	waitFor(t, sprintSixWait, "the machine to accept the project", func() bool {
-		req := keyed(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: repositoryID, Goal: goal,
+		req := keyed(&webv1.CreateProjectRequest{RunnerId: f.id, RepositoryId: repositoryID, Goal: goal,
 			Harness: "claude", SignInId: &f.claudeAccount})
 		reply, err := f.projects.CreateProject(t.Context(), req)
 		if connect.CodeOf(err) == connect.CodeUnavailable {
@@ -420,13 +420,13 @@ func (f *isolationFixture) updateFolders(ctx context.Context, projectID string, 
 	return err
 }
 
-// tempFolder is the host folder that the sandbox of a start shows as /tmp, by the client's rule.
+// tempFolder is the host folder that the sandbox of a start shows as /tmp, by the runner's rule.
 func (f *isolationFixture) tempFolder(startID string) string {
 	sum := sha256.Sum256([]byte(startID))
 	return filepath.Join(f.opts.StateDir, "sandbox", "tmp", hex.EncodeToString(sum[:16]))
 }
 
-// keeperPID reads the keeper of a start from the client's guard record.
+// keeperPID reads the keeper of a start from the runner's guard record.
 func (f *isolationFixture) keeperPID(t *testing.T, startID string) int {
 	t.Helper()
 	var record struct {
@@ -497,7 +497,7 @@ func isolationGone(pid int) bool {
 	return syscall.Kill(pid, 0) == syscall.ESRCH
 }
 
-// requireIsolationEmpty fails when a folder of the client holds anything.
+// requireIsolationEmpty fails when a folder of the runner holds anything.
 func requireIsolationEmpty(t *testing.T, path, what string) {
 	t.Helper()
 	entries, err := os.ReadDir(path)

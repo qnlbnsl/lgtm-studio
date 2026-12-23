@@ -112,7 +112,7 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	if err != nil {
 		return err
 	}
-	// The client may have observed a merge before its receipt arrived.
+	// The runner may have observed a merge before its receipt arrived.
 	// Pending merges defer the probe above. If one settled during the
 	// probe, discard the old comparison and retry from the same cursor.
 	current := &link.ArchitectureProbe{ImportSince: w.Since}

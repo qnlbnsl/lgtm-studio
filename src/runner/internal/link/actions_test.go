@@ -29,8 +29,8 @@ func (f *fakeActionRunner) Cancel(cancel *linkv1.CancelActionRun) linkv1.Command
 	return outcomeDone
 }
 
-// The shape of RunAction and CancelActionRun is checked, and each reaches the runner of actions; a
-// client without one answers them unsupported (stage 2, part 9, sprint F).
+// The shape of RunAction and CancelActionRun is checked, and each reaches the agent supervisor of actions; a
+// runner without one answers them unsupported (stage 2, part 9, sprint F).
 func TestActionCommandsReachTheRunner(t *testing.T) {
 	t.Parallel()
 	commit := strings.Repeat("a", 40)
@@ -77,7 +77,7 @@ func TestActionCommandsReachTheRunner(t *testing.T) {
 	var none *actions.Runner
 	h.runner.actions = none
 	if outcome := h.actionOutcome(run(nil), runnerActionRun); outcome != outcomeUnsupported {
-		t.Fatalf("a client without actions answered %v", outcome)
+		t.Fatalf("a runner without actions answered %v", outcome)
 	}
 }
 

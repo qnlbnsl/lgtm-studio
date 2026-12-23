@@ -35,7 +35,7 @@ type Reserved struct {
 }
 
 // GitIdentity is the Git association that a start saw, in the form that a record keeps across a
-// restart of the client: the paths of the work tree, the Git folder, the common folder and the
+// restart of the runner: the paths of the work tree, the Git folder, the common folder and the
 // index, and the identities of the .git entry, the Git folder and the common folder.
 type GitIdentity struct {
 	Root      string       `json:"root"`
@@ -71,7 +71,7 @@ func (r *Reserved) GitIdentity() *GitIdentity {
 	return nil
 }
 
-// ReopenReserved rebuilds the Reserved of a start from its record after a restart of the client.
+// ReopenReserved rebuilds the Reserved of a start from its record after a restart of the runner.
 // The caller has checked that dir is the recorded folder. Its release requires saved, the Git
 // identity that the start saw; without one it reports no first commit. devicesKept says whether
 // the saved device numbers still hold: a device number can change at a restart of the machine, so
@@ -246,7 +246,7 @@ func OpenRepositoryRoot(ctx context.Context, configured string) (*os.File, strin
 	return dir, canonical, nil
 }
 
-// repositoryRootFor chooses the configured root or resolves the owner's workspace on this client.
+// repositoryRootFor chooses the configured root or resolves the owner's workspace on this runner.
 func repositoryRootFor(configured, expected string, workspace bool) (string, string) {
 	if !workspace {
 		return configured, expected

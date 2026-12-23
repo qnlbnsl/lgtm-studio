@@ -204,7 +204,7 @@ func TestContextUsageFrame(t *testing.T) {
 	}
 }
 
-// Through a keeper, the context's readings reach the client before each turn's end, a compaction by
+// Through a keeper, the context's readings reach the runner before each turn's end, a compaction by
 // hand runs /compact as a turn with its note, and SetChoices changes the model and the effort of
 // the session between turns, which the start's saved request takes for a handover (s2-extras-C1).
 func TestKeeperExtras(t *testing.T) {
@@ -221,7 +221,7 @@ func TestKeeperExtras(t *testing.T) {
 		expect(acpSetConfigMethod, acpSelection("effort", "high")).
 		reply(acpConfigResult(acpFixtureConfig("auto", "remote", "high"))).mark("changed").wait("stay")
 	f := newKeeperFixture(t, script)
-	r, cancel := f.open(t, "client-run")
+	r, cancel := f.open(t, "runner-run")
 	defer cancel()
 	if outcome := run(t, f.ctx, r, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
 		t.Fatalf("the start ended with %s", outcome)
@@ -243,7 +243,7 @@ func TestKeeperExtras(t *testing.T) {
 		return func(e *linkv1.Event) bool {
 			observed := e.GetContextObserved()
 			return observed.GetUsedTokens() == used && observed.GetWindowTokens() == 200_000 &&
-				observed.GetAgentId() == runnerAgent && observed.GetStartId() == runnerStart && observed.GetRunId() == "client-run"
+				observed.GetAgentId() == runnerAgent && observed.GetStartId() == runnerStart && observed.GetRunId() == "runner-run"
 		}
 	}
 	if before := f.buffer.find(reading(50_000)); before == nil || before.GetNumber() > first.GetNumber() {

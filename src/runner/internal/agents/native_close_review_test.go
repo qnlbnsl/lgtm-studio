@@ -13,7 +13,7 @@ import (
 )
 
 // The checks of the first review of item X4 of the interactive parity design: the decision to keep
-// the checkout belongs to the change, and it is durable on the client.
+// the checkout belongs to the change, and it is durable on the runner.
 
 // TestStartOfAChangeKeepsTheCheckout checks that a start that belongs to a change of run mode keeps
 // the worktree when it fails, and that its decision is on disk while it runs.
@@ -59,12 +59,12 @@ func TestStartOfAChangeKeepsTheCheckout(t *testing.T) {
 		f.script(t, "start-1", acpAutoScript().turn(runnerGoal).mark("started").reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
 		f.admit(t, command(lead, first), nil).require(t, runnerDone)
 		if !f.runner.keepsCheckout("start-1") {
-			t.Fatal("the client admitted the start of a change without saving its decision")
+			t.Fatal("the runner admitted the start of a change without saving its decision")
 		}
 	})
 }
 
-// TestRecoveryKeepsTheCheckoutOfAChange checks that a client that restarts after it took CLOSING
+// TestRecoveryKeepsTheCheckoutOfAChange checks that a runner that restarts after it took CLOSING
 // keeps the worktree when it releases the start, and that the same release without the decision
 // removes it.
 func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
@@ -83,12 +83,12 @@ func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
 		socket := filepath.Join(os.TempDir(), keeperSocketPrefix+"gone", keeperSocketName)
 		keptRecord(t, r, "worker-kept", "start-kept", worktree, boot, socket, secret, 3, true)
 		if keep && r.saveKeepCheckout("start-kept") != nil {
-			t.Fatal("save the earlier client's decision")
+			t.Fatal("save the earlier runner's decision")
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		if err := r.Recover(ctx); err != nil {
 			cancel()
-			t.Fatalf("the client did not recover: %v", err)
+			t.Fatalf("the runner did not recover: %v", err)
 		}
 		ended := buffer.wait(t, ctx, "the end of the kept agent", func(e *linkv1.Event) bool {
 			return e.GetAgentEnded().GetStartId() == "start-kept"
@@ -102,12 +102,12 @@ func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
 }
 
 // TestKeeperSavesTheDecisionBeforeTheClose checks the second review's finding 2: the keeper's
-// runner saves the decision to keep the checkout in the client's marker of the start, before it
-// reports CLOSING, so a client that dies before it takes the report still keeps the checkout. The
+// agent supervisor saves the decision to keep the checkout in the runner's marker of the start, before it
+// reports CLOSING, so a runner that dies before it takes the report still keeps the checkout. The
 // keeper's own release does not remove that marker.
 func TestKeeperSavesTheDecisionBeforeTheClose(t *testing.T) {
 	t.Parallel()
-	marker := filepath.Join(t.TempDir(), "client-marker.keep")
+	marker := filepath.Join(t.TempDir(), "runner-marker.keep")
 	f, _ := newNativeCloseFixture(t, func(o *Options) { o.keepMarker = marker })
 	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
 		AgentId: runnerAgent, StartId: runnerStart, Turn: 1,
@@ -119,10 +119,10 @@ func TestKeeperSavesTheDecisionBeforeTheClose(t *testing.T) {
 	}
 	waitRow(t, f, "AgentEnded", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
 	if _, err := os.Stat(marker); err != nil {
-		t.Fatal("the keeper's runner did not leave the decision in the client's marker")
+		t.Fatal("the keeper's runner did not leave the decision in the runner's marker")
 	}
 	if keepMarkerFor(f.runner.journalPath(runnerStart)) != f.runner.keepPath(runnerStart) {
-		t.Fatal("the keeper names a marker that the client's release does not read")
+		t.Fatal("the keeper names a marker that the runner's release does not read")
 	}
 }
 
@@ -131,7 +131,7 @@ func TestKeeperSavesTheDecisionBeforeTheClose(t *testing.T) {
 // reach the program again.
 func TestCloseWhenIdleWithoutTheDecisionClosesNothing(t *testing.T) {
 	t.Parallel()
-	marker := filepath.Join(t.TempDir(), "missing", "client-marker.keep")
+	marker := filepath.Join(t.TempDir(), "missing", "runner-marker.keep")
 	f, _ := newNativeCloseFixture(t, func(o *Options) { o.keepMarker = marker })
 	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
 		AgentId: runnerAgent, StartId: runnerStart, Turn: 1,
@@ -215,7 +215,7 @@ func TestCloseWhenIdleLeavesATurnWhoseHookCameLate(t *testing.T) {
 	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
 }
 
-// TestKeptStopOfAChangeIsDurable checks that the client saves the decision of a stop that keeps the
+// TestKeptStopOfAChangeIsDurable checks that the runner saves the decision of a stop that keeps the
 // checkout before it hands the stop to the keeper.
 func TestKeptStopOfAChangeIsDurable(t *testing.T) {
 	t.Parallel()
@@ -224,17 +224,17 @@ func TestKeptStopOfAChangeIsDurable(t *testing.T) {
 	if _, kept := r.admitKept(&linkv1.Command{Id: "stop-1", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
 		AgentId: "agent-stop", StartId: "start-stop", KeepCheckout: true,
 	}}}, nil); !kept {
-		t.Fatal("the client did not hand the stop to the keeper")
+		t.Fatal("the runner did not hand the stop to the keeper")
 	}
 	if !r.keepsCheckout("start-stop") {
-		t.Fatal("the client admitted a stop that keeps the checkout without saving its decision")
+		t.Fatal("the runner admitted a stop that keeps the checkout without saving its decision")
 	}
 	if len(pushedCommands(link)) != 1 {
 		t.Fatal("the stop did not reach the keeper")
 	}
 }
 
-// TestCloseWhenIdleWaitsForAPageKey checks issue 1911 on the client: a page's Enter that reached
+// TestCloseWhenIdleWaitsForAPageKey checks issue 1911 on the runner: a page's Enter that reached
 // the program just before the keeper refused keys starts a turn, and the keeper does not take the
 // program for idle by the state it had before the turn's hook was read. The turn runs on, and the
 // keeper reports NOT_IDLE.

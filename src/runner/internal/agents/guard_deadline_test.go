@@ -14,10 +14,10 @@ import (
 // TestGuardFinalObservationDeadline covers finding 2 of the re-review of the
 // macOS guard. The supervisor accepts no observation that ends after its
 // cleanup budget, and it stops waiting for a slow observation at the end of
-// that budget. The client then receives the unproved teardown within its own
+// that budget. The runner then receives the unproved teardown within its own
 // wait, and no proof is written. Each case runs the real budget, about five
 // seconds, because the case is the relation between the supervisor's budget
-// and the client's wait.
+// and the runner's wait.
 func TestGuardFinalObservationDeadline(t *testing.T) {
 	// Serial. This case changes the shared guardFinalCensusForTest setting.
 	t.Run("a final observation that ends after the budget is not accepted", func(t *testing.T) {
@@ -41,7 +41,7 @@ func TestGuardFinalObservationDeadline(t *testing.T) {
 		requireUnprovedWithinBudget(t, superviseGuardProof(t, group, watch, release))
 	})
 
-	t.Run("a final observation that outlasts the client's wait ends unproved within the budget", func(t *testing.T) {
+	t.Run("a final observation that outlasts the runner's wait ends unproved within the budget", func(t *testing.T) {
 		// Serial. This case changes the shared guardFinalCensusForTest setting.
 		group := startSignalTestGroup(t, false)
 		release := delayFinalObservation(t, func(live bool, err error) (bool, error) {
@@ -153,9 +153,9 @@ type guardProofResult struct {
 }
 
 // superviseGuardProof runs the supervisor's teardown and proof write, as
-// superviseGuard does, while a client waits for the answer as long as a stop
-// or a description waits. It reports the answer the client received and
-// whether a proof was written when the client had its answer. Then it calls
+// superviseGuard does, while a runner waits for the answer as long as a stop
+// or a description waits. It reports the answer the runner received and
+// whether a proof was written when the runner had its answer. Then it calls
 // release and waits for the supervisor to finish.
 func superviseGuardProof(t *testing.T, group ownedGuardGroup, watch func() (bool, error), release func()) guardProofResult {
 	t.Helper()
@@ -200,7 +200,7 @@ func superviseGuardProof(t *testing.T, group ownedGuardGroup, watch func() (bool
 func requireUnprovedWithinBudget(t *testing.T, result guardProofResult) {
 	t.Helper()
 	if !errors.Is(result.err, errGuardUnproved) {
-		t.Errorf("the client received %v after %v, want the unproved teardown", result.err, result.terminated)
+		t.Errorf("the runner received %v after %v, want the unproved teardown", result.err, result.terminated)
 	}
 	if result.proof {
 		t.Error("a proof was written from an observation that ended after the budget")

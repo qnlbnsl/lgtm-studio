@@ -31,7 +31,7 @@ export interface LeadRequest {
 export interface ProjectLeadPick { lead: LeadRequest | undefined; why: string | null; fields: ComponentChildren }
 
 export function realLeadChoiceOptions(scope: SessionScope, machineId: string, signInId?: string): readonly HarnessChoice[] {
-  const machine = (currentChoices(scope) ?? []).filter((choice) => choice.clientId === machineId);
+  const machine = (currentChoices(scope) ?? []).filter((choice) => choice.runnerId === machineId);
   const byHarness = new Map(machine.filter((choice) => LEAD_HARNESSES.includes(choice.harness) &&
     choiceSignedIn(choice) && !registrySignIn(scope, choice.signInId)).map((choice) => [choice.harness, choice]));
   const accounts = verifiedAccountChoices(scope, machineId);
@@ -43,7 +43,7 @@ export function realLeadChoiceOptions(scope: SessionScope, machineId: string, si
     if (!account) continue;
     const reported = machine.find((item) => item.harness === harness);
     byHarness.set(harness, create(HarnessChoiceSchema, {
-      clientId: machineId, harness, signInId: account.account, interactiveSupport: reported?.interactiveSupport,
+      runnerId: machineId, harness, signInId: account.account, interactiveSupport: reported?.interactiveSupport,
       result: { case: 'description', value: account.description },
     }));
   }

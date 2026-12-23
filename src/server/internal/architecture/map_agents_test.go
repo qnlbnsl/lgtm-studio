@@ -211,7 +211,7 @@ func TestMapHeadingsSayHowCompleteAndHowFreshTheMapIs(t *testing.T) {
 	if !strings.Contains(stale, "The checkout has changed since: 7 files differ") {
 		t.Fatalf("The stale map's heading is %q.", stale)
 	}
-	// A client that could not count the files says only that the checkout moved on, and names no count.
+	// A runner that could not count the files says only that the checkout moved on, and names no count.
 	uncounted, err := proto.Marshal(&lgtmv1.ArchitectureFreshness{Stale: true})
 	if err != nil {
 		t.Fatal(err)

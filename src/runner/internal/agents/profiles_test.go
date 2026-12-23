@@ -111,7 +111,7 @@ func TestHarnessProfileHasNoFallback(t *testing.T) {
 }
 
 // Rule 19: the variables of Antigravity's and Cursor's homes, keys and browser come only from the
-// client's launch, and agent_environment refuses their prefixes.
+// runner's launch, and agent_environment refuses their prefixes.
 func TestRefusedHarnessVariables(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"AGY_HOME", "XDG_DATA_HOME", "GEMINI_API_KEY", "GEMINI_CLI_HOME", "GOOGLE_APPLICATION_CREDENTIALS",

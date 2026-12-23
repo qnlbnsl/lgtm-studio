@@ -9,7 +9,7 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
 import { FileService, RepositorySetupRead } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import {
   CloneFailureReason, PlanGoalState, ProjectKind, ProjectMergeState, ProjectService, RepositorySetupState, type ProjectSchema, type RepositorySchema,
 } from '@lgtm/api/projects';
@@ -25,10 +25,10 @@ type ProjectRecord = MessageInitShape<typeof ProjectSchema>;
 type AgentRecord = MessageInitShape<typeof AgentSchema>;
 type RepositoryRecord = MessageInitShape<typeof RepositorySchema>;
 const exact = { exact: true };
-const machine = { id: 'page-machine', name: 'Page machine', state: ClientState.ONLINE, agentLimit: 6, workspace: '/checkouts' };
-const other = { id: 'other-machine', name: 'Other machine', state: ClientState.ONLINE, agentLimit: 6, workspace: '/work' };
-const mainFolder = { id: 'folder-a', clientId: machine.id, resolvedPath: '/checkouts/shop' };
-const otherFolder = { id: 'folder-b', clientId: other.id, resolvedPath: '/work/shop' };
+const machine = { id: 'page-machine', name: 'Page machine', state: RunnerState.ONLINE, agentLimit: 6, workspace: '/checkouts' };
+const other = { id: 'other-machine', name: 'Other machine', state: RunnerState.ONLINE, agentLimit: 6, workspace: '/work' };
+const mainFolder = { id: 'folder-a', runnerId: machine.id, resolvedPath: '/checkouts/shop' };
+const otherFolder = { id: 'folder-b', runnerId: other.id, resolvedPath: '/work/shop' };
 const repository: RepositoryRecord = { id: 'page-repository', name: 'Shop', mainBranch: 'main', remote: 'github.com/acme/shop', folders: [mainFolder, otherFolder] };
 const planned: RepositoryRecord = {
   ...repository,
@@ -40,9 +40,9 @@ const planned: RepositoryRecord = {
 };
 const repoProject: ProjectRecord = {
   id: 'repo-project', kind: ProjectKind.REPOSITORY, name: repository.name!, goal: 'Read the repository.', repositoryId: repository.id!,
-  folderId: mainFolder.id, clientId: machine.id, leadAgentId: 'repo-agent',
+  folderId: mainFolder.id, runnerId: machine.id, leadAgentId: 'repo-agent',
 };
-const work = { repositoryId: repository.id!, folderId: mainFolder.id, clientId: machine.id, kind: ProjectKind.WORK, mergeTarget: 'main' };
+const work = { repositoryId: repository.id!, folderId: mainFolder.id, runnerId: machine.id, kind: ProjectKind.WORK, mergeTarget: 'main' };
 const searchProject: ProjectRecord = {
   ...work, id: 'search-project', name: 'Search page', goal: 'Add a search page.', leadAgentId: 'search-lead', branch: 'lgtm/search-page-a1b2c3',
   startedByAgentId: 'repo-agent',
@@ -58,7 +58,7 @@ const docsProject: ProjectRecord = {
 };
 const started = timestampFromMs(Date.UTC(2026, 11, 1, 8));
 const agent = (id: string, project: ProjectRecord, role: AgentRole, more: Partial<Omit<AgentRecord, '$typeName'>> = {}): AgentRecord => ({
-  id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId: project.id!, clientId: machine.id,
+  id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId: project.id!, runnerId: machine.id,
   harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, startedAt: started, ...more,
 });
 const repoAgent = agent('repo-agent', repoProject, AgentRole.REPOSITORY_AGENT, { holdsFolder: true });
@@ -103,8 +103,8 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SignInService.typeName, ...(setup.enabled ? [FileService.typeName] : [])],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine, other] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine, other] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -198,15 +198,15 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
   const call = peer.createProject.calls[0]!;
   expect(call.body).toMatchObject({
-    kind: ProjectKind.REPOSITORY, repositoryId: repository.id, clientId: other.id, harness: 'claude', signInId: otherClaude.signIn.id,
+    kind: ProjectKind.REPOSITORY, repositoryId: repository.id, runnerId: other.id, harness: 'claude', signInId: otherClaude.signIn.id,
     goal: 'Read the repository and tell me how it is tested.', modelId: 'opus', effortId: 'low', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
   });
   expect(call.requestKey, 'The start carries a request key.').toMatch(/^[0-9a-f]{32}$/);
   call.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
-  const startedProject = { ...repoProject, clientId: other.id, folderId: otherFolder.id };
+  const startedProject = { ...repoProject, runnerId: other.id, folderId: otherFolder.id };
   peer.projects.attempts.at(-1)!.send({ change: { case: 'saved', value: startedProject } });
   peer.agents.attempts.at(-1)!.send({ change: { case: 'saved', value: {
-    ...repoAgent, clientId: other.id, signInId: otherClaude.signIn.id, state: AgentState.WORKING,
+    ...repoAgent, runnerId: other.id, signInId: otherClaude.signIn.id, state: AgentState.WORKING,
   } } });
 
   await expect(column.getByLabel('Run on', exact), 'The start settings leave once the agent exists.').toHaveCount(0);
@@ -243,7 +243,7 @@ pageTest.describe('a set-up whose repository agent was refused', () => {
   pageTest.use({
     repositories: [{
       ...repository, folders: [mainFolder], tracked: true, cloneLink: 'git@github.com:acme/shop.git',
-      setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.AGENT_REFUSED, startedAt: started },
+      setup: { runnerId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.AGENT_REFUSED, startedAt: started },
     }],
   });
   pageTest('shows its reason above the start of the repository agent', async ({ page, peer }, info) => {

@@ -39,7 +39,7 @@ func TestBrowserTool(t *testing.T) {
 	}
 }
 
-func TestBrowserToolDoesNotWaitForDisconnectedClient(t *testing.T) {
+func TestBrowserToolDoesNotWaitForDisconnectedRunner(t *testing.T) {
 	t.Parallel()
 	k := &keeper{}
 	req, refusal := toolRequest(browserTabTool, json.RawMessage(`{"action":"read"}`))

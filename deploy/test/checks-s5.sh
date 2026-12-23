@@ -502,7 +502,7 @@ s5_trusted_git_entry() {
         (( (8#$permissions & 022) == 0 ))
 }
 
-# Walk each component as the client's checkout inspection does, including link targets.
+# Walk each component as the runner's checkout inspection does, including link targets.
 s5_trusted_git_executable() {
     local pending=${1#/} path=/ next part target links=0
     s5_trusted_git_entry / || return 1
@@ -545,16 +545,16 @@ s5_smoke_git_dir() (
     printf '%s\n' "$tool_path"
 )
 
-# Prepare the environment array used by the smoke scripts for each client process.
-s5_client_environment() {
+# Prepare the environment array used by the smoke scripts for each runner process.
+s5_runner_environment() {
     local state=$1 area tool_path
     if ! tool_path=$(s5_smoke_git_dir); then
         printf '%s\n' 'The smoke check requires a trusted Git-only directory.'
         return 1
     fi
-    area=$(mktemp -d "$scratch/client-env.XXXXXXXX" 2>/dev/null) &&
+    area=$(mktemp -d "$scratch/runner-env.XXXXXXXX" 2>/dev/null) &&
         mkdir -p -- "$area"/{home,config/claude,config/codex,tmp} 2>/dev/null || {
-        printf '%s\n' 'The private client environment could not be prepared.'
+        printf '%s\n' 'The private runner environment could not be prepared.'
         return 1
     }
 
@@ -562,7 +562,7 @@ s5_client_environment() {
         "HOME=$area/home" "XDG_CONFIG_HOME=$area/config"
         "CLAUDE_CONFIG_DIR=$area/config/claude" "CODEX_HOME=$area/config/codex"
         "TMPDIR=$area/tmp" "PATH=$tool_path" "LC_ALL=C" "GIT_CONFIG_NOSYSTEM=1"
-        "LGTM_RUNNER_STATE_DIR=$state"
+        "${runner_state_variable:-LGTM_RUNNER_STATE_DIR}=$state"
     )
 }
 

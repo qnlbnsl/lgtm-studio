@@ -6,10 +6,10 @@ import * as interactive from '../src/server/interactive';
 
 test('only the agent’s own proven machine and harness enable a run mode change', () => {
   expect(typeof interactive.canChangeRunMode).toBe('function');
-  const agent = create(AgentSchema, { clientId: 'studio', harness: 'claude', state: AgentState.IDLE });
-  const available = create(HarnessChoiceSchema, { clientId: agent.clientId, harness: agent.harness, interactiveSupport: InteractiveSupport.AVAILABLE });
+  const agent = create(AgentSchema, { runnerId: 'studio', harness: 'claude', state: AgentState.IDLE });
+  const available = create(HarnessChoiceSchema, { runnerId: agent.runnerId, harness: agent.harness, interactiveSupport: InteractiveSupport.AVAILABLE });
   expect(interactive.canChangeRunMode(agent, [available])).toBe(true);
-  expect(interactive.canChangeRunMode(agent, [{ ...available, clientId: 'field' }, { ...available, harness: 'codex' }])).toBe(false);
+  expect(interactive.canChangeRunMode(agent, [{ ...available, runnerId: 'field' }, { ...available, harness: 'codex' }])).toBe(false);
   expect(interactive.canChangeRunMode(agent, [{ ...available, interactiveSupport: InteractiveSupport.MACHINE_UNSUPPORTED }])).toBe(false);
   expect(interactive.canChangeRunMode({ ...agent, runMode: RunMode.INTERACTIVE }, [available])).toBe(true);
   expect(interactive.canChangeRunMode({ ...agent, runModeChange: RunModeChangeState.CHANGING }, [available])).toBe(false);

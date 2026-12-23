@@ -34,7 +34,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	defer cancelBuild()
 	build := exec.CommandContext(buildCtx, "go", "build", "-buildvcs=false", "-o", binaryPath, "../../cmd/lgtm-runner")
 	if build.Run() != nil {
-		t.Fatal("could not build the client command")
+		t.Fatal("could not build the runner command")
 	}
 
 	for _, name := range []string{"invalid counter", "invalid required event", "verified revision refusal"} {
@@ -66,7 +66,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 							return err
 						}
 						if frame.GetEvent() != nil || frame.GetCommandResult() != nil {
-							t.Error("the client sent an event or command result for a damaged required history")
+							t.Error("the runner sent an event or command result for a damaged required history")
 							break
 						}
 					}
@@ -116,14 +116,14 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				count := 0
 				for _, line := range appLogs(t, stderr) {
 					message := strings.ToLower(line.Message)
-					if strings.Contains(message, "compatible") && strings.Contains(message, "client") &&
+					if strings.Contains(message, "compatible") && strings.Contains(message, "runner") &&
 						(strings.Contains(message, "install") || strings.Contains(message, "upgrade")) &&
 						(strings.Contains(message, "saved") || strings.Contains(message, "existing")) && strings.Contains(message, "state") {
 						count++
 					}
 				}
 				if count != 1 {
-					t.Errorf("the process emitted %d instructions to install a compatible client with saved state, want one", count)
+					t.Errorf("the process emitted %d instructions to install a compatible runner with saved state, want one", count)
 				}
 			} else {
 				requireAppRecoveryInstruction(t, stderr)
@@ -152,7 +152,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		reports := make(chan error, 1)
 		p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) (peerErr error) {
 			if opens.Add(1) != 1 {
-				return errors.New("the client made an unexpected second connection")
+				return errors.New("the runner made an unexpected second connection")
 			}
 			observed := false
 			defer func() {
@@ -210,7 +210,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if cmd.Start() != nil {
-			t.Fatal("could not start the client command")
+			t.Fatal("could not start the runner command")
 		}
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
@@ -246,16 +246,16 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		err := <-done
 		waited = true
 		if err != nil {
-			t.Fatal("the recreated client did not exit cleanly after termination")
+			t.Fatal("the recreated runner did not exit cleanly after termination")
 		}
 		p.checkRedaction(t, stdout.String()+stderr.String(), key)
 		for _, line := range appLogs(t, &stderr) {
 			if line.Msg == "link_stopped" {
-				t.Error("the recreated client emitted a history-stop diagnostic")
+				t.Error("the recreated runner emitted a history-stop diagnostic")
 			}
 		}
 		if !bytes.Equal(identity, appFile(t, paths.Identity)) || !bytes.Equal(key, appFile(t, paths.Key)) {
-			t.Error("the recreated client changed the saved enrollment")
+			t.Error("the recreated runner changed the saved enrollment")
 		}
 		folder := appFolder(t, opts.StateDir)
 		defer closeAppFolder(t, folder)
@@ -292,7 +292,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				}
 				stdout, stderr, status := runRecoveryProcess(t, binaryPath, opts)
 				p.checkRedaction(t, stdout.String()+stderr.String(), key)
-				record := oneAppLog(t, appLogs(t, stderr), "client_start_failed", "")
+				record := oneAppLog(t, appLogs(t, stderr), "runner_start_failed", "")
 				if status != 1 || record.Level != "ERROR" || opens.Load() != 0 {
 					t.Fatal("unusable enrollment did not prevent history startup and transport")
 				}
@@ -333,7 +333,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			}
 		}
 		failure := oneAppLog(t, lines, "link_stopped", "store_failed")
-		if failure.Level != "ERROR" || failure.Message != "Could not use client.db." {
+		if failure.Level != "ERROR" || failure.Message != "Could not use runner.db." {
 			t.Error("the process did not report a plain store failure")
 		}
 		if err := os.Chmod(paths.Store, 0o600); err != nil {
@@ -397,7 +397,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 					select {
 					case results <- result:
 					default:
-						return errors.New("the client sent duplicate restart results")
+						return errors.New("the runner sent duplicate restart results")
 					}
 				}
 			}
@@ -429,7 +429,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				t.Error("the restart result did not have the expected outcome and watermark")
 			}
 		default:
-			t.Error("the client exited without handing off its restart result")
+			t.Error("the runner exited without handing off its restart result")
 		}
 
 		db, err := statetest.Bolt(t, paths.Store, bolt.Options{ReadOnly: true})
@@ -472,7 +472,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				release()
 				closeAppFolder(t, folder)
 			})
-			opts.Logger.Error("link_stopped", "message", "Restore the original client.db history or remove this machine and enroll again with fresh state.")
+			opts.Logger.Error("link_stopped", "message", "Restore the original runner.db history or remove this machine and enroll again with fresh state.")
 			return link.RunRecoveryStop, nil
 		})
 		if status := Run(appContext(t), opts); status != 0 {
@@ -492,13 +492,13 @@ func runRecoveryProcess(t *testing.T, binaryPath string, opts Options) (*bytes.B
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		t.Error("the client did not exit before the fixture deadline")
+		t.Error("the runner did not exit before the fixture deadline")
 	}
 	status := 0
 	if err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
-			t.Fatal("could not launch or wait for the client command")
+			t.Fatal("could not launch or wait for the runner command")
 		}
 		status = exit.ExitCode()
 	}
@@ -532,7 +532,7 @@ func requireAppRecoveryInstruction(t *testing.T, log *bytes.Buffer) {
 
 func appRecoveryInstruction(text string) bool {
 	text = strings.ToLower(text)
-	return strings.Contains(text, "client.db") &&
+	return strings.Contains(text, "runner.db") &&
 		(strings.Contains(text, "restor") || strings.Contains(text, "recover")) &&
 		(strings.Contains(text, "histor") || strings.Contains(text, "original") || strings.Contains(text, "backup")) &&
 		strings.Contains(text, "remov") && strings.Contains(text, "enroll") &&

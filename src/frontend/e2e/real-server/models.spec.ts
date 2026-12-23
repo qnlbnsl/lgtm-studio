@@ -71,7 +71,7 @@ async function noOverflow(page: Page, region?: Locator) {
   if (region) expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 }
 
-// One real server and client serve both walks. Every project has its own durable policy.
+// One real server and runner serve both walks. Every project has its own durable policy.
 for (const width of [1440, 390]) {
   test(`Models saves the first run, resolves scopes and launches one Git writer at ${width} pixels`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
@@ -136,7 +136,7 @@ for (const width of [1440, 390]) {
     const workerCall = (marker: string) => ({ call: { tool: 'start_worker', result: marker, arguments: { role: 'builder', task: 'Inspect the model scope.', work_area: 'backend', complexity: 'low', complexity_reason: 'A bounded inspection.', read_only_boundary: true, required_capabilities: ['read_only_scouting'], permission_level: 'read_only', in_lead_checkout: true } } });
     await plan(page.request, { turns: [[text('The lead is ready.')], ...[`project-${width}`, `fallback-${width}-one`, `fallback-${width}-two`].map((marker) => [wait(marker), workerCall(marker)])] });
     const created = await rpc(page, 'ProjectService', 'CreateProject', {
-      clientId: context.machine, repositoryId: context.repository, goal: `Models scope walk ${width}.`, permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING',
+      runnerId: context.machine, repositoryId: context.repository, goal: `Models scope walk ${width}.`, permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING',
     });
     const project = created.projectId as string;
     const lead = created.leadAgentId as string;
@@ -267,7 +267,7 @@ test('a repository lead can choose an exact model only with the owner’s record
     [{ call: { tool: 'start_project', result: 'granted-project', arguments_file: 'granted-project-arguments' } }],
   ] });
   const repositoryProject = await rpc(page, 'ProjectService', 'CreateProject', {
-    clientId: context.machine, repositoryId: context.repository, goal: 'Coordinate the repository.',
+    runnerId: context.machine, repositoryId: context.repository, goal: 'Coordinate the repository.',
     kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING',
   });
   const lead = repositoryProject.leadAgentId as string;

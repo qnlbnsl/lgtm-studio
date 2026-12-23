@@ -36,7 +36,7 @@ func (r leadSettingsRow) settings() *webv1.ProjectSettings {
 	if r == (leadSettingsRow{}) {
 		return nil
 	}
-	settings := &webv1.ProjectSettings{NewAgentsClientId: r.machine}
+	settings := &webv1.ProjectSettings{NewAgentsRunnerId: r.machine}
 	if r.plan != 0 || r.planGranted {
 		settings.LeadMayPlan = &webv1.LeadGrant{Setting: webv1.LeadGrantSetting(r.plan), Granted: r.planGranted}
 	}
@@ -63,7 +63,7 @@ func (s *Service) SetProjectSettings(ctx context.Context, req *connect.Request[w
 	}
 	settings := msg.GetSettings()
 	if !validGrantSetting(settings.GetLeadMayPlan()) || !validGrantSetting(settings.GetLeadMayStart()) ||
-		settings.NewAgentsClientId != nil && !projectID.MatchString(settings.GetNewAgentsClientId()) ||
+		settings.NewAgentsRunnerId != nil && !projectID.MatchString(settings.GetNewAgentsRunnerId()) ||
 		!validProjectSettings(settings) {
 		return nil, projectError(connect.CodeInvalidArgument, "The project's settings are invalid.")
 	}
@@ -105,8 +105,8 @@ func (s *Service) setLeadSettings(ctx context.Context, tx *store.Tx, id string, 
 	if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 		return nil, err
 	}
-	if settings.NewAgentsClientId != nil {
-		machine, err := s.registry.Get(ctx, tx, settings.GetNewAgentsClientId())
+	if settings.NewAgentsRunnerId != nil {
+		machine, err := s.registry.Get(ctx, tx, settings.GetNewAgentsRunnerId())
 		if errors.Is(err, machines.ErrNoMachine) || err == nil && machine.Approval != machines.ApprovalApproved {
 			return nil, errNewAgentsMachine
 		}
@@ -117,7 +117,7 @@ func (s *Service) setLeadSettings(ctx context.Context, tx *store.Tx, id string, 
 	if _, err := tx.Exec(ctx, `
 UPDATE projects SET new_agents_machine_id = $2, lead_may_plan = $3, lead_may_plan_granted = $4,
     lead_may_start = $5, lead_may_start_granted = $6
-WHERE id = $1`, id, settings.NewAgentsClientId,
+WHERE id = $1`, id, settings.NewAgentsRunnerId,
 		int16(settings.GetLeadMayPlan().GetSetting()), settings.GetLeadMayPlan().GetGranted(),
 		int16(settings.GetLeadMayStart().GetSetting()), settings.GetLeadMayStart().GetGranted()); err != nil {
 		return nil, err

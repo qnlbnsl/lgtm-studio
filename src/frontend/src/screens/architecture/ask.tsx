@@ -61,8 +61,8 @@ interface ChatPanelProps {
   repositoryId: string;
   /** The dedicated conversation. Empty before the first agent step or question. */
   chatId: string;
-  /** The client that runs the agent: the client of the graph's checkout. */
-  clientName: string;
+  /** The runner that runs the agent: the runner of the graph's checkout. */
+  runnerName: string;
   account: AccountView;
   /** The question that waits for an account, before the conversation exists. */
   draft: string;
@@ -77,7 +77,7 @@ interface ChatPanelProps {
 }
 
 /** The dedicated conversation with its question field, or the account choice before it exists. */
-export function ChatPanel({ s, scope, repositoryId, chatId, clientName, account, draft, busy, error, onFirst, onClose, about, onAsk, onForget }: ChatPanelProps) {
+export function ChatPanel({ s, scope, repositoryId, chatId, runnerName, account, draft, busy, error, onFirst, onClose, about, onAsk, onForget }: ChatPanelProps) {
   const [chat, setChat] = useState<Chat>();
   const [failed, setFailed] = useState('');
   const [turn, setTurn] = useState(0);
@@ -110,7 +110,7 @@ export function ChatPanel({ s, scope, repositoryId, chatId, clientName, account,
   </header>;
   if (!chatId) return <aside class="arch-chat" aria-label={t('architecture.ask.chat_title')}>
     {head}
-    <FirstQuestion clientName={clientName} account={account} draft={draft} busy={busy} error={error} onFirst={onFirst} />
+    <FirstQuestion runnerName={runnerName} account={account} draft={draft} busy={busy} error={error} onFirst={onFirst} />
   </aside>;
   return <aside class="arch-chat" aria-label={t('architecture.ask.chat_title')}>
     {head}
@@ -121,13 +121,13 @@ export function ChatPanel({ s, scope, repositoryId, chatId, clientName, account,
   </aside>;
 }
 
-function FirstQuestion({ clientName, account, draft, busy, error, onFirst }: Pick<ChatPanelProps, 'clientName' | 'account' | 'draft' | 'busy' | 'error' | 'onFirst'>) {
+function FirstQuestion({ runnerName, account, draft, busy, error, onFirst }: Pick<ChatPanelProps, 'runnerName' | 'account' | 'draft' | 'busy' | 'error' | 'onFirst'>) {
   const [text, setText] = useState(draft);
   useEffect(() => { if (draft) setText(draft); }, [draft]);
   const tooLong = bytes(text) > QUESTION_BYTES;
   const ready = account.valid && !!text.trim() && !tooLong && !busy;
   return <form class="arch-first" onSubmit={(e) => { e.preventDefault(); if (ready) onFirst(text.trim()); }}>
-    <p>{t('architecture.ask.first_what', { client: clientName || t('architecture.words.the_client') })}</p>
+    <p>{t('architecture.ask.first_what', { runner: runnerName || t('architecture.words.the_runner') })}</p>
     <p class="muted">{t('architecture.ask.first_cost')}</p>
     <AccountFields view={account} disabled={busy} />
     <label class="field">

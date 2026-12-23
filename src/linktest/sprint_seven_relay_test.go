@@ -17,7 +17,7 @@ import (
 )
 
 // The relay of the paired checks forwards the two calls beside the stream of revision 4 to the
-// server, with the client's connection token, and keeps each call for the checks of sprint 7.
+// server, with the runner's connection token, and keeps each call for the checks of sprint 7.
 // Before sprint 7 the relay answered both calls itself with `unimplemented`, through its embedded
 // handler. The server answers `unimplemented` too while no part registers for a call, so the
 // checks of earlier sprints see the same code.
@@ -121,7 +121,7 @@ func (p *sprintSevenSidePeer) CallTool(_ context.Context, call *connect.Request[
 }
 
 // TestSprintSevenRelaySideCalls proves that the relay of the paired checks forwards both calls
-// beside the stream with the client's token, returns the server's answer and code, and keeps each
+// beside the stream with the runner's token, returns the server's answer and code, and keeps each
 // call. It needs no database.
 func TestSprintSevenRelaySideCalls(t *testing.T) {
 	t.Parallel()

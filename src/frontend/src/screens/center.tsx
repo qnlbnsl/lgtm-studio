@@ -764,9 +764,9 @@ function ServerFullRuns({ repositoryId }: { repositoryId: string }) {
 /** The repository's remote and the folders where it lives, and on a server that runs agents, the worktrees of its agents. */
 function Checkouts({ s, r, project }: { s: State; r: Repo; project?: Project | undefined }) {
   const repositoryMode = s.server.repositoryMode;
-  const every = repositoryMode ? r.folderRecords ?? [] : Object.entries(r.folders).map(([clientId, resolvedPath]) => ({ id: clientId, clientId, resolvedPath }));
+  const every = repositoryMode ? r.folderRecords ?? [] : Object.entries(r.folders).map(([runnerId, resolvedPath]) => ({ id: runnerId, runnerId, resolvedPath }));
   // Filtered, only the folder of the project's own checkout is listed.
-  const folders = !project ? every : every.filter((f) => repositoryMode ? f.id === projectRecord(project.id)?.folderId : f.clientId === project.machine);
+  const folders = !project ? every : every.filter((f) => repositoryMode ? f.id === projectRecord(project.id)?.folderId : f.runnerId === project.machine);
   // The main checkout is the folder of the repository's own project, which its agent holds.
   const agent = s.server.agentMode ? repositoryAgentOf(s, r.id) : undefined;
   const mainFolder = agent ? projectRecord(agent.project)?.folderId : undefined;
@@ -776,10 +776,10 @@ function Checkouts({ s, r, project }: { s: State; r: Repo; project?: Project | u
   return <Widget title={t('center.checkouts.checkouts')} to="/machines" wide>
     <dl class="cc-pairs" style={repositoryMode ? { gridTemplateColumns: 'fit-content(40%) minmax(0, 1fr)', overflowWrap: 'anywhere' } : undefined}>
       <dt>{t('center.checkouts.remote')}</dt><dd class={valueClass}>{origin}</dd>
-      {folders.map(({ id, clientId, resolvedPath }) => {
-        const mc = machineOf(s, clientId);
+      {folders.map(({ id, runnerId, resolvedPath }) => {
+        const mc = machineOf(s, runnerId);
         return [
-          <dt key={id}>{mc?.name || clientId}</dt>,
+          <dt key={id}>{mc?.name || runnerId}</dt>,
           <dd key={id + 'f'}><span class={valueClass}>{resolvedPath}</span>{!repositoryMode && mc && mc.status !== 'online' && <span class="muted"> · {mc.status === 'offline' ? t('center.checkouts.offline') : t('center.checkouts.pairing')}</span>}
             {id === mainFolder && <> <span class="tag">{t('repositories.page.main_checkout')}</span></>}</dd>,
         ];
@@ -798,7 +798,7 @@ function worktreesOf(s: State, keep: (agent: Agent) => boolean) {
     const place = placeOf(agent);
     if (!place.worktreePath) return [];
     const project = agent.role === 'repository-agent' ? byId(s.repos, String(agent.repo))?.name ?? '' : byId(s.projects, agent.project)?.name ?? '';
-    return [{ agent, place, project, machine: machineOf(s, place.clientId)?.name || place.clientId }];
+    return [{ agent, place, project, machine: machineOf(s, place.runnerId)?.name || place.runnerId }];
   }).sort((a, b) => a.machine.localeCompare(b.machine) || a.place.worktreePath!.localeCompare(b.place.worktreePath!));
 }
 

@@ -11,7 +11,7 @@ import (
 )
 
 // The paired checks of sprint C of stage 1, part 3: review rounds and stuck statements. They run on
-// the fixture of sprint A: the real server and the real client against a real PostgreSQL, with the
+// the fixture of sprint A: the real server and the real runner against a real PostgreSQL, with the
 // stand-in for the harness and a real Git. The fixture supplies synthetic accounts for a lead and an independent reviewer.
 //
 // The stand-in needs nothing new for sprint C. It calls any tool by its name, so it calls

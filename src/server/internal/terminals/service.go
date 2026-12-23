@@ -838,7 +838,7 @@ func machineError(failure *linkv1.CallError) error {
 		return refuse(connect.CodeNotFound, sentenceNoCheckout)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED:
 		// The attached folder at the path is gone, is not a Git repository or holds another
-		// repository, and the client's sentence says which (issue 2033).
+		// repository, and the runner's sentence says which (issue 2033).
 		return refuse(connect.CodeFailedPrecondition, foldertarget.Sentence(failure.GetDetail(), sentenceMachine))
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
 		return refuse(connect.CodeResourceExhausted, sentenceTooMany)
@@ -931,7 +931,7 @@ func (s *Service) UploadTerminalImage(ctx context.Context, req *connect.Request[
 	}
 	name := result.Reply.GetTerminalImage().GetPath()
 	if name == "" || len(name) > 2048 {
-		return nil, refuse(connect.CodeFailedPrecondition, "The machine could not store this image. Check the client version and the space available for this session.")
+		return nil, refuse(connect.CodeFailedPrecondition, "The machine could not store this image. Check the runner version and the space available for this session.")
 	}
 	return connect.NewResponse(&lgtmv1.UploadTerminalImageResponse{Path: name}), nil
 }

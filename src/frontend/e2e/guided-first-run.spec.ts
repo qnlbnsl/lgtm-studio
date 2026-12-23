@@ -14,7 +14,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
-import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema } from '@lgtm/api/clients';
+import { RunnerService, RunnerState, type ApproveRunnerRequest, type RunnerSchema } from '@lgtm/api/runners';
 import { ConnectionService, GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { ProjectService, RepositorySetupState, CloneFailureReason, type SetUpRepositoryRequest } from '@lgtm/api/projects';
@@ -495,7 +495,7 @@ guidedTest('the sample clones a link without an agent, and Done says that its ag
 
 for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace/saved'], ['GitHub', ''], ['GitHub', '/workspace/saved']] as const) {
   guidedTest(`on a server, ${tab} clones without an agent into ${workspaceFolder || 'the machine workspace'}`, async ({ page, web }) => {
-    const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, workspace: '~/studio-test' };
+    const machine = { id: 'machine', name: 'Build machine', state: RunnerState.ONLINE, workspace: '~/studio-test' };
     const destination = workspaceFolder || machine.workspace;
     const resolvedRoot = workspaceFolder || '/work/studio-test';
     const tracked = { id: 'infra', name: 'infra', mainBranch: '', tracked: true, cloneLink: 'https://github.com/acme/infra.git', folders: [], letters: 'IN' };
@@ -510,8 +510,8 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, ConnectionService.typeName] }));
       repositories.register(router);
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
@@ -525,7 +525,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       // Exercise the same clone with and without a usable sign-in.
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: workspaceFolder ? [{
-          id: 'choice', clientId: machine.id, harness: 'codex', result: { case: 'description', value: { signedIn: true } },
+          id: 'choice', runnerId: machine.id, harness: 'codex', result: { case: 'description', value: { signedIn: true } },
         }] : [] } } };
         await untilAborted(signal);
       });
@@ -603,13 +603,13 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await expect.poll(() => setUps.length).toBe(1);
       const [sent] = setUps;
       expect(sent!.parentFolder).toBeUndefined();
-      expect({ repositoryId: sent!.repositoryId, clientId: sent!.clientId }).toEqual({ repositoryId: tracked.id, clientId: machine.id });
+      expect({ repositoryId: sent!.repositoryId, runnerId: sent!.runnerId }).toEqual({ repositoryId: tracked.id, runnerId: machine.id });
       expect({ harness: sent!.harness, modelId: sent!.modelId, effortId: sent!.effortId, permissionLevel: sent!.permissionLevel })
         .toEqual({ harness: undefined, modelId: undefined, effortId: undefined, permissionLevel: undefined });
 
       // The clone's folder arrives on the watch, and Done shows the repository cloned without an agent.
       repositories.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...tracked, mainBranch: 'main',
-        folders: [{ id: 'infra-folder', clientId: machine.id, resolvedPath: `${resolvedRoot}/infra` }] } }, position: { value: 2n } });
+        folders: [{ id: 'infra-folder', runnerId: machine.id, resolvedPath: `${resolvedRoot}/infra` }] } }, position: { value: 2n } });
       await expect(infra).toContainText('Cloned');
       if (batch) {
         await expect.poll(() => setUps.map((r) => r.repositoryId)).toEqual(['infra', 'tools']);
@@ -618,7 +618,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
           if (!index) continue;
           await expect.poll(() => setUps[index]?.repositoryId).toBe(repo.id);
           repositories.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...repo,
-            setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.CLONE_FAILED },
+            setup: { runnerId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.CLONE_FAILED },
           } }, position: { value: BigInt(index + 2) } });
         }
         await expect(done.getByRole('alert')).toHaveCount(3);
@@ -635,26 +635,26 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
 }
 
 guidedTest('on a server, Agents shows the reported agents, approves the hosting computer and marks the rest as coming soon', async ({ page, web }, info) => {
-  const pendingHost = { id: 'host', name: 'buildserver', state: ClientState.WAITING_FOR_APPROVAL, hostsServer: true, tokenId: 'token-host' };
-  const laptop = { id: 'laptop', name: 'laptop', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'token-laptop' };
-  const host: MessageInitShape<typeof ClientSchema> = {
-    id: pendingHost.id, name: 'Buildserver', state: ClientState.ONLINE, hostsServer: true, workspace: '~/studio-test', os: 'Linux',
+  const pendingHost = { id: 'host', name: 'buildserver', state: RunnerState.WAITING_FOR_APPROVAL, hostsServer: true, tokenId: 'token-host' };
+  const laptop = { id: 'laptop', name: 'laptop', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'token-laptop' };
+  const host: MessageInitShape<typeof RunnerSchema> = {
+    id: pendingHost.id, name: 'Buildserver', state: RunnerState.ONLINE, hostsServer: true, workspace: '~/studio-test', os: 'Linux',
     agentLimit: 4, harnessesScanned: true, harnesses: [
       { harness: 'claude', version: '2.1.331', path: '/usr/local/bin/claude' },
       { harness: 'codex', version: '0.172.0', path: '/usr/local/bin/codex' },
       { harness: 'cursor', version: '2026.11.22', path: '/usr/local/bin/cursor-agent' },
     ],
   };
-  const approvals: ApproveClientRequest[] = [];
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const approvals: ApproveRunnerRequest[] = [];
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, SignInService.typeName, HarnessSettingsService.typeName] }));
     clients.register(router);
-    router.rpc(ClientService.method.approveClient, (body) => {
+    router.rpc(RunnerService.method.approveRunner, (body) => {
       approvals.push(body);
       const client = body.id === host.id ? { ...host, name: body.name }
-        : { id: body.id, name: body.name, state: ClientState.OFFLINE, agentLimit: 4 };
+        : { id: body.id, name: body.name, state: RunnerState.OFFLINE, agentLimit: 4 };
       clients.attempts.at(-1)!.send({ change: { case: 'saved', value: client } });
       return { client };
     });
@@ -675,15 +675,15 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     // server works for it on the hosting computer.
     router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { choices: [
-        { id: 'host-claude', clientId: host.id, harness: 'claude', result: { case: 'description', value: { adapterVersion: '0.113.0', signedIn: true } } },
-        { id: 'host-codex', clientId: host.id, harness: 'codex', result: { case: 'failure', value: HarnessDescriptionFailure.OTHER } },
+        { id: 'host-claude', runnerId: host.id, harness: 'claude', result: { case: 'description', value: { adapterVersion: '0.113.0', signedIn: true } } },
+        { id: 'host-codex', runnerId: host.id, harness: 'codex', result: { case: 'failure', value: HarnessDescriptionFailure.OTHER } },
       ] } } };
       await untilAborted(signal);
     });
     router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { signIns: [
         { id: 'cursor-work', harness: 'cursor', name: 'Cursor work', enabled: true, kind: SignInKind.KEY,
-          machines: [{ clientId: host.id!, state: SignInMachineState.WORKS }] },
+          machines: [{ runnerId: host.id!, state: SignInMachineState.WORKS }] },
       ] } } };
       await untilAborted(signal);
     });
@@ -704,7 +704,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
     await page.goto(web + '/#/setup');
     await expect.poll(() => clients.attempts.length).toBeGreaterThan(0);
-    clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [pendingHost, laptop] } } });
+    clients.attempts.at(-1)!.send({ change: { case: 'all', value: { runners: [pendingHost, laptop] } } });
     await startSetup(page);
     if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 5', exact)).toBeVisible();
     else await expect(page.getByText('Step 1 of 5 · Agents', exact)).toBeVisible();
@@ -835,7 +835,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
   }
 });
 
-guidedTest('onboarding retries the refused registry account on its original client', async ({ page, web }) => {
+guidedTest('onboarding retries the refused registry account on its original runner', async ({ page, web }) => {
   const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, SignInService.typeName] }));
@@ -859,15 +859,15 @@ guidedTest('onboarding retries the refused registry account on its original clie
       yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } };
       await untilAborted(signal);
     });
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [{ id: 'remote', name: 'Remote', state: ClientState.ONLINE,
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [{ id: 'remote', name: 'Remote', state: RunnerState.ONLINE,
         agentLimit: 1, harnessesScanned: true }] } } };
       await untilAborted(signal);
     });
     router.rpc(SignInService.method.listRegistryAgents, () => ({ agents: [{ id: 'cursor', name: 'Cursor', version: '1' }] }));
     router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { signIns: [{ id: 'first-account', registryId: 'cursor', harness: 'cursor',
-        name: 'Cursor', enabled: true, kind: SignInKind.SUBSCRIPTION, attempt: { id: 'attempt', clientId: 'remote',
+        name: 'Cursor', enabled: true, kind: SignInKind.SUBSCRIPTION, attempt: { id: 'attempt', runnerId: 'remote',
           state: SignInAttemptState.FAILED, errorMessage: 'The agent could not complete its login method.' } }] } } };
       await untilAborted(signal);
     });

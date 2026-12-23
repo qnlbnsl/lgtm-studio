@@ -12,7 +12,7 @@ import (
 type release [3]int
 
 // Leave room to increment a component for an exclusive upper bound, even
-// when the client runs on a machine with 32-bit integers.
+// when the runner runs on a machine with 32-bit integers.
 const componentDigits = 9
 
 func parseRelease(s string) (v release, precision int, ok bool) {

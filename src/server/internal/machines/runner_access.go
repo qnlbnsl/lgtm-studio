@@ -19,11 +19,11 @@ import (
 	"time"
 )
 
-const clientPort = "18879"
+const runnerPort = "18879"
 
-// ClientAccess binds a single private address selected on the local server.
+// RunnerAccess binds a single private address selected on the local server.
 // The persisted choice is independent of both the website and the database.
-type ClientAccess struct {
+type RunnerAccess struct {
 	mu                 sync.Mutex
 	path               string
 	addresses          func() []string
@@ -38,19 +38,19 @@ type ClientAccess struct {
 	upgrade, closed    bool
 }
 
-func NewClientAccess(folder string) *ClientAccess {
-	return &ClientAccess{
-		path: filepath.Join(folder, "client-access"),
+func NewRunnerAccess(folder string) *RunnerAccess {
+	return &RunnerAccess{
+		path: filepath.Join(folder, "runner-access"),
 		addresses: func() []string {
 			addrs, _ := net.InterfaceAddrs()
-			return clientAddresses(addrs)
+			return runnerAddresses(addrs)
 		},
 		listen:  net.Listen,
 		syncDir: syncAccessDir,
 	}
 }
 
-func clientAddresses(addrs []net.Addr) []string {
+func runnerAddresses(addrs []net.Addr) []string {
 	var addresses []string
 	for _, addr := range addrs {
 		network, ok := addr.(*net.IPNet)
@@ -59,7 +59,7 @@ func clientAddresses(addrs []net.Addr) []string {
 		}
 		ip, ok := netip.AddrFromSlice(network.IP)
 		if ok && ip.Unmap().IsPrivate() {
-			addresses = append(addresses, "https://"+net.JoinHostPort(ip.Unmap().String(), clientPort))
+			addresses = append(addresses, "https://"+net.JoinHostPort(ip.Unmap().String(), runnerPort))
 		}
 	}
 	slices.Sort(addresses)
@@ -68,13 +68,13 @@ func clientAddresses(addrs []net.Addr) []string {
 
 // Start restores only the exact choice. A disconnected interface or a busy port
 // leaves Studio usable locally, with the saved choice visible for retry or removal.
-func (a *ClientAccess) Start(ctx context.Context, clientsOnly http.Handler) error {
+func (a *RunnerAccess) Start(ctx context.Context, runnersOnly http.Handler) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !filepath.IsAbs(a.path) || a.handler != nil || a.closed {
 		return errAccessState
 	}
-	a.baseContext, a.handler = ctx, clientsOnly
+	a.baseContext, a.handler = ctx, runnersOnly
 	info, err := os.Lstat(a.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -91,7 +91,7 @@ func (a *ClientAccess) Start(ctx context.Context, clientsOnly http.Handler) erro
 		return errAccessState
 	}
 	// Upgrade the saved address from the initial preview without ever
-	// opening a cleartext socket. Existing cleartext clients must re-enroll.
+	// opening a cleartext socket. Existing cleartext runners must re-enroll.
 	a.upgrade = strings.HasPrefix(address, "http://")
 	if a.upgrade {
 		address = "https://" + strings.TrimPrefix(address, "http://")
@@ -102,14 +102,14 @@ func (a *ClientAccess) Start(ctx context.Context, clientsOnly http.Handler) erro
 
 var (
 	errRenameUnsynced      = errors.New("directory sync failed after rename")
-	errAccessSavedInactive = errors.New("The client address was written but is inactive. Access may turn on after restart. Refresh Machines and disable client access to remove the setting.")
-	errAccessOffUnsynced   = errors.New("Client access is off now, but the setting may return after a crash. Retry disabling client access.")
-	errAccessState         = errors.New("Studio could not read or save the client access setting.")
+	errAccessSavedInactive = errors.New("The runner address was written but is inactive. Access may turn on after restart. Refresh Machines and disable runner access to remove the setting.")
+	errAccessOffUnsynced   = errors.New("Runner access is off now, but the setting may return after a crash. Retry disabling runner access.")
+	errAccessState         = errors.New("Studio could not read or save the runner access setting.")
 	errAccessAddress       = errors.New("Select an available private network address on this computer.")
 	errAccessBusy          = errors.New("Studio could not listen at this address. Check the interface and port, then try again.")
 )
 
-func (a *ClientAccess) snapshot() (addresses []string, active, configured string, leaf *x509.Certificate) {
+func (a *RunnerAccess) snapshot() (addresses []string, active, configured string, leaf *x509.Certificate) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	addresses = a.addresses()
@@ -119,7 +119,7 @@ func (a *ClientAccess) snapshot() (addresses []string, active, configured string
 	return addresses, active, a.configured, leaf
 }
 
-func (a *ClientAccess) set(address string) error {
+func (a *RunnerAccess) set(address string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed || a.handler == nil {
@@ -129,12 +129,12 @@ func (a *ClientAccess) set(address string) error {
 		return a.disable()
 	}
 	if a.configured != "" && a.configured != address {
-		return errors.New("Turn off the existing client address before selecting another one.")
+		return errors.New("Turn off the existing runner address before selecting another one.")
 	}
 	return a.open(address)
 }
 
-func (a *ClientAccess) disable() error {
+func (a *RunnerAccess) disable() error {
 	if err := os.Remove(a.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errAccessState
 	}
@@ -146,7 +146,7 @@ func (a *ClientAccess) disable() error {
 	return nil
 }
 
-func (a *ClientAccess) open(address string) error {
+func (a *RunnerAccess) open(address string) error {
 	if !strings.HasPrefix(address, "https://") || !slices.Contains(a.addresses(), address) {
 		return errAccessAddress
 	}
@@ -207,7 +207,7 @@ func (a *ClientAccess) open(address string) error {
 	return nil
 }
 
-func (a *ClientAccess) saveAddress(address string) error {
+func (a *RunnerAccess) saveAddress(address string) error {
 	err := a.saveFile(a.path, []byte(address+"\n"))
 	if err == nil {
 		a.configured, a.upgrade = address, false
@@ -233,8 +233,8 @@ func (a *ClientAccess) saveAddress(address string) error {
 	}
 }
 
-func (a *ClientAccess) saveFile(path string, data []byte) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".client-access-*")
+func (a *RunnerAccess) saveFile(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".runner-access-*")
 	if err != nil {
 		return err
 	}
@@ -274,7 +274,7 @@ func syncAccessDir(path string) error {
 	return errors.Join(dir.Sync(), dir.Close())
 }
 
-func (a *ClientAccess) stop() {
+func (a *RunnerAccess) stop() {
 	if a.server != nil {
 		_ = a.server.Close()
 		// Serve may not have registered the socket yet when the owner disables access.
@@ -285,7 +285,7 @@ func (a *ClientAccess) stop() {
 
 // Shutdown refuses new invitations and drains active calls. The owner calls
 // Close after the shared deadline to interrupt any calls still running.
-func (a *ClientAccess) Shutdown(ctx context.Context) error {
+func (a *RunnerAccess) Shutdown(ctx context.Context) error {
 	a.mu.Lock()
 	a.closed = true
 	a.active, a.leaf = "", nil
@@ -298,7 +298,7 @@ func (a *ClientAccess) Shutdown(ctx context.Context) error {
 }
 
 // Close stops the listener without changing the saved choice for the next launch.
-func (a *ClientAccess) Close() {
+func (a *RunnerAccess) Close() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.closed = true

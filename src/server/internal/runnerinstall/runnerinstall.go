@@ -1,5 +1,5 @@
-// Package runnerinstall hands out the client installer and the client programs that the server's
-// image carries, so that a machine without a checkout of the repository can install the client
+// Package runnerinstall hands out the runner installer and the runner programs that the server's
+// image carries, so that a machine without a checkout of the repository can install the runner
 // (issue 1661). The files hold no secret, so they are served without a sign-in.
 package runnerinstall
 
@@ -31,7 +31,7 @@ const ScriptName = "lgtm-runner.sh"
 // ScriptSource is the installer's file in the folder, a copy of deploy/install-runner.sh.
 const ScriptSource = "install-runner.sh"
 
-// Programs names the client program of each platform that the server hands out. The installer
+// Programs names the runner program of each platform that the server hands out. The installer
 // asks for lgtm-runner-<system>-<processor>.
 var Programs = []string{"lgtm-runner-darwin-arm64", "lgtm-runner-linux-amd64", "lgtm-runner-linux-arm64"}
 
@@ -73,13 +73,13 @@ var errLink = errors.New("a symbolic link")
 // without its marker line, stops the start.
 func Load(folder string, log *slog.Logger) (*Installer, error) {
 	incomplete := func(name string) error {
-		return fmt.Errorf("LGTM_RUNNER_DOWNLOADS names a folder without a complete client installer: %s is missing or unreadable.", name)
+		return fmt.Errorf("LGTM_RUNNER_DOWNLOADS names a folder without a complete runner installer: %s is missing or unreadable.", name)
 	}
 	skipped := false
 	skip := func(name string) {
 		skipped = true
 		if log != nil {
-			log.Warn("client_download_link", "message", "A file of LGTM_RUNNER_DOWNLOADS is a symbolic link and is not served.", "file", name)
+			log.Warn("runner_download_link", "message", "A file of LGTM_RUNNER_DOWNLOADS is a symbolic link and is not served.", "file", name)
 		}
 	}
 	installer := &Installer{files: make(map[string]served)}

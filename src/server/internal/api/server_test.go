@@ -82,7 +82,7 @@ func requireConnectJSONError(t *testing.T, res *httptest.ResponseRecorder, statu
 func TestWebRoutesRequireSession(t *testing.T) {
 	t.Parallel()
 	probe := &sessionProbe{}
-	clients := &clientProbe{}
+	clients := &runnerProbe{}
 	opts := api.Options{Origins: testOriginPolicy(t, loopbackOrigin), Session: probe, Clients: clients}
 	handler := api.NewHandler(opts)
 
@@ -112,7 +112,7 @@ func TestWebRoutesRequireSession(t *testing.T) {
 		procedure string
 	}{
 		{"Session", webrpc.SessionServiceSignOutProcedure},
-		{"Client", webrpc.ClientServiceApproveClientProcedure},
+		{"Runner", webrpc.RunnerServiceApproveRunnerProcedure},
 		{"Map", webrpc.MapServiceOpenMapProcedure},
 		{"Preview", webrpc.PreviewServiceStartPreviewProcedure},
 		{"unknown web service", "/lgtm.v1.MissingService/Missing"},
@@ -151,7 +151,7 @@ func TestWebRoutesRequireSession(t *testing.T) {
 				t.Errorf("Alias %s returned HTTP %d and %d body bytes, want an empty 400 without redirect.", path, res.Code, res.Body.Len())
 			}
 		}
-		for _, procedure := range []string{webrpc.SessionServiceSignInProcedure, webrpc.ClientServiceApproveClientProcedure, linkrpc.LinkServiceJoinProcedure} {
+		for _, procedure := range []string{webrpc.SessionServiceSignInProcedure, webrpc.RunnerServiceApproveRunnerProcedure, linkrpc.LinkServiceJoinProcedure} {
 			req := httptest.NewRequest(http.MethodGet, procedure, nil)
 			res := serveRequest(handler, req)
 			if res.Code != http.StatusMethodNotAllowed || res.Header().Get("Allow") != "POST" || res.Body.Len() != 0 {
@@ -197,7 +197,7 @@ func TestWebRoutesRequireSession(t *testing.T) {
 				req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
 				res := serveRequest(handler, req)
 				switch call.name {
-				case "Session", "Client":
+				case "Session", "Runner":
 					if res.Code != http.StatusOK {
 						t.Errorf("%s returned HTTP %d with a valid cookie, want 200.", call.name, res.Code)
 					}

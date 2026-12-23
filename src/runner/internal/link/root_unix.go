@@ -9,7 +9,7 @@ import (
 )
 
 // prepareRepositoryRoot creates a missing root privately. An existing directory must be owned
-// by the client user, accessible to that user, and within the allowed permissions for this root.
+// by the runner user, accessible to that user, and within the allowed permissions for this root.
 func prepareRepositoryRoot(defaultRoot string, allowed os.FileMode) string {
 	if err := os.MkdirAll(defaultRoot, 0o700); err != nil {
 		return ""

@@ -23,12 +23,12 @@ import (
 
 // The paired checks of stage 1, part 4: usage of each account
 // (docs/specs/2026-12-01-account-usage-design.md, "How part 4 is proven done"). They run the real
-// server and the real client against a real PostgreSQL, on the fixture of sprint 8, where the
+// server and the real runner against a real PostgreSQL, on the fixture of sprint 8, where the
 // machine describes Claude Code and Codex.
 //
-// The stand-in plays the programs through which the client reads an account. The fixture puts two
+// The stand-in plays the programs through which the runner reads an account. The fixture puts two
 // copies of it into the scripts folder: claude, the companion of Claude Code, and codex, the pinned
-// Codex program. The scripted launch offers them to the client beside the adapter. Their answers
+// Codex program. The scripted launch offers them to the runner beside the adapter. Their answers
 // are the files usage-claude.json and usage-codex.json in the same folder, which a check rewrites
 // to change the account or its limits. Each read is appended to usage-claude.log or usage-codex.log.
 //
@@ -233,9 +233,9 @@ func (f *accountUsageFixture) reads(name, text string) int {
 // rescan asks the machine through the protected rescan to describe its harnesses again.
 func (f *accountUsageFixture) rescan(t *testing.T) {
 	t.Helper()
-	req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: f.id})
+	req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: f.id})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
-	if _, err := f.page.ScanClientHarnesses(t.Context(), req); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), req); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 }
@@ -260,7 +260,7 @@ func (f *accountUsageFixture) accounts(t *testing.T) []*webv1.AccountUsage {
 func (f *accountUsageFixture) rows(accounts []*webv1.AccountUsage, harness string) []*webv1.AccountUsage {
 	var rows []*webv1.AccountUsage
 	for _, account := range accounts {
-		matches := account.GetClientId() == f.id
+		matches := account.GetRunnerId() == f.id
 		if harness == "claude" {
 			matches = account.GetSignInId() == f.claudeAccount
 		}

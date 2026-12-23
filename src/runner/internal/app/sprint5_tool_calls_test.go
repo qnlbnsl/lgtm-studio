@@ -22,9 +22,9 @@ func sprint5Tool(index int, kind, status, title string) json.RawMessage {
 		sprint5AppSession + `","update":{` + fields + `}}}}`)
 }
 
-// TestSprint5EveryToolCallReachesLink is the client test of issue 1743. The decision of
+// TestSprint5EveryToolCallReachesLink is the runner test of issue 1743. The decision of
 // 2026-11-29 removes the limit of eight tool slots: a lead with twelve calls in flight reports
-// all twelve and every update of each through the client's output to the link.
+// all twelve and every update of each through the runner's output to the link.
 func TestSprint5EveryToolCallReachesLink(t *testing.T) {
 	t.Parallel()
 	const count = 12

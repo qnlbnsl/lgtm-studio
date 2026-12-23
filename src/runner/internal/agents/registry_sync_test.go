@@ -11,7 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
-// Exercise the same private login document on two independent client states.
+// Exercise the same private login document on two independent runner states.
 // The registry and native homes are separate even when the account is shared.
 func TestRegistryAccountDeliveryToNativeHomes(t *testing.T) {
 	t.Parallel()
@@ -79,7 +79,7 @@ func TestRegistryAccountDeliveryToNativeHomes(t *testing.T) {
 				}
 			}
 			if !bytes.Equal(read(source), tc.old) || !bytes.Equal(read(current), tc.fresh) {
-				t.Fatal("a delivery changed the wrong client's credentials")
+				t.Fatal("a delivery changed the wrong runner's credentials")
 			}
 			receive(first, 2, tc.fresh)
 		})

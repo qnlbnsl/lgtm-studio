@@ -22,7 +22,7 @@ var (
 	errSummaryOnly   = store.NewDomainError("This earlier graph is kept as a summary only. Open the newest graph.")
 	errNoJob         = store.NewDomainError("The analysis was not found.")
 	errNoCheckout    = store.NewDomainError("The checkout is not a saved folder of this repository.")
-	errClientOffline = store.NewDomainError("The client that holds the checkout is offline.")
+	errRunnerOffline = store.NewDomainError("The runner that holds the checkout is offline.")
 	errChoice        = store.NewDomainError("Choose a harness and an account for the Architecture agent.")
 	errNoAgents      = store.NewDomainError("This server runs no agents, so Architecture cannot answer questions.")
 	errNoCorrection  = store.NewDomainError("The correction was not found.")
@@ -56,7 +56,7 @@ func publicError(err error) error {
 		errors.Is(err, errNoCheckout), errors.Is(err, errNoCorrection), errors.Is(err, errUnknownItem),
 		errors.Is(err, graph.ErrNoItem):
 		return connect.NewError(connect.CodeNotFound, err)
-	case errors.Is(err, errClientOffline):
+	case errors.Is(err, errRunnerOffline):
 		return connect.NewError(connect.CodeUnavailable, err)
 	case errors.Is(err, errCorrections):
 		return connect.NewError(connect.CodeResourceExhausted, err)
@@ -125,7 +125,7 @@ func validSourcePath(path string) bool {
 	return true
 }
 
-// cleanSentence makes a text that a client or an agent wrote safe to show as one sentence: valid
+// cleanSentence makes a text that a runner or an agent wrote safe to show as one sentence: valid
 // text on one line, at most limit bytes.
 func cleanSentence(text string, limit int) string {
 	text = strings.ToValidUTF8(text, "")

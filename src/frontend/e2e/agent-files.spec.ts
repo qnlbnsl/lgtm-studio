@@ -12,7 +12,7 @@ import {
   type SaveTextRequest, type RestoreLevelRevisionRequest, type SetToolSecretRequest, type ApproveRepositoryFileRequest, type RefuseRepositoryFileRequest,
 } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, ThreadNoteKind, type AgentSchema, type ThreadItemSchema } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -29,15 +29,15 @@ const NOW = Date.parse('2026-12-02T09:00:00Z');
 const MIN = 60_000;
 const ts = (ms: number) => timestampFromMs(ms);
 
-const desk = { id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
-const folder = { id: 'af-folder', clientId: desk.id, resolvedPath: '/fixture/agent-files' };
+const desk = { id: 'desk', name: 'Desk machine', state: RunnerState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
+const folder = { id: 'af-folder', runnerId: desk.id, resolvedPath: '/fixture/agent-files' };
 const repository = { id: 'af-repo', name: 'Guard repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'af-project', name: 'Guard project', goal: 'Show the agent files.', leadAgentId: 'af-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: desk.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: desk.id,
 };
 const lead: Agent = {
-  id: project.leadAgentId, name: 'Guard lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, clientId: desk.id,
+  id: project.leadAgentId, name: 'Guard lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, runnerId: desk.id,
   harness: 'claude', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, state: AgentState.IDLE, threadRevision: 1n, startedAt: ts(NOW - 30 * MIN),
 };
 
@@ -109,8 +109,8 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, AgentFilesService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [desk] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [desk] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

@@ -2,7 +2,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { MapService } from '@lgtm/api/map';
 import { DesignGroup, FieldMatch, MockStatus, MockupService, ScreenKind } from '@lgtm/api/mockups';
 import { ProjectService } from '@lgtm/api/projects';
@@ -12,11 +12,11 @@ import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-const machine = { id: 'mock-machine', name: 'Drawing machine', state: ClientState.ONLINE };
-const folder = { id: 'mock-folder', clientId: machine.id, resolvedPath: '/fixture/mockups' };
+const machine = { id: 'mock-machine', name: 'Drawing machine', state: RunnerState.ONLINE };
+const folder = { id: 'mock-folder', runnerId: machine.id, resolvedPath: '/fixture/mockups' };
 const repository = { id: 'mock-repo', name: 'Drawing repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'mock-project', name: 'Drawing project', repositoryId: repository.id, folderId: folder.id, clientId: machine.id, leadAgentId: 'mock-lead' };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const project = { id: 'mock-project', name: 'Drawing project', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id, leadAgentId: 'mock-lead' };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const display = 'https://127.0.0.1:18443';
 const projectDesign = '/p/' + project.id + '/design';
 const repositoryDesign = '/r/' + repository.id + '/design';
@@ -81,8 +81,8 @@ function fixture(services: string[]) {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services,
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await ended(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

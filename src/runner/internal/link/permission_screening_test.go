@@ -24,7 +24,7 @@ func TestPermissionRequestWaitsForUnreadableSignIn(t *testing.T) {
 		}
 		return nil, nil
 	})
-	r := &clientRun{
+	r := &runnerRun{
 		ctx: t.Context(), store: s, opts: RunOptions{Filter: filter},
 		prepared: true, runnerFault: make(chan error, 1),
 	}

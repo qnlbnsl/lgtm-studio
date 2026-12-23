@@ -1,7 +1,7 @@
 // Repository and folder operations on a machine.
 //
 // One shared filter covers Facts, HarnessesFound inventory and FolderSeen reports. It screens
-// the client key and connection token in every form the client holds before buffering or
+// the runner key and connection token in every form the runner holds before buffering or
 // logging text. Mask unsafe display text and omit an unsafe Facts workspace or identifier.
 // An unsafe folder path, name, branch or commit yields FOLDER_REFUSAL_PATH_NOT_USABLE.
 // Safe legacy payloads replay unchanged. An unsafe required legacy event stops replay before

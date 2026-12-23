@@ -377,7 +377,7 @@ func (g *botGitHub) exchange(w http.ResponseWriter, r *http.Request) {
 	defer g.mu.Unlock()
 	if err := r.ParseForm(); err != nil || r.PostForm.Get("client_id") != botClientID ||
 		r.PostForm.Get("client_secret") != botClientSecret {
-		botError(w, http.StatusUnauthorized, "Invalid client credential.")
+		botError(w, http.StatusUnauthorized, "Invalid runner credential.")
 		return
 	}
 	switch {

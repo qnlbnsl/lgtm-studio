@@ -15,7 +15,7 @@ import (
 )
 
 // The relay and the tap of sprint 5 forward the two calls of a start's agent files beside the
-// stream to the server, with the client's connection token (stage 2, part 10, rules 15e and 23).
+// stream to the server, with the runner's connection token (stage 2, part 10, rules 15e and 23).
 // Every start of Claude Code or Codex carries StartAgent.files_sha256, because its settings file is
 // composed even when no level holds a document (rule 19). Without these forwards the embedded
 // handler answers `unimplemented`, and every start of the paired checks fails as "instructions
@@ -84,7 +84,7 @@ func (p *agentFilesSidePeer) GetStartSecrets(_ context.Context, call *connect.Re
 }
 
 // TestAgentFilesPassTheRelayAndTheTap proves that the relay of the paired checks and the tap of
-// sprint 5 forward GetStartFiles and GetStartSecrets with the client's token and return the
+// sprint 5 forward GetStartFiles and GetStartSecrets with the runner's token and return the
 // server's answer. It needs no database.
 func TestAgentFilesPassTheRelayAndTheTap(t *testing.T) {
 	t.Parallel()

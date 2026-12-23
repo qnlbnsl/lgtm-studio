@@ -28,17 +28,17 @@ import (
 func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 	t.Parallel()
 	var endpoint atomic.Value
-	a := machines.FixtureClientAccess(t, t.TempDir(), &endpoint)
+	a := machines.FixtureRunnerAccess(t, t.TempDir(), &endpoint)
 	f := newRecordsWithAccess(t, a)
 	ctx := t.Context()
-	choices, err := f.clients.GetClientEnrollment(ctx, recordRequest(f, &webv1.GetClientEnrollmentRequest{}, ""))
+	choices, err := f.clients.GetRunnerEnrollment(ctx, recordRequest(f, &webv1.GetRunnerEnrollmentRequest{}, ""))
 	if err != nil || !choices.Msg.Local || len(choices.Msg.Addresses) != 1 || choices.Msg.ActiveAddress != "" ||
 		endpoint.Load() != nil || len(choices.Msg.InstallerSha256) != 64 || choices.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("unexpected enrollment options: %v", err)
 	}
 	address := choices.Msg.Addresses[0]
-	issue := func(address *string) (*connect.Response[webv1.CreateClientTokenResponse], error) {
-		return f.clients.CreateClientToken(ctx, recordRequest(f, &webv1.CreateClientTokenRequest{ConfirmedAddress: address}, ""))
+	issue := func(address *string) (*connect.Response[webv1.CreateRunnerTokenResponse], error) {
+		return f.clients.CreateRunnerToken(ctx, recordRequest(f, &webv1.CreateRunnerTokenRequest{ConfirmedAddress: address}, ""))
 	}
 	for _, v := range []*string{nil, &address} {
 		if _, err := issue(v); connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -47,7 +47,7 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 	}
 	change := func(address string) {
 		t.Helper()
-		if _, err := f.clients.SetClientAccess(ctx, recordRequest(f, &webv1.SetClientAccessRequest{Address: &address}, "")); err != nil {
+		if _, err := f.clients.SetRunnerAccess(ctx, recordRequest(f, &webv1.SetRunnerAccessRequest{Address: &address}, "")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,7 +55,7 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 	if endpoint.Load() == nil {
 		t.Fatal("no remote listener")
 	}
-	choices, err = f.clients.GetClientEnrollment(ctx, recordRequest(f, &webv1.GetClientEnrollmentRequest{}, ""))
+	choices, err = f.clients.GetRunnerEnrollment(ctx, recordRequest(f, &webv1.GetRunnerEnrollmentRequest{}, ""))
 	if err != nil || choices.Msg.ActiveAddress != address || !strings.HasPrefix(address, "https://") ||
 		strings.Contains(choices.Msg.CertificatePem, "PRIVATE") {
 		t.Fatal("missing or unsafe bootstrap material")
@@ -87,14 +87,14 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 		t.Fatal("accepted a different Host header")
 	}
 	var pin [sha256.Size]byte
-	for _, path := range []string{"/", "/healthz", "/internal/website-access", lgtmv1connect.SessionServiceSignInProcedure, lgtmv1connect.ClientServiceCreateClientTokenProcedure, lgtmv1connect.ClientServiceSetClientAccessProcedure} {
+	for _, path := range []string{"/", "/healthz", "/internal/website-access", lgtmv1connect.SessionServiceSignInProcedure, lgtmv1connect.RunnerServiceCreateRunnerTokenProcedure, lgtmv1connect.RunnerServiceSetRunnerAccessProcedure} {
 		response, err := tlsClient.Post(address+path, "application/json", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		response.Body.Close()
 		if response.ProtoMajor != 2 || response.TLS == nil {
-			t.Fatal("client connection did not negotiate encrypted HTTP/2")
+			t.Fatal("runner connection did not negotiate encrypted HTTP/2")
 		}
 		pin = sha256.Sum256(response.TLS.PeerCertificates[0].RawSubjectPublicKeyInfo)
 		if response.StatusCode != http.StatusNotFound {
@@ -104,7 +104,7 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 	if _, err := issue(proto.String("http://wrong.test")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatal("unconfirmed host accepted")
 	}
-	if count := recordScalar[int](t, f, "SELECT count(*) FROM client_join_tokens"); count != 0 {
+	if count := recordScalar[int](t, f, "SELECT count(*) FROM runner_join_tokens"); count != 0 {
 		t.Fatal("an unconfirmed address generated a token")
 	}
 	reply, err := issue(&address)
@@ -128,13 +128,13 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 	}
 	id := pending.Msg.MachineId
 	if got := f.mustGet(t, id); got.Approval != machines.ApprovalWaiting || got.HostsServer {
-		t.Fatal("unapproved remote client has privileges")
+		t.Fatal("unapproved remote runner has privileges")
 	}
 	if _, err := join(2); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatal("a different device reused an invitation")
 	}
-	approved, err := f.clients.ApproveClient(ctx, recordRequest(f, &webv1.ApproveClientRequest{Id: id, Name: "Builder", RunsTests: true}, ""))
-	if err != nil || !approved.Msg.Client.RunsTests || approved.Msg.Client.RunsAgents {
+	approved, err := f.clients.ApproveRunner(ctx, recordRequest(f, &webv1.ApproveRunnerRequest{Id: id, Name: "Builder", RunsTests: true}, ""))
+	if err != nil || !approved.Msg.Runner.RunsTests || approved.Msg.Runner.RunsAgents {
 		t.Fatalf("approval failed: %v", err)
 	}
 	change("")
@@ -154,7 +154,7 @@ func TestDedicatedEnrollmentRejectsStaleConfirmation(t *testing.T) {
 	f := newRecordsFixture(t)
 	ctx := t.Context()
 	choices := func() []string {
-		reply, err := f.clients.GetClientEnrollment(ctx, recordRequest(f, &webv1.GetClientEnrollmentRequest{}, ""))
+		reply, err := f.clients.GetRunnerEnrollment(ctx, recordRequest(f, &webv1.GetRunnerEnrollmentRequest{}, ""))
 		if err != nil || reply.Msg.Local || reply.Msg.CertificatePem != "" || reply.Msg.PublicKeyPin != "" {
 			t.Fatalf("dedicated enrollment failed: %v", err)
 		}
@@ -163,7 +163,7 @@ func TestDedicatedEnrollmentRejectsStaleConfirmation(t *testing.T) {
 	if len(choices()) != 0 {
 		t.Fatal("loopback was offered as a remote address")
 	}
-	if _, err := f.clients.SetClientAccess(ctx, recordRequest(f, &webv1.SetClientAccessRequest{Address: proto.String("")}, "")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := f.clients.SetRunnerAccess(ctx, recordRequest(f, &webv1.SetRunnerAccessRequest{Address: proto.String("")}, "")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatal("dedicated server permitted local network change")
 	}
 	const proxy = "https://studio.example.test/prefix"
@@ -173,8 +173,8 @@ func TestDedicatedEnrollmentRejectsStaleConfirmation(t *testing.T) {
 	if !slices.Equal(choices(), []string{proxy}) {
 		t.Fatal("missing configured proxy")
 	}
-	issue := func() (*connect.Response[webv1.CreateClientTokenResponse], error) {
-		return f.clients.CreateClientToken(ctx, recordRequest(f, &webv1.CreateClientTokenRequest{ConfirmedAddress: proto.String(proxy)}, ""))
+	issue := func() (*connect.Response[webv1.CreateRunnerTokenResponse], error) {
+		return f.clients.CreateRunnerToken(ctx, recordRequest(f, &webv1.CreateRunnerTokenRequest{ConfirmedAddress: proto.String(proxy)}, ""))
 	}
 	address.Store("https://other.example.test")
 	if _, err := issue(); connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -194,16 +194,16 @@ func TestDedicatedHostOnlyEnrollmentIsExplicitAndUnprivileged(t *testing.T) {
 	t.Parallel()
 	f := newRecordsFixture(t)
 	ctx := t.Context()
-	reply, err := f.clients.GetClientEnrollment(ctx, recordRequest(f, &webv1.GetClientEnrollmentRequest{}, ""))
+	reply, err := f.clients.GetRunnerEnrollment(ctx, recordRequest(f, &webv1.GetRunnerEnrollmentRequest{}, ""))
 	if err != nil || reply.Msg.HostAddress != recordsIssuerURL || len(reply.Msg.Addresses) != 0 {
 		t.Fatalf("expected a separate host-only address: %v", err)
 	}
-	choice := &webv1.CreateClientTokenRequest{ConfirmedAddress: proto.String(recordsIssuerURL)}
-	if _, err := f.clients.CreateClientToken(ctx, recordRequest(f, choice, "")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	choice := &webv1.CreateRunnerTokenRequest{ConfirmedAddress: proto.String(recordsIssuerURL)}
+	if _, err := f.clients.CreateRunnerToken(ctx, recordRequest(f, choice, "")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatal("loopback offered for a remote machine")
 	}
 	choice.SameHost = true
-	issued, err := f.clients.CreateClientToken(ctx, recordRequest(f, choice, ""))
+	issued, err := f.clients.CreateRunnerToken(ctx, recordRequest(f, choice, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,6 +212,6 @@ func TestDedicatedHostOnlyEnrollmentIsExplicitAndUnprivileged(t *testing.T) {
 		t.Fatal("unexpected host-only invitation")
 	}
 	if got := f.mustGet(t, f.join(t, token, 0x2a)); got.HostsServer || got.Approval != machines.ApprovalWaiting {
-		t.Fatal("a website request bypassed approval or marked a client as the server")
+		t.Fatal("a website request bypassed approval or marked a runner as the server")
 	}
 }

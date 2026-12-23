@@ -27,7 +27,7 @@ type probeState struct {
 // watched is one repository that at least one page watches.
 type watched struct {
 	watchers int
-	// machineID is the client of the newest graph, and online is what the pages last heard of it.
+	// machineID is the runner of the newest graph, and online is what the pages last heard of it.
 	machineID string
 	online    bool
 }
@@ -96,9 +96,9 @@ func (s *Service) loadState(ctx context.Context, q *store.ReadTx, repositoryID s
 				fresh = &lgtmv1.ArchitectureFreshness{}
 			}
 		}
-		// Whether the client is online is known now. The rest is the client's last answer.
-		fresh.ClientOnline = s.online(newest.machineID)
-		if !fresh.ClientOnline {
+		// Whether the runner is online is known now. The rest is the runner's last answer.
+		fresh.RunnerOnline = s.online(newest.machineID)
+		if !fresh.RunnerOnline {
 			fresh.Checked = false
 		}
 		state.Freshness = fresh
@@ -108,7 +108,7 @@ func (s *Service) loadState(ctx context.Context, q *store.ReadTx, repositoryID s
 
 // WatchArchitecture sends the state of one repository's Architecture, and again when it changes.
 // It starts no analysis. For a repository without a graph it makes no machine call. For one with a
-// graph it may ask the client once, beside the stream, whether the checkout still matches.
+// graph it may ask the runner once, beside the stream, whether the checkout still matches.
 func (s *Service) WatchArchitecture(ctx context.Context, req *connect.Request[lgtmv1.WatchArchitectureRequest], stream *connect.ServerStream[lgtmv1.WatchArchitectureResponse]) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 	repositoryID := req.Msg.GetRepositoryId()
@@ -137,7 +137,7 @@ func (s *Service) WatchArchitecture(ctx context.Context, req *connect.Request[lg
 		if err != nil {
 			return nil, err
 		}
-		s.watchNote(repositoryID, newest.machineID, state.GetFreshness().GetClientOnline())
+		s.watchNote(repositoryID, newest.machineID, state.GetFreshness().GetRunnerOnline())
 		return state, nil
 	}
 	source := watch.Source[*lgtmv1.ArchitectureState]{
@@ -244,7 +244,7 @@ func (s *Service) watchEnd(repositoryID string) {
 	}
 }
 
-// watchNote remembers what the pages of a repository last heard about the client of its graph.
+// watchNote remembers what the pages of a repository last heard about the runner of its graph.
 func (s *Service) watchNote(repositoryID, machineID string, online bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -253,8 +253,8 @@ func (s *Service) watchNote(repositoryID, machineID string, online bool) {
 	}
 }
 
-// sweepOnline tells the pages when the client of a watched graph came online or went offline. A
-// client that comes back is asked once whether the checkout still matches. A repository that no
+// sweepOnline tells the pages when the runner of a watched graph came online or went offline. A
+// runner that comes back is asked once whether the checkout still matches. A repository that no
 // page watches, or that has no graph, is left alone.
 func (s *Service) sweepOnline(ctx context.Context) {
 	hub := s.hub()
@@ -328,7 +328,7 @@ func (s *Service) probeSoon(repositoryID string) {
 	}()
 }
 
-// compare asks the client of the newest graph for the measure of the checkout, which reads no file
+// compare asks the runner of the newest graph for the measure of the checkout, which reads no file
 // content, and stores whether the graph still matches. It records a change only when the answer
 // differs from the last one.
 func (s *Service) compare(ctx context.Context, repositoryID string) error {
@@ -350,16 +350,16 @@ func (s *Service) compare(ctx context.Context, repositoryID string) error {
 		return err
 	}
 	fresh := &lgtmv1.ArchitectureFreshness{
-		Checked: true, CheckedAt: timestamppb.New(s.now()), Revision: clip(reply.GetRevision(), 64), ClientOnline: true,
+		Checked: true, CheckedAt: timestamppb.New(s.now()), Revision: clip(reply.GetRevision(), 64), RunnerOnline: true,
 	}
-	// The fingerprint covers the tracked content, so it also sees uncommitted changes. A client
+	// The fingerprint covers the tracked content, so it also sees uncommitted changes. A runner
 	// that sends none is compared by its commit.
 	if reply.GetFingerprint() != "" && newest.fingerprint != "" {
 		fresh.Stale = reply.GetFingerprint() != newest.fingerprint
 	} else {
 		fresh.Stale = reply.GetRevision() != newest.revision
 	}
-	// A client that no longer holds the files of the graph cannot count what differs. It still says that the checkout
+	// A runner that no longer holds the files of the graph cannot count what differs. It still says that the checkout
 	// differs, and the page then names no count.
 	if fresh.Stale && reply.GetCompared() {
 		fresh.Compared = true

@@ -387,7 +387,7 @@ func requireFolderStartObservation(t *testing.T, start folderStartObservation, c
 
 func requireFolderStreamClosed(t *testing.T, leg *wireLeg) {
 	t.Helper()
-	receiveNow(t, leg.closed, "the client kept a stream open after rejecting an invalid or blocked folder command")
+	receiveNow(t, leg.closed, "the runner kept a stream open after rejecting an invalid or blocked folder command")
 }
 
 func watchFolderDataHandoffs(t *testing.T) <-chan struct{} {
@@ -434,10 +434,10 @@ func testFolderRetryAcrossStreams(t *testing.T) {
 		}
 		waiting.send(t, commandFrame(cmd))
 		requireFolderStreamClosed(t, waiting)
-		requireEmpty(t, calls, "the waiting client inspected a folder")
+		requireEmpty(t, calls, "the waiting runner inspected a folder")
 		requireEmpty(t, starts, "the waiting command notified the inspection start observer")
 		if record := p.record(t, cmd); record.receipt.State != "" || record.reportCommits != 0 {
-			t.Fatal("the waiting client wrote a receipt or report")
+			t.Fatal("the waiting runner wrote a receipt or report")
 		}
 
 		approved := f.next(t, 0)
@@ -653,7 +653,7 @@ func testFolderTimeoutOffline(t *testing.T) {
 		replacement.refuse <- nil
 		result := receiveWithin(t, done, 3*time.Second, "restart waited for the stuck filesystem call")
 		if result.outcome != RunRestart || result.err != nil {
-			t.Fatal("the client did not exit with the normal restart outcome")
+			t.Fatal("the runner did not exit with the normal restart outcome")
 		}
 		active.result <- folderReadResult{facts: folderTestFacts()}
 		receiveNow(t, active.returned, "the test could not release the read canceled by restart")
@@ -789,7 +789,7 @@ func testFolderUncertainCommit(t *testing.T) {
 			t.Fatal("an uncertain folder commit finalized the command receipt")
 		}
 		requireEmpty(t, handoffs, "an uncertain commit produced a result or handed off a report")
-		requireEmpty(t, f.peer.opens, "the client redialed after an uncertain folder commit")
+		requireEmpty(t, f.peer.opens, "the runner redialed after an uncertain folder commit")
 	})
 }
 
@@ -860,7 +860,7 @@ func TestAfterFolderReport(t *testing.T) {
 		}
 		requireEmpty(t, handoffs, "a report or result was handed off before the interruption")
 		close(interrupt)
-		stopped := receiveNow(t, done, "the append callback error did not stop the client run")
+		stopped := receiveNow(t, done, "the append callback error did not stop the runner run")
 		if stopped.outcome == RunRestart {
 			t.Error("the append callback error requested a restart")
 		}
@@ -1286,7 +1286,7 @@ func testFolderOuterMessageSize(t *testing.T, limit int) {
 	pin := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 	client, retire, err := newRunLinkClient(enroll.Server{Address: server.URL, CertificateKeySHA256: pin[:]})
 	if err != nil {
-		t.Fatal("could not start the production link client for the outer byte cap")
+		t.Fatal("could not start the production link runner for the outer byte cap")
 	}
 	defer retire()
 	stream := client.Open(ctx)

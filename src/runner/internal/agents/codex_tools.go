@@ -2,7 +2,7 @@ package agents
 
 import "slices"
 
-// How the runner approves LGTM Studio's tools on Codex.
+// How the agent supervisor approves LGTM Studio's tools on Codex.
 //
 // The pinned Codex adapter 2.12.1 sends no mark of the tool's server in a permission request.
 // Codex 0.172.0 asks to approve a call of an MCP tool with the request mcpServer/elicitation/request,
@@ -13,11 +13,11 @@ import "slices"
 // names only that call's toolCallId (PermissionPromptContext.popPendingMcpApproval). When several
 // wait, it names a call of its own, with rawInput.serverName and no tool (ElicitationReporter).
 //
-// The runner therefore remembers the calls of its own server lgtm in each turn, and approves a
+// The agent supervisor therefore remembers the calls of its own server lgtm in each turn, and approves a
 // request only for those calls. A title or a tool name alone never grants it, and a mark of
 // Claude Code does not either.
 //
-// The time limit of one call of the server lgtm. The client holds a tool call for up to 10 minutes
+// The time limit of one call of the server lgtm. The runner holds a tool call for up to 10 minutes
 // while the server is away. Codex 0.172.0 ends an MCP tool call after its server's
 // tool_timeout_sec, which is 300 seconds when it is not set (codex-rs/codex-mcp/src/rmcp_client.rs,
 // DEFAULT_TOOL_TIMEOUT). The pinned Codex adapter 2.12.1 copies only command, args and env of a

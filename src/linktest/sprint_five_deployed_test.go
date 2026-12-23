@@ -4,7 +4,7 @@ package linktest
 // deployed proxy. The private launcher deploy/test/checks-s5.sh <candidate-commit> opens a
 // stack that it owns, names it in the environment and runs TestSprintFiveDeployed against it.
 // The website calls, the watches and the link of every fixture machine pass through the
-// stack's own web server. The machines are the real client with the scripted agent.
+// stack's own web server. The machines are the real runner with the scripted agent.
 
 import (
 	"context"
@@ -73,7 +73,7 @@ var (
 func TestSprintFiveDeployed(t *testing.T) {
 	// Serial. The cases restart the same deployed stack.
 	stack := openDeployedStack(t)
-	// One real client helper and one scripted agent serve every machine of the run, so
+	// One real runner helper and one scripted agent serve every machine of the run, so
 	// both digest controls name the same local executable.
 	tools := itemSevenTools(t, "", nil)
 	t.Run("HTTPS", func(t *testing.T) {
@@ -95,14 +95,14 @@ type deployedStack struct {
 	origin  string
 	restart string
 	// page, projects and agents make unary calls with the signed-in session.
-	page     lgtmv1connect.ClientServiceClient
+	page     lgtmv1connect.RunnerServiceClient
 	projects lgtmv1connect.ProjectServiceClient
 	agents   lgtmv1connect.AgentServiceClient
 	session  lgtmv1connect.SessionServiceClient
-	// The watch clients share the session but have no whole-request time limit.
+	// The watch runners share the session but have no whole-request time limit.
 	watchProjects lgtmv1connect.ProjectServiceClient
 	watchAgents   lgtmv1connect.AgentServiceClient
-	watchPage     lgtmv1connect.ClientServiceClient
+	watchPage     lgtmv1connect.RunnerServiceClient
 	// anonymous carries no cookie.
 	anonymous *http.Client
 }
@@ -153,19 +153,19 @@ func openDeployedStack(t *testing.T) *deployedStack {
 
 	jar, err := cookiejar.New(nil)
 	if err != nil {
-		t.Fatal("Could not create the cookie jar of the website client.")
+		t.Fatal("Could not create the cookie jar of the website runner.")
 	}
 	unary := &http.Client{Jar: jar, Timeout: 35 * time.Second, Transport: deployedTransport(t)}
 	watch := &http.Client{Jar: jar, Transport: deployedTransport(t)}
 	stack := &deployedStack{
 		origin: origin, restart: restart,
-		page:          lgtmv1connect.NewClientServiceClient(unary, origin),
+		page:          lgtmv1connect.NewRunnerServiceClient(unary, origin),
 		projects:      lgtmv1connect.NewProjectServiceClient(unary, origin),
 		agents:        lgtmv1connect.NewAgentServiceClient(unary, origin),
 		session:       lgtmv1connect.NewSessionServiceClient(unary, origin),
 		watchProjects: lgtmv1connect.NewProjectServiceClient(watch, origin),
 		watchAgents:   lgtmv1connect.NewAgentServiceClient(watch, origin),
-		watchPage:     lgtmv1connect.NewClientServiceClient(watch, origin),
+		watchPage:     lgtmv1connect.NewRunnerServiceClient(watch, origin),
 		anonymous:     &http.Client{Timeout: 15 * time.Second, Transport: deployedTransport(t)},
 	}
 	res, err := stack.session.SignIn(t.Context(), connect.NewRequest(&webv1.SignInRequest{Password: password}))
@@ -214,7 +214,7 @@ type deployedMachine struct {
 	root    string
 	scripts string
 	markers string
-	run     *runningClient
+	run     *runningRunner
 
 	mu       sync.Mutex
 	legs     []*relayLeg
@@ -222,7 +222,7 @@ type deployedMachine struct {
 }
 
 // newDeployedMachine enrolls a fresh machine with a fresh token, approves it through the
-// proxy and starts the real client. describe supplies the description scenario.
+// proxy and starts the real runner. describe supplies the description scenario.
 func newDeployedMachine(t *testing.T, stack *deployedStack, tools itemSevenRunner, digest [32]byte, name string,
 	describe func(marker func(string) string) []byte,
 ) *deployedMachine {
@@ -251,7 +251,7 @@ func newDeployedMachine(t *testing.T, stack *deployedStack, tools itemSevenRunne
 	m.runner.AdapterSHA256 = digest
 	attachSprintFiveRunner(&m.opts, m.runner)
 	approve(t, stack.page, m.id, name)
-	m.run = startClient(t, m.opts)
+	m.run = startRunner(t, m.opts)
 	return m
 }
 
@@ -380,7 +380,7 @@ type deployedWatches struct {
 	projects     *itemSevenWatch[*webv1.Project]
 	agents       *itemSevenWatch[*webv1.Agent]
 	choices      *itemSevenWatch[*webv1.HarnessChoice]
-	machines     *itemSevenWatch[*webv1.Client]
+	machines     *itemSevenWatch[*webv1.Runner]
 }
 
 func openDeployedWatches(t *testing.T, stack *deployedStack) *deployedWatches {
@@ -419,19 +419,19 @@ func openDeployedWatches(t *testing.T, stack *deployedStack) *deployedWatches {
 		},
 		(*webv1.HarnessChoice).GetId)
 	w.machines = startItemSevenWatch(t,
-		func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchClientsResponse], error) {
-			return stack.watchPage.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchRunnersResponse], error) {
+			return stack.watchPage.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		},
-		func(r *webv1.WatchClientsResponse) ([]*webv1.Client, *webv1.Client, string, bool) {
-			return r.GetAll().GetClients(), r.GetSaved(), r.GetRemovedId(), r.GetAll() != nil
+		func(r *webv1.WatchRunnersResponse) ([]*webv1.Runner, *webv1.Runner, string, bool) {
+			return r.GetAll().GetRunners(), r.GetSaved(), r.GetRemovedId(), r.GetAll() != nil
 		},
-		(*webv1.Client).GetId)
+		(*webv1.Runner).GetId)
 	return w
 }
 
 func usableChoiceOf(machineID string) func(*webv1.HarnessChoice) bool {
 	return func(choice *webv1.HarnessChoice) bool {
-		return choice.GetClientId() == machineID && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn()
+		return choice.GetRunnerId() == machineID && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn()
 	}
 }
 
@@ -636,8 +636,8 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 	}
 
 	// A missing session is refused on a protected call and on a protected watch.
-	_, err = lgtmv1connect.NewClientServiceClient(stack.anonymous, stack.origin).
-		CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	_, err = lgtmv1connect.NewRunnerServiceClient(stack.anonymous, stack.origin).
+		CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	requireDeployedNoSession(t, err, "a protected call")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	watch, err := lgtmv1connect.NewProjectServiceClient(stack.anonymous, stack.origin).
@@ -682,14 +682,14 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 	if inventory := m.requireFreshInventory(t, leg, "approved stream"); len(inventory.starts) != 0 {
 		t.Fatal("The fresh inventory of a machine without leads held a start.")
 	}
-	watches.machines.waitItem(t, "the deployed machine online with its scanned harness", func(row *webv1.Client) bool {
-		return row.GetId() == m.id && row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetHarnessesScanned() &&
+	watches.machines.waitItem(t, "the deployed machine online with its scanned harness", func(row *webv1.Runner) bool {
+		return row.GetId() == m.id && row.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && row.GetHarnessesScanned() &&
 			slices.ContainsFunc(row.GetHarnesses(), func(item *webv1.InstalledHarness) bool { return item.GetHarness() == "claude" })
 	})
 	watches.choices.waitItem(t, "a usable description of the scripted harness on the deployed machine", usableChoiceOf(m.id))
 
 	// Protected repository creation proves the root is ready.
-	request := connect.NewRequest(&webv1.CreateRepositoryRequest{ClientId: m.id, Name: deployedRepositoryName})
+	request := connect.NewRequest(&webv1.CreateRepositoryRequest{RunnerId: m.id, Name: deployedRepositoryName})
 	request.Header().Set("Lgtm-Request-Key", newPairedID())
 	created, err := stack.projects.CreateRepository(t.Context(), request)
 	if err != nil {
@@ -697,7 +697,7 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 	}
 	repository, folder := created.Msg.GetRepository(), created.Msg.GetFolder()
 	checkout := filepath.Join(m.root, deployedRepositoryName)
-	if repository.GetId() == "" || folder.GetId() == "" || folder.GetClientId() != m.id || folder.GetResolvedPath() != checkout {
+	if repository.GetId() == "" || folder.GetId() == "" || folder.GetRunnerId() != m.id || folder.GetResolvedPath() != checkout {
 		t.Fatal("CreateRepository did not return the new checkout under the applied root of the deployed machine.")
 	}
 	if err := checkItemSevenUnbornMain(checkout); err != nil {
@@ -705,12 +705,12 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 	}
 	watches.repositories.waitItem(t, "the created repository in its watch", func(r *webv1.Repository) bool {
 		return r.GetId() == repository.GetId() && slices.ContainsFunc(r.GetFolders(), func(f *webv1.RepositoryFolder) bool {
-			return f.GetId() == folder.GetId() && f.GetClientId() == m.id
+			return f.GetId() == folder.GetId() && f.GetRunnerId() == m.id
 		})
 	})
 
 	// Protected project creation proves the inventory and the choices.
-	request2 := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: m.id, RepositoryId: repository.GetId(),
+	request2 := connect.NewRequest(&webv1.CreateProjectRequest{RunnerId: m.id, RepositoryId: repository.GetId(),
 		Goal: deployedGoal, Harness: "claude"})
 	request2.Header().Set("Lgtm-Request-Key", newPairedID())
 	project, err := stack.projects.CreateProject(t.Context(), request2)
@@ -721,10 +721,10 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 	thread := openDeployedThread(t, stack, agentID)
 	watches.projects.waitItem(t, "the returned project in its watch", func(p *webv1.Project) bool {
 		return p.GetId() == projectID && p.GetLeadAgentId() == agentID && p.GetRepositoryId() == repository.GetId() &&
-			p.GetClientId() == m.id && p.GetFolderId() == folder.GetId()
+			p.GetRunnerId() == m.id && p.GetFolderId() == folder.GetId()
 	})
 	watches.agents.waitItem(t, "the returned lead in its watch", func(a *webv1.Agent) bool {
-		return a.GetId() == agentID && a.GetProjectId() == projectID && a.GetClientId() == m.id &&
+		return a.GetId() == agentID && a.GetProjectId() == projectID && a.GetRunnerId() == m.id &&
 			a.GetRole() == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
 	})
 	start := m.wire.waitCommand(t, "the StartAgent command of the new lead", itemSevenStartOf(agentID))
@@ -767,7 +767,7 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 	after := m.nextWelcomed(t, 3*time.Minute, "the stream of the deployed machine after the server restart")
 	welcome := m.requireWelcome(t, after, "stream after the server restart")
 	if welcome.hello.runID != leg.observe().hello.runID {
-		t.Fatal("The client process changed while only the server restarted.")
+		t.Fatal("The runner process changed while only the server restarted.")
 	}
 	inventory := m.requireFreshInventory(t, after, "stream after the server restart")
 	if !slices.Equal(inventory.starts, []sprintFiveHeldStart{{agentID, start.id, started[0].runID, true}}) {
@@ -794,7 +794,7 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 	if _, err := stack.agents.StopAgent(t.Context(), stop); err != nil {
 		t.Fatalf("StopAgent through the proxy refused the idle lead (%s).", connect.CodeOf(err))
 	}
-	waitFor(t, 45*time.Second, "the client to confirm the exit of the lead's group", func() bool {
+	waitFor(t, 45*time.Second, "the runner to confirm the exit of the lead's group", func() bool {
 		return slices.ContainsFunc(m.forwarded("agent_ended", agentID), func(report sprintFiveRelayReport) bool {
 			return report.startID == start.id
 		})
@@ -893,7 +893,7 @@ func testDeployedAdapterDigest(t *testing.T, stack *deployedStack, tools itemSev
 		}
 		m.wire.waitAck(t, report.number)
 		watches.choices.waitItem(t, "the refused choice of the wrong-digest machine", func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == m.id && choice.GetHarness() == "claude" &&
+			return choice.GetRunnerId() == m.id && choice.GetHarness() == "claude" &&
 				choice.GetFailure() != webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
 		})
 		if report.described.GetDescription() != nil ||
@@ -901,7 +901,7 @@ func testDeployedAdapterDigest(t *testing.T, stack *deployedStack, tools itemSev
 			t.Fatal("The wrong-digest machine did not report a fixed description failure.")
 		}
 		for _, choice := range watches.choices.all() {
-			if choice.GetClientId() == m.id && choice.GetDescription() != nil {
+			if choice.GetRunnerId() == m.id && choice.GetDescription() != nil {
 				t.Fatal("The wrong-digest machine offered a description.")
 			}
 		}
@@ -964,7 +964,7 @@ func (d *deployedOriginTransport) onlyHTTP2() bool {
 type deployedSite struct {
 	transport *deployedOriginTransport
 	session   lgtmv1connect.SessionServiceClient
-	page      lgtmv1connect.ClientServiceClient
+	page      lgtmv1connect.RunnerServiceClient
 }
 
 func newDeployedSite(base http.RoundTripper, origin, cookie string) *deployedSite {
@@ -973,7 +973,7 @@ func newDeployedSite(base http.RoundTripper, origin, cookie string) *deployedSit
 	return &deployedSite{
 		transport: transport,
 		session:   lgtmv1connect.NewSessionServiceClient(client, origin),
-		page:      lgtmv1connect.NewClientServiceClient(client, origin),
+		page:      lgtmv1connect.NewRunnerServiceClient(client, origin),
 	}
 }
 
@@ -1127,7 +1127,7 @@ func testDeployedHTTPS(t *testing.T, stack *deployedStack) {
 	watchCtx, stopWatches := context.WithTimeout(t.Context(), 45*time.Second)
 	defer stopWatches()
 	for i := range 6 {
-		stream, err := site.page.WatchClients(watchCtx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		stream, err := site.page.WatchRunners(watchCtx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		if err != nil || !stream.Receive() || stream.Msg().GetAll() == nil {
 			t.Fatalf("Watch %d of the machines did not open over HTTPS with its first list.", i+1)
 		}
@@ -1151,7 +1151,7 @@ func testDeployedHTTPS(t *testing.T, stack *deployedStack) {
 		{newDeployedSite(secureBase, origin, plainSession), "the watch over HTTPS with the plain session"},
 		{newDeployedSite(plainBase, stack.origin, secureSession), "the plain watch with the HTTPS session"},
 	} {
-		stream, err := refused.site.page.WatchClients(watchCtx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		stream, err := refused.site.page.WatchRunners(watchCtx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		if err == nil {
 			if stream.Receive() {
 				t.Fatalf("%s delivered a list.", refused.what)

@@ -43,7 +43,7 @@ const folderScanInvalidReply = "invalid_reply"
 func (s *Service) ScanFolders(ctx context.Context, req *connect.Request[webv1.ScanFoldersRequest]) (*connect.Response[webv1.ScanFoldersResponse], error) {
 	msg := req.Msg
 	folders := msg.GetFolders()
-	if !projectID.MatchString(msg.GetClientId()) || len(folders) == 0 || len(folders) > maxScanFolders {
+	if !projectID.MatchString(msg.GetRunnerId()) || len(folders) == 0 || len(folders) > maxScanFolders {
 		return nil, invalidFolderInput()
 	}
 	for _, folder := range folders {
@@ -51,7 +51,7 @@ func (s *Service) ScanFolders(ctx context.Context, req *connect.Request[webv1.Sc
 			return nil, invalidFolderInput()
 		}
 	}
-	ids, err := s.startFolderScans(ctx, msg.GetClientId(), folderScanKindScan, folders)
+	ids, err := s.startFolderScans(ctx, msg.GetRunnerId(), folderScanKindScan, folders)
 	if err != nil {
 		return nil, folderOperationError(err)
 	}
@@ -62,7 +62,7 @@ func (s *Service) ScanFolders(ctx context.Context, req *connect.Request[webv1.Sc
 	reply := &webv1.ScanFoldersResponse{}
 	err = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		for i, id := range ids {
-			result, err := readScannedFolder(ctx, tx, msg.GetClientId(), id)
+			result, err := readScannedFolder(ctx, tx, msg.GetRunnerId(), id)
 			if err != nil {
 				return err
 			}
@@ -82,10 +82,10 @@ func (s *Service) ScanFolders(ctx context.Context, req *connect.Request[webv1.Sc
 // key.
 func (s *Service) ListFolders(ctx context.Context, req *connect.Request[webv1.ListFoldersRequest]) (*connect.Response[webv1.ListFoldersResponse], error) {
 	msg := req.Msg
-	if !projectID.MatchString(msg.GetClientId()) || !validTypedFolderPath(msg.GetPath()) {
+	if !projectID.MatchString(msg.GetRunnerId()) || !validTypedFolderPath(msg.GetPath()) {
 		return nil, invalidFolderInput()
 	}
-	ids, err := s.startFolderScans(ctx, msg.GetClientId(), folderScanKindList, []string{msg.GetPath()})
+	ids, err := s.startFolderScans(ctx, msg.GetRunnerId(), folderScanKindList, []string{msg.GetPath()})
 	if err != nil {
 		return nil, folderOperationError(err)
 	}

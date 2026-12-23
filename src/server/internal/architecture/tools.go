@@ -42,14 +42,14 @@ const (
 
 // The sentences that a tool answers when it cannot do what the agent asked.
 const (
-	toolNotYours     = "Only the Architecture agent of a repository may use the Architecture tools, from the client that holds the checkout."
+	toolNotYours     = "Only the Architecture agent of a repository may use the Architecture tools, from the runner that holds the checkout."
 	toolNoGraph      = "The repository has no Architecture graph yet. The tools work once an analysis has scanned the checkout."
 	toolNoTool       = "The call names no Architecture tool."
 	toolBadLookup    = "The lookup is not valid. Give a kind, a query of at most 400 bytes, and item references of at most 1,024 bytes."
 	toolBadPath      = "The path is not valid. Give a path relative to the root of the checkout, with forward slashes."
 	toolNotAllowed   = "This file cannot be read. It is not a tracked file of the scan, or the scan marked it as private or as an asset. Use architecture_files to see the files that can be read."
 	toolHistorical   = "This is an earlier graph. Live source and changes to the current graph are unavailable."
-	toolOtherClient  = "The checkout of this graph is on another client, so its source cannot be read from here."
+	toolOtherRunner  = "The checkout of this graph is on another runner, so its source cannot be read from here."
 	toolNoCheckout   = "The checkout of this graph is no longer a saved folder of the repository, so its source cannot be read."
 	toolBadPlan      = "The plan is empty or larger than 512 KiB. Submit the areas, the tour, the flows and the descriptions in one plan."
 	toolCancelled    = "The analysis was cancelled or timed out. This conversation can no longer submit plans."
@@ -77,7 +77,7 @@ func toolText(text string, accepted bool) (*linkv1.CallToolResponse, error) {
 
 // CallTool answers one Architecture tool of the dedicated agent inside the link's write. The
 // caller must be the agent of a repository's Architecture conversation, and the call must come
-// from the client on which that agent runs. Every other caller is refused. A tool reads the scan
+// from the runner on which that agent runs. Every other caller is refused. A tool reads the scan
 // and the graph that the server stores, and it never starts an analysis.
 func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	request := req.GetArchitecture()
@@ -92,7 +92,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if err != nil {
 		return nil, err
 	}
-	if !known || repo.clientID != machineID {
+	if !known || repo.runnerID != machineID {
 		return toolRefusal(toolNotYours)
 	}
 	if repo.chatID == "" {
@@ -258,9 +258,9 @@ func (s *Service) toolReadSource(ctx context.Context, tx *store.Tx, repo repoRow
 	if !entry.reader.SourceAllowed(path) {
 		return toolText(toolNotAllowed, false)
 	}
-	// The client reads the lines from its own disk, so the checkout must be on the caller.
+	// The runner reads the lines from its own disk, so the checkout must be on the caller.
 	if entry.row.machineID != machineID {
-		return toolText(toolOtherClient, false)
+		return toolText(toolOtherRunner, false)
 	}
 	place, err := readFolder(ctx, tx, repo.repositoryID, entry.row.folderID)
 	if errors.Is(err, errNoCheckout) {
@@ -270,7 +270,7 @@ func (s *Service) toolReadSource(ctx context.Context, tx *store.Tx, repo repoRow
 		return nil, err
 	}
 	if place.machineID != machineID || place.path == "" {
-		return toolText(toolOtherClient, false)
+		return toolText(toolOtherRunner, false)
 	}
 	start, count := max(read.GetStartLine(), 1), read.GetLineCount()
 	if count == 0 {
@@ -578,7 +578,7 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 }
 
 // ThreadOutput hears the notes of the dedicated agent's output, inside the link's write. A call of
-// a tool that the client refused by itself counts for the running job, so that the job can say why
+// a tool that the runner refused by itself counts for the running job, so that the job can say why
 // the agent stopped. Every other output returns before it reads anything.
 func (s *Service) ThreadOutput(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	out := event.GetThreadOutput()
@@ -586,7 +586,7 @@ func (s *Service) ThreadOutput(ctx context.Context, tx *store.Tx, machineID stri
 		return nil
 	}
 	repo, known, err := repoOfAgent(ctx, tx, out.GetAgentId())
-	if err != nil || !known || repo.clientID != machineID {
+	if err != nil || !known || repo.runnerID != machineID {
 		return err
 	}
 	var jobID string
@@ -619,7 +619,7 @@ func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, machineID string,
 		return nil
 	}
 	repo, known, err := repoOfAgent(ctx, tx, agentID)
-	if err != nil || !known || repo.clientID != machineID {
+	if err != nil || !known || repo.runnerID != machineID {
 		return err
 	}
 	var jobID string

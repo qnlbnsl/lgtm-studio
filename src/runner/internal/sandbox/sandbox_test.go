@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// layout is a machine in a temporary folder: the owner's home with the client's state folder
+// layout is a machine in a temporary folder: the owner's home with the runner's state folder
 // inside it, a repository with a main checkout and a worktree, and the owner's private files.
 type layout struct {
 	root, home, state, main, worktree, gitFolder string
@@ -58,7 +58,7 @@ func newLayoutAt(t *testing.T, root string) layout {
 		GitFolder:          l.gitFolder,
 		SearchPath:         filepath.Join(l.home, ".local", "bin") + ":/usr/bin",
 		Members:            []string{filepath.Join(l.state, "adapter", "claude", "entry", "claude-agent-acp")},
-		ClientProgram:      filepath.Join(l.root, "run", "lgtm-runner"),
+		RunnerProgram:      filepath.Join(l.root, "run", "lgtm-runner"),
 		ToolSocket:         filepath.Join(l.root, "run", "t.sock"),
 		HarnessFolder:      filepath.Join(l.state, "harness-homes", "agent-1"),
 		CodexSessionFolder: filepath.Join(l.state, "sign-ins", "codex", "s-1"),
@@ -151,7 +151,7 @@ func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
 		{filepath.Join(l.home, ".local", "bin"), filepath.Join(l.home, ".local", "bin"), RowBind, false},
 		{filepath.Join(l.home, ".local", "share", "tool", "versions"), filepath.Join(l.home, ".local", "share", "tool", "versions"), RowBind, false},
 		{l.spec.Members[0], l.spec.Members[0], RowBind, false},
-		{l.spec.ClientProgram, l.spec.ClientProgram, RowBind, false},
+		{l.spec.RunnerProgram, l.spec.RunnerProgram, RowBind, false},
 		{l.spec.ToolSocket, l.spec.ToolSocket, RowBind, true},
 		{l.worktree, "", RowBindFD, true},
 		{l.gitFolder, l.gitFolder, RowBind, true},
@@ -261,7 +261,7 @@ func TestPlanKeepsOptionalRowsOut(t *testing.T) {
 }
 
 // TestPlanRefusesReadOnlyFoldersThatExposeTheHomeOrStateFolder checks rules 51a to 51c on the
-// client's side: a folder that would show the owner's home or the state folder is not mounted.
+// runner's side: a folder that would show the owner's home or the state folder is not mounted.
 func TestPlanRefusesReadOnlyFoldersThatExposeTheHomeOrStateFolder(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)

@@ -30,7 +30,7 @@ type restEFixture struct {
 	projects      lgtmv1connect.ProjectServiceClient
 	agents        lgtmv1connect.AgentServiceClient
 	work          lgtmv1connect.WorkServiceClient
-	page          lgtmv1connect.ClientServiceClient
+	page          lgtmv1connect.RunnerServiceClient
 }
 
 func newRestEFixture(t *testing.T) *restEFixture {
@@ -53,7 +53,7 @@ func newRestEFixture(t *testing.T) *restEFixture {
 	}
 }
 
-// machine starts a real client without registering a repository. E5 registers the first one itself.
+// machine starts a real runner without registering a repository. E5 registers the first one itself.
 func (f *restEFixture) machine(t *testing.T, plan func(*linkv1.StartAgent) [][]sprintSevenAction) *sprintSevenFixture {
 	t.Helper()
 	life := &lifecycleFixture{
@@ -96,8 +96,8 @@ func (f *restEFixture) machine(t *testing.T, plan func(*linkv1.StartAgent) [][]s
 	attachSprintFiveRunner(&life.opts, life.tools)
 	life.log = startLifecycleAgentLog(t, f.agents)
 	approve(t, f.page, life.id, "Notifications and first run fixture")
-	startClient(t, life.opts)
-	waitForClient(t, f.page, life.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	startRunner(t, life.opts)
+	waitForClient(t, f.page, life.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	return seven
 }
 

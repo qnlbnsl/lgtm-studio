@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { BrowserService } from '@lgtm/api/browser';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
@@ -28,26 +28,26 @@ for (const repo of [false, true]) for (const automatic of [false, true]) {
         function untilClosed(signal: AbortSignal) {
           if (!signal.aborted) return new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
         }
-        router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-          yield { change: { case: 'all', value: { clients: [{ id: 'client', name: 'Machine', state: ClientState.ONLINE }] } } };
+        router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+          yield { change: { case: 'all', value: { runners: [{ id: 'client', name: 'Machine', state: RunnerState.ONLINE }] } } };
           await untilClosed(signal);
         });
         router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
           yield { change: { case: 'all', value: { repositories: [{
-            id: 'repo', name: 'Demo', mainBranch: 'main', folders: [{ id: 'folder', clientId: 'client', resolvedPath: '/fixture' }],
+            id: 'repo', name: 'Demo', mainBranch: 'main', folders: [{ id: 'folder', runnerId: 'client', resolvedPath: '/fixture' }],
           }] } } };
           await untilClosed(signal);
         });
         router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
           yield { change: { case: 'all', value: { projects: [{
-            id: 'demo', name: 'Demo', clientId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead',
+            id: 'demo', name: 'Demo', runnerId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead',
             kind: repo ? ProjectKind.REPOSITORY : ProjectKind.WORK,
           }] } } };
           await untilClosed(signal);
         });
         router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
           yield { change: { case: 'all', value: { agents: [{
-            id: 'lead', projectId: 'demo', name: 'Lead', clientId: 'client',
+            id: 'lead', projectId: 'demo', name: 'Lead', runnerId: 'client',
             role: repo ? AgentRole.REPOSITORY_AGENT : AgentRole.PROJECT_LEAD,
             harness: 'claude', state: AgentState.IDLE, holdsFolder: true, threadRevision: 1n,
           }] } } };

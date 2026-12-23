@@ -10,7 +10,7 @@ test('the browser shows the Codex stand-in address and code, then the signed-in 
   const registry = page.getByRole('dialog', { name: 'Add another Codex account', ...exact });
   await expect(registry.getByRole('textbox', { name: 'Name', ...exact })).toHaveValue('Codex');
   await expect(registry.getByText(`On ${client.name}`, exact)).toBeVisible();
-  await expect(registry.getByText('Studio installs the harness on this client and starts its login.', exact)).toBeVisible();
+  await expect(registry.getByText('Studio installs the harness on this runner and starts its login.', exact)).toBeVisible();
   await expect(registry.getByLabel('Token', exact)).toHaveCount(0);
   await expect(registry.getByRole('button', { name: 'Sign in', ...exact })).toBeEnabled();
   await registry.getByRole('button', { name: 'Cancel', ...exact }).click();

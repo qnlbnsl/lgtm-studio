@@ -1,7 +1,7 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -9,12 +9,12 @@ import { expect } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-const machine = { id: 'rule-machine', name: 'Rules machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'rule-folder', clientId: machine.id, resolvedPath: '/fixture/rules' };
+const machine = { id: 'rule-machine', name: 'Rules machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'rule-folder', runnerId: machine.id, resolvedPath: '/fixture/rules' };
 const repository = { id: 'rule-repo', name: 'Rules repository', folders: [folder] };
-const project = { id: 'rule-project', name: 'Rules project', leadAgentId: 'rule-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const project = { id: 'rule-project', name: 'Rules project', leadAgentId: 'rule-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
 const lead = {
-  id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD,
+  id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD,
   harness: 'codex', state: AgentState.WORKING, activeTurn: 1n, threadRevision: 3n,
 };
 
@@ -29,7 +29,7 @@ const restricted = {
   match: { action: RequestAction.EDIT, match: { case: 'folder' as const, value: 'fixtures/golden' } },
 };
 const answered = (index: number, allow: boolean, inTerminal?: boolean) => ({
-  id: 'answered-' + index, agentId: lead.id, projectId: project.id, clientId: machine.id, turn: 1n,
+  id: 'answered-' + index, agentId: lead.id, projectId: project.id, runnerId: machine.id, turn: 1n,
   threadItem: BigInt(index), askedAt: time, closedAt: time, state: RequestState.CLOSED,
   body: { case: 'permission' as const, value: {
     action: RequestAction.EXECUTE, title: 'Check the fixtures',
@@ -77,8 +77,8 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

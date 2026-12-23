@@ -10,7 +10,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// E5. The fresh server supplies the state that opens setup after sign-in. Its real client
+// E5. The fresh server supplies the state that opens setup after sign-in. Its real runner
 // inspects the entered repository, and the lead of the first project actually starts.
 // A server restart preserves the model, the completed mark and the first project.
 func TestStageTwoRestEFirstRun(t *testing.T) {
@@ -101,7 +101,7 @@ func (f *restEFixture) addRepositoryAt(t *testing.T, machine *sprintSevenFixture
 		sprintSevenGit(t, checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
 		sprintSevenGit(t, checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 		result, err := f.projects.InspectFolder(t.Context(), partThreeBKeyed(&webv1.InspectFolderRequest{
-			ClientId: machine.id, Path: entered,
+			RunnerId: machine.id, Path: entered,
 		}))
 		if err != nil {
 			t.Errorf("InspectFolder could not inspect the first repository: %v.", err)
@@ -113,14 +113,14 @@ func (f *restEFixture) addRepositoryAt(t *testing.T, machine *sprintSevenFixture
 	}
 
 	added, err := f.projects.AddRepository(t.Context(), partThreeBKeyed(&webv1.AddRepositoryRequest{
-		ClientId: machine.id, Path: entered,
+		RunnerId: machine.id, Path: entered,
 	}))
 	if err != nil {
 		t.Fatalf("Adding the first repository failed: %v.", err)
 	}
 	folder := added.Msg.GetFolder()
 	machine.repositoryID = added.Msg.GetRepository().GetId()
-	if machine.repositoryID == "" || folder.GetClientId() != machine.id || folder.GetResolvedPath() != checkout {
+	if machine.repositoryID == "" || folder.GetRunnerId() != machine.id || folder.GetResolvedPath() != checkout {
 		t.Fatal("AddRepository did not save the first repository and its checkout on the fixture machine.")
 	}
 }

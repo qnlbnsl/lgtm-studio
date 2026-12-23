@@ -6,7 +6,7 @@
 // agents' environment and PORT. The preview is running when an HTTP or HTTPS readiness probe on loopback
 // succeeds within 120 seconds; otherwise, or when its process ends, it has failed, with the last
 // 2 KiB of its output as the error. StopPreviewCommand ends the tree through a Windows
-// job or a Unix process group. A client restart stops its previews, and the next client reports each one
+// job or a Unix process group. A runner restart stops its previews, and the next runner reports each one
 // as stopped.
 package previews
 
@@ -39,11 +39,11 @@ const (
 	readyLimit = 120 * time.Second
 	// stopGrace is the time between the termination signal and the kill.
 	stopGrace = 10 * time.Second
-	// outputKept is how much of a preview's output the client keeps in memory.
+	// outputKept is how much of a preview's output the runner keeps in memory.
 	outputKept = 64 << 10
 	// errorBytes is the most output that the error of a failed preview holds.
 	errorBytes = 2 << 10
-	// readyPoll is how often the client tries the preview's port while it starts.
+	// readyPoll is how often the runner tries the preview's port while it starts.
 	readyPoll = 100 * time.Millisecond
 	// drainWait bounds the wait for the last output of a process that ended.
 	drainWait = time.Second
@@ -74,13 +74,13 @@ type Emit func(context.Context, *linkv1.Event) (uint64, error)
 type Options struct {
 	// SandboxProgram selects the same verified launcher as test jobs.
 	SandboxProgram func(context.Context) (string, error)
-	// Scripted is for the fixture client whose product and records live outside the checkout.
+	// Scripted is for the fixture runner whose product and records live outside the checkout.
 	Scripted bool
-	// StateDir is the client's state folder. The runner lists the previews that run in a file there.
+	// StateDir is the runner's state folder. The agent supervisor lists the previews that run in a file there.
 	StateDir string
 	// Env is the agents' environment. The runner adds PORT.
 	Env []string
-	// Check resolves the checkout of a preview, which must be a checkout that the client knows. Nil
+	// Check resolves the checkout of a preview, which must be a checkout that the runner knows. Nil
 	// takes an absolute folder as it is.
 	Check func(ctx context.Context, path string) (string, error)
 	// Logger receives the runner's faults. Nil discards them.
@@ -102,7 +102,7 @@ type Runner struct {
 
 	mu       sync.Mutex
 	previews map[string]*preview
-	// An earlier client left these previews. They stay in previews through cleanup.
+	// An earlier runner left these previews. They stay in previews through cleanup.
 	earlier []*preview
 	// ended remembers a terminal report until the next run of the same preview.
 	ended map[string]endReport
@@ -121,12 +121,12 @@ type endReport struct {
 type record struct {
 	ID    string `json:"id"`
 	Group int    `json:"group"`
-	// Start records when the group's leader started. It tells a later client that the group is
+	// Start records when the group's leader started. It tells a later runner that the group is
 	// still the preview's when the leader is alive.
 	Start uint64 `json:"start,omitempty"`
 }
 
-// preview is one preview that this client started.
+// preview is one preview that this runner started.
 type preview struct {
 	id            string
 	port          uint32
@@ -141,7 +141,7 @@ type preview struct {
 	exited        chan struct{}
 }
 
-// New makes a runner. It stops the process groups that an earlier client of the state folder left
+// New makes an agent supervisor. It stops the process groups that an earlier runner of the state folder left
 // running, and keeps their previews for Bind to report as stopped.
 func New(opts Options) (*Runner, error) {
 	if !filepath.IsAbs(opts.StateDir) {
@@ -186,7 +186,7 @@ func (r *Runner) recover(line record, cleanup func(context.Context, record, time
 	}()
 }
 
-// Bind reports each preview that an earlier client left as stopped, and then forgets it. The
+// Bind reports each preview that an earlier runner left as stopped, and then forgets it. The
 // reports run beside the caller, because emit waits until the link numbers them.
 func (r *Runner) Bind(ctx context.Context, emit Emit) {
 	if r == nil || emit == nil {
@@ -392,7 +392,7 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 	}
 	select {
 	case <-r.ctx.Done():
-		// The client ends. Shutdown stops the group, and the next client reports the preview.
+		// The runner ends. Shutdown stops the group, and the next runner reports the preview.
 		r.endGroup(p)
 		return
 	case <-p.stopped:
@@ -498,7 +498,7 @@ func (r *Runner) endLocked(id string, emit Emit, state linkv1.PreviewRunState, d
 	}()
 }
 
-// Stop stops a preview. A preview that this client does not hold is reported as stopped, so that
+// Stop stops a preview. A preview that this runner does not hold is reported as stopped, so that
 // the server's record follows the machine.
 func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.CommandOutcome {
 	if r == nil || emit == nil {
@@ -519,8 +519,8 @@ func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.Comm
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 }
 
-// Shutdown stops every preview of this client and waits for their groups to end. The previews stay
-// in the state file, and the next client reports them as stopped.
+// Shutdown stops every preview of this runner and waits for their groups to end. The previews stay
+// in the state file, and the next runner reports them as stopped.
 func (r *Runner) Shutdown() {
 	if r == nil {
 		return

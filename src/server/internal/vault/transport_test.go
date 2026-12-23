@@ -121,7 +121,7 @@ func openTransportFixture(t *testing.T, address string) (*Client, *http.Transpor
 	}
 	client, err := Open(address, file, false)
 	if err != nil {
-		t.Fatalf("The fixture client could not open. %v", err)
+		t.Fatalf("The fixture runner could not open. %v", err)
 	}
 	t.Cleanup(client.http.CloseIdleConnections)
 	return client, client.http.Transport.(*http.Transport)

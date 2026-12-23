@@ -5,14 +5,14 @@
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientState, FailedClientRequestKind, type Client, type WatchClientsResponse } from '@lgtm/api/clients';
+import { RunnerState, FailedRunnerRequestKind, type Runner, type WatchRunnersResponse } from '@lgtm/api/runners';
 import { MapState } from '@lgtm/api/map';
 import { PreviewState, type ImportPreviewFailure, type Preview } from '@lgtm/api/preview';
 import { ProjectService, WatchProjectsResponseSchema, type Project as ProjectRecord, type WatchProjectsResponse } from '@lgtm/api/projects';
 import { SignInResult } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { FRAMED, parseRoute, persist, store, swap, update } from '../lib';
-import type { FailedMachineRequest, JoiningClient, Machine, Repo, State } from '../types';
+import type { FailedMachineRequest, JoiningRunner, Machine, Repo, State } from '../types';
 import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememberedAddress, serverUrl } from './address';
 import { CONTRACT, WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
 import { actionOptions, requestKey } from './agent-actions';
@@ -26,11 +26,11 @@ import { serviceSettings } from './settings';
 import { t } from '../texts';
 import { passWelcome } from '../welcome';
 
-const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
+const toMachine = (c: Runner, repositoryMode: boolean): Machine => ({
   id: c.id, name: c.name, role: c.hostsServer ? 'master' : 'worker',
-  status: c.state === ClientState.ONLINE ? 'online' : c.state === ClientState.OFFLINE ? 'offline' : 'pairing',
+  status: c.state === RunnerState.ONLINE ? 'online' : c.state === RunnerState.OFFLINE ? 'offline' : 'pairing',
   failedRequests: c.failedRequests?.flatMap<FailedMachineRequest>(({ id, kind, failedAt }) =>
-    id && failedAt && (kind === FailedClientRequestKind.SCAN_HARNESSES || kind === FailedClientRequestKind.RESTART)
+    id && failedAt && (kind === FailedRunnerRequestKind.SCAN_HARNESSES || kind === FailedRunnerRequestKind.RESTART)
       ? [{ id, kind, failedAt: timestampMs(failedAt) }] : []) ?? [],
   here: c.hostsServer, slots: { used: 0, limit: c.agentLimit },
   lastSeen: c.lastSeen ? timestampMs(c.lastSeen) : repositoryMode ? Number.NaN : 0,
@@ -41,11 +41,11 @@ const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
   // The roles and a runner's facts of stage 2, part 11. Screens read them through machineRoles in ./tests.
   roles: rolesOf(c),
 });
-const toJoining = (c: Client): JoiningClient => ({
+const toJoining = (c: Runner): JoiningRunner => ({
   id: c.id, host: c.name, address: c.address, os: c.os, cores: c.cores, ram: c.memoryGigabytes, tokenId: c.tokenId,
   hostsServer: c.hostsServer,
 });
-const waits = (c: Client) => c.state === ClientState.WAITING_FOR_APPROVAL;
+const waits = (c: Runner) => c.state === RunnerState.WAITING_FOR_APPROVAL;
 
 /** What a failed call says, as a sentence for the page. */
 export function reason(e: unknown): string {
@@ -168,7 +168,7 @@ export function reconnectNow(): Promise<void> | undefined {
   if (scope && connection && canReconnect()) return checkWebsiteConnection(scope, connection, true);
 }
 
-/** Captures the clients and lifetime that own a protected operation. */
+/** Captures the runners and lifetime that own a protected operation. */
 export function captureSession(): SessionScope | null { return session; }
 
 /** Opens a fresh Agent watch without restarting the other collections. */
@@ -276,11 +276,11 @@ export function waitForRetry(signal: AbortSignal, delay?: number): Promise<void>
   });
 }
 
-function applyClientChange(s: State, frame: WatchClientsResponse): void {
+function applyRunnerChange(s: State, frame: WatchRunnersResponse): void {
   const { change } = frame;
   if (change.case === 'all') {
-    s.machines = change.value.clients.filter((c) => !waits(c)).map((c) => toMachine(c, s.server.repositoryMode));
-    s.joining = change.value.clients.filter(waits).map(toJoining);
+    s.machines = change.value.runners.filter((c) => !waits(c)).map((c) => toMachine(c, s.server.repositoryMode));
+    s.joining = change.value.runners.filter(waits).map(toJoining);
   } else if (change.case === 'saved') {
     const c = change.value;
     // A saved machine keeps its place in its list. Each machine reports every few seconds, and a
@@ -421,7 +421,7 @@ function startRepositoryWatch(scope: SessionScope): void {
 function watch(scope: SessionScope): void {
   const feed = { controller: new AbortController() };
   machineFeed = feed;
-  void followWatch(scope, feed, (signal) => scope.clients.clients.watchClients({}, { signal }), applyClientChange);
+  void followWatch(scope, feed, (signal) => scope.clients.runners.watchRunners({}, { signal }), applyRunnerChange);
   if (store.state.server.repositoryMode) startRepositoryWatch(scope);
   if (store.state.server.agentMode) stopAgentRecords = startAgentRecords(scope, followProjectRecords);
   // A server without the request service has no requests, and a watch of it would only retry.
@@ -649,44 +649,44 @@ export async function setReadOnlyFolders(scope: SessionScope, projectId: string,
   return reply.project;
 }
 
-// ---- the clients of the server, which the website calls machines ---------------------
-async function machineCall<T>(scope: SessionScope, call: (clients: Api['clients']) => Promise<T>): Promise<T> {
+// ---- the runners of the server, which the website calls machines ---------------------
+async function machineCall<T>(scope: SessionScope, call: (clients: Api['runners']) => Promise<T>): Promise<T> {
   scope.signal.throwIfAborted();
-  try { return await call(scope.clients.clients); }
+  try { return await call(scope.clients.runners); }
   catch (e) {
     if (store.state.server.repositoryMode) expireSession(scope, e);
     throw e;
   }
 }
 
-export const getClientEnrollment = (scope: SessionScope) =>
-  machineCall(scope, (clients) => clients.getClientEnrollment({}, { signal: scope.signal }));
-export const setClientAccess = (scope: SessionScope, address: string) =>
-  machineCall(scope, (clients) => clients.setClientAccess({ address }, { signal: scope.signal }));
+export const getRunnerEnrollment = (scope: SessionScope) =>
+  machineCall(scope, (clients) => clients.getRunnerEnrollment({}, { signal: scope.signal }));
+export const setRunnerAccess = (scope: SessionScope, address: string) =>
+  machineCall(scope, (clients) => clients.setRunnerAccess({ address }, { signal: scope.signal }));
 
 // `address` is the address inside the token, which the machine dials. A sample server leaves it empty.
-export interface ClientToken { id: string; secret: string; expiresAt: number; address: string }
-export async function createClientToken(scope: SessionScope, confirmedAddress: string, sameHost = false): Promise<ClientToken> {
-  const t = await machineCall(scope, (clients) => clients.createClientToken({ confirmedAddress, sameHost }, { signal: scope.signal }));
+export interface RunnerToken { id: string; secret: string; expiresAt: number; address: string }
+export async function createRunnerToken(scope: SessionScope, confirmedAddress: string, sameHost = false): Promise<RunnerToken> {
+  const t = await machineCall(scope, (clients) => clients.createRunnerToken({ confirmedAddress, sameHost }, { signal: scope.signal }));
   return { id: t.tokenId, secret: t.token, expiresAt: t.expiresAt ? timestampMs(t.expiresAt) : Date.now(), address: t.address };
 }
-export const revokeClientToken = (scope: SessionScope, tokenId: string) =>
-  machineCall(scope, (clients) => clients.revokeClientToken({ tokenId }, { signal: scope.signal })).then(() => {}, () => {});
+export const revokeRunnerToken = (scope: SessionScope, tokenId: string) =>
+  machineCall(scope, (clients) => clients.revokeRunnerToken({ tokenId }, { signal: scope.signal })).then(() => {}, () => {});
 /** The roles of a machine (stage 2, part 11). A server without the TestService takes no roles. */
-export interface ClientRoles { runsAgents: boolean; runsTests: boolean }
-export const approveClient = (scope: SessionScope, id: string, name: string, roles?: ClientRoles) =>
-  machineCall(scope, (clients) => clients.approveClient({ id, name, ...(roles && testsOffered() && roles) }, { signal: scope.signal })).then(() => {});
+export interface RunnerRoles { runsAgents: boolean; runsTests: boolean }
+export const approveRunner = (scope: SessionScope, id: string, name: string, roles?: RunnerRoles) =>
+  machineCall(scope, (clients) => clients.approveRunner({ id, name, ...(roles && testsOffered() && roles) }, { signal: scope.signal })).then(() => {});
 /** Sets the roles of an approved machine and its test slots, where zero means the number of processors. */
-export const setClientRoles = (scope: SessionScope, id: string, roles: ClientRoles, testSlots: number) =>
-  machineCall(scope, (clients) => clients.setClientRoles({ id, ...roles, testSlots }, { signal: scope.signal })).then(() => {});
-export const renameClient = (scope: SessionScope, id: string, name: string) =>
-  machineCall(scope, (clients) => clients.renameClient({ id, name }, { signal: scope.signal })).then(() => {});
-export const scanClientHarnesses = (scope: SessionScope, id: string) =>
-  machineCall(scope, (clients) => clients.scanClientHarnesses({ id }, { signal: scope.signal })).then(() => {});
-export const reconnectClient = (scope: SessionScope, id: string) =>
-  machineCall(scope, (clients) => clients.reconnectClient({ id }, { signal: scope.signal })).then(() => {});
-export const removeClient = (scope: SessionScope, id: string) =>
-  machineCall(scope, (clients) => clients.removeClient({ id }, { signal: scope.signal })).then(() => {});
+export const setRunnerRoles = (scope: SessionScope, id: string, roles: RunnerRoles, testSlots: number) =>
+  machineCall(scope, (clients) => clients.setRunnerRoles({ id, ...roles, testSlots }, { signal: scope.signal })).then(() => {});
+export const renameRunner = (scope: SessionScope, id: string, name: string) =>
+  machineCall(scope, (clients) => clients.renameRunner({ id, name }, { signal: scope.signal })).then(() => {});
+export const scanRunnerHarnesses = (scope: SessionScope, id: string) =>
+  machineCall(scope, (clients) => clients.scanRunnerHarnesses({ id }, { signal: scope.signal })).then(() => {});
+export const reconnectRunner = (scope: SessionScope, id: string) =>
+  machineCall(scope, (clients) => clients.reconnectRunner({ id }, { signal: scope.signal })).then(() => {});
+export const removeRunner = (scope: SessionScope, id: string) =>
+  machineCall(scope, (clients) => clients.removeRunner({ id }, { signal: scope.signal })).then(() => {});
 
 // A map or a preview belongs to a project, or to the main checkout of a repository. The screens
 // name the second as "repository:" and the repository's id.
@@ -765,7 +765,7 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
           else if (change.case === 'removedId') list.delete(change.value);
           else continue;
           onChange([...list.values()].map((p) => ({
-            id: p.id, name: p.name, command: p.command, port: p.port, machine: p.clientName, machineId: p.clientId, branch: p.branch,
+            id: p.id, name: p.name, command: p.command, port: p.port, machine: p.runnerName, machineId: p.runnerId, branch: p.branch,
             state: PREVIEW_STATES[p.state] ?? 'stopped', importFailure: p.importFailure, error: p.error, startedAt: p.startedAt ? timestampMs(p.startedAt) : 0,
           })));
         }
@@ -793,5 +793,5 @@ export async function releasePreview(scope: SessionScope, id: string): Promise<v
 }
 /** Adds a preview when `id` is empty, and changes one otherwise. */
 export const savePreview = (p: { id?: string; projectId: string; name: string; command: string; port: number; machineId?: string }) =>
-  api().previews.savePreview({ id: p.id ?? '', ...place(p.projectId), name: p.name, command: p.command, port: p.port, clientId: p.machineId ?? '' }).then(() => {});
+  api().previews.savePreview({ id: p.id ?? '', ...place(p.projectId), name: p.name, command: p.command, port: p.port, runnerId: p.machineId ?? '' }).then(() => {});
 export const removePreview = (id: string) => api().previews.removePreview({ id }).then(() => {});

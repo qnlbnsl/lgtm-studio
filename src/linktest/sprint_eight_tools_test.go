@@ -13,13 +13,13 @@ import (
 // C8-1, item 1. A Codex lead gets LGTM Studio's tool server in session/new. Codex starts it with an
 // empty environment and expands no reference, so the lead's call of start_worker reaches the
 // server only when the ticket travels as its value. Codex asks to approve each call in the
-// adapter's frames, and the runner allows exactly a tool of its own server lgtm: start_worker is
+// adapter's frames, and the agent supervisor allows exactly a tool of its own server lgtm: start_worker is
 // allowed once. Since stage 1, part 2, the approval of a tool that lgtm does not offer waits for
 // the owner on the website ("The level decides which requests reach the owner" in
-// docs/specs/2026-12-01-permissions-design.md). The owner denies it once, and the runner selects
+// docs/specs/2026-12-01-permissions-design.md). The owner denies it once, and the agent supervisor selects
 // Codex's cancel, its only rejecting option ("How an answer reaches the harness"), before it runs.
 //
-// The case starts a server, a client and the stand-in, and waits for no limit of the product.
+// The case starts a server, a runner and the stand-in, and waits for no limit of the product.
 func TestSprintEightCodexTools(t *testing.T) {
 	t.Parallel()
 	const goal = "sprint eight codex lead goal"

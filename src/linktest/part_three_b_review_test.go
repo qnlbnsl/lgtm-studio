@@ -16,7 +16,7 @@ import (
 // builder, whose next turn begins with the review's summary, and a pass makes the task done.
 //
 // The machine runs Claude Code and Codex, as on the fixture of sprint 8. The case starts a server,
-// a client, a lead, a builder and a reviewer, so it takes longer than 20 seconds on a loaded host;
+// a runner, a lead, a builder and a reviewer, so it takes longer than 20 seconds on a loaded host;
 // it waits for no limit of the product.
 func TestPartThreeBReview(t *testing.T) {
 	t.Parallel()

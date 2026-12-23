@@ -588,9 +588,9 @@ reject_wrong_candidate() {
     run_launcher_case wrong-candidate head && run_launcher_case wrong-candidate selection
 }
 
-run_client_launch() (
+run_runner_launch() (
     local file=$1 invocation=$2 variant=${3:-version}
-    local case_dir=$WORK/client-${1%.sh}-$2-$variant
+    local case_dir=$WORK/runner-${1%.sh}-$2-$variant
     local bash_path launch_status=0
     bash_path=$(type -P bash) || return 1
     mkdir -p -- "$case_dir"/{inherited/bin,inherited/config,state} || return 1
@@ -619,7 +619,7 @@ run_client_launch() (
 
     local executable
     export PATH="$case_dir/inherited/bin"
-    # The smoke functions also need their ordinary shell utilities outside the client.
+    # The smoke functions also need their ordinary shell utilities outside the runner.
     for executable in bash chmod cp dirname env id jq ln mkdir mktemp readlink realpath rm stat timeout; do
         PATH=$original_path ln -s -- "$(PATH=$original_path type -P "$executable")" "$PATH/$executable" ||
             return 1
@@ -631,7 +631,7 @@ run_client_launch() (
     source "$test_dir/$file" || return 1
     scratch=$case_dir
     state_home=$case_dir/state
-    client_bin=$case_dir/client
+    runner_bin=$case_dir/runner
     web_url=http://127.0.0.1:43179
     token=synthetic-join-value
     fixture_ids=() fixture_tokens=() fixture_pids=()
@@ -654,12 +654,12 @@ run_client_launch() (
         fi
     }
 
-    # The substitute client observes what the actual launch functions pass to
+    # The substitute runner observes what the actual launch functions pass to
     # it. Its only allowed version probe is the local Git stand-in.
-    printf '#!%s\ncase_dir=%q\ninvocation=%q\n' "$bash_path" "$case_dir" "$invocation" >"$client_bin"
-    local client_script='
+    printf '#!%s\ncase_dir=%q\ninvocation=%q\n' "$bash_path" "$case_dir" "$invocation" >"$runner_bin"
+    local runner_script='
 [[ $1 == "$invocation" && ${LGTM_RUNNER_STATE_DIR:-} == "$case_dir/"*/lgtm-runner ]] || exit 1
-: >"$case_dir/client-entered"
+: >"$case_dir/runner-entered"
 claude_path=$(type -P claude)
 if [[ $claude_path == "$case_dir/inherited/bin/claude" ]]; then
     "$claude_path" --version >/dev/null 2>&1 || exit 1
@@ -677,8 +677,8 @@ done
 [[ $PATH != *"$case_dir/inherited/bin"* ]] || exit 1
 : >"$case_dir/environment-isolated"
 '
-    printf '%s\n' "$client_script" >>"$client_bin"
-    chmod 0700 "$client_bin" || return 1
+    printf '%s\n' "$runner_script" >>"$runner_bin"
+    chmod 0700 "$runner_bin" || return 1
 
     if [[ $variant != version ]]; then
         local jar=$case_dir/session.cookies
@@ -690,28 +690,28 @@ done
             (enroll_machine synthetic) >"$case_dir/log" 2>&1 || launch_status=$?
         fi
         ((launch_status != 0)) &&
-            [[ ! -e $case_dir/enrollment-requested && ! -e $case_dir/client-entered &&
+            [[ ! -e $case_dir/enrollment-requested && ! -e $case_dir/runner-entered &&
                 ! -e $case_dir/external &&
                 $(<"$case_dir/log") == 'The smoke check requires a trusted Git-only directory.' ]]
         return
     fi
 
     if [[ $invocation == run ]]; then
-        start_client synthetic || return 1
-        wait "$client_pid" || launch_status=$?
+        start_runner synthetic || return 1
+        wait "$runner_pid" || launch_status=$?
     elif [[ $file == checks.sh ]]; then
-        client_join "$state_home" || launch_status=$?
+        runner_join "$state_home" || launch_status=$?
     else
         rpc() {
             http_code=200
             body='{"tokenId":"fixture-token-id","token":"synthetic-join-value"}'
         }
         open_watch() { return 0; }
-        wait_client() { record='{"id":"fixture-machine"}'; }
+        wait_runner() { record='{"id":"fixture-machine"}'; }
         (enroll_machine synthetic) || launch_status=$?
     fi
 
-    ((launch_status == 0)) && [[ -e $case_dir/client-entered && -e $case_dir/version-probed &&
+    ((launch_status == 0)) && [[ -e $case_dir/runner-entered && -e $case_dir/version-probed &&
         -e $case_dir/environment-isolated && ! -e $case_dir/inherited/discovery-marker ]]
 )
 
@@ -730,8 +730,8 @@ assert_git_prerequisite() {
         for variant in default writable-directory writable-target extra-entry; do
             assertion=${script%.sh}-git-$variant
             ASSERTIONS+=("$assertion")
-            check "$assertion" 'The Git prerequisite refuses this path before enrolling or launching a client.' \
-                run_client_launch "$script" join "$variant" || :
+            check "$assertion" 'The Git prerequisite refuses this path before enrolling or launching a runner.' \
+                run_runner_launch "$script" join "$variant" || :
         done
     done
 }
@@ -1633,14 +1633,14 @@ case "$#" in
             --receipt-signal) assert_receipt_signal ;;
             --certificate-collector) assert_certificate_collector ;;
             --receipt-after-teardown) assert_receipt_after_teardown ;;
-            --client-environment)
+            --runner-environment)
                 original_path=$PATH
                 for script in checks.sh checks-s4.sh; do
                     for invocation in join run; do
                         assertion=${script%.sh}-$invocation-discovery
                         ASSERTIONS+=("$assertion")
-                        check "$assertion" 'The isolated client runs the allowed version probe without the inherited discovery marker.' \
-                            run_client_launch "$script" "$invocation" || :
+                        check "$assertion" 'The isolated runner runs the allowed version probe without the inherited discovery marker.' \
+                            run_runner_launch "$script" "$invocation" || :
                     done
                 done
                 assert_git_prerequisite

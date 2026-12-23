@@ -6,7 +6,7 @@ import {
   AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolKind, ToolStatus,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -19,16 +19,16 @@ import { serveWebsite, test } from './support/repository-server';
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const machine = { id: 'transcript-machine', name: 'Transcript machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'transcript-folder', clientId: machine.id, resolvedPath: '/fixture/transcript' };
+const machine = { id: 'transcript-machine', name: 'Transcript machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'transcript-folder', runnerId: machine.id, resolvedPath: '/fixture/transcript' };
 const repository = { id: 'transcript-repository', name: 'Transcript repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'transcript-project', name: 'Transcript project', goal: 'Show the whole transcript of the lead.',
-  leadAgentId: 'transcript-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'transcript-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'Transcript lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', holdsFolder: true,
+  runnerId: machine.id, harness: 'claude', holdsFolder: true,
   startedAt: timestampFromMs(Date.UTC(2026, 10, 29, 9)),
 };
 const endResult = '/p/' + project.id + '/end-result';
@@ -60,7 +60,7 @@ const note = (number: bigint, turn: bigint, kind: ThreadNoteKind, threadRevision
 const goal = user(1n, 1n, project.goal, 1n);
 
 async function serveTranscriptPeer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -134,7 +134,7 @@ async function openProject(page: Page, peer: Peer, agent: Agent) {
   await expect.poll(() => [peer.clients, peer.repositories, peer.projects, peer.agents].map(({ attempts }) => attempts.length))
     .toEqual([1, 1, 1, 1]);
   await expect.poll(() => peer.choicesClosed()).toBeGreaterThan(0);
-  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
   peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [agent] } } });

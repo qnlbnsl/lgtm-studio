@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the stack as an everyday systemd user service on Linux, update it, back up and restore its
-# data, and install the client against it. Every command keeps the PostgreSQL volume and the
+# data, and install the runner against it. Every command keeps the PostgreSQL volume and the
 # data folder unless the command is a restore, which replaces both with a backup.
 set +x
 set -euo pipefail
@@ -9,7 +9,7 @@ export LC_ALL=C
 
 usage() {
     printf '%s\n' \
-        'usage: deploy/stack-service.sh install [--lan|--loopback] | update [--lan|--loopback] [--no-backup] [--no-client] | apply | recover | backup | restore BACKUP | remove | client [ARGUMENT...]' \
+        'usage: deploy/stack-service.sh install [--lan|--loopback] | update [--lan|--loopback] [--no-backup] [--no-runner] | apply | recover | backup | restore BACKUP | remove | runner [ARGUMENT...]' \
         'The stack listens on loopback by default. Use --lan or LGTM_WEB_ADDRESS=0.0.0.0 to listen on the local network.' \
         'Install and update save the address in stack.env. Use --loopback to restore loopback.' >&2
     exit 2
@@ -268,7 +268,7 @@ build_images() {
     local revision
     revision=$(git -C "$repo" rev-parse HEAD 2>/dev/null) || revision=${LGTM_BUILD_REVISION:-dev}
     printf 'building lgtm-server:%s, lgtm-web:%s and lgtm-editor:%s plus the review browser from %s\n' "$name" "$name" "$name" "$repo"
-    LGTM_BUILD_REVISION=${revision:0:12} stack_compose build server web editor review-browser || fail 'The server, website, editor and review browser images could not be built.'
+    LGTM_BUILD_REVISION=${revision:0:12} stack_compose -f "$here/compose.build.yaml" build server web editor review-browser || fail 'The server, website, editor and review browser images could not be built.'
 }
 
 write_unit() {
@@ -389,44 +389,44 @@ local_binding() {
     printf '%s' "${1/#0.0.0.0:/127.0.0.1:}"
 }
 
-# The client installer finds this stack through the same project name.
-client_installer() {
+# The runner installer finds this stack through the same project name.
+runner_installer() {
     env -u COMPOSE_FILE COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
         LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
         "$here/install-runner.sh" "$@"
 }
 
-# The client of this computer is updated after the new server answers, so that a change of the
-# link never leaves the machine offline. Only a client that joined this stack's plain address is
-# updated, so that the update of a second stack on the same computer never restarts the client
+# The runner of this computer is updated after the new server answers, so that a change of the
+# link never leaves the machine offline. Only a runner that joined this stack's plain address is
+# updated, so that the update of a second stack on the same computer never restarts the runner
 # of another.
-update_client() {
-    local client_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-runner.service
-    local client_state joined address managed
-    if [[ ! -f $client_unit ]]; then
-        printf 'no client is installed on this computer; the update left the client out\n'
+update_runner() {
+    local runner_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-runner.service
+    local runner_state joined address managed
+    if [[ ! -f $runner_unit ]]; then
+        printf 'no runner is installed on this computer; the update left the runner out\n'
         return 0
     fi
-    client_state=$(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$client_unit" | tail -n 1)
-    joined=$(jq -r 'select(type == "object") | .address // empty' "$client_state/identity.json" 2>/dev/null) ||
+    runner_state=$(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$runner_unit" | tail -n 1)
+    joined=$(jq -r 'select(type == "object") | .address // empty' "$runner_state/identity.json" 2>/dev/null) ||
         joined=''
     address=$(stack_compose port web 8080 2>/dev/null) && address=http://$(local_binding "$address") || address=''
     if [[ -z $joined || ${joined%/} != "$address" ]]; then
-        printf 'the client of this computer has not joined %s at %s; the update left the client out\n' \
+        printf 'the runner of this computer has not joined %s at %s; the update left the runner out\n' \
             "$name" "${address:-its address}"
         return 0
     fi
-    # The managed client reconciles its binary on connection. Running the installer
+    # The managed runner reconciles its binary on connection. Running the installer
     # here can restart it a second time while it is reattaching to its agents.
-    managed=$(sed -n 's/^Environment=LGTM_MANAGED_RUNNER=//p' "$client_unit" | tail -n 1)
+    managed=$(sed -n 's/^Environment=LGTM_MANAGED_RUNNER=//p' "$runner_unit" | tail -n 1)
     if [[ $managed == /* && -f $managed && -x $managed ]] &&
-        grep -Fqx -- "ExecStart=$managed run --wait-for-join" "$client_unit"; then
-        printf '%s\n' 'the server manages this client and updates it when it connects'
+        grep -Fqx -- "ExecStart=$managed run --wait-for-join" "$runner_unit"; then
+        printf '%s\n' 'the server manages this runner and updates it when it connects'
         return 0
     fi
-    printf '%s\n' 'updating the client of this computer; its agents keep running'
-    client_installer ||
-        fail "The stack $name was updated, and the client was not. Run deploy/stack-service.sh client to update it."
+    printf '%s\n' 'updating the runner of this computer; its agents keep running'
+    runner_installer ||
+        fail "The stack $name was updated, and the runner was not. Run deploy/stack-service.sh runner to update it."
 }
 
 cleanup() {
@@ -469,12 +469,12 @@ cmd_install() {
 }
 
 cmd_update() {
-    local backup=1 client=1 option binding='' address
+    local backup=1 runner=1 option binding='' address
     for option; do
         case $option in
             --lan|--loopback) [[ -z $binding ]] || usage; binding=$option ;;
             --no-backup) ((backup)) || usage; backup=0 ;;
-            --no-client) ((client)) || usage; client=0 ;;
+            --no-runner) ((runner)) || usage; runner=0 ;;
             *) usage ;;
         esac
     done
@@ -506,8 +506,8 @@ cmd_update() {
     start_unit "${backup_dir:+The data before the update is in $backup_dir.}"
     printf 'updated %s\n' "$name"
     print_addresses
-    if ((client)); then
-        update_client
+    if ((runner)); then
+        update_runner
     fi
 }
 
@@ -564,9 +564,9 @@ cmd_remove() {
         "$unit" "$home_dir" "$volume"
 }
 
-cmd_client() {
+cmd_runner() {
     [[ -f $settings ]] || fail "The settings file $settings is missing; run deploy/stack-service.sh install."
-    client_installer "$@"
+    runner_installer "$@"
 }
 
 (($# >= 1)) || usage
@@ -614,6 +614,6 @@ case $command in
     backup) cmd_backup "$@" ;;
     restore) cmd_restore "$@" ;;
     remove) cmd_remove "$@" ;;
-    client) cmd_client "$@" ;;
+    runner) cmd_runner "$@" ;;
     *) usage ;;
 esac

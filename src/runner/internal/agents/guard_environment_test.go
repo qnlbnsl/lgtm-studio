@@ -74,24 +74,24 @@ func TestGuardEnvironmentWithoutDeclaration(t *testing.T) {
 	}
 }
 
-// TestGuardEnvironmentOfTheClient checks that the client's own environment, which the guard reads
-// when the runner gives none, still passes only the fixed names and the two variables of the
+// TestGuardEnvironmentOfTheRunner checks that the runner's own environment, which the guard reads
+// when the agent supervisor gives none, still passes only the fixed names and the two variables of the
 // service.
-func TestGuardEnvironmentOfTheClient(t *testing.T) {
+func TestGuardEnvironmentOfTheRunner(t *testing.T) {
 	// Serial. This case changes the process environment.
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	t.Setenv("SSH_AUTH_SOCK", "/tmp/forwarded-agent")
 	t.Setenv(AgentEnvironmentVariable, "SSH_AUTH_SOCK")
 	env, ok := guardEnvironment(nil, adapterLaunch{})
 	if !ok {
-		t.Fatal("the guard refused the client's environment")
+		t.Fatal("the guard refused the runner's environment")
 	}
 	if !slices.Contains(env, "XDG_RUNTIME_DIR=/run/user/1000") {
-		t.Error("the client's environment lost the user's runtime folder")
+		t.Error("the runner's environment lost the user's runtime folder")
 	}
 	for _, entry := range env {
 		if strings.HasPrefix(entry, "SSH_AUTH_SOCK=") || strings.HasPrefix(entry, AgentEnvironmentVariable+"=") {
-			t.Errorf("the client's own environment passed %q", strings.SplitN(entry, "=", 2)[0])
+			t.Errorf("the runner's own environment passed %q", strings.SplitN(entry, "=", 2)[0])
 		}
 	}
 }

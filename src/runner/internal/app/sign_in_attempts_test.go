@@ -20,9 +20,9 @@ func (p *signInPutterDouble) PutSignIn(_ context.Context, request *linkv1.PutSig
 	return &linkv1.PutSignInResponse{Revision: 1, Stored: true}, nil
 }
 
-// TestSignInAttemptStoreMasksAndStores checks the runner's store of the sign-in attempts of stage 2,
+// TestSignInAttemptStoreMasksAndStores checks the agent supervisor's store of the sign-in attempts of stage 2,
 // part 6 (rules 64, 66 and 74): MaskSignIn makes the link's filter mask a value in every form that
-// secretForms makes, PutSignIn reaches the link, and the runner of a client with calls beside the
+// secretForms makes, PutSignIn reaches the link, and the agent supervisor of a runner with calls beside the
 // stream gets the store.
 func TestSignInAttemptStoreMasksAndStores(t *testing.T) {
 	t.Parallel()
@@ -50,6 +50,6 @@ func TestSignInAttemptStoreMasksAndStores(t *testing.T) {
 		t.Fatalf("the runner's sign-in store is %T, want the filtered store of the link", settings.SignInStore)
 	}
 	if settings := runnerOptions(&link.RunOptions{Filter: filter}, Options{Getenv: getenv}, t.TempDir()); settings.SignInStore != nil {
-		t.Error("a client without calls beside the stream gave its runner a sign-in store")
+		t.Error("a runner without calls beside the stream gave its runner a sign-in store")
 	}
 }

@@ -15,7 +15,7 @@ import (
 
 // TestStageOnePermissions runs the paired checks P1 to P6 of permissions
 // (docs/specs/2026-12-01-permissions-design.md, "How the part is proven done"). Each case starts a
-// server, a client and the stand-in, and waits for no limit of the product: the stall of P6 is
+// server, a runner and the stand-in, and waits for no limit of the product: the stall of P6 is
 // shortened through the server's limits. The six cases run side by side, and each takes about 10
 // to 15 seconds on a loaded host, so the whole test can take more than 20 seconds.
 func TestStageOnePermissions(t *testing.T) {
@@ -47,7 +47,7 @@ func testStageOneAnswerOnce(t *testing.T) {
 	lead, leadStart := f.createCodexLead(t, goal)
 
 	first := f.waitRequest(t, "the open request to run go test", stageOneOpen(stageOneCommand(lead, "go test ./src/x")))
-	if project := f.log.latest(lead).GetProjectId(); project == "" || first.GetProjectId() != project || first.GetClientId() != f.id {
+	if project := f.log.latest(lead).GetProjectId(); project == "" || first.GetProjectId() != project || first.GetRunnerId() != f.id {
 		t.Fatal("The request does not name the lead's project and machine.")
 	}
 	folder := stageOneOpeningFolder(t, f.journal(t, leadStart))
@@ -409,13 +409,13 @@ func testStageOneQuestions(t *testing.T) {
 	}
 }
 
-// P6. A turn is cancelled while a request waits: the runner answers cancelled, the request closes
+// P6. A turn is cancelled while a request waits: the agent supervisor answers cancelled, the request closes
 // as "turn ended", and a late AnswerRequest call is refused. The stand-in withdraws a request, and
-// it closes as "withdrawn". A waiting worker gets no stall notice. A restart of the client closes
-// the open requests as "client restarted".
+// it closes as "withdrawn". A waiting worker gets no stall notice. A restart of the runner closes
+// the open requests as "runner restarted".
 //
-// Since stage 1, part 1, a restart of the client alone keeps the agents in their keepers. The case
-// kills the client and every keeper, as a crash of both does, so that the agents are lost
+// Since stage 1, part 1, a restart of the runner alone keeps the agents in their keepers. The case
+// kills the runner and every keeper, as a crash of both does, so that the agents are lost
 // ("Where this part meets the other parts" of the permissions design).
 func testStageOneRequestsClose(t *testing.T) {
 	const goal = "stage one permissions closing goal"
@@ -498,11 +498,11 @@ func testStageOneRequestsClose(t *testing.T) {
 	for _, start := range []string{leadStart, workerStart} {
 		killSurvivalKeeper(t, f.opts.StateDir, start)
 	}
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the restarted client's stream")
-	closed := f.waitRequest(t, "the worker's request to close as client restarted",
-		stageOneClosed(webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED, func(r *webv1.Request) bool { return r.GetId() == waiting.GetId() }))
+	f.leg = f.nextWelcomed(t, "the restarted runner's stream")
+	closed := f.waitRequest(t, "the worker's request to close as runner restarted",
+		stageOneClosed(webv1.RequestOutcome_REQUEST_OUTCOME_RUNNER_RESTARTED, func(r *webv1.Request) bool { return r.GetId() == waiting.GetId() }))
 	if !strings.Contains(closed.GetPermission().GetCommand(), "make release") {
 		t.Fatal("The closed request lost its command.")
 	}

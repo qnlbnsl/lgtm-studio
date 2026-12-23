@@ -26,7 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// The paired checks of sprint 6 run the real server and the real client against a real
+// The paired checks of sprint 6 run the real server and the real runner against a real
 // PostgreSQL, with the stand-in in testdata/stand-in as the harness's adapter.
 
 const (
@@ -141,7 +141,7 @@ func buildSprintSixStandIn(t *testing.T, dir string) string {
 	return path
 }
 
-// sprintSixTools builds the real client as the helper and the stand-in as the adapter.
+// sprintSixTools builds the real runner as the helper and the stand-in as the adapter.
 func sprintSixTools(t *testing.T, scripts string, checkpoint func(context.Context, string, string, string, uint64) error) itemSevenRunner {
 	t.Helper()
 	dir := t.TempDir()
@@ -159,7 +159,7 @@ func sprintSixTools(t *testing.T, scripts string, checkpoint func(context.Contex
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../runner/cmd/lgtm-runner")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
-		t.Fatal("Could not build the real client helper.")
+		t.Fatal("Could not build the real runner helper.")
 	}
 	adapter, err := os.ReadFile(runner.AdapterPath)
 	if err != nil {
@@ -228,16 +228,16 @@ func newSprintSixFixture(t *testing.T, options lifecycleOptions) *sprintSixFixtu
 	f.log = startLifecycleAgentLog(t, f.agents)
 	f.scenario = s.scenario
 
-	// Registered before the client, so it runs after the client has stopped.
+	// Registered before the runner, so it runs after the runner has stopped.
 	t.Cleanup(func() { f.cleanupGroups(t) })
 	approve(t, f.page, f.id, "Sprint six fixture")
 	if options.process {
 		f.proc = f.startProcess(t, options.firstHolds)
 	} else {
-		f.run = startClient(t, f.opts)
+		f.run = startRunner(t, f.opts)
 	}
 	f.leg = f.nextWelcomed(t, "the approved stream of the sprint six fixture")
-	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	f.checkout, _, _ = gitCheckout(t)
 	reply := requireAddReply(t, addFolder(t.Context(), f.projects, f.id, newPairedID(), f.checkout), f.id, f.checkout)
 	f.repositoryID = reply.GetRepository().GetId()
@@ -360,9 +360,9 @@ func (s *sprintSixFixture) writeDescription(t *testing.T, signedIn bool) {
 func (s *sprintSixFixture) describe(t *testing.T, signedIn bool) {
 	t.Helper()
 	s.writeDescription(t, signedIn)
-	req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: s.id})
+	req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: s.id})
 	req.Header().Set("Lgtm-Request-Key", newPairedID())
-	if _, err := s.page.ScanClientHarnesses(t.Context(), req); err != nil {
+	if _, err := s.page.ScanRunnerHarnesses(t.Context(), req); err != nil {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "the rescanned description of the harness", func() bool {
@@ -377,7 +377,7 @@ func (s *sprintSixFixture) describe(t *testing.T, signedIn bool) {
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == s.id && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() == signedIn
+			return choice.GetRunnerId() == s.id && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() == signedIn
 		})
 	})
 }

@@ -32,8 +32,8 @@ func TestReadOnLinux(t *testing.T) {
 	if facts.Cores != uint32(runtime.NumCPU()) {
 		t.Errorf("Cores is %d", facts.Cores)
 	}
-	if facts.ClientVersion != "9.9.9-test" {
-		t.Errorf("ClientVersion is %q", facts.ClientVersion)
+	if facts.RunnerVersion != "9.9.9-test" {
+		t.Errorf("RunnerVersion is %q", facts.RunnerVersion)
 	}
 	if facts.Hostname != host || facts.Hostname == "" {
 		t.Errorf("Hostname is %q, want %q", facts.Hostname, host)

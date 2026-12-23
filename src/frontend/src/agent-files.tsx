@@ -766,7 +766,7 @@ function SetupDialog({ s, d }: { s: State; d: DialogState }) {
     agentSetup(scope, d.agent as string).then((x) => { if (live) setSetup(x); },
       (e) => { if (live) setError(notStarted(e) ? { text: t('agent_files.setup.not_started'), quiet: true } : { text: reason(e), quiet: false }); });
     return () => { live = false; };
-  }, [scope, d.agent, agent?.startedAt, agent?.state === 'starting', agent?.clientId]);
+  }, [scope, d.agent, agent?.startedAt, agent?.state === 'starting', agent?.runnerId]);
   const file = setup?.repositoryFile;
   const machine = setup && (byId(s.machines, setup.machineId)?.name || setup.machineId);
   const fileState = !file ? '' : file.given ? t('agent_files.setup.given')

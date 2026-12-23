@@ -3,7 +3,7 @@
 //
 // The website is the real build. A fixture server answers the watches of one project, FileService with its labels and
 // its archive, and the watches of requests, so each check sees what the website sent and what it drew. The paired
-// checks J1 to J3 run the real server and client; these checks cover the website's half of them.
+// checks J1 to J3 run the real server and runner; these checks cover the website's half of them.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -13,7 +13,7 @@ import {
   CheckoutKind, FileEntryKind, FileKind, FileLabel, FileMark, FileService, GitService, WatchFileLabelsResponseSchema,
   type CheckoutRef, type FileEntry,
 } from '@lgtm/api/checkouts';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestAction, RequestDecision, RequestService, RequestState, type RequestSchema } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -23,19 +23,19 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'fl-machine', name: 'Labels machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'fl-folder', clientId: machine.id, resolvedPath: '/fixture/fl' };
+const machine = { id: 'fl-machine', name: 'Labels machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'fl-folder', runnerId: machine.id, resolvedPath: '/fixture/fl' };
 const repository = { id: 'fl-repo', name: 'Labels repository', mainBranch: 'main', folders: [folder] };
-const project = { id: 'fl-project', name: 'Labels project', leadAgentId: 'fl-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const project = { id: 'fl-project', name: 'Labels project', leadAgentId: 'fl-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const builder = { ...lead, id: 'fl-builder', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id, state: AgentState.WORKING };
 const root = `/p/${project.id}`;
 
 const leadRef = { place: { case: 'agentId', value: lead.id } } as const;
 const mainRef = { place: { case: 'folderId', value: folder.id } } as const;
 const checkouts = [
-  { ref: mainRef, label: 'main', kind: CheckoutKind.MAIN, branch: 'main', clientId: machine.id, clientName: machine.name, readOnly: true, online: true },
-  { ref: leadRef, label: 'lgtm/labels-project', kind: CheckoutKind.PROJECT, branch: 'lgtm/labels-project', clientId: machine.id, clientName: machine.name, agentId: lead.id, parentRef: 'main', online: true, projectId: project.id },
+  { ref: mainRef, label: 'main', kind: CheckoutKind.MAIN, branch: 'main', runnerId: machine.id, runnerName: machine.name, readOnly: true, online: true },
+  { ref: leadRef, label: 'lgtm/labels-project', kind: CheckoutKind.PROJECT, branch: 'lgtm/labels-project', runnerId: machine.id, runnerName: machine.name, agentId: lead.id, parentRef: 'main', online: true, projectId: project.id },
 ];
 
 const text = (value: string) => new TextEncoder().encode(value);
@@ -49,7 +49,7 @@ interface Call { method: string; key: string | null; body: Record<string, unknow
 
 // The request of a worker for a personal file. No standing rule answers it, so it has no rule options.
 const personalRequest: MessageInitShape<typeof RequestSchema> & { id: string } = {
-  id: 'req-personal', agentId: builder.id, projectId: project.id, clientId: machine.id, turn: 1n, state: RequestState.OPEN,
+  id: 'req-personal', agentId: builder.id, projectId: project.id, runnerId: machine.id, turn: 1n, state: RequestState.OPEN,
   askedAt: timestampFromMs(Date.now() - 60_000),
   body: { case: 'permission', value: { action: RequestAction.PERSONAL_FILE, title: 'Read notes/private.md', subject: { case: 'files', value: { paths: ['notes/private.md'] } } } },
 };
@@ -82,8 +82,8 @@ function fixture() {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName, RequestService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

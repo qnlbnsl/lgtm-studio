@@ -1,25 +1,25 @@
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-// Sprint 9: the bell names the agents that a restart of the client ended, and a removed worktree leaves no path.
+// Sprint 9: the bell names the agents that a restart of the runner ended, and a removed worktree leaves no path.
 const exact = { exact: true };
 const minute = 60_000;
 const hour = 60 * minute;
-const machine = { id: 'lost-machine', name: 'Build machine', state: ClientState.ONLINE, agentLimit: 6 };
-const folder = { id: 'lost-folder', clientId: machine.id, resolvedPath: '/fixture/lost' };
+const machine = { id: 'lost-machine', name: 'Build machine', state: RunnerState.ONLINE, agentLimit: 6 };
+const folder = { id: 'lost-folder', runnerId: machine.id, resolvedPath: '/fixture/lost' };
 const repository = { id: 'lost-repo', name: 'Lost repository', folders: [folder] };
-const project = { id: 'lost-project', name: 'Lost project', leadAgentId: 'lost-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const project = { id: 'lost-project', name: 'Lost project', leadAgentId: 'lost-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
 const older = { ...project, id: 'older-project', name: 'Older project', leadAgentId: 'older-lead' };
-const restarted = { reason: AgentFailureReason.CLIENT_RESTARTED };
+const restarted = { reason: AgentFailureReason.RUNNER_RESTARTED };
 const lead = {
-  id: project.leadAgentId, name: 'Lost lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD,
+  id: project.leadAgentId, name: 'Lost lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD,
   harness: 'claude', state: AgentState.FAILED, failure: restarted, canResume: true, threadRevision: 2n,
 };
 const builder = {
@@ -66,8 +66,8 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -114,7 +114,7 @@ lostTest('the bell names the agents a restart ended, opens the lead, and leaves 
   const entry = lostEntry(page);
   await expect(entry).toHaveCount(1);
   await expect(entry.getByText('3 agents of Lost project errored', exact)).toBeVisible();
-  await expect(entry.getByText('The client on Build machine restarted 5 min ago.', exact)).toBeVisible();
+  await expect(entry.getByText('The runner on Build machine restarted 5 min ago.', exact)).toBeVisible();
   await expect(page.getByRole('menu').getByText(/Older project/)).toHaveCount(0);
   await entry.click();
   await expect(page).toHaveURL(new RegExp(`#${root}/end-result$`));

@@ -2,14 +2,14 @@
 //
 // The website is the real build. A fixture server answers the watches that the pages need, SettingsService,
 // NotificationService, and the folder and project calls of the first run, so each check sees what the website sent
-// and what it drew. The paired checks E1 to E5 run the real server and client; these checks cover the website's half.
+// and what it drew. The paired checks E1 to E5 run the real server and runner; these checks cover the website's half.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { ModelDefaultsSchema } from '@lgtm/api/model_defaults';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { DeliveryState, NotificationService, NotifyCarrier, NotifyEvent } from '@lgtm/api/notifications';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -21,8 +21,8 @@ import { serveWebsite, test } from './support/repository-server';
 import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
-const machine = { id: 'nt-machine', name: 'Studio host', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
-const folder = { id: 'nt-folder', clientId: machine.id, resolvedPath: '/work/app' };
+const machine = { id: 'nt-machine', name: 'Studio host', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
+const folder = { id: 'nt-folder', runnerId: machine.id, resolvedPath: '/work/app' };
 const repository = { id: 'nt-repo', name: 'app', mainBranch: 'main', folders: [folder] };
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -101,8 +101,8 @@ function fixture({ fresh = false } = {}) {
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SettingsService.typeName, NotificationService.typeName],
     }));
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
+    router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { runners: [machine] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, (_, { signal }) =>
@@ -115,7 +115,7 @@ function fixture({ fresh = false } = {}) {
     });
     router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { choices: [{
-        id: 'nt-choice', clientId: machine.id, harness: 'claude',
+        id: 'nt-choice', runnerId: machine.id, harness: 'claude',
         result: { case: 'description', value: { signedIn: true, models: [
           { id: 'claude-haiku-5-5', label: 'Haiku 5.5', efforts: [] },
           { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: [] },
@@ -175,26 +175,26 @@ function fixture({ fresh = false } = {}) {
     });
 
     router.rpc(ProjectService.method.inspectFolder, (request, context) => {
-      record('inspectFolder', context, { clientId: request.clientId, path: request.path });
+      record('inspectFolder', context, { runnerId: request.runnerId, path: request.path });
       if (request.path !== '/work/app') throw new ConnectError('The folder is not a Git repository.', Code.FailedPrecondition);
       return { facts: { resolvedPath: '/work/app', name: 'app', mainBranch: 'main', checkedOutBranch: 'main', remote: 'github.com/example/app', clean: true } };
     });
     router.rpc(ProjectService.method.scanFolders, (request, context) => {
-      record('scanFolders', context, { clientId: request.clientId, folders: request.folders });
+      record('scanFolders', context, { runnerId: request.runnerId, folders: request.folders });
       return { folders: request.folders.map((path) => ({ path, resolvedPath: '/work', repositories: [
         { path: '/work/app', name: 'app', detailsUnavailable: true },
       ] })) };
     });
     router.rpc(ProjectService.method.addRepository, (request, context) => {
-      record('addRepository', context, { clientId: request.clientId, path: request.path });
+      record('addRepository', context, { runnerId: request.runnerId, path: request.path });
       state.repositories = [repository];
       repositoriesFeed.send({ change: { case: 'saved', value: repository } });
       return { repository, folder };
     });
     router.rpc(ProjectService.method.createProject, (request, context) => {
-      record('createProject', context, { clientId: request.clientId, repositoryId: request.repositoryId, goal: request.goal, harness: request.harness });
+      record('createProject', context, { runnerId: request.runnerId, repositoryId: request.repositoryId, goal: request.goal, harness: request.harness });
       const project = { id: 'nt-project', name: 'First project', goal: request.goal, leadAgentId: 'nt-lead', repositoryId: repository.id, folderId: folder.id,
-        clientId: machine.id, branch: 'lgtm/first-project', kind: ProjectKind.WORK, archived: false, settings: { autoMergeFix: true, nightlyFullRun: true } };
+        runnerId: machine.id, branch: 'lgtm/first-project', kind: ProjectKind.WORK, archived: false, settings: { autoMergeFix: true, nightlyFullRun: true } };
       state.projects = [project];
       projectsFeed.send({ change: { case: 'saved', value: project } });
       return { projectId: project.id, leadAgentId: 'nt-lead', branch: project.branch };
@@ -366,14 +366,14 @@ notificationsTest.describe('a fresh server', () => {
     await expect(page.getByRole('checkbox', { name: /^app/ })).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByRole('checkbox', { name: /^app/ })).toContainText('Repository details unavailable');
     await page.getByRole('checkbox', { name: /^app/ }).click();
-    expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ clientId: machine.id, folders: ['~/studio-test'] });
+    expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ runnerId: machine.id, folders: ['~/studio-test'] });
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
     // The step Add-ons comes before Done. This server offers none, so the person goes on without choosing.
     await expect(page.getByRole('heading', { name: 'Choose your add-ons', ...exact })).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'app is ready', ...exact })).toBeVisible();
     const added = site.server.callsOf('addRepository');
-    expect(added.map((c) => c.body)).toEqual([{ clientId: machine.id, path: '/work/app' }]);
+    expect(added.map((c) => c.body)).toEqual([{ runnerId: machine.id, path: '/work/app' }]);
     expect(added[0]!.key).toMatch(/^[0-9a-f]{32}$/);
     await page.getByRole('button', { name: 'Talk to a repository', ...exact }).click();
     await expect(page).toHaveURL(/#\/r\/nt-repo$/);

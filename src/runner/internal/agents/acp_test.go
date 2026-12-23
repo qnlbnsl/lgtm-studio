@@ -571,7 +571,7 @@ func buildACPFixture(t *testing.T) acpFixtureBuild {
 func compileFixturePrograms(root string) (acpFixtureBuild, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	build := acpFixtureBuild{helper: filepath.Join(root, "client-guard"), agent: filepath.Join(root, "scripted-agent")}
+	build := acpFixtureBuild{helper: filepath.Join(root, "runner-guard"), agent: filepath.Join(root, "scripted-agent")}
 	for _, target := range []struct{ path, pkg string }{
 		{build.agent, "../../runnertest/testdata/scripted-agent"},
 		{build.helper, "../../cmd/lgtm-runner"},
@@ -784,7 +784,7 @@ func (w *acpFixtureWire) frames(t *testing.T) []acpFixtureWireFrame {
 		}
 		var frame acpFixtureWireFrame
 		if json.Unmarshal(line, &frame) != nil || frame.Version != "2.0" {
-			t.Fatal("the client wrote an invalid protocol frame")
+			t.Fatal("the runner wrote an invalid protocol frame")
 		}
 		frames = append(frames, frame)
 		data = rest
@@ -795,14 +795,14 @@ func (w *acpFixtureWire) requireNoGoal(t *testing.T) {
 	t.Helper()
 	for _, frame := range w.frames(t) {
 		if frame.Method == "session/prompt" {
-			t.Error("the client attempted to write a goal")
+			t.Error("the runner attempted to write a goal")
 		}
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	data := w.data.Bytes()
 	if len(data) > 0 && data[len(data)-1] != '\n' {
-		t.Error("the client left a partial frame on a refused or description-only session")
+		t.Error("the runner left a partial frame on a refused or description-only session")
 	}
 }
 
@@ -827,7 +827,7 @@ func requireACPNoSelection(t *testing.T, wire *acpFixtureWire, id string) {
 		}
 		if frame.Method == "session/set_config_option" &&
 			json.Unmarshal(frame.Params, &params) == nil && params.ConfigID == id {
-			t.Error("the client sent a configuration value absent from the live options")
+			t.Error("the runner sent a configuration value absent from the live options")
 		}
 	}
 }
@@ -836,7 +836,7 @@ func requireACPHandshake(t *testing.T, wire *acpFixtureWire, dir string) {
 	t.Helper()
 	frames := wire.frames(t)
 	if len(frames) < 2 || frames[0].Method != "initialize" || frames[1].Method != "session/new" {
-		t.Fatal("the client did not initialize before opening the session")
+		t.Fatal("the runner did not initialize before opening the session")
 	}
 	var init struct {
 		Version      int `json:"protocolVersion"`
@@ -857,7 +857,7 @@ func requireACPHandshake(t *testing.T, wire *acpFixtureWire, dir string) {
 		init.Capabilities.Meta.JetBrains.Air.Version != 1 ||
 		!reflect.DeepEqual(init.Capabilities.Meta.JetBrains.Air.Capabilities, []string{"sessionFailure"}) ||
 		init.Capabilities.Terminal || init.Capabilities.FS["readTextFile"] || init.Capabilities.FS["writeTextFile"] {
-		t.Error("the client did not declare the implemented protocol version and capabilities")
+		t.Error("the runner did not declare the implemented protocol version and capabilities")
 	}
 	var request struct {
 		Directory string            `json:"cwd"`
@@ -996,7 +996,7 @@ func TestSprint5CleanSession(t *testing.T) {
 		f.autoSession(t)
 		frames := f.wire.frames(t)
 		if len(frames) < 2 || frames[1].Method != "session/new" {
-			t.Fatal("the client did not open the session after initialization")
+			t.Fatal("the runner did not open the session after initialization")
 		}
 		if !acpSameParams(frames[1].Params, acpCleanSessionParams(f.dir.Name())) {
 			t.Error("session/new did not carry exactly the recorded clean session recipe")
@@ -1639,7 +1639,7 @@ func (f acpFixture) requireTurnCancel(t *testing.T) {
 		}
 		return false
 	}) {
-		t.Error("the client did not cancel a turn whose start report did not prove the held folder")
+		t.Error("the runner did not cancel a turn whose start report did not prove the held folder")
 	}
 }
 
@@ -1655,7 +1655,7 @@ func (f acpFixture) requireNoSelectedReply(t *testing.T, id string) {
 			} `json:"outcome"`
 		}
 		if frame.Error != nil || json.Unmarshal(frame.Result, &result) != nil || result.Outcome.Kind != "cancelled" {
-			t.Error("the client answered a permission request before a start report proved the held folder")
+			t.Error("the runner answered a permission request before a start report proved the held folder")
 		}
 	}
 }

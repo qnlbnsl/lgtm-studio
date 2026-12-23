@@ -18,7 +18,7 @@ func TestPublicFileCopiesDispatchDescriptions(t *testing.T) {
 		t.Fatalf("The public listing has %d inputs, want 2.", len(fields))
 	}
 	if got := fields[0].GetDescription(); got != "The label of the completed run." {
-		t.Errorf("The public description is %q, want the description the client sent.", got)
+		t.Errorf("The public description is %q, want the description the runner sent.", got)
 	}
 	if got := fields[1].GetDescription(); got != "" {
 		t.Errorf("The public flag has description %q, want none.", got)

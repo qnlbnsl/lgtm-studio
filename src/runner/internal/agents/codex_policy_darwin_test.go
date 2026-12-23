@@ -51,7 +51,7 @@ func TestCodexSeatbeltAdapter(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(repo, "marker"), []byte("studio-marker-verified"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			iso := NewIsolation(ctx, IsolationOptions{StateFolder: state, Home: home, ClientProgram: helper, SearchPath: "/bin:/usr/bin"})
+			iso := NewIsolation(ctx, IsolationOptions{StateFolder: state, Home: home, RunnerProgram: helper, SearchPath: "/bin:/usr/bin"})
 			iso.record(sandbox.Result{Kind: sandbox.KindSeatbelt, State: sandbox.StateWorks, Program: sandbox.SandboxExec, CodexExternalSandbox: true})
 			launch, err := newCodexResolver(ctx, cache)(ctx, false)
 			if err != nil {

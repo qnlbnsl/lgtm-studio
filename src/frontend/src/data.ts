@@ -283,12 +283,12 @@ export function seed(): Omit<State, SeededSlices> {
         { id: 'sdk-samples', label: 'SDK samples', note: 'Small apps under samples/.', paths: ['samples'], roles: { 'samples': 'Example apps' } },
         { id: 'api-reference', label: 'API reference', note: 'Generated from openapi.yaml.', paths: ['openapi.yaml', 'docs/guides'], roles: { 'openapi.yaml': 'API schema', 'docs/guides': 'Shared guides' } },
       ] },
-    { id: 'q-import-products-done', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found four products.', multi: true, createdAt: at(90 * MIN), status: 'answered', answer: 'Web app, Server, Client', answeredAt: at(80 * MIN),
+    { id: 'q-import-products-done', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found four products.', multi: true, createdAt: at(90 * MIN), status: 'answered', answer: 'Web app, Server, Runner', answeredAt: at(80 * MIN),
       answerOptionIds: ['web', 'server', 'client'],
       options: [
         { id: 'web', label: 'Web app', note: 'The website shows the work of each team.', paths: ['apps/web', 'packages/ui', 'packages/sdk'], roles: { 'apps/web': 'Website', 'packages/ui': 'Shared interface', 'packages/sdk': 'Shared contract' } },
         { id: 'server', label: 'Server', note: 'The server stores project state.', paths: ['services/api', 'packages/sdk'], roles: { 'services/api': 'Project storage', 'packages/sdk': 'Shared contract' } },
-        { id: 'client', label: 'Client', note: 'The client runs agents on each machine.', paths: ['packages/sdk'], roles: { 'packages/sdk': 'Agent runner' } },
+        { id: 'client', label: 'Runner', note: 'The client runs agents on each machine.', paths: ['packages/sdk'], roles: { 'packages/sdk': 'Agent runner' } },
         { id: 'mock', label: 'Sample server', note: 'The sample workspace supplies example projects.', paths: ['services/mock', 'packages/ui'], roles: { 'services/mock': 'Sample data', 'packages/ui': 'Shared interface' } },
       ] },
     { id: 'q-import-testing', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'testing', title: 'Should Studio run the tests it found?', body: 'Two runners were found. The tests run on the client that holds the repository.', createdAt: at(15 * MIN), status: 'answered', answer: 'Run the tests', answeredAt: at(12 * MIN),
@@ -331,7 +331,7 @@ export function seed(): Omit<State, SeededSlices> {
   const threads: Record<Id, ThreadItem[]> = {
     'importlgtm-lead': [
       { id: 'import-map', type: 'agent', ts: at(90 * MIN), text: 'I mapped 2,310 files and found four products. The repository guide is ready.' },
-      { id: 'import-scope', type: 'agent', ts: at(79 * MIN), text: 'The import covers the Web app, Server, and Client. They share the SDK, so I will count it once.' },
+      { id: 'import-scope', type: 'agent', ts: at(79 * MIN), text: 'The import covers the Web app, Server, and Runner. They share the SDK, so I will count it once.' },
       { id: 'import-preview', type: 'agent', ts: at(11 * MIN), text: 'The frontend has 38 screens. The sign-in preview needs a test account with sample data.', requests: ['q-import-previews'] },
     ],
     'lgtm-repo': [

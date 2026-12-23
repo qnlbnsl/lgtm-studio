@@ -12,17 +12,17 @@ import (
 )
 
 // TestRecoveredKeeperWithAFreeLeaseHoldsCommands covers finding m1 of the second review of the
-// keeper. A keeper whose lease is free holds an end or a handover for the next client, behind the
-// reports that it held. While the next client's reader still numbers those reports, a command of
-// the agent waits in the client, and is not handed to the keeper, whose agent is gone. Before the
+// keeper. A keeper whose lease is free holds an end or a handover for the next runner, behind the
+// reports that it held. While the next runner's reader still numbers those reports, a command of
+// the agent waits in the runner, and is not handed to the keeper, whose agent is gone. Before the
 // fix, the command went to the keeper at once, and the keeper of a handover answered a message
-// "failed" although the client was about to resume the same agent.
+// "failed" although the runner was about to resume the same agent.
 func TestRecoveredKeeperWithAFreeLeaseHoldsCommands(t *testing.T) {
 	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
-		frame(runnerText("written while no client was attached")).reply(acpFields{"stopReason": "end_turn"})
+		frame(runnerText("written while no runner was attached")).reply(acpFields{"stopReason": "end_turn"})
 	f := newKeeperFixture(t, script)
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	if outcome := run(t, f.ctx, first, runnerStartCommand(runnerAgent, runnerStart, f.dir, nil)); outcome != runnerDone {
 		t.Fatalf("the start ended with %s", outcome)
 	}
@@ -30,7 +30,7 @@ func TestRecoveredKeeperWithAFreeLeaseHoldsCommands(t *testing.T) {
 	path := first.journalPath(runnerStart)
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the client did not end: %v", err)
+		t.Fatalf("the runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
@@ -44,7 +44,7 @@ func TestRecoveredKeeperWithAFreeLeaseHoldsCommands(t *testing.T) {
 		t.Fatal("the keeper did not let go of its lease")
 	}
 
-	// The next client's link has no space for the held output until the test opens the gate.
+	// The next runner's link has no space for the held output until the test opens the gate.
 	gate := make(chan struct{})
 	parked := make(chan struct{})
 	var parkOnce sync.Once
@@ -52,7 +52,7 @@ func TestRecoveredKeeperWithAFreeLeaseHoldsCommands(t *testing.T) {
 	defer cancel()
 	second, err := New(ctx, Options{
 		StateDir: f.root, Env: []string{"HOME=" + f.root, "XDG_CONFIG_HOME=" + f.root, "PATH=/usr/bin:/bin"},
-		Limit: 4, HelperExecutable: f.build.helper, RunID: "client-run-two", Keepers: true,
+		Limit: 4, HelperExecutable: f.build.helper, RunID: "runner-run-two", Keepers: true,
 		Filter: outputFixtureOptions(&outputEventRecorder{}).Filter,
 		Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return f.launch, nil },
 		Emit: func(ctx context.Context, event *linkv1.Event) (uint64, error) {
@@ -69,18 +69,18 @@ func TestRecoveredKeeperWithAFreeLeaseHoldsCommands(t *testing.T) {
 		SpaceAvailable: func() <-chan struct{} { return gate },
 	})
 	if err != nil {
-		t.Fatal("the next client's runner did not open")
+		t.Fatal("the next runner's runner did not open")
 	}
 	f.buffer.mu.Lock()
 	f.buffer.runner = second
 	f.buffer.mu.Unlock()
 	if err := second.Recover(f.ctx); err != nil {
-		t.Fatalf("the next client's runner did not recover: %v", err)
+		t.Fatalf("the next runner's runner did not recover: %v", err)
 	}
 	select {
 	case <-parked:
 	case <-f.ctx.Done():
-		t.Fatal("the held output did not reach the next client's link")
+		t.Fatal("the held output did not reach the next runner's link")
 	}
 
 	prompt := &linkv1.Command{Id: "prompt-while-held", Action: &linkv1.Command_Prompt{
@@ -112,6 +112,6 @@ func TestRecoveredKeeperWithAFreeLeaseHoldsCommands(t *testing.T) {
 	shutdown, done = context.WithTimeout(f.ctx, 10*time.Second)
 	defer done()
 	if err := second.Shutdown(shutdown); err != nil {
-		t.Fatalf("the next client did not end: %v", err)
+		t.Fatalf("the next runner did not end: %v", err)
 	}
 }

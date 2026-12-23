@@ -8,12 +8,12 @@ import (
 )
 
 // TestStageOnePermissionsKeptRequest checks where permissions meet full survival (permissions
-// design, "Where this part meets the other parts", part 1): a restart of the client alone keeps the
-// agent in its keeper, and the request on which the agent waits stays open. The client is killed
-// while the lead waits on a request, and its keeper lives on. The restarted client adopts the start,
+// design, "Where this part meets the other parts", part 1): a restart of the runner alone keeps the
+// agent in its keeper, and the request on which the agent waits stays open. The runner is killed
+// while the lead waits on a request, and its keeper lives on. The restarted runner adopts the start,
 // the request is still open, and the owner's answer reaches the stand-in, whose turn goes on.
 //
-// The check runs the real client as a subprocess, so that it can kill it, and waits for no limit
+// The check runs the real runner as a subprocess, so that it can kill it, and waits for no limit
 // of the product.
 func TestStageOnePermissionsKeptRequest(t *testing.T) {
 	t.Parallel()
@@ -34,15 +34,15 @@ func TestStageOnePermissionsKeptRequest(t *testing.T) {
 	oldRun := f.leg.observe().hello.runID
 
 	f.proc.kill(t)
-	receive(t, f.leg.done, "the killed client's stream to close")
+	receive(t, f.leg.done, "the killed runner's stream to close")
 	if !survivalIsKeeper(keeper.KeeperPID) || !sprintFiveGroupAlive(guard.GroupID) {
-		t.Fatal("The lead or its keeper ended with the client.")
+		t.Fatal("The lead or its keeper ended with the runner.")
 	}
 	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the restarted client's stream")
+	f.leg = f.nextWelcomed(t, "the restarted runner's stream")
 	newRun := f.leg.observe().hello.runID
 	if newRun == "" || newRun == oldRun {
-		t.Fatal("The restarted client did not open the link with a new run.")
+		t.Fatal("The restarted runner did not open the link with a new run.")
 	}
 	waitFor(t, sprintSixWait, "the inventory to adopt the kept start into the new run", func() bool {
 		return scalar[string](t, f.db, "SELECT coalesce((SELECT run_id FROM agents WHERE id=$1), '')", lead) == newRun
@@ -55,7 +55,7 @@ func TestStageOnePermissionsKeptRequest(t *testing.T) {
 		if len(closed) == 1 {
 			outcome = closed[0].GetOutcome()
 		}
-		t.Fatalf("The request on which the kept lead waits closed across the restart of the client, as %s.", outcome)
+		t.Fatalf("The request on which the kept lead waits closed across the restart of the runner, as %s.", outcome)
 	}
 
 	answered := f.decide(t, waiting, webv1.RequestDecision_REQUEST_DECISION_ALLOW, nil)
@@ -69,6 +69,6 @@ func TestStageOnePermissionsKeptRequest(t *testing.T) {
 		return stageOneThreadItem(items, stageOneText(after)) != nil
 	})
 	if !survivalNever(f.log.of(lead), webv1.AgentState_AGENT_STATE_FAILED, webv1.AgentState_AGENT_STATE_STOPPED) {
-		t.Fatal("The lead failed or stopped across the restart of the client.")
+		t.Fatal("The lead failed or stopped across the restart of the runner.")
 	}
 }

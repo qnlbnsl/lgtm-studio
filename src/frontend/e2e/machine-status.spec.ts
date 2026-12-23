@@ -1,5 +1,5 @@
 import { create, fromBinary, toBinary, type MessageInitShape } from '@bufbuild/protobuf';
-import { ClientSchema, ClientState, type Client, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect } from '@playwright/test';
 import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
@@ -8,22 +8,22 @@ import { passWelcome } from './support/welcome';
 const exact = { exact: true };
 const diagnosis = "This machine's saved history is older than the server's.";
 
-function withOldWarning(init: MessageInitShape<typeof ClientSchema>): Client {
-  const bytes = toBinary(ClientSchema, create(ClientSchema, init));
+function withOldWarning(init: MessageInitShape<typeof RunnerSchema>): Runner {
+  const bytes = toBinary(RunnerSchema, create(RunnerSchema, init));
   // Field 19 has wire type 0 and is set to true. This stays valid after the field is reserved.
-  return fromBinary(ClientSchema, Uint8Array.of(...bytes, 0x98, 0x01, 0x01));
+  return fromBinary(RunnerSchema, Uint8Array.of(...bytes, 0x98, 0x01, 0x01));
 }
 
 test.use({ timezoneId: 'UTC' });
 
 test('machines show their ordinary state without a history warning', async ({ page, website }) => {
   const worker = withOldWarning({
-    id: 'offline-worker', name: 'Offline worker', state: ClientState.OFFLINE, lastSeen: { seconds: 1795780000n },
+    id: 'offline-worker', name: 'Offline worker', state: RunnerState.OFFLINE, lastSeen: { seconds: 1795780000n },
   });
-  const host = withOldWarning({ id: 'host', name: 'Service host', state: ClientState.ONLINE, hostsServer: true });
-  const waiting = withOldWarning({ id: 'waiting', name: 'Waiting machine', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'pair-1' });
+  const host = withOldWarning({ id: 'host', name: 'Service host', state: RunnerState.ONLINE, hostsServer: true });
+  const waiting = withOldWarning({ id: 'waiting', name: 'Waiting machine', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'pair-1' });
   const web = await serveWebsite(website);
-  const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+  const machines = controlledWatch<MessageInitShape<typeof WatchRunnersResponseSchema>>();
   const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
   try {
     const server = await serveRepositorySession({
@@ -41,7 +41,7 @@ test('machines show their ordinary state without a history warning', async ({ pa
       await expect.poll(() => machines.attempts.length).toBe(1);
       await expect.poll(() => repositories.attempts.length).toBe(1);
       const watch = machines.attempts[0]!;
-      watch.send({ change: { case: 'all', value: { clients: [worker, host, waiting] } }, position: { value: 1n } });
+      watch.send({ change: { case: 'all', value: { runners: [worker, host, waiting] } }, position: { value: 1n } });
       repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
       await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
       await page.evaluate(() => { location.hash = '/machines'; });
@@ -72,9 +72,9 @@ test('machines show their ordinary state without a history warning', async ({ pa
       await expect(removal.locator('.dialog-body')).toHaveText(`${worker.name} is disconnected and forgotten. Its folders stay on its disk. Pair it again to bring it back.`);
       await removal.getByRole('button', { name: 'Cancel', ...exact }).click();
 
-      await page.getByRole('button', { name: 'Add client', ...exact }).click();
+      await page.getByRole('button', { name: 'Add runner', ...exact }).click();
       await page.getByRole('button', { name: 'Confirm address', exact: true }).click();
-      const pairing = page.getByRole('dialog', { name: 'Add a client', ...exact });
+      const pairing = page.getByRole('dialog', { name: 'Add a runner', ...exact });
       await expect.poll(async () => {
         await page.clock.runFor(16);
         return pairing.getByText('Code matched', exact).isVisible();
@@ -83,7 +83,7 @@ test('machines show their ordinary state without a history warning', async ({ pa
       await pairing.getByRole('button', { name: 'Cancel', ...exact }).click();
 
       watch.send({ change: { case: 'saved', value: withOldWarning({
-        id: worker.id, name: worker.name, state: ClientState.ONLINE, lastSeen: worker.lastSeen,
+        id: worker.id, name: worker.name, state: RunnerState.ONLINE, lastSeen: worker.lastSeen,
       }) }, position: { value: 2n } });
       await expect(count(2)).toBeVisible();
       await expect(row(worker.name).getByRole('cell', { name: 'Online', ...exact })).toBeVisible();

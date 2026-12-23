@@ -7,7 +7,7 @@ import {
   AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -17,20 +17,20 @@ import { serveWebsite, test } from './support/repository-server';
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const machine = { id: 'resume-machine', name: 'Resume machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'resume-folder', clientId: machine.id, resolvedPath: '/fixture/resume' };
+const machine = { id: 'resume-machine', name: 'Resume machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'resume-folder', runnerId: machine.id, resolvedPath: '/fixture/resume' };
 const repository = { id: 'resume-repository', name: 'Resume repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'resume-project', name: 'Resume project', goal: 'Keep the goal of the resumed lead.',
-  leadAgentId: 'resume-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'resume-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'Resume lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', holdsFolder: false,
+  runnerId: machine.id, harness: 'claude', holdsFolder: false,
   startedAt: timestampFromMs(Date.UTC(2026, 10, 30, 12)),
 };
 const choice = {
-  id: 'resume-claude', clientId: machine.id, harness: lead.harness,
+  id: 'resume-claude', runnerId: machine.id, harness: lead.harness,
   result: { case: 'description', value: { signedIn: true } } as const,
 };
 
@@ -46,7 +46,7 @@ const goal = text(1n, 1n, 1n, ThreadItemKind.USER, project.goal);
 const firstAnswer = text(2n, 1n, 2n, ThreadItemKind.AGENT, 'The first answer of the lead.');
 
 async function servePeer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -104,7 +104,7 @@ function saveAgent(peer: Peer, agent: Agent, snapshot = false) {
     : { change: { case: 'saved', value: agent } });
 }
 
-function saveMachine(peer: Peer, state: ClientState) {
+function saveMachine(peer: Peer, state: RunnerState) {
   peer.clients.attempts[0]!.send({ change: { case: 'saved', value: { ...machine, state } } });
 }
 
@@ -118,7 +118,7 @@ async function openLead(page: Page, peer: Peer, agent: Agent, items: Item[]) {
   await expect.poll(() => [peer.clients, peer.repositories, peer.projects, peer.agents].map(({ attempts }) => attempts.length),
     { message: 'The browser opened the four workspace watches.' }).toEqual([1, 1, 1, 1]);
   await expect.poll(() => peer.choicesClosed()).toBeGreaterThan(0);
-  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
   saveAgent(peer, agent, true);
@@ -207,9 +207,9 @@ resumeTest('Repair and resume is available only for a failed managed checkout', 
   saveAgent(peer, { ...failed, branch: 'lgtm/test', worktreePath: '/worktrees/test' });
   await expect(region(page).getByText(/restore a missing Git registration/)).toBeVisible();
   await expect(repair).toBeEnabled();
-  saveMachine(peer, ClientState.OFFLINE);
+  saveMachine(peer, RunnerState.OFFLINE);
   await expect(repair).toBeDisabled();
-  saveMachine(peer, ClientState.ONLINE);
+  saveMachine(peer, RunnerState.ONLINE);
   await repair.click();
   const first = await call(peer.resume.calls, 0, 'ResumeAgent for the managed checkout');
   expect(first.body.agentId).toBe(lead.id);
@@ -230,9 +230,9 @@ resumeTest('Resume waits for the server and the machine, and names a missing ses
 
   saveAgent(peer, { ...signedOut, canResume: true });
   await expect(resumeButton(page), 'Resume opens once the harness is signed in.').toBeEnabled();
-  saveMachine(peer, ClientState.OFFLINE);
+  saveMachine(peer, RunnerState.OFFLINE);
   await expect(resumeButton(page), 'Resume is off while the machine is offline.').toBeDisabled();
-  saveMachine(peer, ClientState.ONLINE);
+  saveMachine(peer, RunnerState.ONLINE);
   await expect(resumeButton(page)).toBeEnabled();
 
   saveAgent(peer, {
@@ -265,9 +265,9 @@ resumeTest('a resume retried after a lost reply waits for the machine and belong
   await expect(box(page), 'A resume without an answer keeps the box.').toHaveValue('Carry on after the lost reply.');
   await expect(resumeButton(page), 'The same resume may be sent again.').toBeEnabled();
 
-  saveMachine(peer, ClientState.OFFLINE);
+  saveMachine(peer, RunnerState.OFFLINE);
   await expect(resumeButton(page), 'A retry is off while the machine is offline.').toBeDisabled();
-  saveMachine(peer, ClientState.ONLINE);
+  saveMachine(peer, RunnerState.ONLINE);
   await expect(resumeButton(page)).toBeEnabled();
   saveAgent(peer, stopped(3n, false));
   await expect(resumeButton(page), 'A retry is off while the server would refuse a resume.').toBeDisabled();

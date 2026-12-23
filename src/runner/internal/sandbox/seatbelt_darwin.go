@@ -36,7 +36,7 @@ var devices = []string{"/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", 
 //     state folder and every write anywhere, and then allows again each row of the plan at its host
 //     path, with the same access (rule 44).
 //   - HOME names the agent home and TMPDIR the start's temporary folder (rules 42 and 43). The
-//     client copies the Git settings file into the agent home as .gitconfig, and the profile denies
+//     runner copies the Git settings file into the agent home as .gitconfig, and the profile denies
 //     writing it.
 //   - No descriptor is passed. The caller starts the command in plan.Dir, because sandbox-exec has
 //     no option for the working folder.

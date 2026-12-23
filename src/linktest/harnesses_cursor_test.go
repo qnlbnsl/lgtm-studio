@@ -123,7 +123,7 @@ func newCursorFixture(t *testing.T, plan func(*linkv1.StartAgent) [][]sprintSeve
 	t.Cleanup(func() {
 		if t.Failed() {
 			m.log.mu.Lock()
-			t.Logf("The Cursor machine's client log:\n%s", m.log.text.String())
+			t.Logf("The Cursor machine's runner log:\n%s", m.log.text.String())
 			m.log.mu.Unlock()
 		}
 	})
@@ -184,8 +184,8 @@ func newCursorFixture(t *testing.T, plan func(*linkv1.StartAgent) [][]sprintSeve
 	m.id = join(t, f.page, m.opts, m.relay.address)
 	writeItemSevenSettings(t, m.opts.StateDir, m.root, 8)
 	approve(t, f.page, m.id, "Cursor fixture")
-	m.run = startClient(t, m.opts)
-	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	m.run = startRunner(t, m.opts)
+	waitForClient(t, f.page, m.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	f.repo = m.addRepository(t)
 	waitFor(t, filesWait, "the Cursor stand-in in machine inventory", func() bool {
 		rows, _ := snapshot(t, f.page)
@@ -268,7 +268,7 @@ func (f *cursorFixture) addSession(t *testing.T) {
 	}
 	f.sessionID = added.Msg.GetSignIn().GetId()
 	started, err := f.signIns.StartMachineSignIn(t.Context(), keyed(&webv1.StartMachineSignInRequest{
-		SignInId: f.sessionID, ClientId: f.machine.id, Method: webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL}))
+		SignInId: f.sessionID, RunnerId: f.machine.id, Method: webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL}))
 	if err != nil {
 		t.Fatalf("The Cursor terminal did not start (%v).", err)
 	}
@@ -286,7 +286,7 @@ func (f *cursorFixture) addSession(t *testing.T) {
 func (f *cursorFixture) waitChoices(t *testing.T, signInID string) *webv1.HarnessDescription {
 	t.Helper()
 	id := f.machine.id
-	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: id})); err != nil {
+	if _, err := f.page.ScanRunnerHarnesses(t.Context(), keyed(&webv1.ScanRunnerHarnessesRequest{Id: id})); err != nil {
 		t.Fatalf("The Cursor harness scan could not be requested (%s).", connect.CodeOf(err))
 	}
 	ctx, cancel := fixtureContext(t, filesWait)
@@ -303,7 +303,7 @@ func (f *cursorFixture) waitChoices(t *testing.T, signInID string) *webv1.Harnes
 			choices = []*webv1.HarnessChoice{choice}
 		}
 		for _, choice := range choices {
-			if choice.GetClientId() != id || choice.GetHarness() != "cursor" {
+			if choice.GetRunnerId() != id || choice.GetHarness() != "cursor" {
 				continue
 			}
 			if choice.Result == nil {
@@ -330,7 +330,7 @@ func (f *cursorFixture) waitChoices(t *testing.T, signInID string) *webv1.Harnes
 
 func (f *cursorFixture) projectRequest(goal, model string, level webv1.PermissionLevel) *webv1.CreateProjectRequest {
 	req := &webv1.CreateProjectRequest{
-		ClientId: f.machine.id, RepositoryId: f.repo, Goal: goal, Harness: "cursor",
+		RunnerId: f.machine.id, RepositoryId: f.repo, Goal: goal, Harness: "cursor",
 		SignInId: &f.keyID, PermissionLevel: &level,
 	}
 	if model != "" {
@@ -406,7 +406,7 @@ func TestCursorPairedFastModels(t *testing.T) {
 		t.Fatalf("The fast model did not get the unavailable choice refusal (%v).", err)
 	}
 	if f.machine.startCount() != 0 {
-		t.Fatal("The refused model reached the client in a start.")
+		t.Fatal("The refused model reached the runner in a start.")
 	}
 }
 
@@ -817,7 +817,7 @@ func TestCursorPairedWorkersNeedAnApprovedModel(t *testing.T) {
 	}
 }
 
-// This fixture check runs only the stand-in, with no client, server or browser.
+// This fixture check runs only the stand-in, with no runner, server or browser.
 func TestCursorStandInTerminal(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())

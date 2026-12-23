@@ -74,7 +74,7 @@ message AccountUsage {
   // is unknown.
   string account_id = 1;
   // The machine that reported the account.
-  string client_id = 2;
+  string runner_id = 2;
   // The harness slug.
   string harness = 3;
   // True when the harness is signed in.

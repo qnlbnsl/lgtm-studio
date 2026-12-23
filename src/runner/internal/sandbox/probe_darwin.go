@@ -26,7 +26,7 @@ func chooseProgram(ProbeOptions) (string, bool) {
 func programVersion(context.Context, string) (string, error) { return "", nil }
 
 // checkProcesses is the last check of the probe on macOS. Other processes stay visible there
-// (rule 45), so the probe checks instead that a signal does not reach its parent, the client
+// (rule 45), so the probe checks instead that a signal does not reach its parent, the runner
 // outside the sandbox. The signal is SIGCONT, which does nothing to a running process.
 func checkProcesses() error {
 	parent := os.Getppid()

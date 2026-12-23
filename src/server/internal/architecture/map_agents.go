@@ -17,13 +17,13 @@ import (
 // The owner's brief of 2026-12-18 asks for Floorplan's map for later coding sessions: with consent,
 // the leads and the builders of a team look things up in the map before they search the code.
 //
-// A team agent gets three tools, map_find, map_show and map_path, which the client sends as the
+// A team agent gets three tools, map_find, map_show and map_path, which the runner sends as the
 // lookups FIND, SHOW and PATH of the Architecture tool request. The server answers them from the
 // newest saved graph of the repository of the agent's own project, and only while the owner's
 // consent is on. They never read a running job's provisional graph or the graph that a question of
 // the dedicated agent is about, they read no source, they write nothing, and they start no
 // analysis. Every mode is the same: the server answers from the saved graph, so the call works on
-// the client of the team in Personal and in Connect, also while the client that holds the
+// the runner of the team in Personal and in Connect, also while the runner that holds the
 // checkout of the analysis is offline.
 
 // The sentences of the map tools.

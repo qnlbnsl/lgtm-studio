@@ -12,7 +12,7 @@ import (
 
 // The secrets of a start's tool servers, stage 2, part 10, rules 15b to 15g. The owner keeps a
 // secret in OpenBao, and a harness document names it by reference. The server composes the
-// reference into the form that the harness reads from its own environment, and the client fetches
+// reference into the form that the harness reads from its own environment, and the runner fetches
 // the values of the current start with GetStartSecrets. It keeps them in memory and in the handoffs
 // that pipes carry to a keeper and a guard, and the guard passes them in the harness's environment.
 // No value is written into a file, a journal, a launch record or a log.

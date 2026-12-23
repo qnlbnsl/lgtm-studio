@@ -22,7 +22,7 @@ func memoryFolder(_ context.Context, _ []string, name string) (string, func(), e
 	return dir, func() { _ = os.RemoveAll(dir) }, nil
 }
 
-// leftMemoryFolder returns the folder of a job's database that a client before a restart left
+// leftMemoryFolder returns the folder of a job's database that a runner before a restart left
 // behind, or "".
 func leftMemoryFolder(name string) string {
 	dir := filepath.Join(memoryRoot, name)

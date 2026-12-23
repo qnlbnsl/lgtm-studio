@@ -51,7 +51,7 @@ export interface PageData {
   findings: { v: number; t: string; d?: string; items?: number[]; e?: string[] }[];
 }
 
-/** A file whose name suggests keys, passwords or private settings, as the scan of the real client treats it. */
+/** A file whose name suggests keys, passwords or private settings, as the scan of the real runner treats it. */
 const PRIVATE = /(^|\/)(\.env(\..*)?|.*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)(\.pub)?|\.netrc|\.npmrc|credentials(\.json)?|secrets?\.(json|ya?ml|toml))$/i;
 
 /** A path that a page may hold: relative to the repository, inside it, and not private. Empty otherwise. */

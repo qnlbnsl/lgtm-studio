@@ -78,9 +78,9 @@ func startMemoryCap(ctx context.Context, env []string, capBytes uint64, state st
 		return nil, fmt.Errorf("testrun: the memory cap of the runner is smaller than a page")
 	}
 	limit := strconv.FormatUint(capBytes, 10)
-	// Each client runs one part at a time. A separate client under the same
-	// user must never lower another runner's cap or share its kill counters.
-	// Reuse the same unit across jobs and restarts of this client.
+	// Each runner runs one part at a time. A separate runner under the same
+	// user must never lower another agent supervisor's cap or share its kill counters.
+	// Reuse the same unit across jobs and restarts of this runner.
 	id := sha256.Sum256([]byte(state))
 	sliceName := fmt.Sprintf("lgtm-tests%x.slice", id[:12])
 	m := &memoryCap{env: env, slice: sliceName}
@@ -239,7 +239,7 @@ func (m *memoryCap) stop() {
 	m.holder = nil
 }
 
-// systemdCommand runs a program of systemd with the client's environment, which holds the runtime
+// systemdCommand runs a program of systemd with the runner's environment, which holds the runtime
 // folder that the user's service manager needs, and without the session bus address.
 func systemdCommand(ctx context.Context, env []string, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, lookPath(name, env), args...)

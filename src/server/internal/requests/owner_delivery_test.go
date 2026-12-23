@@ -149,7 +149,7 @@ func TestAskOwnerOfflineAnswerSurvivesRestart(t *testing.T) {
 		t.Fatal("The offline answer did not wait exactly once for the asking worker.")
 	}
 
-	// The client has resumed the worker on a new start. The server can also
+	// The runner has resumed the worker on a new start. The server can also
 	// restart without remembering the pending answer in memory.
 	worker.start, worker.run = newID(t), newID(t)
 	storetest.Exec(t, f.observer, "UPDATE agents SET start_id=$2,run_id=$3 WHERE id=$1", worker.id, worker.start, worker.run)
@@ -237,7 +237,7 @@ FROM agents a JOIN thread_items t ON t.agent_id = a.id AND t.number = $2 WHERE a
 
 func TestAskOwnerFollowsResumedConversation(t *testing.T) {
 	t.Parallel()
-	for _, reason := range []string{"machine_restarted", "client_updated"} {
+	for _, reason := range []string{"machine_restarted", "runner_updated"} {
 		t.Run(reason, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)

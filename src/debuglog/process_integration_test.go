@@ -43,7 +43,7 @@ func TestProcessCollectorCoverageAndFullOutput(t *testing.T) {
 	c.mu.Lock()
 	c.now = func() time.Time { return now }
 	c.mu.Unlock()
-	for _, component := range []string{"desktop", "renderer", "server", "client", "adapter", "agent", "database", "vault", "editor"} {
+	for _, component := range []string{"desktop", "renderer", "server", "runner", "adapter", "agent", "database", "vault", "editor"} {
 		// This test covers source fidelity, independently of the sender rate limit.
 		c.mu.Lock()
 		now = now.Add(time.Second)
@@ -106,7 +106,7 @@ func TestProcessStalledCollectorDoesNotBlockLoggingOrQuit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := p.Writer(io.Discard, "client", "stderr")
+	w := p.Writer(io.Discard, "runner", "stderr")
 	io.WriteString(w, "normal log\n")
 	select {
 	case <-started:
@@ -160,7 +160,7 @@ func TestProcessStalledWorkerSharesRawAndEncodedByteBudget(t *testing.T) {
 	})
 	message := strings.Repeat("e", 128<<10)
 	for range 96 {
-		p.f.Capture(Input{Process: pid, Component: "client", MessageID: RandomID(), Message: message, Final: true})
+		p.f.Capture(Input{Process: pid, Component: "runner", MessageID: RandomID(), Message: message, Final: true})
 	}
 	select {
 	case <-started:

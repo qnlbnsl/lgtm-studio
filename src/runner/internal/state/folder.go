@@ -1,4 +1,4 @@
-// Package state keeps the private state folder of the client and writes files into it safely.
+// Package state keeps the private state folder of the runner and writes files into it safely.
 package state
 
 import (
@@ -18,7 +18,7 @@ const (
 	SettingsFile    = "settings.json"
 	KeyFile         = "machine.key"
 	IdentityFile    = "identity.json"
-	StoreFile       = "client.db"
+	StoreFile       = "runner.db"
 	RepositoriesDir = "repositories"
 	TempPrefix      = ".tmp-"
 )
@@ -27,7 +27,7 @@ var (
 	ErrNotAFolder      = errors.New("state: not a folder")
 	ErrFolderExposed   = errors.New("state: folder can be used by others")
 	ErrFolderNotOwned  = errors.New("state: folder belongs to another user")
-	ErrFolderLocked    = errors.New("state: folder is held by another client")
+	ErrFolderLocked    = errors.New("state: folder is held by another runner")
 	ErrFolderClosed    = errors.New("state: folder is closed")
 	ErrParentUnsafe    = errors.New("state: a parent folder can be changed by others")
 	ErrBadName         = errors.New("state: bad file name")
@@ -154,9 +154,9 @@ func prepareParent(path string, uid uint32) (string, error) {
 }
 
 // CheckParents resolves the links of path and checks every folder from the root down to it. Each
-// one must belong to the user of the client or to the superuser, and no other account may change
+// one must belong to the user of the runner or to the superuser, and no other account may change
 // it; a folder of the superuser with the sticky bit counts as safe. It returns ErrParentUnsafe
-// otherwise. The guard journal of the runner checks the folders above its own folder with it.
+// otherwise. The guard journal of the agent supervisor checks the folders above its own folder with it.
 func CheckParents(path string) error {
 	_, err := checkChain(path, uint32(os.Geteuid()))
 	return err
@@ -253,7 +253,7 @@ func (f *Folder) Claim(name string) (Paths, func(), error) {
 	return f.paths, release, nil
 }
 
-// WorktreesFolder is the folder of the client's workspace that holds the worktrees that the runner
+// WorktreesFolder is the folder of the runner's workspace that holds the worktrees that the agent supervisor
 // makes for agents, one folder named after each agent.
 const WorktreesFolder = "worktrees"
 
@@ -261,21 +261,21 @@ const WorktreesFolder = "worktrees"
 // of the service stream reaches one.
 const mergesFolder = "merges"
 
-// Place says where a checkout lies among the folders that the client knows.
+// Place says where a checkout lies among the folders that the runner knows.
 type Place uint8
 
 const (
-	// PlaceUnknown is a folder outside the client's workspace.
+	// PlaceUnknown is a folder outside the runner's workspace.
 	PlaceUnknown Place = iota
-	// PlaceRepository is a folder that the client made or cloned in its workspace.
+	// PlaceRepository is a folder that the runner made or cloned in its workspace.
 	PlaceRepository
 	// PlaceWorktree is the worktree that the runner made for an agent.
 	PlaceWorktree
 )
 
-// CheckoutPlace looks up a resolved, absolute checkout path among the checkouts that the client
-// knows by their place: a folder directly in the workspace, which the client made or cloned, or a
-// folder directly in the workspace's worktrees folder, which the runner made for an agent. The
+// CheckoutPlace looks up a resolved, absolute checkout path among the checkouts that the runner
+// knows by their place: a folder directly in the workspace, which the runner made or cloned, or a
+// folder directly in the workspace's worktrees folder, which the agent supervisor made for an agent. The
 // caller resolves the symbolic links of both paths first. It checks saved repositories and links
 // to agent worktrees separately.
 func CheckoutPlace(workspace, resolved string) Place {

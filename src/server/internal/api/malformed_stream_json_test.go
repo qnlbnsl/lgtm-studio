@@ -28,14 +28,14 @@ import (
 )
 
 type malformedWatchProbe struct {
-	webrpc.UnimplementedClientServiceHandler
+	webrpc.UnimplementedRunnerServiceHandler
 }
 
-func (malformedWatchProbe) WatchClients(context.Context, *connect.Request[webv1.WatchClientsRequest], *connect.ServerStream[webv1.WatchClientsResponse]) error {
+func (malformedWatchProbe) WatchRunners(context.Context, *connect.Request[webv1.WatchRunnersRequest], *connect.ServerStream[webv1.WatchRunnersResponse]) error {
 	return nil
 }
 
-func TestMalformedWatchClientsRedactsSubmittedBytes(t *testing.T) {
+func TestMalformedWatchRunnersRedactsSubmittedBytes(t *testing.T) {
 	t.Parallel()
 	const marker = "WatchSubmittedPayload"
 	fixture := newSessionDatabase(t)
@@ -48,7 +48,7 @@ func TestMalformedWatchClientsRedactsSubmittedBytes(t *testing.T) {
 		t.Run(contentType, func(t *testing.T) {
 			t.Parallel()
 			body := []byte(`{"ignored":` + marker + `}`)
-			malformedJSONReply(t, server, webrpc.ClientServiceWatchClientsProcedure, contentType, cookie, body, marker)
+			malformedJSONReply(t, server, webrpc.RunnerServiceWatchRunnersProcedure, contentType, cookie, body, marker)
 		})
 	}
 }

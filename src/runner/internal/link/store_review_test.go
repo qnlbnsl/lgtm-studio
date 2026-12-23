@@ -11,7 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/state"
 )
 
-// The tests of this file close the findings of issue 1644 that belong to client.db.
+// The tests of this file close the findings of issue 1644 that belong to runner.db.
 
 // Read returns payloads in memory of their own. A payload that points into the database's map is
 // valid only inside its transaction. The payload is larger than a quarter of a page, so the events
@@ -38,7 +38,7 @@ func TestReadReturnsPayloadsOfTheirOwn(t *testing.T) {
 	}
 }
 
-// The open that creates client.db commits with a sync, as the later opens do.
+// The open that creates runner.db commits with a sync, as the later opens do.
 func TestCreationOpenSyncs(t *testing.T) {
 	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)

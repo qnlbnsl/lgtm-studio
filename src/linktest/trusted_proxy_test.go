@@ -24,10 +24,10 @@ const proxyCaddy = "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d46
 
 // A machine joins through the owner's trusted HTTPS proxy and stays online, as deploy/README.md
 // shows the proxy: Caddy forwards over h2c, once at the root and once under a path prefix that it
-// strips. The client trusts the proxy's certificate through the system roots, and its token has no
+// strips. The runner trusts the proxy's certificate through the system roots, and its token has no
 // pin. The check runs the pinned Caddy image on the host network and skips without Docker.
 //
-// A process reads the system roots once, and the client of any earlier case can cause that read.
+// A process reads the system roots once, and the runner of any earlier case can cause that read.
 // The check therefore runs in a process of its own.
 func TestMachineOnlineThroughTrustedProxy(t *testing.T) {
 	// Serial. This case changes the process environment.
@@ -57,11 +57,11 @@ func TestMachineOnlineThroughTrustedProxy(t *testing.T) {
 		opts := newClient(t, new(diagnostics))
 		id := join(t, page, opts, address)
 		if saved := savedAddress(t, opts); saved != address {
-			t.Fatalf("The client saved the address %q, want %q.", saved, address)
+			t.Fatalf("The runner saved the address %q, want %q.", saved, address)
 		}
 		approve(t, page, id, fmt.Sprintf("Proxy fixture %d", i+1))
-		run := startClient(t, opts)
-		waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+		run := startRunner(t, opts)
+		waitForClient(t, page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 		run.stop(t)
 	}
 }

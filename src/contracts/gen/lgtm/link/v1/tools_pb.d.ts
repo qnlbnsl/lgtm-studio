@@ -1,8 +1,8 @@
 // LGTM Studio's tools for an agent, carried by the call LinkService.CallTool from revision 4.
 //
-// The client runs a small tool server beside each agent that the server offers tools to. The
+// The runner runs a small tool server beside each agent that the server offers tools to. The
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
-// the client over a local socket. The client sends the call to the server beside the stream.
+// the runner over a local socket. The runner sends the call to the server beside the stream.
 //
 // From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
 // the set of a worker, or the set of the agent of a repository. The tool server lists only the
@@ -30,7 +30,7 @@
 //   living worker's worktree already holds is refused.
 //
 // A value that the agent chose and that breaks a rule, such as a blank task or a branch that Git
-// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the client
+// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the runner
 // made and that breaks a rule, such as a malformed call identifier, gets `invalid_argument`.
 // Every identifier is a canonical version 7 UUID. A string is valid UTF-8 and holds no zero byte.
 
@@ -80,14 +80,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
   startId: string;
 
   /**
-   * The client run that holds the start.
+   * The runner run that holds the start.
    *
    * @generated from field: string run_id = 3;
    */
   runId: string;
 
   /**
-   * A version 7 UUID that the client makes for the call. A repeated call keeps it.
+   * A version 7 UUID that the runner makes for the call. A repeated call keeps it.
    *
    * @generated from field: string call_id = 4;
    */
@@ -1020,7 +1020,7 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "deferImportBaseline";
   } | {
     /**
-     * The client consumes the assignment before returning a status to the lead.
+     * The runner consumes the assignment before returning a status to the lead.
      *
      * @generated from field: lgtm.link.v1.RepairCheckoutResult repair_checkout = 62;
      */
@@ -1185,7 +1185,7 @@ export declare type StartImportPreviewResult = Message<"lgtm.link.v1.StartImport
   state: string;
 
   /**
-   * A bounded, client-screened diagnostic for the launcher when startup failed.
+   * A bounded, runner-screened diagnostic for the launcher when startup failed.
    *
    * @generated from field: string diagnostic = 3;
    */
@@ -3522,7 +3522,7 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
   findings: Finding[];
 
   /**
-   * The tree of the checkout that the client packed for the finish. The client fills it, never the
+   * The tree of the checkout that the runner packed for the finish. The runner fills it, never the
    * agent. Stage 2, part 11.
    *
    * @generated from field: optional string tree_id = 10;
@@ -6074,7 +6074,7 @@ export declare type RequestPersonalFileResult = Message<"lgtm.link.v1.RequestPer
 export declare const RequestPersonalFileResultSchema: GenMessage<RequestPersonalFileResult>;
 
 /**
- * RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the
+ * RunTestsRequest starts a test run of the caller's checkout. The runner fills source, never the
  * agent: the tool server refuses an argument source or tree_id from the agent as an undeclared
  * argument. A request whose tree the server does not hold for that agent gets invalid_argument.
  * Stage 2, part 11.
@@ -6104,14 +6104,14 @@ export declare type RunTestsRequest = Message<"lgtm.link.v1.RunTestsRequest"> & 
   commit?: string | undefined;
 
   /**
-   * The source that the client packed.
+   * The source that the runner packed.
    *
    * @generated from field: lgtm.link.v1.TestSource source = 4;
    */
   source?: TestSource | undefined;
 
   /**
-   * Only the client can supply this instead of source for an import lead.
+   * Only the runner can supply this instead of source for an import lead.
    * Use too_large, unreadable or upload_failed. Never include local paths.
    *
    * @generated from field: string source_preparation_failure = 5;
@@ -6630,20 +6630,20 @@ export declare type RepairCheckoutRequest = Message<"lgtm.link.v1.RepairCheckout
 export declare const RepairCheckoutRequestSchema: GenMessage<RepairCheckoutRequest>;
 
 /**
- * The client verifies the assignment before recovery.
+ * The runner verifies the assignment before recovery.
  *
  * @generated from message lgtm.link.v1.RepairCheckoutResult
  */
 export declare type RepairCheckoutResult = Message<"lgtm.link.v1.RepairCheckoutResult"> & {
   /**
-   * Only the authenticated client may consume the assignment.
+   * Only the authenticated runner may consume the assignment.
    *
    * @generated from field: lgtm.link.v1.CheckoutRecovery assignment = 1;
    */
   assignment?: CheckoutRecovery | undefined;
 
   /**
-   * The client returns true after restoring the registration, false if already protected.
+   * The runner returns true after restoring the registration, false if already protected.
    *
    * @generated from field: bool repaired = 2;
    */

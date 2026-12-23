@@ -513,7 +513,7 @@ export declare type SaveSkillRequest = Message<"lgtm.v1.SaveSkillRequest"> & {
   roles: AgentRole[];
 
   /**
-   * A client must explicitly clear an existing restriction.
+   * A runner must explicitly clear an existing restriction.
    *
    * @generated from field: bool replace_roles = 8;
    */
@@ -1057,7 +1057,7 @@ export declare type GetAgentSetupResponse = Message<"lgtm.v1.GetAgentSetupRespon
   filesApplied: boolean;
 
   /**
-   * The client selected for this start.
+   * The runner selected for this start.
    *
    * @generated from field: string machine_id = 10;
    */

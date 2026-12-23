@@ -254,7 +254,7 @@ func TestOwnerRunsQueueOnTheirMachineWithTheirRoles(t *testing.T) {
 	f := newFixture(t)
 	full := f.run("p1", fullPath)
 	if full.GetState() != lgtmv1.RunState_RUN_STATE_QUEUED || full.GetRole() != lgtmv1.ActionRole_ACTION_ROLE_FULL_RUN ||
-		full.GetCommit() != headOne || full.GetBranch() != "lgtm/shop" || full.GetClientId() != desk || full.GetName() != "Full run" {
+		full.GetCommit() != headOne || full.GetBranch() != "lgtm/shop" || full.GetRunnerId() != desk || full.GetName() != "Full run" {
 		t.Fatalf("The full run is %v.", full)
 	}
 	check := f.run("p1", checkYml)
@@ -433,7 +433,7 @@ func TestMergesStartTheActionsOfTheirTriggers(t *testing.T) {
 	f.step(f.part.fireMerges(t.Context()))
 	repo := f.runs(place{repositoryID: "r1"})
 	if len(repo) != 1 || repo[0].GetPath() != buildYml || repo[0].GetCommit() != merged || repo[0].GetBranch() != "main" ||
-		repo[0].GetClientId() != laptop || repo[0].GetProjectId() != "" {
+		repo[0].GetRunnerId() != laptop || repo[0].GetProjectId() != "" {
 		t.Fatalf("The merge started %v, want the build of the repository once.", repo)
 	}
 }
@@ -460,7 +460,7 @@ VALUES ('repo-project', 'r1', 'repo-lead', 'repository', 'f2', $1)`, desk)
 		t.Fatal(err)
 	}
 	run := res.Msg.GetRun()
-	if run.GetClientId() != desk || run.GetBranch() != "main" || run.GetProjectId() != "" {
+	if run.GetRunnerId() != desk || run.GetBranch() != "main" || run.GetProjectId() != "" {
 		t.Fatalf("The repository run was %v, want a repository run on main at the desk.", run)
 	}
 	if len(f.link.listings) != 1 || f.link.listings[0] != "/work/pinned" {

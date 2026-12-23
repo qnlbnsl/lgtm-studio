@@ -15,7 +15,7 @@ import (
 )
 
 // TestAgentTerminalAttachesByItsIdentifier checks rules 6 and 7 of the agent terminal design on the
-// client: the keeper's pseudo-terminal is found by the identifier that the server chose, its record
+// runner: the keeper's pseudo-terminal is found by the identifier that the server chose, its record
 // names the agent, an attachment receives the program's output and sends input, a resize reaches
 // the program, a close ends nothing, the owner's limit of terminals leaves it out, and the end of
 // the program reaches the attachment and removes the record.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { AgentState, type Agent } from '@lgtm/api/agents';
-import { ClientState } from '@lgtm/api/clients';
+import { RunnerState } from '@lgtm/api/runners';
 import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import * as act from '../actions';
 import { byId } from '../data';
@@ -28,7 +28,7 @@ export function useAgentSessions(s: State, place: Place, list: readonly Terminal
   const record = (id: string) => scope ? retainedAgent(scope, id)?.agent : undefined;
   const agents = (projectId ? s.agents.filter((agent) => agent.project === projectId) : []).flatMap((item) => record(item.id) ?? []);
   const choices = scope ? currentChoices(scope) ?? [] : [];
-  const canChange = (agent: Agent) => !!scope && currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE &&
+  const canChange = (agent: Agent) => !!scope && currentMachine(scope, agent.runnerId)?.state === RunnerState.ONLINE &&
     canChangeRunMode(agent, choices);
   const openFor = (agentId: string) => list?.find((terminal) => terminal.agentId === agentId && terminal.state === TerminalState.OPEN);
   const updateRequest = (request: ModeRequest, keep: boolean) => setRequests((current) => {

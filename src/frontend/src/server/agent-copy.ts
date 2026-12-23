@@ -11,13 +11,13 @@ export function refusedAgentSignIn(agent: Pick<Agent, 'state' | 'failure' | 'sig
 // automatic resume, and for good when that resume was refused. The screens add these entries to their own maps.
 export const survivalFailureText: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.MACHINE_RESTARTED]: t('survival.agent_failure.machine_restarted'),
-  [AgentFailureReason.CLIENT_UPDATED]: t('survival.agent_failure.client_updated'),
+  [AgentFailureReason.RUNNER_UPDATED]: t('survival.agent_failure.runner_updated'),
 };
 
-/** The notes of a turn that a restart of the machine cut, or of an agent that an updated client could not keep. */
+/** The notes of a turn that a restart of the machine cut, or of an agent that an updated runner could not keep. */
 export const survivalNoteText: Partial<Record<ThreadNoteKind, string>> = {
   [ThreadNoteKind.MACHINE_RESTARTED]: t('survival.thread_note.machine_restarted'),
-  [ThreadNoteKind.CLIENT_UPDATED]: t('survival.thread_note.client_updated'),
+  [ThreadNoteKind.RUNNER_UPDATED]: t('survival.thread_note.runner_updated'),
 };
 
 // The sentence of every note kind of the contract. The full record makes the type check name a kind that the
@@ -37,13 +37,13 @@ const noteText: Record<ThreadNoteKind, string | undefined> = {
   [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: t('mission.lead_note_text.message_not_delivered'),
   [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: t('mission.lead_note_text.cancellation_not_delivered'),
   [ThreadNoteKind.OUTPUT_MISSING]: t('mission.lead_note_text.output_missing'),
-  [ThreadNoteKind.CLIENT_RESTARTED]: t('mission.lead_note_text.client_restarted'),
+  [ThreadNoteKind.RUNNER_RESTARTED]: t('mission.lead_note_text.runner_restarted'),
   [ThreadNoteKind.HISTORY_RESTORED]: t('mission.lead_note_text.history_restored'),
   [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: t('mission.lead_note_text.cancellation_unconfirmed'),
   [ThreadNoteKind.AGENT_FAILED]: t('mission.lead_note_text.agent_failed'),
   [ThreadNoteKind.AGENT_RESUMED]: t('mission.lead_note_text.agent_resumed'),
   [ThreadNoteKind.MACHINE_RESTARTED]: survivalNoteText[ThreadNoteKind.MACHINE_RESTARTED]!,
-  [ThreadNoteKind.CLIENT_UPDATED]: survivalNoteText[ThreadNoteKind.CLIENT_UPDATED]!,
+  [ThreadNoteKind.RUNNER_UPDATED]: survivalNoteText[ThreadNoteKind.RUNNER_UPDATED]!,
   [ThreadNoteKind.LEVEL_CHANGED]: t('mission.lead_note_text.level_changed'),
   [ThreadNoteKind.LEVEL_NOT_LOWERED]: t('mission.lead_note_text.level_not_lowered'),
   [ThreadNoteKind.LEVEL_NOT_RAISED]: t('mission.lead_note_text.level_not_raised'),

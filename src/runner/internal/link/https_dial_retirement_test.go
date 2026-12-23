@@ -92,15 +92,15 @@ func TestRetryWaitsForCanceledHTTPSDial(t *testing.T) {
 			t.Fatal("the first HTTPS dial could not connect to the loopback listener")
 		}
 		time.Sleep(15 * time.Second)
-		requireEmpty(t, nextStarted, "the client started a replacement HTTPS dial while the first dial was still in teardown")
+		requireEmpty(t, nextStarted, "the runner started a replacement HTTPS dial while the first dial was still in teardown")
 
 		unblockFirst()
-		receiveNow(t, nextStarted, "the client did not resume HTTPS dialing after the first dial retired")
+		receiveNow(t, nextStarted, "the runner did not resume HTTPS dialing after the first dial retired")
 		cancel()
 		unblockNext()
-		result := receiveNow(t, done, "the client did not stop after the second dial retired")
+		result := receiveNow(t, done, "the runner did not stop after the second dial retired")
 		if result.outcome != RunStopped || result.err != nil {
-			t.Error("the client did not return RunStopped after cancellation")
+			t.Error("the runner did not return RunStopped after cancellation")
 		}
 	})
 }

@@ -1,4 +1,4 @@
-// Package statetest opens private client fixtures during parallel tests.
+// Package statetest opens private runner fixtures during parallel tests.
 package statetest
 
 import (

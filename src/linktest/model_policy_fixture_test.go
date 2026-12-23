@@ -95,7 +95,7 @@ func configureGovernedLead(t *testing.T, f *sprintSixFixture, reviewer bool) {
 // Models assignment does not govern. Such a start needs a description that the machine checked with
 // the account's current session. Only the login of an account of the public agent registry records
 // that revision, and it downloads the agent, so this fixture records it for a stand-in's account.
-// The session and the description themselves come from the real client.
+// The session and the description themselves come from the real runner.
 func seedOwnerProfile(t *testing.T, db *pgx.Conn, signIn, machine string) {
 	t.Helper()
 	waitFor(t, sprintSixWait, "the account's own description on the machine", func() bool {
@@ -121,7 +121,7 @@ func (f *lifecycleFixture) prepareProjectAccounts(t *testing.T, reviewer bool) {
 func setupProjectAccounts(t *testing.T, server *servertest.Server, machine string, reviewer bool) string {
 	t.Helper()
 	httpClient := copyProjectHTTPClient(server.HTTPClient)
-	page := lgtmv1connect.NewClientServiceClient(httpClient, server.URL)
+	page := lgtmv1connect.NewRunnerServiceClient(httpClient, server.URL)
 	agents := lgtmv1connect.NewAgentServiceClient(httpClient, server.URL)
 	signIns := lgtmv1connect.NewSignInServiceClient(httpClient, server.URL)
 	added, err := signIns.AddSignIn(t.Context(), keyed(&v1.AddSignInRequest{Harness: "claude", Name: "Personal",
@@ -140,8 +140,8 @@ func setupProjectAccounts(t *testing.T, server *servertest.Server, machine strin
 	}
 	// A reconnect can deliver Welcome before the server publishes the
 	// machine as online. A scan requires the latter.
-	waitForClient(t, page, machine, v1.ClientState_CLIENT_STATE_ONLINE)
-	if _, err := page.ScanClientHarnesses(t.Context(), keyed(&v1.ScanClientHarnessesRequest{Id: machine})); err != nil {
+	waitForClient(t, page, machine, v1.RunnerState_RUNNER_STATE_ONLINE)
+	if _, err := page.ScanRunnerHarnesses(t.Context(), keyed(&v1.ScanRunnerHarnessesRequest{Id: machine})); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, sprintSixWait, "the fixture's Studio account", func() bool {
@@ -157,7 +157,7 @@ func setupProjectAccounts(t *testing.T, server *servertest.Server, machine strin
 		}
 		ready := func(harness, account string) bool {
 			return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *v1.HarnessChoice) bool {
-				return choice.GetClientId() == machine && choice.GetHarness() == harness && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn()
+				return choice.GetRunnerId() == machine && choice.GetHarness() == harness && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn()
 			})
 		}
 		return ready("claude", claudeAccount) && (!reviewer || ready("codex", reviewerID))

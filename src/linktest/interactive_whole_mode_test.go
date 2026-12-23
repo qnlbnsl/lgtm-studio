@@ -40,7 +40,7 @@ import (
 //     none with a note that it did not reach the agent, the three agents idle in their modes, and
 //     no open request.
 //
-// The case starts a real server and client beside the stand-in, whose interactive part is
+// The case starts a real server and runner beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_mode.go and native_hooks.go. It joins seven steps that
 // wait for each other, so it takes about 21 seconds, a little over the budget of a new check. It
 // waits for no limit of the product.
@@ -400,7 +400,7 @@ func wholeModeAnswerOf(items []*webv1.ThreadItem, answer *webv1.ThreadItem, open
 	return false
 }
 
-// interactiveCheckpoint waits until the client reached a named checkpoint for an agent with a number
+// interactiveCheckpoint waits until the runner reached a named checkpoint for an agent with a number
 // that matches, and returns that call. The checkpoints of the interactive keeper are
 // native-steer-admitted, with the item that waits in the keeper's inbox for a hook, and
 // native-prompt-waits-for-editor, with the item that the keeper does not type because the input
@@ -500,7 +500,7 @@ func interactiveReceipts(t *testing.T, scripts, text string) int {
 	return count
 }
 
-// wholeModeStreaming is the server's client without a time limit, for a page's attachment.
+// wholeModeStreaming is the server's runner without a time limit, for a page's attachment.
 func wholeModeStreaming(f *accountUsageFixture) connect.HTTPClient {
 	http := *f.server.HTTPClient
 	http.Timeout = 0

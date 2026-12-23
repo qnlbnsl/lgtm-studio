@@ -1,6 +1,6 @@
 -- The Architecture of repositories. The owner decided on 2026-12-15 that the server owns the jobs,
 -- the graphs and their history, and that nothing analyses a repository until a person asks for it.
--- Every row belongs to one repository and goes with it. The tables hold what a client's scan
+-- Every row belongs to one repository and goes with it. The tables hold what a runner's scan
 -- sent, which is paths, names, lines and sentences of documentation, and no file content.
 
 -- What a repository's Architecture keeps beside its graphs: the dedicated conversation, the
@@ -10,8 +10,8 @@ CREATE TABLE architecture_repositories (
     repository_id text PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
     chat_id text NOT NULL DEFAULT '',
     agent_id text NOT NULL DEFAULT '',
-    -- The client that runs the dedicated agent.
-    client_id text NOT NULL DEFAULT '',
+    -- The runner that runs the dedicated agent.
+    runner_id text NOT NULL DEFAULT '',
     harness text NOT NULL DEFAULT '',
     sign_in_id text NOT NULL DEFAULT '',
     model_id text NOT NULL DEFAULT '',
@@ -64,7 +64,7 @@ CREATE TABLE architecture_jobs (
     -- The server process that drives the job, and until when its claim holds without renewal.
     owner text NOT NULL DEFAULT '',
     lease_until timestamptz,
-    -- The server process that asked the client to scan. Another process that later finds the scan
+    -- The server process that asked the runner to scan. Another process that later finds the scan
     -- gone knows that a restart of the server came between.
     scan_owner text NOT NULL DEFAULT '',
     scan_started boolean NOT NULL DEFAULT false,

@@ -22,13 +22,13 @@ var testHookCommand = nativeHookCommand{
 	Program: "/opt/lgtm-runner", Socket: "/state/runner/hooks.sock", Token: strings.Repeat("ab", nativeHookTokenBytes),
 }
 
-// TestNativeHooksCallTheClientProgram checks rule 25: every hook of the program runs the client
+// TestNativeHooksCallTheRunnerProgram checks rule 25: every hook of the program runs the runner
 // program by its full path and the hook's kind. Each hook takes its socket and token from the
 // environment. The permission hook gets the gate's time limit, its
 // failure or time-out denies the request (onFailure), and it runs only for the tools that the gate
 // handles, so that a question to the owner and a plan keep the program's own dialog also when the
 // keeper cannot be reached. A plan without a hook command is not launched.
-func TestNativeHooksCallTheClientProgram(t *testing.T) {
+func TestNativeHooksCallTheRunnerProgram(t *testing.T) {
 	t.Parallel()
 	home, checkout := t.TempDir(), t.TempDir()
 	base := adapterLaunch{
@@ -340,7 +340,7 @@ func TestNativeReadsNoUnapprovedInstructionFile(t *testing.T) {
 	}
 }
 
-// TestInteractiveGateAndInbox checks rules 11, 13, 21 and 23 with the real guard, the built client
+// TestInteractiveGateAndInbox checks rules 11, 13, 21 and 23 with the real guard, the built runner
 // program as the hooks' program, and the stand-in program. A tool call of a typed turn opens a
 // request; an allowing answer lets the call run; a message steered into the turn arrives through
 // the hook after the tool call; a denying answer reaches the program with its reason, and a message

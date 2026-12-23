@@ -36,10 +36,10 @@ message lgtm.v1.Repository
   13 model_overrides_revision uint64
 message lgtm.v1.RepositoryFolder
   1 id string
-  2 client_id string
+  2 runner_id string
   3 resolved_path string
 message lgtm.v1.InspectFolderRequest
-  1 client_id string
+  1 runner_id string
   2 path string
 message lgtm.v1.InspectFolderResponse
   1 facts lgtm.v1.FolderFacts
@@ -54,7 +54,7 @@ message lgtm.v1.FolderFacts
   8 remote_omitted bool
   9 current_commit string optional
 message lgtm.v1.AddRepositoryRequest
-  1 client_id string
+  1 runner_id string
   2 path string
   3 repository_id string optional
 message lgtm.v1.AddRepositoryResponse
@@ -72,7 +72,7 @@ message lgtm.v1.Project
   1 id string
   2 repository_id string
   3 folder_id string
-  4 client_id string
+  4 runner_id string
   5 lead_agent_id string
   6 name string
   7 goal string
@@ -112,13 +112,13 @@ message lgtm.v1.ImportDiscoveryPart
   5 job_id string
   6 single_product bool
 message lgtm.v1.CreateRepositoryRequest
-  1 client_id string
+  1 runner_id string
   2 name string
 message lgtm.v1.CreateRepositoryResponse
   1 repository lgtm.v1.Repository
   2 folder lgtm.v1.RepositoryFolder
 message lgtm.v1.CreateProjectRequest
-  1 client_id string
+  1 runner_id string
   2 repository_id string
   3 goal string
   4 harness string
@@ -142,7 +142,7 @@ message lgtm.v1.CreateProjectResponse
   2 lead_agent_id string
   3 model_resolution lgtm.v1.ModelResolution
 message lgtm.v1.RepositorySetup
-  1 client_id string
+  1 runner_id string
   2 state lgtm.v1.RepositorySetupState
   3 failure lgtm.v1.CloneFailureReason
   4 started_at google.protobuf.Timestamp
@@ -188,7 +188,7 @@ message lgtm.v1.UntrackRepositoryRequest
 message lgtm.v1.UntrackRepositoryResponse
 message lgtm.v1.SetUpRepositoryRequest
   1 repository_id string
-  2 client_id string
+  2 runner_id string
   3 harness string optional
   4 model_id string optional
   5 effort_id string optional
@@ -308,7 +308,7 @@ message lgtm.v1.ProjectSettings
   8 check_action string optional
   9 full_run_action string optional
   10 nightly_full_run bool
-  11 new_agents_client_id string optional
+  11 new_agents_runner_id string optional
   12 lead_may_plan lgtm.v1.LeadGrant
   13 lead_may_start lgtm.v1.LeadGrant
   14 model_overrides_revision uint64
@@ -334,7 +334,7 @@ rpc lgtm.v1.ProjectService.SetProjectSettings lgtm.v1.SetProjectSettingsRequest 
 rpc lgtm.v1.ProjectService.ScanFolders lgtm.v1.ScanFoldersRequest lgtm.v1.ScanFoldersResponse
 rpc lgtm.v1.ProjectService.ListFolders lgtm.v1.ListFoldersRequest lgtm.v1.ListFoldersResponse
 message lgtm.v1.ScanFoldersRequest
-  1 client_id string
+  1 runner_id string
   2 folders string repeated
 message lgtm.v1.ScanFoldersResponse
   1 folders lgtm.v1.ScannedFolder repeated
@@ -360,7 +360,7 @@ enum lgtm.v1.FolderScanRefusal
   3 FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE
   4 FOLDER_SCAN_REFUSAL_NOT_FOUND
 message lgtm.v1.ListFoldersRequest
-  1 client_id string
+  1 runner_id string
   2 path string
 message lgtm.v1.ListFoldersResponse
   1 resolved_path string

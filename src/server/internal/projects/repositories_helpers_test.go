@@ -177,7 +177,7 @@ func requireRepositoryAdd(t *testing.T, f *reportFixture, op reportOperation, re
 
 func requireRepositoryFolder(t *testing.T, folder *webv1.RepositoryFolder, machineID, resolved string) {
 	t.Helper()
-	if !operationUUID.MatchString(folder.GetId()) || folder.GetClientId() != machineID || folder.GetResolvedPath() != resolved {
+	if !operationUUID.MatchString(folder.GetId()) || folder.GetRunnerId() != machineID || folder.GetResolvedPath() != resolved {
 		t.Fatal("The saved folder did not have a server identifier, reporting machine and exact resolved path.")
 	}
 }
@@ -216,7 +216,7 @@ SELECT name, main_branch, remote, first_commit, remote_omitted, letters FROM rep
 		}
 		if !repositoryObserve[bool](t, f, `SELECT EXISTS (SELECT FROM repository_folders
 WHERE repository_id = $1 AND id = $2 AND machine_id = $3 AND resolved_path = $4)`,
-			stored.Id, folder.GetId(), folder.GetClientId(), folder.GetResolvedPath()) {
+			stored.Id, folder.GetId(), folder.GetRunnerId(), folder.GetResolvedPath()) {
 			t.Fatal("The reply's folder did not match its stored membership.")
 		}
 	}
@@ -226,12 +226,12 @@ func seedRepository(t *testing.T, f *reportFixture, machineID string, origin rep
 	t.Helper()
 	repository := &webv1.Repository{Id: projectMigrationID(t), Name: "Original name", MainBranch: "stable",
 		Remote: origin.remote, RemoteOmitted: origin.omitted, FirstCommit: origin.firstCommit()}
-	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), ClientId: machineID, ResolvedPath: "/seed/" + repository.GetId()}
+	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), RunnerId: machineID, ResolvedPath: "/seed/" + repository.GetId()}
 	repository.Letters = repositoryObserve[string](t, f, `INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted, root_commits)
 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING letters`, repository.Id, repository.Name, repository.MainBranch,
 		repository.Remote, repository.FirstCommit, repository.GetRemoteOmitted(), origin.rootSet())
 	f.exec(t, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits)
-VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repository.Id, folder.ClientId, folder.ResolvedPath, repository.FirstCommit, origin.rootSet())
+VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repository.Id, folder.RunnerId, folder.ResolvedPath, repository.FirstCommit, origin.rootSet())
 	return repository, folder
 }
 

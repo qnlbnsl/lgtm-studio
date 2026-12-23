@@ -45,23 +45,23 @@ export const fitSize = (cols: number, rows: number): { cols: number; rows: numbe
 export type Place =
   | { projectId: string; checkout?: CheckoutRef | undefined }
   | { repositoryId: string; checkout?: CheckoutRef | undefined }
-  | { clientId: string };
+  | { runnerId: string };
 
 /** The key of the owner of a place, without its checkout. A project's terminals share it, whatever their checkout. */
 export const placeKey = (place: Place): string =>
-  'projectId' in place ? 'p:' + place.projectId : 'repositoryId' in place ? 'r:' + place.repositoryId : 'c:' + place.clientId;
+  'projectId' in place ? 'p:' + place.projectId : 'repositoryId' in place ? 'r:' + place.repositoryId : 'c:' + place.runnerId;
 
 /** The key of the owner of a terminal. */
 export function terminalPlaceKey(place: TerminalPlace | undefined): string {
   const owner = place?.place;
   if (owner?.case === 'projectId') return 'p:' + owner.value;
   if (owner?.case === 'repositoryId') return 'r:' + owner.value;
-  if (owner?.case === 'clientId') return 'c:' + owner.value;
+  if (owner?.case === 'runnerId') return 'c:' + owner.value;
   return '';
 }
 
 function placeMessage(place: Place): MessageInitShape<typeof TerminalPlaceSchema> {
-  if ('clientId' in place) return { place: { case: 'clientId', value: place.clientId } };
+  if ('runnerId' in place) return { place: { case: 'runnerId', value: place.runnerId } };
   const owner = 'projectId' in place ? { case: 'projectId' as const, value: place.projectId } : { case: 'repositoryId' as const, value: place.repositoryId };
   return { place: owner, ...(place.checkout && { checkout: place.checkout }) };
 }
@@ -141,7 +141,7 @@ export const failure = (error: unknown): string => reason(error);
 /** Opens a terminal. The server answers with its record, and the watch lists it. */
 export async function openTerminal(place: Place, name: string, cols: number, rows: number): Promise<Terminal | undefined> {
   const size = fitSize(cols, rows);
-  const checkout = 'clientId' in place ? '' : place.checkout?.place.case ? place.checkout.place.case + ':' + place.checkout.place.value : '';
+  const checkout = 'runnerId' in place ? '' : place.checkout?.place.case ? place.checkout.place.case + ':' + place.checkout.place.value : '';
   const reply = await change(`open:${placeKey(place)}:${checkout}:${name}`,
     (scope, options) => scope.clients.terminals.openTerminal({ place: placeMessage(place), name, ...size }, options));
   const made = reply.terminal;
@@ -304,7 +304,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
       return !controller.signal.aborted && terminal?.state === TerminalState.OPEN && me.state === 'attached' && (!!terminal.agentId || me.holdsInput);
     },
     pasteImage(file) {
-      if (!scope || !me.acceptsInput() || currentTerminal()?.place?.place.case !== 'clientId') return Promise.resolve();
+      if (!scope || !me.acceptsInput() || currentTerminal()?.place?.place.case !== 'runnerId') return Promise.resolve();
       me.inputStarted = true;
       clearTimeout(timer);
       flush();

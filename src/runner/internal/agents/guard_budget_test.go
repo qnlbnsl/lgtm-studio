@@ -16,12 +16,12 @@ const guardBudgetSlack = 500 * time.Millisecond
 
 // TestGuardCleanupBudget covers finding 2 of the review of the macOS guard.
 // One budget covers the signal retries, the grace and the final census, and
-// the client still waits for the proof to be written. Each case runs the real
+// the runner still waits for the proof to be written. Each case runs the real
 // budget, about five seconds, because the case is the relation between the
-// supervisor's budget and the client's wait.
+// supervisor's budget and the runner's wait.
 func TestGuardCleanupBudget(t *testing.T) {
 	// Serial. This case changes the shared guardKill setting.
-	t.Run("a refusal that clears near the end of the budget gives the client the proof", func(t *testing.T) {
+	t.Run("a refusal that clears near the end of the budget gives the runner the proof", func(t *testing.T) {
 		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, false)
 		clearAt := time.Now().Add(guardCleanupLimit - 500*time.Millisecond)
@@ -47,7 +47,7 @@ func TestGuardCleanupBudget(t *testing.T) {
 		defer closeWatch()
 		result := superviseGuardCleanup(t, group, watch)
 		if result.err != nil {
-			t.Fatalf("the client received %v, want the proof", result.err)
+			t.Fatalf("the runner received %v, want the proof", result.err)
 		}
 		if result.terminated > guardCleanupLimit+guardBudgetSlack {
 			t.Errorf("the supervisor proved exit after %v, beyond its budget of %v", result.terminated, guardCleanupLimit)
@@ -60,9 +60,9 @@ func TestGuardCleanupBudget(t *testing.T) {
 		started := time.Now()
 		// The kernel refuses the polite signal for a while and then accepts it,
 		// as a member that ignores it would. It refuses the kill until clearAt,
-		// beyond the supervisor's budget and the client's wait. Budgets of
+		// beyond the supervisor's budget and the runner's wait. Budgets of
 		// their own for each signal would end the kill's refusal only after the
-		// client stopped waiting, and then prove the exit too late.
+		// runner stopped waiting, and then prove the exit too late.
 		termAt := started.Add(guardKillLimit / 2)
 		clearAt := started.Add(acpCleanupLimit + 400*time.Millisecond)
 		var once sync.Once
@@ -84,7 +84,7 @@ func TestGuardCleanupBudget(t *testing.T) {
 		defer closeWatch()
 		result := superviseGuardCleanup(t, group, watch)
 		if !errors.Is(result.err, errGuardUnproved) {
-			t.Fatalf("the client received %v, want the unproved teardown", result.err)
+			t.Fatalf("the runner received %v, want the unproved teardown", result.err)
 		}
 		if result.terminated > guardCleanupLimit+guardBudgetSlack {
 			t.Errorf("the supervisor answered after %v, beyond its budget of %v", result.terminated, guardCleanupLimit)
@@ -98,8 +98,8 @@ type guardCleanupResult struct {
 }
 
 // superviseGuardCleanup runs the supervisor's teardown and proof write, as
-// superviseGuard does, while a client waits for the answer as long as a stop or
-// a description waits. A proof that arrives after the client's wait fails the
+// superviseGuard does, while a runner waits for the answer as long as a stop or
+// a description waits. A proof that arrives after the runner's wait fails the
 // case.
 func superviseGuardCleanup(t *testing.T, group ownedGuardGroup, watch func() (bool, error)) guardCleanupResult {
 	t.Helper()
@@ -127,7 +127,7 @@ func superviseGuardCleanup(t *testing.T, group ownedGuardGroup, watch func() (bo
 		return result
 	case <-client.Done():
 		result := <-done
-		t.Fatalf("the client stopped waiting after %v; the supervisor answered %v after %v",
+		t.Fatalf("the runner stopped waiting after %v; the supervisor answered %v after %v",
 			acpCleanupLimit, result.err, result.terminated)
 		return result
 	}

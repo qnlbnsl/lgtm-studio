@@ -17,7 +17,7 @@ import (
 )
 
 // The paired checks of findings 1, 2 and 9 of the review of x8: the interactive keeper's delivery of
-// a message, through a real client and server beside the stand-in, whose interactive part is
+// a message, through a real runner and server beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_mode.go. "slow-hook" makes the stand-in run a prompt hook
 // late while its editor is idle, so the keeper's delivery reaches the program while the owner's turn
 // runs, and "drop-once" makes it lose a prompt once with no hook.
@@ -143,7 +143,7 @@ func TestInteractiveWithheldMessageGoesOutAgain(t *testing.T) {
 	defer explainDelivery(t, f, lead)()
 	keys(owner)
 	item := sendDelivery(t, f, lead, message)
-	waitFor(t, 15*time.Second, "the message's prompt to reach the client", func() bool {
+	waitFor(t, 15*time.Second, "the message's prompt to reach the runner", func() bool {
 		return scalar[bool](t, f.db, "SELECT EXISTS (SELECT FROM link_commands WHERE action = 'prompt' AND dispatched)")
 	})
 	// The keeper admitted the prompt and waits for the owner's draft to leave the editor.

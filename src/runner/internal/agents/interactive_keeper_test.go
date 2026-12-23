@@ -397,7 +397,7 @@ func terminalState(state linkv1.AgentTerminalState) func(*linkv1.Event) bool {
 	return func(e *linkv1.Event) bool { return e.GetAgentTerminal().GetState() == state }
 }
 
-// TestInteractiveKeeperRunsTheNativeProgram checks K3 and K4 on the client with the real guard and a
+// TestInteractiveKeeperRunsTheNativeProgram checks K3 and K4 on the runner with the real guard and a
 // stand-in program: the program starts on a chosen session in the agent's worktree with the
 // sign-in's harness folder, the keeper answers its start-up question, reports AgentStarted with the
 // session and READY with the terminal and fence, types the goal and reports WORKING, the goal's
@@ -553,21 +553,21 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 	f.stop(t, runnerAgent, "fixture-resumed").require(t, runnerDone)
 }
 
-// TestInteractiveKeeperOutlivesTheClient checks the production path: the client hands an
-// interactive start to a keeper process, which registers the program's terminal in the client's
-// folder of terminals and reports through the keeper protocol. The client ends while a permission
-// request of the program waits, the keeper and its program stay, and the next client attaches the
+// TestInteractiveKeeperOutlivesTheRunner checks the production path: the runner hands an
+// interactive start to a keeper process, which registers the program's terminal in the runner's
+// folder of terminals and reports through the keeper protocol. The runner ends while a permission
+// request of the program waits, the keeper and its program stay, and the next runner attaches the
 // same keeper: its inventory names the waiting request, so that the server keeps it open, and the
-// owner's answer reaches the program. The client types a prompt, reads the turn's end with its own
+// owner's answer reaches the program. The runner types a prompt, reads the turn's end with its own
 // run, and its stop ends the agent once.
-func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
+func TestInteractiveKeeperOutlivesTheRunner(t *testing.T) {
 	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	f := newKeeperFixture(t, acpAutoScript())
 	f.launch = nativeFixture(t)
-	first, cancelFirst := f.open(t, "client-run-one")
+	first, cancelFirst := f.open(t, "runner-run-one")
 	request := interactiveRequest()
 	request.AgentId, request.ResolvedPath = runnerAgent, f.dir
 	terminalID := request.GetTerminalId()
@@ -578,7 +578,7 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 	started := f.buffer.wait(t, f.ctx, "the start", func(e *linkv1.Event) bool { return e.GetAgentStarted() != nil })
 	f.buffer.wait(t, f.ctx, "the goal's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 1 })
 	idle := f.buffer.wait(t, f.ctx, "IDLE", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE))
-	if idle.GetAgentTerminal().GetRunId() != "client-run-one" || idle.GetAgentTerminal().GetTerminalId() != terminalID {
+	if idle.GetAgentTerminal().GetRunId() != "runner-run-one" || idle.GetAgentTerminal().GetTerminalId() != terminalID {
 		t.Fatalf("IDLE is %v", idle)
 	}
 	record := f.record(t, first)
@@ -600,15 +600,15 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
-		t.Fatalf("the client did not end: %v", err)
+		t.Fatalf("the runner did not end: %v", err)
 	}
 	done()
 	cancelFirst()
 	if !keeperAlive(record) {
-		t.Fatal("the keeper ended with the client")
+		t.Fatal("the keeper ended with the runner")
 	}
 
-	second, cancelSecond := f.open(t, "client-run-two")
+	second, cancelSecond := f.open(t, "runner-run-two")
 	defer cancelSecond()
 	var open []uint64
 	if err := second.WithInventory(func(starts *linkv1.AgentStarts) error {
@@ -640,7 +640,7 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 		t.Fatalf("the prompt ended with %s", outcome)
 	}
 	ended := f.buffer.wait(t, f.ctx, "the third turn's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 3 })
-	if ended.GetTurnEnded().GetRunId() != "client-run-two" {
+	if ended.GetTurnEnded().GetRunId() != "runner-run-two" {
 		t.Fatalf("the turn ended with the run %q", ended.GetTurnEnded().GetRunId())
 	}
 	var screen strings.Builder
@@ -658,7 +658,7 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 		t.Fatalf("the stop ended with %s", outcome)
 	}
 	end := f.buffer.wait(t, f.ctx, "the end of the agent", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
-	if end.GetAgentEnded().GetReason() != reasonStopped || end.GetAgentEnded().GetRunId() != "client-run-two" {
+	if end.GetAgentEnded().GetReason() != reasonStopped || end.GetAgentEnded().GetRunId() != "runner-run-two" {
 		t.Fatalf("the agent ended with %v", end.GetAgentEnded())
 	}
 	f.buffer.wait(t, f.ctx, "EXITED", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED))

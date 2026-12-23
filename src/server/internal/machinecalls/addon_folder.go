@@ -37,10 +37,10 @@ func (h *Hub) AddonFolder(ctx context.Context, machineID, folder, kind, name str
 		return nil, err
 	}
 	if failure := result.Reply.GetError(); failure != nil {
-		// Keep private paths, package values and arbitrary client text off the website.
+		// Keep private paths, package values and arbitrary runner text off the website.
 		switch failure.GetKind() {
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:
-			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Update the selected client to use folder add-ons."))
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Update the selected runner to use folder add-ons."))
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE:
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("Choose an absolute folder outside Studio's private data on the selected machine."))
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:

@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';
 import { expect, type Page } from '@playwright/test';
 import { AgentService, AgentRole, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SettingsService } from '@lgtm/api/settings';
 import { SessionService } from '@lgtm/api/session';
@@ -29,16 +29,16 @@ const modelTest = test.extend<{ noFolder: boolean; limitedEffort: boolean; rig: 
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
       router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName] }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [{ id: 'workstation', name: 'Workstation', state: ClientState.ONLINE }] } } }; await untilAborted(signal);
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [{ id: 'workstation', name: 'Workstation', state: RunnerState.ONLINE }] } } }; await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { repositories: [{ id: 'lgtm', name: 'Studio repository', tracked: true, folders: noFolder ? [] : [{ id: 'folder', clientId: 'workstation', resolvedPath: '/fixture/studio' }] }] } } }; await untilAborted(signal);
+        yield { change: { case: 'all', value: { repositories: [{ id: 'lgtm', name: 'Studio repository', tracked: true, folders: noFolder ? [] : [{ id: 'folder', runnerId: 'workstation', resolvedPath: '/fixture/studio' }] }] } } }; await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [{ id: 'console', name: 'Console project', repositoryId: 'lgtm', clientId: 'workstation', folderId: 'folder', leadAgentId: 'lead' }] } } }; await untilAborted(signal);
+        yield { change: { case: 'all', value: { projects: [{ id: 'console', name: 'Console project', repositoryId: 'lgtm', runnerId: 'workstation', folderId: 'folder', leadAgentId: 'lead' }] } } }; await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) { yield { change: { case: 'all', value: { agents: [{ id: 'lead', name: 'Project lead', projectId: 'console', clientId: 'workstation', role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude' }] } } }; await untilAborted(signal); });
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) { yield { change: { case: 'all', value: { agents: [{ id: 'lead', name: 'Project lead', projectId: 'console', runnerId: 'workstation', role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude' }] } } }; await untilAborted(signal); });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) { yield { change: { case: 'all', value: { choices: [] } } }; await untilAborted(signal); });
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: true } }] } } }; await untilAborted(signal);
@@ -280,7 +280,7 @@ modelTest('repository preview, inheritance, and machine selection are named cont
   await expect(page.getByLabel('Preview in project', exact)).toBeVisible();
   await page.getByLabel('Preview in project', exact).selectOption('console');
   await expect(page.getByText(/Previewing project/)).toContainText('Console project');
-  // "On machine" appears only with more than one online client; this rig has one.
+  // "On machine" appears only with more than one online runner; this rig has one.
   await expect(page.getByLabel('On machine', exact)).toHaveCount(0);
   await pick(page, complexityCell(page, 'Medium'), 'Medium');
   // An inherited cell has no action. A local edit gains "Inherit", and inheriting again empties the draft.

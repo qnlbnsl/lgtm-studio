@@ -12,11 +12,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// TestARefreshReusesDescriptionsAcrossCommitsAndClients follows two cases that Floorplan does not
+// TestARefreshReusesDescriptionsAcrossCommitsAndRunners follows two cases that Floorplan does not
 // have, because its map belongs to one clone: a checkout that moves back to an older commit gets the
 // descriptions of that commit again, and a second client of the same repository reuses the
-// descriptions that the first client's analysis wrote.
-func TestARefreshReusesDescriptionsAcrossCommitsAndClients(t *testing.T) {
+// descriptions that the first runner's analysis wrote.
+func TestARefreshReusesDescriptionsAcrossCommitsAndRunners(t *testing.T) {
 	t.Parallel()
 	f := newRealFixture(t)
 	refund := func(version string) *linkv1.ArchitectureScanFile {
@@ -76,7 +76,7 @@ func TestARefreshReusesDescriptionsAcrossCommitsAndClients(t *testing.T) {
 	if name, by := label(other.graphID); name != "Refunds" || by != "agent" {
 		t.Fatalf("The second client drew the file with %q by %q", name, by)
 	}
-	if info := f.state(f.repo).GetGraph(); info.GetClientName() != "laptop" || info.GetId() != other.graphID {
+	if info := f.state(f.repo).GetGraph(); info.GetRunnerName() != "laptop" || info.GetId() != other.graphID {
 		t.Fatalf("The newest graph is not the one of the second client: %v", info)
 	}
 	// Nothing was described again.

@@ -146,7 +146,7 @@ SELECT $1,project_id,sprint_id,3,title,brief,kind,files,depends_on,done_when,
 		t.Fatal(err)
 	}
 	source.TreeId = tree
-	// Legacy clients cannot distinguish an export-ignored change from a deletion.
+	// Legacy runners cannot distinguish an export-ignored change from a deletion.
 	startPoolLeg(t, f, source, runner, []string{m.item, "fixture TestOther"})
 	finishPoolPart(t, f, runner, next().GetRunTestPart(), 1)
 	requireTestHold(t, finish(), "logic.go")

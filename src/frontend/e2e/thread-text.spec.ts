@@ -4,7 +4,7 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import {
   AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolKind, ToolStatus, type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -17,16 +17,16 @@ import { serveWebsite, test } from './support/repository-server';
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
-const machine = { id: 'text-machine', name: 'Text machine', state: ClientState.ONLINE, agentLimit: 3 };
-const folder = { id: 'text-folder', clientId: machine.id, resolvedPath: '/fixture/text' };
+const machine = { id: 'text-machine', name: 'Text machine', state: RunnerState.ONLINE, agentLimit: 3 };
+const folder = { id: 'text-folder', runnerId: machine.id, resolvedPath: '/fixture/text' };
 const repository = { id: 'text-repository', name: 'Text repository', mainBranch: 'main', folders: [folder] };
 const project = {
   id: 'text-project', name: 'Text project', goal: 'Show every character of the thread.',
-  leadAgentId: 'text-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  leadAgentId: 'text-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
 const lead = {
   id: project.leadAgentId, name: 'Text lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
-  clientId: machine.id, harness: 'claude', holdsFolder: true, startedAt: timestampFromMs(Date.UTC(2026, 11, 2, 9)),
+  runnerId: machine.id, harness: 'claude', holdsFolder: true, startedAt: timestampFromMs(Date.UTC(2026, 11, 2, 9)),
 };
 const endResult = '/p/' + project.id + '/end-result';
 
@@ -39,7 +39,7 @@ const note = (number: bigint, kind: ThreadNoteKind, threadRevision: bigint): Ite
 const goal: Item = { number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.USER, content: { case: 'text', value: project.goal } };
 
 async function servePeer(pageOrigin: string) {
-  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -100,7 +100,7 @@ async function openLead(page: Page, rig: { web: string; freshPeer(): Promise<Pee
   await expect.poll(() => [peer.clients, peer.repositories, peer.projects, peer.agents].map(({ attempts }) => attempts.length))
     .toEqual([1, 1, 1, 1]);
   await expect.poll(() => peer.choicesClosed()).toBeGreaterThan(0);
-  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { runners: [machine] } } });
   peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
   peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
   peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [agent] } } });
@@ -224,7 +224,7 @@ textTest('chat renders a Markdown report with headings, aligned columns and lite
   const snippet = 'const ready = left || right;\n  console.log("<b>ok</b>");';
   const text = [
     '## Test **results**', 'Two clients reported.',
-    '| Client | Status | Time |', '| :--- | :---: | ---: |',
+    '| Runner | Status | Time |', '| :--- | :---: | ---: |',
     '| **Local** | *Passed* | 3 s |',
     '| Remote \\| test | `a | b` | 11 s |',
     'After the table.', '> See `run.ts` for details.', '---',

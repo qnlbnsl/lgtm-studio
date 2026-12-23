@@ -126,7 +126,7 @@ var ownSandboxHarnesses = []string{"codex"}
 
 // IsolationAllows checks the harness's sandbox below "Full access". Codex can also run
 // when a working Seatbelt probe explicitly reports support for external isolation.
-// The client refuses all starts if it has no probe (rule 37 of part 12).
+// The runner refuses all starts if it has no probe (rule 37 of part 12).
 func IsolationAllows(harness string, fullAccess bool, isolation *linkv1.Isolation) bool {
 	if fullAccess || isolation == nil || !slices.Contains(ownSandboxHarnesses, harness) {
 		return true

@@ -11,7 +11,7 @@ import (
 
 // remoteHeadFixture makes a bare repository whose HEAD names dev, with the branches main and dev,
 // and a checkout on the working branch sprint-0 without refs/remotes/origin/HEAD. Its origin is an
-// HTTPS link that the client's own Git settings send to the bare repository.
+// HTTPS link that the runner's own Git settings send to the bare repository.
 func remoteHeadFixture(t *testing.T, f checkoutFixture) (checkout, link string) {
 	t.Helper()
 	remote := filepath.Join(f.base, "remote.git")
@@ -27,7 +27,7 @@ func remoteHeadFixture(t *testing.T, f checkoutFixture) (checkout, link string) 
 	f.commit(t, checkout, "work")
 	link = "https://example.invalid/team/remote.git"
 	f.gitCommand(t, checkout, "config", "--local", "remote.origin.url", link)
-	// The client's own Git settings live in the home folder that the fixture set for the test.
+	// The runner's own Git settings live in the home folder that the fixture set for the test.
 	writeCheckoutFile(t, filepath.Join(f.home, ".gitconfig"),
 		[]byte("[url \""+remote+"\"]\n\tinsteadOf = "+link+"\n"), 0o600)
 	return checkout, link

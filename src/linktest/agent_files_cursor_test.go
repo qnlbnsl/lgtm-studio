@@ -13,7 +13,7 @@ import (
 
 // Issue 2138, decision of 2026-12-09: Models has no approved Cursor lead.
 // Saving valid Cursor agent files cannot authorize that start in any deployment mode.
-// The client runner tests cover composition without changing the Models policy.
+// The runner agent supervisor tests cover composition without changing the Models policy.
 func TestAgentFilesCursorLeadIsRefused(t *testing.T) {
 	t.Parallel()
 	const rule = "H13 Cursor global rule."
@@ -42,6 +42,6 @@ func TestAgentFilesCursorLeadIsRefused(t *testing.T) {
 		t.Fatalf("The unsupported Cursor lead did not return the website's unavailable-choice reason (%v).", err)
 	}
 	if cf.machine.startCount() != 0 {
-		t.Fatal("The refused Cursor lead reached the client in a start.")
+		t.Fatal("The refused Cursor lead reached the runner in a start.")
 	}
 }

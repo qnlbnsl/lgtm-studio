@@ -8,9 +8,9 @@ import (
 
 // TestKeeperReportsOneEndAfterHandover covers issue 1882. A keeper of an older build closed its
 // agent's input for a handover, and the adapter exited with its session saved, so the keeper named
-// the session in HandedOver. The client took the session and sent EndNow as its word that it took
-// the end. The keeper treated that EndNow as a stop: its runner released the start a second time,
-// and the keeper sent GroupGone with the reason stopped. A client that read it before the keeper's
+// the session in HandedOver. The runner took the session and sent EndNow as its word that it took
+// the end. The keeper treated that EndNow as a stop: its agent supervisor released the start a second time,
+// and the keeper sent GroupGone with the reason stopped. A runner that read it before the keeper's
 // end gave up the handover, and the lead failed instead of moving to a keeper of the current build.
 func TestKeeperReportsOneEndAfterHandover(t *testing.T) {
 	t.Parallel()

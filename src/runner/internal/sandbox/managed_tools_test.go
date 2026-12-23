@@ -10,7 +10,7 @@ import (
 func TestManagedToolsAreReadOnlyWithoutTheRestOfState(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("The client runs development tools inside the Linux worker on Windows.")
+		t.Skip("The runner runs development tools inside the Linux worker on Windows.")
 	}
 	l := newLayout(t)
 	tools := filepath.Join(l.state, "tools")

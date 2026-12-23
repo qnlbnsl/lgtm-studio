@@ -13,7 +13,7 @@ import { localSessions } from './local-sessions.mjs';
 import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
 
-// Pass the exact handle to the bundled client. Reopening the path to check
+// Pass the exact handle to the bundled runner. Reopening the path to check
 // its owner and grants would let a replacement file pass for the original.
 async function windowsPrivate(file, resources) {
   if (!resources || !isAbsolute(resources)) return false;
@@ -117,7 +117,7 @@ function launch(kind, program, onExit, observe) {
     observe?.(kind, line, server ? 'stdout' : 'stderr');
     if (ready) return;
     try {
-      if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'client_starting')) return;
+      if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'runner_starting')) return;
       ready = true;
       started.resolve();
     } catch { /* Unrecognized output is private. */ }
@@ -128,7 +128,7 @@ function launch(kind, program, onExit, observe) {
       if (localDiagnostics.has(line)) diagnostic = line;
       else if (localDiagnostics.has(diagnostic)) return;
       else if (/LGTM_RUNNER_DOWNLOADS/i.test(line)) {
-        diagnostic = 'Studio is missing client installation files. Reinstall the complete desktop package.';
+        diagnostic = 'Studio is missing runner installation files. Reinstall the complete desktop package.';
       } else if (/listen|already using/i.test(line)) {
         diagnostic = 'Another process is using the local Studio address or workspace.';
       }
@@ -151,7 +151,7 @@ function launch(kind, program, onExit, observe) {
     started: started.promise,
     get ready() { return ready && !exited && !stopping; },
     // The Go server drains this pipe until EOF. Check it after each TCP
-    // connection, before giving the HTTP client a socket to write to.
+    // connection, before giving the HTTP runner a socket to write to.
     verify() {
       return new Promise((resolve, reject) => {
         if (!ready || exited || stopping || !child.stdin.writable) return reject(new Error('Server unavailable.'));
@@ -183,13 +183,13 @@ async function enroll(settings, client, server, request, signal, worker, registe
   const pending = join(runnerDir, 'approve-local');
   const address = server ? settings.serverURL.origin : settings.runnerURL;
   if (worker ? !worker.enrolled : !existsSync(identity)) {
-    const failure = 'Studio could not enroll this client. Check the server and invitation, then retry.';
+    const failure = 'Studio could not enroll this runner. Check the server and invitation, then retry.';
     let token;
     if (server) {
       if (!existsSync(pending)) await writeFile(pending, '', { mode: 0o600, flag: 'wx' });
       token = await command(server, ['join-token', '--hosts-server'], signal, failure);
     } else {
-      if (!settings.tokenFile) throw new Error('Choose an enrolled client folder or provide a private Studio invitation file.');
+      if (!settings.tokenFile) throw new Error('Choose an enrolled runner folder or provide a private Studio invitation file.');
       token = (await privateFile(settings.tokenFile, 4098, settings.resources)).toString().trim();
     }
     if (!/^lgtm1_[A-Za-z0-9_-]+$/.test(token) || token.length > 4096) throw new Error(failure);
@@ -208,7 +208,7 @@ async function enroll(settings, client, server, request, signal, worker, registe
   }
   // A crash after join, including one after the server committed approval, is retryable.
   if (server && existsSync(pending)) {
-    const response = await request('/lgtm.v1.ClientService/ApproveClient', {
+    const response = await request('/lgtm.v1.RunnerService/ApproveRunner', {
       method: 'POST', signal, headers: { 'content-type': 'application/json', 'connect-protocol-version': '1',
         'Lgtm-Request-Key': 'desktop-local-' + saved.machineId },
       body: JSON.stringify({ id: saved.machineId, name: 'This computer', runsAgents: true, runsTests: true }),
@@ -222,8 +222,8 @@ async function enroll(settings, client, server, request, signal, worker, registe
 
 async function waitForRunner(request, id, signal) {
   for (let attempt = 0; attempt < 120; attempt++) {
-    const { all } = await watch(request, '/lgtm.v1.ClientService/WatchClients', {}, signal);
-    if (all.clients?.some(client => client.id === id && client.state === 'CLIENT_STATE_ONLINE')) return;
+    const { all } = await watch(request, '/lgtm.v1.RunnerService/WatchRunners', {}, signal);
+    if (all.runners?.some(client => client.id === id && client.state === 'RUNNER_STATE_ONLINE')) return;
     await sleep(250, undefined, { signal });
   }
   throw new Error('The local runner did not connect to Studio. Check the saved enrollment.');
@@ -314,7 +314,7 @@ export async function startNative({ connectivity, diagnostic, registerSecret = (
         }
       }
       if (role === 'single') {
-        accessFile = join(folder, 'client-access');
+        accessFile = join(folder, 'runner-access');
         const refresh = () => setRole(existsSync(accessFile) ? 'both' : 'single');
         watchFile(accessFile, { interval: 1000, persistent: false }, refresh);
         refresh();
@@ -326,7 +326,7 @@ export async function startNative({ connectivity, diagnostic, registerSecret = (
       const id = await enroll(settings, client, server, request, startup, worker, registerSecret);
       if (worker) workerId = id;
       startup.throwIfAborted();
-      runnerProcess = launch('client', client, exited, diagnostic);
+      runnerProcess = launch('runner', client, exited, diagnostic);
       await waitStarted(runnerProcess, startup);
       if (local) await waitForRunner(request, id, startup);
       if (local && role === 'single' && connectivity) {

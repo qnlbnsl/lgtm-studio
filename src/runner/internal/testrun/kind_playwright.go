@@ -45,8 +45,8 @@ func (playwrightKind) list(ctx context.Context, w *workspace) ([]string, string,
 }
 
 func readPlaywrightFiles(folders partFolders, reportPath string) ([]string, error) {
-	// The client reads the report outside the sandbox. A repository must not
-	// be able to redirect the read to another job or the client's state.
+	// The runner reads the report outside the sandbox. A repository must not
+	// be able to redirect the read to another job or the runner's state.
 	part, err := os.OpenRoot(folders.root)
 	if err != nil {
 		return nil, err

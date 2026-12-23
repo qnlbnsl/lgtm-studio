@@ -67,7 +67,7 @@ func restECheckPosts(t *testing.T, carrier *carriers.Ntfy, title, link string, s
 
 // E1 and E2. Saving a token hides it in the website's response and watch. The same token
 // authorizes a test, a real agent question and a permission request. A rejected token's
-// refusal reaches the website. This starts a client and two scripted leads.
+// refusal reaches the website. This starts a runner and two scripted leads.
 func TestStageTwoRestENtfy(t *testing.T) {
 	t.Parallel()
 	f := newRestEFixture(t)

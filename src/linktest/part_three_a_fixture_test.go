@@ -17,9 +17,9 @@ import (
 )
 
 // The paired checks of sprint A of stage 1, part 3: tasks and the board. They run the real server
-// and the real client against a real PostgreSQL, with the stand-in for the harness and a real Git,
+// and the real runner against a real PostgreSQL, with the stand-in for the harness and a real Git,
 // as the checks of sprint 7 do. A stand-in lead and its stand-in workers call the tools of the
-// board through the real tool process that the client gives each session.
+// board through the real tool process that the runner gives each session.
 //
 // The checks choose these readings of the design:
 //   - A new project starts in 1 Define, where plan_sprint is refused (sprint B). Each case first has

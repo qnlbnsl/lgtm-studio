@@ -20,7 +20,7 @@ import (
 
 // The tests of this file prove that every time limit of app.Limits is settable, and that a zero field keeps the
 // production value. A short limit reaches the same end state as the production value, within a few seconds.
-// The scripted machine behaves like the real client: it answers a command as expired only after the expiry that
+// The scripted machine behaves like the real runner: it answers a command as expired only after the expiry that
 // the server delivered with it.
 
 const (
@@ -80,7 +80,7 @@ func (f *limitsFixture) createLead(t *testing.T, name string) (string, *linkv1.C
 	repository := createProbeRepository(t, f.peer, f.projects, f.machine.ID, revisionThreeRoot, name)
 	f.peer.heartbeat(t)
 	reply, err := f.projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
-		ClientId: f.machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
+		RunnerId: f.machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
 	}, "fixture-limits-project-"+name))
 	if err != nil {
 		t.Fatalf("The project was not created: %v", err)
@@ -132,7 +132,7 @@ func (f *limitsFixture) requireLifetime(t *testing.T, command *linkv1.Command, w
 	}
 }
 
-// expire waits, as the real client does, until the delivered expiry has passed, and answers the command as expired.
+// expire waits, as the real runner does, until the delivered expiry has passed, and answers the command as expired.
 // Heartbeats keep the stream fresh meanwhile.
 func (f *limitsFixture) expire(t *testing.T, command *linkv1.Command) {
 	t.Helper()

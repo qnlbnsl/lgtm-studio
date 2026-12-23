@@ -815,7 +815,7 @@ func (f *Forwarder) FlushSources() {
 
 var captureComponents = map[string]debugv1.Component{
 	"desktop": debugv1.Component_COMPONENT_DESKTOP, "renderer": debugv1.Component_COMPONENT_RENDERER,
-	"server": debugv1.Component_COMPONENT_SERVER, "client": debugv1.Component_COMPONENT_CLIENT,
+	"server": debugv1.Component_COMPONENT_SERVER, "runner": debugv1.Component_COMPONENT_RUNNER,
 	"adapter": debugv1.Component_COMPONENT_ADAPTER, "agent": debugv1.Component_COMPONENT_AGENT,
 	"database": debugv1.Component_COMPONENT_DATABASE, "vault": debugv1.Component_COMPONENT_VAULT,
 	"editor": debugv1.Component_COMPONENT_EDITOR,

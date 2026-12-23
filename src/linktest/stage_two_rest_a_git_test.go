@@ -43,8 +43,8 @@ func TestStageTwoRestA3GitReads(t *testing.T) {
 	branch := sprintSevenGit(t, path, "branch", "--show-current")
 	status := f.status(t, ref)
 	if status.GetBranch() != branch || status.GetHead() != head || status.GetAhead() != 2 || status.GetBehind() != 1 ||
-		agentCheckout.GetAgentId() != lead || agentCheckout.GetClientId() != f.id ||
-		agentCheckout.GetClientName() != "Files and Git machine" || agentCheckout.GetBranch() != branch {
+		agentCheckout.GetAgentId() != lead || agentCheckout.GetRunnerId() != f.id ||
+		agentCheckout.GetRunnerName() != "Files and Git machine" || agentCheckout.GetBranch() != branch {
 		t.Errorf("Got status %v and checkout %v, want the lead's branch on its machine at %s, two ahead and one behind %s.",
 			status, agentCheckout, head, target)
 	}
@@ -117,7 +117,7 @@ func (f *restAFixture) diff(t *testing.T, ref *webv1.CheckoutRef, path string, s
 		&webv1.GetGitDiffRequest{Checkout: ref, Path: path, Side: side, Commit: commit, Context: 3})
 }
 
-// A4 builds the real client helper and stand-in before starting a project lead.
+// A4 builds the real runner helper and stand-in before starting a project lead.
 func TestStageTwoRestA4GitChanges(t *testing.T) {
 	t.Parallel()
 	f := newRestAFixture(t, true)

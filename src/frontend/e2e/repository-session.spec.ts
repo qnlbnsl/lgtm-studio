@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { ClientSchema, ClientState } from '@lgtm/api/clients';
+import { RunnerSchema, RunnerState } from '@lgtm/api/runners';
 import { expect, type Page } from '@playwright/test';
 import {
   observeRepositorySession, serveRepositorySession, serveWebsite, sessionProcedure, sessionRegistry, test,
@@ -9,7 +9,7 @@ import { passWelcome } from './support/welcome';
 
 const firstHost = 'first.lgtm.test';
 const otherHost = 'other.lgtm.test';
-const worker = (id: string, name: string, state = ClientState.ONLINE) => create(ClientSchema, {
+const worker = (id: string, name: string, state = RunnerState.ONLINE) => create(RunnerSchema, {
   id, name, state, address: '10.2.3.4', agentLimit: 2, harnessesScanned: true,
   harnesses: [{ harness: id === 'old-worker' ? 'antigravity' : 'codex', version: '1.2.3' }],
 });
@@ -17,8 +17,8 @@ const firstWorker = worker('first-worker', 'First worker');
 const nextWorker = worker('next-worker', 'Next worker');
 const otherWorker = worker('other-worker', 'Other worker');
 const oldWorker = worker('old-worker', 'Old sample worker');
-const joining = create(ClientSchema, {
-  id: 'waiting-worker', name: 'waiting-worker', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
+const joining = create(RunnerSchema, {
+  id: 'waiting-worker', name: 'waiting-worker', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
 });
 type Listener = Awaited<ReturnType<typeof serveRepositorySession>>;
 
@@ -452,11 +452,11 @@ sessionTest.describe('stale machine actions cannot replace a watch', () => {
       const trace = await enter(page, rig);
       await firstSession(page, first);
       const pairing = await holdBrowserReply(page, first, 'create');
-      await page.getByRole('button', { name: 'Add client', exact: true }).click();
+      await page.getByRole('button', { name: 'Add runner', exact: true }).click();
       await page.getByRole('button', { name: 'Confirm address', exact: true }).click();
       await pairing.ready();
       await pairing.release();
-      const pair = page.getByRole('dialog', { name: 'Add a client', exact: true });
+      const pair = page.getByRole('dialog', { name: 'Add a runner', exact: true });
       await pair.getByLabel('Name', { exact: true }).fill('Newly approved');
       const approval = await holdBrowserReply(page, first, 'approve');
       await pair.getByRole('button', { name: 'Confirm Newly approved', exact: true }).click();
@@ -496,10 +496,10 @@ sessionTest.describe('stale machine actions cannot replace a watch', () => {
     await removeFirstWorker(page);
     await removal.ready();
     const token = await holdBrowserReply(page, first, 'create');
-    await page.getByRole('button', { name: 'Add client', exact: true }).click();
+    await page.getByRole('button', { name: 'Add runner', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm address', exact: true }).click();
     await token.ready();
-    const pairing = page.getByRole('dialog', { name: 'Add a client' });
+    const pairing = page.getByRole('dialog', { name: 'Add a runner' });
     await pairing.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(pairing).toHaveCount(0);
     await choose(page, next.origin);

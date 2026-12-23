@@ -97,7 +97,7 @@ func aBlueprintIsPlannedAndKeptApart(t *testing.T, f *fixture) {
 	}
 	f.planning(job.GetId())
 	if f.hub.count("start") != 1 {
-		t.Fatalf("The blueprint asked the client to scan: %d scans in all.", f.hub.count("start"))
+		t.Fatalf("The blueprint asked the runner to scan: %d scans in all.", f.hub.count("start"))
 	}
 	opening := f.chats.lastStart().text
 	if !strings.Contains(opening, breadSpecification) || !strings.Contains(opening, "from docs/bakery.md") ||

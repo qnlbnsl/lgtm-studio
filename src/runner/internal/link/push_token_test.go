@@ -38,7 +38,7 @@ func TestGetPushTokenUsesTheCurrentStreamAndChecksExpiry(t *testing.T) {
 		GetPushToken(context.Context, string) (*linkv1.GetPushTokenResponse, error)
 	})
 	if !ok {
-		t.Fatal("The client cannot fetch a push token beside the stream.")
+		t.Fatal("The runner cannot fetch a push token beside the stream.")
 	}
 
 	const token = "test-push-token"
@@ -55,7 +55,7 @@ func TestGetPushTokenUsesTheCurrentStreamAndChecksExpiry(t *testing.T) {
 	folderID := sprint5ID(30)
 	reply, err := fetcher.GetPushToken(t.Context(), folderID)
 	if err != nil || !proto.Equal(reply, peer.reply) {
-		t.Fatal("The client did not receive the expected push credentials.")
+		t.Fatal("The runner did not receive the expected push credentials.")
 	}
 	if got := peer.seen(); len(got) != 1 || got[0] != "current-stream" || peer.folderID != folderID {
 		t.Fatal("The request did not name the folder and present the current stream's token.")
@@ -65,6 +65,6 @@ func TestGetPushTokenUsesTheCurrentStreamAndChecksExpiry(t *testing.T) {
 	}
 	peer.reply.ExpiresAt = timestamppb.New(time.Now().Add(-time.Minute))
 	if _, err := fetcher.GetPushToken(t.Context(), folderID); !errors.Is(err, ErrCallRefused) {
-		t.Error("The client accepted an expired token.")
+		t.Error("The runner accepted an expired token.")
 	}
 }

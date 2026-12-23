@@ -66,17 +66,17 @@ func TestEstimateMakesOneProbeAndStartsNothing(t *testing.T) {
 	if _, err := estimate("", f.folder); code(err) != connect.CodeInvalidArgument {
 		t.Fatalf("An empty repository was not refused: %v", err)
 	}
-	// An older client knows no Architecture call. The estimate asks for an update.
+	// An older runner knows no Architecture call. The estimate asks for an update.
 	f.hub.set(func(h *fakeHub) {
 		h.refuseProbe = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED}
 	})
-	if _, err := estimate(f.repo, f.folder); code(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "Update the client") {
-		t.Fatalf("An older client was not reported as too old: %v", err)
+	if _, err := estimate(f.repo, f.folder); code(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "Update the runner") {
+		t.Fatalf("An older runner was not reported as too old: %v", err)
 	}
 	f.hub.set(func(h *fakeHub) { h.refuseProbe = nil })
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
 	if _, err := estimate(f.repo, f.folder); code(err) != connect.CodeUnavailable {
-		t.Fatalf("An offline client was not reported: %v", err)
+		t.Fatalf("An offline runner was not reported: %v", err)
 	}
 }
 
@@ -322,7 +322,7 @@ func TestHistoryAndScansAreBounded(t *testing.T) {
 	}
 }
 
-func TestReadsAnswerFromTheSavedGraphWhileTheClientIsOffline(t *testing.T) {
+func TestReadsAnswerFromTheSavedGraphWhileTheRunnerIsOffline(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	job := f.succeed(false)
@@ -360,7 +360,7 @@ func TestReadsAnswerFromTheSavedGraphWhileTheClientIsOffline(t *testing.T) {
 		t.Fatalf("The graph is not readable offline: %v", err)
 	}
 	if f.engine.count() != builds+1 || f.hub.count("") != calls {
-		t.Fatalf("The reads built the graph again or called the client.")
+		t.Fatalf("The reads built the graph again or called the runner.")
 	}
 
 	refusals := map[string]func() error{
@@ -426,7 +426,7 @@ func TestRepositoriesNeverSeeEachOther(t *testing.T) {
 	if state := f.state(f.repo); state.GetGraph().GetId() != job.graphID || state.GetGraph().GetRevision() != "rev1" || len(state.GetHistory()) != 0 {
 		t.Fatalf("The first repository changed with the second: %v", state.GetGraph())
 	}
-	if state := f.state(f.other); state.GetGraph().GetRevision() != "blog1" || state.GetGraph().GetClientId() != f.otherMachine {
+	if state := f.state(f.other); state.GetGraph().GetRevision() != "blog1" || state.GetGraph().GetRunnerId() != f.otherMachine {
 		t.Fatalf("The second repository does not show its own graph: %v", state.GetGraph())
 	}
 
@@ -451,7 +451,7 @@ func TestRepositoriesNeverSeeEachOther(t *testing.T) {
 	}
 }
 
-func TestStoredRowsHoldOnlyWhatTheClientSent(t *testing.T) {
+func TestStoredRowsHoldOnlyWhatTheRunnerSent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	job := f.succeed(false)
@@ -463,10 +463,10 @@ func TestStoredRowsHoldOnlyWhatTheClientSent(t *testing.T) {
 	}
 	stored, err := decodeScan(scan, 1<<20)
 	if err != nil || len(stored.GetFiles()) != 4 || stored.GetRevision() != "rev1" {
-		t.Fatalf("The graph does not store the scan as the client sent it: %v", err)
+		t.Fatalf("The graph does not store the scan as the runner sent it: %v", err)
 	}
 	if string(scan) != string(packScan(t, f.hub.next)) {
-		t.Fatalf("The stored scan differs from the bytes that the client sent.")
+		t.Fatalf("The stored scan differs from the bytes that the runner sent.")
 	}
 }
 

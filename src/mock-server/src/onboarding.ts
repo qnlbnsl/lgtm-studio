@@ -46,7 +46,7 @@ const SCANS: Record<string, Record<string, SampleRepository>> = {
   code: {
     'design-system': { name: 'design-system', branch: 'main', clean: true, remote: 'github.com/acme/design-system' },
     'mobile-app': { name: 'mobile-app', branch: 'develop', clean: true },
-    'clients/acme-portal': { name: 'acme-portal', branch: 'main', clean: false },
+    'runners/acme-portal': { name: 'acme-portal', branch: 'main', clean: false },
   },
 };
 // The linked Git worktrees in each folder, which a scan counts and leaves out.
@@ -142,7 +142,7 @@ export function setUpRepository(req: SetUpRepositoryRequest): MessageInitShape<t
   const choice = req.harness === undefined
     ? req.modelId === undefined && req.effortId === undefined && req.permissionLevel === undefined
     : req.harness !== '' && new TextEncoder().encode(req.harness).length <= 32;
-  if (!req.repositoryId || !req.clientId || !choice) throw new ConnectError('The identifier, turn, or agent choice is invalid.', Code.InvalidArgument);
+  if (!req.repositoryId || !req.runnerId || !choice) throw new ConnectError('The identifier, turn, or agent choice is invalid.', Code.InvalidArgument);
   if (req.name !== undefined && (!req.name || /[\\/]/.test(req.name) || req.name === '.' || req.name === '..')) {
     throw new ConnectError('The folder name is invalid.', Code.InvalidArgument);
   }

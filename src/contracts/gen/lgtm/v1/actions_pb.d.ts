@@ -626,9 +626,9 @@ export declare type ActionRun = Message<"lgtm.v1.ActionRun"> & {
   /**
    * The machine that ran it.
    *
-   * @generated from field: string client_id = 15;
+   * @generated from field: string runner_id = 15;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The role of the run for its project.

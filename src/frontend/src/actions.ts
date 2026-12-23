@@ -7,7 +7,7 @@ import * as serverActions from './server/agent-actions';
 import { currentRequest, permissionLevel, questionAnswer, readAnswer, type QuestionReply } from './server/requests';
 // Everything that changes the mock's state, and the small simulation that makes agents
 // answer and move. Nothing here talks to a service. Each change the real product sends to the
-// engine is also reported to engine.js, under the RPC tag the real client API uses.
+// engine is also reported to engine.js, under the RPC tag the real runner API uses.
 import { store, update, notify, uid, remember, go, MIN, live, refuse, engineWrite } from './lib';
 import * as engine from './engine';
 import * as board from './live/board';

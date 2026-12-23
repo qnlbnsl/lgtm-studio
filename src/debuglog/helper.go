@@ -129,7 +129,7 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 		if e != nil {
 			return e
 		}
-		client, e = PinnedClient(cfg.Destination, cfg.Pin, cfg.Public)
+		client, e = PinnedRunner(cfg.Destination, cfg.Pin, cfg.Public)
 		if e != nil {
 			return e
 		}
@@ -228,7 +228,7 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 	}()
 	encodeStatus := func() {
 		mu.Lock()
-		s := HelperStatus{State: state, Error: connectionError, Stats: f.Stats(), Consumed: consumed, NotAttached: "server, client, adapter, agent, database, vault, editor"}
+		s := HelperStatus{State: state, Error: connectionError, Stats: f.Stats(), Consumed: consumed, NotAttached: "server, runner, adapter, agent, database, vault, editor"}
 		mu.Unlock()
 		if s.Stats.Disabled {
 			s.State = "Unavailable"

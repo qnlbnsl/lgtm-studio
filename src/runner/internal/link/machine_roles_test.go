@@ -76,13 +76,13 @@ func TestTestOnlyCommandsCannotReachRunnerOrCheckout(t *testing.T) {
 	f.handler.applyState(&linkv1.MachineState{Approval: approvedApproval, Revision: 4, RunsTests: true})
 	f.handler.setRunnerCommands(runnerCommandOptions{
 		admit: func(*linkv1.Command, func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {
-			t.Fatal("a test-only client admitted an agent command")
+			t.Fatal("a test-only runner admitted an agent command")
 			return nil, nil
 		},
 	})
 	f.handler.remoteLocator = &checkout.Locator{Workspace: t.TempDir(), StateDir: t.TempDir()}
 	f.handler.remoteTokens = func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error) {
-		t.Error("a test-only client requested push credentials")
+		t.Error("a test-only runner requested push credentials")
 		return nil, nil
 	}
 	push := scanCommand(30, 1, tNow.Add(time.Minute))
@@ -140,8 +140,8 @@ func TestAgentSideCallsFollowLiveRoleChanges(t *testing.T) {
 		welcome := runWelcome(approvedApproval, 1, 0)
 		welcome.State.RunsTests = true
 		f.welcome(t, leg, welcome)
-		requireEmpty(t, opened, "a test-only client opened the machine service stream")
-		requireEmpty(t, backups.started, "a test-only client requested native backups")
+		requireEmpty(t, opened, "a test-only runner opened the machine service stream")
+		requireEmpty(t, backups.started, "a test-only runner requested native backups")
 
 		set := func(revision uint64, agents bool) {
 			t.Helper()

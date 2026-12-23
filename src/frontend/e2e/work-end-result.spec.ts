@@ -8,7 +8,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -24,14 +24,14 @@ const exact = { exact: true };
 const minute = 60_000;
 const now = Date.now();
 
-const machine = { id: 'er-machine', name: 'End result machine', state: ClientState.ONLINE, agentLimit: 4 };
-const folder = { id: 'er-folder', clientId: machine.id, resolvedPath: '/fixture/end-result' };
+const machine = { id: 'er-machine', name: 'End result machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const folder = { id: 'er-folder', runnerId: machine.id, resolvedPath: '/fixture/end-result' };
 const repository = { id: 'er-repo', name: 'End result repository', folders: [folder] };
 const project = {
   id: 'er-project', name: 'End result project', goal: 'The goal the owner typed.', leadAgentId: 'er-lead',
-  repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+  repositoryId: repository.id, folderId: folder.id, runnerId: machine.id,
 };
-const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const root = `/p/${project.id}`;
 
 const workflow: MessageInitShape<typeof WorkflowSchema> = {
@@ -96,8 +96,8 @@ async function peer(pageOrigin: string, importing = false) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [machine] } } };
+      router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

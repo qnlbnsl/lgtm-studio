@@ -19,7 +19,7 @@ var rasterTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/
 
 // Sniff finds a file's type and kind from its first bytes, and never from its name or a declared
 // type. A HEIC photo is a file of the type image/heic, because the server decodes no image. The
-// type has no parameters: "text/html; charset=utf-8" is stored as "text/html". The client checks a
+// type has no parameters: "text/html; charset=utf-8" is stored as "text/html". The runner checks a
 // fetched file by the same rule.
 func Sniff(head []byte) (string, webv1.AttachmentKind) {
 	head = head[:min(len(head), sniffBytes)]
