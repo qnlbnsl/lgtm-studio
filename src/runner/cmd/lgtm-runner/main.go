@@ -69,6 +69,9 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	if len(args) >= 1 && args[0] == sandbox.ProbeRole {
 		return sandbox.ProbeMain(args[1:])
 	}
+	if len(args) >= 2 && args[0] == "addon" {
+		return addonMain(ctx, args[1:], stdout)
+	}
 	switch len(args) {
 	case 1:
 		switch args[0] {

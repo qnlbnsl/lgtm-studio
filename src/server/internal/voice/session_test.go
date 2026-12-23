@@ -47,7 +47,7 @@ func TestVoiceSignedInCall(t *testing.T) {
 	sessions := auth.NewSessions(db, password)
 	token, err := sessions.Issue(ctx)
 	check(err)
-	catalog := addons.New(db, sessions, nil, ctx, nil, testKeys{}, "off")
+	catalog := addons.New(db, sessions, nil, ctx, nil, testKeys{})
 	plan, err := catalog.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: id}))
 	check(err)
 	_, err = catalog.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: id, Approve: proto.String(plan.Msg.Staged.Digest)}))

@@ -406,10 +406,12 @@ func (x *Addon) GetSampleOnly() bool {
 }
 
 type AddonOffer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	Notes         string                 `protobuf:"bytes,2,opt,name=notes,proto3" json:"notes,omitempty"`
-	AsksForMore   bool                   `protobuf:"varint,3,opt,name=asks_for_more,json=asksForMore,proto3" json:"asks_for_more,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Version     string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Notes       string                 `protobuf:"bytes,2,opt,name=notes,proto3" json:"notes,omitempty"`
+	AsksForMore bool                   `protobuf:"varint,3,opt,name=asks_for_more,json=asksForMore,proto3" json:"asks_for_more,omitempty"`
+	// The Git commit of the offered package.
+	Revision      *string `protobuf:"bytes,4,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -463,6 +465,13 @@ func (x *AddonOffer) GetAsksForMore() bool {
 		return x.AsksForMore
 	}
 	return false
+}
+
+func (x *AddonOffer) GetRevision() string {
+	if x != nil && x.Revision != nil {
+		return *x.Revision
+	}
+	return ""
 }
 
 type AddonRemoval struct {
@@ -535,13 +544,15 @@ type Installation struct {
 	// off or on.
 	Desired string `protobuf:"bytes,5,opt,name=desired,proto3" json:"desired,omitempty"`
 	// off, on, needs_key, needs, errored, or blocked.
-	Effective     string            `protobuf:"bytes,6,opt,name=effective,proto3" json:"effective,omitempty"`
-	MissingNeeds  []*AddonReference `protobuf:"bytes,7,rep,name=missing_needs,json=missingNeeds,proto3" json:"missing_needs,omitempty"`
-	Key           *AddonKeyState    `protobuf:"bytes,8,opt,name=key,proto3" json:"key,omitempty"`
-	RunsOn        *AddonLocation    `protobuf:"bytes,9,opt,name=runs_on,json=runsOn,proto3" json:"runs_on,omitempty"`
-	Problem       *string           `protobuf:"bytes,10,opt,name=problem,proto3,oneof" json:"problem,omitempty"`
-	Status        *string           `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	Staged        *Staged           `protobuf:"bytes,12,opt,name=staged,proto3" json:"staged,omitempty"`
+	Effective    string            `protobuf:"bytes,6,opt,name=effective,proto3" json:"effective,omitempty"`
+	MissingNeeds []*AddonReference `protobuf:"bytes,7,rep,name=missing_needs,json=missingNeeds,proto3" json:"missing_needs,omitempty"`
+	Key          *AddonKeyState    `protobuf:"bytes,8,opt,name=key,proto3" json:"key,omitempty"`
+	RunsOn       *AddonLocation    `protobuf:"bytes,9,opt,name=runs_on,json=runsOn,proto3" json:"runs_on,omitempty"`
+	Problem      *string           `protobuf:"bytes,10,opt,name=problem,proto3,oneof" json:"problem,omitempty"`
+	Status       *string           `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Staged       *Staged           `protobuf:"bytes,12,opt,name=staged,proto3" json:"staged,omitempty"`
+	// The Git commit of the installed package.
+	Revision      *string `protobuf:"bytes,13,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -658,6 +669,13 @@ func (x *Installation) GetStaged() *Staged {
 		return x.Staged
 	}
 	return nil
+}
+
+func (x *Installation) GetRevision() string {
+	if x != nil && x.Revision != nil {
+		return *x.Revision
+	}
+	return ""
 }
 
 type AddonKeyState struct {
@@ -1134,6 +1152,7 @@ type AddAddonRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Approve       *string                `protobuf:"bytes,2,opt,name=approve,proto3,oneof" json:"approve,omitempty"`
+	Packages      []*AddonPackage        `protobuf:"bytes,3,rep,name=packages,proto3" json:"packages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1182,9 +1201,18 @@ func (x *AddAddonRequest) GetApprove() string {
 	return ""
 }
 
+func (x *AddAddonRequest) GetPackages() []*AddonPackage {
+	if x != nil {
+		return x.Packages
+	}
+	return nil
+}
+
 type AddAddonResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Staged        *Staged                `protobuf:"bytes,1,opt,name=staged,proto3" json:"staged,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Staged *Staged                `protobuf:"bytes,1,opt,name=staged,proto3" json:"staged,omitempty"`
+	// The call changed nothing and needs these packages.
+	Needed        []*AddonPin `protobuf:"bytes,2,rep,name=needed,proto3" json:"needed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1226,9 +1254,16 @@ func (x *AddAddonResponse) GetStaged() *Staged {
 	return nil
 }
 
+func (x *AddAddonResponse) GetNeeded() []*AddonPin {
+	if x != nil {
+		return x.Needed
+	}
+	return nil
+}
+
 type AddAddonFromSourceRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	GitLink       *string                `protobuf:"bytes,1,opt,name=git_link,json=gitLink,proto3,oneof" json:"git_link,omitempty"`
+	Package       *AddonPackage          `protobuf:"bytes,1,opt,name=package,proto3" json:"package,omitempty"`
 	MachineId     *string                `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3,oneof" json:"machine_id,omitempty"`
 	Folder        *string                `protobuf:"bytes,3,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1265,11 +1300,11 @@ func (*AddAddonFromSourceRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{17}
 }
 
-func (x *AddAddonFromSourceRequest) GetGitLink() string {
-	if x != nil && x.GitLink != nil {
-		return *x.GitLink
+func (x *AddAddonFromSourceRequest) GetPackage() *AddonPackage {
+	if x != nil {
+		return x.Package
 	}
-	return ""
+	return nil
 }
 
 func (x *AddAddonFromSourceRequest) GetMachineId() string {
@@ -1457,6 +1492,7 @@ type SetAddonOnRequest struct {
 	On            bool                   `protobuf:"varint,2,opt,name=on,proto3" json:"on,omitempty"`
 	MachineId     *string                `protobuf:"bytes,3,opt,name=machine_id,json=machineId,proto3,oneof" json:"machine_id,omitempty"`
 	Approve       *string                `protobuf:"bytes,4,opt,name=approve,proto3,oneof" json:"approve,omitempty"`
+	Packages      []*AddonPackage        `protobuf:"bytes,5,rep,name=packages,proto3" json:"packages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1519,9 +1555,17 @@ func (x *SetAddonOnRequest) GetApprove() string {
 	return ""
 }
 
+func (x *SetAddonOnRequest) GetPackages() []*AddonPackage {
+	if x != nil {
+		return x.Packages
+	}
+	return nil
+}
+
 type SetAddonOnResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Staged        *Staged                `protobuf:"bytes,1,opt,name=staged,proto3" json:"staged,omitempty"`
+	Needed        []*AddonPin            `protobuf:"bytes,2,rep,name=needed,proto3" json:"needed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1559,6 +1603,13 @@ func (*SetAddonOnResponse) Descriptor() ([]byte, []int) {
 func (x *SetAddonOnResponse) GetStaged() *Staged {
 	if x != nil {
 		return x.Staged
+	}
+	return nil
+}
+
+func (x *SetAddonOnResponse) GetNeeded() []*AddonPin {
+	if x != nil {
+		return x.Needed
 	}
 	return nil
 }
@@ -1732,26 +1783,32 @@ func (*RemoveAddonKeyResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{26}
 }
 
-type CheckForAddonUpdatesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+// The desktop reads the public add-on list and the Git sources of installed add-ons.
+type ReportAddonCatalogRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// current, missing, or off.
+	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// The exact list, when it is current.
+	List          []byte          `protobuf:"bytes,2,opt,name=list,proto3" json:"list,omitempty"`
+	Packages      []*AddonPackage `protobuf:"bytes,3,rep,name=packages,proto3" json:"packages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CheckForAddonUpdatesRequest) Reset() {
-	*x = CheckForAddonUpdatesRequest{}
+func (x *ReportAddonCatalogRequest) Reset() {
+	*x = ReportAddonCatalogRequest{}
 	mi := &file_lgtm_v1_addons_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CheckForAddonUpdatesRequest) String() string {
+func (x *ReportAddonCatalogRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CheckForAddonUpdatesRequest) ProtoMessage() {}
+func (*ReportAddonCatalogRequest) ProtoMessage() {}
 
-func (x *CheckForAddonUpdatesRequest) ProtoReflect() protoreflect.Message {
+func (x *ReportAddonCatalogRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_lgtm_v1_addons_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1763,31 +1820,52 @@ func (x *CheckForAddonUpdatesRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CheckForAddonUpdatesRequest.ProtoReflect.Descriptor instead.
-func (*CheckForAddonUpdatesRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use ReportAddonCatalogRequest.ProtoReflect.Descriptor instead.
+func (*ReportAddonCatalogRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{27}
 }
 
-type CheckForAddonUpdatesResponse struct {
+func (x *ReportAddonCatalogRequest) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ReportAddonCatalogRequest) GetList() []byte {
+	if x != nil {
+		return x.List
+	}
+	return nil
+}
+
+func (x *ReportAddonCatalogRequest) GetPackages() []*AddonPackage {
+	if x != nil {
+		return x.Packages
+	}
+	return nil
+}
+
+type ReportAddonCatalogResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CheckForAddonUpdatesResponse) Reset() {
-	*x = CheckForAddonUpdatesResponse{}
+func (x *ReportAddonCatalogResponse) Reset() {
+	*x = ReportAddonCatalogResponse{}
 	mi := &file_lgtm_v1_addons_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CheckForAddonUpdatesResponse) String() string {
+func (x *ReportAddonCatalogResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CheckForAddonUpdatesResponse) ProtoMessage() {}
+func (*ReportAddonCatalogResponse) ProtoMessage() {}
 
-func (x *CheckForAddonUpdatesResponse) ProtoReflect() protoreflect.Message {
+func (x *ReportAddonCatalogResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_lgtm_v1_addons_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1799,22 +1877,154 @@ func (x *CheckForAddonUpdatesResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CheckForAddonUpdatesResponse.ProtoReflect.Descriptor instead.
-func (*CheckForAddonUpdatesResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use ReportAddonCatalogResponse.ProtoReflect.Descriptor instead.
+func (*ReportAddonCatalogResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{28}
+}
+
+// A public package that the desktop downloaded and checked. The server never downloads a package.
+type AddonPackage struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	GitLink string                 `protobuf:"bytes,1,opt,name=git_link,json=gitLink,proto3" json:"git_link,omitempty"`
+	Commit  string                 `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	Sha256  string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// The exact addon.json of the package.
+	Manifest      []byte `protobuf:"bytes,4,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddonPackage) Reset() {
+	*x = AddonPackage{}
+	mi := &file_lgtm_v1_addons_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddonPackage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddonPackage) ProtoMessage() {}
+
+func (x *AddonPackage) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_addons_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddonPackage.ProtoReflect.Descriptor instead.
+func (*AddonPackage) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *AddonPackage) GetGitLink() string {
+	if x != nil {
+		return x.GitLink
+	}
+	return ""
+}
+
+func (x *AddonPackage) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *AddonPackage) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *AddonPackage) GetManifest() []byte {
+	if x != nil {
+		return x.Manifest
+	}
+	return nil
+}
+
+// A reviewed revision that the desktop must download before the server turns the add-on on.
+type AddonPin struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	GitLink       string                 `protobuf:"bytes,1,opt,name=git_link,json=gitLink,proto3" json:"git_link,omitempty"`
+	Commit        string                 `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddonPin) Reset() {
+	*x = AddonPin{}
+	mi := &file_lgtm_v1_addons_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddonPin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddonPin) ProtoMessage() {}
+
+func (x *AddonPin) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_addons_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddonPin.ProtoReflect.Descriptor instead.
+func (*AddonPin) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *AddonPin) GetGitLink() string {
+	if x != nil {
+		return x.GitLink
+	}
+	return ""
+}
+
+func (x *AddonPin) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *AddonPin) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
 }
 
 type UpdateAddonRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Approve       *string                `protobuf:"bytes,2,opt,name=approve,proto3,oneof" json:"approve,omitempty"`
+	Packages      []*AddonPackage        `protobuf:"bytes,3,rep,name=packages,proto3" json:"packages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateAddonRequest) Reset() {
 	*x = UpdateAddonRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[29]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1826,7 +2036,7 @@ func (x *UpdateAddonRequest) String() string {
 func (*UpdateAddonRequest) ProtoMessage() {}
 
 func (x *UpdateAddonRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[29]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1839,7 +2049,7 @@ func (x *UpdateAddonRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAddonRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAddonRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UpdateAddonRequest) GetId() string {
@@ -1856,16 +2066,24 @@ func (x *UpdateAddonRequest) GetApprove() string {
 	return ""
 }
 
+func (x *UpdateAddonRequest) GetPackages() []*AddonPackage {
+	if x != nil {
+		return x.Packages
+	}
+	return nil
+}
+
 type UpdateAddonResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Staged        *Staged                `protobuf:"bytes,1,opt,name=staged,proto3" json:"staged,omitempty"`
+	Needed        []*AddonPin            `protobuf:"bytes,2,rep,name=needed,proto3" json:"needed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateAddonResponse) Reset() {
 	*x = UpdateAddonResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[30]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1877,7 +2095,7 @@ func (x *UpdateAddonResponse) String() string {
 func (*UpdateAddonResponse) ProtoMessage() {}
 
 func (x *UpdateAddonResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[30]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1890,12 +2108,19 @@ func (x *UpdateAddonResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAddonResponse.ProtoReflect.Descriptor instead.
 func (*UpdateAddonResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *UpdateAddonResponse) GetStaged() *Staged {
 	if x != nil {
 		return x.Staged
+	}
+	return nil
+}
+
+func (x *UpdateAddonResponse) GetNeeded() []*AddonPin {
+	if x != nil {
+		return x.Needed
 	}
 	return nil
 }
@@ -1909,7 +2134,7 @@ type RefreshFolderAddonRequest struct {
 
 func (x *RefreshFolderAddonRequest) Reset() {
 	*x = RefreshFolderAddonRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[31]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1921,7 +2146,7 @@ func (x *RefreshFolderAddonRequest) String() string {
 func (*RefreshFolderAddonRequest) ProtoMessage() {}
 
 func (x *RefreshFolderAddonRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[31]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1934,7 +2159,7 @@ func (x *RefreshFolderAddonRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshFolderAddonRequest.ProtoReflect.Descriptor instead.
 func (*RefreshFolderAddonRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RefreshFolderAddonRequest) GetId() string {
@@ -1954,7 +2179,7 @@ type RefreshFolderAddonResponse struct {
 
 func (x *RefreshFolderAddonResponse) Reset() {
 	*x = RefreshFolderAddonResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[32]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1966,7 +2191,7 @@ func (x *RefreshFolderAddonResponse) String() string {
 func (*RefreshFolderAddonResponse) ProtoMessage() {}
 
 func (x *RefreshFolderAddonResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[32]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1979,7 +2204,7 @@ func (x *RefreshFolderAddonResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshFolderAddonResponse.ProtoReflect.Descriptor instead.
 func (*RefreshFolderAddonResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{32}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RefreshFolderAddonResponse) GetStaged() *Staged {
@@ -2005,7 +2230,7 @@ type RemoveAddonRequest struct {
 
 func (x *RemoveAddonRequest) Reset() {
 	*x = RemoveAddonRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[33]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2017,7 +2242,7 @@ func (x *RemoveAddonRequest) String() string {
 func (*RemoveAddonRequest) ProtoMessage() {}
 
 func (x *RemoveAddonRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[33]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2030,7 +2255,7 @@ func (x *RemoveAddonRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveAddonRequest.ProtoReflect.Descriptor instead.
 func (*RemoveAddonRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{33}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RemoveAddonRequest) GetId() string {
@@ -2048,7 +2273,7 @@ type RemoveAddonResponse struct {
 
 func (x *RemoveAddonResponse) Reset() {
 	*x = RemoveAddonResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[34]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2060,7 +2285,7 @@ func (x *RemoveAddonResponse) String() string {
 func (*RemoveAddonResponse) ProtoMessage() {}
 
 func (x *RemoveAddonResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[34]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2073,7 +2298,7 @@ func (x *RemoveAddonResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveAddonResponse.ProtoReflect.Descriptor instead.
 func (*RemoveAddonResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{34}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{36}
 }
 
 type ListMcpCallersRequest struct {
@@ -2084,7 +2309,7 @@ type ListMcpCallersRequest struct {
 
 func (x *ListMcpCallersRequest) Reset() {
 	*x = ListMcpCallersRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[35]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2096,7 +2321,7 @@ func (x *ListMcpCallersRequest) String() string {
 func (*ListMcpCallersRequest) ProtoMessage() {}
 
 func (x *ListMcpCallersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[35]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2109,7 +2334,7 @@ func (x *ListMcpCallersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMcpCallersRequest.ProtoReflect.Descriptor instead.
 func (*ListMcpCallersRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{35}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{37}
 }
 
 type ListMcpCallersResponse struct {
@@ -2121,7 +2346,7 @@ type ListMcpCallersResponse struct {
 
 func (x *ListMcpCallersResponse) Reset() {
 	*x = ListMcpCallersResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[36]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2133,7 +2358,7 @@ func (x *ListMcpCallersResponse) String() string {
 func (*ListMcpCallersResponse) ProtoMessage() {}
 
 func (x *ListMcpCallersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[36]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2146,7 +2371,7 @@ func (x *ListMcpCallersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMcpCallersResponse.ProtoReflect.Descriptor instead.
 func (*ListMcpCallersResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{36}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListMcpCallersResponse) GetCallers() []*McpCaller {
@@ -2167,7 +2392,7 @@ type CreateMcpCallerRequest struct {
 
 func (x *CreateMcpCallerRequest) Reset() {
 	*x = CreateMcpCallerRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[37]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2179,7 +2404,7 @@ func (x *CreateMcpCallerRequest) String() string {
 func (*CreateMcpCallerRequest) ProtoMessage() {}
 
 func (x *CreateMcpCallerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[37]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2192,7 +2417,7 @@ func (x *CreateMcpCallerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMcpCallerRequest.ProtoReflect.Descriptor instead.
 func (*CreateMcpCallerRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{37}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *CreateMcpCallerRequest) GetName() string {
@@ -2227,7 +2452,7 @@ type CreateMcpCallerResponse struct {
 
 func (x *CreateMcpCallerResponse) Reset() {
 	*x = CreateMcpCallerResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[38]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2239,7 +2464,7 @@ func (x *CreateMcpCallerResponse) String() string {
 func (*CreateMcpCallerResponse) ProtoMessage() {}
 
 func (x *CreateMcpCallerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[38]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2252,7 +2477,7 @@ func (x *CreateMcpCallerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMcpCallerResponse.ProtoReflect.Descriptor instead.
 func (*CreateMcpCallerResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{38}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *CreateMcpCallerResponse) GetCaller() *McpCaller {
@@ -2278,7 +2503,7 @@ type RevokeMcpCallerRequest struct {
 
 func (x *RevokeMcpCallerRequest) Reset() {
 	*x = RevokeMcpCallerRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[39]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2290,7 +2515,7 @@ func (x *RevokeMcpCallerRequest) String() string {
 func (*RevokeMcpCallerRequest) ProtoMessage() {}
 
 func (x *RevokeMcpCallerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[39]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2303,7 +2528,7 @@ func (x *RevokeMcpCallerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeMcpCallerRequest.ProtoReflect.Descriptor instead.
 func (*RevokeMcpCallerRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{39}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *RevokeMcpCallerRequest) GetId() string {
@@ -2321,7 +2546,7 @@ type RevokeMcpCallerResponse struct {
 
 func (x *RevokeMcpCallerResponse) Reset() {
 	*x = RevokeMcpCallerResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[40]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2333,7 +2558,7 @@ func (x *RevokeMcpCallerResponse) String() string {
 func (*RevokeMcpCallerResponse) ProtoMessage() {}
 
 func (x *RevokeMcpCallerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[40]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2346,7 +2571,7 @@ func (x *RevokeMcpCallerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeMcpCallerResponse.ProtoReflect.Descriptor instead.
 func (*RevokeMcpCallerResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{40}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{42}
 }
 
 type WatchCommandCentersRequest struct {
@@ -2357,7 +2582,7 @@ type WatchCommandCentersRequest struct {
 
 func (x *WatchCommandCentersRequest) Reset() {
 	*x = WatchCommandCentersRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[41]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2369,7 +2594,7 @@ func (x *WatchCommandCentersRequest) String() string {
 func (*WatchCommandCentersRequest) ProtoMessage() {}
 
 func (x *WatchCommandCentersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[41]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2382,7 +2607,7 @@ func (x *WatchCommandCentersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchCommandCentersRequest.ProtoReflect.Descriptor instead.
 func (*WatchCommandCentersRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{41}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{43}
 }
 
 type CentersUpdate struct {
@@ -2400,7 +2625,7 @@ type CentersUpdate struct {
 
 func (x *CentersUpdate) Reset() {
 	*x = CentersUpdate{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[42]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2412,7 +2637,7 @@ func (x *CentersUpdate) String() string {
 func (*CentersUpdate) ProtoMessage() {}
 
 func (x *CentersUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[42]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2425,7 +2650,7 @@ func (x *CentersUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CentersUpdate.ProtoReflect.Descriptor instead.
 func (*CentersUpdate) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{42}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CentersUpdate) GetChange() isCentersUpdate_Change {
@@ -2501,7 +2726,7 @@ type CommandCenters struct {
 
 func (x *CommandCenters) Reset() {
 	*x = CommandCenters{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[43]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2513,7 +2738,7 @@ func (x *CommandCenters) String() string {
 func (*CommandCenters) ProtoMessage() {}
 
 func (x *CommandCenters) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[43]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2526,7 +2751,7 @@ func (x *CommandCenters) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandCenters.ProtoReflect.Descriptor instead.
 func (*CommandCenters) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{43}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *CommandCenters) GetCenters() []*CommandCenter {
@@ -2552,7 +2777,7 @@ type SaveCommandCenterRequest struct {
 
 func (x *SaveCommandCenterRequest) Reset() {
 	*x = SaveCommandCenterRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[44]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2564,7 +2789,7 @@ func (x *SaveCommandCenterRequest) String() string {
 func (*SaveCommandCenterRequest) ProtoMessage() {}
 
 func (x *SaveCommandCenterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[44]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2577,7 +2802,7 @@ func (x *SaveCommandCenterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveCommandCenterRequest.ProtoReflect.Descriptor instead.
 func (*SaveCommandCenterRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{44}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *SaveCommandCenterRequest) GetCenter() *CommandCenter {
@@ -2595,7 +2820,7 @@ type SaveCommandCenterResponse struct {
 
 func (x *SaveCommandCenterResponse) Reset() {
 	*x = SaveCommandCenterResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[45]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2607,7 +2832,7 @@ func (x *SaveCommandCenterResponse) String() string {
 func (*SaveCommandCenterResponse) ProtoMessage() {}
 
 func (x *SaveCommandCenterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[45]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2620,7 +2845,7 @@ func (x *SaveCommandCenterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveCommandCenterResponse.ProtoReflect.Descriptor instead.
 func (*SaveCommandCenterResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{45}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{47}
 }
 
 type CreateCommandCenterRequest struct {
@@ -2632,7 +2857,7 @@ type CreateCommandCenterRequest struct {
 
 func (x *CreateCommandCenterRequest) Reset() {
 	*x = CreateCommandCenterRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[46]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2644,7 +2869,7 @@ func (x *CreateCommandCenterRequest) String() string {
 func (*CreateCommandCenterRequest) ProtoMessage() {}
 
 func (x *CreateCommandCenterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[46]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2657,7 +2882,7 @@ func (x *CreateCommandCenterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCommandCenterRequest.ProtoReflect.Descriptor instead.
 func (*CreateCommandCenterRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{46}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *CreateCommandCenterRequest) GetName() string {
@@ -2676,7 +2901,7 @@ type CreateCommandCenterResponse struct {
 
 func (x *CreateCommandCenterResponse) Reset() {
 	*x = CreateCommandCenterResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[47]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2688,7 +2913,7 @@ func (x *CreateCommandCenterResponse) String() string {
 func (*CreateCommandCenterResponse) ProtoMessage() {}
 
 func (x *CreateCommandCenterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[47]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2701,7 +2926,7 @@ func (x *CreateCommandCenterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCommandCenterResponse.ProtoReflect.Descriptor instead.
 func (*CreateCommandCenterResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{47}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *CreateCommandCenterResponse) GetKey() string {
@@ -2720,7 +2945,7 @@ type DeleteCommandCenterRequest struct {
 
 func (x *DeleteCommandCenterRequest) Reset() {
 	*x = DeleteCommandCenterRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[48]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2732,7 +2957,7 @@ func (x *DeleteCommandCenterRequest) String() string {
 func (*DeleteCommandCenterRequest) ProtoMessage() {}
 
 func (x *DeleteCommandCenterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[48]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2745,7 +2970,7 @@ func (x *DeleteCommandCenterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCommandCenterRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCommandCenterRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{48}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DeleteCommandCenterRequest) GetKey() string {
@@ -2763,7 +2988,7 @@ type DeleteCommandCenterResponse struct {
 
 func (x *DeleteCommandCenterResponse) Reset() {
 	*x = DeleteCommandCenterResponse{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[49]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2775,7 +3000,7 @@ func (x *DeleteCommandCenterResponse) String() string {
 func (*DeleteCommandCenterResponse) ProtoMessage() {}
 
 func (x *DeleteCommandCenterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[49]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2788,7 +3013,7 @@ func (x *DeleteCommandCenterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCommandCenterResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCommandCenterResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{49}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{51}
 }
 
 type CommandCenter struct {
@@ -2808,7 +3033,7 @@ type CommandCenter struct {
 
 func (x *CommandCenter) Reset() {
 	*x = CommandCenter{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[50]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2820,7 +3045,7 @@ func (x *CommandCenter) String() string {
 func (*CommandCenter) ProtoMessage() {}
 
 func (x *CommandCenter) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[50]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2833,7 +3058,7 @@ func (x *CommandCenter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandCenter.ProtoReflect.Descriptor instead.
 func (*CommandCenter) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{50}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *CommandCenter) GetKey() string {
@@ -2904,7 +3129,7 @@ type CommandCenterScope struct {
 
 func (x *CommandCenterScope) Reset() {
 	*x = CommandCenterScope{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[51]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2916,7 +3141,7 @@ func (x *CommandCenterScope) String() string {
 func (*CommandCenterScope) ProtoMessage() {}
 
 func (x *CommandCenterScope) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[51]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2929,7 +3154,7 @@ func (x *CommandCenterScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandCenterScope.ProtoReflect.Descriptor instead.
 func (*CommandCenterScope) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{51}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *CommandCenterScope) GetRepositoryIds() []string {
@@ -2960,7 +3185,7 @@ type WidgetPlacement struct {
 
 func (x *WidgetPlacement) Reset() {
 	*x = WidgetPlacement{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[52]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2972,7 +3197,7 @@ func (x *WidgetPlacement) String() string {
 func (*WidgetPlacement) ProtoMessage() {}
 
 func (x *WidgetPlacement) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[52]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2985,7 +3210,7 @@ func (x *WidgetPlacement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WidgetPlacement.ProtoReflect.Descriptor instead.
 func (*WidgetPlacement) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{52}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *WidgetPlacement) GetWidget() string {
@@ -3035,7 +3260,7 @@ type WidgetEntry struct {
 
 func (x *WidgetEntry) Reset() {
 	*x = WidgetEntry{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[53]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3047,7 +3272,7 @@ func (x *WidgetEntry) String() string {
 func (*WidgetEntry) ProtoMessage() {}
 
 func (x *WidgetEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[53]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3060,7 +3285,7 @@ func (x *WidgetEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WidgetEntry.ProtoReflect.Descriptor instead.
 func (*WidgetEntry) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{53}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *WidgetEntry) GetKey() string {
@@ -3145,7 +3370,7 @@ type WidgetSample struct {
 
 func (x *WidgetSample) Reset() {
 	*x = WidgetSample{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[54]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3157,7 +3382,7 @@ func (x *WidgetSample) String() string {
 func (*WidgetSample) ProtoMessage() {}
 
 func (x *WidgetSample) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[54]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3170,7 +3395,7 @@ func (x *WidgetSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WidgetSample.ProtoReflect.Descriptor instead.
 func (*WidgetSample) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{54}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *WidgetSample) GetRows() []*SampleWidgetRow {
@@ -3205,7 +3430,7 @@ type SampleWidgetRow struct {
 
 func (x *SampleWidgetRow) Reset() {
 	*x = SampleWidgetRow{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[55]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3217,7 +3442,7 @@ func (x *SampleWidgetRow) String() string {
 func (*SampleWidgetRow) ProtoMessage() {}
 
 func (x *SampleWidgetRow) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[55]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3230,7 +3455,7 @@ func (x *SampleWidgetRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SampleWidgetRow.ProtoReflect.Descriptor instead.
 func (*SampleWidgetRow) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{55}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *SampleWidgetRow) GetTone() string {
@@ -3274,7 +3499,7 @@ type SampleWidgetRequest struct {
 
 func (x *SampleWidgetRequest) Reset() {
 	*x = SampleWidgetRequest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[56]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3286,7 +3511,7 @@ func (x *SampleWidgetRequest) String() string {
 func (*SampleWidgetRequest) ProtoMessage() {}
 
 func (x *SampleWidgetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[56]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3299,7 +3524,7 @@ func (x *SampleWidgetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SampleWidgetRequest.ProtoReflect.Descriptor instead.
 func (*SampleWidgetRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{56}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *SampleWidgetRequest) GetId() string {
@@ -3397,7 +3622,7 @@ type SampleWidgetBar struct {
 
 func (x *SampleWidgetBar) Reset() {
 	*x = SampleWidgetBar{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[57]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3409,7 +3634,7 @@ func (x *SampleWidgetBar) String() string {
 func (*SampleWidgetBar) ProtoMessage() {}
 
 func (x *SampleWidgetBar) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[57]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3422,7 +3647,7 @@ func (x *SampleWidgetBar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SampleWidgetBar.ProtoReflect.Descriptor instead.
 func (*SampleWidgetBar) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{57}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *SampleWidgetBar) GetLabel() string {
@@ -3471,7 +3696,7 @@ type Manifest struct {
 
 func (x *Manifest) Reset() {
 	*x = Manifest{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[58]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3483,7 +3708,7 @@ func (x *Manifest) String() string {
 func (*Manifest) ProtoMessage() {}
 
 func (x *Manifest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[58]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3496,7 +3721,7 @@ func (x *Manifest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Manifest.ProtoReflect.Descriptor instead.
 func (*Manifest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{58}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *Manifest) GetSchema() uint32 {
@@ -3622,7 +3847,7 @@ type AddonLinks struct {
 
 func (x *AddonLinks) Reset() {
 	*x = AddonLinks{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[59]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3634,7 +3859,7 @@ func (x *AddonLinks) String() string {
 func (*AddonLinks) ProtoMessage() {}
 
 func (x *AddonLinks) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[59]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3647,7 +3872,7 @@ func (x *AddonLinks) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddonLinks.ProtoReflect.Descriptor instead.
 func (*AddonLinks) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{59}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *AddonLinks) GetHome() string {
@@ -3681,7 +3906,7 @@ type AddonNeed struct {
 
 func (x *AddonNeed) Reset() {
 	*x = AddonNeed{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[60]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3693,7 +3918,7 @@ func (x *AddonNeed) String() string {
 func (*AddonNeed) ProtoMessage() {}
 
 func (x *AddonNeed) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[60]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3706,7 +3931,7 @@ func (x *AddonNeed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddonNeed.ProtoReflect.Descriptor instead.
 func (*AddonNeed) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{60}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *AddonNeed) GetId() string {
@@ -3734,7 +3959,7 @@ type AddonNetwork struct {
 
 func (x *AddonNetwork) Reset() {
 	*x = AddonNetwork{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[61]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3746,7 +3971,7 @@ func (x *AddonNetwork) String() string {
 func (*AddonNetwork) ProtoMessage() {}
 
 func (x *AddonNetwork) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[61]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3759,7 +3984,7 @@ func (x *AddonNetwork) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddonNetwork.ProtoReflect.Descriptor instead.
 func (*AddonNetwork) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{61}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *AddonNetwork) GetHost() string {
@@ -3796,7 +4021,7 @@ type ManifestKey struct {
 
 func (x *ManifestKey) Reset() {
 	*x = ManifestKey{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[62]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3808,7 +4033,7 @@ func (x *ManifestKey) String() string {
 func (*ManifestKey) ProtoMessage() {}
 
 func (x *ManifestKey) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[62]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3821,7 +4046,7 @@ func (x *ManifestKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManifestKey.ProtoReflect.Descriptor instead.
 func (*ManifestKey) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{62}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ManifestKey) GetLabel() string {
@@ -3870,7 +4095,7 @@ type AddonKeyInjection struct {
 
 func (x *AddonKeyInjection) Reset() {
 	*x = AddonKeyInjection{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[63]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3882,7 +4107,7 @@ func (x *AddonKeyInjection) String() string {
 func (*AddonKeyInjection) ProtoMessage() {}
 
 func (x *AddonKeyInjection) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[63]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3895,7 +4120,7 @@ func (x *AddonKeyInjection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddonKeyInjection.ProtoReflect.Descriptor instead.
 func (*AddonKeyInjection) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{63}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *AddonKeyInjection) GetHost() string {
@@ -3931,7 +4156,7 @@ type AddonRun struct {
 
 func (x *AddonRun) Reset() {
 	*x = AddonRun{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[64]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3943,7 +4168,7 @@ func (x *AddonRun) String() string {
 func (*AddonRun) ProtoMessage() {}
 
 func (x *AddonRun) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[64]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3956,7 +4181,7 @@ func (x *AddonRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddonRun.ProtoReflect.Descriptor instead.
 func (*AddonRun) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{64}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *AddonRun) GetWhere() string {
@@ -3993,7 +4218,7 @@ type AddonContributions struct {
 
 func (x *AddonContributions) Reset() {
 	*x = AddonContributions{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[65]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4005,7 +4230,7 @@ func (x *AddonContributions) String() string {
 func (*AddonContributions) ProtoMessage() {}
 
 func (x *AddonContributions) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[65]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4018,7 +4243,7 @@ func (x *AddonContributions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddonContributions.ProtoReflect.Descriptor instead.
 func (*AddonContributions) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{65}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *AddonContributions) GetCenters() []*ManifestCenter {
@@ -4068,7 +4293,7 @@ type ManifestCenter struct {
 
 func (x *ManifestCenter) Reset() {
 	*x = ManifestCenter{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[66]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4080,7 +4305,7 @@ func (x *ManifestCenter) String() string {
 func (*ManifestCenter) ProtoMessage() {}
 
 func (x *ManifestCenter) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[66]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4093,7 +4318,7 @@ func (x *ManifestCenter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManifestCenter.ProtoReflect.Descriptor instead.
 func (*ManifestCenter) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{66}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ManifestCenter) GetId() string {
@@ -4133,7 +4358,7 @@ type ManifestCenterScope struct {
 
 func (x *ManifestCenterScope) Reset() {
 	*x = ManifestCenterScope{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[67]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4145,7 +4370,7 @@ func (x *ManifestCenterScope) String() string {
 func (*ManifestCenterScope) ProtoMessage() {}
 
 func (x *ManifestCenterScope) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[67]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4158,7 +4383,7 @@ func (x *ManifestCenterScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManifestCenterScope.ProtoReflect.Descriptor instead.
 func (*ManifestCenterScope) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{67}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ManifestCenterScope) GetKinds() []string {
@@ -4181,7 +4406,7 @@ type ManifestWidget struct {
 
 func (x *ManifestWidget) Reset() {
 	*x = ManifestWidget{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[68]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4193,7 +4418,7 @@ func (x *ManifestWidget) String() string {
 func (*ManifestWidget) ProtoMessage() {}
 
 func (x *ManifestWidget) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[68]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4206,7 +4431,7 @@ func (x *ManifestWidget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManifestWidget.ProtoReflect.Descriptor instead.
 func (*ManifestWidget) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{68}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ManifestWidget) GetId() string {
@@ -4259,7 +4484,7 @@ type ComposerContribution struct {
 
 func (x *ComposerContribution) Reset() {
 	*x = ComposerContribution{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[69]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4271,7 +4496,7 @@ func (x *ComposerContribution) String() string {
 func (*ComposerContribution) ProtoMessage() {}
 
 func (x *ComposerContribution) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[69]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4284,7 +4509,7 @@ func (x *ComposerContribution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComposerContribution.ProtoReflect.Descriptor instead.
 func (*ComposerContribution) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{69}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ComposerContribution) GetId() string {
@@ -4326,7 +4551,7 @@ type BotContribution struct {
 
 func (x *BotContribution) Reset() {
 	*x = BotContribution{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[70]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4338,7 +4563,7 @@ func (x *BotContribution) String() string {
 func (*BotContribution) ProtoMessage() {}
 
 func (x *BotContribution) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[70]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4351,7 +4576,7 @@ func (x *BotContribution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BotContribution.ProtoReflect.Descriptor instead.
 func (*BotContribution) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{70}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *BotContribution) GetId() string {
@@ -4386,7 +4611,7 @@ type ServiceContribution struct {
 
 func (x *ServiceContribution) Reset() {
 	*x = ServiceContribution{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[71]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4398,7 +4623,7 @@ func (x *ServiceContribution) String() string {
 func (*ServiceContribution) ProtoMessage() {}
 
 func (x *ServiceContribution) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[71]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4411,7 +4636,7 @@ func (x *ServiceContribution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceContribution.ProtoReflect.Descriptor instead.
 func (*ServiceContribution) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{71}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ServiceContribution) GetId() string {
@@ -4459,7 +4684,7 @@ type View struct {
 
 func (x *View) Reset() {
 	*x = View{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[72]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4471,7 +4696,7 @@ func (x *View) String() string {
 func (*View) ProtoMessage() {}
 
 func (x *View) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[72]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4484,7 +4709,7 @@ func (x *View) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use View.ProtoReflect.Descriptor instead.
 func (*View) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{72}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *View) GetFrom() string {
@@ -4554,7 +4779,7 @@ type ViewCondition struct {
 
 func (x *ViewCondition) Reset() {
 	*x = ViewCondition{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[73]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4566,7 +4791,7 @@ func (x *ViewCondition) String() string {
 func (*ViewCondition) ProtoMessage() {}
 
 func (x *ViewCondition) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[73]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4579,7 +4804,7 @@ func (x *ViewCondition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewCondition.ProtoReflect.Descriptor instead.
 func (*ViewCondition) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{73}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ViewCondition) GetField() string {
@@ -4613,7 +4838,7 @@ type ViewSort struct {
 
 func (x *ViewSort) Reset() {
 	*x = ViewSort{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[74]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4625,7 +4850,7 @@ func (x *ViewSort) String() string {
 func (*ViewSort) ProtoMessage() {}
 
 func (x *ViewSort) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[74]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4638,7 +4863,7 @@ func (x *ViewSort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewSort.ProtoReflect.Descriptor instead.
 func (*ViewSort) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{74}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ViewSort) GetField() string {
@@ -4665,7 +4890,7 @@ type ViewTone struct {
 
 func (x *ViewTone) Reset() {
 	*x = ViewTone{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[75]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4677,7 +4902,7 @@ func (x *ViewTone) String() string {
 func (*ViewTone) ProtoMessage() {}
 
 func (x *ViewTone) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[75]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4690,7 +4915,7 @@ func (x *ViewTone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewTone.ProtoReflect.Descriptor instead.
 func (*ViewTone) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{75}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ViewTone) GetField() string {
@@ -4722,7 +4947,7 @@ type ViewDrawing struct {
 
 func (x *ViewDrawing) Reset() {
 	*x = ViewDrawing{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[76]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4734,7 +4959,7 @@ func (x *ViewDrawing) String() string {
 func (*ViewDrawing) ProtoMessage() {}
 
 func (x *ViewDrawing) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[76]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4747,7 +4972,7 @@ func (x *ViewDrawing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewDrawing.ProtoReflect.Descriptor instead.
 func (*ViewDrawing) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{76}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ViewDrawing) GetDrawing() isViewDrawing_Drawing {
@@ -4835,7 +5060,7 @@ type ViewFigure struct {
 
 func (x *ViewFigure) Reset() {
 	*x = ViewFigure{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[77]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4847,7 +5072,7 @@ func (x *ViewFigure) String() string {
 func (*ViewFigure) ProtoMessage() {}
 
 func (x *ViewFigure) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[77]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4860,7 +5085,7 @@ func (x *ViewFigure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewFigure.ProtoReflect.Descriptor instead.
 func (*ViewFigure) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{77}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ViewFigure) GetAggregate() isViewFigure_Aggregate {
@@ -4920,7 +5145,7 @@ type ViewCount struct {
 
 func (x *ViewCount) Reset() {
 	*x = ViewCount{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[78]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4932,7 +5157,7 @@ func (x *ViewCount) String() string {
 func (*ViewCount) ProtoMessage() {}
 
 func (x *ViewCount) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[78]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4945,7 +5170,7 @@ func (x *ViewCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewCount.ProtoReflect.Descriptor instead.
 func (*ViewCount) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{78}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ViewCount) GetWhere() []*ViewCondition {
@@ -4966,7 +5191,7 @@ type ViewList struct {
 
 func (x *ViewList) Reset() {
 	*x = ViewList{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[79]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4978,7 +5203,7 @@ func (x *ViewList) String() string {
 func (*ViewList) ProtoMessage() {}
 
 func (x *ViewList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[79]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4991,7 +5216,7 @@ func (x *ViewList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewList.ProtoReflect.Descriptor instead.
 func (*ViewList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{79}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ViewList) GetText() string {
@@ -5024,7 +5249,7 @@ type ViewTable struct {
 
 func (x *ViewTable) Reset() {
 	*x = ViewTable{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[80]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5036,7 +5261,7 @@ func (x *ViewTable) String() string {
 func (*ViewTable) ProtoMessage() {}
 
 func (x *ViewTable) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[80]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5049,7 +5274,7 @@ func (x *ViewTable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewTable.ProtoReflect.Descriptor instead.
 func (*ViewTable) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{80}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ViewTable) GetColumns() []*ViewColumn {
@@ -5070,7 +5295,7 @@ type ViewColumn struct {
 
 func (x *ViewColumn) Reset() {
 	*x = ViewColumn{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[81]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5082,7 +5307,7 @@ func (x *ViewColumn) String() string {
 func (*ViewColumn) ProtoMessage() {}
 
 func (x *ViewColumn) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[81]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5095,7 +5320,7 @@ func (x *ViewColumn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewColumn.ProtoReflect.Descriptor instead.
 func (*ViewColumn) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{81}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ViewColumn) GetTitle() string {
@@ -5130,7 +5355,7 @@ type ViewBars struct {
 
 func (x *ViewBars) Reset() {
 	*x = ViewBars{}
-	mi := &file_lgtm_v1_addons_proto_msgTypes[82]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5142,7 +5367,7 @@ func (x *ViewBars) String() string {
 func (*ViewBars) ProtoMessage() {}
 
 func (x *ViewBars) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_addons_proto_msgTypes[82]
+	mi := &file_lgtm_v1_addons_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5155,7 +5380,7 @@ func (x *ViewBars) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewBars.ProtoReflect.Descriptor instead.
 func (*ViewBars) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{82}
+	return file_lgtm_v1_addons_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ViewBars) GetLabel() string {
@@ -5216,16 +5441,18 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"sampleOnlyB\x0f\n" +
 	"\r_needs_studioB\f\n" +
 	"\n" +
-	"_published\"`\n" +
+	"_published\"\x8e\x01\n" +
 	"\n" +
 	"AddonOffer\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
 	"\x05notes\x18\x02 \x01(\tR\x05notes\x12\"\n" +
-	"\rasks_for_more\x18\x03 \x01(\bR\vasksForMore\"R\n" +
+	"\rasks_for_more\x18\x03 \x01(\bR\vasksForMore\x12\x1f\n" +
+	"\brevision\x18\x04 \x01(\tH\x00R\brevision\x88\x01\x01B\v\n" +
+	"\t_revision\"R\n" +
 	"\fAddonRemoval\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x14\n" +
-	"\x05since\x18\x03 \x01(\tR\x05since\"\xce\x03\n" +
+	"\x05since\x18\x03 \x01(\tR\x05since\"\xfc\x03\n" +
 	"\fInstallation\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12!\n" +
 	"\fsource_label\x18\x02 \x01(\tR\vsourceLabel\x12\x1c\n" +
@@ -5240,10 +5467,12 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"\aproblem\x18\n" +
 	" \x01(\tH\x00R\aproblem\x88\x01\x01\x12\x1b\n" +
 	"\x06status\x18\v \x01(\tH\x01R\x06status\x88\x01\x01\x12'\n" +
-	"\x06staged\x18\f \x01(\v2\x0f.lgtm.v1.StagedR\x06stagedB\n" +
+	"\x06staged\x18\f \x01(\v2\x0f.lgtm.v1.StagedR\x06staged\x12\x1f\n" +
+	"\brevision\x18\r \x01(\tH\x02R\brevision\x88\x01\x01B\n" +
 	"\n" +
 	"\b_problemB\t\n" +
-	"\a_status\"C\n" +
+	"\a_statusB\v\n" +
+	"\t_revision\"C\n" +
 	"\rAddonKeyState\x12\x10\n" +
 	"\x03has\x18\x01 \x01(\bR\x03has\x12\x17\n" +
 	"\x04hint\x18\x02 \x01(\tH\x00R\x04hint\x88\x01\x01B\a\n" +
@@ -5288,20 +5517,21 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"\vproject_ids\x18\x04 \x03(\tR\n" +
 	"projectIds\x124\n" +
 	"\acreated\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x127\n" +
-	"\tlast_used\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\blastUsed\"L\n" +
+	"\tlast_used\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\blastUsed\"\x7f\n" +
 	"\x0fAddAddonRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
-	"\aapprove\x18\x02 \x01(\tH\x00R\aapprove\x88\x01\x01B\n" +
+	"\aapprove\x18\x02 \x01(\tH\x00R\aapprove\x88\x01\x01\x121\n" +
+	"\bpackages\x18\x03 \x03(\v2\x15.lgtm.v1.AddonPackageR\bpackagesB\n" +
 	"\n" +
-	"\b_approve\";\n" +
+	"\b_approve\"f\n" +
 	"\x10AddAddonResponse\x12'\n" +
-	"\x06staged\x18\x01 \x01(\v2\x0f.lgtm.v1.StagedR\x06staged\"\xa3\x01\n" +
-	"\x19AddAddonFromSourceRequest\x12\x1e\n" +
-	"\bgit_link\x18\x01 \x01(\tH\x00R\agitLink\x88\x01\x01\x12\"\n" +
+	"\x06staged\x18\x01 \x01(\v2\x0f.lgtm.v1.StagedR\x06staged\x12)\n" +
+	"\x06needed\x18\x02 \x03(\v2\x11.lgtm.v1.AddonPinR\x06needed\"\xa7\x01\n" +
+	"\x19AddAddonFromSourceRequest\x12/\n" +
+	"\apackage\x18\x01 \x01(\v2\x15.lgtm.v1.AddonPackageR\apackage\x12\"\n" +
 	"\n" +
-	"machine_id\x18\x02 \x01(\tH\x01R\tmachineId\x88\x01\x01\x12\x1b\n" +
-	"\x06folder\x18\x03 \x01(\tH\x02R\x06folder\x88\x01\x01B\v\n" +
-	"\t_git_linkB\r\n" +
+	"machine_id\x18\x02 \x01(\tH\x00R\tmachineId\x88\x01\x01\x12\x1b\n" +
+	"\x06folder\x18\x03 \x01(\tH\x01R\x06folder\x88\x01\x01B\r\n" +
 	"\v_machine_idB\t\n" +
 	"\a_folder\"U\n" +
 	"\x1aAddAddonFromSourceResponse\x12'\n" +
@@ -5314,34 +5544,50 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"machine_id\x18\x03 \x01(\tR\tmachineId\x12\x16\n" +
 	"\x06folder\x18\x04 \x01(\tR\x06folder\",\n" +
 	"\x1aCreateFromTemplateResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x91\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xc4\x01\n" +
 	"\x11SetAddonOnRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
 	"\x02on\x18\x02 \x01(\bR\x02on\x12\"\n" +
 	"\n" +
 	"machine_id\x18\x03 \x01(\tH\x00R\tmachineId\x88\x01\x01\x12\x1d\n" +
-	"\aapprove\x18\x04 \x01(\tH\x01R\aapprove\x88\x01\x01B\r\n" +
+	"\aapprove\x18\x04 \x01(\tH\x01R\aapprove\x88\x01\x01\x121\n" +
+	"\bpackages\x18\x05 \x03(\v2\x15.lgtm.v1.AddonPackageR\bpackagesB\r\n" +
 	"\v_machine_idB\n" +
 	"\n" +
-	"\b_approve\"=\n" +
+	"\b_approve\"h\n" +
 	"\x12SetAddonOnResponse\x12'\n" +
-	"\x06staged\x18\x01 \x01(\v2\x0f.lgtm.v1.StagedR\x06staged\";\n" +
+	"\x06staged\x18\x01 \x01(\v2\x0f.lgtm.v1.StagedR\x06staged\x12)\n" +
+	"\x06needed\x18\x02 \x03(\v2\x11.lgtm.v1.AddonPinR\x06needed\";\n" +
 	"\x13SaveAddonKeyRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\x16\n" +
 	"\x14SaveAddonKeyResponse\"'\n" +
 	"\x15RemoveAddonKeyRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x18\n" +
-	"\x16RemoveAddonKeyResponse\"\x1d\n" +
-	"\x1bCheckForAddonUpdatesRequest\"\x1e\n" +
-	"\x1cCheckForAddonUpdatesResponse\"O\n" +
+	"\x16RemoveAddonKeyResponse\"x\n" +
+	"\x19ReportAddonCatalogRequest\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x12\x12\n" +
+	"\x04list\x18\x02 \x01(\fR\x04list\x121\n" +
+	"\bpackages\x18\x03 \x03(\v2\x15.lgtm.v1.AddonPackageR\bpackages\"\x1c\n" +
+	"\x1aReportAddonCatalogResponse\"u\n" +
+	"\fAddonPackage\x12\x19\n" +
+	"\bgit_link\x18\x01 \x01(\tR\agitLink\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x1a\n" +
+	"\bmanifest\x18\x04 \x01(\fR\bmanifest\"U\n" +
+	"\bAddonPin\x12\x19\n" +
+	"\bgit_link\x18\x01 \x01(\tR\agitLink\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\x82\x01\n" +
 	"\x12UpdateAddonRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
-	"\aapprove\x18\x02 \x01(\tH\x00R\aapprove\x88\x01\x01B\n" +
+	"\aapprove\x18\x02 \x01(\tH\x00R\aapprove\x88\x01\x01\x121\n" +
+	"\bpackages\x18\x03 \x03(\v2\x15.lgtm.v1.AddonPackageR\bpackagesB\n" +
 	"\n" +
-	"\b_approve\">\n" +
+	"\b_approve\"i\n" +
 	"\x13UpdateAddonResponse\x12'\n" +
-	"\x06staged\x18\x01 \x01(\v2\x0f.lgtm.v1.StagedR\x06staged\"+\n" +
+	"\x06staged\x18\x01 \x01(\v2\x0f.lgtm.v1.StagedR\x06staged\x12)\n" +
+	"\x06needed\x18\x02 \x03(\v2\x11.lgtm.v1.AddonPinR\x06needed\"+\n" +
 	"\x19RefreshFolderAddonRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"r\n" +
 	"\x1aRefreshFolderAddonResponse\x12'\n" +
@@ -5588,7 +5834,7 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"\bViewBars\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\rR\x05limit2\x90\t\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit2\x8a\t\n" +
 	"\fAddonService\x12C\n" +
 	"\vWatchAddons\x12\x1b.lgtm.v1.WatchAddonsRequest\x1a\x15.lgtm.v1.AddonsUpdate0\x01\x12?\n" +
 	"\bAddAddon\x12\x18.lgtm.v1.AddAddonRequest\x1a\x19.lgtm.v1.AddAddonResponse\x12]\n" +
@@ -5597,8 +5843,8 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"\n" +
 	"SetAddonOn\x12\x1a.lgtm.v1.SetAddonOnRequest\x1a\x1b.lgtm.v1.SetAddonOnResponse\x12K\n" +
 	"\fSaveAddonKey\x12\x1c.lgtm.v1.SaveAddonKeyRequest\x1a\x1d.lgtm.v1.SaveAddonKeyResponse\x12Q\n" +
-	"\x0eRemoveAddonKey\x12\x1e.lgtm.v1.RemoveAddonKeyRequest\x1a\x1f.lgtm.v1.RemoveAddonKeyResponse\x12c\n" +
-	"\x14CheckForAddonUpdates\x12$.lgtm.v1.CheckForAddonUpdatesRequest\x1a%.lgtm.v1.CheckForAddonUpdatesResponse\x12H\n" +
+	"\x0eRemoveAddonKey\x12\x1e.lgtm.v1.RemoveAddonKeyRequest\x1a\x1f.lgtm.v1.RemoveAddonKeyResponse\x12]\n" +
+	"\x12ReportAddonCatalog\x12\".lgtm.v1.ReportAddonCatalogRequest\x1a#.lgtm.v1.ReportAddonCatalogResponse\x12H\n" +
 	"\vUpdateAddon\x12\x1b.lgtm.v1.UpdateAddonRequest\x1a\x1c.lgtm.v1.UpdateAddonResponse\x12]\n" +
 	"\x12RefreshFolderAddon\x12\".lgtm.v1.RefreshFolderAddonRequest\x1a#.lgtm.v1.RefreshFolderAddonResponse\x12H\n" +
 	"\vRemoveAddon\x12\x1b.lgtm.v1.RemoveAddonRequest\x1a\x1c.lgtm.v1.RemoveAddonResponse\x12Q\n" +
@@ -5623,105 +5869,107 @@ func file_lgtm_v1_addons_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_addons_proto_rawDescData
 }
 
-var file_lgtm_v1_addons_proto_msgTypes = make([]protoimpl.MessageInfo, 84)
+var file_lgtm_v1_addons_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
 var file_lgtm_v1_addons_proto_goTypes = []any{
-	(*WatchAddonsRequest)(nil),           // 0: lgtm.v1.WatchAddonsRequest
-	(*AddonsUpdate)(nil),                 // 1: lgtm.v1.AddonsUpdate
-	(*AddonCatalog)(nil),                 // 2: lgtm.v1.AddonCatalog
-	(*AddonIndex)(nil),                   // 3: lgtm.v1.AddonIndex
-	(*Addon)(nil),                        // 4: lgtm.v1.Addon
-	(*AddonOffer)(nil),                   // 5: lgtm.v1.AddonOffer
-	(*AddonRemoval)(nil),                 // 6: lgtm.v1.AddonRemoval
-	(*Installation)(nil),                 // 7: lgtm.v1.Installation
-	(*AddonKeyState)(nil),                // 8: lgtm.v1.AddonKeyState
-	(*AddonLocation)(nil),                // 9: lgtm.v1.AddonLocation
-	(*AddonReference)(nil),               // 10: lgtm.v1.AddonReference
-	(*Staged)(nil),                       // 11: lgtm.v1.Staged
-	(*StagedProcess)(nil),                // 12: lgtm.v1.StagedProcess
-	(*CheckError)(nil),                   // 13: lgtm.v1.CheckError
-	(*McpCaller)(nil),                    // 14: lgtm.v1.McpCaller
-	(*AddAddonRequest)(nil),              // 15: lgtm.v1.AddAddonRequest
-	(*AddAddonResponse)(nil),             // 16: lgtm.v1.AddAddonResponse
-	(*AddAddonFromSourceRequest)(nil),    // 17: lgtm.v1.AddAddonFromSourceRequest
-	(*AddAddonFromSourceResponse)(nil),   // 18: lgtm.v1.AddAddonFromSourceResponse
-	(*CreateFromTemplateRequest)(nil),    // 19: lgtm.v1.CreateFromTemplateRequest
-	(*CreateFromTemplateResponse)(nil),   // 20: lgtm.v1.CreateFromTemplateResponse
-	(*SetAddonOnRequest)(nil),            // 21: lgtm.v1.SetAddonOnRequest
-	(*SetAddonOnResponse)(nil),           // 22: lgtm.v1.SetAddonOnResponse
-	(*SaveAddonKeyRequest)(nil),          // 23: lgtm.v1.SaveAddonKeyRequest
-	(*SaveAddonKeyResponse)(nil),         // 24: lgtm.v1.SaveAddonKeyResponse
-	(*RemoveAddonKeyRequest)(nil),        // 25: lgtm.v1.RemoveAddonKeyRequest
-	(*RemoveAddonKeyResponse)(nil),       // 26: lgtm.v1.RemoveAddonKeyResponse
-	(*CheckForAddonUpdatesRequest)(nil),  // 27: lgtm.v1.CheckForAddonUpdatesRequest
-	(*CheckForAddonUpdatesResponse)(nil), // 28: lgtm.v1.CheckForAddonUpdatesResponse
-	(*UpdateAddonRequest)(nil),           // 29: lgtm.v1.UpdateAddonRequest
-	(*UpdateAddonResponse)(nil),          // 30: lgtm.v1.UpdateAddonResponse
-	(*RefreshFolderAddonRequest)(nil),    // 31: lgtm.v1.RefreshFolderAddonRequest
-	(*RefreshFolderAddonResponse)(nil),   // 32: lgtm.v1.RefreshFolderAddonResponse
-	(*RemoveAddonRequest)(nil),           // 33: lgtm.v1.RemoveAddonRequest
-	(*RemoveAddonResponse)(nil),          // 34: lgtm.v1.RemoveAddonResponse
-	(*ListMcpCallersRequest)(nil),        // 35: lgtm.v1.ListMcpCallersRequest
-	(*ListMcpCallersResponse)(nil),       // 36: lgtm.v1.ListMcpCallersResponse
-	(*CreateMcpCallerRequest)(nil),       // 37: lgtm.v1.CreateMcpCallerRequest
-	(*CreateMcpCallerResponse)(nil),      // 38: lgtm.v1.CreateMcpCallerResponse
-	(*RevokeMcpCallerRequest)(nil),       // 39: lgtm.v1.RevokeMcpCallerRequest
-	(*RevokeMcpCallerResponse)(nil),      // 40: lgtm.v1.RevokeMcpCallerResponse
-	(*WatchCommandCentersRequest)(nil),   // 41: lgtm.v1.WatchCommandCentersRequest
-	(*CentersUpdate)(nil),                // 42: lgtm.v1.CentersUpdate
-	(*CommandCenters)(nil),               // 43: lgtm.v1.CommandCenters
-	(*SaveCommandCenterRequest)(nil),     // 44: lgtm.v1.SaveCommandCenterRequest
-	(*SaveCommandCenterResponse)(nil),    // 45: lgtm.v1.SaveCommandCenterResponse
-	(*CreateCommandCenterRequest)(nil),   // 46: lgtm.v1.CreateCommandCenterRequest
-	(*CreateCommandCenterResponse)(nil),  // 47: lgtm.v1.CreateCommandCenterResponse
-	(*DeleteCommandCenterRequest)(nil),   // 48: lgtm.v1.DeleteCommandCenterRequest
-	(*DeleteCommandCenterResponse)(nil),  // 49: lgtm.v1.DeleteCommandCenterResponse
-	(*CommandCenter)(nil),                // 50: lgtm.v1.CommandCenter
-	(*CommandCenterScope)(nil),           // 51: lgtm.v1.CommandCenterScope
-	(*WidgetPlacement)(nil),              // 52: lgtm.v1.WidgetPlacement
-	(*WidgetEntry)(nil),                  // 53: lgtm.v1.WidgetEntry
-	(*WidgetSample)(nil),                 // 54: lgtm.v1.WidgetSample
-	(*SampleWidgetRow)(nil),              // 55: lgtm.v1.SampleWidgetRow
-	(*SampleWidgetRequest)(nil),          // 56: lgtm.v1.SampleWidgetRequest
-	(*SampleWidgetBar)(nil),              // 57: lgtm.v1.SampleWidgetBar
-	(*Manifest)(nil),                     // 58: lgtm.v1.Manifest
-	(*AddonLinks)(nil),                   // 59: lgtm.v1.AddonLinks
-	(*AddonNeed)(nil),                    // 60: lgtm.v1.AddonNeed
-	(*AddonNetwork)(nil),                 // 61: lgtm.v1.AddonNetwork
-	(*ManifestKey)(nil),                  // 62: lgtm.v1.ManifestKey
-	(*AddonKeyInjection)(nil),            // 63: lgtm.v1.AddonKeyInjection
-	(*AddonRun)(nil),                     // 64: lgtm.v1.AddonRun
-	(*AddonContributions)(nil),           // 65: lgtm.v1.AddonContributions
-	(*ManifestCenter)(nil),               // 66: lgtm.v1.ManifestCenter
-	(*ManifestCenterScope)(nil),          // 67: lgtm.v1.ManifestCenterScope
-	(*ManifestWidget)(nil),               // 68: lgtm.v1.ManifestWidget
-	(*ComposerContribution)(nil),         // 69: lgtm.v1.ComposerContribution
-	(*BotContribution)(nil),              // 70: lgtm.v1.BotContribution
-	(*ServiceContribution)(nil),          // 71: lgtm.v1.ServiceContribution
-	(*View)(nil),                         // 72: lgtm.v1.View
-	(*ViewCondition)(nil),                // 73: lgtm.v1.ViewCondition
-	(*ViewSort)(nil),                     // 74: lgtm.v1.ViewSort
-	(*ViewTone)(nil),                     // 75: lgtm.v1.ViewTone
-	(*ViewDrawing)(nil),                  // 76: lgtm.v1.ViewDrawing
-	(*ViewFigure)(nil),                   // 77: lgtm.v1.ViewFigure
-	(*ViewCount)(nil),                    // 78: lgtm.v1.ViewCount
-	(*ViewList)(nil),                     // 79: lgtm.v1.ViewList
-	(*ViewTable)(nil),                    // 80: lgtm.v1.ViewTable
-	(*ViewColumn)(nil),                   // 81: lgtm.v1.ViewColumn
-	(*ViewBars)(nil),                     // 82: lgtm.v1.ViewBars
-	nil,                                  // 83: lgtm.v1.ViewTone.MapEntry
-	(*FeedPosition)(nil),                 // 84: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),        // 85: google.protobuf.Timestamp
-	(*structpb.Value)(nil),               // 86: google.protobuf.Value
+	(*WatchAddonsRequest)(nil),          // 0: lgtm.v1.WatchAddonsRequest
+	(*AddonsUpdate)(nil),                // 1: lgtm.v1.AddonsUpdate
+	(*AddonCatalog)(nil),                // 2: lgtm.v1.AddonCatalog
+	(*AddonIndex)(nil),                  // 3: lgtm.v1.AddonIndex
+	(*Addon)(nil),                       // 4: lgtm.v1.Addon
+	(*AddonOffer)(nil),                  // 5: lgtm.v1.AddonOffer
+	(*AddonRemoval)(nil),                // 6: lgtm.v1.AddonRemoval
+	(*Installation)(nil),                // 7: lgtm.v1.Installation
+	(*AddonKeyState)(nil),               // 8: lgtm.v1.AddonKeyState
+	(*AddonLocation)(nil),               // 9: lgtm.v1.AddonLocation
+	(*AddonReference)(nil),              // 10: lgtm.v1.AddonReference
+	(*Staged)(nil),                      // 11: lgtm.v1.Staged
+	(*StagedProcess)(nil),               // 12: lgtm.v1.StagedProcess
+	(*CheckError)(nil),                  // 13: lgtm.v1.CheckError
+	(*McpCaller)(nil),                   // 14: lgtm.v1.McpCaller
+	(*AddAddonRequest)(nil),             // 15: lgtm.v1.AddAddonRequest
+	(*AddAddonResponse)(nil),            // 16: lgtm.v1.AddAddonResponse
+	(*AddAddonFromSourceRequest)(nil),   // 17: lgtm.v1.AddAddonFromSourceRequest
+	(*AddAddonFromSourceResponse)(nil),  // 18: lgtm.v1.AddAddonFromSourceResponse
+	(*CreateFromTemplateRequest)(nil),   // 19: lgtm.v1.CreateFromTemplateRequest
+	(*CreateFromTemplateResponse)(nil),  // 20: lgtm.v1.CreateFromTemplateResponse
+	(*SetAddonOnRequest)(nil),           // 21: lgtm.v1.SetAddonOnRequest
+	(*SetAddonOnResponse)(nil),          // 22: lgtm.v1.SetAddonOnResponse
+	(*SaveAddonKeyRequest)(nil),         // 23: lgtm.v1.SaveAddonKeyRequest
+	(*SaveAddonKeyResponse)(nil),        // 24: lgtm.v1.SaveAddonKeyResponse
+	(*RemoveAddonKeyRequest)(nil),       // 25: lgtm.v1.RemoveAddonKeyRequest
+	(*RemoveAddonKeyResponse)(nil),      // 26: lgtm.v1.RemoveAddonKeyResponse
+	(*ReportAddonCatalogRequest)(nil),   // 27: lgtm.v1.ReportAddonCatalogRequest
+	(*ReportAddonCatalogResponse)(nil),  // 28: lgtm.v1.ReportAddonCatalogResponse
+	(*AddonPackage)(nil),                // 29: lgtm.v1.AddonPackage
+	(*AddonPin)(nil),                    // 30: lgtm.v1.AddonPin
+	(*UpdateAddonRequest)(nil),          // 31: lgtm.v1.UpdateAddonRequest
+	(*UpdateAddonResponse)(nil),         // 32: lgtm.v1.UpdateAddonResponse
+	(*RefreshFolderAddonRequest)(nil),   // 33: lgtm.v1.RefreshFolderAddonRequest
+	(*RefreshFolderAddonResponse)(nil),  // 34: lgtm.v1.RefreshFolderAddonResponse
+	(*RemoveAddonRequest)(nil),          // 35: lgtm.v1.RemoveAddonRequest
+	(*RemoveAddonResponse)(nil),         // 36: lgtm.v1.RemoveAddonResponse
+	(*ListMcpCallersRequest)(nil),       // 37: lgtm.v1.ListMcpCallersRequest
+	(*ListMcpCallersResponse)(nil),      // 38: lgtm.v1.ListMcpCallersResponse
+	(*CreateMcpCallerRequest)(nil),      // 39: lgtm.v1.CreateMcpCallerRequest
+	(*CreateMcpCallerResponse)(nil),     // 40: lgtm.v1.CreateMcpCallerResponse
+	(*RevokeMcpCallerRequest)(nil),      // 41: lgtm.v1.RevokeMcpCallerRequest
+	(*RevokeMcpCallerResponse)(nil),     // 42: lgtm.v1.RevokeMcpCallerResponse
+	(*WatchCommandCentersRequest)(nil),  // 43: lgtm.v1.WatchCommandCentersRequest
+	(*CentersUpdate)(nil),               // 44: lgtm.v1.CentersUpdate
+	(*CommandCenters)(nil),              // 45: lgtm.v1.CommandCenters
+	(*SaveCommandCenterRequest)(nil),    // 46: lgtm.v1.SaveCommandCenterRequest
+	(*SaveCommandCenterResponse)(nil),   // 47: lgtm.v1.SaveCommandCenterResponse
+	(*CreateCommandCenterRequest)(nil),  // 48: lgtm.v1.CreateCommandCenterRequest
+	(*CreateCommandCenterResponse)(nil), // 49: lgtm.v1.CreateCommandCenterResponse
+	(*DeleteCommandCenterRequest)(nil),  // 50: lgtm.v1.DeleteCommandCenterRequest
+	(*DeleteCommandCenterResponse)(nil), // 51: lgtm.v1.DeleteCommandCenterResponse
+	(*CommandCenter)(nil),               // 52: lgtm.v1.CommandCenter
+	(*CommandCenterScope)(nil),          // 53: lgtm.v1.CommandCenterScope
+	(*WidgetPlacement)(nil),             // 54: lgtm.v1.WidgetPlacement
+	(*WidgetEntry)(nil),                 // 55: lgtm.v1.WidgetEntry
+	(*WidgetSample)(nil),                // 56: lgtm.v1.WidgetSample
+	(*SampleWidgetRow)(nil),             // 57: lgtm.v1.SampleWidgetRow
+	(*SampleWidgetRequest)(nil),         // 58: lgtm.v1.SampleWidgetRequest
+	(*SampleWidgetBar)(nil),             // 59: lgtm.v1.SampleWidgetBar
+	(*Manifest)(nil),                    // 60: lgtm.v1.Manifest
+	(*AddonLinks)(nil),                  // 61: lgtm.v1.AddonLinks
+	(*AddonNeed)(nil),                   // 62: lgtm.v1.AddonNeed
+	(*AddonNetwork)(nil),                // 63: lgtm.v1.AddonNetwork
+	(*ManifestKey)(nil),                 // 64: lgtm.v1.ManifestKey
+	(*AddonKeyInjection)(nil),           // 65: lgtm.v1.AddonKeyInjection
+	(*AddonRun)(nil),                    // 66: lgtm.v1.AddonRun
+	(*AddonContributions)(nil),          // 67: lgtm.v1.AddonContributions
+	(*ManifestCenter)(nil),              // 68: lgtm.v1.ManifestCenter
+	(*ManifestCenterScope)(nil),         // 69: lgtm.v1.ManifestCenterScope
+	(*ManifestWidget)(nil),              // 70: lgtm.v1.ManifestWidget
+	(*ComposerContribution)(nil),        // 71: lgtm.v1.ComposerContribution
+	(*BotContribution)(nil),             // 72: lgtm.v1.BotContribution
+	(*ServiceContribution)(nil),         // 73: lgtm.v1.ServiceContribution
+	(*View)(nil),                        // 74: lgtm.v1.View
+	(*ViewCondition)(nil),               // 75: lgtm.v1.ViewCondition
+	(*ViewSort)(nil),                    // 76: lgtm.v1.ViewSort
+	(*ViewTone)(nil),                    // 77: lgtm.v1.ViewTone
+	(*ViewDrawing)(nil),                 // 78: lgtm.v1.ViewDrawing
+	(*ViewFigure)(nil),                  // 79: lgtm.v1.ViewFigure
+	(*ViewCount)(nil),                   // 80: lgtm.v1.ViewCount
+	(*ViewList)(nil),                    // 81: lgtm.v1.ViewList
+	(*ViewTable)(nil),                   // 82: lgtm.v1.ViewTable
+	(*ViewColumn)(nil),                  // 83: lgtm.v1.ViewColumn
+	(*ViewBars)(nil),                    // 84: lgtm.v1.ViewBars
+	nil,                                 // 85: lgtm.v1.ViewTone.MapEntry
+	(*FeedPosition)(nil),                // 86: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),       // 87: google.protobuf.Timestamp
+	(*structpb.Value)(nil),              // 88: google.protobuf.Value
 }
 var file_lgtm_v1_addons_proto_depIdxs = []int32{
 	2,  // 0: lgtm.v1.AddonsUpdate.all:type_name -> lgtm.v1.AddonCatalog
 	4,  // 1: lgtm.v1.AddonsUpdate.saved:type_name -> lgtm.v1.Addon
-	84, // 2: lgtm.v1.AddonsUpdate.position:type_name -> lgtm.v1.FeedPosition
+	86, // 2: lgtm.v1.AddonsUpdate.position:type_name -> lgtm.v1.FeedPosition
 	3,  // 3: lgtm.v1.AddonCatalog.index:type_name -> lgtm.v1.AddonIndex
 	4,  // 4: lgtm.v1.AddonCatalog.addons:type_name -> lgtm.v1.Addon
-	85, // 5: lgtm.v1.AddonIndex.generated:type_name -> google.protobuf.Timestamp
-	85, // 6: lgtm.v1.AddonIndex.read_at:type_name -> google.protobuf.Timestamp
-	58, // 7: lgtm.v1.Addon.manifest:type_name -> lgtm.v1.Manifest
+	87, // 5: lgtm.v1.AddonIndex.generated:type_name -> google.protobuf.Timestamp
+	87, // 6: lgtm.v1.AddonIndex.read_at:type_name -> google.protobuf.Timestamp
+	60, // 7: lgtm.v1.Addon.manifest:type_name -> lgtm.v1.Manifest
 	7,  // 8: lgtm.v1.Addon.installed:type_name -> lgtm.v1.Installation
 	5,  // 9: lgtm.v1.Addon.offer:type_name -> lgtm.v1.AddonOffer
 	6,  // 10: lgtm.v1.Addon.removal:type_name -> lgtm.v1.AddonRemoval
@@ -5730,104 +5978,112 @@ var file_lgtm_v1_addons_proto_depIdxs = []int32{
 	9,  // 13: lgtm.v1.Installation.runs_on:type_name -> lgtm.v1.AddonLocation
 	11, // 14: lgtm.v1.Installation.staged:type_name -> lgtm.v1.Staged
 	10, // 15: lgtm.v1.Staged.activations:type_name -> lgtm.v1.AddonReference
-	61, // 16: lgtm.v1.Staged.new_network:type_name -> lgtm.v1.AddonNetwork
+	63, // 16: lgtm.v1.Staged.new_network:type_name -> lgtm.v1.AddonNetwork
 	12, // 17: lgtm.v1.Staged.new_processes:type_name -> lgtm.v1.StagedProcess
 	13, // 18: lgtm.v1.Staged.errors:type_name -> lgtm.v1.CheckError
-	85, // 19: lgtm.v1.McpCaller.created:type_name -> google.protobuf.Timestamp
-	85, // 20: lgtm.v1.McpCaller.last_used:type_name -> google.protobuf.Timestamp
-	11, // 21: lgtm.v1.AddAddonResponse.staged:type_name -> lgtm.v1.Staged
-	11, // 22: lgtm.v1.AddAddonFromSourceResponse.staged:type_name -> lgtm.v1.Staged
-	11, // 23: lgtm.v1.SetAddonOnResponse.staged:type_name -> lgtm.v1.Staged
-	11, // 24: lgtm.v1.UpdateAddonResponse.staged:type_name -> lgtm.v1.Staged
-	11, // 25: lgtm.v1.RefreshFolderAddonResponse.staged:type_name -> lgtm.v1.Staged
-	13, // 26: lgtm.v1.RefreshFolderAddonResponse.errors:type_name -> lgtm.v1.CheckError
-	14, // 27: lgtm.v1.ListMcpCallersResponse.callers:type_name -> lgtm.v1.McpCaller
-	14, // 28: lgtm.v1.CreateMcpCallerResponse.caller:type_name -> lgtm.v1.McpCaller
-	43, // 29: lgtm.v1.CentersUpdate.all:type_name -> lgtm.v1.CommandCenters
-	50, // 30: lgtm.v1.CentersUpdate.saved:type_name -> lgtm.v1.CommandCenter
-	84, // 31: lgtm.v1.CentersUpdate.position:type_name -> lgtm.v1.FeedPosition
-	50, // 32: lgtm.v1.CommandCenters.centers:type_name -> lgtm.v1.CommandCenter
-	53, // 33: lgtm.v1.CommandCenters.widgets:type_name -> lgtm.v1.WidgetEntry
-	50, // 34: lgtm.v1.SaveCommandCenterRequest.center:type_name -> lgtm.v1.CommandCenter
-	51, // 35: lgtm.v1.CommandCenter.scope:type_name -> lgtm.v1.CommandCenterScope
-	52, // 36: lgtm.v1.CommandCenter.placements:type_name -> lgtm.v1.WidgetPlacement
-	72, // 37: lgtm.v1.WidgetEntry.view:type_name -> lgtm.v1.View
-	54, // 38: lgtm.v1.WidgetEntry.sample:type_name -> lgtm.v1.WidgetSample
-	55, // 39: lgtm.v1.WidgetSample.rows:type_name -> lgtm.v1.SampleWidgetRow
-	56, // 40: lgtm.v1.WidgetSample.requests:type_name -> lgtm.v1.SampleWidgetRequest
-	57, // 41: lgtm.v1.WidgetSample.bars:type_name -> lgtm.v1.SampleWidgetBar
-	85, // 42: lgtm.v1.SampleWidgetRequest.asked:type_name -> google.protobuf.Timestamp
-	59, // 43: lgtm.v1.Manifest.links:type_name -> lgtm.v1.AddonLinks
-	60, // 44: lgtm.v1.Manifest.needs:type_name -> lgtm.v1.AddonNeed
-	61, // 45: lgtm.v1.Manifest.network:type_name -> lgtm.v1.AddonNetwork
-	62, // 46: lgtm.v1.Manifest.key:type_name -> lgtm.v1.ManifestKey
-	64, // 47: lgtm.v1.Manifest.run:type_name -> lgtm.v1.AddonRun
-	65, // 48: lgtm.v1.Manifest.provides:type_name -> lgtm.v1.AddonContributions
-	63, // 49: lgtm.v1.ManifestKey.inject:type_name -> lgtm.v1.AddonKeyInjection
-	66, // 50: lgtm.v1.AddonContributions.centers:type_name -> lgtm.v1.ManifestCenter
-	68, // 51: lgtm.v1.AddonContributions.widgets:type_name -> lgtm.v1.ManifestWidget
-	69, // 52: lgtm.v1.AddonContributions.composer:type_name -> lgtm.v1.ComposerContribution
-	70, // 53: lgtm.v1.AddonContributions.bots:type_name -> lgtm.v1.BotContribution
-	71, // 54: lgtm.v1.AddonContributions.services:type_name -> lgtm.v1.ServiceContribution
-	67, // 55: lgtm.v1.ManifestCenter.scope:type_name -> lgtm.v1.ManifestCenterScope
-	52, // 56: lgtm.v1.ManifestCenter.widgets:type_name -> lgtm.v1.WidgetPlacement
-	72, // 57: lgtm.v1.ManifestWidget.view:type_name -> lgtm.v1.View
-	73, // 58: lgtm.v1.View.where:type_name -> lgtm.v1.ViewCondition
-	74, // 59: lgtm.v1.View.sort:type_name -> lgtm.v1.ViewSort
-	75, // 60: lgtm.v1.View.tone:type_name -> lgtm.v1.ViewTone
-	76, // 61: lgtm.v1.View.small:type_name -> lgtm.v1.ViewDrawing
-	76, // 62: lgtm.v1.View.medium:type_name -> lgtm.v1.ViewDrawing
-	76, // 63: lgtm.v1.View.large:type_name -> lgtm.v1.ViewDrawing
-	86, // 64: lgtm.v1.ViewCondition.value:type_name -> google.protobuf.Value
-	83, // 65: lgtm.v1.ViewTone.map:type_name -> lgtm.v1.ViewTone.MapEntry
-	77, // 66: lgtm.v1.ViewDrawing.figure:type_name -> lgtm.v1.ViewFigure
-	79, // 67: lgtm.v1.ViewDrawing.list:type_name -> lgtm.v1.ViewList
-	80, // 68: lgtm.v1.ViewDrawing.table:type_name -> lgtm.v1.ViewTable
-	82, // 69: lgtm.v1.ViewDrawing.bars:type_name -> lgtm.v1.ViewBars
-	78, // 70: lgtm.v1.ViewFigure.count:type_name -> lgtm.v1.ViewCount
-	73, // 71: lgtm.v1.ViewCount.where:type_name -> lgtm.v1.ViewCondition
-	81, // 72: lgtm.v1.ViewTable.columns:type_name -> lgtm.v1.ViewColumn
-	0,  // 73: lgtm.v1.AddonService.WatchAddons:input_type -> lgtm.v1.WatchAddonsRequest
-	15, // 74: lgtm.v1.AddonService.AddAddon:input_type -> lgtm.v1.AddAddonRequest
-	17, // 75: lgtm.v1.AddonService.AddAddonFromSource:input_type -> lgtm.v1.AddAddonFromSourceRequest
-	19, // 76: lgtm.v1.AddonService.CreateFromTemplate:input_type -> lgtm.v1.CreateFromTemplateRequest
-	21, // 77: lgtm.v1.AddonService.SetAddonOn:input_type -> lgtm.v1.SetAddonOnRequest
-	23, // 78: lgtm.v1.AddonService.SaveAddonKey:input_type -> lgtm.v1.SaveAddonKeyRequest
-	25, // 79: lgtm.v1.AddonService.RemoveAddonKey:input_type -> lgtm.v1.RemoveAddonKeyRequest
-	27, // 80: lgtm.v1.AddonService.CheckForAddonUpdates:input_type -> lgtm.v1.CheckForAddonUpdatesRequest
-	29, // 81: lgtm.v1.AddonService.UpdateAddon:input_type -> lgtm.v1.UpdateAddonRequest
-	31, // 82: lgtm.v1.AddonService.RefreshFolderAddon:input_type -> lgtm.v1.RefreshFolderAddonRequest
-	33, // 83: lgtm.v1.AddonService.RemoveAddon:input_type -> lgtm.v1.RemoveAddonRequest
-	35, // 84: lgtm.v1.AddonService.ListMcpCallers:input_type -> lgtm.v1.ListMcpCallersRequest
-	37, // 85: lgtm.v1.AddonService.CreateMcpCaller:input_type -> lgtm.v1.CreateMcpCallerRequest
-	39, // 86: lgtm.v1.AddonService.RevokeMcpCaller:input_type -> lgtm.v1.RevokeMcpCallerRequest
-	41, // 87: lgtm.v1.HomeService.WatchCommandCenters:input_type -> lgtm.v1.WatchCommandCentersRequest
-	44, // 88: lgtm.v1.HomeService.SaveCommandCenter:input_type -> lgtm.v1.SaveCommandCenterRequest
-	46, // 89: lgtm.v1.HomeService.CreateCommandCenter:input_type -> lgtm.v1.CreateCommandCenterRequest
-	48, // 90: lgtm.v1.HomeService.DeleteCommandCenter:input_type -> lgtm.v1.DeleteCommandCenterRequest
-	1,  // 91: lgtm.v1.AddonService.WatchAddons:output_type -> lgtm.v1.AddonsUpdate
-	16, // 92: lgtm.v1.AddonService.AddAddon:output_type -> lgtm.v1.AddAddonResponse
-	18, // 93: lgtm.v1.AddonService.AddAddonFromSource:output_type -> lgtm.v1.AddAddonFromSourceResponse
-	20, // 94: lgtm.v1.AddonService.CreateFromTemplate:output_type -> lgtm.v1.CreateFromTemplateResponse
-	22, // 95: lgtm.v1.AddonService.SetAddonOn:output_type -> lgtm.v1.SetAddonOnResponse
-	24, // 96: lgtm.v1.AddonService.SaveAddonKey:output_type -> lgtm.v1.SaveAddonKeyResponse
-	26, // 97: lgtm.v1.AddonService.RemoveAddonKey:output_type -> lgtm.v1.RemoveAddonKeyResponse
-	28, // 98: lgtm.v1.AddonService.CheckForAddonUpdates:output_type -> lgtm.v1.CheckForAddonUpdatesResponse
-	30, // 99: lgtm.v1.AddonService.UpdateAddon:output_type -> lgtm.v1.UpdateAddonResponse
-	32, // 100: lgtm.v1.AddonService.RefreshFolderAddon:output_type -> lgtm.v1.RefreshFolderAddonResponse
-	34, // 101: lgtm.v1.AddonService.RemoveAddon:output_type -> lgtm.v1.RemoveAddonResponse
-	36, // 102: lgtm.v1.AddonService.ListMcpCallers:output_type -> lgtm.v1.ListMcpCallersResponse
-	38, // 103: lgtm.v1.AddonService.CreateMcpCaller:output_type -> lgtm.v1.CreateMcpCallerResponse
-	40, // 104: lgtm.v1.AddonService.RevokeMcpCaller:output_type -> lgtm.v1.RevokeMcpCallerResponse
-	42, // 105: lgtm.v1.HomeService.WatchCommandCenters:output_type -> lgtm.v1.CentersUpdate
-	45, // 106: lgtm.v1.HomeService.SaveCommandCenter:output_type -> lgtm.v1.SaveCommandCenterResponse
-	47, // 107: lgtm.v1.HomeService.CreateCommandCenter:output_type -> lgtm.v1.CreateCommandCenterResponse
-	49, // 108: lgtm.v1.HomeService.DeleteCommandCenter:output_type -> lgtm.v1.DeleteCommandCenterResponse
-	91, // [91:109] is the sub-list for method output_type
-	73, // [73:91] is the sub-list for method input_type
-	73, // [73:73] is the sub-list for extension type_name
-	73, // [73:73] is the sub-list for extension extendee
-	0,  // [0:73] is the sub-list for field type_name
+	87, // 19: lgtm.v1.McpCaller.created:type_name -> google.protobuf.Timestamp
+	87, // 20: lgtm.v1.McpCaller.last_used:type_name -> google.protobuf.Timestamp
+	29, // 21: lgtm.v1.AddAddonRequest.packages:type_name -> lgtm.v1.AddonPackage
+	11, // 22: lgtm.v1.AddAddonResponse.staged:type_name -> lgtm.v1.Staged
+	30, // 23: lgtm.v1.AddAddonResponse.needed:type_name -> lgtm.v1.AddonPin
+	29, // 24: lgtm.v1.AddAddonFromSourceRequest.package:type_name -> lgtm.v1.AddonPackage
+	11, // 25: lgtm.v1.AddAddonFromSourceResponse.staged:type_name -> lgtm.v1.Staged
+	29, // 26: lgtm.v1.SetAddonOnRequest.packages:type_name -> lgtm.v1.AddonPackage
+	11, // 27: lgtm.v1.SetAddonOnResponse.staged:type_name -> lgtm.v1.Staged
+	30, // 28: lgtm.v1.SetAddonOnResponse.needed:type_name -> lgtm.v1.AddonPin
+	29, // 29: lgtm.v1.ReportAddonCatalogRequest.packages:type_name -> lgtm.v1.AddonPackage
+	29, // 30: lgtm.v1.UpdateAddonRequest.packages:type_name -> lgtm.v1.AddonPackage
+	11, // 31: lgtm.v1.UpdateAddonResponse.staged:type_name -> lgtm.v1.Staged
+	30, // 32: lgtm.v1.UpdateAddonResponse.needed:type_name -> lgtm.v1.AddonPin
+	11, // 33: lgtm.v1.RefreshFolderAddonResponse.staged:type_name -> lgtm.v1.Staged
+	13, // 34: lgtm.v1.RefreshFolderAddonResponse.errors:type_name -> lgtm.v1.CheckError
+	14, // 35: lgtm.v1.ListMcpCallersResponse.callers:type_name -> lgtm.v1.McpCaller
+	14, // 36: lgtm.v1.CreateMcpCallerResponse.caller:type_name -> lgtm.v1.McpCaller
+	45, // 37: lgtm.v1.CentersUpdate.all:type_name -> lgtm.v1.CommandCenters
+	52, // 38: lgtm.v1.CentersUpdate.saved:type_name -> lgtm.v1.CommandCenter
+	86, // 39: lgtm.v1.CentersUpdate.position:type_name -> lgtm.v1.FeedPosition
+	52, // 40: lgtm.v1.CommandCenters.centers:type_name -> lgtm.v1.CommandCenter
+	55, // 41: lgtm.v1.CommandCenters.widgets:type_name -> lgtm.v1.WidgetEntry
+	52, // 42: lgtm.v1.SaveCommandCenterRequest.center:type_name -> lgtm.v1.CommandCenter
+	53, // 43: lgtm.v1.CommandCenter.scope:type_name -> lgtm.v1.CommandCenterScope
+	54, // 44: lgtm.v1.CommandCenter.placements:type_name -> lgtm.v1.WidgetPlacement
+	74, // 45: lgtm.v1.WidgetEntry.view:type_name -> lgtm.v1.View
+	56, // 46: lgtm.v1.WidgetEntry.sample:type_name -> lgtm.v1.WidgetSample
+	57, // 47: lgtm.v1.WidgetSample.rows:type_name -> lgtm.v1.SampleWidgetRow
+	58, // 48: lgtm.v1.WidgetSample.requests:type_name -> lgtm.v1.SampleWidgetRequest
+	59, // 49: lgtm.v1.WidgetSample.bars:type_name -> lgtm.v1.SampleWidgetBar
+	87, // 50: lgtm.v1.SampleWidgetRequest.asked:type_name -> google.protobuf.Timestamp
+	61, // 51: lgtm.v1.Manifest.links:type_name -> lgtm.v1.AddonLinks
+	62, // 52: lgtm.v1.Manifest.needs:type_name -> lgtm.v1.AddonNeed
+	63, // 53: lgtm.v1.Manifest.network:type_name -> lgtm.v1.AddonNetwork
+	64, // 54: lgtm.v1.Manifest.key:type_name -> lgtm.v1.ManifestKey
+	66, // 55: lgtm.v1.Manifest.run:type_name -> lgtm.v1.AddonRun
+	67, // 56: lgtm.v1.Manifest.provides:type_name -> lgtm.v1.AddonContributions
+	65, // 57: lgtm.v1.ManifestKey.inject:type_name -> lgtm.v1.AddonKeyInjection
+	68, // 58: lgtm.v1.AddonContributions.centers:type_name -> lgtm.v1.ManifestCenter
+	70, // 59: lgtm.v1.AddonContributions.widgets:type_name -> lgtm.v1.ManifestWidget
+	71, // 60: lgtm.v1.AddonContributions.composer:type_name -> lgtm.v1.ComposerContribution
+	72, // 61: lgtm.v1.AddonContributions.bots:type_name -> lgtm.v1.BotContribution
+	73, // 62: lgtm.v1.AddonContributions.services:type_name -> lgtm.v1.ServiceContribution
+	69, // 63: lgtm.v1.ManifestCenter.scope:type_name -> lgtm.v1.ManifestCenterScope
+	54, // 64: lgtm.v1.ManifestCenter.widgets:type_name -> lgtm.v1.WidgetPlacement
+	74, // 65: lgtm.v1.ManifestWidget.view:type_name -> lgtm.v1.View
+	75, // 66: lgtm.v1.View.where:type_name -> lgtm.v1.ViewCondition
+	76, // 67: lgtm.v1.View.sort:type_name -> lgtm.v1.ViewSort
+	77, // 68: lgtm.v1.View.tone:type_name -> lgtm.v1.ViewTone
+	78, // 69: lgtm.v1.View.small:type_name -> lgtm.v1.ViewDrawing
+	78, // 70: lgtm.v1.View.medium:type_name -> lgtm.v1.ViewDrawing
+	78, // 71: lgtm.v1.View.large:type_name -> lgtm.v1.ViewDrawing
+	88, // 72: lgtm.v1.ViewCondition.value:type_name -> google.protobuf.Value
+	85, // 73: lgtm.v1.ViewTone.map:type_name -> lgtm.v1.ViewTone.MapEntry
+	79, // 74: lgtm.v1.ViewDrawing.figure:type_name -> lgtm.v1.ViewFigure
+	81, // 75: lgtm.v1.ViewDrawing.list:type_name -> lgtm.v1.ViewList
+	82, // 76: lgtm.v1.ViewDrawing.table:type_name -> lgtm.v1.ViewTable
+	84, // 77: lgtm.v1.ViewDrawing.bars:type_name -> lgtm.v1.ViewBars
+	80, // 78: lgtm.v1.ViewFigure.count:type_name -> lgtm.v1.ViewCount
+	75, // 79: lgtm.v1.ViewCount.where:type_name -> lgtm.v1.ViewCondition
+	83, // 80: lgtm.v1.ViewTable.columns:type_name -> lgtm.v1.ViewColumn
+	0,  // 81: lgtm.v1.AddonService.WatchAddons:input_type -> lgtm.v1.WatchAddonsRequest
+	15, // 82: lgtm.v1.AddonService.AddAddon:input_type -> lgtm.v1.AddAddonRequest
+	17, // 83: lgtm.v1.AddonService.AddAddonFromSource:input_type -> lgtm.v1.AddAddonFromSourceRequest
+	19, // 84: lgtm.v1.AddonService.CreateFromTemplate:input_type -> lgtm.v1.CreateFromTemplateRequest
+	21, // 85: lgtm.v1.AddonService.SetAddonOn:input_type -> lgtm.v1.SetAddonOnRequest
+	23, // 86: lgtm.v1.AddonService.SaveAddonKey:input_type -> lgtm.v1.SaveAddonKeyRequest
+	25, // 87: lgtm.v1.AddonService.RemoveAddonKey:input_type -> lgtm.v1.RemoveAddonKeyRequest
+	27, // 88: lgtm.v1.AddonService.ReportAddonCatalog:input_type -> lgtm.v1.ReportAddonCatalogRequest
+	31, // 89: lgtm.v1.AddonService.UpdateAddon:input_type -> lgtm.v1.UpdateAddonRequest
+	33, // 90: lgtm.v1.AddonService.RefreshFolderAddon:input_type -> lgtm.v1.RefreshFolderAddonRequest
+	35, // 91: lgtm.v1.AddonService.RemoveAddon:input_type -> lgtm.v1.RemoveAddonRequest
+	37, // 92: lgtm.v1.AddonService.ListMcpCallers:input_type -> lgtm.v1.ListMcpCallersRequest
+	39, // 93: lgtm.v1.AddonService.CreateMcpCaller:input_type -> lgtm.v1.CreateMcpCallerRequest
+	41, // 94: lgtm.v1.AddonService.RevokeMcpCaller:input_type -> lgtm.v1.RevokeMcpCallerRequest
+	43, // 95: lgtm.v1.HomeService.WatchCommandCenters:input_type -> lgtm.v1.WatchCommandCentersRequest
+	46, // 96: lgtm.v1.HomeService.SaveCommandCenter:input_type -> lgtm.v1.SaveCommandCenterRequest
+	48, // 97: lgtm.v1.HomeService.CreateCommandCenter:input_type -> lgtm.v1.CreateCommandCenterRequest
+	50, // 98: lgtm.v1.HomeService.DeleteCommandCenter:input_type -> lgtm.v1.DeleteCommandCenterRequest
+	1,  // 99: lgtm.v1.AddonService.WatchAddons:output_type -> lgtm.v1.AddonsUpdate
+	16, // 100: lgtm.v1.AddonService.AddAddon:output_type -> lgtm.v1.AddAddonResponse
+	18, // 101: lgtm.v1.AddonService.AddAddonFromSource:output_type -> lgtm.v1.AddAddonFromSourceResponse
+	20, // 102: lgtm.v1.AddonService.CreateFromTemplate:output_type -> lgtm.v1.CreateFromTemplateResponse
+	22, // 103: lgtm.v1.AddonService.SetAddonOn:output_type -> lgtm.v1.SetAddonOnResponse
+	24, // 104: lgtm.v1.AddonService.SaveAddonKey:output_type -> lgtm.v1.SaveAddonKeyResponse
+	26, // 105: lgtm.v1.AddonService.RemoveAddonKey:output_type -> lgtm.v1.RemoveAddonKeyResponse
+	28, // 106: lgtm.v1.AddonService.ReportAddonCatalog:output_type -> lgtm.v1.ReportAddonCatalogResponse
+	32, // 107: lgtm.v1.AddonService.UpdateAddon:output_type -> lgtm.v1.UpdateAddonResponse
+	34, // 108: lgtm.v1.AddonService.RefreshFolderAddon:output_type -> lgtm.v1.RefreshFolderAddonResponse
+	36, // 109: lgtm.v1.AddonService.RemoveAddon:output_type -> lgtm.v1.RemoveAddonResponse
+	38, // 110: lgtm.v1.AddonService.ListMcpCallers:output_type -> lgtm.v1.ListMcpCallersResponse
+	40, // 111: lgtm.v1.AddonService.CreateMcpCaller:output_type -> lgtm.v1.CreateMcpCallerResponse
+	42, // 112: lgtm.v1.AddonService.RevokeMcpCaller:output_type -> lgtm.v1.RevokeMcpCallerResponse
+	44, // 113: lgtm.v1.HomeService.WatchCommandCenters:output_type -> lgtm.v1.CentersUpdate
+	47, // 114: lgtm.v1.HomeService.SaveCommandCenter:output_type -> lgtm.v1.SaveCommandCenterResponse
+	49, // 115: lgtm.v1.HomeService.CreateCommandCenter:output_type -> lgtm.v1.CreateCommandCenterResponse
+	51, // 116: lgtm.v1.HomeService.DeleteCommandCenter:output_type -> lgtm.v1.DeleteCommandCenterResponse
+	99, // [99:117] is the sub-list for method output_type
+	81, // [81:99] is the sub-list for method input_type
+	81, // [81:81] is the sub-list for extension type_name
+	81, // [81:81] is the sub-list for extension extendee
+	0,  // [0:81] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_addons_proto_init() }
@@ -5842,6 +6098,7 @@ func file_lgtm_v1_addons_proto_init() {
 		(*AddonsUpdate_RemovedId)(nil),
 	}
 	file_lgtm_v1_addons_proto_msgTypes[4].OneofWrappers = []any{}
+	file_lgtm_v1_addons_proto_msgTypes[5].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[7].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[8].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[9].OneofWrappers = []any{}
@@ -5850,38 +6107,38 @@ func file_lgtm_v1_addons_proto_init() {
 	file_lgtm_v1_addons_proto_msgTypes[15].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[17].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[21].OneofWrappers = []any{}
-	file_lgtm_v1_addons_proto_msgTypes[29].OneofWrappers = []any{}
-	file_lgtm_v1_addons_proto_msgTypes[42].OneofWrappers = []any{
+	file_lgtm_v1_addons_proto_msgTypes[31].OneofWrappers = []any{}
+	file_lgtm_v1_addons_proto_msgTypes[44].OneofWrappers = []any{
 		(*CentersUpdate_All)(nil),
 		(*CentersUpdate_Saved)(nil),
 		(*CentersUpdate_RemovedId)(nil),
 	}
-	file_lgtm_v1_addons_proto_msgTypes[53].OneofWrappers = []any{}
-	file_lgtm_v1_addons_proto_msgTypes[58].OneofWrappers = []any{}
-	file_lgtm_v1_addons_proto_msgTypes[59].OneofWrappers = []any{}
+	file_lgtm_v1_addons_proto_msgTypes[55].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[60].OneofWrappers = []any{}
+	file_lgtm_v1_addons_proto_msgTypes[61].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[62].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[64].OneofWrappers = []any{}
-	file_lgtm_v1_addons_proto_msgTypes[72].OneofWrappers = []any{}
-	file_lgtm_v1_addons_proto_msgTypes[76].OneofWrappers = []any{
+	file_lgtm_v1_addons_proto_msgTypes[66].OneofWrappers = []any{}
+	file_lgtm_v1_addons_proto_msgTypes[74].OneofWrappers = []any{}
+	file_lgtm_v1_addons_proto_msgTypes[78].OneofWrappers = []any{
 		(*ViewDrawing_Figure)(nil),
 		(*ViewDrawing_List)(nil),
 		(*ViewDrawing_Table)(nil),
 		(*ViewDrawing_Bars)(nil),
 	}
-	file_lgtm_v1_addons_proto_msgTypes[77].OneofWrappers = []any{
+	file_lgtm_v1_addons_proto_msgTypes[79].OneofWrappers = []any{
 		(*ViewFigure_Count)(nil),
 		(*ViewFigure_Sum)(nil),
 	}
-	file_lgtm_v1_addons_proto_msgTypes[79].OneofWrappers = []any{}
 	file_lgtm_v1_addons_proto_msgTypes[81].OneofWrappers = []any{}
+	file_lgtm_v1_addons_proto_msgTypes[83].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_addons_proto_rawDesc), len(file_lgtm_v1_addons_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   84,
+			NumMessages:   86,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

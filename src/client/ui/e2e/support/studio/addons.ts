@@ -366,8 +366,9 @@ export function sampleAddonServices(fresh: boolean) {
           if (!addon) throw missing('This add-on was not found.');
           return { staged: activate(addon, approve) };
         },
-        addAddonFromSource({ gitLink, machineId, folder }, ctx) {
+        addAddonFromSource({ package: downloaded, machineId, folder }, ctx) {
           needSession(ctx);
+          const gitLink = downloaded?.gitLink;
           if (Boolean(gitLink) === Boolean(folder) || (folder && !machineId)) {
             throw invalid('Choose an HTTPS Git link or a folder on a machine.');
           }
@@ -414,7 +415,7 @@ export function sampleAddonServices(fresh: boolean) {
           mutate(() => { addon.installed.key = { $typeName: 'lgtm.v1.AddonKeyState', has: false }; });
           return {};
         },
-        checkForAddonUpdates(_req, ctx) {
+        reportAddonCatalog(_req, ctx) {
           needSession(ctx);
           const readAt = timestampFromMs(Math.max(Date.now(), Number(index.readAt!.seconds) * 1000 + index.readAt!.nanos / 1e6 + 1));
           index = { ...index, readAt };

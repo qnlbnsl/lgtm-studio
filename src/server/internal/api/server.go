@@ -152,6 +152,12 @@ const protectedReadMaxBytes = 32 << 10
 // Allow six bytes per input byte for JSON escapes, plus the other board fields.
 const architectureBoardReadMaxBytes = 2 << 20
 
+// addonCatalogReadMaxBytes allows for the public list of 8 MiB in base64 and the packages beside it.
+const addonCatalogReadMaxBytes = 16 << 20
+
+// addonPackagesReadMaxBytes allows for the manifests of an add-on and of the add-ons it needs.
+const addonPackagesReadMaxBytes = 4 << 20
+
 // textReadMaxBytes allows for escaped text and the other fields in a large text request.
 const textReadMaxBytes = 256 << 10
 
@@ -230,20 +236,20 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.HomeServiceCreateCommandCenterProcedure: true,
 	lgtmv1connect.HomeServiceDeleteCommandCenterProcedure: true,
 
-	lgtmv1connect.AddonServiceWatchAddonsProcedure:          true,
-	lgtmv1connect.AddonServiceAddAddonProcedure:             true,
-	lgtmv1connect.AddonServiceAddAddonFromSourceProcedure:   true,
-	lgtmv1connect.AddonServiceCreateFromTemplateProcedure:   true,
-	lgtmv1connect.AddonServiceSetAddonOnProcedure:           true,
-	lgtmv1connect.AddonServiceSaveAddonKeyProcedure:         true,
-	lgtmv1connect.AddonServiceRemoveAddonKeyProcedure:       true,
-	lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure: true,
-	lgtmv1connect.AddonServiceUpdateAddonProcedure:          true,
-	lgtmv1connect.AddonServiceRefreshFolderAddonProcedure:   true,
-	lgtmv1connect.AddonServiceRemoveAddonProcedure:          true,
-	lgtmv1connect.AddonServiceListMcpCallersProcedure:       true,
-	lgtmv1connect.AddonServiceCreateMcpCallerProcedure:      true,
-	lgtmv1connect.AddonServiceRevokeMcpCallerProcedure:      true,
+	lgtmv1connect.AddonServiceWatchAddonsProcedure:        true,
+	lgtmv1connect.AddonServiceAddAddonProcedure:           true,
+	lgtmv1connect.AddonServiceAddAddonFromSourceProcedure: true,
+	lgtmv1connect.AddonServiceCreateFromTemplateProcedure: true,
+	lgtmv1connect.AddonServiceSetAddonOnProcedure:         true,
+	lgtmv1connect.AddonServiceSaveAddonKeyProcedure:       true,
+	lgtmv1connect.AddonServiceRemoveAddonKeyProcedure:     true,
+	lgtmv1connect.AddonServiceReportAddonCatalogProcedure: true,
+	lgtmv1connect.AddonServiceUpdateAddonProcedure:        true,
+	lgtmv1connect.AddonServiceRefreshFolderAddonProcedure: true,
+	lgtmv1connect.AddonServiceRemoveAddonProcedure:        true,
+	lgtmv1connect.AddonServiceListMcpCallersProcedure:     true,
+	lgtmv1connect.AddonServiceCreateMcpCallerProcedure:    true,
+	lgtmv1connect.AddonServiceRevokeMcpCallerProcedure:    true,
 
 	lgtmv1connect.SessionServiceGetServerProcedure: true,
 	lgtmv1connect.SessionServiceSignInProcedure:    true,
@@ -763,7 +769,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AddonServiceSetAddonOnProcedure,
 			lgtmv1connect.AddonServiceSaveAddonKeyProcedure,
 			lgtmv1connect.AddonServiceRemoveAddonKeyProcedure,
-			lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure,
+			lgtmv1connect.AddonServiceReportAddonCatalogProcedure,
 			lgtmv1connect.AddonServiceUpdateAddonProcedure,
 			lgtmv1connect.AddonServiceRefreshFolderAddonProcedure,
 			lgtmv1connect.AddonServiceRemoveAddonProcedure,
@@ -1491,6 +1497,11 @@ func webReadMaxBytes(procedure string) int {
 		lgtmv1connect.WorkServiceAddTaskProcedure,
 		lgtmv1connect.WorkServiceCreatePostProcedure:
 		return textReadMaxBytes
+	case lgtmv1connect.AddonServiceReportAddonCatalogProcedure:
+		return addonCatalogReadMaxBytes
+	case lgtmv1connect.AddonServiceAddAddonProcedure, lgtmv1connect.AddonServiceAddAddonFromSourceProcedure,
+		lgtmv1connect.AddonServiceSetAddonOnProcedure, lgtmv1connect.AddonServiceUpdateAddonProcedure:
+		return addonPackagesReadMaxBytes
 	case lgtmv1connect.FileServiceRepositorySetupProcedure, lgtmv1connect.FileServiceWriteFileProcedure:
 		return fileWriteReadMaxBytes
 	case lgtmv1connect.SignInServiceAddSignInProcedure, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure:

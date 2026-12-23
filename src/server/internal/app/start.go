@@ -1086,7 +1086,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness)
 		},
 	})
-	addonService := addons.New(s, sessions, follower, st.life, machineCalls, st.vault, os.Getenv("LGTM_ADDONS_URL"))
+	addonService := addons.New(s, sessions, follower, st.life, machineCalls, st.vault)
 	st.workers.Go(func() { addonService.Run(st.life) })
 	handler := api.NewHandler(api.Options{
 		Addons: addonService, Home: addonService, MCP: addonService,

@@ -7,6 +7,7 @@ import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
 import { debugPanel } from './debug-panel.mjs';
 import { enrolledMachine, privateFile, readComputer, startNative } from './native.mjs';
+import { installedCopy, openAddons } from './addons.mjs';
 import { createDesktop } from './desktop.mjs';
 import { PERSONAL, matches, savedChoice } from './sites.mjs';
 import { watchUpdates } from './updates.mjs';
@@ -32,7 +33,7 @@ const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 // `site` is what the window shows. `desktop` exists when the person chooses the installation in the app.
-let debug, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
+let addons, debug, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
 let startup, animated = Promise.resolve();
 
 /** True for an address of the interface that the window shows. */
@@ -133,6 +134,10 @@ function createWindow(show, launch, previous) {
       return desktop.command(current, action, value);
     });
   }
+  win.webContents.ipc.handle('studio:addons', (event, action, value) => {
+    if (stopping.signal.aborted || !event.senderFrame || event.senderFrame !== win.webContents.mainFrame || !current.owns(event.senderFrame.url)) return;
+    return addons.command(action, value);
+  });
   // The owner may type a password here, so the title names the server and no page can change it.
   if (current.server && desktop) win.on('page-title-updated', event => event.preventDefault());
   debug.attach(win);
@@ -280,6 +285,7 @@ function work() {
 }
 
 async function stop() {
+  await addons?.closing().catch(() => {});
   if (desktop) {
     await desktop.stopAll(() => stopping.abort());
     return startup.catch(() => {});
@@ -419,6 +425,8 @@ async function launch() {
       await openInterface(certificate => Boolean(settings.certificate) && fingerprint(certificate) === settings.certificate);
     } else if (settings.profile === 'local') root = await packagedInterface(settings.resources, app.isPackaged || settings.choose);
     debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
+    addons = await openAddons({ file: join(app.getPath('userData'), 'addons.json'), resources: settings.resources, signal: stopping.signal,
+      installed: await installedCopy({ version: app.getVersion(), appPath: app.getAppPath() }) });
     await app.whenReady();
     if (settings.choose) desktop = prepareDesktop();
     app.dock?.setIcon(icon);

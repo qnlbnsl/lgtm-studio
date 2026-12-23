@@ -85,7 +85,9 @@ const WORDS: readonly string[] = ['on', 'off', 'needs_key', 'needs', 'errored', 
 
 /** The state word of a row, and the ids of the add-ons it still needs. */
 export function rowState(addon: Addon): { word: Word; needs: string[] } {
-  const effective = addon.installed?.effective ?? 'off';
+  const own = addon.installed?.effective ?? 'off';
+  // This step shows the state on the server. The Add-ons page has the switch of this device.
+  const effective = own === 'device_off' ? 'on' : own;
   const word = (WORDS.includes(effective) ? effective : 'off') as Word;
   return { word, needs: word === 'needs' ? (addon.installed?.missingNeeds ?? []).map((n) => n.id) : [] };
 }

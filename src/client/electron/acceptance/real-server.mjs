@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -110,6 +111,60 @@ async function toPersonal() {
   await until(async () => windows().length === 1 && !windows()[0].webContents.isLoading() &&
     await run('return studioDesktop.site').catch(() => {}) === 'personal', 'Personal replaces the window of the server');
 }
+/** One request to a service of the server that the window shows. */
+const call = async (method, body) => windows()[0].webContents.executeJavaScript(`(async () => {
+  const reply = await fetch('/lgtm.v1.${method}', { method: 'POST', credentials: 'include', body: ${JSON.stringify(JSON.stringify(body))},
+    headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'lgtm-request-key': crypto.randomUUID() } });
+  if (!reply.ok) throw new Error(await reply.text());
+  return reply.json();
+})()`);
+const community = () => JSON.parse(readFileSync(join(root, 'profile/addons.json'), 'utf8'));
+const dashboard = 'Local dashboard';
+const onHome = async shown => {
+  await go('#/home');
+  await until(() => run(`const tabs = document.querySelector('.hc-tabs'); return !!tabs && tabs.innerText.includes(${JSON.stringify(dashboard)}) === ${shown}`)
+    .catch(() => false), shown ? 'the dashboard is on Home' : 'the dashboard is not on Home');
+};
+const flip = () => until(() => run(`const one = document.querySelector('.addons-community [role=switch]'); one?.click(); return !!one`), 'the community switch');
+
+/** The desktop reads the public list, and a dashboard from this computer appears only with the device's consent. */
+async function useCommunity() {
+  await until(() => existsSync(join(root, 'profile/addons.json')), 'the switch has a file');
+  assert.equal(community().on, false, 'a new device starts with community add-ons off');
+  // The server has no address of a list. The one it shows was read by this desktop.
+  const { index } = (await until(async () => {
+    const catalog = (await watch('AddonService/WatchAddons')).all;
+    return catalog.index?.state === 'current' && catalog;
+  }, 'the desktop reports the list'));
+  assert.equal(index.generated, '2026-12-14T00:00:00Z');
+  const [machine] = await machines();
+  const { id } = await call('AddonService/CreateFromTemplate', { kind: 'dashboard', name: dashboard, machineId: machine.id, folder: join(root, 'dashboard') });
+  await call('AddonService/SetAddonOn', { id, on: true });
+  await onHome(false);
+  await go('#/settings?section=addons');
+  await shows(dashboard, 'Off on this device');
+  await flip();
+  await until(() => community().on, 'the switch is on');
+  await onHome(true);
+}
+
+/** The switch survived the restart. Pages that crash before they are ready turn it off again. */
+async function crashCommunity() {
+  assert.equal(community().on, true);
+  await onHome(true);
+  const host = windows()[0].webContents;
+  for (const starts of [1, 2, 0]) {
+    const gone = new Promise(resolve => host.once('render-process-gone', resolve));
+    host.forcefullyCrashRenderer();
+    await gone;
+    host.reload();
+    await until(() => community().starts === starts && community().on === (starts > 0), 'page load ' + starts, 30);
+  }
+  assert.equal(community().reason, 'failed');
+  await onHome(false);
+  await go('#/settings?section=addons');
+  await shows('Off after repeated failed starts', 'Off on this device');
+}
 const listed = async () => (await desktop('list')).items.map(one => [one.key, one.running]);
 
 const steps = {
@@ -119,6 +174,9 @@ const steps = {
     await click('Start');
     await until(async () => (await desktop('list').catch(() => {}))?.active === 'personal', 'Personal opens', 150);
     await online('This computer');
+    await click('Skip setup');
+    await until(() => run(`return location.hash === '#/home'`), 'Home opens');
+    await useCommunity();
 
     await signIn();
     await shows('Add this computer');
@@ -157,6 +215,7 @@ const steps = {
     const both = [['personal', true], [address, true]];
     await until(async () => (await listed()).every(([, running]) => running), 'both services run');
     assert.deepEqual(await listed(), both);
+    await crashCommunity();
     await signIn();
     const [machine] = await until(async () => { const all = await machines().catch(() => []); return all.length && all; }, 'the machine is still there');
     await online(machine.name);
@@ -203,6 +262,12 @@ const steps = {
     assert.equal((await desktop('server', address.replace(/:\d+/, ':18877'))).error, 'This address is Personal on this computer.');
   },
 };
+
+if (launch === 'cancel') {
+  const list = createServer((_request, reply) => reply.end('{"schema":1,"generated":"2026-12-14T00:00:00Z","recommended":[],"addons":[]}'));
+  await new Promise(resolve => list.listen(0, '127.0.0.1', resolve));
+  process.env.LGTM_ADDONS_URL = `http://127.0.0.1:${list.address().port}/addons.json`;
+} else process.env.LGTM_ADDONS_URL = 'off';
 
 await import('../main.mjs');
 app.whenReady().then(steps[launch]).then(() => {

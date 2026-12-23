@@ -50,7 +50,7 @@ export function addonEffectiveState(addon: Addon) {
   if (addon.removal?.level === 'critical' || addon.needsStudio) return 'blocked';
   if (!addon.installed) return 'available';
   switch (addon.installed.effective) {
-    case 'blocked': case 'needs_key': case 'needs': case 'errored': case 'starting': case 'on':
+    case 'blocked': case 'needs_key': case 'needs': case 'errored': case 'starting': case 'device_off': case 'on':
       return addon.installed.effective;
     default: return 'off';
   }

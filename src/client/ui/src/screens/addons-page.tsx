@@ -10,6 +10,7 @@ import {
   refreshFolderAddon, removeAddon, removeAddonKey, saveAddonKey, setAddonOn, updateAddon, watchAddons,
   type Addon, type AddonCatalog, type Manifest, type Staged,
 } from '../server/addons';
+import { community, setCommunity } from '../server/community';
 import { reconnectNow } from '../server/sync';
 import type { State } from '../types';
 import {
@@ -73,7 +74,7 @@ export function activationDependencies(root: Addon, byId: ById) {
       if (seen.has(id)) continue;
       seen.add(id);
       const next = byId.get(id);
-      if (next?.installed?.effective === 'on') continue;
+      if (['on', 'device_off'].includes(next?.installed?.effective ?? '')) continue;
       dependencies.push({ id, name: next ? nameOf(next) : id });
       if (next) visit(next);
     }
@@ -313,6 +314,8 @@ function AddonDetails({ addon }: { addon: Addon }) {
     <dl>
       <dt>{tx('addons.page.version')}</dt><dd>{addon.installed?.version || addon.manifest?.version}</dd>
       {!addon.shipped && <><dt>{tx('addons.page.source_label')}</dt><dd>{source}</dd></>}
+      {addon.installed?.revision && <><dt>{tx('addons.page.revision')}</dt><dd class="mono" title={addon.installed.revision}>{addon.installed.revision.slice(0, 12)}</dd></>}
+      {addon.offer?.revision && <><dt>{tx('addons.page.offered_revision')}</dt><dd class="mono" title={addon.offer.revision}>{addon.offer.revision.slice(0, 12)}</dd></>}
       <dt>{tx('addons.page.runs_on')}</dt><dd>{runsOn}</dd>
       {addon.published && <><dt>{tx('addons.page.published')}</dt><dd>{addon.published}</dd></>}
       {addon.offer?.notes && <><dt>{tx('addons.page.update_notes')}</dt><dd>{addon.offer.notes}</dd></>}
@@ -405,7 +408,7 @@ function AddonPanel({ panelWork, projects, repos, selected, addon, byId, approva
     {!!addon?.manifest?.needs.length && <PanelSection title={<NeedsWarning>{tx('addons.page.requires')}</NeedsWarning>}>
       <ul>{addon.manifest.needs.map(({ id: dependency }) => {
         const needed = byId.get(dependency);
-        const canTurnOn = needed && !isBlocked(needed) && needed.installed?.effective !== 'on';
+        const canTurnOn = needed && !isBlocked(needed) && !['on', 'device_off'].includes(needed.installed?.effective ?? '');
         return <li class="addons-dependency" key={dependency}><KindIcon kind={needed?.manifest?.kind} size={14} />
           <span>{needed ? nameOf(needed) : dependency}{needed && <small>{kindLabel(needed.manifest?.kind)}</small>}</span>
           {canTurnOn && !approval ? <button type="button" class="btn" disabled={busy} onClick={() => openDependency(dependency)}>{tx('addons.page.turn_on')}</button>
@@ -573,6 +576,11 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
       setChecking(false);
     }
   }
+  const device = community();
+  async function changeCommunity(on: boolean) {
+    setUpdateError('');
+    try { await setCommunity(on); } catch (error) { setUpdateError(addonFailure(error)); }
+  }
   const clearControl = () => <button type="button" class="btn ghost" onClick={clear}>{tx('addons.page.clear')}</button>;
   const selectedAddon = selected && byId.get(selected.id);
   const catalogError = !catalog && (late || s.conn.status === 'offline');
@@ -625,6 +633,11 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
           </button>)}
         </div>
         {filtered && clearControl()}
+        {device.offered && <div class="addons-community">
+          {device.reason && <small role="status">{tx(device.reason === 'failed' ? 'addons.community.failed' : 'addons.community.reinstalled')}</small>}
+          <span aria-hidden="true">{tx('addons.community.switch')}</span>
+          <Switch on={device.on} label={tx('addons.community.switch')} onChange={(on) => void changeCommunity(on)} />
+        </div>}
       </div>
       <table class={cx('addons-table', narrowed && 'is-narrow')} aria-labelledby="addons-title">
         <colgroup><col /><col class="addons-kind-column" />

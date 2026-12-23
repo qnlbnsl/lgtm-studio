@@ -7,6 +7,19 @@ The research behind it is in [HACS and Home Assistant](../research/addon-interfa
 Anything that does not exist in the code yet is a proposal.
 Claims about today's code name a file and a line.
 
+## What changed on 2026-12-23
+
+The Studio desktop downloads the add-on list and every Git package, and the server downloads nothing.
+The desktop runs its packaged `lgtm-runner addon` command for this, so the size, link and digest checks of this document stay the same.
+The server checks what the desktop sends, and it accepts a listed add-on only with the exact commit, digest and manifest of its list entry.
+`LGTM_ADDONS_URL` is now a setting of the desktop.
+A manifest cannot ask to run on the server any more.
+Each device has one switch for community add-ons.
+The switch is off on a new device, after a reinstallation of the same version, and after two page loads in a row that did not become ready.
+A template and a local folder count as community add-ons.
+This holds in all [four deployment modes](../modes.md), because the switch and the downloads belong to the desktop.
+Where the text below says that the server fetches, reads the list or runs an add-on, this section replaces it.
+
 ## What changed on 2026-12-14
 
 The owner chose to enable bundled add-ons on first use.

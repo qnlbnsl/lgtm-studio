@@ -27089,3 +27089,11 @@ Closing note of 2026-12-23. A voice call connects the window to the provider, an
 The control endpoint is a service of the server, so its manifest names no place to run.
 The manifest schema has no server option any more, and a manifest that asks for it is refused.
 Grok Voice left the catalog, because its connection still needs the server to carry the audio.
+
+## 2547. Every Git add-on from a real repository was refused
+
+Found on 2026-12-23 by loading a public GitHub repository. State: closed on 2026-12-23.
+GitHub and GitLab start each archive with a header that names the commit and holds no file.
+The archive reader refused that header, so adding an add-on from a Git link could not work.
+The tests built their archives without the header, so they passed.
+The reader now takes the exact commit from the header, and the test archives contain it.

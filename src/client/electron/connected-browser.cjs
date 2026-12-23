@@ -24,6 +24,11 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
   });
   const server = process.argv?.find(argument => argument.startsWith('--studio-server='))?.slice(16);
   if (server) contextBridge.exposeInMainWorld('studioServer', { host: server });
+  contextBridge.exposeInMainWorld('studioAddons', {
+    command(action, value) {
+      if (['status', 'set', 'ready', 'list', 'package'].includes(action)) return ipcRenderer.invoke('studio:addons', action, value);
+    },
+  });
   contextBridge.exposeInMainWorld('studioBrowserAgent', {
     canOpen: true, connected: true,
     command(action, value) {

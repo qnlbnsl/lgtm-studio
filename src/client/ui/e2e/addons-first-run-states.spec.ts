@@ -23,6 +23,7 @@ import { expect, type Page } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';
+import { desktopAddons } from './support/studio/server';
 import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
@@ -51,6 +52,7 @@ interface Served {
 
 /** Serves a server with one machine, and walks the sample first run to the add-on step. */
 async function stepOn(page: Page, web: string, served: Served) {
+  await desktopAddons(page);
   const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, ...(served.offered === false ? [] : [AddonService.typeName])] }));
@@ -322,15 +324,17 @@ for (const [state, message] of [['stale', 'The add-on list is out of date.'], ['
   guided(`a ${state} index says so in place of an empty catalog`, async ({ page, web }) => {
     let checked = 0;
     const server = await stepOn(page, web, { catalog: { addons: [], index: state }, routes(router) {
-      router.rpc(AddonService.method.checkForAddonUpdates, () => { checked++; return {}; });
+      router.rpc(AddonService.method.reportAddonCatalog, () => { checked++; return {}; });
     } });
     try {
       await expect(page.getByRole('status').filter({ hasText: message })).toBeVisible();
       await expect(page.getByText('There is nothing more to add.')).toHaveCount(0);
       const again = page.getByRole('button', { name: 'Try again', ...exact });
       if (state === 'off') { await expect(again).toHaveCount(0); return; }
+      // The desktop reads a list that nobody has read yet by itself.
+      const before = checked;
       await again.click();
-      await expect.poll(() => checked).toBe(1);
+      await expect.poll(() => checked).toBeGreaterThan(before);
       await expect(page.getByRole('button', { name: 'Continue', ...exact })).toBeEnabled();
     } finally { await server.stop(); }
   });

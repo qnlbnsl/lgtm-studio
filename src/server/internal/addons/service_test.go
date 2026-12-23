@@ -3,7 +3,7 @@ package addons
 import (
 	"context"
 	"encoding/json"
-	"net/http"
+	"fmt"
 	"net/http/httptest"
 
 	"path/filepath"
@@ -14,9 +14,9 @@ import (
 	"connectrpc.com/connect"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/addonpkg"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons/packages"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	plugintemplates "github.com/qnlbnsl/lgtm-studio/third_party/lgtm-studio-plugins"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -32,7 +32,7 @@ func openCatalog(t *testing.T, path string) *Service {
 	requireOK(t, err)
 	t.Cleanup(db.Close)
 	requireOK(t, db.Migrate(t.Context(), Migrations()))
-	return New(db, nil, nil, t.Context(), testFolders{}, nil, "off")
+	return New(db, nil, nil, t.Context(), testFolders{}, nil)
 }
 
 type testFolders struct{}
@@ -66,9 +66,9 @@ func TestAddonSQLiteRestart(t *testing.T) {
 func TestAddonPostgres(t *testing.T) {
 	t.Parallel()
 	db := migrated.NewStore(t, "addons", Migrations())
-	s := New(db, nil, nil, t.Context(), testFolders{}, nil, "off")
+	s := New(db, nil, nil, t.Context(), testFolders{}, nil)
 	exerciseAddons(t, s)
-	checkSaved(t, New(db, nil, nil, t.Context(), nil, nil, "off"))
+	checkSaved(t, New(db, nil, nil, t.Context(), nil, nil))
 }
 func exerciseAddons(t *testing.T, s *Service) {
 	ctx := t.Context()
@@ -150,39 +150,130 @@ func checkSaved(t *testing.T, s *Service) {
 	}
 }
 
+func report(t *testing.T, s *Service, state, list string, packages ...*web.AddonPackage) error {
+	t.Helper()
+	_, err := s.ReportAddonCatalog(t.Context(), connect.NewRequest(&web.ReportAddonCatalogRequest{State: state, List: []byte(list), Packages: packages}))
+	return err
+}
+
 func TestIndexFailurePreservesCriticalRemoval(t *testing.T) {
 	t.Parallel()
 	s := openCatalog(t, filepath.Join(t.TempDir(), "local.db"))
 	ctx := t.Context()
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"schema":1,"generated":"2026-12-14T00:00:00Z","recommended":[],"addons":[],"removed":[{"id":"example","level":"critical","reason":"Withdrawn","since":"2026-12-14"}]}`))
-	}))
-	defer origin.Close()
-	s.indexURL = origin.URL
 	requireOK(t, s.change(ctx, func(d *state) error {
 		d.Sources["example"] = source{Origin: "index"}
 		a := &web.Addon{Id: "example", Manifest: &web.Manifest{Id: "example", Version: "1.0.0"}, Installed: &web.Installation{Desired: "on", Origin: "index"}}
 		d.catalog.Addons = append(d.catalog.Addons, a)
 		return nil
 	}))
-	requireOK(t, s.refresh(ctx, true))
-	origin.Close()
-	if err := s.refresh(ctx, true); err == nil {
-		t.Fatal("offline reported current")
+	requireOK(t, report(t, s, "missing", ""))
+	if catalogFor(t, s).catalog.Index.State != "missing" {
+		t.Fatal("a list that was never read is not stale")
 	}
+	requireOK(t, report(t, s, "current", `{"schema":1,"generated":"2026-12-14T00:00:00Z","recommended":[],"addons":[],"removed":[{"id":"example","level":"critical","reason":"Withdrawn","since":"2026-12-14"}]}`))
+	requireOK(t, report(t, s, "missing", ""))
 	if catalogFor(t, s).catalog.Index.State != "stale" {
 		t.Fatal("lost last good index")
 	}
-	s.indexURL = "off"
-	requireOK(t, s.refresh(ctx, true))
+	if report(t, s, "current", "{}") == nil || report(t, s, "", "") == nil {
+		t.Fatal("accepted an invalid report")
+	}
+	requireOK(t, report(t, s, "off", ""))
 	if i := catalogFor(t, s).find("example").Installed; i.Desired != "off" || i.Effective != "blocked" {
 		t.Fatal("lost critical removal")
 	}
 	requireOK(t, s.change(ctx, func(d *state) error {
-		return d.applyIndex(&packages.Index{Generated: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)})
+		return d.applyIndex(&addonpkg.Index{Generated: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)})
 	}))
 	if catalogFor(t, s).find("example").Installed.Effective != "off" {
 		t.Fatal("silently reactivated")
+	}
+}
+
+const (
+	widgetLink   = "https://github.com/example/widget"
+	firstCommit  = "1234567890123456789012345678901234567890"
+	secondCommit = "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+)
+
+func widgetPackage(t *testing.T, commit, version string) *web.AddonPackage {
+	t.Helper()
+	raw, err := plugintemplates.Files.ReadFile("templates/widget/addon.json")
+	requireOK(t, err)
+	raw = []byte(strings.Replace(string(raw), `"version": "0.1.0"`, `"version": "`+version+`"`, 1))
+	return &web.AddonPackage{GitLink: widgetLink, Commit: commit, Sha256: strings.Repeat("a", 64), Manifest: raw}
+}
+
+// A listed add-on starts only with the exact package that the list names.
+func TestListedAddonNeedsItsPinnedPackage(t *testing.T) {
+	t.Parallel()
+	s := openCatalog(t, filepath.Join(t.TempDir(), "local.db"))
+	ctx := t.Context()
+	pack := widgetPackage(t, firstCommit, "0.1.0")
+	requireOK(t, report(t, s, "current", fmt.Sprintf(`{"schema":1,"generated":"2026-12-14T00:00:00Z","recommended":[],"addons":[{"source":%q,"tag":"v0.1.0","commit":%q,"sha256":%q,"published":"2026-12-14","manifest":%s}]}`, pack.GitLink, pack.Commit, pack.Sha256, pack.Manifest)))
+	add := func(p ...*web.AddonPackage) (*web.AddAddonResponse, error) {
+		got, err := s.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: "my-widget", Packages: p}))
+		if err != nil {
+			return nil, err
+		}
+		return got.Msg, nil
+	}
+	got, err := add()
+	requireOK(t, err)
+	if len(got.Needed) != 1 || got.Needed[0].Commit != firstCommit || got.Needed[0].Sha256 != pack.Sha256 || got.Needed[0].GitLink != widgetLink {
+		t.Fatal(got)
+	}
+	other := proto.CloneOf(pack)
+	other.Commit = secondCommit
+	if got, err = add(other); err != nil || len(got.Needed) != 1 {
+		t.Fatal("another revision was accepted", got, err)
+	}
+	changed := proto.CloneOf(pack)
+	changed.Manifest = []byte(strings.Replace(string(pack.Manifest), `"schema": 1`, `"schema": 1, "needs": []`, 1))
+	if _, err = add(changed); err == nil {
+		t.Fatal("a changed manifest was accepted under the reviewed pin")
+	}
+	if catalogFor(t, s).find("my-widget").Installed != nil {
+		t.Fatal("a refused package was installed")
+	}
+	got, err = add(pack)
+	requireOK(t, err)
+	if i := catalogFor(t, s).find("my-widget").Installed; len(got.Needed) != 0 || i.GetEffective() != "on" || i.GetRevision() != firstCommit {
+		t.Fatal(got, i)
+	}
+}
+
+// A newer Git revision waits as an offer, and the approved one stays in use.
+func TestGitPackageOffersItsNewRevision(t *testing.T) {
+	t.Parallel()
+	s := openCatalog(t, filepath.Join(t.TempDir(), "local.db"))
+	ctx := t.Context()
+	for _, p := range []*web.AddonPackage{
+		{GitLink: "https://example.test/a/b", Commit: firstCommit, Sha256: strings.Repeat("a", 64), Manifest: widgetPackage(t, firstCommit, "0.1.0").Manifest},
+		{GitLink: widgetLink, Commit: "HEAD", Sha256: strings.Repeat("a", 64), Manifest: widgetPackage(t, firstCommit, "0.1.0").Manifest},
+		{GitLink: widgetLink, Commit: firstCommit, Sha256: strings.Repeat("a", 64), Manifest: []byte("{}")},
+	} {
+		if _, err := s.AddAddonFromSource(ctx, connect.NewRequest(&web.AddAddonFromSourceRequest{Package: p})); err == nil {
+			t.Fatal("accepted", p)
+		}
+	}
+	added, err := s.AddAddonFromSource(ctx, connect.NewRequest(&web.AddAddonFromSourceRequest{Package: widgetPackage(t, firstCommit, "0.1.0")}))
+	requireOK(t, err)
+	id := added.Msg.Id
+	_, err = s.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: id, Approve: &added.Msg.Staged.Digest}))
+	requireOK(t, err)
+	elsewhere := widgetPackage(t, secondCommit, "0.3.0")
+	elsewhere.GitLink = "https://github.com/someone/widget"
+	requireOK(t, report(t, s, "off", "", widgetPackage(t, secondCommit, "0.2.0"), elsewhere))
+	a := catalogFor(t, s).find(id)
+	if a.Manifest.Version != "0.1.0" || a.Installed.GetRevision() != firstCommit || a.Offer.GetVersion() != "0.2.0" || a.Offer.GetRevision() != secondCommit {
+		t.Fatal("the new revision replaced the approved one", a)
+	}
+	_, err = s.UpdateAddon(ctx, connect.NewRequest(&web.UpdateAddonRequest{Id: id}))
+	requireOK(t, err)
+	a = catalogFor(t, s).find(id)
+	if a.Manifest.Version != "0.2.0" || a.Installed.GetRevision() != secondCommit || a.Offer != nil {
+		t.Fatal(a)
 	}
 }
 

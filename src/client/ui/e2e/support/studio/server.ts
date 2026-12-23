@@ -163,6 +163,21 @@ export async function goTo(page: Page, path: string): Promise<void> {
   await page.evaluate((path) => { location.hash = path; }, path);
 }
 
+/** The part of the desktop that holds the community switch and downloads packages. */
+export async function desktopAddons(page: Page, options: { on: boolean; reason?: string } = { on: true }): Promise<void> {
+  await page.addInitScript((initial) => {
+    // The desktop keeps the choice outside the page, so a reload finds it again.
+    const saved = () => JSON.parse(sessionStorage.getItem('test:community') ?? 'null') ?? initial;
+    window.studioAddons = { async command(action, value) {
+      if (action === 'status') return saved();
+      if (action === 'set') { sessionStorage.setItem('test:community', JSON.stringify({ on: value })); return saved(); }
+      if (action === 'list') return { state: 'current', list: '{}' };
+      if (action === 'package') return { gitLink: (value as { gitLink: string }).gitLink, commit: '1'.repeat(40), sha256: 'a'.repeat(64), manifest: '{}' };
+      return {};
+    } };
+  }, options);
+}
+
 /** The interface beside one test server. `make` returns the records of the test. */
 export function studioTest(make: () => StudioServer) {
   return test.extend<{ studio: StudioSite }>({
@@ -175,6 +190,7 @@ export function studioTest(make: () => StudioServer) {
           const allowed = new Set([web.origin, peer.origin]);
           await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
           await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+          await desktopAddons(page);
           await use({ origin: web.origin, address: peer.origin, server });
         } finally {
           await peer.stop();

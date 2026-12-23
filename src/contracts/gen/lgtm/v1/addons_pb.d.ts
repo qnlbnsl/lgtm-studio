@@ -200,6 +200,13 @@ export declare type AddonOffer = Message<"lgtm.v1.AddonOffer"> & {
    * @generated from field: bool asks_for_more = 3;
    */
   asksForMore: boolean;
+
+  /**
+   * The Git commit of the offered package.
+   *
+   * @generated from field: optional string revision = 4;
+   */
+  revision?: string | undefined;
 };
 
 /**
@@ -303,6 +310,13 @@ export declare type Installation = Message<"lgtm.v1.Installation"> & {
    * @generated from field: lgtm.v1.Staged staged = 12;
    */
   staged?: Staged | undefined;
+
+  /**
+   * The Git commit of the installed package.
+   *
+   * @generated from field: optional string revision = 13;
+   */
+  revision?: string | undefined;
 };
 
 /**
@@ -540,6 +554,11 @@ export declare type AddAddonRequest = Message<"lgtm.v1.AddAddonRequest"> & {
    * @generated from field: optional string approve = 2;
    */
   approve?: string | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.v1.AddonPackage packages = 3;
+   */
+  packages: AddonPackage[];
 };
 
 /**
@@ -556,6 +575,13 @@ export declare type AddAddonResponse = Message<"lgtm.v1.AddAddonResponse"> & {
    * @generated from field: lgtm.v1.Staged staged = 1;
    */
   staged?: Staged | undefined;
+
+  /**
+   * The call changed nothing and needs these packages.
+   *
+   * @generated from field: repeated lgtm.v1.AddonPin needed = 2;
+   */
+  needed: AddonPin[];
 };
 
 /**
@@ -569,9 +595,9 @@ export declare const AddAddonResponseSchema: GenMessage<AddAddonResponse>;
  */
 export declare type AddAddonFromSourceRequest = Message<"lgtm.v1.AddAddonFromSourceRequest"> & {
   /**
-   * @generated from field: optional string git_link = 1;
+   * @generated from field: lgtm.v1.AddonPackage package = 1;
    */
-  gitLink?: string | undefined;
+  package?: AddonPackage | undefined;
 
   /**
    * @generated from field: optional string machine_id = 2;
@@ -683,6 +709,11 @@ export declare type SetAddonOnRequest = Message<"lgtm.v1.SetAddonOnRequest"> & {
    * @generated from field: optional string approve = 4;
    */
   approve?: string | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.v1.AddonPackage packages = 5;
+   */
+  packages: AddonPackage[];
 };
 
 /**
@@ -699,6 +730,11 @@ export declare type SetAddonOnResponse = Message<"lgtm.v1.SetAddonOnResponse"> &
    * @generated from field: lgtm.v1.Staged staged = 1;
    */
   staged?: Staged | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.v1.AddonPin needed = 2;
+   */
+  needed: AddonPin[];
 };
 
 /**
@@ -771,28 +807,111 @@ export declare type RemoveAddonKeyResponse = Message<"lgtm.v1.RemoveAddonKeyResp
 export declare const RemoveAddonKeyResponseSchema: GenMessage<RemoveAddonKeyResponse>;
 
 /**
- * @generated from message lgtm.v1.CheckForAddonUpdatesRequest
+ * The desktop reads the public add-on list and the Git sources of installed add-ons.
+ *
+ * @generated from message lgtm.v1.ReportAddonCatalogRequest
  */
-export declare type CheckForAddonUpdatesRequest = Message<"lgtm.v1.CheckForAddonUpdatesRequest"> & {
+export declare type ReportAddonCatalogRequest = Message<"lgtm.v1.ReportAddonCatalogRequest"> & {
+  /**
+   * current, missing, or off.
+   *
+   * @generated from field: string state = 1;
+   */
+  state: string;
+
+  /**
+   * The exact list, when it is current.
+   *
+   * @generated from field: bytes list = 2;
+   */
+  list: Uint8Array;
+
+  /**
+   * @generated from field: repeated lgtm.v1.AddonPackage packages = 3;
+   */
+  packages: AddonPackage[];
 };
 
 /**
- * Describes the message lgtm.v1.CheckForAddonUpdatesRequest.
- * Use `create(CheckForAddonUpdatesRequestSchema)` to create a new message.
+ * Describes the message lgtm.v1.ReportAddonCatalogRequest.
+ * Use `create(ReportAddonCatalogRequestSchema)` to create a new message.
  */
-export declare const CheckForAddonUpdatesRequestSchema: GenMessage<CheckForAddonUpdatesRequest>;
+export declare const ReportAddonCatalogRequestSchema: GenMessage<ReportAddonCatalogRequest>;
 
 /**
- * @generated from message lgtm.v1.CheckForAddonUpdatesResponse
+ * @generated from message lgtm.v1.ReportAddonCatalogResponse
  */
-export declare type CheckForAddonUpdatesResponse = Message<"lgtm.v1.CheckForAddonUpdatesResponse"> & {
+export declare type ReportAddonCatalogResponse = Message<"lgtm.v1.ReportAddonCatalogResponse"> & {
 };
 
 /**
- * Describes the message lgtm.v1.CheckForAddonUpdatesResponse.
- * Use `create(CheckForAddonUpdatesResponseSchema)` to create a new message.
+ * Describes the message lgtm.v1.ReportAddonCatalogResponse.
+ * Use `create(ReportAddonCatalogResponseSchema)` to create a new message.
  */
-export declare const CheckForAddonUpdatesResponseSchema: GenMessage<CheckForAddonUpdatesResponse>;
+export declare const ReportAddonCatalogResponseSchema: GenMessage<ReportAddonCatalogResponse>;
+
+/**
+ * A public package that the desktop downloaded and checked. The server never downloads a package.
+ *
+ * @generated from message lgtm.v1.AddonPackage
+ */
+export declare type AddonPackage = Message<"lgtm.v1.AddonPackage"> & {
+  /**
+   * @generated from field: string git_link = 1;
+   */
+  gitLink: string;
+
+  /**
+   * @generated from field: string commit = 2;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+
+  /**
+   * The exact addon.json of the package.
+   *
+   * @generated from field: bytes manifest = 4;
+   */
+  manifest: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.v1.AddonPackage.
+ * Use `create(AddonPackageSchema)` to create a new message.
+ */
+export declare const AddonPackageSchema: GenMessage<AddonPackage>;
+
+/**
+ * A reviewed revision that the desktop must download before the server turns the add-on on.
+ *
+ * @generated from message lgtm.v1.AddonPin
+ */
+export declare type AddonPin = Message<"lgtm.v1.AddonPin"> & {
+  /**
+   * @generated from field: string git_link = 1;
+   */
+  gitLink: string;
+
+  /**
+   * @generated from field: string commit = 2;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message lgtm.v1.AddonPin.
+ * Use `create(AddonPinSchema)` to create a new message.
+ */
+export declare const AddonPinSchema: GenMessage<AddonPin>;
 
 /**
  * @generated from message lgtm.v1.UpdateAddonRequest
@@ -807,6 +926,11 @@ export declare type UpdateAddonRequest = Message<"lgtm.v1.UpdateAddonRequest"> &
    * @generated from field: optional string approve = 2;
    */
   approve?: string | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.v1.AddonPackage packages = 3;
+   */
+  packages: AddonPackage[];
 };
 
 /**
@@ -823,6 +947,11 @@ export declare type UpdateAddonResponse = Message<"lgtm.v1.UpdateAddonResponse">
    * @generated from field: lgtm.v1.Staged staged = 1;
    */
   staged?: Staged | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.v1.AddonPin needed = 2;
+   */
+  needed: AddonPin[];
 };
 
 /**
@@ -2328,12 +2457,12 @@ export declare const AddonService: GenService<{
     output: typeof RemoveAddonKeyResponseSchema;
   },
   /**
-   * @generated from rpc lgtm.v1.AddonService.CheckForAddonUpdates
+   * @generated from rpc lgtm.v1.AddonService.ReportAddonCatalog
    */
-  checkForAddonUpdates: {
+  reportAddonCatalog: {
     methodKind: "unary";
-    input: typeof CheckForAddonUpdatesRequestSchema;
-    output: typeof CheckForAddonUpdatesResponseSchema;
+    input: typeof ReportAddonCatalogRequestSchema;
+    output: typeof ReportAddonCatalogResponseSchema;
   },
   /**
    * @generated from rpc lgtm.v1.AddonService.UpdateAddon
