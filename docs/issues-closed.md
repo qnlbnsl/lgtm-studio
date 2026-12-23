@@ -27172,3 +27172,12 @@ The worker did not ask, and handed its work back without a commit.
 What changed: the builder and the test writer may request a one-time approval for a single `git add` or `git commit` in their own worktree, when file permissions of the sandbox block it.
 A check never qualifies. They may not request a standing rule or a combined command, and they hand the task back when the approval is denied.
 A sprint keeps the instructions that it started with, so only a sprint planned after this change receives the new text.
+
+## 2563. No runner received the number of test workers that the server had planned
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a browser suite ran two files side by side, although the server had planned nineteen.
+The server copies each test command field by field before it saves it, and the copy left out `max_parallel`.
+Since 2026-12-19 every runner therefore used its own number: two for a browser or command suite, and every test slot for a Go suite.
+The limit by free memory had no effect on any suite.
+What changed: the copy keeps the number, and a test fails when the copy of a list, a part or a stop loses any field.
