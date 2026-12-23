@@ -106,12 +106,17 @@ func (s *Service) RequestRunnerInvitation(ctx context.Context, req *connect.Requ
 			return nil
 		}
 		latest, err := scanInvitation(tx.QueryRow(ctx, `
-SELECT `+invitationColumns+` FROM runner_invitations WHERE host_key = $1 ORDER BY id DESC LIMIT 1`, key))
+SELECT `+invitationColumns+` FROM runner_invitations WHERE host_key = $1 AND state <> 'replaced'`, key))
 		if err != nil && err != pgx.ErrNoRows {
 			return err
 		}
 		// A joined request without its machine has nothing left to say, so it counts as none.
 		if err == pgx.ErrNoRows || latest.state == "joined" || (req.Msg.GetAgain() && latest.state == "canceled") {
+			// The new request has a new id, so a late decision on the earlier one cannot reach it.
+			if _, err := tx.Exec(ctx, `
+UPDATE runner_invitations SET state = 'replaced' WHERE host_key = $1 AND state <> 'replaced'`, key); err != nil {
+				return err
+			}
 			latest, err = scanInvitation(tx.QueryRow(ctx, `
 INSERT INTO runner_invitations (id, host_key, host_name, state, requested_at)
 VALUES ($1, $2, $3, 'open', clock_timestamp()) RETURNING `+invitationColumns, id, key, name))
@@ -131,17 +136,15 @@ VALUES ($1, $2, $3, 'open', clock_timestamp()) RETURNING `+invitationColumns, id
 	return connect.NewResponse(reply), nil
 }
 
-// ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+// ListRunnerInvitations returns the current request of each computer that is open or canceled. A
 // computer that is a machine has none.
 func (s *Service) ListRunnerInvitations(ctx context.Context, _ *connect.Request[lgtmv1.ListRunnerInvitationsRequest]) (*connect.Response[lgtmv1.ListRunnerInvitationsResponse], error) {
 	reply := &lgtmv1.ListRunnerInvitationsResponse{}
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
 SELECT `+invitationColumns+` FROM runner_invitations AS i
-WHERE state <> 'joined' AND NOT EXISTS (
-    SELECT 1 FROM runner_invitations AS later WHERE later.host_key = i.host_key AND later.id > i.id)
-  AND NOT EXISTS (SELECT 1 FROM machines WHERE machines.host_key = i.host_key)
-ORDER BY id`)
+WHERE state IN ('open', 'canceled') AND NOT EXISTS (SELECT 1 FROM machines WHERE machines.host_key = i.host_key)
+ORDER BY requested_at, id`)
 		if err != nil {
 			return err
 		}
@@ -237,7 +240,7 @@ UPDATE runner_invitations SET token_id = $2, name = $3, runs_agents = $4, runs_t
 func (s *Service) CancelRunnerInvitation(ctx context.Context, req *connect.Request[lgtmv1.CancelRunnerInvitationRequest]) (*connect.Response[lgtmv1.CancelRunnerInvitationResponse], error) {
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		i, err := lockInvitation(ctx, tx, req.Msg.GetId())
-		if err != nil || i.state == "canceled" {
+		if err != nil || i.state == "canceled" || i.state == "replaced" {
 			return err
 		}
 		if i.state == "joined" {

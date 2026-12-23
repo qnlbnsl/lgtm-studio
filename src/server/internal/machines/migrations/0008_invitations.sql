@@ -10,7 +10,7 @@ CREATE TABLE runner_invitations (
     id text PRIMARY KEY,
     host_key bytea NOT NULL REFERENCES runner_hosts (host_key),
     host_name text NOT NULL CHECK (octet_length(host_name) <= 255),
-    state text NOT NULL CHECK (state IN ('open', 'canceled', 'joined')),
+    state text NOT NULL CHECK (state IN ('open', 'canceled', 'joined', 'replaced')),
     requested_at timestamptz NOT NULL,
     canceled_at timestamptz,
     token_id text NOT NULL DEFAULT '',
@@ -18,4 +18,5 @@ CREATE TABLE runner_invitations (
     runs_agents boolean NOT NULL DEFAULT false,
     runs_tests boolean NOT NULL DEFAULT false,
     machine_id text NOT NULL DEFAULT '');
-CREATE INDEX runner_invitations_host ON runner_invitations (host_key, id);
+-- A computer has one current request. A new one replaces it.
+CREATE UNIQUE INDEX runner_invitations_current ON runner_invitations (host_key) WHERE state <> 'replaced';

@@ -1,6 +1,7 @@
 package machines_test
 
 import (
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 type inviteEnv struct {
@@ -366,5 +368,63 @@ func TestSimultaneousDecisionsOnOneComputer(t *testing.T) {
 		if n := len(e.list(t)); n != 0 {
 			t.Fatalf("round %d: %d requests are listed beside the machine, want none", round, n)
 		}
+	}
+}
+
+// Two identifiers of one millisecond sort in any order, so the current request never depends on them.
+func TestNewRequestReplacesTheCanceledOne(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	first := e.request(t, keyOf(1), false).GetInvitation().GetId()
+	if err := e.cancel(t, first); err != nil {
+		t.Fatal(err)
+	}
+	open := e.request(t, keyOf(1), true).GetInvitation().GetId()
+	higher := open[:14] + "7fff-bfff-ffffffffffff"
+	if _, err := e.obs.Exec(t.Context(), `UPDATE runner_invitations SET id = $1 WHERE id = $2`, higher, first); err != nil {
+		t.Fatal(err)
+	}
+	// A late decision on the replaced request leaves the current one open.
+	if _, err := e.approve(t, higher, "Desk"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("approving the replaced request gives %v", err)
+	}
+	if err := e.cancel(t, higher); err != nil {
+		t.Errorf("canceling the replaced request gives %v", err)
+	}
+	e.requireCurrent(t, keyOf(1), open)
+}
+
+func TestNewRequestReplacesTheCanceledOneInSQLite(t *testing.T) {
+	t.Parallel()
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "machines.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), machines.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	e := &inviteEnv{service: machines.NewService(db, nil, nil, nil)}
+	id := e.request(t, keyOf(1), false).GetInvitation().GetId()
+	// Enough rounds for identifiers of one millisecond in both orders.
+	for range 60 {
+		if err := e.cancel(t, id); err != nil {
+			t.Fatal(err)
+		}
+		id = e.request(t, keyOf(1), true).GetInvitation().GetId()
+		e.requireCurrent(t, keyOf(1), id)
+	}
+}
+
+// requireCurrent checks that both ways to read the requests of a computer give one open request.
+func (e *inviteEnv) requireCurrent(t *testing.T, host []byte, id string) {
+	t.Helper()
+	for _, again := range []bool{false, true} {
+		if got := e.request(t, host, again).GetInvitation(); got.GetId() != id || got.GetState() != lgtmv1.RunnerInvitationState_RUNNER_INVITATION_STATE_OPEN {
+			t.Fatalf("a request with again=%t answers %v, want the open request %s", again, got, id)
+		}
+	}
+	if listed := e.list(t); len(listed) != 1 || listed[0].GetId() != id {
+		t.Fatalf("the list holds %v, want the open request %s alone", listed, id)
 	}
 }
