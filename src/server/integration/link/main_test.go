@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 // Keep the default for work outside a stack, including builds of stand-ins.
@@ -15,6 +17,7 @@ import (
 const pairedParallel = 4
 
 func TestMain(m *testing.M) {
+	runnertest.ServeSandboxProbe()
 	flag.Parse()
 	explicit := false
 	flag.Visit(func(f *flag.Flag) {

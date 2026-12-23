@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 )
 
 // errNoAdapterArchive refuses every adapter download of a runner in a test.
@@ -79,4 +81,14 @@ func Run(ctx context.Context, opts Options) int {
 // test that started agents calls it after its runner stopped.
 func EndAgents(stateDir string) int {
 	return agents.EndAgentsMain(stateDir)
+}
+
+// ServeSandboxProbe ends the process with the sandbox check when the arguments name that role.
+// The check starts the runner's own program again. In a test that program is the test binary,
+// which without this call runs its whole suite inside the sandbox until the check times out.
+// A TestMain calls it before anything else.
+func ServeSandboxProbe() {
+	if len(os.Args) >= 2 && os.Args[1] == sandbox.ProbeRole {
+		os.Exit(sandbox.ProbeMain(os.Args[2:]))
+	}
 }
