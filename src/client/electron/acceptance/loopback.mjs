@@ -84,6 +84,9 @@ async function run() {
   const page = win.webContents;
   const evaluate = code => page.executeJavaScript(code, true);
 
+  // The page cannot rename the window that names its server.
+  await evaluate(`document.title = 'Spoofed'; new Promise(resolve => setTimeout(resolve, 100))`);
+  assert.equal(win.getTitle(), 'LGTM Studio · ' + origin);
   assert.match(page.getURL(), /^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.deepEqual(await evaluate('[isSecureContext, typeof navigator.mediaDevices.getUserMedia, window.studioServer.host]'),
     [true, 'function', new URL(origin).host]);

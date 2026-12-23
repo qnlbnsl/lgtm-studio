@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { guardStudioNavigation } from './navigation.mjs';
 import { needsLoopback, openLoopback } from './loopback.mjs';
 import { checkContract } from './contract.mjs';
+import { limitLocalCookie } from './local-sessions.mjs';
 
 // A server's website and its session cookie must share an origin. Connected
 // windows get neither the Personal partition nor the Personal preload.
@@ -46,6 +47,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
         // The server names its own host in what it hands the page. Those requests go to its loopback ports.
         bridge.route(isolated);
       }
+      limitLocalCookie(isolated.webRequest, page);
       window = new BrowserWindow({
         title: 'LGTM Studio · ' + target.origin, width: 1440, height: 900, show: false,
         webPreferences: { session: isolated, preload: join(import.meta.dirname, 'connected-browser.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false,
@@ -54,11 +56,11 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
       });
       const child = window.webContents;
       attachMicrophone(child);
-      const guard = contents => contents.on('page-title-updated', event => event.preventDefault());
-      guard(child);
+      const guard = win => win.on('page-title-updated', event => event.preventDefault());
+      guard(window);
       attachBrowser(window, matches, target, bridge?.owns);
       bridge?.frames(child);
-      guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => { guard(popup.webContents); bridge?.frames(popup.webContents); } });
+      guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => { guard(popup); bridge?.frames(popup.webContents); } });
       window.once('closed', () => {
         if (remote === window) {
           remote = undefined;

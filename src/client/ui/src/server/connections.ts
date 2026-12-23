@@ -107,6 +107,9 @@ export function githubWebAddress(address: string): string | undefined {
   return undefined;
 }
 
+/** The window that GitHub's pages open in. The desktop gives them one of their own, which shares the session. */
+export const githubWindow = () => window.studioBrowser ? 'studio-github' : '_self';
+
 /** Starts the server's manifest flow for the owner's account or an organization. */
 export function startGitHubApp(scope: SessionScope, organization: string | undefined, signal: AbortSignal) {
   return call(scope, () => connections(scope).startGitHubApp({ organization }, { signal: AbortSignal.any([scope.signal, signal]) }));

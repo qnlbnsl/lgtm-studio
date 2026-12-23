@@ -43,7 +43,7 @@ import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy'
 import { choiceSignedIn, suggestSignInName } from '../server/harness-signin';
 import {
   authorizeGitHubApp, connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, githubRepositoryOwner,
-  githubWebAddress, listGitHubAccounts, QUERY_BYTES, readGitHubConnections, searchGitHub, startGitHubApp, TOKEN_BYTES,
+  githubWebAddress, githubWindow, listGitHubAccounts, QUERY_BYTES, readGitHubConnections, searchGitHub, startGitHubApp, TOKEN_BYTES,
   type GitHubAccountRow, type GitHubConnections, type GitHubRepositoryRow,
 } from '../server/connections';
 import { LINK_BYTES, repoTracking, setUpRepository, trackRepository, untrackRepository } from '../server/repositories';
@@ -3207,6 +3207,7 @@ function ConnectGitHubDialog({ scope, signal, onClose, onConnected }: {
         const action = githubWebAddress(postAddress);
         if (!action || !manifest) throw new Error(tx('service.connections.invalid_github_address'));
         manifestForm.current.action = action;
+        manifestForm.current.target = githubWindow();
         manifestField.current.value = manifest;
         manifestForm.current.submit();
       }
@@ -3322,7 +3323,7 @@ function RealConnections({ s }: ScreenProps) {
       if (!current()) return;
       const target = githubWebAddress(address);
       if (!target) throw new Error(tx('service.connections.invalid_github_address'));
-      window.location.assign(target);
+      window.open(target, githubWindow());
     } catch (e) {
       if (current()) act.toast(actionText(e), 'error');
     } finally {

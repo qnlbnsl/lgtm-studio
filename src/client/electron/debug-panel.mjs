@@ -170,7 +170,7 @@ export function debugPanel({ app, session, BrowserWindow, dialog, settings, ownA
     nativeSecrets.add(value);
     if (enabled()) shipping.register(value);
   }
-  return { attach, registerSecret, service(kind, line, stream) {
+  return { attach, release: win => shipping.release(win), registerSecret, service(kind, line, stream) {
     if (!enabled()) return;
     const event = serviceEvent(line);
     if (event) shipping.record(kind, event.message, event.level, stream);

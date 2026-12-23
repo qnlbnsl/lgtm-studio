@@ -133,7 +133,7 @@ function createWindow(show, launch) {
   tray.track(win);
   const contents = win.webContents;
   guardStudioNavigation(contents, {
-    ownAddress, shell, retry: () => loadStudio(win),
+    ownAddress, shell, retry: () => loadStudio(win), release: child => debug.release(child),
     attachPopup(child) {
       debug.attach(child);
       loopback?.frames(child.webContents);
@@ -284,7 +284,7 @@ async function start() {
     contents.on('will-prevent-unload', event => { if (stopping.signal.aborted) event.preventDefault(); });
   });
   await ses.clearCache();
-  if (settings.profile === 'local') limitLocalCookie(ses.webRequest, settings.url);
+  limitLocalCookie(ses.webRequest, settings.url);
   let verifyLocal;
   loading = await openLaunch();
   tray.track(loading);

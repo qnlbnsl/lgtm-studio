@@ -23,7 +23,7 @@ try {
   const path=join(copy,'src/client',part,name);
   let text=await readFile(path,'utf8');
   text=text.replace(/^import \{ installDebugShipping \} from .*;\n/m,'').replace(/^installDebugShipping\(.*\);\n/m,'');
-  if(part==='electron') text=text.replace(/^import \{ debugPanel \} from .*;\n/m,'').replace(/^    debug = debugPanel\(.*\);$/m,'    debug = { attach() {}, registerSecret() {}, service() {} };');
+  if(part==='electron') text=text.replace(/^import \{ debugPanel \} from .*;\n/m,'').replace(/^    debug = debugPanel\(.*\);$/m,'    debug = { attach() {}, release() {}, registerSecret() {}, service() {} };');
   await writeFile(path,text);
  }
  await rm(join(copy,'src/client/electron/debug-shipping.mjs'));

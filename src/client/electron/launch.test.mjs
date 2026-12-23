@@ -204,10 +204,10 @@ test('the packaged interface signs in to a secure server that serves no website'
   const { launch, desktop, url } = await start(t, (req, res) => {
     seen.push([req.url, req.headers.host, req.headers.origin]);
     if (req.url.endsWith('/GetServer')) {
-      return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: /__Host-session=s/.test(req.headers.cookie ?? '') }));
+      return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: /__Host-lgtm_session=s/.test(req.headers.cookie ?? '') }));
     }
     if (req.url.endsWith('/SignIn')) {
-      return res.writeHead(200, { 'set-cookie': '__Host-session=s; Path=/; HttpOnly; Secure; SameSite=Strict' }).end('{"result":"SIGN_IN_RESULT_SIGNED_IN"}');
+      return res.writeHead(200, { 'set-cookie': '__Host-lgtm_session=s; Path=/; HttpOnly; Secure; SameSite=Strict' }).end('{"result":"SIGN_IN_RESULT_SIGNED_IN"}');
     }
     res.writeHead(404).end();
   }, false, '127.0.0.1', '<!doctype html><title>Studio</title><main id="app"><h1>Packaged Studio</h1></main>');
@@ -221,4 +221,51 @@ test('the packaged interface signs in to a secure server that serves no website'
   // Only calls of the service reached the server, each with the server's own address.
   assert.equal(seen.every(([path]) => path.startsWith('/lgtm.v1.')), true, JSON.stringify(seen));
   assert.deepEqual(seen.find(([path]) => path.endsWith('/SignIn')).slice(1), [server.host, server.origin]);
+});
+
+test('a GitHub App is created in a window of its own and its answer reaches the server signed in', async (t) => {
+  const github = [], callbacks = [];
+  const outside = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; }).on('end', () => {
+      github.push([req.method, req.url, body, req.headers.cookie]);
+      // GitHub returns to the server's public address, which is not the address of the window.
+      res.setHeader('content-type', 'text/html');
+      res.end(`<title>Spoofed</title><a href="https://studio.invalid/github/app/created?code=c&state=s">Create</a>`);
+    });
+  });
+  await new Promise((resolve) => outside.listen(0, '127.0.0.1', resolve));
+  t.after(() => outside.close());
+  const { launch, desktop } = await start(t, (req, res) => {
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT }));
+    if (req.url.endsWith('/SignIn')) {
+      return res.writeHead(200, { 'set-cookie': '__Host-lgtm_session=s; Path=/; HttpOnly; Secure; SameSite=Strict' }).end('{"result":"SIGN_IN_RESULT_SIGNED_IN"}');
+    }
+    if (req.url.startsWith('/github/app/')) {
+      callbacks.push([req.url, req.headers.cookie]);
+      return res.writeHead(303, { location: '/settings?section=connections&github_app_error=none' }).end();
+    }
+    res.writeHead(404).end();
+  }, false, '127.0.0.1', `<!doctype html><title>Studio</title><main id="app"><h1>Studio</h1></main>
+    <form method="post" target="studio-github" action="http://127.0.0.1:${outside.address().port}/settings/apps/new?state=s">
+    <input type="hidden" name="manifest" value="the manifest"></form>`);
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  const origin = new URL(site.url()).origin;
+  const opened = desktop.waitForEvent('window');
+  await site.evaluate(() => document.querySelector('form').submit());
+  const window = await opened;
+  await window.getByText('Create').waitFor();
+  assert.deepEqual(github, [['POST', '/settings/apps/new?state=s', 'manifest=the+manifest', undefined]]);
+  assert.deepEqual(await window.evaluate(() => Object.keys(globalThis).filter((key) => key.startsWith('studio'))), []);
+  const titles = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()));
+  assert.ok(titles.includes(`http://127.0.0.1:${outside.address().port}`), titles.join());
+
+  const closed = window.waitForEvent('close');
+  await window.getByText('Create').click({ noWaitAfter: true });
+  await closed;
+  await site.waitForURL(origin + '/#/settings?section=connections&github_app_error=none');
+  await site.locator('h1', { hasText: 'Studio' }).waitFor();
+  assert.deepEqual(callbacks, [['/github/app/created?code=c&state=s', '__Host-lgtm_session=s']]);
+  assert.equal(desktop.windows().length, 1);
 });

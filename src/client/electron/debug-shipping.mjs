@@ -83,6 +83,9 @@ export function boundedInput(pipe, generation) {
   };
 }
 
+// Settings can install the shipping again, and a released window stays released.
+const released = new WeakSet();
+
 export function installDebugShipping({ app, BrowserWindow, session, settings = {}, argv = process.argv, env = process.env, spawnHelper = spawn, config: requested, nativeSecrets = [], onView, onPairingError }) {
   // The desktop normally owns the lock before installing the optional helper.
   if (!app.hasSingleInstanceLock?.() && app.requestSingleInstanceLock && !app.requestSingleInstanceLock()) { app.exit(0);return () => {}; }
@@ -105,7 +108,7 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
     const title = requested && config ? `LGTM Studio — Debug · ${config.destination || 'Local'} · ${error ? 'Unavailable' : status}` : `LGTM Studio — ${state()}`;
     for (const win of windows.keys()) if (!win.isDestroyed()) win.setTitle(title);
   };
-  const listeners = [];
+  const listeners = [], detachers = new WeakMap();
   const listen = (object, name, fn, group = listeners) => { object.on(name, fn); group.push(() => object.removeListener(name, fn)); };
   listen(app, 'second-instance', () => { secondary = true; update(); });
   const capture = (component, processID, message, level, stream) => {
@@ -255,6 +258,7 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
   // The window is created immediately. Helper setup and resolution run later.
   if (config) app.whenReady().then(() => setImmediate(setup));
   const attach = win => {
+    if (released.has(win)) return;
     const cleanup = [];
     const track = (object, name, fn) => listen(object, name, fn, cleanup);
     const detach = () => {
@@ -265,6 +269,7 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
     const contents = win.webContents;
     if (contents.session && contents.session !== session?.defaultSession) return;
     listeners.push(detach);
+    detachers.set(win, detach);
     let rendererProcess = id();
     windows.set(win, rendererProcess);
     if (config && !requested) {
@@ -330,7 +335,9 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
   // Preserve the display flag for the original command-line launcher.
   const url = value => { const result = new URL(value); if (config) result.searchParams.set('lgtmDesktopDebug', 'on'); return result; };
   const processes = { desktop: mainProcess, server: id(), client: id(), renderer: id() };
-  return Object.assign(dispose, { dispose, state, url, sessionID, register,
+  return Object.assign(dispose, { dispose,
+    // A window that shows another site keeps its own title, and nothing of it is recorded.
+    release(win) { released.add(win); if (windows.has(win)) { detachers.get(win)(); } }, state, url, sessionID, register,
     destination: config?.destination || '',
     status: () => ({ status, error, drops: Object.values(stats.Drops || {}).reduce((n, d) => n + d.fragments, 0) + (input?.losses().chunks || 0) }),
     record(component, message, level = 'info', stream = 'stdout') {

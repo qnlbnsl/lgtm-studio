@@ -13,7 +13,7 @@ function fixture(available = true, media = {}, server = 'https://studio.example.
   const isolated = {
     setPermissionCheckHandler(handler) { this.check = handler; }, setPermissionRequestHandler() {},
     async clearData() {},
-    webRequest: { onBeforeRequest(filter, handler) { isolated.redirect = url => new Promise(answer => handler({ url }, answer)); } },
+    webRequest: { onBeforeSendHeaders(handler) { isolated.headers = handler; }, onBeforeRequest(filter, handler) { isolated.redirect = url => new Promise(answer => handler({ url }, answer)); } },
     async fetch(url, options) {
       fetches++;
       assert.equal(url, server + '/lgtm.v1.SessionService/GetServer');
@@ -187,6 +187,10 @@ test('the packaged interface opens a secure server from loopback', async t => {
   t.after(() => f.child().destroy());
   assert.match(f.child().url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.equal(f.child().title, 'LGTM Studio · https://studio.example.org');
+  const cookie = url => { let sent; f.isolated.headers({ url, requestHeaders: { Cookie: '__Host-lgtm_session=s; theme=dark' } }, ({ requestHeaders }) => { sent = requestHeaders.Cookie; }); return sent; };
+  assert.equal(cookie(f.child().url + 'lgtm.v1.SessionService/GetServer'), '__Host-lgtm_session=s; theme=dark');
+  assert.equal(cookie(f.child().url.replace('http', 'ws') + 'lgtm.v1.Voice/Call'), '__Host-lgtm_session=s; theme=dark');
+  assert.equal(cookie('http://127.0.0.1:1/'), 'theme=dark');
   assert.deepEqual(f.child().preferences.additionalArguments, ['--studio-server=studio.example.org']);
 });
 
