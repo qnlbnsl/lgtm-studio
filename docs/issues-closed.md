@@ -27115,3 +27115,20 @@ The context of the start command could end a moment before the context of the ru
 In that moment the start took the stop for a failure, and told the keeper to end the agent.
 Now the start checks both contexts.
 The check ends the context of the command first in every run.
+
+## 2553. A Codex agent in Studio's sandbox could not run a command
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: the runner named the agent's folder of attached files as an additional directory of the Codex session.
+Codex treats an additional directory as one to write, and its own sandbox tried to make a `.git` folder in it.
+The runner's sandbox shows that folder read-only, so every command failed with "Read-only file system".
+This affected the permission level Automatic review on Linux. File changes and Studio's own tools still worked.
+What changed: a Codex session no longer names that folder. Codex can read it without that.
+
+## 2554. The refusal of a reviewer named the wrong reason
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a lead started a reviewer to look at a fault before any work was submitted, once without a task and once on a task for a builder.
+Studio refused both, which is correct. It answered that the model assignment was stale, and then that the complexity must be low, medium or high.
+The lead could not correct its call and stopped.
+What changed: each case has its own sentence, which names the role to use.

@@ -238,7 +238,7 @@ func sprintFiveInstructions(digest []byte) string {
 // that the server offers tools to, the tool server lgtm with the rule that allows its tools. The
 // tool server is the runner's helper with the socket that the agent's keeper made, and the
 // adapter receives the start's ticket through the environment. A start with a worktree branch
-// opens its session in its worktree. Since stage 2, part 8, every session also names the agent's
+// opens its session in its worktree. Since stage 2, part 8, every session except one of Codex also names the agent's
 // folder of attached files, attachments/<agent> in the runner's state folder, as its additional
 // directory. A script without a session/new expectation is unchanged.
 func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts runnertest.Options) []byte {
@@ -257,7 +257,9 @@ func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts runnert
 			continue
 		}
 		want := sprintFiveSessionNew(sprintFiveSessionFolder(params.CWD, start, opts), start)
-		want["additionalDirectories"] = []any{filepath.Join(opts.StateDir, "attachments", start.GetAgentId())}
+		if start.GetHarness() != "codex" {
+			want["additionalDirectories"] = []any{filepath.Join(opts.StateDir, "attachments", start.GetAgentId())}
+		}
 		if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 			var helper string
 			if opts.Runner != nil {

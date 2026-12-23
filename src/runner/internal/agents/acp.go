@@ -251,7 +251,7 @@ type acpSessionSetup struct {
 	// (context_use.go).
 	Context *contextReporter
 	// Attachments is the agent's folder of attached files, which the session names as an
-	// additional directory when it opens, resumes or loads, or "" (attachments.go).
+	// additional directory when it opens, resumes or loads, or "" (attachments.go). Codex needs none.
 	Attachments string
 	// RemoveCredits turns Claude Code's credit lines off for the session (harness_profile.go,
 	// claudeCreditSetting). Another harness has no such setting and is left as it is.
@@ -438,7 +438,9 @@ func (s *acpSession) sessionParams(directory string) any {
 
 // codexSessionParams are the parameters of a Codex session. A Codex session names no MCP server.
 // The server lgtm of a start with tools is in the adapter's CODEX_CONFIG, with the time limit of a
-// call (codexSessionConfig).
+// call (codexSessionConfig). It names no folder of attached files: Codex reads every visible file, and
+// it treats an additional directory as one to write. Its own sandbox then tries to make .git in that
+// folder, which the runner's sandbox shows read-only, and no command starts (issue 2553).
 func codexSessionParams(s *acpSession, directory string) map[string]any {
 	params := map[string]any{"cwd": directory, "mcpServers": []any{}}
 	if s.setup.Instructions != "" {
@@ -447,7 +449,6 @@ func codexSessionParams(s *acpSession, directory string) map[string]any {
 			"content": []map[string]string{{"type": "text", "text": s.setup.Instructions}},
 		}
 	}
-	s.addAttachmentsDirectory(params)
 	return params
 }
 
@@ -486,8 +487,8 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 }
 
 // addAttachmentsDirectory names the agent's folder of attached files as the session's additional
-// directory, so that the agent can read the files of its messages outside its worktree. Both pinned
-// adapters take the protocol's field additionalDirectories for a new, a resumed and a loaded session.
+// directory, so that the agent can read the files of its messages outside its worktree. The adapters
+// take the protocol's field additionalDirectories for a new, a resumed and a loaded session.
 func (s *acpSession) addAttachmentsDirectory(params map[string]any) {
 	if s.setup.Attachments != "" {
 		params["additionalDirectories"] = []string{s.setup.Attachments}

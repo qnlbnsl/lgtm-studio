@@ -435,7 +435,7 @@ func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 func TestGovernedReviewerRepair(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}, "gpt-6-luna": {"medium", "high"}}, "gpt-6.1-sol")
@@ -468,6 +468,21 @@ func TestGovernedReviewerRepair(t *testing.T) {
 	request.Role = v1.AgentRole_AGENT_ROLE_REVIEWER
 	request.Task = "Review the parser."
 	request.PermissionLevel = v1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	if _, err := f.start(t, request); !errors.Is(err, errWorkerReviewSubject) {
+		t.Fatalf("A reviewer without submitted work was refused with %v.", err)
+	}
+	project := storetest.Scalar[string](t, f.observer, "SELECT project_id FROM agents WHERE id = $1", request.LeadID)
+	sprint, observation := recordsID(t), recordsID(t)
+	storetest.Exec(t, f.observer, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES($1,$2,'repo',1,'Parser','Repair it.',1,'build',1,1,'{}','',decode(repeat('00',32),'hex'))`, sprint, project)
+	storetest.Exec(t, f.observer, `INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,work_area,complexity_reason,state,added_by_owner,files_changed)
+ VALUES($1,$2,$3,1,'Observe the parser','Look at it.',$4,'{}','{}','',$5,$6,'One screen.','queued',false,'{}')`,
+		observation, project, sprint, int32(linkv1.TaskKind_TASK_KIND_OTHER), int32(request.Complexity), int32(request.WorkArea))
+	request.TaskID = observation
+	if _, err := f.start(t, request); !errors.Is(err, errWorkerTaskRole) {
+		t.Fatalf("A reviewer of a task for a builder was refused with %v.", err)
+	}
+	request.TaskID = ""
 	request.ReviewedSubjectID = builder.Resolution.AssignmentId
 	first, err := f.start(t, request)
 	if err != nil {

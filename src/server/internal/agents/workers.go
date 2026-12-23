@@ -68,6 +68,8 @@ var (
 	errWorkerRole            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Choose explorer, builder, test writer, reviewer or team lead.")
 	errWorkerBoundary        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Use read_only_boundary only for an explorer or a scouting builder with read_only_scouting and no writes_code. For a reviewer, omit read_only_boundary and use permission_level read_only.")
 	errWorkerComplexity      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
+	errWorkerTaskRole        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role does not fit the kind of this task. A builder takes a build or other task, a test writer a tests task, and a reviewer a review task.")
+	errWorkerReviewSubject   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer needs submitted work: its review task, or the assignment of the reviewed worker in reviewed_subject_id. To look at something before work is submitted, start a builder with permission_level read_only.")
 	errWorkerTask            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
 	errWorkerEnded           = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has ended.")
@@ -400,7 +402,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if saved.Request.ProjectID != lead.projectID {
 				return StartedWorker{}, errWorkerChoice
 			}
-			if req.Key.Kind != saved.Request.Key.Kind || request.ComplexityReason != "" && request.ComplexityReason != saved.ComplexityReason || request.ReviewedSubjectID != "" && request.ReviewedSubjectID != saved.ReviewedSubjectID || request.ReadOnlyBoundary && !saved.Request.ReadOnly {
+			if req.Key.Kind != saved.Request.Key.Kind {
+				return StartedWorker{}, errWorkerTaskRole
+			}
+			if request.ComplexityReason != "" && request.ComplexityReason != saved.ComplexityReason || request.ReviewedSubjectID != "" && request.ReviewedSubjectID != saved.ReviewedSubjectID || request.ReadOnlyBoundary && !saved.Request.ReadOnly {
 				return StartedWorker{}, errWorkerComplexity
 			}
 			if len(request.RequiredCapabilities) > 0 {
@@ -423,6 +428,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return StartedWorker{}, errWorkerComplexity
 		}
 		if request.TaskID == "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			if request.ReviewedSubjectID == "" {
+				return StartedWorker{}, errWorkerReviewSubject
+			}
 			r.Request.ProjectID = lead.projectID
 			r.Request.ReviewedSubjectID = request.ReviewedSubjectID
 			if err = s.modelPolicy.ReviewContext(ctx, tx, &r.Request, ""); err != nil {

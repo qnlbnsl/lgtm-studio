@@ -275,7 +275,8 @@ func TestSweepAttachments(t *testing.T) {
 }
 
 // The agent's folder of attachments is an additional directory of every session that the runner
-// opens, resumes or loads, for both pinned harnesses (s2-extras-C2).
+// opens, resumes or loads (s2-extras-C2). Codex reads the folder without it, and would try to write
+// into it (issue 2553).
 func TestAttachmentsAdditionalDirectory(t *testing.T) {
 	t.Parallel()
 	const folder = "/state/attachments/" + attachmentAgent
@@ -284,6 +285,12 @@ func TestAttachmentsAdditionalDirectory(t *testing.T) {
 		params, ok := session.sessionParams("/work/checkout").(map[string]any)
 		if !ok {
 			t.Fatal("the session's parameters are not an object")
+		}
+		if _, named := params["additionalDirectories"]; harness == codexHarness {
+			if named {
+				t.Fatal("a Codex session names the folder of attached files as one to write")
+			}
+			continue
 		}
 		if got, _ := params["additionalDirectories"].([]string); len(got) != 1 || got[0] != folder {
 			t.Fatalf("the session of %q names the additional directories %v", harness, params["additionalDirectories"])
