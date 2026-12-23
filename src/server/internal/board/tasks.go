@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -384,7 +385,31 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'queued', $13,$14,$15
 		id, projectID, sprintID, number, spec.GetTitle(), spec.GetBrief(), int32(spec.GetKind()), nonNil(spec.GetFiles()),
 		nonNil(dependsOn), spec.GetDoneWhen(), int32(spec.GetComplexity()), emptyNil(spec.PlanSection),
 		byOwner, spec.GetWorkArea(), spec.GetComplexityReason(), capabilityNumbers(spec.RequiredCapabilities), emptyTaskID(spec.GetPairedAssignmentId()), spec.ReadOnlyBoundary, spec.WholeFlowReview, emptyTaskID(spec.ReviewedSubjectId))
-	return id, number, err
+	if err != nil {
+		return "", 0, err
+	}
+	return id, number, nameStatements(ctx, tx, id, spec.GetStatements())
+}
+
+// nameStatements keeps the statements that a task delivers. They must be statements of its sprint.
+func nameStatements(ctx context.Context, tx *store.Tx, taskID string, numbers []uint32) error {
+	if len(numbers) > maxSprintStatements {
+		return invalid("A task names at most 128 statements.")
+	}
+	for _, number := range numbers {
+		tag, err := tx.Exec(ctx, `
+INSERT INTO task_statements (task_id, number)
+SELECT t.id, e.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id JOIN end_result_statements e ON e.project_id = s.project_id
+WHERE t.id = $1 AND e.number = $2 AND e.number = ANY(s.statements) AND NOT e.removed AND NOT e.exclusion
+ON CONFLICT DO NOTHING`, taskID, int64(number))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return invalid(fmt.Sprintf("A task names each statement once, and only statements that its sprint delivers. E%d is not one of them.", number))
+		}
+	}
+	return nil
 }
 
 var errSprintDone = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The sprint is done, so it takes no new task.")
@@ -840,6 +865,9 @@ func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Age
 		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM worker_retirements WHERE agent_id=$1", worker.ID); err != nil {
+		return err
+	}
+	if err := recordWording(ctx, tx, task.ID); err != nil {
 		return err
 	}
 	if err := markReviewVendor(ctx, tx, task, worker); err != nil {

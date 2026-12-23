@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -500,12 +501,10 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if reason := completionHold(w, sprint.PhaseID, move.GetToPhaseId(), facts); reason != "" {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, reason)
 	}
-	if evidenceMove(w, sprint.PhaseID, move.GetToPhaseId()) {
-		if reason, err := sprintEvidence(ctx, tx, w, sprint.ID); err != nil {
-			return nil, err
-		} else if reason != "" {
-			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, reason)
-		}
+	if reason, err := evidenceHold(ctx, tx, w, sprint.ID, sprint.PhaseID, move.GetToPhaseId()); err != nil {
+		return nil, err
+	} else if reason != "" {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, reason)
 	}
 	phase := workflow.Phase(w, move.GetToPhaseId())
 	if b.mergeFixSprint != nil && move.GetGate() == workflow.GateFixUsersCannotSee &&
@@ -739,12 +738,10 @@ func (b *Board) ownerMoveSprint(ctx context.Context, tx *store.Tx, sprintID, toP
 	if reason := completionHold(w, sprint.PhaseID, toPhaseID, facts); reason != "" {
 		return "", ownerError{code: codeFailedPrecondition, sentence: reason}
 	}
-	if evidenceMove(w, sprint.PhaseID, toPhaseID) {
-		if reason, err := sprintEvidence(ctx, tx, w, sprint.ID); err != nil {
-			return "", err
-		} else if reason != "" {
-			return "", ownerError{code: codeFailedPrecondition, sentence: reason}
-		}
+	if reason, err := evidenceHold(ctx, tx, w, sprint.ID, sprint.PhaseID, toPhaseID); err != nil {
+		return "", err
+	} else if reason != "" {
+		return "", ownerError{code: codeFailedPrecondition, sentence: reason}
 	}
 	from, to := workflow.Phase(w, sprint.PhaseID), workflow.Phase(w, toPhaseID)
 	heading := "The owner moved sprint " + sprint.label() + ", " + sprint.Name + ", from " + phaseName(from, sprint.PhaseID) +
@@ -918,13 +915,16 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 			ProductReviewOpen:    holds[s.Id].productOpen,
 			StuckWaiting:         holds[s.Id].stuck,
 		})
-		if s.GetLane() != webv1.SprintLane_SPRINT_LANE_DONE && counts.GetDone() > 0 {
-			reason, err := sprintEvidence(ctx, q, w, s.Id)
-			if err != nil {
-				return nil, err
-			}
+		if s.GetLane() != webv1.SprintLane_SPRINT_LANE_DONE {
 			for _, move := range s.NextMoves {
-				if reason != "" && move.Met && evidenceMove(w, s.PhaseId, move.GetToPhaseId()) {
+				if !move.Met {
+					continue
+				}
+				reason, err := evidenceHold(ctx, q, w, s.Id, s.PhaseId, move.GetToPhaseId())
+				if err != nil {
+					return nil, err
+				}
+				if reason != "" {
 					move.Met, move.Sentence = false, reason
 				}
 			}
@@ -953,16 +953,18 @@ ORDER BY sprint_id, number`, ids)
 	return sprints, sprintChecks(ctx, q, sprints, results, imports)
 }
 
+// finalMove reports whether a move closes the review of a sprint or completes it.
+func finalMove(w *webv1.Workflow, from, to string) bool {
+	return workflow.Phase(w, to).GetLane() == webv1.SprintLane_SPRINT_LANE_DONE ||
+		slices.ContainsFunc(workflow.Moves(w, from, to), func(move *webv1.WorkflowMove) bool {
+			return move.GetGate() == workflow.GateReviewClosed
+		})
+}
+
 // The completion checks apply to the owner's moves too, even when the
 // workflow permits overriding an earlier scheduling gate.
 func completionHold(w *webv1.Workflow, from, to string, facts workflow.Facts) string {
-	final := workflow.Phase(w, to).GetLane() == webv1.SprintLane_SPRINT_LANE_DONE
-	for _, move := range workflow.Moves(w, from, to) {
-		if move.GetGate() == workflow.GateReviewClosed {
-			final = true
-		}
-	}
-	if final {
+	if finalMove(w, from, to) {
 		if met, sentence := workflow.Evaluate(workflow.GateReviewClosed, facts); !met {
 			return sentence
 		}

@@ -80,7 +80,7 @@ VALUES ('review','p','s',1,'Review','Check',3,'[]','[]','',1,'done',false,'["a.g
 			write(func(ctx context.Context, tx *store.Tx) error {
 				check := func(want string) error {
 					t.Helper()
-					reason, err := sprintEvidence(ctx, tx, workflow.Shipped().Workflow, "s")
+					reason, err := testEvidence(ctx, tx, workflow.Shipped().Workflow, "s")
 					if err == nil && (want == "" && reason != "" || !strings.Contains(reason, want)) {
 						t.Fatalf("want hold %q, got %q", want, reason)
 					}

@@ -2759,6 +2759,14 @@ export declare type TaskSpec = Message<"lgtm.link.v1.TaskSpec"> & {
    * @generated from field: bool whole_flow_review = 18;
    */
   wholeFlowReview: boolean;
+
+  /**
+   * The numbers of the statements that the task delivers, at most 128. They belong to its sprint.
+   * A task without them counts for a reworded statement only with all the sprint's unnamed work.
+   *
+   * @generated from field: repeated uint32 statements = 19;
+   */
+  statements: number[];
 };
 
 /**

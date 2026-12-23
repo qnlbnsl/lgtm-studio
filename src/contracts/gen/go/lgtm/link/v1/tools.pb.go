@@ -6761,8 +6761,11 @@ type TaskSpec struct {
 	ReadOnlyBoundary bool `protobuf:"varint,17,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
 	// A high-effort review of the completed flow across its actual authors.
 	WholeFlowReview bool `protobuf:"varint,18,opt,name=whole_flow_review,json=wholeFlowReview,proto3" json:"whole_flow_review,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The numbers of the statements that the task delivers, at most 128. They belong to its sprint.
+	// A task without them counts for a reworded statement only with all the sprint's unnamed work.
+	Statements    []uint32 `protobuf:"varint,19,rep,packed,name=statements,proto3" json:"statements,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TaskSpec) Reset() {
@@ -6912,6 +6915,13 @@ func (x *TaskSpec) GetWholeFlowReview() bool {
 		return x.WholeFlowReview
 	}
 	return false
+}
+
+func (x *TaskSpec) GetStatements() []uint32 {
+	if x != nil {
+		return x.Statements
+	}
+	return nil
 }
 
 // AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
@@ -16115,7 +16125,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\v_output_url\"[\n" +
 	"\x10MoveSprintResult\x12\x19\n" +
 	"\bphase_id\x18\x01 \x01(\tR\aphaseId\x12,\n" +
-	"\x04lane\x18\x02 \x01(\x0e2\x18.lgtm.link.v1.SprintLaneR\x04lane\"\x9c\x06\n" +
+	"\x04lane\x18\x02 \x01(\x0e2\x18.lgtm.link.v1.SprintLaneR\x04lane\"\xbc\x06\n" +
 	"\bTaskSpec\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x14\n" +
 	"\x05brief\x18\x02 \x01(\tR\x05brief\x12*\n" +
@@ -16137,7 +16147,10 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x14paired_assignment_id\x18\x0f \x01(\tR\x12pairedAssignmentId\x12.\n" +
 	"\x13reviewed_subject_id\x18\x10 \x01(\tR\x11reviewedSubjectId\x12,\n" +
 	"\x12read_only_boundary\x18\x11 \x01(\bR\x10readOnlyBoundary\x12*\n" +
-	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReviewB\x0f\n" +
+	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReview\x12\x1e\n" +
+	"\n" +
+	"statements\x18\x13 \x03(\rR\n" +
+	"statementsB\x0f\n" +
 	"\r_plan_sectionB\x10\n" +
 	"\x0e_tests_task_idJ\x04\b\a\x10\bR\x06points\"\\\n" +
 	"\x0fAddTasksRequest\x12\x1b\n" +

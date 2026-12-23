@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -130,22 +131,22 @@ FROM sprints s WHERE s.project_id=$1 ORDER BY s.number`, stage.ProjectID)
 		if s.Accepted == nil {
 			continue
 		}
-		current, err := ProductCandidate(ctx, q, s.ID)
-		if err != nil {
-			return "", err
-		}
-		if !bytes.Equal(current, s.Accepted) {
-			continue
-		}
 		w, err := workflow.Kept(ctx, q, s.Workflow)
 		if err != nil {
 			return "", err
 		}
-		if reason, err := sprintEvidence(ctx, q, w, s.ID); err != nil || reason != "" {
+		if reason, err := testEvidence(ctx, q, w, s.ID); err != nil || reason != "" {
 			return reason, err
 		}
+		// A later agreement takes credit only from the statements that it changed.
+		unanswered, err := unansweredStatements(ctx, q, s.ID)
+		if err != nil {
+			return "", err
+		}
 		for _, n := range s.Statements {
-			delete(required, int(n))
+			if !slices.Contains(unanswered, int(n)) {
+				delete(required, int(n))
+			}
 		}
 	}
 	first := 0

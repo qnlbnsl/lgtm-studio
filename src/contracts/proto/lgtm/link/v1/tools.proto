@@ -1036,6 +1036,9 @@ message TaskSpec {
   bool read_only_boundary = 17;
   // A high-effort review of the completed flow across its actual authors.
   bool whole_flow_review = 18;
+  // The numbers of the statements that the task delivers, at most 128. They belong to its sprint.
+  // A task without them counts for a reworded statement only with all the sprint's unnamed work.
+  repeated uint32 statements = 19;
 }
 
 // AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.

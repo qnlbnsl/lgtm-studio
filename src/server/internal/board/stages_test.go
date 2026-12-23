@@ -310,7 +310,11 @@ VALUES ('clean',1,1,$1,transaction_timestamp())`, candidate)
 		_, err = tx.Exec(ctx, `
 INSERT INTO tasks (id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner,series_id,round,verdict,completed_by_agent_id,summary)
 VALUES ('verdict','p1',$1,1,'Review','Review reports.',3,'{}','{}','',1,'done',false,'clean',1,1,'reviewer-1','I opened the report.')`, clean)
-		return err
+		if err != nil {
+			return err
+		}
+		// The reviewer received the current wording with the assignment.
+		return recordWording(ctx, tx, "verdict")
 	})
 	if err := f.leadMove(clean, "handover", false); err != nil {
 		t.Fatal(err)
@@ -344,6 +348,26 @@ VALUES ('accepted', 'p1', $1, 2, 5)`, waiting)
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO review_rounds (series_id, number, mode, candidate_sha256, closed_at)
 VALUES ('accepted',1,1,$1,transaction_timestamp())`, candidate)
+		return err
+	})
+	// The owner ended the review. That is no evidence for a sprint without work.
+	if sentence := gateRefusal(f.leadMove(waiting, "handover", false)); !strings.Contains(sentence, "E1") {
+		t.Fatalf("A review that ended without a verdict moved a sprint without work: %q", sentence)
+	}
+	f.write("Finish the work, then end its review", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO tasks (id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner)
+VALUES ('work','p1',$1,1,'Report','Show the report.',4,'{}','{}','',1,'done',false)`, waiting); err != nil {
+			return err
+		}
+		if err := recordWording(ctx, tx, "work"); err != nil {
+			return err
+		}
+		candidate, err := ProductCandidate(ctx, tx, waiting)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE review_rounds SET candidate_sha256 = $1 WHERE series_id = 'accepted'", candidate)
 		return err
 	})
 	if err := f.leadMove(waiting, "handover", false); err != nil {

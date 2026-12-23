@@ -1601,6 +1601,8 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"plan_section": text(256, "The section of the sprint's plan that the task builds."),
 			"tests_task_id": str("For a build task, the tests task of the same item: a task identifier, or #n for the n-th " +
 				"task of this call. The build task then depends on it, and the worker that wrote those tests never builds it."),
+			"statements": statements("The numbers of the end result's statements that the task delivers. Name them for work " +
+				"on a statement that changed after other tasks of the sprint were given out."),
 		}}
 	return []toolSchema{
 		{"plan_sprint", object("Plan a sprint of your project on the board. It enters the first sprint phase of the "+
