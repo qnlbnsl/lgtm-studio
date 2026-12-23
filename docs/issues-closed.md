@@ -27185,7 +27185,7 @@ What changed: the copy keeps the number, and a test fails when the copy of a lis
 ## 2564. A test could not start while another test deleted its temporary files
 
 Found on 2026-12-23 when Studio was used to change Studio. State: closed.
-What happened: 18 of 176 browser files failed with "openat tmp/...: no such file or directory", and none of their tests ran.
+What happened: 17 of 176 browser files failed with "openat tmp/...: no such file or directory", and none of their tests ran.
 Before each start the runner looks for environment files in the folder of the job, so that the sandbox can hide them.
 The tests of a job share a temporary folder, and the search stopped with an error when a name was deleted during it.
 It was rare with two files side by side and common with nineteen.
