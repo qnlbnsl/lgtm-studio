@@ -78,6 +78,11 @@ func walkEnvironment(ctx context.Context, mount Row, hide func(string) error) er
 		}
 	}
 	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		// Other work in the folder may delete a name after the scan has read it.
+		// Nothing is left to hide there.
+		if name != "." && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -90,6 +95,9 @@ func walkEnvironment(ctx context.Context, mount Row, hide func(string) error) er
 		// Masking one name cannot hide another hard link. Binding over a
 		// symbolic link could redirect the mount outside this directory.
 		info, err := root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

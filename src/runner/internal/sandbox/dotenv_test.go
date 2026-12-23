@@ -137,3 +137,37 @@ func TestDotenvRecheckOnNextStart(t *testing.T) {
 		t.Error("the next launch missed a new path")
 	}
 }
+
+// Tests that run side by side delete their temporary files while the next one starts. A name that
+// is gone holds nothing to hide. A folder that is gone as a whole still refuses the start.
+func TestDotenvScanSurvivesDeletedFiles(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a/.env", "a/.env.local", "b/deep/file", "c/.env"} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var hidden []string
+	err := walkEnvironment(t.Context(), Row{Target: root}, func(path string) error {
+		if len(hidden) == 0 {
+			// The scan has already read these names.
+			for _, name := range []string{"a/.env.local", "b"} {
+				if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+					return err
+				}
+			}
+		}
+		hidden = append(hidden, path)
+		return nil
+	})
+	if want := []string{filepath.Join(root, "a/.env"), filepath.Join(root, "c/.env")}; err != nil || !slices.Equal(hidden, want) {
+		t.Fatalf("The scan hid %v with error %v, want %v.", hidden, err, want)
+	}
+	if err := walkEnvironment(t.Context(), Row{Target: filepath.Join(root, "b")}, func(string) error { return nil }); err == nil {
+		t.Fatal("The scan accepted a folder that does not exist.")
+	}
+}
