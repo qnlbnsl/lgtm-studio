@@ -27236,4 +27236,5 @@ Studio treated that commit as the reviewer's own work and asked for a passing te
 The tests of a tests task fail on purpose until the build is done, so no such run could exist.
 What changed: a review that changed no file and names exactly the commit of its subject needs no run of its own.
 The runner must also confirm that this commit was the clean head of the reviewer's checkout.
+That confirmation is also required when the workflow has tests turned off, where nothing checked it before.
 A review with another commit or with changed files still needs one.

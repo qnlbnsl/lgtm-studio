@@ -1,7 +1,9 @@
 package testruns
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"strings"
 	"testing"
@@ -101,20 +103,7 @@ func TestBuildFinishRequiresPassedTree(t *testing.T) {
 // (issue 2569). Its own commit or its own changed files still do.
 func TestReviewFinishNamesTheReviewedCommit(t *testing.T) {
 	t.Parallel()
-	f, _, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_REVIEW)
-	subject := newID(t)
-	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO tasks
-(id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity, state, holder_agent_id, added_by_owner, commit)
-SELECT $1, project_id, sprint_id, 2, 'Tests', 'Write the tests.', $3, '{}', '{}', '', 1, 'review', $4, false, $5 FROM tasks WHERE id = $2`,
-			subject, req.TaskId, int32(linkv1.TaskKind_TASK_KIND_TESTS), f.agent, req.GetCommit())
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, "UPDATE tasks SET subject_task_id = $2 WHERE id = $1", req.TaskId, subject)
-		return err
-	})
-	req.Summary, req.Verdict, req.Grade = "The tests fail for the right reason.", linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, proto.Uint32(10)
+	_, req, finish := newReviewGate(t)
 	refuse := func(why string) {
 		t.Helper()
 		var refusal *board.Refusal
@@ -134,6 +123,85 @@ SELECT $1, project_id, sprint_id, 2, 'Tests', 'Write the tests.', $3, '{}', '{}'
 	req.TreeId = tree
 	if err := finish(); err != nil {
 		t.Fatalf("A review that names the reviewed commit gave %v.", err)
+	}
+}
+
+// newReviewGate returns the finish of a review whose subject waits at the commit of the request.
+func newReviewGate(t *testing.T) (*fixture, *linkv1.FinishTaskRequest, func() error) {
+	t.Helper()
+	f, _, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_REVIEW)
+	subject := newID(t)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO tasks
+(id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity, state, holder_agent_id, added_by_owner, commit)
+SELECT $1, project_id, sprint_id, 2, 'Tests', 'Write the tests.', $3, '{}', '{}', '', 1, 'review', $4, false, $5 FROM tasks WHERE id = $2`,
+			subject, req.TaskId, int32(linkv1.TaskKind_TASK_KIND_TESTS), f.agent, req.GetCommit())
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE tasks SET subject_task_id = $2 WHERE id = $1", req.TaskId, subject)
+		return err
+	})
+	req.Summary, req.Verdict, req.Grade = "The tests fail for the right reason.", linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, proto.Uint32(10)
+	return f, req, finish
+}
+
+// With tests turned off no gate looks at the tree, so the finish itself checks that the reviewer had
+// the named commit checked out. A review without a commit makes no such claim.
+func TestReviewWithoutTestsStillNeedsTheReviewedCheckout(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		commit, tree *string
+		files        []string
+		boundary     bool
+		done         bool
+	}{
+		{"clean checkout", proto.String(strings.Repeat("b", 40)), proto.String(strings.Repeat("a", 40)), nil, false, true},
+		{"no commit", nil, nil, nil, false, true},
+		{"read-only boundary", proto.String(strings.Repeat("b", 40)), nil, nil, true, true},
+		{"missing tree", proto.String(strings.Repeat("b", 40)), nil, nil, false, false},
+		{"malformed tree", proto.String(strings.Repeat("b", 40)), proto.String("dirty"), nil, false, false},
+		{"missing tree with files", proto.String(strings.Repeat("b", 40)), nil, []string{"api/data.go"}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, req, finish := newReviewGate(t)
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				w := workflow.Shipped()
+				on := []byte(`"tests": true`)
+				if bytes.Count(w.Body, on) != 1 {
+					t.Fatal("The shipped workflow does not turn tests on once.")
+				}
+				w.Body = bytes.Replace(w.Body, on, []byte(`"tests": false`), 1)
+				w.SHA256 = sha256.Sum256(w.Body)
+				sum, err := workflow.Keep(ctx, tx, w)
+				if err != nil {
+					return err
+				}
+				if _, err = tx.Exec(ctx, "UPDATE sprints SET workflow_sha256 = $1", sum); err != nil {
+					return err
+				}
+				_, err = tx.Exec(ctx, "UPDATE tasks SET read_only_boundary = $2 WHERE id = $1", req.TaskId, tc.boundary)
+				return err
+			})
+			req.Commit, req.TreeId, req.FilesChanged = tc.commit, tc.tree, tc.files
+			if err := finish(); (err == nil) != tc.done {
+				t.Fatalf("The finish gave %v.", err)
+			}
+			want := "review"
+			if tc.done {
+				want = "done"
+			}
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				var state string
+				err := tx.QueryRow(ctx, "SELECT s.state FROM tasks s JOIN tasks r ON r.subject_task_id = s.id WHERE r.id = $1", req.TaskId).Scan(&state)
+				if err == nil && state != want {
+					t.Errorf("The reviewed task is %s, want %s.", state, want)
+				}
+				return err
+			})
+		})
 	}
 }
 

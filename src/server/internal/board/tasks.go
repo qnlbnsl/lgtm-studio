@@ -1338,15 +1338,18 @@ func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1
 
 // checkWorkObserved refuses a completion whose commit the runner did not find. The runner names the
 // tree of a commit only when it is the head of the worker's checkout and nothing there is
-// uncommitted, so the text of the agent alone is never the record of a change.
+// uncommitted, so the text of the agent alone is never the record of a change. A review that names
+// a commit claims to have read it there, so it needs the same proof, also with tests turned off.
 func checkWorkObserved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
-	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary ||
-		task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && len(req.GetFilesChanged()) == 0 {
+	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
 		return nil
 	}
 	var importing bool
 	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
 		return err
+	}
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && len(req.GetFilesChanged()) == 0 {
+		return invalid("The runner did not find this commit as the head of a clean checkout. Check out the commit that you reviewed, or finish the review without a commit.")
 	}
 	return invalid("The runner did not find this commit as the head of a clean checkout. Commit every change, and name the head of your worktree.")
 }
