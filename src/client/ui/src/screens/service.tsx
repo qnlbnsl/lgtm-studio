@@ -2329,7 +2329,8 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
   const requested = record?.requestedLevel !== undefined ? permissionMode(record.requestedLevel) : '';
   const pending = !!scope && !!lead && agentLevelPending(scope, lead.id);
   const [draft, setDraft] = useState<string>();
-  useEffect(() => setDraft(undefined), [lead?.permission, requested]);
+  // A new stored value replaces an unsaved choice before the page is drawn, so a choice made right after stays.
+  useLayoutEffect(() => setDraft(undefined), [lead?.permission, requested]);
   const value = draft ?? (requested || lead?.permission || '');
   const change = async (mode: string) => {
     if (!lead || !scope || pending || mode === value) return;
@@ -2349,7 +2350,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
   const showSignIns = signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
   const subscriptions = ofHarness(signIns.rows, harness);
   const [choiceDraft, setChoiceDraft] = useState<{ model: string; effort: string | undefined; signInId?: string }>();
-  useEffect(() => setChoiceDraft(undefined), [lead?.id, record?.signInId, storedMenus?.model?.id, storedMenus?.effort?.id, storedMenus?.pending]);
+  useLayoutEffect(() => setChoiceDraft(undefined), [lead?.id, record?.signInId, storedMenus?.model?.id, storedMenus?.effort?.id, storedMenus?.pending]);
   const accountMenus = (id: string) => scope && lead ? agentChoiceMenus(scope, lead.id, id) : undefined;
   const menus = choiceDraft?.signInId ? accountMenus(choiceDraft.signInId) : storedMenus;
   const signInValue = choiceDraft?.signInId ?? record?.signInId ?? '';

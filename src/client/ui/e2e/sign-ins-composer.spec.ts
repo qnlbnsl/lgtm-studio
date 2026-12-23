@@ -232,6 +232,23 @@ composerTest('the composer omits the old effort when the new account offers only
   picked.reply({});
 });
 
+composerTest('project settings keep an account that was chosen as soon as the page appeared', async ({ page, rig }) => {
+  await openLead(page, rig, lead, [max, separate]);
+  await expect(subscription(page)).toHaveText('Max');
+  await page.evaluate(({ id, account }) => {
+    new MutationObserver((_, observer) => {
+      const select = document.querySelector<HTMLSelectElement>('#ps-sub');
+      if (!select || select.disabled || ![...select.options].some((o) => o.value === account && !o.disabled)) return;
+      observer.disconnect();
+      select.value = account;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+    location.hash = '#/p/' + id + '/settings/agents';
+  }, { id: project.id, account: SPARE });
+  await expect(page.getByRole('combobox', { name: 'Lead subscription', ...exact })).toHaveValue(SPARE);
+  await expect(page.getByRole('combobox', { name: 'Lead model', ...exact }).locator('option:enabled')).toHaveText(['Sonnet']);
+});
+
 composerTest('project settings use the selected account’s models and discard an incompatible effort', async ({ page, rig }) => {
   await openLead(page, rig, lead, [max, separate]);
   await expect(subscription(page)).toHaveText('Max');

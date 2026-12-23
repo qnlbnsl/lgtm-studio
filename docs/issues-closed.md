@@ -27238,3 +27238,22 @@ What changed: a review that changed no file and names exactly the commit of its 
 The runner must also confirm that this commit was the clean head of the reviewer's checkout.
 That confirmation is also required when the workflow has tests turned off, where nothing checked it before.
 A review with another commit or with changed files still needs one.
+
+## 2550. A browser test sometimes cannot reach its own test server
+
+Found on 2026-12-23 in full browser runs with many workers. Closed on 2026-12-23.
+The page showed "No LGTM Studio server answers", although the test server was listening.
+The browser had refused the certificate that the test server signs itself.
+Two shared test files left the setting that accepts it to a call that reaches only the first spec of a worker.
+A second spec in the same worker therefore failed in its first test, and passed in the next worker.
+Both shared files now carry the setting in the test itself.
+Two workflow specs in one worker failed before the repair and pass after it.
+
+## 2574. Project settings can drop a choice that is made as the page appears
+
+Found on 2026-12-23 in full browser runs. Closed on 2026-12-23.
+The page cleared an unsaved subscription, model, effort or permission choice shortly after it was first drawn.
+A choice made within that moment went back to the stored value.
+The page now clears an old choice before it is drawn.
+A test chooses a subscription at the moment the list appears. It failed before the repair at both window sizes.
+Where: `RealProjectSettings` in `src/client/ui/src/screens/service.tsx`.

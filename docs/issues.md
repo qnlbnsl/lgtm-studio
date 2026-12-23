@@ -6408,14 +6408,6 @@ The agent step shows its Continue button before the page has read the accounts o
 A click in that moment stays on the step and says that no agent is signed in, although one is.
 The step needs to tell accounts that are still loading from a server without a signed-in agent.
 
-## 2550. A browser test sometimes cannot reach its own test server
-
-Found on 2026-12-23 in full browser runs with many workers. State: open.
-Four of about 2,000 tests failed because the first request of the page to its test server failed at once.
-The page then showed "No LGTM Studio server answers", although the test server was already listening.
-The affected tests differ between runs, and 312 repetitions of three affected files passed.
-The reason is unknown. The test fixture now prints the browser's reason for such a failure.
-
 ## 2555. No screen lets the owner allow a reviewer of the same vendor
 
 Found on 2026-12-23 when Studio was used to change Studio with Codex as the only signed-in harness. State: open.

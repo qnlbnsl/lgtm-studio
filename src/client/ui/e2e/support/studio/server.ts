@@ -181,6 +181,8 @@ export async function desktopAddons(page: Page, options: { on: boolean; reason?:
 /** The interface beside one test server. `make` returns the records of the test. */
 export function studioTest(make: () => StudioServer) {
   return test.extend<{ studio: StudioSite }>({
+    // The test server signs its own certificate. A `use` in a shared file would reach only the first spec that a worker loads.
+    ignoreHTTPSErrors: true,
     studio: async ({ page, website }, use) => {
       const web = await serveWebsite(website);
       try {

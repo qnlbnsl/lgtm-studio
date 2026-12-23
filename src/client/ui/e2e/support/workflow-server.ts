@@ -205,6 +205,8 @@ function fixture() {
 
 export type Fixture = ReturnType<typeof fixture>;
 export const workflowTest = test.extend<{ site: { origin: string; server: Fixture } }>({
+  // The test server signs its own certificate. A `use` in a shared file would reach only the first spec that a worker loads.
+  ignoreHTTPSErrors: true,
   site: async ({ page, website }, use) => {
     const web = await serveWebsite(website);
     try {
@@ -223,4 +225,3 @@ export const workflowTest = test.extend<{ site: { origin: string; server: Fixtur
     }
   },
 });
-workflowTest.use({ ignoreHTTPSErrors: true });
