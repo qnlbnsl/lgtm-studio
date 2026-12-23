@@ -27124,6 +27124,8 @@ Codex treats an additional directory as one to write, and its own sandbox tried 
 The runner's sandbox shows that folder read-only, so every command failed with "Read-only file system".
 This affected the permission level Automatic review on Linux. File changes and Studio's own tools still worked.
 What changed: a Codex session no longer names that folder. Codex can read it without that.
+A check with the real Codex and a scripted model read an attached file at all four permission levels.
+Limit: a Codex session that was created with the folder keeps the fault when it is resumed. Such an agent needs a new session.
 
 ## 2554. The refusal of a reviewer named the wrong reason
 
