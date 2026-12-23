@@ -210,7 +210,7 @@ async function showSample(page) {
 }
 
 function reportsSample(info) {
-  return info?.contract === 2 && info.sample === true && (info.services ?? []).length === 0;
+  return info?.contract === 3 && info.sample === true && (info.services ?? []).length === 0;
 }
 
 async function checkInPage(context, origin, website) {
@@ -253,8 +253,8 @@ async function modes(browser, origin, scratch, website) {
     const real = await browser.newContext();
     const { page, calls, answers } = await openPage(real, origin, website);
     const info = await connectRemote(page, origin);
-    requireObservation(info.contract === 2 && info.sample !== true && info.services?.includes(projectService),
-      'The real server did not advertise the repository service at website contract revision 2.');
+    requireObservation(info.contract === 3 && info.sample !== true && info.services?.includes(projectService),
+      'The real server did not advertise the repository service at website contract revision 3.');
     status = 26;
     await login(page, process.env.LGTM_WEB_PASSWORD);
     await page.waitForFunction(() => {

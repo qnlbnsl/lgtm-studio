@@ -31,7 +31,7 @@ s5_discover() {
     sprint4_fixture_run curl -q --silent --fail --max-time 5 \
         --header 'Content-Type: application/json' --header 'Connect-Protocol-Version: 1' \
         --data-binary '{}' "$1" |
-        jq -es 'length == 1 and (.[0] | .product == "lgtm-studio" and .contract == 2
+        jq -es 'length == 1 and (.[0] | .product == "lgtm-studio" and .contract == 3
             and .sample != true
             and (.services | type == "array" and index("lgtm.v1.ProjectService") != null))' \
             >/dev/null 2>&1
@@ -366,9 +366,9 @@ s5_driver() (
                 <<<"$certificate_observation" >/dev/null 2>&1 ||
                 s5_certificate_refused 'The certificate observation names another candidate commit.'
             printf '%s\n' \
-                'The initial trusted key received an authenticated revision 5 Welcome.' \
+                'The initial trusted key received an authenticated revision 7 Welcome.' \
                 'The wrong key was refused before any application call was forwarded.' \
-                'The restored trusted key received an authenticated revision 5 Welcome.'
+                'The restored trusted key received an authenticated revision 7 Welcome.'
             test_name=$(jq -er '.test' "$cutover_shape" 2>/dev/null) &&
                 receipt_prefix=$(jq -er '.output_prefix' "$cutover_shape" 2>/dev/null) || exit 1
             required=("$test_name")

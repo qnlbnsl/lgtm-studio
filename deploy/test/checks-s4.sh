@@ -500,7 +500,7 @@ check_r13() {
         22) fail 'The loopback mock server did not start.' ;;
         23) fail 'The website did not show sample projects and the expected in-page sample calls.' ;;
         24) fail 'The website did not show sample projects and the expected mock server calls.' ;;
-        25) fail "The real GetServer reply did not advertise $project_service at website contract revision 2." ;;
+        25) fail "The real GetServer reply did not advertise $project_service at website contract revision 3." ;;
         26) fail 'The real website did not finish both watches or still held sample projects.' ;;
         *) fail 'The browser probe could not observe the three website modes.' ;;
     esac

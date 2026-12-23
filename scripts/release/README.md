@@ -50,7 +50,7 @@ For a local Windows host that also runs a runner, use Windows 11 with WSL 2, mir
 The desktop asks for permission before importing the dedicated `LGTM-Studio` distribution.
 Declining leaves the system unchanged.
 An explicit server-only launch needs no worker.
-The remote viewer and separate runner profiles retain their own startup paths.
+The remote viewer and separate client profiles retain their own startup paths.
 The installer leaves an existing distribution and its private data alone.
 An incompatible guest blocks local work until a compatible upgrade path is available.
 

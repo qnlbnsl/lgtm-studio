@@ -141,7 +141,7 @@ test('a stalled work query still offers a safe choice after five seconds', async
   assert.deepEqual(calls, []);
 });
 
-test('a failed lookup warns that only the runner stops for Compose and runner profiles', async () => {
+test('a failed lookup warns that only the runner stops for Compose and client profiles', async () => {
   for (const profile of ['compose', 'client']) {
     const { controller, prompts } = desktop({
       profile, role: profile === 'compose' ? 'single' : 'client',

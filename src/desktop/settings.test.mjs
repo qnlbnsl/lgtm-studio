@@ -68,6 +68,20 @@ test('invalid, contradictory or incomplete choices never start a different works
   }
 });
 
+test('a refusal of the profile names only profiles that the desktop accepts', t => {
+  const options = fixture(t);
+  const refusal = env => { try { readSettings({ ...options, env }); } catch (error) { return error.message; } };
+  const site = 'https://studio.example.test';
+  for (const env of [{ LGTM_DESKTOP_PROFILE: 'runner' }, { LGTM_DESKTOP_PROFILE: 'local', LGTM_DESKTOP_URL: site }]) {
+    const named = refusal(env).match(/\b(?:local|client|runner|dedicated|compose)\b/g);
+    assert.ok(named.length >= 2);
+    for (const profile of named) {
+      const url = ['client', 'dedicated'].includes(profile) ? { LGTM_DESKTOP_URL: site } : {};
+      assert.equal(readSettings({ ...options, env: { LGTM_DESKTOP_PROFILE: profile, ...url } }).profile, profile);
+    }
+  }
+});
+
 test('installed apps use bundled programs and do not convert a saved Compose workspace', t => {
   const options = fixture(t);
   options.packaged = true;
