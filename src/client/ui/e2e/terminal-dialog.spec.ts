@@ -213,7 +213,8 @@ test('The repository command center shows a project lead at a dialog as a questi
   }, { leadDialog: true });
 });
 
-// Review round 2, finding 10: a worker that ended with an error errored, in the tree, the team's table and the chat header.
+// Review round 2, finding 10: a worker that ended with an error errored, in the tree, the archived workers and the chat header.
+// Its team lists only the workers that are active or still hold a task.
 test('A worker that ended with an error shows as errored', async ({ page, website }, info) => {
   test.skip(info.project.name === 'phone', 'The phone hides the project tree; the desktop run checks it.');
   await withDialog(page, website, ({ project, lead }) => `/p/${project.id}/team/${lead.id}`, async (rig) => {
@@ -222,7 +223,12 @@ test('A worker that ended with an error shows as errored', async ({ page, websit
     const folded = page.getByRole('button', { name: `Expand ${rig.sample.project.name}`, ...exact });
     if (await folded.isVisible()) await folded.click();
     await expect(page.locator('.tree-row.agent', { hasText: name }).locator('.state')).toHaveText('Errored');
-    await expect(page.getByRole('table', { name: 'Agents of the team' }).getByRole('row', { name: new RegExp(name) }).getByRole('cell').nth(1)).toHaveText('Errored');
+    const team = page.getByRole('table', { name: 'Agents of the team' });
+    await expect(team).toBeVisible();
+    await expect(team.getByRole('link', { name, ...exact })).toHaveCount(0);
+    await page.evaluate((path) => { location.hash = path; }, `#/p/${rig.sample.project.id}/agents`);
+    await page.getByRole('button', { name: 'Archived workers (1)', ...exact }).click();
+    await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText('The agent did not start in time.');
     await page.evaluate((path) => { location.hash = path; }, `#/p/${rig.sample.project.id}/conversation/${rig.sample.dialogWorker.id}`);
     await expect(page.locator('[data-agent-activity]').getByText('Errored', exact)).toBeVisible();
     await expect(page.getByText('Failed', exact)).toHaveCount(0);

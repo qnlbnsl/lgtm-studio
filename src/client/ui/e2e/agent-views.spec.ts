@@ -296,7 +296,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
       'design', 'design/screens', 'design/file', 'design/browser', 'design/architecture',
       'files', 'git', 'settings', 'settings/general', 'settings/agents', 'settings/workflow', 'settings/previews',
       'board', 'sprint/fixture-sprint', 'task/fixture-task', 'team/fixture-team', 'agents',
-      'conversation', 'conversation/' + lead.id, 'chat', 'message-board', 'terminal',
+      'conversation', 'conversation/' + lead.id, 'message-board', 'terminal',
     ];
     for (const suffix of inventory) {
       const path = projectRoot + '/' + suffix;
@@ -305,8 +305,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
         await showView(page);
         if (suffix === 'files') await expect(page.getByText(unavailableBody, exact)).toBeVisible();
         await noUnservedActions(page);
-        // A bookmarked Chat address resolves to the canonical conversation (final gaps design, rule 2).
-        await address(page, suffix === 'chat' ? projectRoot + '/conversation' : path);
+        await address(page, path);
       });
     }
     await expect(toggle(page)).toBeVisible();
@@ -893,7 +892,8 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
       await expect(region(page).getByRole('button', { name: 'Resume', ...exact })).toHaveCount(0);
       await threadSnapshot(stoppedPeer, 0, 2n, [watchedGoal]);
       saveAgent(stoppedPeer, { ...agent, stopping: true });
-      await expect(status(page, 'Stopping')).toBeVisible();
+      // A lead on an offline machine cannot confirm the stop, so the lost connection shows first.
+      await expect(status(page, offline ? 'Disconnected' : 'Stopping')).toBeVisible();
       await expect(region(page).locator('button:enabled').and(sendButton(page))).toHaveCount(0);
       const head = region(page).locator('button[aria-haspopup="menu"]').first();
       if (await head.isVisible() && await head.isEnabled()) {
@@ -905,7 +905,7 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
 
       saveAgent(stoppedPeer, { ...agent, activeTurn: undefined, state: AgentState.STOPPED, holdsFolder: false, threadRevision: 3n });
       await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.agents.find((agent) => agent.id === id)?.state, lead.id)).toBe('stopped');
-      await expect(status(page, 'Stopping')).toBeVisible();
+      await expect(status(page, offline ? 'Disconnected' : 'Stopping')).toBeVisible();
       await expect(region(page).getByRole('button', { name: 'Resume', ...exact })).toHaveCount(0);
       threadChange(stoppedPeer, 0, {
         number: 2n, turn: 1n, threadRevision: 3n, kind: ThreadItemKind.NOTE,

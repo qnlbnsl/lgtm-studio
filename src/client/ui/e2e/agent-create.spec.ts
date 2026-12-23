@@ -1573,8 +1573,10 @@ async function expectBlankProjectFields(page: Page) {
   for (const field of [goal(page), name(page)]) {
     await expect(field).toBeVisible();
     await expect(field).toHaveValue('');
-    await expect.soft(field, 'The blank field displays no example.').not.toHaveAttribute('placeholder', /./s);
   }
+  // The composer writes the name of each field inside it. That is a label, not an example.
+  await expect.soft(goal(page), 'The blank Goal shows only its name.').toHaveAttribute('placeholder', 'Goal');
+  await expect.soft(name(page), 'The blank name shows only its name.').toHaveAttribute('placeholder', 'New repository name');
 }
 
 creationTest('real New project names Claude Code while harness choices reconnect', async ({ page, rig }) => {

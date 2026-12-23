@@ -94,7 +94,10 @@ webTest('the sprint lists requests attached directly and by task, and the end re
   await expect(requests.getByText(question, exact)).toBeVisible();
   await expect(requests.getByText(fallback, exact)).toBeVisible();
   await expect(requests.getByText(unrelated, exact)).toHaveCount(0);
-  await expect(requests.getByRole('button', { name: 'Accept', ...exact })).toBeVisible();
+  // The recommendation is one of the choices. It is marked, and nothing is chosen in advance.
+  const recommended = requests.getByRole('radio', { name: /^Remember the filter\..*Recommended/ });
+  await expect(recommended).toBeVisible();
+  await expect(recommended).not.toBeChecked();
 
   await page.goto(fixture.url(`/r/${repository.id}/center`));
   await page.getByRole('link', { name: /1 question about the end result/ }).click();

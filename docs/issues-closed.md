@@ -27192,3 +27192,17 @@ It was rare with two files side by side and common with nineteen.
 What changed: the search skips a folder inside the job that no longer exists.
 A private file that vanishes after the search has seen its name still refuses the start, as do a missing job folder and every other error.
 Issue 2373 stays open for private files that appear after the search.
+
+## 2540. Nine browser tests failed, and two of them showed a real fault
+
+Found on 2026-12-23 by a full browser run before and after the move of the website. State: closed.
+The same tests failed with the same messages on the commit before the split of the client and the runner.
+The tests in `settings` and `mock-lines` were right.
+Since 2026-12-19 the Architecture page imported `preact/compat`, which makes every text field report a finished edit at each key.
+Typing 16 as the agent limit of a machine could therefore first save 1, and a wrong workspace folder showed no reason.
+The page now takes `createPortal` from `preact`, as the rules of the website ask.
+The other seven tests described behaviour that was changed on purpose later, and they now describe the current screens.
+The Goal field shows its own name, and an open tool call shows its whole title above the output.
+A recommendation is one of the marked choices, and an offline lead shows the lost connection before the stop.
+An ended worker is listed under Archived workers and not in its team.
+The old address of a project's Chat is no longer tested, because nothing with that address was released.

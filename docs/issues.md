@@ -6324,21 +6324,6 @@ What must hold: a message under the input limit reaches a connected collector wh
 Where: `boundedInput` in `src/client/electron/debug-shipping.mjs`.
 It does not block the move.
 
-## 2540. Nine browser tests describe screens that have since changed
-
-Found on 2026-12-23 by a full browser run before and after the move of the website. State: open.
-The same tests fail with the same messages on the commit before the split of the client and the runner.
-A tenth test, in `website-access`, passes since the split.
-Six of them fail at both sizes, and three fail only at the desktop size.
-They are in `agent-create`, `agent-views` (two), `mock-lines`, `settings`, `sprint-six-thread` (two), `stage-two-leftovers` and `terminal-dialog`.
-Each one needs a decision whether the screen or the test is wrong.
-The test in `agent-create` forbids an example in the Goal field, and the New project composer of 2026-12-19 shows the word "Goal" there.
-The test in `settings` enters 8193 as an agent limit and expects the old value to return.
-By reading, the test sends the input and the change together, so the field is not drawn again. This cause is not confirmed.
-What must hold: a full browser run passes, so a new failure is visible.
-Where: `src/client/ui/e2e/`.
-It does not block the move.
-
 ## 2541. The desktop rebuilds the editor because its pinned image is older than the editor's files
 
 Found on 2026-12-23 by `src/client/electron/single-node.test.mjs`. State: open.
@@ -6471,3 +6456,23 @@ What remains: each item starts its own Playwright and builds the interface again
 What must hold: a full browser run through Studio takes minutes on a large machine.
 Where: `parallelism` in `src/server/internal/testruns/memory.go` and `.lgtm/tests.json`.
 It does not block the split of the client and the server.
+
+## 2565. A refused finish does not name the suite that was not run
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+A test writer ran the browser suite, and its change also needed the website's unit tests in the same run.
+`finish_task` refused correctly, but it only said that one run must cover the required suites.
+The writer concluded that unrelated failures were the reason, and its lead had to read the server's source.
+What must hold: the refusal names the suites and operating systems that the run lacks.
+Where: `taskRun` in `src/server/internal/board/task_runs.go`.
+It does not block the move.
+
+## 2566. A task cannot finish while a test fails that failed before the change
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+A build task needs one run in which every required suite passes.
+A repository with a test that already fails can therefore not finish any build task that selects its suite.
+This also affects a repository that is imported with failing tests.
+A decision is needed on whether a failure that the base commit also has may be accepted, and who accepts it.
+Where: `matchingTaskRun` in `src/server/internal/board/task_runs.go`.
+It does not block the move.

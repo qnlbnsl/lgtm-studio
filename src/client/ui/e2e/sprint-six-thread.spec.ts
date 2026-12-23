@@ -4,7 +4,7 @@ import { AgentRole, AgentService, AgentState, ThreadItemKind, ToolKind, ToolStat
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
@@ -103,6 +103,9 @@ function command(number: bigint, title: string, text: string, outputBytes: bigin
   };
 }
 
+// An open call draws its whole title in a block of its own, above the preview of the output.
+const previewOf = (call: Locator) => call.locator('pre:not([tabindex])');
+
 test('a tool shows its kind and preview and fetches the whole output on opening', async ({ page, website }) => {
   // A preview without any stored output offers nothing more to open.
   const short = command(1n, 'A short command', 'café', 0n);
@@ -113,10 +116,10 @@ test('a tool shows its kind and preview and fetches the whole output on opening'
     const longCall = rig.thread.locator('li').filter({ hasText: 'Build the fixture' });
     await expect(longCall.getByText('Execute', { exact: true })).toBeVisible();
     await longCall.locator('summary').click();
-    await expect(longCall.locator('pre')).toHaveText(preview);
+    await expect(previewOf(longCall)).toHaveText(preview);
     const shortCall = rig.thread.locator('li').filter({ hasText: 'A short command' });
     await shortCall.locator('summary').click();
-    await expect(shortCall.locator('pre')).toHaveText('café');
+    await expect(previewOf(shortCall)).toHaveText('café');
     await expect(shortCall.getByRole('button', { name: 'Open whole output' })).toHaveCount(0);
     expect(rig.outputRequests).toEqual([]);
 
@@ -150,7 +153,7 @@ test('a short output whose preview starts with a place line can still be opened 
     // A run of one call draws the call itself as the run.
     const call = rig.thread.locator('.mc-act').filter({ hasText: 'Run the browser checks' });
     await call.locator('summary').first().click();
-    await expect(call.locator('pre')).toHaveText(tail);
+    await expect(previewOf(call)).toHaveText(tail);
     await call.getByRole('button', { name: 'Open whole output' }).click();
     const panel = page.getByRole('dialog', { name: 'Whole output' });
     await expect(panel.locator('pre')).toHaveText(whole);
