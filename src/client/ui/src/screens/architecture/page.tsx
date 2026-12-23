@@ -19,7 +19,7 @@
 // server keeps the job and the graph. With one runner the person has one checkout to choose, and with several
 // runners the start panel names the runner of each checkout.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { createPortal } from 'preact/compat';
+import { createPortal } from 'preact';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
   ArchitectureCorrectionKind, ArchitectureItemKind,
