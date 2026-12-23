@@ -513,6 +513,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetRepositoryChats(chatService)
 	tools.SubmitReport = settings.SubmitAgentReport
 	tools.CloseImportReport = settings.CloseImportReport
+	tools.Stopping = agents.Stopping
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -870,7 +871,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	agentService.SeedRestoredSession = streamService.SeedRestoredSession
 	browserService := api.NewBrowserService(s)
-	streamService.SetBrowserTab(browserService.CallTool)
+	streamService.SetBrowserTab(browserService.CallTool, agents.Stopping)
 	st.workers.Go(func() { streamService.Run(st.life, follower) })
 	// The website reaches the files and the Git state of each checkout through the service stream
 	// that the machine opens beside its stream. A changing call keeps a receipt under its request

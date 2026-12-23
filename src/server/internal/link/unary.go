@@ -234,6 +234,11 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 				if s.browserTab == nil || agentState != "working" {
 					return nil, wrongUnaryStart()
 				}
+				if stopping, err := s.agentStopping(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId()); err != nil {
+					return nil, err
+				} else if stopping {
+					return nil, wrongUnaryStart()
+				}
 				// The relay must never hold the machine lock while the desktop answers,
 				// or write the page content to the normal tool receipt.
 				return &linkv1.CallToolResponse{}, nil

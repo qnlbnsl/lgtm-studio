@@ -275,11 +275,28 @@ func (s *Service) checkChatMachine(ctx context.Context, tx *store.Tx, m machines
 	if err := proto.Unmarshal(m.Facts, &facts); err != nil {
 		return err
 	}
-	held, err := s.CountHeldLeads(ctx, tx, m.ID)
+	return s.checkCapacity(ctx, tx, m.ID, facts.AgentLimit)
+}
+
+// checkMachineCapacity refuses another agent on a full machine. The caller holds the machine lock.
+func (s *Service) checkMachineCapacity(ctx context.Context, tx *store.Tx, machineID string) error {
+	m, err := s.registry.Lock(ctx, tx, machineID)
 	if err != nil {
 		return err
 	}
-	if held >= facts.AgentLimit {
+	var facts linkv1.Facts
+	if err := proto.Unmarshal(m.Facts, &facts); err != nil {
+		return err
+	}
+	return s.checkCapacity(ctx, tx, machineID, facts.AgentLimit)
+}
+
+func (s *Service) checkCapacity(ctx context.Context, tx *store.Tx, machineID string, limit uint32) error {
+	held, err := s.CountHeldLeads(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
+	if held >= limit {
 		return errChatCapacity
 	}
 	return nil

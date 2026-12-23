@@ -47,6 +47,8 @@ type Workers interface {
 type Part struct {
 	WorkerStatus func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (bool, error)
+	// Stopping says whether a stop of this start of an agent was requested.
+	Stopping func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.
 	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest, reported bool) (string, error)
 	workers           Workers

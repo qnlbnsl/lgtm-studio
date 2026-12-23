@@ -36,6 +36,7 @@ type Service struct {
 	readAttachment ReadAttachmentFunc
 	getPushToken   GetPushTokenFunc
 	browserTab     BrowserTabFunc
+	agentStopping  AgentStoppingFunc
 	backupKeys     SessionBackupKeys
 	backupSlots    chan struct{}
 }
@@ -91,7 +92,12 @@ func (s *Service) SetGetPushToken(get GetPushTokenFunc) { s.getPushToken = get }
 // BrowserTabFunc receives a verified call after the machine lock has been released.
 type BrowserTabFunc func(context.Context, *linkv1.CallToolRequest) *linkv1.CallToolResponse
 
-func (s *Service) SetBrowserTab(call BrowserTabFunc) { s.browserTab = call }
+// AgentStoppingFunc says whether a stop of this start of an agent was requested.
+type AgentStoppingFunc func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
+
+func (s *Service) SetBrowserTab(call BrowserTabFunc, stopping AgentStoppingFunc) {
+	s.browserTab, s.agentStopping = call, stopping
+}
 
 type callerRole uint8
 

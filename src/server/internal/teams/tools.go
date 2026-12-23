@@ -208,7 +208,17 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
-	// A stop command can be in flight when another call reaches the server.
+	// A stop command can be in flight when another call reaches the server. The agent keeps the
+	// replies of its earlier calls, because receipt replay runs first, and does nothing new.
+	if p.Stopping != nil {
+		stopping, err := p.Stopping(ctx, tx, machineID, leadID, req.GetStartId())
+		if err != nil {
+			return nil, err
+		}
+		if stopping {
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "This agent is stopping. No further tool call is accepted."}
+		}
+	}
 	// Only a server with repository tools can archive a lead. Receipt
 	// replay runs first, so a lost finish reply is safe.
 	if p.parts().repositories != nil {

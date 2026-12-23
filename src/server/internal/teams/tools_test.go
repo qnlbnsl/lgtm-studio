@@ -295,3 +295,29 @@ func TestReadWorkerActiveProgress(t *testing.T) {
 		t.Fatal("A shared checkout was inspected.")
 	}
 }
+
+// A stopping agent still receives the reply of a call that the server carried out before the
+// stop. A new call is refused, and the refusal does not depend on the state of the agent.
+func TestStoppingAgentKeepsReceiptsOnly(t *testing.T) {
+	t.Parallel()
+	workers := &fakeWorkers{}
+	f := newToolsFixture(t, "teams_stopping", workers)
+	stopping := false
+	f.part.Stopping = func(_ context.Context, _ *store.Tx, machineID, agentID, startID string) (bool, error) {
+		return stopping && machineID == testMachine && agentID == testLead && startID == testStart, nil
+	}
+	builder := &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, Task: "Build the parser.", Harness: "claude"}
+	const call = "0190a000-0000-7000-8000-0000000000c1"
+	first, err := f.call(t, toolCall(testStart, call, builder))
+	if err != nil || first.GetStartWorker() == nil {
+		t.Fatalf("start_worker returned %v, %v.", first, err)
+	}
+	stopping = true
+	if again, err := f.call(t, toolCall(testStart, call, builder)); err != nil || !proto.Equal(again, first) {
+		t.Fatalf("The repeated call returned %v, %v; want the first reply.", again, err)
+	}
+	refused, err := f.call(t, toolCall(testStart, "0190a000-0000-7000-8000-0000000000c2", builder))
+	if err != nil || refused.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING || len(workers.starts) != 1 {
+		t.Fatalf("A new call returned %v, %v after %d starts; want a refusal.", refused, err, len(workers.starts))
+	}
+}

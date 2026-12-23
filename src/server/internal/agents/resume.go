@@ -272,6 +272,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			return 0, err
 		}
 	}
+	// A restart of LGTM Studio brings back every agent that ran, whatever the limit is now. A
+	// resume that somebody requests takes a free place, as a new agent does.
+	if chatID == "" && !handoff && !req.automatic && !req.crash && req.reviewLead == "" && req.modelRetry == nil {
+		if err := s.checkMachineCapacity(ctx, tx, machineID); err != nil {
+			return 0, err
+		}
+	}
 	// A recovery can be queued by a different machine. Check after taking
 	// the agent lock so a simultaneous handoff and resume cannot both win.
 	if lead.sessionID != nil && (lead.harness == "claude" || lead.harness == "codex") {

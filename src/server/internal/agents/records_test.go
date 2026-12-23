@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -600,7 +601,11 @@ func (f *leadRecordsFixture) machine(t *testing.T) string {
 		if err != nil {
 			return err
 		}
-		return f.registry.SetApproved(ctx, tx, machine.ID, machine.ID)
+		if err := f.registry.SetApproved(ctx, tx, machine.ID, machine.ID); err != nil {
+			return err
+		}
+		// Every machine reports its limit before it runs an agent.
+		return f.registry.ApplyFacts(ctx, tx, machine.ID, &linkv1.Facts{Os: "Linux", AgentLimit: 64})
 	})
 	requireRecordsWrite(t, err, "The fixture could not save an approved machine.")
 	return machine.ID
