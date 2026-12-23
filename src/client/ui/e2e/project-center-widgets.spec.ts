@@ -13,6 +13,7 @@ import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
+import { desktopAddons } from './support/studio/server';
 
 const exact = { exact: true };
 const machine = { id: 'cc-machine', name: 'Center machine', state: RunnerState.ONLINE, agentLimit: 6 };
@@ -335,6 +336,7 @@ centerTest('hiding, restoring and arranging widgets holds in both scopes and aft
 
 centerTest('a placed add-on keeps its size and repository scope with the project filter on and off', async ({ page, rig }, info) => {
   centerTest.skip(info.project.name === 'phone', 'The filter stands in the desktop tab row.');
+  await desktopAddons(page);
   await page.addInitScript(() => localStorage.setItem('lgtm-mock:projectCenter', JSON.stringify([
     { widget: 'board/projects', size: 'L', columns: 9, height: 260 },
   ])));

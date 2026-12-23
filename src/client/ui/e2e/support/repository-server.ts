@@ -170,6 +170,13 @@ export const test = base.extend<{}, { website: string }>({
     if (!directory) throw new Error('The Website test bundle was not built.');
     await use(directory);
   }, { scope: 'worker' }],
+  // A page that cannot reach its test server shows only the connection screen, so the report names the browser's reason.
+  page: async ({ page }, use) => {
+    page.on('requestfailed', (request) => {
+      if (request.url().endsWith('/GetServer')) console.log('The first request to the test server failed:', request.failure()?.errorText);
+    });
+    await use(page);
+  },
 });
 
 function barrier() {
