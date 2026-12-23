@@ -46,6 +46,10 @@ func TestFailedScreenIsRepairedWithoutTheOwner(t *testing.T) {
 		call("start_worker", "first-reviewer"), call("start_worker", "second-reviewer"))}
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.scenario(id, start, again)
+		if strings.HasSuffix(start.GetGoal(), first) || strings.HasSuffix(start.GetGoal(), second) {
+			config.Turns = [][]sprintNineAction{{nineWhere("where"), call("finish_task", "verdict"), call("finish_task", "verdict-again")}}
+			return config
+		}
 		if again || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER {
 			return config
 		}
@@ -53,9 +57,6 @@ func TestFailedScreenIsRepairedWithoutTheOwner(t *testing.T) {
 			{nineWriteFile("screen.html", cut), testingRun("first-run", nil), nineWhere("built"), call("finish_task", "submitted")},
 			{nineWriteFile("screen.html", fits), nineWhere("repaired"), call("finish_task", "old-build"), call("finish_task", "untested"),
 				testingRun("second-run", nil), call("finish_task", "submitted-again")},
-		}
-		if strings.HasSuffix(start.GetGoal(), first) || strings.HasSuffix(start.GetGoal(), second) {
-			config.Turns = [][]sprintNineAction{{nineWhere("where"), call("finish_task", "verdict"), call("finish_task", "verdict-again")}}
 		}
 		return config
 	}
@@ -91,13 +92,16 @@ func TestFailedScreenIsRepairedWithoutTheOwner(t *testing.T) {
 			t.Fatalf("The task entered %q after %s, want review.", state, name)
 		}
 	}
+	// The server may reopen the first reviewer for the repair, so each review reads its own start.
+	reviews := make(map[string]int)
 	// check starts a reviewer on a build, and looks at that build in a real browser. The reviewer
 	// reports what the browser showed, twice.
 	check := func(name, task string, review *webv1.Task, commit, verdict string, right string) string {
 		t.Helper()
 		f.writeArguments(t, lead, "args-"+name, map[string]any{"role": "reviewer", "task_id": review.GetId(), "task": task})
 		reviewer := partThreeAText(board.succeeded(t, lead, name), "worker_id")
-		reviewing := f.nextStart(t, reviewer, 0)
+		reviewing := f.nextStart(t, reviewer, reviews[reviewer])
+		reviews[reviewer]++
 		where := f.where(t, reviewing, "where")
 		if where.Head != commit {
 			t.Fatalf("The reviewer looks at %s, want the submitted build %s.", where.Head, commit)
@@ -129,7 +133,9 @@ func TestFailedScreenIsRepairedWithoutTheOwner(t *testing.T) {
 	board.waitPrompt(t, start, "the repair with what the browser showed", "asks for changes", observed)
 	f.where(t, start, "repaired")
 	after := sprintNineCommit(t, folder, "Keep Save inside a narrow window")
-	for name, commit := range map[string]string{"old-build": before, "untested": after} {
+	// The builder's script waits for the arguments of these calls in this order.
+	for _, refused := range []struct{ name, commit string }{{"old-build", before}, {"untested", after}} {
+		name, commit := refused.name, refused.commit
 		finish(name, commit)
 		board.refusedWith(t, start, builder, name, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_NOT_PASSED,
 			func(req *linkv1.CallToolRequest) bool { return req.GetFinishTask().GetCommit() == commit })
