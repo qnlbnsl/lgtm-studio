@@ -856,13 +856,20 @@ var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_
 // hold gives a task to a worker and records the claim or the assignment with the worker's
 // harness, model and effort.
 func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+	// The task must still be as the checks read it. Another worker may have taken it since.
+	tag, err := tx.Exec(ctx, `
+UPDATE tasks SET state = 'claimed', holder_agent_id = $2
+WHERE id = $1 AND state = $3 AND coalesce(holder_agent_id, '') = $4`, task.ID, worker.ID, task.State, deref(task.Holder))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD, "Another worker has just taken the task. Claim the next one.")
+	}
 	if b.registerSuites != nil && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && !task.ReadOnlyBoundary && len(task.Files) > 0 {
 		if err := b.registerSuites(ctx, tx, task.ProjectID, task.Files); err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'claimed', holder_agent_id = $2 WHERE id = $1", task.ID, worker.ID); err != nil {
-		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM worker_retirements WHERE agent_id=$1", worker.ID); err != nil {
 		return err
@@ -935,6 +942,9 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkTaker(ctx, tx, task, worker.ID); err != nil {
 			return nil, err
 		}
+		if err := b.checkAccess(ctx, tx, task, worker.ID); err != nil {
+			return nil, err
+		}
 		if err := checkTakeable(ctx, tx, task, worker.Role, worker.ID, false); err != nil {
 			return nil, err
 		}
@@ -970,7 +980,14 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			if err != nil {
 				return nil, err
 			}
+			// Another worker may have taken it since the list was read.
+			if candidate.State != "queued" {
+				continue
+			}
 			err = checkTaker(ctx, tx, candidate, worker.ID)
+			if err == nil {
+				err = b.checkAccess(ctx, tx, candidate, worker.ID)
+			}
 			if err == nil {
 				err = b.checkOriginals(ctx, tx, candidate, candidate.Files)
 			}
@@ -1045,6 +1062,9 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 	}
 	if workerID != "" {
 		if err := checkTaker(ctx, tx, task, workerID); err != nil {
+			return assignment{}, err
+		}
+		if err := b.checkAccess(ctx, tx, task, workerID); err != nil {
 			return assignment{}, err
 		}
 	}

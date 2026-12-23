@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -349,6 +350,11 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	permission, err := s.workerStartLevel(ctx, tx, lead.role, leadLevel, request, importing)
 	if err != nil {
 		return StartedWorker{}, err
+	}
+	if request.TaskID != "" {
+		if err := board.CheckTaskAccess(ctx, tx, request.TaskID, permission); err != nil {
+			return StartedWorker{}, err
+		}
 	}
 	// The choice of a harness reads the worker's effective level, because a harness with a sandbox
 	// of its own runs below "Full access" only where that sandbox nests (stage 2, part 12, rule 28).

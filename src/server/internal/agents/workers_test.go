@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -523,5 +524,35 @@ func testWorkerHistory(t *testing.T, shared bool) {
 	}
 	if again.ID != first.ID || again.StartID == first.StartID || again.Name == other.Name || start.GetResumeSessionId() != "scripted-session" || start.GetGoal() != r.Task || start.OpeningTurn <= 1 {
 		t.Fatalf("Review did not resume separately: %s %s turn %d, resumed %t", again.ID, again.Name, start.OpeningTurn, start.GetResumeSessionId() != "")
+	}
+}
+
+// Two starts race for the last place of a machine. One gets it, and the other hears that the
+// machine is full.
+func TestLastPlaceGoesToOneStart(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 2)
+	errs := make([]error, 2)
+	var group sync.WaitGroup
+	for i := range errs {
+		group.Go(func() {
+			_, errs[i] = f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
+				Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
+		})
+	}
+	group.Wait()
+	refused := 0
+	for _, err := range errs {
+		var refusal *WorkerRefusal
+		switch {
+		case err == nil:
+		case errors.As(err, &refusal) && refusal.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL:
+			refused++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if workers := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agents WHERE started_by_agent_id = $1", f.leadReport.agent); refused != 1 || workers != 1 {
+		t.Fatalf("Two starts for one place gave %d workers and %d refusals.", workers, refused)
 	}
 }

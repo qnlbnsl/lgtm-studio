@@ -946,6 +946,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
 	work.KeepRoleTexts()
+	work.SetEffectiveLevel(agents.EffectiveLevel)
 	agentService.SprintRoleText = board.SprintRoleText
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)

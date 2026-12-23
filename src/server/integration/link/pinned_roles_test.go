@@ -2,6 +2,7 @@ package linktest
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -39,7 +40,8 @@ func TestSprintKeepsItsRoleTexts(t *testing.T) {
 		}
 	}
 	const builder, lead = webv1.AgentRole_AGENT_ROLE_BUILDER, webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
-	const auto, readOnly = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	const auto, edit, readOnly = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING,
+		webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	save(builder, "Builder text one.")
 	save(lead, "Lead text one.")
 	level(auto)
@@ -60,6 +62,7 @@ func TestSprintKeepsItsRoleTexts(t *testing.T) {
 			sevenWait("agreed"), partThreeANoScreenChanges(), plan("first"),
 			sevenWait("edited"), plan("second"), add("first"), add("second"), start("first-builder"), start("second-builder"),
 			sevenWait("lowered"), start("first-limited"), start("second-limited"),
+			sevenWait("read-only"), start("first-refused"),
 			sevenText("the lead started its builders"),
 		}}
 	})
@@ -86,7 +89,7 @@ func TestSprintKeepsItsRoleTexts(t *testing.T) {
 	tasks := func(name string) {
 		t.Helper()
 		specs := []any{}
-		for _, title := range []string{name + "-builder", name + "-limited"} {
+		for _, title := range []string{name + "-builder", name + "-limited", name + "-refused"} {
 			specs = append(specs, partThreeATask(title, "other", []string{title + ".go"}))
 		}
 		write("add-"+name, map[string]any{"sprint_id": sprint(name), "tasks": specs})
@@ -126,17 +129,31 @@ func TestSprintKeepsItsRoleTexts(t *testing.T) {
 	check("The resumed builder of the first sprint", f.restartAgent(t, first), "Builder text one.")
 	f.idle(t, first, "the resumed builder")
 
-	level(readOnly)
+	level(edit)
 	assign("first-limited")
 	assign("second-limited")
 	m.release(t, leadStart, "lowered")
 	for name, text := range map[string]string{"first-limited": "Builder text one.", "second-limited": "Builder text two."} {
 		startID, command := m.latestStart(t, worker(name), 0)
 		check(name, startID, text)
-		if got := webv1.PermissionLevel(command.GetPermissionLevel()); got != readOnly {
-			t.Errorf("%s started at %s after the owner lowered the level, want %s.", name, got, readOnly)
+		if got := webv1.PermissionLevel(command.GetPermissionLevel()); got != edit {
+			t.Errorf("%s started at %s after the owner lowered the level, want %s.", name, got, edit)
 		}
 	}
+	// A read-only worker cannot do a task that edits a file. The lead hears which one, and no worker
+	// starts.
+	before := m.startCount()
+	level(readOnly)
+	assign("first-refused")
+	m.release(t, leadStart, "read-only")
+	m.waitMarker(t, leadStart, "started-first-refused")
+	if data, err := os.ReadFile(m.marker(leadStart, "started-first-refused")); err != nil || !strings.Contains(string(data), "edits first-refused.go") {
+		t.Errorf("The start of a read-only worker for an edit returned %s (%v).", data, err)
+	}
+	if scalar[bool](t, db, "SELECT holder_agent_id IS NOT NULL FROM tasks WHERE title = 'first-refused'") || m.startCount() != before {
+		t.Error("A read-only worker started for a task that edits a file.")
+	}
+	level(auto)
 	f.idle(t, leadID, "the lead")
 	check("The resumed lead", f.restartAgent(t, leadID), "Lead text one.")
 	f.idle(t, leadID, "the resumed lead")
