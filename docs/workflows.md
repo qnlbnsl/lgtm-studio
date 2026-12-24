@@ -50,7 +50,8 @@ Otherwise the runner exchanges the two files back, and Studio saves no version.
 Another edit can land between the two exchanges.
 The runner then leaves that newest edit in a file beside the target, named after the target with the ending `.lgtm-save-` and a random part, and the page names it.
 Studio never deletes such a file, also after a crash between the steps.
-A program that still has the old file open and writes into it later is outside of this promise.
+This promise covers edits that are saved under the file's own name.
+A program that still has the old file open, or that writes into the runner's own temporary file, is outside of it.
 A file system without such an exchange has a small gap: the runner compares the file directly before it replaces it, and an edit in between is lost.
 A file that Studio wrote before a refused one stays written.
 The page says which files were written, and the next save from a new list brings the files and the version together.

@@ -417,6 +417,7 @@ message lgtm.link.v1.CallReply
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
+  200 kept_file string
 message lgtm.link.v1.CallBytes
   1 call_id string
   2 offset uint64
