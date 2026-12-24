@@ -76,10 +76,12 @@ the_network_option_keeps_each_port_once() {
 # Run the public commands with stand-ins for systemd and the stack. No container is started.
 service_flags_persist_through_later_updates() (
     export LGTM_STACK_HOME=$work/service XDG_CONFIG_HOME=$work/config LGTM_STACK_NAME=lgtm-settings-check
+    export TEST_COMPOSE=$(command -v docker)
     mkdir -p "$work/bin"
     cat >"$work/bin/docker" <<'SH'
 #!/usr/bin/env bash
 case " $* " in
+    *' config --format json '*) exec "$TEST_COMPOSE" "$@" ;;
     *' port web 8080 '*) printf '127.0.0.1:18787\n' ;;
     *' port web 8443 '*) printf '127.0.0.1:18788\n' ;;
 esac
@@ -89,7 +91,8 @@ SH
 [[ $2 != is-active ]]
 SH
     printf '#!/bin/sh\nprintf "yes\\n"\n' >"$work/bin/loginctl"
-    chmod +x "$work/bin/docker" "$work/bin/systemctl" "$work/bin/loginctl"
+    printf '#!/bin/sh\necho "[]"\n' >"$work/bin/ip"
+    chmod +x "$work/bin/ip" "$work/bin/docker" "$work/bin/systemctl" "$work/bin/loginctl"
     export PATH=$work/bin:$PATH
     local service=$root/deploy/stack-service.sh file=$LGTM_STACK_HOME/stack.env
     ! bash "$service" install --lan >"$work/service-output" 2>&1 &&
@@ -107,6 +110,19 @@ SH
         [[ $(grep -c '^LGTM_WEB_ADDRESS=' "$file") == 1 ]]
 )
 
+mkdir -p "$work/launcher-bin"
+cat >"$work/launcher-bin/docker" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+    *' network ls '*) exit 0 ;;
+    *' config --quiet '*) exit 0 ;;
+    *' config --format json '*) exec "$TEST_COMPOSE" "$@" ;;
+    *) exit 1 ;;
+esac
+SH
+printf '#!/bin/sh\necho "[]"\n' >"$work/launcher-bin/ip"
+chmod +x "$work/launcher-bin/"{docker,ip}
+
 launcher_flags_write_the_selected_stack_env() (
     local launcher=$work/launcher-deploy/up.sh
     mkdir -p "$work/launcher-settings" "$work/launcher-deploy" || return 1
@@ -114,16 +130,6 @@ launcher_flags_write_the_selected_stack_env() (
     export LGTM_STACK_STATE_DIR=$work/launcher-state COMPOSE_ENV_FILES=$work/launcher-settings/stack.env
     export TEST_COMPOSE=$(command -v docker)
     export PATH=$work/launcher-bin:$PATH
-    mkdir -p "$work/launcher-bin"
-    cat >"$work/launcher-bin/docker" <<'SH'
-#!/usr/bin/env bash
-case " $* " in
-    *' config --quiet '*) exit 0 ;;
-    *' config --format json '*) exec "$TEST_COMPOSE" "$@" ;;
-    *) exit 1 ;;
-esac
-SH
-    chmod +x "$work/launcher-bin/docker"
     printf 'LGTM_WEB_PASSWORD=fixture\n' >"$COMPOSE_ENV_FILES"
     ! bash "$launcher" --lan >"$work/launcher-output" 2>&1 &&
         grep -qx 'phase database start' "$work/launcher-output" &&
@@ -152,7 +158,7 @@ SH
     launch_on() {
         local address=$1 status=0
         shift
-        env -i PATH="$PATH" HOME="$HOME" TMPDIR="$work" TEST_MODEL="$checkout/model.json" \
+        env -i PATH="$work/launcher-bin:$PATH" TEST_COMPOSE="$(command -v docker)" HOME="$HOME" TMPDIR="$work" TEST_MODEL="$checkout/model.json" \
             LGTM_STACK_STATE_DIR="$checkout/state" bash "$deploy/up.sh" "$@" \
             >"$checkout/launcher-output" 2>&1 || status=$?
         [[ $status == 47 ]] &&

@@ -179,10 +179,10 @@ test('a website-only viewer has no managed roles and quits without a prompt', ()
 });
 
 test('only a deliberate local menu action signs the window back in, including on desktops without a tray', async () => {
-  let count = 0;
+  let count = 0, views = 0;
   const menu = { append(item) { this.studio = item; } };
   const { tray, app, dialog, controller } = desktop({
-    profile: 'local', signIn: () => { count++; },
+    profile: 'local', signIn: () => { count++; }, showLogs: () => { views++; },
     MenuItem: class { constructor(options) { Object.assign(this, options); } },
     Menu: { getApplicationMenu: () => menu, setApplicationMenu: value => assert.equal(value, menu), buildFromTemplate: items => items },
   });
@@ -192,6 +192,10 @@ test('only a deliberate local menu action signs the window back in, including on
   tray.click('Sign in to local Studio');
   menu.studio.submenu[0].click();
   assert.equal(count, 2);
+  tray.click('Show Personal logs');
+  menu.studio.submenu.find(item => item.label === 'Show Personal logs').click();
+  assert.equal(views, 2);
+  assert.ok(!desktop({ profile: 'client' }).tray.menu.some(item => item.label === 'Show Personal logs'));
   dialog.answer = async () => ({ response: 2 });
   await controller.quit();
   tray.click('Sign in to local Studio');

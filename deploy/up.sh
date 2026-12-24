@@ -133,8 +133,7 @@ try:
         network = ipaddress.IPv4Network(dst)
         if network.prefixlen and network.overlaps(pool):
             conflicts.append((network, route))
-    if not conflicts:
-        sys.exit(0)
+    replace = False
     bridges = {}
     # A Compose restart sees its own connected, local and broadcast routes.
     for line in read("docker", "network", "ls", "--no-trunc", "--filter",
@@ -142,12 +141,21 @@ try:
                      "--format", "{{.ID}} {{.Name}}").splitlines():
         identifier, name = line.split()
         if name in subnets:
-            bridges["br-" + identifier[:12]] = subnets[name]
+            config = json.loads(read("docker", "network", "inspect", "--format",
+                                     "{{json .IPAM.Config}}", identifier))
+            actual = [ipaddress.ip_network(entry["Subnet"]) for entry in config]
+            if not actual:
+                raise ValueError()
+            bridges["br-" + identifier[:12]] = actual
+            if actual != [subnets[name]]:
+                replace = True
     for network, route in conflicts:
         own = bridges.get(route.get("dev"))
-        if own and route.get("protocol") == "kernel" and network.subnet_of(own):
+        if own and route.get("protocol") == "kernel" and any(net.version == 4 and network.subnet_of(net) for net in own):
             continue
         sys.exit("The stack network range overlaps a host route. Change LGTM_STACK_NETWORK_PREFIX in the stack settings before starting Studio.")
+    if replace:
+        print("replace")
 except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
     sys.exit("Studio could not check the stack network range. Check LGTM_STACK_NETWORK_PREFIX, Docker and the ip command.")
 PYTHON
@@ -318,7 +326,15 @@ if [[ $web_ports_equal == true ]]; then
     exit 1
 fi
 
-compose config --format json 2>/dev/null | check_stack_routes || exit 1
+network_plan() {
+    compose config --format json 2>/dev/null | check_stack_routes
+}
+
+# Refuse an invalid range before creating state. A concurrent start may
+# change the networks while we wait, so decide under the lock below.
+if [[ ! -d $state ]]; then
+    network_plan >/dev/null
+fi
 
 mkdir -p -m 0700 -- "$state"
 LGTM_STACK_STATE_DIR=$(cd -- "$state" && pwd -P)
@@ -332,6 +348,7 @@ waiting_for_lock=1
 flock --exclusive "$state_lock" &
 wait "$!"
 waiting_for_lock=0
+plan=$(network_plan)
 if [[ -n ${LGTM_WEB_ADDRESS:-} ]] && ! set_web_address "$binding_source" "$LGTM_WEB_ADDRESS"; then
     printf '%s\n' 'The website address could not be stored.' >&2
     exit 1
@@ -476,6 +493,17 @@ phase() {
     printf 'phase %s done\n' "$name"
 }
 
+# A database-only recreate cannot detach the server and vault from an old
+# bridge. Use the installed unit's stop order and keep all named volumes.
+if [[ $plan == replace ]]; then
+    compose --profile website-port down
+    # Compose may report success even when an endpoint kept a network alive.
+    plan=$(network_plan)
+    if [[ $plan == replace ]]; then
+        printf '%s\n' 'An old stack network is still in use. Release its remaining endpoints and retry this command.' >&2
+        exit 1
+    fi
+fi
 phase database prepare_database
 phase seal prepare seal
 phase vault start_vault

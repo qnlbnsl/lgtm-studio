@@ -8,6 +8,7 @@ import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
+import { serviceLog } from './service-logs.mjs';
 import { startLocalChecks } from './local-checks.mjs';
 import { checkContract } from './contract.mjs';
 import { localSessions } from './local-sessions.mjs';
@@ -100,27 +101,9 @@ const localDiagnostics = new Set([
   'Use a private local data folder owned by the current user.',
 ]);
 
-// The terminal that launched Personal receives only structured service events.
-// Never forward raw stderr, child output, a path, or an arbitrary attribute.
-function serviceLog(component, line) {
-  let event;
-  try { event = JSON.parse(line); } catch { return; }
-  if (typeof event?.msg !== 'string') return;
-  const level = typeof event.level === 'string' && ['warn', 'error', 'debug'].includes(event.level.toLowerCase())
-    ? event.level.toLowerCase() : 'info';
-  const named = /^[a-z][a-z0-9_.-]{0,95}$/.test(event.msg);
-  if (!named && level !== 'warn' && level !== 'error') return;
-  const record = { component, level, msg: named ? event.msg : 'service_' + level };
-  if (typeof event.code === 'string' && /^[a-z][a-z0-9_.-]{0,63}$/.test(event.code)) record.code = event.code;
-  for (const key of ['status', 'count', 'duration_ms', 'elapsed_ms', 'attempt', 'exit_code']) {
-    if (Number.isFinite(event[key])) record[key] = event[key];
-  }
-  console.error(JSON.stringify(record));
-}
-
 // A previously running listener must never be mistaken for the child we just
 // launched. Wait for the child's own post-bind record before probing its port.
-function launch(kind, program, onExit) {
+function launch(kind, program, onExit, report) {
   const server = kind === 'server';
   const { file, prefix, options } = program;
   const child = spawn(file, server ? [] : [...prefix, 'run'], {
@@ -133,7 +116,7 @@ function launch(kind, program, onExit) {
   const started = Promise.withResolvers();
   const log = createInterface({ input: server ? child.stdout : child.stderr });
   log.on('line', line => {
-    serviceLog(kind, line);
+    report(kind, line);
     if (ready) return;
     try {
       if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'runner_starting')) return;
@@ -143,7 +126,7 @@ function launch(kind, program, onExit) {
   });
   if (server) {
     createInterface({ input: child.stderr }).on('line', line => {
-      serviceLog(kind, line);
+      report(kind, line);
       if (localDiagnostics.has(line)) diagnostic = line;
       else if (localDiagnostics.has(diagnostic)) return;
       else if (/LGTM_RUNNER_DOWNLOADS/i.test(line)) {
@@ -152,7 +135,7 @@ function launch(kind, program, onExit) {
         diagnostic = 'Another process is using the local Studio address or workspace.';
       }
     });
-  } else createInterface({ input: child.stdout }).on('line', line => serviceLog(kind, line));
+  } else createInterface({ input: child.stdout }).on('line', line => report(kind, line));
   child.once('error', () => { diagnostic = 'The packaged Studio ' + kind + ' could not be launched.'; });
   let exited = false;
   // Descendants can keep the output pipes open after the child has exited.
@@ -275,10 +258,11 @@ async function waitForRunner(request, id, signal) {
   throw new Error('The local runner did not connect to Studio. Check the saved enrollment.');
 }
 
-export async function startNative({ website = fetch, connectivity, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+export async function startNative({ logs = undefined, website = fetch, connectivity, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
   progress = (_step) => {}, onExit = (_message) => {}, setRole = (_role) => {} }) {
   const { resources, data, runnerDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
+  const report = local && logs ? logs.record : serviceLog;
   if (!local && settings.profile !== 'client') throw new Error('Expected a native Studio profile.');
   const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^LGTM_/i.test(key)));
   const windowsWorker = local && platform === 'win32' && settings.role !== 'server';
@@ -338,7 +322,7 @@ export async function startNative({ website = fetch, connectivity, settings, saf
         host.disconnect();
         sessions.disconnected();
         exited(message);
-      });
+      }, report);
       await waitStarted(serverProcess, startup);
       const health = await fetch(new URL('/healthz', url), { redirect: 'error', signal: startup });
       if (health.status !== 204) throw new Error('The local Studio server is unavailable.');
@@ -371,11 +355,11 @@ export async function startNative({ website = fetch, connectivity, settings, saf
       const id = await enroll(settings, client, server, request, startup, worker, website);
       if (worker) workerId = id;
       startup.throwIfAborted();
-      runnerProcess = launch('runner', client, exited);
+      runnerProcess = launch('runner', client, exited, report);
       await waitStarted(runnerProcess, startup);
       if (local) await waitForRunner(request, id, startup);
       if (local && role === 'single' && connectivity) {
-        startLocalChecks({ ...connectivity, request, id, diagnostic: serviceLog,
+        startLocalChecks({ ...connectivity, request, id, diagnostic: report,
           enabled: () => !existsSync(accessFile),
           signal: signal ? AbortSignal.any([signal, checks.signal]) : checks.signal });
       }
@@ -386,6 +370,7 @@ export async function startNative({ website = fetch, connectivity, settings, saf
   } catch (error) {
     await stop();
     if (startup.aborted) throw startup.reason;
+    if (local) report('desktop', '{"msg":"personal_start_failed","level":"error"}');
     if (error.code === 'EADDRINUSE') throw new Error('The local Studio website port is busy. Stop the other installation before trying again.');
     throw error;
   }

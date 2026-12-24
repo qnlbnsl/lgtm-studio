@@ -62,7 +62,25 @@ cat >"$work/bin/docker" <<'SH'
 case "$*" in
     'compose -f '*' config '*) exec "$TEST_COMPOSE" "$@" ;;
     'network ls --no-trunc --filter label=com.docker.compose.project=route-test --format '*)
-        echo '0123456789abcdef route-test_edge' ;;
+        if [ ! -e "$TEST_DOCKER_CALLS.removed" ]; then echo '0123456789abcdef route-test_edge'; fi ;;
+    'network inspect --format {{json .IPAM.Config}} 0123456789abcdef')
+        [ "$TEST_SUBNET" != unreadable ] || exit 1
+        printf '[{"Subnet":"%s"}]\n' "$TEST_SUBNET" ;;
+    'compose -f '*' --profile website-port down')
+        echo down >>"$TEST_DOCKER_CALLS"
+        [ "$TEST_INTERRUPT" != yes ] || exit 1
+        [ "$TEST_INTERRUPT" = busy ] || touch "$TEST_DOCKER_CALLS.removed" ;;
+    'compose -f '*' up -d postgres')
+        echo postgres >>"$TEST_DOCKER_CALLS"
+        [ "$TEST_INTERRUPT" != postgres ] || exit 47 ;;
+    'compose -f '*' ps --all --quiet '*) echo fixture ;;
+    'inspect --format {{.State.Health.Status}} fixture') echo healthy ;;
+    'compose -f '*' up -d openbao'|'compose -f '*' --profile setup run --rm --no-deps -T openbao-init') ;;
+    'image inspect '*) echo '["LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"]' ;;
+    'compose -f '*' up -d --wait '*' --no-build --pull never '*) echo "$*" | awk '{ print $NF }' >>"$TEST_DOCKER_CALLS" ;;
+    'compose -f '*' exec -T web cat '*) echo fixture ;;
+    'compose -f '*' exec -T server '*' website-admin status') exit 1 ;;
+    'compose -f '*' port web '*) echo "127.0.0.1:$6" ;;
     *) echo unexpected >>"$TEST_DOCKER_CALLS"; exit 1 ;;
 esac
 SH
@@ -81,18 +99,46 @@ network_model() {
 }
 prefix=$(network_model | jq -er '.networks.edge.ipam.config[0].subnet | split(".")[0:3] | join(".")')
 [[ $prefix == 10.253.247 ]]
+export TEST_SUBNET=$prefix.0/28
 export TEST_ROUTES='[{"dst":"default"},{"dst":"'"$prefix"'.0/28","dev":"br-0123456789ab","protocol":"kernel"},{"dst":"'"$prefix"'.1","dev":"br-0123456789ab","protocol":"kernel"}]'
-network_model | check_stack_routes
+plan=$(network_model | check_stack_routes)
+[[ -z $plan ]]
 printf 'LGTM_STACK_NETWORK_PREFIX=10.211.31\n' >"$work/settings.env"
 network_model | jq -e '[.networks[].ipam.config[0].subnet] | unique | length == 7 and all(.[]; startswith("10.211.31.") and endswith("/28"))' >/dev/null
-network_model | check_stack_routes
+[[ $(network_model | check_stack_routes) == replace ]]
 prefix=10.211.31
 for dst in "${prefix%.*}.0.0/16" "$prefix.16/28" "$prefix.25"; do
     status=0
     launch "TEST_COMPOSE=$real_docker" "COMPOSE_ENV_FILES=$work/settings.env" COMPOSE_PROJECT_NAME=route-test \
-        "TEST_ROUTES=[{\"dst\":\"$dst\",\"dev\":\"eth0\",\"protocol\":\"kernel\"}]" \
+        "TEST_SUBNET=$TEST_SUBNET" "TEST_ROUTES=[{\"dst\":\"$dst\",\"dev\":\"eth0\",\"protocol\":\"kernel\"}]" \
         "$root/deploy/up.sh" --until vault || status=$?
     [[ $status == 1 && ! -e $work/state && ! -s $work/docker-calls ]]
     grep -q 'overlaps a host route.*LGTM_STACK_NETWORK_PREFIX' "$work/output"
 done
 printf '%s\n' 'The launcher rejects overlapping routes and accepts its own bridges and a different private range.'
+
+# Keep the real launcher and simulate the project through website startup.
+mkdir "$work/deploy"
+cp "$root"/deploy/{up.sh,web-address.sh,compose.yaml} "$work/deploy/"
+cat >"$work/deploy/stack-prepare.sh" <<'PREPARE'
+#!/bin/sh
+echo "$1" >>"$TEST_DOCKER_CALLS"
+PREPARE
+chmod +x "$work/deploy/stack-prepare.sh"
+migrate() {
+    local status=0
+    launch "TEST_COMPOSE=$real_docker" "COMPOSE_ENV_FILES=$work/settings.env" COMPOSE_PROJECT_NAME=route-test \
+        "TEST_ROUTES=[]" "TEST_SUBNET=$1" "TEST_INTERRUPT=$2" "$work/deploy/up.sh" --no-build || status=$?
+    if [[ $status != "$3" || $(cat "$work/docker-calls") != "$4" ]]; then
+        printf 'Unexpected migration status %s and calls: %s\n' "$status" "$(cat "$work/docker-calls")" >&2
+        exit 1
+    fi
+}
+migrate "$prefix.0/28" postgres 47 $'prepare-db\npostgres'
+migrate "$TEST_SUBNET" yes 1 down
+migrate "$prefix.0/24" busy 1 down
+migrate unreadable no 1 ''
+migrate "$TEST_SUBNET" postgres 47 $'down\nprepare-db\npostgres'
+migrate "$TEST_SUBNET" no 0 $'prepare-db\npostgres\nreconcile-db\nseal\nreview-browser\nserver\nweb'
+grep -qx 'phase ready done' "$work/output"
+printf '%s\n' 'A changed network is removed before database startup, including after interruption.'

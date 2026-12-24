@@ -254,9 +254,14 @@ Use a different private range for each stack on the same computer.
 Before startup, `deploy/up.sh` checks the range against the host's routes, including routes through a virtual private network.
 The default route and the stack's own connected bridge routes are allowed.
 If another route overlaps, choose an unused prefix in the settings file.
-An existing stack needs its Docker networks recreated when the prefix changes.
-Use the same Compose project and settings for shutdown and startup.
-Keep the database volume when taking the stack down.
+The first start after this update can replace networks that Docker assigned automatically.
+A prefix change can also require replacement.
+Before starting PostgreSQL, the launcher compares the project's existing subnets with the resolved Compose settings.
+If they differ, the website goes offline while Compose removes the project's containers and networks and starts the stack again.
+The database volume and the state folder are kept.
+If the change is interrupted, run the same start command again with the same project and settings.
+The installed service uses the same launcher.
+A service restart or update already takes the project down before startup.
 Personal mode does not use these networks.
 
 ### Website ports
@@ -828,7 +833,8 @@ value for both commands.
 On 2026-12-24, Studio replaced the temporary log collector with an opt-in activity history.
 Capture starts off in every deployment mode.
 Ordinary operational logs continue independently.
-In Personal mode, launching the desktop from a terminal shows screened service events and local check failures on standard error.
+In Personal mode, **Studio → Show Personal logs** and the tray menu open the [desktop log window](../src/client/electron/README.md#read-diagnostics-in-studio).
+A terminal launch also shows these screened events on standard error.
 
 Open **Settings → Diagnostics** and turn on **Capture diagnostics for 30 minutes**.
 Only the signed-in session that enabled capture can read or stop it.

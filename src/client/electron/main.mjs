@@ -18,6 +18,7 @@ import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
 import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import { startSingleNode } from './single-node.mjs';
+import { personalLogs } from './service-logs.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, finishLocalWork, stopLocalWork } from './work.mjs';
 import { dirname, join } from 'node:path';
@@ -30,6 +31,7 @@ const icon = join(launchFolder, 'icon.png');
 const debugLabel = process.env.LGTM_DESKTOP_DEBUG === 'true';
 const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
+const logs = personalLogs(BrowserWindow);
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 // `site` is what the window shows. `desktop` exists when the person chooses the installation in the app.
 let addons, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
@@ -300,6 +302,7 @@ async function stop() {
 async function start() {
   const ses = session.defaultSession;
   tray = installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role: desktop ? 'studio' : settings.role, profile: settings.profile,
+    showLogs: () => void logs.show().catch(() => dialog.showErrorBox('LGTM Studio', 'Personal logs unavailable')),
     signIn: signInLocal, installations: () => desktop?.installations().map(({ key, name, running }) => ({ name, running,
       start: () => void desktop.start(key).catch(error => dialog.showErrorBox('LGTM Studio', error.message)),
       open: () => void desktop.open(key).then(open, error => dialog.showErrorBox('LGTM Studio', error.message)),
@@ -338,7 +341,7 @@ async function start() {
     } else {
       // Enrollment reads the server's revision through the window's own certificate rule.
       trustOwnCertificate(ses);
-      service = await startNative({ website: (address, options) => ses.fetch(address.href, options), connectivity: { online: () => net.isOnline(), power: powerMonitor }, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      service = await startNative({ logs, website: (address, options) => ses.fetch(address.href, options), connectivity: { online: () => net.isOnline(), power: powerMonitor }, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }
@@ -382,7 +385,7 @@ function prepareDesktop() {
     },
     computer: () => readComputer({ resources: settings.resources, signal: stopping.signal }),
     enrolled: folder => enrolledMachine(folder, settings.resources),
-    startNative: (chosen, onExit, website = fetch) => startNative({ website, settings: chosen, safeStorage, cookies: session.defaultSession.cookies,
+    startNative: (chosen, onExit, website = fetch) => startNative({ logs, website, settings: chosen, safeStorage, cookies: session.defaultSession.cookies,
       connectivity: { online: () => net.isOnline(), power: powerMonitor },
       progress, signal: stopping.signal, promptWorker: options => dialog.showMessageBox(options), onExit }),
     async show(next, previous) {
@@ -432,7 +435,15 @@ async function launch() {
     stopping.abort();
     await (desktop ? desktop.stopAll(() => {}) : service?.stop())?.catch(() => {});
     if (error instanceof WorkerCancelled) return app.exit(0);
-    dialog.showErrorBox('LGTM Studio', error.message);
+    if (settings?.profile === 'local' && app.isReady()) {
+      loading?.destroy();
+      const { response } = await dialog.showMessageBox({ type: 'error', title: 'LGTM Studio',
+        message: error.message, buttons: ['Quit', 'Show Personal logs'], cancelId: 0 });
+      if (response === 1) {
+        const viewer = await logs.show().catch(() => undefined);
+        if (viewer && !viewer.isDestroyed()) await new Promise(resolve => viewer.once('closed', resolve));
+      }
+    } else dialog.showErrorBox('LGTM Studio', error.message);
     app.exit(1);
   }
 }

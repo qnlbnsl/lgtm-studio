@@ -72,6 +72,7 @@ test('staging packages desktop modules and notices without settings, test files 
   assert.ok(!existsSync(join(output, 'local.json')));
   const files = readdirSync(join(output, 'app'));
   assert.ok(files.includes('browser-preload.cjs') && files.includes('connected-browser.cjs') && files.includes('browser.mjs') && files.includes('main.mjs') && files.includes('NOTICE') && files.includes('LICENSE'));
+  for (const file of ['service-logs.mjs', 'service-logs.cjs', 'service-logs.html']) assert.ok(files.includes(file), file);
   assert.ok(!files.some(file => file.endsWith('.test.mjs') || file === 'local.json'));
   for (const file of ['index.html', 'animation.js', 'launch.css', 'preload.cjs', 'icon.png', 'inter/InterVariable-latin.woff2', 'inter/OFL.txt']) {
     assert.ok(existsSync(join(output, 'app/launch', file)), file);

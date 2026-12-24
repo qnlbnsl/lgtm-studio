@@ -315,6 +315,7 @@ Connect to that address in Settings, then choose an open Chrome tab in the chat 
 Connecting only lets Studio list the tabs on this computer.
 Disconnect in Settings and close the test profile when finished.
 
+To check the Personal log window, run `node_modules/.bin/electron acceptance/service-logs.mjs` in this directory.
 To check the desktop browser from a checkout, run `node_modules/.bin/electron acceptance/browser.mjs` in this directory after installing the desktop dependencies.
 To check Connect's loopback address, run `node_modules/.bin/electron acceptance/loopback.mjs` on a computer with a network address besides loopback.
 To check Personal, a second server and the enrollment with the real programs, run `bash deploy/test/desktop-real.sh` from the repository root. It needs Docker and uses no network.
@@ -327,9 +328,16 @@ Open **Settings → Diagnostics** in Personal or Connect.
 Both use the [server's capture and query controls](../../../deploy/README.md#read-server-and-runner-diagnostics).
 Connect shows the diagnostics of the selected server.
 The desktop requires no collector, separate credentials or additional port.
-For ordinary logs in Personal, start the desktop in a terminal.
-It writes screened server, runner and local check events to standard error even when capture is off.
-Closing the terminal leaves no desktop log file.
+
+For ordinary logs in Personal, choose **Studio → Show Personal logs** or **Show Personal logs** in the tray menu.
+The window shows the last 1,000 screened events from the local server, runner and desktop checks, even when diagnostic capture is off.
+It includes events from before the window opened and from failed starts.
+Search by event name or filter by source and severity.
+**Pause** freezes the view while new events arrive.
+**Clear** empties the history.
+Quitting the app discards the history.
+The desktop writes no log file.
+A terminal launch also shows these events on standard error.
 
 ## Browser permissions for a lead
 
