@@ -62,7 +62,7 @@ func TestRepeatedPostWakesNobody(t *testing.T) {
 }
 
 // A build or tests task leaves the commit that holds its work, also with the tests of the project
-// off. Work that names changed files does too. A task that changes nothing by its kind does not.
+// off. Work that names changed files does too. A task that changes nothing by its kind does not, and its review reads the head of the checkout.
 func TestCompletionNamesItsCommit(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -89,7 +89,7 @@ func TestCompletionNamesItsCommit(t *testing.T) {
 			finish := func(commit, tree *string) error {
 				_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 					return f.board.FinishTask(ctx, tx, c.worker, &linkv1.FinishTaskRequest{TaskId: task, Summary: "Wrote the notes.",
-						Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, FilesChanged: c.files, Commit: commit, TreeId: tree})
+						Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, FilesChanged: c.files, Commit: commit, TreeId: tree, HeadCommit: new(strings.Repeat("d", 40))})
 				})
 				return err
 			}

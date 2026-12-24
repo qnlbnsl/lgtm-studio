@@ -1338,7 +1338,7 @@ func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1
 		if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
 			return nil
 		}
-		return checkImportWork(req)
+		return checkObservedHead(req)
 	}
 	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
 	if req.GetCommit() != "" || !works && len(req.GetFilesChanged()) == 0 {
@@ -1347,10 +1347,10 @@ func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1
 	return invalid("Name the commit that holds the work. If the task needs no change, finish it as blocked and say why.")
 }
 
-// checkImportWork holds the completion of a task of an import to the head that the runner read in a
-// clean checkout. The task may only inspect, so it needs no commit of its own, and its review reads
-// that head. A commit that the agent names must be the same one.
-func checkImportWork(req *linkv1.FinishTaskRequest) error {
+// checkObservedHead holds a completion to the head that the runner read in a clean checkout. The task may
+// only inspect, so it needs no commit of its own, and its review reads that head. A commit that the agent
+// names must be the same one.
+func checkObservedHead(req *linkv1.FinishTaskRequest) error {
 	if err := checkHeadKnown(req); err != nil {
 		return err
 	}
@@ -1375,7 +1375,7 @@ func checkHeadKnown(req *linkv1.FinishTaskRequest) error {
 // tree of a commit only when it is the head of the worker's checkout and nothing there is
 // uncommitted, so the text of the agent alone is never the record of a change. A review that names
 // a commit claims to have read it there, so it needs the same proof, also with tests turned off. The
-// work of an import passed checkImportWork before.
+// work of an import passed checkObservedHead before.
 func checkWorkObserved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
 	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
 		return nil
@@ -1490,10 +1490,11 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		}
 		if review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0) {
 			state = stateReview
-			// The reviewer starts at the commit of the work, and the owner's permission holds it. An
-			// inspection of a shared checkout can have none.
-			if task.revision() == "" {
-				if err := checkHeadKnown(req); err != nil {
+			// The reviewer starts at the commit of the work, and the owner's permission holds it. The
+			// runner names the tree of a commit that it found in the checkout. An assignment that may
+			// not write has no such commit, so its review reads the head of the checkout.
+			if req.GetCommit() == "" || !commitForm.MatchString(req.GetTreeId()) {
+				if err := checkObservedHead(req); err != nil {
 					return nil, err
 				}
 			}

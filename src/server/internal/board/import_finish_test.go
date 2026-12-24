@@ -55,10 +55,18 @@ func TestImportFinishNeedsTheObservedHead(t *testing.T) {
 
 // A completion that goes to review needs a commit, because its reviewer starts there and the owner's
 // permission holds it. An inspection in a shared checkout with uncommitted files has none until the
-// lead commits. Work that no review follows still finishes.
+// lead commits, and a commit that the runner did not find there is refused. Work that no review follows still finishes.
 func TestReviewedFinishNeedsACommit(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testReviewedFinish(t, fixture(t))
+		})
+	}
+}
+
+func testReviewedFinish(t *testing.T, f *fixture) {
 	reviewed := true
 	f.board.SetProjectValues(func(context.Context, *store.Tx, string) (*webv1.ProjectSettings, error) {
 		return &webv1.ProjectSettings{AgentReview: proto.Bool(reviewed)}, nil
@@ -87,7 +95,7 @@ func TestReviewedFinishNeedsACommit(t *testing.T) {
 		})
 	}
 	complete, blocked := linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED
-	head := strings.Repeat("1", 40)
+	head, invented := strings.Repeat("1", 40), strings.Repeat("2", 40)
 	task := inspect(1)
 	for _, test := range []struct {
 		req  *linkv1.FinishTaskRequest
@@ -95,15 +103,17 @@ func TestReviewedFinishNeedsACommit(t *testing.T) {
 	}{
 		{&linkv1.FinishTaskRequest{Outcome: complete, UncommittedChanges: true}, "let your lead commit a shared checkout"},
 		{&linkv1.FinishTaskRequest{Outcome: complete}, "finish it as blocked"},
+		{&linkv1.FinishTaskRequest{Outcome: complete, UncommittedChanges: true, Commit: &invented}, "let your lead commit a shared checkout"},
+		{&linkv1.FinishTaskRequest{Outcome: complete, HeadCommit: &head, Commit: &invented}, "which is " + head},
 	} {
 		if _, err := finish(task, test.req); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST) || !strings.Contains(err.Error(), test.want) {
-			t.Errorf("The finish without a commit returned %v, want %q.", err, test.want)
+			t.Errorf("The finish without a commit of the checkout returned %v, want %q.", err, test.want)
 		}
 		if state := f.task(task).GetState(); state != webv1.TaskState_TASK_STATE_CLAIMED {
 			t.Fatalf("The refused finish left the task in the state %v.", state)
 		}
 	}
-	result, err := finish(task, &linkv1.FinishTaskRequest{Outcome: complete, HeadCommit: &head})
+	result, err := finish(task, &linkv1.FinishTaskRequest{Outcome: complete, HeadCommit: &head, Commit: &head})
 	if err != nil || result.GetState() != linkv1.TaskState_TASK_STATE_REVIEW {
 		t.Fatalf("The finish at the lead's commit returned %v, %v.", result, err)
 	}
@@ -113,7 +123,7 @@ func TestReviewedFinishNeedsACommit(t *testing.T) {
 	}
 	exec("UPDATE tasks SET holder_agent_id = NULL WHERE state = 'blocked'")
 	reviewed = false
-	if result, err := finish(inspect(3), &linkv1.FinishTaskRequest{Outcome: complete, UncommittedChanges: true}); err != nil || result.GetState() != linkv1.TaskState_TASK_STATE_DONE {
+	if result, err := finish(inspect(3), &linkv1.FinishTaskRequest{Outcome: complete, UncommittedChanges: true, Commit: &invented}); err != nil || result.GetState() != linkv1.TaskState_TASK_STATE_DONE {
 		t.Fatalf("The finish that no review follows returned %v, %v.", result, err)
 	}
 }
