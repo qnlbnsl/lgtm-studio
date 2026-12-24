@@ -27,6 +27,8 @@ type testScope struct {
 	toolSet                          linkv1.AgentToolSet
 	repositoryChat, importLead       bool
 	teamLead, importWorker, mapTools bool
+	// steps adds the tools of a profile that works on a step.
+	steps bool
 }
 
 func (s testScope) scope() toolScope {
@@ -78,6 +80,9 @@ func (s testScope) names() []string {
 		}
 		return false
 	})
+	if s.steps && len(names) > 0 {
+		names = append(names, "return_result", "decide_step")
+	}
 	if s.mapTools && (s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER) {
 		return append(names, mapToolNames...)
 	}

@@ -248,12 +248,12 @@ func TestRepositoryFileClaudeLink(t *testing.T) {
 func TestRepositorySetupEvidence(t *testing.T) {
 	t.Parallel()
 	dir := plantRepository(t, map[string]string{
-		".lgtm/tests.json": "private contents", ".lgtm/build-loop.json": "private contents",
+		".lgtm/tests.json": "private contents", ".lgtm/workflows/review.json": "private contents",
 		".lgtm/studio.json": "private contents",
 	})
 	request := &linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
 	text := repositorySetupEvidence(dir, request)
-	for _, path := range []string{".lgtm/tests.json", ".lgtm/build-loop.json", ".lgtm/studio.json"} {
+	for _, path := range []string{".lgtm/tests.json", ".lgtm/workflows", ".lgtm/studio.json"} {
 		if !strings.Contains(text, path) {
 			t.Fatalf("Missing %s in %q", path, text)
 		}

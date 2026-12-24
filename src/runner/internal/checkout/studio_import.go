@@ -381,7 +381,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 			return false
 		}
 		remaining -= len(file) + 1
-		if file == setupPath || file == ".lgtm/build-loop.json" || file == ".lgtm/tests.json" || file == "AGENTS.md" {
+		if file == setupPath || studioDefinition(file) || file == ".lgtm/tests.json" || file == "AGENTS.md" {
 			inv.Settings = append(inv.Settings, file)
 		}
 		if designName(file) && len(inv.Designs) < 24 {
@@ -549,4 +549,11 @@ func MergedImportTip(tip, base string, read func(...string) (string, error)) boo
 	}
 	return strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00"+setupPath+"\x00") ||
 		strings.HasPrefix(delta, ":100644 100644 ") && strings.HasSuffix(delta, " M\x00"+setupPath+"\x00")
+}
+
+// studioDefinition reports whether a file is an agent profile or a workflow of the repository.
+func studioDefinition(file string) bool {
+	agents, _ := path.Match(".lgtm/agents/*/agent.yaml", file)
+	workflows, _ := path.Match(".lgtm/workflows/*.json", file)
+	return agents || workflows
 }

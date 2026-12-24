@@ -9,53 +9,12 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// TestMapToolsAreListedOnlyForStartsThatHaveThem checks that a lead, an import lead and a worker
-// list map_find, map_show and map_path only when the server started them with map_tools, that no
-// other set lists them, and that no start but the dedicated agent lists an architecture_ tool.
-func TestMapToolsAreListedOnlyForStartsThatHaveThem(t *testing.T) {
+// TestMapToolDefinitions checks the definitions that a start with the map tools lists. The server
+// decides which start has them.
+func TestMapToolDefinitions(t *testing.T) {
 	t.Parallel()
-	lead := linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	worker := linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
-	starts := map[string]struct {
-		start *linkv1.StartAgent
-		want  bool
-	}{
-		"a lead with the map":                {&linkv1.StartAgent{ToolSet: lead, MapTools: true}, true},
-		"an import lead with the map":        {&linkv1.StartAgent{ToolSet: lead, ImportLead: true, MapTools: true}, true},
-		"a builder with the map":             {&linkv1.StartAgent{ToolSet: worker, MapTools: true}, true},
-		"a lead without the map":             {&linkv1.StartAgent{ToolSet: lead}, false},
-		"a reviewer or a test writer":        {&linkv1.StartAgent{ToolSet: worker}, false},
-		"the repository agent":               {&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, MapTools: true}, false},
-		"a repository chat":                  {&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, ChatId: "chat-1", MapTools: true}, false},
-		"a project chat":                     {&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, ChatId: "chat-2", MapTools: true}, false},
-		"a lead's chat":                      {&linkv1.StartAgent{ToolSet: lead, ChatId: "chat-3", MapTools: true}, false},
-		"a global chat":                      {&linkv1.StartAgent{ToolSet: lead, GlobalChat: true, MapTools: true}, false},
-		"the dedicated Architecture agent":   {&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE, MapTools: true}, false},
-		"a start without tools and with map": {&linkv1.StartAgent{MapTools: true}, false},
-	}
-	for name, test := range starts {
-		scope := startToolScope(test.start)
-		names := scope.names()
-		var defined []string
-		for _, definition := range scope.definitions() {
-			defined = append(defined, definition["name"].(string))
-		}
-		for _, tool := range mapToolNames {
-			if slices.Contains(names, tool) != test.want || slices.Contains(defined, tool) != test.want {
-				t.Errorf("%s lists %s: %t, defines it: %t, want %t", name, tool, slices.Contains(names, tool), slices.Contains(defined, tool), test.want)
-			}
-		}
-		if test.start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
-			for _, tool := range names {
-				if strings.HasPrefix(tool, "architecture_") {
-					t.Errorf("%s lists %s", name, tool)
-				}
-			}
-		}
-		if test.want && test.start.GetImportLead() && !slices.Contains(names, "record_design") {
-			t.Errorf("%s lost record_design", name)
-		}
-	}
+	seen := 0
 	// The map tools take the arguments of the lookups of the same kind, with their own description.
 	scope := startToolScope(withTools(&linkv1.StartAgent{ToolSet: worker, MapTools: true}))
 	for _, definition := range scope.definitions() {
@@ -63,11 +22,15 @@ func TestMapToolsAreListedOnlyForStartsThatHaveThem(t *testing.T) {
 		if !slices.Contains(mapToolNames, name) {
 			continue
 		}
+		seen++
 		description, _ := definition["description"].(string)
 		schema, _ := definition["inputSchema"].(map[string]any)
 		if !strings.Contains(description, "saved Architecture map") || schema["additionalProperties"] != false {
 			t.Errorf("%s has the description %q and the schema %v", name, description, schema)
 		}
+	}
+	if seen != len(mapToolNames) {
+		t.Errorf("a builder with the map lists %d of its %d tools", seen, len(mapToolNames))
 	}
 }
 

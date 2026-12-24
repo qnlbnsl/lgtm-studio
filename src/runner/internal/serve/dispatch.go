@@ -477,7 +477,7 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
 	case *linkv1.MachineCall_ListFolder:
-		listed, err := opened.ListFolder(ctx, kind.ListFolder.GetPath())
+		listed, err := opened.ListFolder(ctx, kind.ListFolder.GetPath(), kind.ListFolder.Commit)
 		if err != nil {
 			failed(err)
 			return
