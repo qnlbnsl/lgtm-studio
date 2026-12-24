@@ -395,6 +395,9 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	if err := recordProjectChatChanges(ctx, tx, report); err != nil {
 		return err
 	}
+	if err := s.turnWorked(ctx, tx, report, *lead.activeTurn); err != nil {
+		return err
+	}
 	// The requests of the ended turn stop waiting before a waiting message begins the next turn.
 	if err := s.requestTurnEnded(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn); err != nil {
 		return err
@@ -407,8 +410,8 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
 		return err
 	}
-	if request.Asked {
-		if err := s.Closings.TurnEnded(ctx, tx, report.AgentId, *lead.activeTurn, report.Outcome, !hidden); err != nil {
+	if request.Asked() {
+		if err := s.Closings.TurnEnded(ctx, tx, report.AgentId, *lead.activeTurn, request.ID, report.Outcome, !hidden); err != nil {
 			return err
 		}
 	}
@@ -536,6 +539,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 			return err
 		}
 		if err := refreshRestoreSource(ctx, tx, agentID); err != nil {
+			return err
+		}
+		if err := s.placeFreed(ctx, tx, agentID); err != nil {
 			return err
 		}
 		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)

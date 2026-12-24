@@ -161,8 +161,8 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 	}
 	closing("Agents in a turn", true, "UPDATE agents SET active_turn=4 WHERE id IN ('team-1','builder-3')")
 	closing("Agents in the turn of their reports", false, `
-INSERT INTO session_closings (agent_id,from_turn,through_turn,project_id,repository_id,state,ask_turn,closes)
-SELECT id,0,4,'p1','r1','asked',4,true FROM agents WHERE id IN ('team-1','builder-3')`)
+INSERT INTO session_closings (id,agent_id,project_id,repository_id,state,ask_turn,closes)
+SELECT 'closing-'||id,id,'p1','r1','asked',4,true FROM agents WHERE id IN ('team-1','builder-3')`)
 	closing("Agents that received another message", true, "INSERT INTO thread_items (agent_id,number,turn,kind) SELECT id,5,4,'user' FROM agents WHERE id IN ('team-1','builder-3')")
 	closing("Retired agents that are idle", false, `UPDATE agents SET state='idle',active_turn=NULL WHERE id IN ('team-1','builder-3');
 INSERT INTO worker_retirements (agent_id) VALUES ('team-1'),('builder-3')`)

@@ -517,7 +517,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SubmitReport = settings.SubmitAgentReport
 	tools.ReportRefused = closings.Refused
 	tools.CloseImportReport = settings.CloseImportReport
-	tools.AwaitPlaces = closings.AwaitPlaces
+	tools.AwaitPlace, tools.GotPlace, tools.Worked = closings.AwaitAnyPlace, closings.GotPlace, closings.Worked
 	tools.Stopping = agents.Stopping
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}

@@ -1153,6 +1153,9 @@ RETURNING failure_reason, last_turn`, agentID, levelReason).Scan(&reason, &lastT
 	if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
 		return err
 	}
+	if err := s.placeFreed(ctx, tx, agentID); err != nil {
+		return err
+	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
 		return err
 	}

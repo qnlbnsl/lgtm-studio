@@ -112,11 +112,11 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 // call runs the tool. A *agents.WorkerRefusal becomes the reply's refusal.
 // closeImportReport refuses to end an import whose lesson is unresolved. The refusal also undoes the
 // end of the import, because both are in one savepoint.
-func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) error {
+func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) error {
 	if p.CloseImportReport == nil {
 		return nil
 	}
-	sentence, err := p.CloseImportReport(ctx, tx, machineID, req)
+	sentence, err := p.CloseImportReport(ctx, tx, req)
 	if err != nil || sentence == "" {
 		return err
 	}
@@ -127,8 +127,13 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	var reply *linkv1.CallToolResponse
 	err := tx.Savepoint(ctx, func(child *store.Tx) error {
 		var err error
-		reply, err = p.run(ctx, child, machineID, req)
-		return err
+		if reply, err = p.run(ctx, child, machineID, req); err != nil {
+			return err
+		}
+		if p.Worked != nil && reply.GetResult() != nil && reply.GetRefusal() == nil && changesBoard(req) {
+			return p.Worked(ctx, child, req.GetAgentId(), 0)
+		}
+		return nil
 	})
 	if modelpolicy.Refusal(err) {
 		sentence := err.Error()
@@ -141,19 +146,16 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	if errors.As(err, &refusal) {
 		// The savepoint of the refused call is undone, so the open request keeps the refusal here.
 		if req.GetSubmitSessionReport() != nil && p.ReportRefused != nil {
-			if err := p.ReportRefused(ctx, tx, req.GetAgentId()); err != nil {
+			if err := p.ReportRefused(ctx, tx, req.GetClosingRequestId()); err != nil {
 				return nil, err
 			}
 		}
 		sentence := refusal.Sentence
-		if refusal.MachineID != "" && p.AwaitPlaces != nil {
-			closing, err := p.AwaitPlaces(ctx, tx, refusal.MachineID, req.GetAgentId())
-			if err != nil {
+		if refusal.MachineID != "" && p.AwaitPlace != nil {
+			if err := p.AwaitPlace(ctx, tx, refusal.MachineID, req.GetAgentId()); err != nil {
 				return nil, err
 			}
-			if closing {
-				sentence += " An agent there is filing its closing report. A message tells you when its place is free."
-			}
+			sentence += " A message tells you when an agent there has ended."
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
 			Kind: refusal.Kind, Sentence: sentence,
@@ -248,7 +250,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if p.SubmitReport == nil {
 			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Session reporting is unavailable."))
 		}
-		sentence, err := p.SubmitReport(ctx, tx, machineID, req)
+		sentence, err := p.SubmitReport(ctx, tx, req)
 		if err != nil {
 			return nil, err
 		}
@@ -316,7 +318,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
-		if err := p.closeImportReport(ctx, tx, machineID, req); err != nil {
+		if err := p.closeImportReport(ctx, tx, req); err != nil {
 			return nil, err
 		}
 		repositories := p.parts().repositories
@@ -478,6 +480,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			label, err = p.holdStartTask(ctx, tx, leadID, request, started.ID)
 			if err != nil {
 				return nil, err
+			}
+			if p.GotPlace != nil {
+				if err := p.GotPlace(ctx, tx, leadID, started.ID); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if request.SprintId != nil {
@@ -920,6 +927,26 @@ func boardToolSet(req *linkv1.CallToolRequest) (toolSet, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// changesBoard reports whether a successful call is verified work of its caller: it finished a task
+// or a review, or it changed a record of the board, the plan or the design. Reading, starting and
+// messaging agents is no such change, and a call of the reporting tool never is. finish_import takes
+// the lesson of its session itself.
+func changesBoard(req *linkv1.CallToolRequest) bool {
+	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
+		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
+		*linkv1.CallToolRequest_FinishTask, *linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound,
+		*linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
+		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
+		*linkv1.CallToolRequest_SetPlanGoal, *linkv1.CallToolRequest_RemovePlanGoal,
+		*linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_RecordUiInventory,
+		*linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow:
+		return true
+	}
+	return false
 }
 
 // runBoard answers a tool of the Board. The caller is a working lead or worker of the machine. A

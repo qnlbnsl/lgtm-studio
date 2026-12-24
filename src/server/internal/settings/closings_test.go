@@ -27,7 +27,8 @@ type closingFixture struct {
 	db      *store.Store
 	service *Service
 	c       *Closings
-	items   int
+	// requests holds the request of each agent's newest prompt, as the runner keeps it with the turn.
+	requests map[string]string
 }
 
 func newClosingFixture(t *testing.T, engine string) *closingFixture {
@@ -46,7 +47,7 @@ func newClosingFixture(t *testing.T, engine string) *closingFixture {
 	} else {
 		db = migrated.NewStore(t, "closings", Migrations())
 	}
-	f := &closingFixture{t: t, db: db, service: NewService(db, nil, nil, ctx, Options{}), c: &Closings{}}
+	f := &closingFixture{t: t, db: db, service: NewService(db, nil, nil, ctx, Options{}), c: &Closings{}, requests: map[string]string{}}
 	f.write(func(ctx context.Context, tx *store.Tx) error {
 		for _, q := range []string{closingAgents, closingItems,
 			"CREATE TABLE projects(id text PRIMARY KEY,repository_id text)", "CREATE TABLE chats(agent_id text PRIMARY KEY,repository_id text)",
@@ -77,10 +78,22 @@ func (f *closingFixture) agent(id, role string) {
 	f.exec("INSERT INTO agents(id,project_id,machine_id,start_id,state,role) VALUES($1,'project','machine','start','idle',$2)", id, role)
 }
 
-func (f *closingFixture) work(id string, turn int, kind linkv1.ToolKind) {
+// work opens a turn and verifies work in it.
+func (f *closingFixture) work(id string, turn int) {
 	f.t.Helper()
 	f.opened(id, turn)
-	f.tool(id, turn, kind)
+	f.worked(id, turn)
+}
+
+func (f *closingFixture) worked(id string, turn int) {
+	f.t.Helper()
+	f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Worked(ctx, tx, id, int64(turn)) })
+}
+
+// join lets a message of somebody join a turn.
+func (f *closingFixture) join(id string, turn int) {
+	f.t.Helper()
+	f.exec("INSERT INTO thread_items(agent_id,number,turn,kind,began_at) VALUES($1,$2,$3,'user',CURRENT_TIMESTAMP)", id, 1000+turn, turn)
 }
 
 // opened opens a turn. The number of a turn is the number of its message.
@@ -88,12 +101,6 @@ func (f *closingFixture) opened(id string, turn int) {
 	f.t.Helper()
 	f.exec("INSERT INTO thread_items(agent_id,number,turn,kind,began_at,turn_opened_at) VALUES($1,$2,$2,'user',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", id, turn)
 	f.exec("UPDATE agents SET last_turn=$2 WHERE id=$1", id, turn)
-}
-
-func (f *closingFixture) tool(id string, turn int, kind linkv1.ToolKind) {
-	f.t.Helper()
-	f.items++
-	f.exec("INSERT INTO thread_items(agent_id,number,turn,kind,tool_kind,began_at) VALUES($1,$2,$3,'tools',$4,CURRENT_TIMESTAMP)", id, 1000+f.items, turn, int32(kind))
 }
 
 func (f *closingFixture) record(on bool, key string) {
@@ -108,7 +115,10 @@ func (f *closingFixture) record(on bool, key string) {
 func (f *closingFixture) next(id string, want ClosingStep) {
 	f.t.Helper()
 	f.write(func(ctx context.Context, tx *store.Tx) error {
-		got, err := f.c.Next(ctx, tx, id)
+		got, request, err := f.c.Next(ctx, tx, id)
+		if request != "" {
+			f.requests[id] = request
+		}
 		if err == nil && got != want {
 			f.t.Fatalf("step %d, want %d", got, want)
 		}
@@ -121,14 +131,16 @@ func (f *closingFixture) ask(id string, turn int) {
 	f.next(id, ClosingDue)
 	f.opened(id, turn)
 	f.exec("UPDATE agents SET state='working',active_turn=$2 WHERE id=$1", id, turn)
-	f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Asked(ctx, tx, id, int64(turn), true) })
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		return f.c.Asked(ctx, tx, id, f.requests[id], int64(turn), true)
+	})
 }
 
 func (f *closingFixture) end(id string, turn int, outcome linkv1.TurnOutcome) {
 	f.t.Helper()
 	f.exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1", id)
 	f.write(func(ctx context.Context, tx *store.Tx) error {
-		return f.c.TurnEnded(ctx, tx, id, int64(turn), outcome, false)
+		return f.c.TurnEnded(ctx, tx, id, int64(turn), f.requests[id], outcome, false)
 	})
 }
 
@@ -143,9 +155,14 @@ func (f *closingFixture) expire(id string, now time.Time, joined bool) (turn int
 
 func (f *closingFixture) submit(id string, m *linkv1.SubmitSessionReportRequest) string {
 	f.t.Helper()
+	return f.submitFor(id, f.requests[id], m)
+}
+
+func (f *closingFixture) submitFor(id, request string, m *linkv1.SubmitSessionReportRequest) string {
+	f.t.Helper()
 	var refusal string
 	f.write(func(ctx context.Context, tx *store.Tx) (err error) {
-		refusal, err = SubmitAgentReport(ctx, tx, "machine", &linkv1.CallToolRequest{AgentId: id, StartId: "start",
+		refusal, err = SubmitAgentReport(ctx, tx, &linkv1.CallToolRequest{AgentId: id, StartId: "start", ClosingRequestId: request,
 			Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: m}})
 		return err
 	})
@@ -177,7 +194,6 @@ func (f *closingFixture) unfiled(id string, want v1.UnfiledReason) {
 }
 
 const (
-	edit     = linkv1.ToolKind_TOOL_KIND_EDIT
 	finished = linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
 	failed   = linkv1.TurnOutcome_TURN_OUTCOME_FAILED
 	filed    = v1.UnfiledReason_UNFILED_REASON_UNSPECIFIED
@@ -193,7 +209,7 @@ func TestClosings(t *testing.T) {
 
 			// Recording is off. Nothing is asked, and the work is never owed later.
 			f.agent("quiet", "builder")
-			f.work("quiet", 1, edit)
+			f.work("quiet", 1)
 			f.next("quiet", ClosingSettled)
 			f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Ended(ctx, tx, "quiet", "stopped", false) })
 			if refusal := f.submit("quiet", lesson); !strings.Contains(refusal, "recording is off") {
@@ -205,23 +221,19 @@ func TestClosings(t *testing.T) {
 				t.Fatal(r)
 			}
 
-			// Every role that can report owes one after real work. Reading owes nothing.
+			// Every role that can report owes one after real work. Without work it owes nothing.
 			for _, role := range []string{"lead", "team_lead", "builder", "test_writer", "reviewer", "repository_chat", "project_chat"} {
 				f.agent(role, role)
-				f.work(role, 1, linkv1.ToolKind_TOOL_KIND_READ)
+				f.opened(role, 1)
 				f.next(role, ClosingSettled)
-				f.work(role, 2, edit)
+				f.work(role, 2)
 				f.next(role, ClosingDue)
 			}
-			// The other roles file none, also when they call the tool.
+			// The other roles file none.
 			for _, role := range []string{"explorer", "global_chat"} {
 				f.agent(role, role)
-				f.work(role, 1, edit)
+				f.work(role, 1)
 				f.next(role, ClosingSettled)
-				f.exec("UPDATE agents SET state='working',active_turn=1 WHERE id=$1", role)
-				if refusal := f.submit(role, lesson); !strings.Contains(refusal, "files no closing report") {
-					t.Fatal(refusal)
-				}
 			}
 
 			// A report in the asked turn settles it, and a second one makes no second obligation.
@@ -239,19 +251,19 @@ func TestClosings(t *testing.T) {
 				t.Fatalf("%d reports", n)
 			}
 			// New work is a new stretch.
-			f.work("builder", 4, edit)
+			f.work("builder", 4)
 			f.next("builder", ClosingDue)
 
-			// An early report needs no request.
-			f.agent("early", "reviewer")
-			f.work("early", 1, edit)
-			f.exec("UPDATE agents SET state='working',active_turn=1 WHERE id='early'")
-			if refusal := f.submit("early", &linkv1.SubmitSessionReportRequest{NoLesson: "A routine rename."}); refusal != "" {
+			// A report that Studio did not ask for is refused, and the work stays due.
+			f.exec("UPDATE agents SET state='working',active_turn=4 WHERE id='builder'")
+			if refusal := f.submitFor("builder", "", lesson); !strings.Contains(refusal, "did not ask") {
 				t.Fatal(refusal)
 			}
-			f.end("early", 1, finished)
-			f.next("early", ClosingSettled)
-			if refusal := f.submit("lead", lesson); !strings.Contains(refusal, "working agent") {
+			f.exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id='builder'")
+			f.next("builder", ClosingDue)
+			// A request belongs to one agent.
+			f.ask("builder", 5)
+			if refusal := f.submitFor("lead", f.requests["builder"], lesson); !strings.Contains(refusal, "no longer waits") {
 				t.Fatal(refusal)
 			}
 
@@ -267,7 +279,7 @@ func TestClosings(t *testing.T) {
 			if refusal := f.submit("reviewer", both); !strings.Contains(refusal, "not both") {
 				t.Fatal(refusal)
 			}
-			f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Refused(ctx, tx, "reviewer") })
+			f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Refused(ctx, tx, f.requests["reviewer"]) })
 			f.end("reviewer", 3, finished)
 			f.unfiled("reviewer", v1.UnfiledReason_UNFILED_REASON_REFUSED)
 			f.next("reviewer", ClosingSettled)
@@ -275,7 +287,7 @@ func TestClosings(t *testing.T) {
 			ended := func(id string, want v1.UnfiledReason, end func()) {
 				t.Helper()
 				f.agent(id, "builder")
-				f.work(id, 1, edit)
+				f.work(id, 1)
 				f.ask(id, 2)
 				end()
 				f.unfiled(id, want)
@@ -297,7 +309,7 @@ func TestClosings(t *testing.T) {
 				}
 			})
 			// Its answer arrives after Studio gave the request up.
-			if refusal := f.submit("silent", lesson); !strings.Contains(refusal, "no new work") {
+			if refusal := f.submit("silent", lesson); !strings.Contains(refusal, "no longer waits") {
 				t.Fatal(refusal)
 			}
 
@@ -311,15 +323,16 @@ func TestClosings(t *testing.T) {
 			// A message that joins the turn makes it a working turn. It has no deadline, and Studio
 			// asks again when the session closes the next time.
 			f.agent("joined", "project_chat")
-			f.work("joined", 1, edit)
+			f.work("joined", 1)
 			f.ask("joined", 2)
+			f.join("joined", 2)
 			if turn, _ := f.expire("joined", time.Now().Add(time.Hour), true); turn != 0 {
 				t.Fatal("The deadline ended the turn of another message.")
 			}
 			f.next("joined", ClosingWaits)
 			f.exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id='joined'")
 			f.write(func(ctx context.Context, tx *store.Tx) error {
-				return f.c.TurnEnded(ctx, tx, "joined", 2, finished, true)
+				return f.c.TurnEnded(ctx, tx, "joined", 2, f.requests["joined"], finished, true)
 			})
 			f.unfiled("joined", filed)
 			f.next("joined", ClosingDue)
@@ -339,7 +352,7 @@ func TestClosings(t *testing.T) {
 			f.unfiled("team_lead", v1.UnfiledReason_UNFILED_REASON_TURN_FAILED)
 			f.next("team_lead", ClosingSettled)
 			f.agent("crashing", "builder")
-			f.work("crashing", 1, edit)
+			f.work("crashing", 1)
 			for turn := 2; turn < 2+maxClosingAttempts; turn++ {
 				f.exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id='crashing'")
 				f.ask("crashing", turn)
@@ -365,7 +378,7 @@ func TestRecordingOffCancelsClosingReports(t *testing.T) {
 			lesson := &linkv1.SubmitSessionReportRequest{Outcome: "The check was slow", Improvement: "Split it"}
 			for _, id := range []string{"asked", "stopped", "owing", "missing"} {
 				f.agent(id, "builder")
-				f.work(id, 1, edit)
+				f.work(id, 1)
 			}
 			f.ask("asked", 2)
 			f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Ended(ctx, tx, "stopped", "stopped", false) })
@@ -384,7 +397,7 @@ func TestRecordingOffCancelsClosingReports(t *testing.T) {
 				})
 				return r
 			}
-			if r := request(); !r.Asked || r.Stands {
+			if r := request(); !r.Asked() || r.Stands {
 				t.Fatalf("The request still stands: %v", r)
 			}
 			refused := func() {
@@ -402,8 +415,8 @@ func TestRecordingOffCancelsClosingReports(t *testing.T) {
 			// The turn of the request may still run when recording is on again, and its agent may still
 			// work in it.
 			f.record(true, "on again")
-			f.tool("asked", 2, edit)
-			f.tool("owing", 1, edit)
+			f.worked("asked", 2)
+			f.worked("owing", 1)
 			refused()
 			if turn, active := f.expire("asked", time.Now(), false); turn != 2 || !active {
 				t.Fatalf("The cancelled turn %d was not ended.", turn)
@@ -413,13 +426,13 @@ func TestRecordingOffCancelsClosingReports(t *testing.T) {
 				f.next(id, ClosingSettled)
 			}
 			// Work of a turn that begins now is recorded again.
-			f.work("asked", 3, edit)
+			f.work("asked", 3)
 			f.next("asked", ClosingDue)
 		})
 	}
 }
 
-// One receipt belongs to one stretch of work. The same text again in a later stretch is another
+// One report belongs to one request. The same text again in a later stretch is another
 // report, and a later report never answers for an earlier stretch.
 func TestReportBelongsToItsStretch(t *testing.T) {
 	t.Parallel()
@@ -431,7 +444,7 @@ func TestReportBelongsToItsStretch(t *testing.T) {
 			f.agent("worker", "builder")
 			routine := &linkv1.SubmitSessionReportRequest{NoLesson: "A routine update."}
 			for i, turn := range []int{1, 3} {
-				f.work("worker", turn, edit)
+				f.work("worker", turn)
 				f.ask("worker", turn+1)
 				for range 2 {
 					if refusal := f.submit("worker", routine); refusal != "" {
@@ -447,15 +460,139 @@ func TestReportBelongsToItsStretch(t *testing.T) {
 				}
 				f.end("worker", turn+1, finished)
 			}
-			f.work("worker", 5, edit)
+			f.work("worker", 5)
 			f.ask("worker", 6)
 			f.end("worker", 6, finished)
-			f.work("worker", 7, edit)
+			f.work("worker", 7)
 			f.ask("worker", 8)
 			if refusal := f.submit("worker", &linkv1.SubmitSessionReportRequest{Outcome: "A new task", Improvement: "Check early"}); refusal != "" {
 				t.Fatal(refusal)
 			}
 			f.unfiled("worker", v1.UnfiledReason_UNFILED_REASON_NOT_FILED)
+			if n := len(f.list().Reports); n != 3 {
+				t.Fatalf("%d reports", n)
+			}
+		})
+	}
+}
+
+// The answer to a request can reach Studio late. Nothing but its own open request takes it, and the
+// work that follows still owes its own report.
+func TestLateReportSettlesNothingElse(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []string{"SQLite", "PostgreSQL"} {
+		for _, test := range []struct {
+			name string
+			// close ends the first request while its answer is on the way.
+			close   func(*closingFixture)
+			reports int
+		}{
+			{"recording off and on", func(f *closingFixture) {
+				f.record(false, "off")
+				f.record(true, "on again")
+				f.end("worker", 2, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+			}, 0},
+			{"the turn ended", func(f *closingFixture) { f.end("worker", 2, finished) }, 0},
+			{"the deadline passed", func(f *closingFixture) {
+				f.expire("worker", time.Now().Add(closingWait+time.Second), false)
+				f.end("worker", 2, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+			}, 0},
+			{"answered already", func(f *closingFixture) {
+				if refusal := f.submit("worker", &linkv1.SubmitSessionReportRequest{NoLesson: "The first work."}); refusal != "" {
+					f.t.Fatal(refusal)
+				}
+				f.end("worker", 2, finished)
+			}, 1},
+		} {
+			t.Run(engine+"/"+test.name, func(t *testing.T) {
+				t.Parallel()
+				f := newClosingFixture(t, engine)
+				f.record(true, "on")
+				f.agent("worker", "builder")
+				f.work("worker", 1)
+				f.ask("worker", 2)
+				first := f.requests["worker"]
+				late := &linkv1.SubmitSessionReportRequest{NoLesson: "The first work."}
+				test.close(f)
+
+				f.work("worker", 3)
+				f.exec("UPDATE agents SET state='working',active_turn=3 WHERE id='worker'")
+				if refusal := f.submitFor("worker", first, late); (refusal == "") != (test.reports == 1) {
+					t.Fatalf("The late answer got %q.", refusal)
+				}
+				if n := len(f.list().Reports); n != test.reports {
+					t.Fatalf("%d reports, want %d", n, test.reports)
+				}
+				f.exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id='worker'")
+				f.ask("worker", 4)
+				if f.requests["worker"] == first {
+					t.Fatal("The new work has the request of the old work.")
+				}
+				// Also the open request of the new work does not take the old answer.
+				if refusal := f.submitFor("worker", first, late); (refusal == "") != (test.reports == 1) {
+					t.Fatalf("The late answer got %q.", refusal)
+				}
+				f.next("worker", ClosingWaits)
+				if refusal := f.submit("worker", &linkv1.SubmitSessionReportRequest{NoLesson: "The second work."}); refusal != "" {
+					t.Fatal(refusal)
+				}
+				if n := len(f.list().Reports); n != test.reports+1 {
+					t.Fatalf("%d reports, want %d", n, test.reports+1)
+				}
+			})
+		}
+	}
+}
+
+// The deadline belongs to the turn. A saved report does not remove it, and it does not remove the
+// report. Work that joined the turn has no deadline and owes its own report.
+func TestFiledTurnKeepsItsDeadline(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			f := newClosingFixture(t, engine)
+			f.record(true, "on")
+			filedTurn := func(id string) {
+				t.Helper()
+				f.agent(id, "project_chat")
+				f.work(id, 1)
+				f.ask(id, 2)
+				if refusal := f.submit(id, &linkv1.SubmitSessionReportRequest{NoLesson: "Routine work of " + id}); refusal != "" {
+					t.Fatal(refusal)
+				}
+			}
+			late := time.Now().Add(closingWait + time.Second)
+			filedTurn("stuck")
+			if turn, _ := f.expire("stuck", time.Now(), false); turn != 0 {
+				t.Fatal("The turn ended before its deadline.")
+			}
+			if turn, active := f.expire("stuck", late, false); turn != 2 || !active {
+				t.Fatal("The turn has no deadline after its report.", turn, active)
+			}
+			if turn, _ := f.expire("stuck", late, false); turn != 0 {
+				t.Fatal("The turn was ended twice.")
+			}
+			f.unfiled("stuck", filed)
+
+			filedTurn("ended")
+			f.end("ended", 2, finished)
+			if turn, _ := f.expire("ended", late, false); turn != 0 {
+				t.Fatal("The deadline outlived its turn.")
+			}
+			f.next("ended", ClosingSettled)
+
+			filedTurn("joined")
+			f.join("joined", 2)
+			f.worked("joined", 2)
+			if turn, _ := f.expire("joined", late, true); turn != 0 {
+				t.Fatal("The deadline ended the turn of another message.")
+			}
+			f.exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id='joined'")
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				return f.c.TurnEnded(ctx, tx, "joined", 2, f.requests["joined"], finished, true)
+			})
+			f.next("joined", ClosingDue)
 			if n := len(f.list().Reports); n != 3 {
 				t.Fatalf("%d reports", n)
 			}

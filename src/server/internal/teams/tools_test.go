@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"slices"
 
 	"testing"
 	"time"
@@ -258,13 +259,15 @@ func TestToolResults(t *testing.T) {
 		t.Fatalf("stop_worker returned %v, %v; want a worker that files its report first.", closing, err)
 	}
 
-	// A start that finds no place waits for the agents that are closing on that machine.
+	// A lead that finds no place waits for the next one on that machine.
 	workers.startErr = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, Sentence: "Full.", MachineID: "machine-2"}
-	f.part.AwaitPlaces = func(_ context.Context, _ *store.Tx, machineID, leadID string) (bool, error) {
-		return machineID == "machine-2" && leadID == testLead, nil
+	var waits []string
+	f.part.AwaitPlace = func(_ context.Context, _ *store.Tx, machineID, leadID string) error {
+		waits = append(waits, machineID+"/"+leadID)
+		return nil
 	}
 	full, err := f.call(t, toolCall(testStart, callID(8), &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, Task: "Build it.", Harness: "claude"}))
-	if err != nil || full.GetRefusal().GetSentence() != "Full. An agent there is filing its closing report. A message tells you when its place is free." {
+	if err != nil || !slices.Equal(waits, []string{"machine-2/" + testLead}) || full.GetRefusal().GetSentence() != "Full. A message tells you when an agent there has ended." {
 		t.Fatalf("start_worker returned %v, %v; want the refusal with the coming message.", full, err)
 	}
 	stops := len(workers.stops)

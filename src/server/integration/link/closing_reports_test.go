@@ -1,8 +1,10 @@
 package linktest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,15 +16,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// waitWork waits until the server has the agent's first tool call. Studio refuses the report of an
-// agent whose work it has not seen.
-func (f *lifecycleFixture) waitWork(t *testing.T, agentID string) {
-	t.Helper()
-	waitFor(t, sprintSixWait, "the agent's work", func() bool {
-		return scalar[int](t, f.db, "SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='tools'", agentID) > 0
-	})
-}
-
 // The closing reports, with the real server and the real runner. A lead stops a finished worker, and
 // the worker's session closes only after its report or a recorded reason.
 func TestClosingReports(t *testing.T) {
@@ -31,6 +24,7 @@ func TestClosingReports(t *testing.T) {
 	report := func(arguments map[string]any) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Tool: "submit_session_report", Result: "report", Arguments: arguments})
 	}
+	early := sevenCall(sprintSevenCall{Tool: "submit_session_report", Result: "early", Arguments: map[string]any{"no_lesson": "Nobody asked."}})
 	lesson := map[string]any{"outcome": "The fixture needed two attempts.", "improvement": "Check the fixture first.", "category": "workflow"}
 	crash := 1
 	for _, test := range []struct {
@@ -48,8 +42,10 @@ func TestClosingReports(t *testing.T) {
 			prompts: 2, reports: []string{"The fixture needed two attempts."}},
 		{name: "NoLesson", turns: [][]sprintSevenAction{{edit, sevenText("done")}, {report(map[string]any{"no_lesson": "A routine edit."})}},
 			prompts: 2, reports: []string{"No new lesson: A routine edit."}},
-		{name: "FiledEarly", turns: [][]sprintSevenAction{{edit, sevenWait("file"), report(lesson), sevenText("done")}},
-			prompts: 1, reports: []string{"The fixture needed two attempts."}},
+		// Studio asked for no report yet, so it takes none, and the worker still owes its own.
+		{name: "FiledUnasked", turns: [][]sprintSevenAction{{edit, early, sevenText("done")}, {report(lesson)}},
+			prompts: 2, reports: []string{"The fixture needed two attempts."}},
+		{name: "OnlyCalledTheTool", turns: [][]sprintSevenAction{{early, sevenText("I could not file a report.")}}, prompts: 1},
 		{name: "NotFiled", turns: [][]sprintSevenAction{{edit, sevenText("done")}, {sevenText("I have nothing to say.")}},
 			prompts: 2, unfiled: webv1.UnfiledReason_UNFILED_REASON_NOT_FILED},
 		{name: "Crashed", turns: [][]sprintSevenAction{{edit, sevenText("done")}, {{sprintSixAction: sprintSixAction{Exit: &crash}}}},
@@ -89,10 +85,6 @@ func TestClosingReports(t *testing.T) {
 			f.started(t, leadStart, "started")
 			worker := f.worker(t, lead)
 			workerStart, _ := f.startAgentOf(t, worker.GetId())
-			if test.name == "FiledEarly" {
-				f.waitWork(t, worker.GetId())
-				f.release(t, workerStart, "file")
-			}
 			f.log.wait(t, sprintSixWait, "the worker to finish its task", worker.GetId(), sprintFiveIdle)
 			f.writeArguments(t, leadStart, "stop-arguments", map[string]any{"worker_id": worker.GetId()})
 			if record := f.record(t, leadStart, "stopped"); !record.succeeded() {
@@ -129,6 +121,11 @@ func TestClosingReports(t *testing.T) {
 			if len(test.reports) > 0 || test.off {
 				if record := f.record(t, workerStart, "report"); record.succeeded() == test.off {
 					t.Fatalf("The report's call answered %s", record.text())
+				}
+			}
+			if test.name == "FiledUnasked" || test.name == "OnlyCalledTheTool" {
+				if record := f.record(t, workerStart, "early"); !record.refused() || !strings.Contains(record.text(), "did not ask") {
+					t.Fatalf("The report that nobody asked for was answered with %s", record.text())
 				}
 			}
 			var filed []string
@@ -216,5 +213,191 @@ func TestClosingReportSurvivesRestart(t *testing.T) {
 				t.Errorf("The worker received %d messages, want 2.", n)
 			}
 		})
+	}
+}
+
+// A read-only reviewer without a task on the board finishes its assignment with its verdict, so its
+// session closes with a report too. The reviewer runs on another harness than the builder.
+func TestReadOnlyReviewerClosingReport(t *testing.T) {
+	t.Parallel()
+	f := newRestDStallFixture(t)
+	configureGovernedLead(t, f.sprintSixFixture, true)
+	if _, err := f.settings.ConfigureSessionReports(t.Context(), s1RepoKeyed(&webv1.ConfigureSessionReportsRequest{Enabled: true})); err != nil {
+		t.Fatal(err)
+	}
+	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		switch n {
+		case 0:
+			config.Turns = [][]sprintSevenAction{{
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "builder", Arguments: sprintSevenStartArguments("builder", "the change", map[string]any{"in_lead_checkout": true})}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "reviewer", ArgumentsFile: "review-arguments"}),
+				sevenCall(sprintSevenCall{Tool: "stop_worker", Result: "stopped", ArgumentsFile: "stop-arguments"}),
+				sevenText("the lead stopped its reviewer"),
+			}}
+		case 1:
+			config.Turns = [][]sprintSevenAction{{sevenText("the builder is done")}}
+		default:
+			config.Turns = [][]sprintSevenAction{{
+				{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: "read-1", Kind: "read", Title: "Read a.txt", Path: "a.txt", Status: "completed"}}},
+				sevenText("The change is clean."),
+			}, {sevenCall(sprintSevenCall{Tool: "submit_session_report", Result: "report", Arguments: map[string]any{"no_lesson": "A clean review."}})}}
+		}
+		return config
+	}
+	lead, leadStart, _ := f.createLead(t, "read-only review goal")
+	f.started(t, leadStart, "builder")
+	builder := f.workerWithTask(t, lead, "the change")
+	f.log.wait(t, sprintSixWait, "the builder to finish", builder.GetId(), sprintFiveIdle)
+	f.writeArguments(t, leadStart, "review-arguments", sprintSevenStartArguments("reviewer", "the review", map[string]any{
+		"in_lead_checkout": true, "permission_level": "read_only",
+		"reviewed_subject_id": scalar[string](t, f.db, "SELECT id FROM model_policy_assignments WHERE agent_id=$1", builder.GetId())}))
+	if record := f.record(t, leadStart, "reviewer"); !record.succeeded() {
+		t.Fatalf("start_worker was refused: %s", record.text())
+	}
+	reviewer := f.workerWithTask(t, lead, "the review")
+	reviewerStart, command := f.startAgentOf(t, reviewer.GetId())
+	if _, first := f.startAgentOf(t, builder.GetId()); command.GetHarness() == first.GetHarness() {
+		t.Fatal("The reviewer runs on the harness of the builder.")
+	}
+	f.log.wait(t, sprintSixWait, "the reviewer to finish", reviewer.GetId(), sprintFiveIdle)
+	f.writeArguments(t, leadStart, "stop-arguments", map[string]any{"worker_id": reviewer.GetId()})
+	if record := f.record(t, reviewerStart, "report"); !record.succeeded() {
+		t.Fatalf("The report was refused: %s", record.text())
+	}
+	f.log.wait(t, sprintSixWait, "the reviewer to end", reviewer.GetId(), func(agent *webv1.Agent) bool {
+		return agent.GetState() == webv1.AgentState_AGENT_STATE_STOPPED
+	})
+	if state := scalar[string](t, f.db, "SELECT state FROM session_closings WHERE agent_id=$1", reviewer.GetId()); state != "no_lesson" {
+		t.Fatalf("The reviewer's request is %q.", state)
+	}
+}
+
+// A repository agent is asked for its report once after its work, when it was quiet for a while. An
+// answer that is still on its way when recording goes off, and that reaches Studio after new work,
+// is refused, and the new work gets its own request. An answer without work gets none.
+func TestRepositoryAgentClosingReport(t *testing.T) {
+	t.Parallel()
+	const goal = "Keep this repository in order"
+	f := newS1RepoFixture(t, lifecycleOptions{server: func(o *servertest.Options) { o.Limits.AgentSweep = restDSweep }})
+	settings := lgtmv1connect.NewSettingsServiceClient(f.server.HTTPClient, f.server.URL)
+	record := func(enabled bool) {
+		t.Helper()
+		if _, err := settings.ConfigureSessionReports(t.Context(), s1RepoKeyed(&webv1.ConfigureSessionReportsRequest{Enabled: enabled})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reports := func() []*webv1.SessionReport {
+		t.Helper()
+		reply, err := settings.ListSessionReports(t.Context(), connect.NewRequest(&webv1.ListSessionReportsRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.DeleteFunc(reply.Msg.GetReports(), func(r *webv1.SessionReport) bool { return !r.GetAgentSubmitted() })
+	}
+	record(true)
+	// The relay keeps the first report back until the test lets it go.
+	arrived, letGo := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(letGo) })
+	t.Cleanup(release)
+	var once sync.Once
+	log := f.relay.sideLog()
+	log.mu.Lock()
+	log.hold = func(call *linkv1.CallToolRequest) {
+		if call.GetSubmitSessionReport().GetNoLesson() == "The first work." {
+			once.Do(func() { close(arrived) })
+			<-letGo
+		}
+	}
+	log.mu.Unlock()
+
+	tool := func(id, kind, title string) sprintNineAction {
+		return nine(sprintSevenAction{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: id, Kind: kind, Title: title, Status: "completed"}}})
+	}
+	report := func(name, reason string) sprintNineAction {
+		return nineCall(sprintSevenCall{Tool: "submit_session_report", Result: name, Arguments: map[string]any{"no_lesson": reason}})
+	}
+	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
+		if again || openingGoal(start) != goal {
+			return nil
+		}
+		return [][]sprintNineAction{
+			{tool("question", "execute", "git log"), nineText("The repository is from May.")},
+			// The command names no file, so only the runner sees that it changed one.
+			{tool("work-1", "execute", "make generate"), {Write: &sprintNineWrite{Path: "generated.txt", Text: "generated"}}, nineText("Generated.")},
+			{report("first-report", "The first work.")},
+			{tool("work-2", "edit", "Edit notes"), nineText("Edited.")},
+			{report("second-report", "The second work.")},
+			{tool("question-2", "read", "Read notes"), nineText("The notes are short.")},
+		}
+	})
+	agent, _, start := f.repositoryAgent(t, goal)
+	prompts := func() int { return len(sprintSixCalls(f.journal(t, start), "session/prompt")) }
+	idle := func(turns int) {
+		t.Helper()
+		waitFor(t, sprintSixWait, fmt.Sprintf("the repository agent to be idle after message %d", turns), func() bool {
+			return prompts() == turns && scalar[string](t, f.db, "SELECT state FROM agents WHERE id=$1", agent) == "idle"
+		})
+	}
+	say := func(text string) {
+		t.Helper()
+		if _, err := f.agents.SendMessage(t.Context(), s1RepoKeyed(&webv1.SendMessageRequest{AgentId: agent, Text: text})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quiet := func() {
+		t.Helper()
+		execute(t, f.db, "UPDATE agents SET created_at=created_at-interval '1 hour', last_output_at=last_output_at-interval '1 hour' WHERE id=$1", agent)
+		restDAwaitSweep(t)
+	}
+	f.log.wait(t, sprintSixWait, "the repository agent to answer", agent, sprintFiveIdle)
+	quiet()
+	idle(1)
+	say("Generate the files.")
+	idle(2)
+	restDAwaitSweep(t)
+	idle(2)
+	quiet()
+	select {
+	case <-arrived:
+	case <-time.After(sprintSixWait):
+		t.Fatal("The repository agent was not asked for its report.")
+	}
+	record(false)
+	idle(3)
+	record(true)
+	say("Edit the notes.")
+	idle(4)
+	release()
+	var refused bool
+	waitFor(t, sprintSixWait, "the server's answer to the late report", func() bool {
+		for _, call := range f.relay.sideCalls() {
+			request, _ := call.request.(*linkv1.CallToolRequest)
+			reply, _ := call.reply.(*linkv1.CallToolResponse)
+			if request.GetSubmitSessionReport() != nil && reply != nil {
+				if request.GetClosingRequestId() == "" {
+					t.Fatal("The report does not name its request.")
+				}
+				refused = strings.Contains(reply.GetRefusal().GetSentence(), "no longer waits")
+				return true
+			}
+		}
+		return false
+	})
+	if !refused || len(reports()) != 0 {
+		t.Fatalf("The server took the late report: refused %t, saved %v.", refused, reports())
+	}
+	quiet()
+	idle(5)
+	if second := f.record(t, start, "second-report"); !second.succeeded() {
+		t.Fatalf("The report of the new work was refused: %s", second.text())
+	}
+	say("Are the notes long?")
+	idle(6)
+	quiet()
+	restDAwaitSweep(t)
+	idle(6)
+	if saved := reports(); len(saved) != 1 || saved[0].GetOutcome() != "No new lesson: The second work." {
+		t.Fatalf("The saved reports are %v.", saved)
 	}
 }

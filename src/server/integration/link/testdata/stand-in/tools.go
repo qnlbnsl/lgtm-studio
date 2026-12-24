@@ -236,6 +236,32 @@ func (c *mcpClient) request(method string, params any, limit time.Duration) (mcp
 	}
 }
 
+// requestInTurn calls a tool and gives the call up when its turn is cancelled, as the harness does.
+// The tool process then still finishes the call.
+func (s *standIn) requestInTurn(current *turn, client *mcpClient, params map[string]any) (mcpReply, error) {
+	type answer struct {
+		reply mcpReply
+		err   error
+	}
+	answers := make(chan answer, 1)
+	go func() {
+		reply, err := client.request("tools/call", params, mcpCallLimit)
+		answers <- answer{reply, err}
+	}()
+	var got answer
+	if !s.await(current, func() bool {
+		select {
+		case got = <-answers:
+			return true
+		default:
+			return false
+		}
+	}) {
+		return mcpReply{}, errors.New("The turn was cancelled before the tool answered.")
+	}
+	return got.reply, got.err
+}
+
 // close ends the tool process: its input closes, and it is killed when it does not exit.
 func (c *mcpClient) close() {
 	if c.cmd == nil {
@@ -343,7 +369,7 @@ func (s *standIn) callTool(current *turn, c call) bool {
 			})
 		}
 	}
-	reply, err := client.request("tools/call", map[string]any{"name": c.Tool, "arguments": arguments}, mcpCallLimit)
+	reply, err := s.requestInTurn(current, client, map[string]any{"name": c.Tool, "arguments": arguments})
 	status := "completed"
 	switch {
 	case err != nil:

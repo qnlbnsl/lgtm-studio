@@ -11,8 +11,8 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// An approved suggestion reaches the next run, with the real server and the real runner. An agent
-// files a lesson, the owner edits it and applies it to the builders of the repository, the next
+// An approved suggestion reaches the next run, with the real server and the real runner. A builder
+// files a lesson when its lead stops it, the owner edits it and applies it to the builders of the repository, the next
 // builder's session opens with it, and the page names that builder. The running lead's session is
 // left alone, and a builder after the withdrawal gets nothing.
 func TestAppliedChangeReachesTheNextRun(t *testing.T) {
@@ -30,13 +30,19 @@ func TestAppliedChangeReachesTheNextRun(t *testing.T) {
 		switch n {
 		case 0:
 			config.Turns = [][]sprintSevenAction{{
-				{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: "edit-1", Kind: "edit", Title: "Edit a file", Path: "a.txt", Status: "completed"}}},
-				sevenWait("file"),
-				sevenCall(sprintSevenCall{Tool: "submit_session_report", Result: "report",
-					Arguments: map[string]any{"outcome": "The tests failed twice.", "improvement": suggestion, "category": "rule"}}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "first", Arguments: sprintSevenStartArguments("builder", "the first task", map[string]any{"in_lead_checkout": true})}),
+				sevenCall(sprintSevenCall{Tool: "stop_worker", Result: "stopped", ArgumentsFile: "stop-arguments"}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "second", ArgumentsFile: "second-arguments"}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "third", ArgumentsFile: "third-arguments"}),
 				sevenText("the lead started its builders"),
+			}}
+		case 1:
+			config.Turns = [][]sprintSevenAction{{
+				{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: "edit-1", Kind: "edit", Title: "Edit a file", Path: "a.txt", Status: "completed"}}},
+				sevenText("the builder is done"),
+			}, {
+				sevenCall(sprintSevenCall{Tool: "submit_session_report", Result: "report",
+					Arguments: map[string]any{"outcome": "The tests failed twice.", "improvement": suggestion, "category": "rule"}}),
 			}}
 		default:
 			config.Turns = [][]sprintSevenAction{{sevenText("the builder is done")}}
@@ -44,9 +50,11 @@ func TestAppliedChangeReachesTheNextRun(t *testing.T) {
 		return config
 	}
 	lead, leadStart, _ := f.createLead(t, "applied change goal")
-	f.waitWork(t, lead)
-	f.release(t, leadStart, "file")
-	if record := f.record(t, leadStart, "report"); !record.succeeded() {
+	first := f.workerWithTask(t, lead, "the first task")
+	firstStart, _ := f.startAgentOf(t, first.GetId())
+	f.log.wait(t, sprintSixWait, "the first builder to finish", first.GetId(), sprintFiveIdle)
+	f.writeArguments(t, leadStart, "stop-arguments", map[string]any{"worker_id": first.GetId()})
+	if record := f.record(t, firstStart, "report"); !record.succeeded() {
 		t.Fatalf("The report was refused: %s", record.text())
 	}
 	review := connect.NewRequest(&webv1.ReviewSessionReportsRequest{})

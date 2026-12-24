@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -36,7 +37,7 @@ func (s *Service) settleSession(ctx context.Context, tx *store.Tx, machineID, ag
 	if s.Closings == nil {
 		return closingSettled, nil
 	}
-	step, err := s.Closings.Next(ctx, tx, agentID)
+	step, request, err := s.Closings.Next(ctx, tx, agentID)
 	if err != nil {
 		return closingLater, err
 	}
@@ -73,7 +74,7 @@ func (s *Service) settleSession(ctx context.Context, tx *store.Tx, machineID, ag
 	// The request gives no new work, so it needs no assignment. The task of a finished worker is no
 	// longer its own. closingRequestAllowed checks the start again before the machine receives it.
 	delivered, err := s.deliverValidatedMessage(ctx, tx, machineID, lead,
-		MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, settings.ClosingRequest, nil, false, false)
+		MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO, closingRequestID: request}, settings.ClosingRequest, nil, false, false)
 	switch {
 	case errors.Is(err, errActionStopping):
 		return closingSettled, nil
@@ -84,7 +85,7 @@ func (s *Service) settleSession(ctx context.Context, tx *store.Tx, machineID, ag
 	case err != nil:
 		return closingLater, err
 	}
-	return closingAsked, s.Closings.Asked(ctx, tx, agentID, int64(delivered.Turn), closes)
+	return closingAsked, s.Closings.Asked(ctx, tx, agentID, request, int64(delivered.Turn), closes)
 }
 
 // retireWorker stops a worker whose work was accepted, after its closing report.
@@ -111,7 +112,7 @@ func (s *Service) CloseWorker(ctx context.Context, tx *store.Tx, machineID, lead
 			return false, err
 		}
 		if closing {
-			return true, s.Closings.AwaitPlace(ctx, tx, workerID, leadID)
+			return true, s.Closings.AwaitPlace(ctx, tx, worker.MachineID, workerID, leadID)
 		}
 	}
 	return false, s.StopWorker(ctx, tx, machineID, leadID, workerID)
@@ -142,13 +143,17 @@ func (s *Service) closeAfterReport(ctx context.Context, tx *store.Tx, machineID,
 	return step != closingSettled, err
 }
 
+// repositoryQuiet is how long a repository agent stays quiet after its work before Studio counts the
+// work as finished. The owner may follow up on an answer at once, and no phase says that it is done.
+const repositoryQuiet = 10 * time.Minute
+
 // closeLeads asks each lead whose work is done for its closing report. The lead stays idle after it,
 // because the owner may still write to it. While its machine is away, the lead is not asked.
-func (s *Service) closeLeads(ctx context.Context) error {
+func (s *Service) closeLeads(ctx context.Context, now time.Time) error {
 	if s.Closings == nil {
 		return nil
 	}
-	return s.WorkerBoard.CloseLeads(ctx, s.Closings.Owes, func(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
+	return s.WorkerBoard.CloseLeads(ctx, now.Add(-repositoryQuiet), s.Closings.Owes, func(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if err != nil {
 			return err
@@ -161,13 +166,54 @@ func (s *Service) closeLeads(ctx context.Context) error {
 	})
 }
 
+// outputWorked records the work of a tool call that changed, removed or moved a file.
+func (s *Service) outputWorked(ctx context.Context, tx *store.Tx, agentID string, turn int64, item savedOutput) error {
+	if s.Closings == nil || item.toolStatus == nil || linkv1.ToolStatus(*item.toolStatus) != linkv1.ToolStatus_TOOL_STATUS_COMPLETED {
+		return nil
+	}
+	switch linkv1.ToolKind(item.toolKind) {
+	case linkv1.ToolKind_TOOL_KIND_EDIT, linkv1.ToolKind_TOOL_KIND_DELETE, linkv1.ToolKind_TOOL_KIND_MOVE:
+		return s.Closings.Worked(ctx, tx, agentID, turn)
+	}
+	return nil
+}
+
+// reportingTool is in the title that every harness gives a call of the reporting tool.
+const reportingTool = "%submit_session_report%"
+
+// turnWorked records what only the end of a turn verifies. The machine saw a file or the commit of
+// the checkout change while the agent ran a command, and no other agent worked in that checkout. Or
+// a worker finished its assignment, as a reviewer does with a verdict in its answer. An answer
+// without any look at the subject is no finished assignment, and neither is a call of the reporting
+// tool.
+func (s *Service) turnWorked(ctx context.Context, tx *store.Tx, report *linkv1.TurnEnded, turn int64) error {
+	if s.Closings == nil {
+		return nil
+	}
+	var worked bool
+	if err := tx.QueryRow(ctx, `
+SELECT $3 AND EXISTS (SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = $2 AND i.kind = 'tools' AND i.tool_kind IN ($5, $6)
+        AND i.tool_title NOT LIKE $7)
+    AND NOT EXISTS (SELECT 1 FROM agents b WHERE b.id <> a.id AND b.machine_id = a.machine_id AND b.state = 'working'
+        AND (b.branch IS NULL AND b.started_by_agent_id = a.id
+            OR a.branch IS NULL AND (b.id = a.started_by_agent_id OR b.branch IS NULL AND b.started_by_agent_id = a.started_by_agent_id)))
+  OR $4 AND a.role IN ('builder', 'test_writer', 'reviewer')
+    AND EXISTS (SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = $2 AND i.kind = 'agent')
+    AND EXISTS (SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = $2 AND i.kind = 'tools' AND i.tool_title NOT LIKE $7)
+FROM agents a WHERE a.id = $1`, report.AgentId, turn, report.CheckoutChanged, report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED,
+		int32(linkv1.ToolKind_TOOL_KIND_EXECUTE), int32(linkv1.ToolKind_TOOL_KIND_OTHER), reportingTool).Scan(&worked); err != nil || !worked {
+		return err
+	}
+	return s.Closings.Worked(ctx, tx, report.AgentId, turn)
+}
+
 // closingTurn reads the request that the turn asked, and whether the turn held nothing else. A
 // message that joined the turn makes its answer an ordinary one.
 func (s *Service) closingTurn(ctx context.Context, tx *store.Tx, agentID string, turn int64) (request settings.Request, hidden bool, err error) {
 	if s.Closings == nil {
 		return request, false, nil
 	}
-	if request, err = s.Closings.RequestTurn(ctx, tx, agentID, turn); err != nil || !request.Asked {
+	if request, err = s.Closings.RequestTurn(ctx, tx, agentID, turn); err != nil || !request.Asked() {
 		return request, false, err
 	}
 	err = tx.QueryRow(ctx, `
@@ -206,9 +252,10 @@ func (s *Service) stopClosed(ctx context.Context, tx *store.Tx, machineID string
 	return nil
 }
 
-// EndClosings ends every request for a closing report that was cancelled, that got no answer in time,
-// or whose turn is gone. The agent stops when it was closing. A lead that stays open only gets its
-// turn cancelled. The change of the recording preference calls it, and so does every sweep.
+// EndClosings ends every turn of a request for a closing report that was cancelled, that did not end
+// in time, or that is gone, also when its report was saved. The agent stops when it was closing. A
+// lead that stays open only gets its turn cancelled. The change of the recording preference calls
+// it, and so does every sweep.
 func (s *Service) EndClosings(ctx context.Context, now time.Time) error {
 	if s.Closings == nil {
 		return nil
@@ -271,7 +318,7 @@ func (s *Service) closingRequestAllowed(ctx context.Context, tx *store.Tx, machi
 	}
 	request, err := s.Closings.RequestTurn(ctx, tx, agentID, int64(item))
 	if err != nil || !request.Stands || s.modelPolicy == nil {
-		return request.Stands, request.Asked, err
+		return request.Stands, request.Asked(), err
 	}
 	selection, err := s.modelPolicy.Selection(ctx, tx, agentID, startID)
 	if err != nil || selection == nil {
@@ -304,7 +351,7 @@ func (s *Service) closingEnded(ctx context.Context, tx *store.Tx, agentID, state
 		if err != nil {
 			return err
 		}
-		if request.Asked {
+		if request.Asked() {
 			if _, err := tx.Exec(ctx, `
 UPDATE agents SET resume_mark = 'without_turn' WHERE id = $1 AND session_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM agent_waiting_messages WHERE agent_id = $1 AND NOT (usage_held AND NOT dispatched))`, agentID); err != nil {
@@ -312,20 +359,28 @@ UPDATE agents SET resume_mark = 'without_turn' WHERE id = $1 AND session_id IS N
 			}
 		}
 	}
-	if err := s.Closings.Ended(ctx, tx, agentID, state, resumes); err != nil || resumes {
+	if err := s.Closings.Ended(ctx, tx, agentID, state, resumes); err != nil {
 		return err
 	}
-	return s.tellWaitingLeads(ctx, tx, agentID)
+	return s.placeFreed(ctx, tx, agentID)
 }
 
-// tellWaitingLeads tells each lead that waits for the place of an agent that the agent has ended.
-func (s *Service) tellWaitingLeads(ctx context.Context, tx *store.Tx, agentID string) error {
-	leads, err := s.Closings.Waiting(ctx, tx, agentID)
-	if err != nil || len(leads) == 0 {
-		return err
+// placeFreed tells each lead that waits for a place on the machine that the agent's place is free.
+// An agent that ended keeps its place while it holds its folder, or while Studio resumes it. Both
+// the machine's limit and the check of a branch count it until then.
+func (s *Service) placeFreed(ctx context.Context, tx *store.Tx, agentID string) error {
+	if s.Closings == nil {
+		return nil
 	}
 	var machineID, name string
-	if err := tx.QueryRow(ctx, "SELECT machine_id, name FROM agents WHERE id = $1", agentID).Scan(&machineID, &name); err != nil {
+	var free bool
+	if err := tx.QueryRow(ctx, `
+SELECT machine_id, name, state IN ('stopped', 'failed') AND NOT holds_folder AND resume_mark IS NULL
+FROM agents WHERE id = $1`, agentID).Scan(&machineID, &name, &free); err != nil || !free {
+		return err
+	}
+	leads, err := s.Closings.Waiting(ctx, tx, machineID, agentID)
+	if err != nil {
 		return err
 	}
 	for _, lead := range leads {

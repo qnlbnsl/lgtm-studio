@@ -3,11 +3,12 @@ package settings
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -25,17 +26,12 @@ func validCategory(value string) bool {
 	return false
 }
 
-// SubmitAgentReport runs inside the authenticated tool call and its receipt. The model supplies only
-// lesson text. Its current start supplies the scope. The server decides whether the agent may file:
-// its role files closing reports, and it owes one for work that it did while recording was on. A
-// saved report settles exactly that work. It returns the sentence of a refusal, or none.
-func SubmitAgentReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest) (string, error) {
-	return fileReport(ctx, tx, machine, req, false)
-}
-
-// fileReport saves the report of the agent's open stretch of work. closes is true for a session that
-// ends with the call, which gives its lesson even when no tool of its work was stored yet.
-func fileReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest, closes bool) (string, error) {
+// SubmitAgentReport saves the report of the request that the calling turn answers. It runs inside
+// the authenticated tool call and its receipt. The model supplies only the lesson. The runner
+// supplies the request, and the request supplies the scope. Studio accepts a report only while the
+// request is open. The same report again for an accepted request changes nothing and succeeds,
+// because an agent that lost the reply sends it again. It returns the sentence of a refusal, or none.
+func SubmitAgentReport(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) (string, error) {
 	enabled, err := lockRecording(ctx, tx)
 	if err != nil {
 		return "", err
@@ -43,54 +39,35 @@ func fileReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.C
 	if !enabled {
 		return "Session recording is off. Skip the report and continue.", nil
 	}
-	c, files, err := readClosing(ctx, tx, req.GetAgentId())
-	if err != nil {
-		return "", err
-	}
-	if !files {
-		return "This agent files no closing report. Skip the report and continue.", nil
+	id := req.GetClosingRequestId()
+	if id == "" {
+		return "Studio did not ask for a report in this turn. Continue without it. Studio asks when the session closes.", nil
 	}
 	r, state, sentence := agentReport(req)
 	if sentence != "" {
 		return sentence, nil
 	}
-	var working bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM agents WHERE id=$1 AND machine_id=$2 AND start_id=$3 AND state='working')",
-		req.GetAgentId(), machine, req.GetStartId()).Scan(&working); err != nil {
+	var current string
+	err = tx.QueryRow(ctx, "SELECT state, project_id, repository_id FROM session_closings WHERE id=$1 AND agent_id=$2", id, req.GetAgentId()).
+		Scan(&current, &r.ProjectId, &r.RepositoryId)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	if !working {
-		return "Only a working agent can submit a report. Skip the report.", nil
-	}
-	fields := []string{r.Outcome}
-	if state == "reported" {
-		fields = []string{r.Outcome, r.WhatWentWrong, r.Prevention, r.Improvement, r.Category}
-	}
-	if !c.owed() {
-		from, reported, err := settledReport(ctx, tx, req.GetAgentId())
-		if err != nil {
+	key := submission(id, r)
+	switch current {
+	case "asked":
+		if err := saveReport(ctx, tx, r, false, key, true); err != nil {
 			return "", err
 		}
-		if reported {
-			// An agent that lost the reply sends the same report again.
-			var saved bool
-			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM session_reports WHERE success_session=$1)", submission(req.GetAgentId(), from, fields...)).Scan(&saved)
-			if err != nil || saved {
-				return "", err
-			}
-			if !closes {
-				return "This work already has its report. Continue without another one.", nil
-			}
+		return "", settle(ctx, tx, id, state, "")
+	case "reported", "no_lesson":
+		var saved bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM session_reports WHERE success_session=$1)", key).Scan(&saved); err != nil || saved {
+			return "", err
 		}
-		if !closes {
-			return "There is no new work to report. Skip the report and continue.", nil
-		}
+		return "This session already has its report. Continue without another one.", nil
 	}
-	r.ProjectId, r.RepositoryId = c.project, c.repository
-	if err := saveReport(ctx, tx, r, false, submission(req.GetAgentId(), c.from, fields...), true); err != nil {
-		return "", err
-	}
-	return "", settleClosing(ctx, tx, req.GetAgentId(), state, c)
+	return "Studio no longer waits for this report. Skip the report and continue.", nil
 }
 
 // agentReport checks a lesson, or the reason that there is none, and returns the report and the
@@ -121,11 +98,10 @@ func agentReport(req *linkv1.CallToolRequest) (*v1.AddSessionReportRequest, stri
 		Prevention: m.Prevention, Improvement: m.Improvement, Category: m.Category}, "reported", ""
 }
 
-// submission identifies the report of one stretch of an agent's work. The unique column keeps one
-// row for it.
-func submission(agentID string, from int64, fields ...string) []byte {
+// submission identifies one report of one request. The unique column keeps one row for it.
+func submission(id string, r *v1.AddSessionReportRequest) []byte {
 	hash := sha256.New()
-	for _, field := range append([]string{"agent report", agentID, strconv.FormatInt(from, 10)}, fields...) {
+	for _, field := range []string{"agent report", id, r.Outcome, r.WhatWentWrong, r.Prevention, r.Improvement, r.Category} {
 		field = strings.TrimSpace(field)
 		_, _ = fmt.Fprintf(hash, "%d:%s", len(field), field)
 	}
@@ -133,11 +109,15 @@ func submission(agentID string, from int64, fields ...string) []byte {
 }
 
 // CloseImportReport settles the lesson of an import in the write that ends its session, because the
-// archived lead can submit nothing afterwards. A report that already covers all of the lead's work
-// counts. It returns the sentence of a refusal, or none.
-func CloseImportReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest) (string, error) {
+// archived lead can submit nothing afterwards. The call itself is the request. It returns the
+// sentence of a refusal, or none.
+func CloseImportReport(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) (string, error) {
 	enabled, err := lockRecording(ctx, tx)
 	if err != nil || !enabled {
+		return "", err
+	}
+	c, files, err := readClosing(ctx, tx, req.GetAgentId())
+	if err != nil || !files {
 		return "", err
 	}
 	report := &linkv1.SubmitSessionReportRequest{}
@@ -147,23 +127,22 @@ func CloseImportReport(ctx context.Context, tx *store.Tx, machine string, req *l
 	case *linkv1.FinishImportRequest_NoLesson:
 		report.NoLesson = lesson.NoLesson
 	default:
-		c, files, err := readClosing(ctx, tx, req.GetAgentId())
-		if err != nil || !files {
-			return "", err
-		}
-		if !c.owed() {
-			if _, reported, err := settledReport(ctx, tx, req.GetAgentId()); err != nil || reported {
-				return "", err
-			}
-		}
 		return "Session recording is on. Call finish_import again with retrospective for one concrete lesson, or with no_lesson for the reason that there is none. The import is still open.", nil
 	}
-	sentence, err := fileReport(ctx, tx, machine, &linkv1.CallToolRequest{AgentId: req.GetAgentId(), StartId: req.GetStartId(),
-		Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: report}}, true)
-	if err != nil || sentence == "" {
+	r, state, sentence := agentReport(&linkv1.CallToolRequest{AgentId: req.GetAgentId(),
+		Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: report}})
+	if sentence != "" {
+		return sentence + " The import is still open.", nil
+	}
+	id, err := open(ctx, tx, req.GetAgentId(), "", c)
+	if err != nil {
 		return "", err
 	}
-	return sentence + " The import is still open.", nil
+	r.ProjectId, r.RepositoryId = c.project, c.repository
+	if err := saveReport(ctx, tx, r, false, submission(id, r), true); err != nil {
+		return "", err
+	}
+	return "", settle(ctx, tx, id, state, "")
 }
 
 // ScopeExistingReports runs once after all parts have migrated. Old reports

@@ -115,10 +115,15 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 	if err := tx.QueryRow(ctx, "SELECT state_thread_revision FROM agents WHERE id = $1", agentID).Scan(&dispatchOrder); err != nil {
 		return false, err
 	}
+	// A program that did not take the request for a closing report receives the same request again.
+	closing, _, err := s.closingTurn(ctx, tx, agentID, item)
+	if err != nil {
+		return false, err
+	}
 	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 			AgentId: agentID, StartId: startID, Turn: uint64(item), Text: text, Attachments: files,
-			DispatchOrder: dispatchOrder,
+			DispatchOrder: dispatchOrder, ClosingRequestId: closing.ID,
 		}},
 	}, s.messageCommandTTL(files)); err != nil {
 		return false, err

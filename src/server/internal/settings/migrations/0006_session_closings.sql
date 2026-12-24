@@ -2,34 +2,42 @@
 ALTER TABLE session_report_settings ADD COLUMN enabled_at timestamptz;
 UPDATE session_report_settings SET enabled_at = CURRENT_TIMESTAMP WHERE enabled;
 
--- One row for each stretch of an agent's work, from its earlier report to its closing report. It
--- holds no text of the session. An open row is asked or interrupted. Every other state settles the
--- stretch. A cancelled row only remembers which turn was the request, after recording was switched
--- off.
+-- The agents with verified work that no closing report answers for yet, and the newest turn of that
+-- work. A request for a report takes the work over and removes the row.
+CREATE TABLE session_work (
+    agent_id text PRIMARY KEY,
+    turn bigint NOT NULL
+);
+
+-- One row for each request for a closing report, and for each session that closed without one. It
+-- holds no text of the session. An open row is asked or interrupted, and an agent has at most one.
+-- Only an asked request takes a report. A request of an earlier period of recording is cancelled.
 CREATE TABLE session_closings (
+    id text PRIMARY KEY,
     agent_id text NOT NULL,
-    -- The stretch begins after this turn, and through_turn is its last turn.
-    from_turn bigint NOT NULL,
-    through_turn bigint NOT NULL,
     project_id text NOT NULL,
     repository_id text NOT NULL,
     state text NOT NULL CHECK (state IN ('asked', 'interrupted', 'reported', 'no_lesson', 'missing', 'unavailable', 'cancelled')),
     reason text NOT NULL DEFAULT '',
-    -- The turn of the newest request for the report, and how many requests were made.
+    -- The turn of the newest prompt of the request, and how many prompts were sent.
     ask_turn bigint NOT NULL DEFAULT 0,
     attempts integer NOT NULL DEFAULT 0,
-    -- When Studio stops waiting for the turn of the request, or ends the turn of a cancelled one.
+    -- When Studio ends the turn of the request. It is set until that turn has ended, whatever the
+    -- state is.
     deadline timestamptz,
     -- True when the agent stops after its request. A lead whose work is done stays idle instead.
     closes boolean NOT NULL DEFAULT false,
-    updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (agent_id, from_turn)
+    updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE UNIQUE INDEX session_closings_open ON session_closings (agent_id) WHERE state IN ('asked', 'interrupted');
+CREATE INDEX session_closings_turn ON session_closings (agent_id, ask_turn);
 CREATE INDEX session_closings_unfiled ON session_closings (updated_at DESC) WHERE state NOT IN ('reported', 'no_lesson');
 
--- The leads that wait for the place of an agent whose session is closing.
+-- The leads that wait for a place on a machine: for the place of one agent, or, with an empty
+-- agent, for any place there.
 CREATE TABLE session_closing_waits (
+    machine_id text NOT NULL,
     agent_id text NOT NULL,
     lead_id text NOT NULL,
-    PRIMARY KEY (agent_id, lead_id)
+    PRIMARY KEY (machine_id, agent_id, lead_id)
 );

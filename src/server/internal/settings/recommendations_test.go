@@ -64,31 +64,29 @@ func TestRecommendations(t *testing.T) {
 				}
 				return resp.Msg
 			}
-			submit := func(machine string, want bool) {
+			submit := func(request string, want bool) {
 				t.Helper()
 				write(func(ctx context.Context, tx *store.Tx) error {
-					refusal, err := SubmitAgentReport(ctx, tx, machine, &linkv1.CallToolRequest{AgentId: "agent", StartId: "start", Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportRequest{Outcome: "Timeout in A", Improvement: "Check setup", Category: "rule"}}})
+					refusal, err := SubmitAgentReport(ctx, tx, &linkv1.CallToolRequest{AgentId: "agent", StartId: "start", ClosingRequestId: request, Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportRequest{Outcome: "Timeout in A", Improvement: "Check setup", Category: "rule"}}})
 					if (refusal == "") != want {
 						t.Fatalf("refusal %q, want saved %v, err %v", refusal, want, err)
 					}
 					return err
 				})
 			}
-			submit("computer", false)
+			submit("request", false)
 			cfg := connect.NewRequest(&v1.ConfigureSessionReportsRequest{Enabled: true, ReviewRunnerId: "computer"})
 			cfg.Header().Set(store.RequestKeyHeader, "choose-model")
 			if _, err := svc.ConfigureSessionReports(ctx, cfg); err != nil {
 				t.Fatal(err)
 			}
-			submit("other", false)
-			// The turn began before recording was switched on, so it has nothing to report.
-			submit("computer", false)
+			submit("", false)
+			submit("request", false)
 			write(func(ctx context.Context, tx *store.Tx) error {
-				_, err := tx.Exec(ctx, `INSERT INTO thread_items(agent_id,number,turn,kind,tool_kind,began_at)
-VALUES('agent',1,1,'user',NULL,CURRENT_TIMESTAMP),('agent',2,1,'tools',$1,CURRENT_TIMESTAMP)`, int32(linkv1.ToolKind_TOOL_KIND_EDIT))
+				_, err := tx.Exec(ctx, "INSERT INTO session_closings(id,agent_id,project_id,repository_id,state,ask_turn) VALUES('request','agent','one','repo-a','asked',1)")
 				return err
 			})
-			submit("computer", true)
+			submit("request", true)
 			write(func(ctx context.Context, tx *store.Tx) error {
 				for _, r := range []*v1.AddSessionReportRequest{
 					{Outcome: "Another timeout in A", ProjectId: "one", Category: "rule", Improvement: "Check setup"},

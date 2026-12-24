@@ -13,7 +13,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 )
 
-// The server decides which agents file closing reports. A call of the global chat is refused.
+// The server decides which agents file closing reports. It never asks the global chat, so a call of
+// that chat is refused.
 func TestExcludedChatFilesNoReport(t *testing.T) {
 	t.Parallel()
 	f, _ := newArchitectureToolsFixture(t)
@@ -33,7 +34,7 @@ func TestExcludedChatFilesNoReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply.GetRefusal().GetSentence(), "files no closing report") {
+	if !strings.Contains(reply.GetRefusal().GetSentence(), "did not ask for a report") {
 		t.Errorf("The global chat's report was answered with %v.", reply)
 	}
 }

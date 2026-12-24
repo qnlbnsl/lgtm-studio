@@ -48,16 +48,19 @@ type Workers interface {
 type Part struct {
 	WorkerStatus func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	// SubmitReport saves a report of the calling agent. It returns the sentence of a refusal.
-	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (string, error)
+	SubmitReport func(context.Context, *store.Tx, *linkv1.CallToolRequest) (string, error)
 	// ReportRefused keeps the refusal of a report with the open request of the agent's closing report.
-	ReportRefused func(ctx context.Context, tx *store.Tx, agentID string) error
-	// AwaitPlaces makes a lead wait for the place of any agent of the machine that stops after its
-	// closing report. It reports whether there is one.
-	AwaitPlaces func(ctx context.Context, tx *store.Tx, machineID, leadID string) (bool, error)
+	ReportRefused func(ctx context.Context, tx *store.Tx, requestID string) error
+	// AwaitPlace makes a lead that was refused a place on the machine wait for the next one, and
+	// GotPlace ends that wait.
+	AwaitPlace func(ctx context.Context, tx *store.Tx, machineID, leadID string) error
+	GotPlace   func(ctx context.Context, tx *store.Tx, leadID, workerID string) error
+	// Worked records that the agent finished board work or changed the board.
+	Worked func(ctx context.Context, tx *store.Tx, agentID string, turn int64) error
 	// Stopping says whether a stop of this start of an agent was requested.
 	Stopping func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.
-	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (string, error)
+	CloseImportReport func(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) (string, error)
 	workers           Workers
 }
 

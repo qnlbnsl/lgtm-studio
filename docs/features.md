@@ -2341,7 +2341,7 @@ The repository widget shows only recommendations for that repository.
 Identical advice for two repositories has separate evidence and decisions.
 A person can add a general lesson or choose its repository in Settings.
 
-Agents with Studio tools can use `submit_session_report` to record a lesson when recording is on.
+Agents with Studio tools use `submit_session_report` to record a lesson when Studio asks for one.
 The server identifies the caller and the repository from the current start.
 Reports can suggest changes to rules, skills, workflows, product behavior and reliability.
 An agent cannot approve a proposal through this tool.
@@ -2352,29 +2352,44 @@ On 2026-12-24, closing reports became a rule of the server for every harness.
 The rule is the same in all four deployment modes, because the server alone decides and records it.
 It covers project leads, team leads, builders, test writers, reviewers, the repository agent, and repository and project chats.
 Explorers, global chats and the Architecture agent have no part in it.
-A chat that changed nothing owes no report.
+
+Only verified work owes a report.
+A worker's finished assignment counts, which includes the verdict of a read-only reviewer without a task on the board.
+A changed file, a commit and a change of the board count too.
+The machine compares the checkout before and after each turn, because a harness does not name the files that a command changed.
+Studio does not count such a change while another agent works in the same checkout, unless the agent's own edit names the file.
+A call of the reporting tool never counts.
+A chat or a lead that only answered a question owes no report.
 
 Studio asks once for the report when a session is about to close.
-An agent files a report only when Studio asks for it, so nothing leaves an agent while recording is off.
+Each request has its own identifier, which the machine returns with the report of that turn.
+Studio accepts a report only for a request that is still open, and it refuses every other report.
+An agent therefore files nothing unasked, and nothing leaves an agent while recording is off.
+An answer that arrives late never settles later work, which gets its own request.
 A worker closes when its lead stops it or when its work is done.
 A chat closes when it has been idle for an hour.
 A lead closes when its project is done, or when its team's sprints are done.
+A repository agent has no phase that ends its work.
+Studio asks it once after its work, when it has been quiet for ten minutes and waits for no worker and no answer.
+It stays open after that request, as a project lead does.
 A team that stops because it was idle is asked first, like any other session.
 The session stays open until the agent files a lesson, gives the reason that it has none, or ends the turn without either.
-Studio waits for the answer for five minutes, and then closes the session with that reason.
+Studio gives the turn of the request five minutes, and then closes the session with that reason.
+The turn ends in time also when the agent filed its report but does not finish, and the report stays.
+A message that joins the turn lifts the limit, because the agent then does other work.
 A machine that has been away for five minutes is not waited for either.
-A report that the agent filed earlier in the same work counts, so Studio does not ask for it again.
-The same report sent twice for one stretch of work is saved once, so a lost reply makes no duplicate.
+The same report sent twice for one request is saved once, so a lost reply makes no duplicate.
 A later report covers only the work after the earlier one, and an earlier failure stays in the list.
 
-A stopped worker that files its report holds no place of its team, its project or its machine.
-Its lead can start a replacement at once, or hears from Studio when the place is free.
+A worker that files its report before it stops no longer blocks a new team for its sprint, or the deletion of its team.
+It keeps its place on the machine until it has ended.
+A lead that was refused a place on a full machine hears once from Studio when an agent there has ended.
 
 A stopped agent is never asked, and a crash marks the request as interrupted.
 After the agent resumes and closes again, Studio asks again.
 Settings, Session reports lists every session that closed without a report, with its reason.
 While recording is off, Studio asks for nothing, stores nothing and lists nothing new.
-Switching recording off ends every open request at once, and its answer is refused even after recording is on again.
+Switching recording off ends every open request at once, and an answer to it is refused even after recording is on again.
 Work from before recording was switched on needs no report.
 
 ## The tool guide comes from the tools that an agent has

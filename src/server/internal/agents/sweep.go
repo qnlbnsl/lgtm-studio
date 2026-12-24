@@ -40,7 +40,7 @@ func (s *Service) RunSweep(ctx context.Context, report func(error)) {
 			if err := s.WorkerBoard.RetireCompleted(ctx, s.retireWorker); err != nil && report != nil && ctx.Err() == nil {
 				report(err)
 			}
-			if err := s.closeLeads(ctx); err != nil && report != nil && ctx.Err() == nil {
+			if err := s.closeLeads(ctx, time.Now()); err != nil && report != nil && ctx.Err() == nil {
 				report(err)
 			}
 		}
