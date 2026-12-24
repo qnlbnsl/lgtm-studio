@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -142,4 +143,128 @@ func TestWorkflowLeadMakesRoomForAHelper(t *testing.T) {
 	waitFor(t, sprintSixWait, "the helper", func() bool {
 		return scalar[int](t, f.db, "SELECT count(*) FROM workflow_assignments WHERE place = 'helper'") == 1
 	})
+}
+
+// The first step ended, and the agents that worked for it hold every place of the machine: a helper of the
+// lead, and a helper of that helper. Each of them gives its place up when it is idle, and the last step
+// begins. One that still works or that waits for the owner goes on. A run that ended keeps none of them.
+func TestWorkflowHelpersEndWithTheirStep(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ asks, last bool }{
+		"a helper still works": {last: true}, "a helper asks the owner": {asks: true, last: true}, "the run is over": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkflowsFixture(t)
+			f.limitAgents(t, 3)
+			profile := starterProfile("starter", "Do your work.")
+			profile.Tools, profile.Permissions = append(profile.Tools, "ask_owner"), append(profile.Permissions, "owner.ask")
+			f.saveProfile(t, 0, profile)
+			steps := oneStep("main")
+			if c.last {
+				steps = append(steps, &webv1.WorkflowStep{Id: "last", Name: "Last", Agent: "main", After: []string{"do"}, Instructions: "Go on."})
+			}
+			f.saveWorkflow(t, 0, &webv1.Workflow{Id: "helped", Name: "Helped", Steps: steps, Agents: []*webv1.WorkflowAgent{
+				ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts = []string{"team"} }),
+				ownPlace("team", "starter", func(a *webv1.WorkflowAgent) { a.Starts = []string{"helper"} }), ownPlace("helper", "starter", nil)}})
+			f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
+				config := f.config(id)
+				config.Turns = [][]sprintSevenAction{{returnResult("result", "Done."), sevenText("Finished")}}
+				switch n {
+				case 0:
+					config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "start_worker", Result: "team", Arguments: sprintSevenStartArguments("team_lead", "Lead", map[string]any{"agent": "team"})}),
+						sevenWait("report"), returnResult("result", "Done."), sevenText("Finished")}}
+				case 1:
+					config.Turns = [][]sprintSevenAction{{helperStart("helper", "Help"), sevenText("Waiting")}}
+				case 2:
+					config.Turns = [][]sprintSevenAction{{sevenWait("work"), sevenText("Helped")}}
+					if c.asks {
+						config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "ask_owner", Result: "asked", Arguments: map[string]any{"question": "Publish this draft?", "recommendation": "Wait."}}), sevenText("Asked")},
+							{sevenText("Thank you")}}
+					}
+				}
+				return config
+			}
+			project := f.create(t, "helped", "With helpers", true)
+			lead := project.GetLeadAgentId()
+			start, _ := f.startAgentOf(t, lead)
+			team := partThreeAText(f.succeeded(t, start, "team"), "worker_id")
+			teamStart, _ := f.startAgentOf(t, team)
+			helper := partThreeAText(f.succeeded(t, teamStart, "helper"), "worker_id")
+			helperStart, _ := f.startAgentOf(t, helper)
+			f.waitAgent(t, team, webv1.AgentState_AGENT_STATE_IDLE)
+			var request string
+			if c.asks {
+				request = partThreeAText(f.succeeded(t, helperStart, "asked"), "request_id")
+				f.waitAgent(t, helper, webv1.AgentState_AGENT_STATE_IDLE)
+			}
+			time.Sleep(twoPasses)
+			if f.stops(t) != "" {
+				t.Fatal("A helper was stopped while its step went on.")
+			}
+			f.limitAgents(t, 1)
+			f.release(t, start, "report")
+			f.waitAgent(t, team, webv1.AgentState_AGENT_STATE_STOPPED)
+			f.waitAgent(t, lead, webv1.AgentState_AGENT_STATE_STOPPED)
+			time.Sleep(twoPasses)
+			state := scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1", helper)
+			if want := map[bool]string{true: "idle", false: "working"}[c.asks]; state != want || f.stops(t) != "done done" {
+				t.Fatalf("The helper is %s with the stops %q, want %s.", state, f.stops(t), want)
+			}
+			if c.asks {
+				f.waitRun(t, project.GetProjectId(), "the step that waits for the answer", queueSays("waits for the owner's answer"))
+				requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+				if _, err := stageOneAnswer(t, requests, &webv1.AnswerRequestRequest{RequestId: request, Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}}); err != nil {
+					t.Fatalf("The owner could not answer the helper: %v", err)
+				}
+			} else {
+				f.release(t, helperStart, "work")
+			}
+			f.waitAgent(t, helper, webv1.AgentState_AGENT_STATE_STOPPED)
+			f.waitRun(t, project.GetProjectId(), "the end of the run", func(run *webv1.WorkflowRun) bool { return run.GetState() == runFinished })
+			f.waitFoldersBack(t)
+		})
+	}
+}
+
+// waitFoldersBack waits until no agent holds a folder and no folder is kept for a run.
+func (f *workflowsFixture) waitFoldersBack(t *testing.T) {
+	t.Helper()
+	waitFor(t, sprintSixWait, "the folders that are given back", func() bool {
+		return scalar[int](t, f.db, "SELECT count(*) FROM agents a LEFT JOIN workflow_assignments w ON w.agent_id = a.id WHERE a.holds_folder OR w.folder_kept") == 0
+	})
+}
+
+// The owner stops the agent of the second step, so the run stays open. The folder of the first step stays
+// with the archived project, and it is given back when the owner deletes the project.
+func TestWorkflowDeletedProjectGivesItsFoldersBack(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.limitAgents(t, 1)
+	f.saveProfile(t, 0, starterProfile("starter", "Do your step."))
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "two", Name: "Two", Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)},
+		Steps: append(oneStep("main"), &webv1.WorkflowStep{Id: "more", Name: "More", Agent: "main", After: []string{"do"}, Instructions: "Go on."})})
+	f.stepTurns(map[string][]sprintSevenAction{"Do": {{Where: "where"}, returnResult("result", "Done."), sevenText("Finished")}, "More": {sevenWait("end")}})
+	project := f.create(t, "two", "Two steps", true)
+	start, _ := f.startAgentOf(t, project.GetLeadAgentId())
+	folder := f.where(t, start, "where").Folder
+	run := f.waitRun(t, project.GetProjectId(), "the second step", stepIs("more", stepWorking, 1))
+	second := runStep(run, "more").GetAgentId()
+	f.startAgentOf(t, second)
+	f.stopAgent(t, second)
+	f.waitAgent(t, second, webv1.AgentState_AGENT_STATE_STOPPED)
+	if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: project.GetProjectId()})); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(twoPasses)
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("The folder of an archived project is gone: %v", err)
+	}
+	if _, err := f.projects.DeleteProject(t.Context(), partThreeBKeyed(&webv1.DeleteProjectRequest{ProjectId: project.GetProjectId()})); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFoldersBack(t)
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Fatalf("The clean folder of the deleted project is still there: %v", err)
+	}
 }

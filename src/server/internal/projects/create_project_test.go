@@ -1271,7 +1271,7 @@ func firstPhaseFixture(t *testing.T, steps string) (*createProjectFixture, *proj
 	workflowtest.RoleTexts(t, f.db)
 	workflowtest.Exec(t, f.db, `CREATE TABLE sprints (id text PRIMARY KEY, phase_id text);
 CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text);
-CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL)`)
+CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, started_by_agent_id text)`)
 	stages := &createStagesDouble{t: t, workflows: workflow.NewService(f.db), steps: steps}
 	s.SetProjectStages(stages)
 	return f, s, repo, stages
