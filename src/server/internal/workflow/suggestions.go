@@ -69,8 +69,7 @@ func draftBase(ctx context.Context, q RowsQuerier, k definitionKey, versions []s
 	if k.kind != "agent" {
 		return nil, nil, nil, refuse(connect.CodeInvalidArgument, sentenceNotAProfile)
 	}
-	if k.scope == "repository" && (k.id == ProfileGlobalChat || k.id == ProfileStarterChat) {
-		// These chats belong to no repository, so a repository's version would reach nobody.
+	if k.ownsNoRepository() {
 		return nil, nil, nil, refuse(connect.CodeInvalidArgument, sentenceOwnsNoRepository)
 	}
 	if d := edited(versions); d != nil && d.state == stateProposed && !d.waits() {

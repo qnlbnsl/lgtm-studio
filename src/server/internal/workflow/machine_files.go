@@ -162,6 +162,10 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 			problems = append(problems, place+": the folder's name is no identifier.")
 			continue
 		}
+		if (definitionKey{kind: "agent", scope: "repository", id: id}).ownsNoRepository() {
+			invalid("agent", id, place+": "+sentenceOwnsNoRepository)
+			continue
+		}
 		manifest, err := m.readAt(ctx, commit, "agents/"+id+"/agent.yaml")
 		var prompt []byte
 		if err == nil {
