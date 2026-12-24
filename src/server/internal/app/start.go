@@ -777,10 +777,16 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return err
 		},
 	})
+	if err := actionService.ReconcileDatabase(st.life); err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := actionService.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
 	tools.SetActions(actionService)
+	work.OnTaskCompleted = actionService.TaskCompleted
+	rounds.OnReviewFinished = actionService.ReviewFinished
+	projectService.OnMergeFinished = actionService.MergeFinished
 	actionService.SetNotice(func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})

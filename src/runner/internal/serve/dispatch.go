@@ -459,7 +459,15 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 	switch kind := machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_RepositoryScan:
 		scan := opened.RepositoryScan
-		if kind.RepositoryScan.GetSetupOnly() {
+		if r := kind.RepositoryScan; r.GetTriggerBranch() != "" || r.GetTriggerCommit() != "" {
+			x, err := opened.TriggerSnapshot(ctx, r.GetTriggerBranch(), r.GetTriggerCommit())
+			if err != nil {
+				failed(err)
+				return
+			}
+			send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
+			return
+		} else if kind.RepositoryScan.GetSetupOnly() {
 			scan = opened.SetupInventory
 		} else if kind.RepositoryScan.GetImportSnapshot() {
 			scan = opened.ImportSnapshot

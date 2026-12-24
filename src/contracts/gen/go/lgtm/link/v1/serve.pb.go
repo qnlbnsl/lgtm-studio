@@ -8197,6 +8197,10 @@ func (x *AddonFolderReply) GetSize() uint64 {
 // RepositoryScan reads the current checkout without running repository scripts.
 type RepositoryScan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Inspect the committed branch independently of the current checkout.
+	TriggerBranch string `protobuf:"bytes,130,opt,name=trigger_branch,json=triggerBranch,proto3" json:"trigger_branch,omitempty"`
+	// Probe for an exact event commit without fetching it.
+	TriggerCommit string `protobuf:"bytes,131,opt,name=trigger_commit,json=triggerCommit,proto3" json:"trigger_commit,omitempty"`
 	// Omit source discovery and test definitions for the entry check.
 	SetupOnly bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
 	// Scan the committed tree of the import source, independently of the index and working files.
@@ -8235,6 +8239,20 @@ func (*RepositoryScan) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{92}
 }
 
+func (x *RepositoryScan) GetTriggerBranch() string {
+	if x != nil {
+		return x.TriggerBranch
+	}
+	return ""
+}
+
+func (x *RepositoryScan) GetTriggerCommit() string {
+	if x != nil {
+		return x.TriggerCommit
+	}
+	return ""
+}
+
 func (x *RepositoryScan) GetSetupOnly() bool {
 	if x != nil {
 		return x.SetupOnly
@@ -8251,12 +8269,15 @@ func (x *RepositoryScan) GetImportSnapshot() bool {
 
 // CommitSetup is limited to the versioned Studio document.
 type CommitSetup struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Head     string                 `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
-	Summary  string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
-	Identity *GitIdentity           `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
-	Design   string                 `protobuf:"bytes,4,opt,name=design,proto3" json:"design,omitempty"`
-	Screens  []string               `protobuf:"bytes,5,rep,name=screens,proto3" json:"screens,omitempty"`
+	state          protoimpl.MessageState    `protogen:"open.v1"`
+	ActionTriggers []*v1.StudioActionTrigger `protobuf:"bytes,130,rep,name=action_triggers,json=actionTriggers,proto3" json:"action_triggers,omitempty"`
+	// A trigger-only edit requires this clean main branch and preserves the rest of the setup.
+	TriggerBranch string       `protobuf:"bytes,131,opt,name=trigger_branch,json=triggerBranch,proto3" json:"trigger_branch,omitempty"`
+	Head          string       `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Summary       string       `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	Identity      *GitIdentity `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
+	Design        string       `protobuf:"bytes,4,opt,name=design,proto3" json:"design,omitempty"`
+	Screens       []string     `protobuf:"bytes,5,rep,name=screens,proto3" json:"screens,omitempty"`
 	// Set only for automatic setup on the verified import lead worktree.
 	// An empty branch keeps the original main checkout operation.
 	ImportBranch string `protobuf:"bytes,6,opt,name=import_branch,json=importBranch,proto3" json:"import_branch,omitempty"`
@@ -8305,6 +8326,20 @@ func (x *CommitSetup) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CommitSetup.ProtoReflect.Descriptor instead.
 func (*CommitSetup) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *CommitSetup) GetActionTriggers() []*v1.StudioActionTrigger {
+	if x != nil {
+		return x.ActionTriggers
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetTriggerBranch() string {
+	if x != nil {
+		return x.TriggerBranch
+	}
+	return ""
 }
 
 func (x *CommitSetup) GetHead() string {
@@ -9303,12 +9338,16 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"X\n" +
-	"\x0eRepositoryScan\x12\x1d\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\xa8\x01\n" +
+	"\x0eRepositoryScan\x12&\n" +
+	"\x0etrigger_branch\x18\x82\x01 \x01(\tR\rtriggerBranch\x12&\n" +
+	"\x0etrigger_commit\x18\x83\x01 \x01(\tR\rtriggerCommit\x12\x1d\n" +
 	"\n" +
 	"setup_only\x18\x01 \x01(\bR\tsetupOnly\x12'\n" +
-	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\"\x96\x04\n" +
-	"\vCommitSetup\x12\x12\n" +
+	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\"\x86\x05\n" +
+	"\vCommitSetup\x12F\n" +
+	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12&\n" +
+	"\x0etrigger_branch\x18\x83\x01 \x01(\tR\rtriggerBranch\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +
 	"\bidentity\x18\x03 \x01(\v2\x19.lgtm.link.v1.GitIdentityR\bidentity\x12\x16\n" +
@@ -9565,7 +9604,8 @@ var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(*v1.ModelLaunchPolicy)(nil),          // 115: lgtm.v1.ModelLaunchPolicy
 	(*v1.ModelObservedSelection)(nil),     // 116: lgtm.v1.ModelObservedSelection
 	(*structpb.Value)(nil),                // 117: google.protobuf.Value
-	(*v1.StudioView)(nil),                 // 118: lgtm.v1.StudioView
+	(*v1.StudioActionTrigger)(nil),        // 118: lgtm.v1.StudioActionTrigger
+	(*v1.StudioView)(nil),                 // 119: lgtm.v1.StudioView
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	11,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -9712,16 +9752,17 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	9,   // 141: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
 	63,  // 142: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
 	96,  // 143: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	47,  // 144: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
-	118, // 145: lgtm.link.v1.TerminalView.view:type_name -> lgtm.v1.StudioView
-	108, // 146: lgtm.link.v1.UiPageScript.instances:type_name -> lgtm.link.v1.UiInstance
-	109, // 147: lgtm.link.v1.UiPageScript.defaults:type_name -> lgtm.link.v1.UiText
-	109, // 148: lgtm.link.v1.UiInstance.overrides:type_name -> lgtm.link.v1.UiText
-	149, // [149:149] is the sub-list for method output_type
-	149, // [149:149] is the sub-list for method input_type
-	149, // [149:149] is the sub-list for extension type_name
-	149, // [149:149] is the sub-list for extension extendee
-	0,   // [0:149] is the sub-list for field type_name
+	118, // 144: lgtm.link.v1.CommitSetup.action_triggers:type_name -> lgtm.v1.StudioActionTrigger
+	47,  // 145: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
+	119, // 146: lgtm.link.v1.TerminalView.view:type_name -> lgtm.v1.StudioView
+	108, // 147: lgtm.link.v1.UiPageScript.instances:type_name -> lgtm.link.v1.UiInstance
+	109, // 148: lgtm.link.v1.UiPageScript.defaults:type_name -> lgtm.link.v1.UiText
+	109, // 149: lgtm.link.v1.UiInstance.overrides:type_name -> lgtm.link.v1.UiText
+	150, // [150:150] is the sub-list for method output_type
+	150, // [150:150] is the sub-list for method input_type
+	150, // [150:150] is the sub-list for extension type_name
+	150, // [150:150] is the sub-list for extension extendee
+	0,   // [0:150] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }

@@ -8,6 +8,31 @@ Where this plan and the brief disagree, this plan is newer and wins.
 The user interface part of the import is described in [its own design](ui-import.md).
 It replaces the old screen recording, and it changes the meaning of units 7 and 8.
 
+## How an import keeps Studio triggers
+
+Decision of 2026-12-22. Studio keeps its local event choices in the optional `actionTriggers` array in `.lgtm/studio.json`.
+Each entry has an `event` and a `workflow`.
+For example, `studio:task_completed` can select `.github/workflows/check.yml`.
+The other supported events are `studio:review_finished` and `studio:merge_finished`.
+The setup accepts up to 64 distinct pairs.
+
+The import review shows the changes to those pairs.
+A follow-up import keeps the selected mappings.
+The repository’s Actions page and setup settings can commit a revised list on the clean main branch.
+A missing or renamed file remains visible for correction.
+The workflow files stay unchanged.
+
+All four [deployment modes](../../modes.md) use the same approval rule.
+The server keeps approvals for the installation.
+The owner approves the exact workflow bytes in Actions and then approves each mapping separately.
+Restoring or saving a list leaves the mappings inactive.
+The Actions page shows the installation’s approvals even when the folder is on a feature branch.
+The owner can withdraw an approval during an import or with unsaved changes.
+A change to the committed setup on the main branch invalidates the old approvals.
+The server checks that setup before it queues a run.
+A fresh installation has no record of earlier runs.
+See [how local events run](../2026-12-02-rest-of-the-website-design.md#actions).
+
 ## How the work reaches the base branch
 
 All work for this feature lands on one team branch, `feat/import-wizard`, cut from `dev`.

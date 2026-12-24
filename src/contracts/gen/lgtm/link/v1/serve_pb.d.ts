@@ -13,7 +13,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { ArchitectureCall, ArchitectureCallReply } from "./architecture_pb.js";
-import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
+import type { RepositoryInventory, StudioActionTrigger } from "../../v1/checkouts_pb.js";
 import type { ReportTerminalViewResponse, StudioView } from "../../v1/terminals_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
@@ -3857,6 +3857,20 @@ export declare const AddonFolderReplySchema: GenMessage<AddonFolderReply>;
  */
 export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
   /**
+   * Inspect the committed branch independently of the current checkout.
+   *
+   * @generated from field: string trigger_branch = 130;
+   */
+  triggerBranch: string;
+
+  /**
+   * Probe for an exact event commit without fetching it.
+   *
+   * @generated from field: string trigger_commit = 131;
+   */
+  triggerCommit: string;
+
+  /**
    * Omit source discovery and test definitions for the entry check.
    *
    * @generated from field: bool setup_only = 1;
@@ -3883,6 +3897,18 @@ export declare const RepositoryScanSchema: GenMessage<RepositoryScan>;
  * @generated from message lgtm.link.v1.CommitSetup
  */
 export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+   */
+  actionTriggers: StudioActionTrigger[];
+
+  /**
+   * A trigger-only edit requires this clean main branch and preserves the rest of the setup.
+   *
+   * @generated from field: string trigger_branch = 131;
+   */
+  triggerBranch: string;
+
   /**
    * @generated from field: string head = 1;
    */

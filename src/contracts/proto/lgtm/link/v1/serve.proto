@@ -1303,6 +1303,10 @@ message AddonFolderReply {
 
 // RepositoryScan reads the current checkout without running repository scripts.
 message RepositoryScan {
+  // Inspect the committed branch independently of the current checkout.
+  string trigger_branch = 130;
+  // Probe for an exact event commit without fetching it.
+  string trigger_commit = 131;
   // Omit source discovery and test definitions for the entry check.
   bool setup_only = 1;
   // Scan the committed tree of the import source, independently of the index and working files.
@@ -1311,6 +1315,9 @@ message RepositoryScan {
 
 // CommitSetup is limited to the versioned Studio document.
 message CommitSetup {
+  repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+  // A trigger-only edit requires this clean main branch and preserves the rest of the setup.
+  string trigger_branch = 131;
   string head = 1;
   string summary = 2;
   GitIdentity identity = 3;

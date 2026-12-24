@@ -21,6 +21,7 @@ type Parts interface {
 // the removal of a machine and the restart of a runner.
 func (p *Part) Register(parts Parts) error {
 	return parts.RegisterPart(link.PartHooks{
+		StreamAdmitted: p.admitActions,
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandRunAction:       p.settleRun,
 			link.CommandCancelActionRun: func(context.Context, *store.Tx, link.Settlement) error { return nil },
@@ -50,6 +51,14 @@ func (p *Part) settleRun(ctx context.Context, tx *store.Tx, settlement link.Sett
 		return err
 	}
 	p.kick()
+	var expired bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM action_runs r JOIN action_triggers e ON e.key=r.studio_event_key
+ WHERE r.id=$1 AND r.subscription_id<>'' AND r.state=1 AND e.handled_at<=$2)`, r.id, p.limits.Now().Add(-triggerHorizon)).Scan(&expired); err != nil {
+		return err
+	}
+	if expired {
+		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_SKIPPED, studioLifetime, nil)
+	}
 	return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceNotTaken, nil)
 }
 
@@ -146,7 +155,7 @@ func (p *Part) runEnded(ctx context.Context, tx *store.Tx, machineID string, eve
 		return err
 	}
 	if outcome == lgtmv1.RunState_RUN_STATE_FAILED && !r.cancelSent {
-		return retryWorkflow(ctx, tx, r)
+		return p.retryWorkflow(ctx, tx, r)
 	}
 	return nil
 }

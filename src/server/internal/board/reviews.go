@@ -261,8 +261,18 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		if err := retireWorker(ctx, tx, *subject.Holder); err != nil {
 			return err
 		}
-		return addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
-			note: "Review " + review.label() + " passed it" + grade + "."})
+		if err := addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
+			note: "Review " + review.label() + " passed it" + grade + "."}); err != nil {
+			return err
+		}
+		if b.OnTaskCompleted != nil {
+			commit := ""
+			if subject.Commit != nil {
+				commit = *subject.Commit
+			}
+			return b.OnTaskCompleted(ctx, tx, subject.ID, commit)
+		}
+		return nil
 	}
 	p, _, err := readProject(ctx, tx, subject.ProjectID)
 	if err != nil {

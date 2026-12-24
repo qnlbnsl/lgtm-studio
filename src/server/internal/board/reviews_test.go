@@ -69,6 +69,11 @@ func (f *fixture) reviewOf(taskID string) (ReviewStart, bool) {
 func TestReviews(t *testing.T) {
 	t.Parallel()
 	f := newReviewFixture(t)
+	var accepted []string
+	f.board.OnTaskCompleted = func(_ context.Context, _ *store.Tx, task, commit string) error {
+		accepted = append(accepted, task+":"+commit)
+		return nil
+	}
 	sprint := f.plan(lead, "Reviews")
 	tests := &linkv1.TaskSpec{Title: "the tests", Brief: "Write the tests of the store.", Kind: linkv1.TaskKind_TASK_KIND_TESTS,
 		Files: []string{"store_test.go"}, DoneWhen: "Each test fails on its assertion.",
@@ -100,6 +105,9 @@ func TestReviews(t *testing.T) {
 	if got := f.finish(tester, &linkv1.FinishTaskRequest{TaskId: testsID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
 		Summary: "The tests are written.", Commit: proto.String(testsCommit)}); got.GetState() != linkv1.TaskState_TASK_STATE_REVIEW {
 		t.Fatalf("The complete tests task is %v, want review.", got.GetState())
+	}
+	if len(accepted) != 0 {
+		t.Fatal("unreviewed test task emitted an event", accepted)
 	}
 	subject := f.task(testsID)
 	if len(subject.GetReviewTaskIds()) != 1 || subject.GetHolderAgentId() != tester || subject.GetHolderVendor() != "openai" {
@@ -208,6 +216,9 @@ func TestReviews(t *testing.T) {
 	f.told = nil
 	if _, err := finishReview(second[0], linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, proto.Uint32(4)); err != nil {
 		t.Fatalf("The request for changes was refused: %v", err)
+	}
+	if !slices.Equal(accepted, []string{testsID + ":" + testsCommit}) {
+		t.Fatal("only the accepted subject should emit an event", accepted)
 	}
 	if got := f.task(buildID); got.GetState() != webv1.TaskState_TASK_STATE_CLAIMED || got.GetHolderAgentId() != builder1 {
 		t.Fatalf("After the changes the build task is %v held by %q, want claimed by %s.", got.GetState(), got.GetHolderAgentId(), builder1)

@@ -38,6 +38,10 @@ message RunAction {
   FolderTarget folder_target = 11;
   // The approved workflow digest. Verify the exact bytes before running the workflow.
   string workflow_sha256 = 12;
+  // Studio dispatches also require this setup blob on the approved branch.
+  string studio_setup_object = 130;
+  // The approved main branch was checked on a different repository folder.
+  bool studio_setup_elsewhere = 131;
 }
 
 // CancelActionRun stops a run. The command expires after 2 minutes.

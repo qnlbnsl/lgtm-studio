@@ -87,6 +87,7 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
 	// keepsRoleTexts makes a new sprint keep the texts of the roles.
 	keepsRoleTexts bool
 	registerSuites func(context.Context, *store.Tx, string, []string) error

@@ -81,8 +81,9 @@ var statementForm = regexp.MustCompile(`^[EPO][1-9][0-9]{0,5}$`)
 
 // Reviews is the Reviews part.
 type Reviews struct {
-	db   *store.Store
-	work *board.Board
+	OnReviewFinished func(context.Context, *store.Tx, string, string, int) error
+	db               *store.Store
+	work             *board.Board
 	// roundClosed and roundLimit are the hooks of the Usage part. They are set before the server
 	// serves, and nil leaves usage out.
 	roundClosed func(ctx context.Context, tx *store.Tx, seriesID string) error
@@ -741,6 +742,11 @@ SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE ser
 	}
 	if err := setState(ctx, tx, &s, state); err != nil {
 		return nil, err
+	}
+	if r.OnReviewFinished != nil {
+		if err := r.OnReviewFinished(ctx, tx, s.ProjectID, s.ID, round); err != nil {
+			return nil, err
+		}
 	}
 	if r.roundClosed != nil {
 		if err := r.roundClosed(ctx, tx, s.ID); err != nil {

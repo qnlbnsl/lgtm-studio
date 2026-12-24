@@ -120,6 +120,7 @@ type Options struct {
 
 // Part keeps the action runs and answers ActionService.
 type Part struct {
+	started      time.Time
 	prepareMerge func(context.Context, string) error
 	lgtmv1connect.UnimplementedActionServiceHandler
 
@@ -146,7 +147,8 @@ var _ lgtmv1connect.ActionServiceHandler = (*Part)(nil)
 // New creates the Actions part.
 func New(options Options) *Part {
 	return &Part{
-		store: options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: options.Shutdown,
+		started: time.Now(),
+		store:   options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: options.Shutdown,
 		commands: options.Commands, lockFn: options.Lock, limits: options.Limits.withDefaults(),
 		wake: make(chan struct{}, 1),
 	}
@@ -301,7 +303,7 @@ func (p *Part) head(ctx context.Context, where target) (string, error) {
 
 // publicFile copies an action file of the link into the website's.
 func publicFile(file *linkv1.ActionFile) *lgtmv1.ActionFile {
-	out := &lgtmv1.ActionFile{Path: file.GetPath(), Name: file.GetName(), TriggerLines: file.GetTriggerLines(),
+	out := &lgtmv1.ActionFile{ManualUnavailable: !manualAvailable(fileOptions(file), file.GetTriggerLines()), Path: file.GetPath(), Name: file.GetName(), TriggerLines: file.GetTriggerLines(),
 		Unsupported: file.GetUnsupported(), WorkflowSha256: file.GetWorkflowSha256()}
 	for _, input := range file.GetDispatchInputs() {
 		out.DispatchInputs = append(out.DispatchInputs, &lgtmv1.DispatchInput{
@@ -507,7 +509,7 @@ FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND NOT p.d
 	if err != nil {
 		return nil, err
 	}
-	if len(file.options.Unsupported) != 0 {
+	if len(file.options.Unsupported) != 0 && !manualAvailable(file.options, file.triggerLines) {
 		return nil, &notRunHere{unsupported: file.options.Unsupported}
 	}
 	inputs, err := dispatchValues(req.GetInputs(), file.options)
@@ -581,12 +583,17 @@ func (p *Part) cancelRun(ctx context.Context, tx *store.Tx, r runRecord, reason 
 	case !r.sent:
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
 	}
-	_, err := p.commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{Action: &linkv1.Command_CancelActionRun{
-		CancelActionRun: &linkv1.CancelActionRun{RunId: r.id},
-	}}, commandLife)
+	err := p.enqueueCancel(ctx, tx, r)
 	if errors.Is(err, link.ErrUnknownMachine) {
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
 	}
+	return err
+}
+
+func (p *Part) enqueueCancel(ctx context.Context, tx *store.Tx, r runRecord) error {
+	_, err := p.commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{Action: &linkv1.Command_CancelActionRun{
+		CancelActionRun: &linkv1.CancelActionRun{RunId: r.id},
+	}}, commandLife)
 	if err != nil {
 		return err
 	}

@@ -427,6 +427,8 @@ func (x *ListActionsResponse) GetReviewContent() []byte {
 // ActionFile is one action file of a checkout.
 type ActionFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// A mixed file may support a manual run even when some triggers are unsupported.
+	ManualUnavailable bool `protobuf:"varint,130,opt,name=manual_unavailable,json=manualUnavailable,proto3" json:"manual_unavailable,omitempty"`
 	// The file relative to the checkout's root.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// The action's name.
@@ -475,6 +477,13 @@ func (x *ActionFile) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ActionFile.ProtoReflect.Descriptor instead.
 func (*ActionFile) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_actions_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ActionFile) GetManualUnavailable() bool {
+	if x != nil {
+		return x.ManualUnavailable
+	}
+	return false
 }
 
 func (x *ActionFile) GetPath() string {
@@ -2202,9 +2211,10 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"reviewPath\"k\n" +
 	"\x13ListActionsResponse\x12-\n" +
 	"\aactions\x18\x01 \x03(\v2\x13.lgtm.v1.ActionFileR\aactions\x12%\n" +
-	"\x0ereview_content\x18\x02 \x01(\fR\rreviewContent\"\xa9\x02\n" +
+	"\x0ereview_content\x18\x02 \x01(\fR\rreviewContent\"\xd9\x02\n" +
 	"\n" +
-	"ActionFile\x12\x12\n" +
+	"ActionFile\x12.\n" +
+	"\x12manual_unavailable\x18\x82\x01 \x01(\bR\x11manualUnavailable\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
 	"\rtrigger_lines\x18\x03 \x03(\tR\ftriggerLines\x12&\n" +

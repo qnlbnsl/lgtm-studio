@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -67,6 +68,9 @@ func TestImportOnSecondCheckout(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
+			if err := f.db.Migrate(t.Context(), actions.Migrations()); err != nil {
+				t.Fatal(err)
+			}
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
 ALTER TABLE projects ADD COLUMN import_request_id text, ADD COLUMN import_status integer DEFAULT 1, ADD COLUMN import_start_commit text, ADD COLUMN import_extras_inventory text;
 CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '');
@@ -191,7 +195,7 @@ func TestSQLiteRestartImportFromRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(ctx); err != nil {
+	if err := db.Migrate(ctx, actions.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	calls := &restartCalls{fakeMachines: &fakeMachines{}}
@@ -207,6 +211,17 @@ func TestSQLiteRestartImportFromRepository(t *testing.T) {
     INSERT INTO repository_folders VALUES('f','r','m','/shop');
     INSERT INTO projects VALUES('p','import','r','f','m','main','lead',3,'request',false,false);
     INSERT INTO repository_imports VALUES('r','ready','f','')`)
+	const file = ".github/workflows/ci.yml"
+	pair := &web.StudioActionTrigger{Event: "studio:task_completed", Workflow: file}
+	f.exec("INSERT INTO action_approvals VALUES('r',$1,$2)", file, strings.Repeat("a", 64))
+	f.exec("INSERT INTO studio_action_triggers VALUES('id','r','f','main','old','setup',$1,$2,$3)", pair.Event, file, strings.Repeat("a", 64))
+	withdraw := &web.RepositorySetupRequest{Checkout: folderRef("f"), Action: "withdraw_trigger", ActionTriggers: []*web.StudioActionTrigger{pair}}
+	if _, err := f.files.RepositorySetup(ctx, keyed(f, withdraw)); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls.took()) != 0 {
+		t.Fatal("withdrawal tried to contact a runner during an import")
+	}
 	inv := &web.RepositoryInventory{Branch: "main", Head: strings.Repeat("a", 40), SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
 	calls.answer = reply(&link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}})
 	read := func() *web.RepositorySetupResponse {
@@ -219,7 +234,7 @@ func TestSQLiteRestartImportFromRepository(t *testing.T) {
 	msg := &web.RepositorySetupRequest{Checkout: folderRef("f"), Action: "start_import", Head: inv.Head, ExpectedBranch: proto.String("main"), ResumeImportProjectId: "p"}
 	for _, status := range []web.ImportStatus{web.ImportStatus_IMPORT_STATUS_PARTIAL, web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH} {
 		f.exec("UPDATE projects SET import_status=$1", int32(status))
-		if out := read(); out.ResumableImportProjectId != "p" || out.ActiveImportProjectId != "" {
+		if out := read(); len(out.ApprovedTriggers) != 0 || out.ResumableImportProjectId != "p" || out.ActiveImportProjectId != "" {
 			t.Fatal(out)
 		}
 		resp, err := f.files.RepositorySetup(ctx, keyed(f, msg))

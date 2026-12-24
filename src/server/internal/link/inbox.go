@@ -554,6 +554,8 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
 			len(run.GetWorkflowSha256()) != 64 || !actionCommit.MatchString(run.GetWorkflowSha256()) ||
+			(run.GetEventName() == "repository_dispatch" && !actionCommit.MatchString(run.GetStudioSetupObject())) ||
+			(run.GetEventName() != "repository_dispatch" && (run.GetStudioSetupObject() != "" || run.GetStudioSetupElsewhere())) ||
 			path.IsAbs(run.GetFile()) || runnerpath.Windows(run.GetCheckoutPath()) && !validWindowsRepositoryFile(run.GetFile()) ||
 			!validReportText(run.GetBranch(), actionNameLimit) ||
 			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
@@ -564,6 +566,7 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
 			EventName: run.EventName, EventPayload: run.EventPayload, FolderId: run.FolderId, Attempt: run.Attempt,
 			Repository: run.Repository, FolderTarget: foldertarget.Copy(run.GetFolderTarget()), WorkflowSha256: run.GetWorkflowSha256(),
+			StudioSetupObject: run.GetStudioSetupObject(), StudioSetupElsewhere: run.GetStudioSetupElsewhere(),
 		}}}, true
 	case *linkv1.Command_CancelActionRun:
 		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {
