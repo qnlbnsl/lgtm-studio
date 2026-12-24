@@ -8184,11 +8184,14 @@ type FinishTaskRequest struct {
 	// agent. Stage 2, part 11.
 	TreeId *string `protobuf:"bytes,10,opt,name=tree_id,json=treeId,proto3,oneof" json:"tree_id,omitempty"`
 	// The commit at the head of the worker's checkout at the finish. The runner fills it, never the
-	// agent. It is the reviewed revision of a task that names no commit. Absent when the runner cannot
-	// read it.
-	HeadCommit    *string `protobuf:"bytes,150,opt,name=head_commit,json=headCommit,proto3,oneof" json:"head_commit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// agent. It is the reviewed revision of a task that names no commit. Absent when the
+	// checkout holds uncommitted changes, or when the runner cannot read it.
+	HeadCommit *string `protobuf:"bytes,150,opt,name=head_commit,json=headCommit,proto3,oneof" json:"head_commit,omitempty"`
+	// True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
+	// fills it, never the agent. False also when the runner cannot read the checkout.
+	UncommittedChanges bool `protobuf:"varint,151,opt,name=uncommitted_changes,json=uncommittedChanges,proto3" json:"uncommitted_changes,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *FinishTaskRequest) Reset() {
@@ -8296,6 +8299,13 @@ func (x *FinishTaskRequest) GetHeadCommit() string {
 		return *x.HeadCommit
 	}
 	return ""
+}
+
+func (x *FinishTaskRequest) GetUncommittedChanges() bool {
+	if x != nil {
+		return x.UncommittedChanges
+	}
+	return false
 }
 
 // FinishTaskResult is the task's new state.
@@ -16334,7 +16344,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\b_task_id\"\x88\x01\n" +
 	"\x0fClaimTaskResult\x120\n" +
 	"\x04task\x18\x01 \x01(\v2\x1c.lgtm.link.v1.ReadTaskResultR\x04task\x12C\n" +
-	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"\xe8\x03\n" +
+	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"\x9a\x04\n" +
 	"\x11FinishTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x123\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x19.lgtm.link.v1.TaskOutcomeR\aoutcome\x12\x18\n" +
@@ -16348,7 +16358,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\atree_id\x18\n" +
 	" \x01(\tH\x02R\x06treeId\x88\x01\x01\x12%\n" +
 	"\vhead_commit\x18\x96\x01 \x01(\tH\x03R\n" +
-	"headCommit\x88\x01\x01B\t\n" +
+	"headCommit\x88\x01\x01\x120\n" +
+	"\x13uncommitted_changes\x18\x97\x01 \x01(\bR\x12uncommittedChangesB\t\n" +
 	"\a_commitB\b\n" +
 	"\x06_gradeB\n" +
 	"\n" +

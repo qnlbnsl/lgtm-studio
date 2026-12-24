@@ -88,12 +88,15 @@ func TestImportReviewWithOneVendor(t *testing.T) {
 	}
 }
 
-// A team of an import has one vendor, and its builder finishes without naming a commit. The team lead,
-// which alone can start the task's reviewer, asks the owner for it and for nothing else. The permission
-// and the reviewer hold the commit that the runner read at the finish, and not the builder's branch,
-// which moves on afterwards.
-func TestImportTeamReviewsWithOneVendor(t *testing.T) {
-	t.Parallel()
+// importTeam is the import of the sample application with a team that has two tasks to build.
+type importTeam struct {
+	*uiFixture
+	lead, team *uiActor
+	tasks      []string
+}
+
+func newImportTeam(t *testing.T) *importTeam {
+	t.Helper()
 	requirePostgres(t)
 	f := newScriptedImport(t)
 	f.scripts.plan9 = func(id string, start *pb.StartAgent, _ bool) sprintNineConfig {
@@ -108,16 +111,50 @@ func TestImportTeamReviewsWithOneVendor(t *testing.T) {
 	lead := f.startImport()
 	lead.chooseExtras()
 	f.sql("UPDATE sprints SET goal='Describe how the order service starts.' WHERE id=$1", f.sprint)
-	teamID := lead.call("start_worker", uiArgs{
+	team := f.actor(lead.call("start_worker", uiArgs{
 		"role": "team_lead", "sprint_id": f.sprint, "work_area": "backend", "task": "Describe the start command.",
-	}).GetStartWorker().GetWorkerId()
-	team := f.actor(teamID)
+	}).GetStartWorker().GetWorkerId())
 	team.call("move_sprint", uiArgs{"sprint_id": f.sprint, "to_phase_id": "decompose", "output": "One described command."})
 	team.call("add_tasks", uiArgs{"sprint_id": f.sprint, "tasks": []any{
 		partThreeATask("Start guide", "build", []string{"START.md"}), partThreeATask("Stop guide", "build", []string{"STOP.md"})}})
-	task := scalar[string](t, f.db, "SELECT id FROM tasks WHERE sprint_id=$1 ORDER BY number LIMIT 1", f.sprint)
 	team.call("move_sprint", uiArgs{"sprint_id": f.sprint, "to_phase_id": "execute", "output": "Two files, two builders."})
-	builder := f.actor(team.call("start_worker", uiArgs{"role": "builder", "task_id": task}).GetStartWorker().GetWorkerId())
+	return &importTeam{uiFixture: f, lead: lead, team: team, tasks: scalar[[]string](t, f.db, "SELECT array_agg(id ORDER BY number) FROM tasks WHERE sprint_id=$1", f.sprint)}
+}
+
+// builder starts the builder of a task.
+func (f *importTeam) builder(task string) *uiActor {
+	f.t.Helper()
+	return f.actor(f.team.call("start_worker", uiArgs{"role": "builder", "task_id": task}).GetStartWorker().GetWorkerId())
+}
+
+// allowReview has the team lead ask the owner for a reviewer of the same vendor and returns the
+// permission that the owner's acceptance gives.
+func (f *importTeam) allowReview(review string) string {
+	t := f.t
+	t.Helper()
+	asked := f.team.call("ask_owner", uiArgs{"question": "May the author's vendor review it?", "task_id": review, "same_vendor_review": true}).GetAskOwner().GetRequestId()
+	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	if _, err := stageOneAnswer(t, requests, &web.AnswerRequestRequest{RequestId: asked, Answer: &web.AnswerRequestRequest_Accept{Accept: true}}); err != nil {
+		t.Fatal(err)
+	}
+	const unused = "SELECT coalesce(max(g.id), '') FROM model_policy_grants g WHERE EXISTS(SELECT FROM thread_items i WHERE i.text LIKE '%' || g.id || '%') AND g.id = (SELECT max(id) FROM model_policy_grants)"
+	var grant string
+	waitFor(t, 30*time.Second, "the team lead to hear the owner's answer", func() bool {
+		grant = scalar[string](t, f.db, unused)
+		return grant != ""
+	})
+	return grant
+}
+
+// A team of an import has one vendor, and its builder finishes without naming a commit. The team lead,
+// which alone can start the task's reviewer, asks the owner for it and for nothing else. The permission
+// and the reviewer hold the commit that the runner read at the finish, and not the builder's branch,
+// which moves on afterwards.
+func TestImportTeamReviewsWithOneVendor(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	lead, team, task := f.lead, f.team, f.tasks[0]
+	builder := f.builder(task)
 	restAWrite(t, builder.dir, "START.md", []byte("Run python3 product.py.\n"))
 	finished := strings.TrimSpace(sprintNineCommit(t, builder.dir, "Describe the start"))
 	builder.call("finish_task", uiArgs{"task_id": task, "outcome": "complete", "summary": "START.md describes the start.", "files_changed": []string{"START.md"}})
@@ -137,15 +174,7 @@ func TestImportTeamReviewsWithOneVendor(t *testing.T) {
 	team.refused("start_worker", start, "does not know the commit")
 	f.sql("UPDATE tasks SET head_commit=$2 WHERE id=$1", task, finished)
 
-	asked := team.call("ask_owner", question).GetAskOwner().GetRequestId()
-	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
-	if _, err := stageOneAnswer(t, requests, &web.AnswerRequestRequest{RequestId: asked, Answer: &web.AnswerRequestRequest_Accept{Accept: true}}); err != nil {
-		t.Fatal(err)
-	}
-	start["user_model_grant_id"] = scalar[string](t, f.db, "SELECT id FROM model_policy_grants")
-	waitFor(t, 30*time.Second, "the team lead to hear the owner's answer", func() bool {
-		return scalar[bool](t, f.db, "SELECT EXISTS(SELECT FROM thread_items WHERE agent_id=$1 AND text LIKE '%' || $2 || '%')", teamID, start["user_model_grant_id"])
-	})
+	start["user_model_grant_id"] = f.allowReview(review)
 	restAWrite(t, builder.dir, "START.md", []byte("Something else entirely.\n"))
 	sprintNineCommit(t, builder.dir, "Replace the description")
 	start["in_lead_checkout"] = true
@@ -157,5 +186,55 @@ func TestImportTeamReviewsWithOneVendor(t *testing.T) {
 	}
 	if head := sprintSevenGit(t, reviewer.dir, "rev-parse", "HEAD"); head != finished {
 		t.Fatalf("The reviewer reads the commit %s, want %s.", head, finished)
+	}
+}
+
+// A builder of an import names no commit. A finish with a changed or a new file that is not committed
+// is refused, because the reviewer would read a commit without the work. After the commit, the owner
+// can allow the reviewer, and the reviewer sees the file. The runner's agents live in keepers without
+// Git, so each of these observations is the runner's own.
+func TestImportFinishNeedsCommittedWork(t *testing.T) {
+	t.Parallel()
+	for name, file := range map[string]string{"changed": "target.txt", "new": "START.md"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newImportTeam(t)
+			task := f.tasks[0]
+			builder := f.builder(task)
+			start := sprintSevenGit(t, builder.dir, "rev-parse", "HEAD")
+			if tracked := sprintSevenGit(t, builder.dir, "ls-files", "--", file) != ""; tracked != (name == "changed") {
+				t.Fatalf("The sample repository tracks %s: %t.", file, tracked)
+			}
+			restAWrite(t, builder.dir, file, []byte("Run python3 product.py.\n"))
+			finish := uiArgs{"task_id": task, "outcome": "complete", "summary": "The file describes the start."}
+			builder.refused("finish_task", finish, "uncommitted changes")
+			// An older commit in the finish does not hide the uncommitted file.
+			finish["commit"] = start
+			builder.refused("finish_task", finish, "uncommitted changes")
+			delete(finish, "commit")
+			finished := strings.TrimSpace(sprintNineCommit(t, builder.dir, "Describe the start"))
+			builder.call("finish_task", finish)
+			review := scalar[string](t, f.db, "SELECT id FROM tasks WHERE subject_task_id=$1", task)
+			reviewer := f.actor(f.team.call("start_worker", uiArgs{"role": "reviewer", "task_id": review, "user_model_grant_id": f.allowReview(review)}).GetStartWorker().GetWorkerId())
+			if head := sprintSevenGit(t, reviewer.dir, "rev-parse", "HEAD"); head != finished {
+				t.Fatalf("The reviewer reads the commit %s, want %s.", head, finished)
+			}
+			if got := string(uiRead(t, reviewer.dir, file)); got != "Run python3 product.py.\n" {
+				t.Fatalf("The reviewer reads %q in %s.", got, file)
+			}
+		})
+	}
+}
+
+// A builder of an import that only inspected finishes without a commit, and its review reads the
+// commit where it started.
+func TestImportFinishWithoutAChange(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	builder := f.builder(f.tasks[0])
+	head := sprintSevenGit(t, builder.dir, "rev-parse", "HEAD")
+	builder.call("finish_task", uiArgs{"task_id": f.tasks[0], "outcome": "complete", "summary": "The guide is complete already."})
+	if got := scalar[string](t, f.db, "SELECT coalesce(head_commit, 'none') FROM tasks WHERE id=$1", f.tasks[0]); got != head {
+		t.Fatalf("The task holds the head %s, want %s.", got, head)
 	}
 }
