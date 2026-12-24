@@ -56,7 +56,7 @@ func SubmitAgentReport(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRe
 	key := submission(id, r)
 	switch current {
 	case "asked":
-		if err := saveReport(ctx, tx, r, false, key, true); err != nil {
+		if err := saveReport(ctx, tx, r, false, key, id); err != nil {
 			return "", err
 		}
 		return "", settle(ctx, tx, id, state, "")
@@ -134,12 +134,12 @@ func CloseImportReport(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRe
 	if sentence != "" {
 		return sentence + " The import is still open.", nil
 	}
-	id, err := open(ctx, tx, req.GetAgentId(), "", c)
+	id, err := cover(ctx, tx, req.GetAgentId(), "", c)
 	if err != nil {
 		return "", err
 	}
 	r.ProjectId, r.RepositoryId = c.project, c.repository
-	if err := saveReport(ctx, tx, r, false, submission(id, r), true); err != nil {
+	if err := saveReport(ctx, tx, r, false, submission(id, r), id); err != nil {
 		return "", err
 	}
 	return "", settle(ctx, tx, id, state, "")

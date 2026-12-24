@@ -2,6 +2,8 @@ package board
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,7 +18,9 @@ import (
 type DoneLead struct {
 	Machine, ID, State string
 	// Finished is true for the lead of a finished project that no lead was asked about since.
-	Finished      bool
+	Finished bool
+	// MachineGone is true when the machine of the lead was removed.
+	MachineGone   bool
 	role, project string
 	repository    bool
 }
@@ -50,15 +54,19 @@ func (b *Board) CloseLeads(ctx context.Context, quiet time.Time, owes func(conte
 	var failure error
 	for _, l := range due {
 		if err := b.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			if _, err := b.registry.Lock(ctx, tx, l.Machine); err != nil {
+			_, err := b.registry.Lock(ctx, tx, l.Machine)
+			gone := errors.Is(err, machines.ErrNoMachine)
+			if err != nil && !gone {
 				return err
 			}
 			still, err := doneLeads(ctx, tx, quiet, l.ID)
 			if err != nil || len(still) == 0 {
 				return err
 			}
+			still[0].MachineGone = gone
 			return finish(ctx, tx, still[0])
 		}); err != nil {
+			slog.WarnContext(ctx, "A lead whose work is done errored.", "agent", l.ID, "error", err.Error())
 			failure = err
 		}
 	}
@@ -106,7 +114,12 @@ SELECT machine_id, id, state, finished, role, project_id, repository FROM (
 		ok := l.role == roleTeamLead || l.repository
 		if !ok {
 			if ok, err = projectDone(ctx, q, l.project); err != nil {
-				return nil, err
+				if agentID != "" || ctx.Err() != nil {
+					return nil, err
+				}
+				// The workflow of one project that cannot be read keeps no other lead open.
+				slog.WarnContext(ctx, "The phase of a project could not be read.", "project", l.project, "error", err.Error())
+				continue
 			}
 		}
 		if ok {

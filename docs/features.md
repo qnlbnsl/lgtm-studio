@@ -2355,8 +2355,8 @@ Explorers, global chats and the Architecture agent have no part in it.
 
 An assignment owes a report, whatever the agent did with it.
 A worker is a team lead, a builder, a test writer or a reviewer.
-It owes one report for its assignment as soon as its first turn has begun.
-A worker that got another assignment owes one more report for it.
+It owes a report for each assignment from the first turn of that assignment on.
+An assignment that never had a turn owes nothing.
 A project lead owes a report when its project is finished.
 
 The repository agent and the chats have no assignment, so their own work decides.
@@ -2364,13 +2364,19 @@ An edit of a file, a change of the board and an executed command count as work.
 A commit made with a command counts for the same reason.
 A command counts when it has ended, also with an error, and nobody judges what it changed.
 "No lesson" is the answer to a command that changed nothing.
-Reading, searching and the reporting tool never count, and no command counts for a chat that may only read.
+The title of a command decides nothing, because the agent chooses it.
+Reading and searching never count, and no command counts for a chat that may only read.
+What an agent does in the turn of a request, such as the call of the reporting tool, belongs to that request.
 An answer to a question therefore owes no report.
 Studio stores the obligation together with the tool call, so a crash right after a command still leaves a record.
 Only the agent that made the call owes the report, also when several agents share a checkout.
 
 Studio asks for the report when a session is about to close.
-One assignment, or one stretch of work, gets one request.
+One request covers every assignment since the last request, so that no worker is interrupted between two assignments.
+Studio fixes these assignments when it asks for the first time, and the request names them.
+Studio keeps one record for each assignment, and links it to the request and its report, or to the reason that no report exists.
+The list shows which assignments each report covers.
+An assignment that arrives after the request waits for a request of its own, before the agent stops.
 Each request has its own identifier, which the machine returns with the report of that turn.
 Studio accepts a report only for a request that is still open, and it refuses every other report.
 An agent therefore files nothing unasked, and nothing leaves an agent while recording is off.
@@ -2392,13 +2398,16 @@ Stop now ends an agent at once and never waits for a report.
 A machine that has been away for five minutes is not waited for either.
 The same report sent twice for one request is saved once, so a lost reply makes no duplicate.
 A later report covers only the work after the earlier one, and an earlier failure stays in the list.
+An agent that stopped or errored before Studio asked is listed with all its assignments, and its next request covers them.
+The removal of a machine ends the requests of its agents, and Studio lists them as missing for that reason.
+The request does not say that recording is on, because the owner can switch it off while the request is on its way.
 
 A worker that files its report before it stops no longer blocks a new team for its sprint, or the deletion of its team.
 It keeps its place on the machine until it has ended.
 A lead that was refused a place on a full machine hears once from Studio when a place there is free.
 The same holds for a lead whose start was refused because another worker holds the branch.
 Studio registers the wait and checks the place in one step, so a place that became free in the meantime is told at once.
-A lead also hears when the machine was removed.
+A lead also hears when the machine was removed, and a lead that was away at that moment hears it after its resume.
 
 A stopped agent is never asked, and a stop or a crash before the report leaves one record of an interruption.
 The project lead of an unfinished project leaves none, because it owes nothing yet.

@@ -135,8 +135,8 @@ func TestBoardTools(t *testing.T) {
 		worked = append(worked, agentID)
 		return nil
 	}
-	f.part.Assigned = func(_ context.Context, _ *store.Tx, workerID string) error {
-		given = append(given, workerID)
+	f.part.Assigned = func(_ context.Context, _ *store.Tx, workerID, taskID string) error {
+		given = append(given, workerID+" "+taskID)
 		return nil
 	}
 	calls := 0
@@ -244,7 +244,7 @@ func TestBoardTools(t *testing.T) {
 		t.Fatalf("The work of %v was recorded, want %v.", worked, want)
 	}
 	// start_worker and assign_task gave the worker one assignment each.
-	if want := []string{testWorker, testWorker}; !slices.Equal(given, want) {
+	if want := []string{testWorker + " " + added[0].GetTaskId(), testWorker + " " + added[1].GetTaskId()}; !slices.Equal(given, want) {
 		t.Fatalf("The assignments of %v were recorded, want %v.", given, want)
 	}
 }

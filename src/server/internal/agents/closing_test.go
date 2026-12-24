@@ -3,6 +3,8 @@ package agents
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -676,10 +678,13 @@ func TestWhoOwesAReport(t *testing.T) {
 		}
 	}
 	completed := command(linkv1.ToolStatus_TOOL_STATUS_COMPLETED)
-	report := func(f *workersFixture, t *testing.T, agent reportLead, turn int) {
+	tool := func(f *workersFixture, t *testing.T, agent reportLead, turn int) {
 		f.used(t, agent, turn, other, "mcp__lgtm__submit_session_report")
-		f.used(t, agent, turn, execute, "submit_session_report")
 		f.said(t, agent, turn, "The report was refused.")
+	}
+	// The agent chooses the title of a command, so no title hides one.
+	titled := func(f *workersFixture, t *testing.T, agent reportLead, turn int) {
+		f.used(t, agent, turn, execute, "make generate_submit_session_report_docs")
 	}
 	for _, test := range []struct {
 		name string
@@ -695,7 +700,8 @@ func TestWhoOwesAReport(t *testing.T) {
 		{name: "a team lead", role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, turn: answer, owes: true},
 		{name: "a project lead with an unfinished project", lead: true, turn: completed},
 		{name: "a chat that only read", turn: answer},
-		{name: "a chat that only called the reporting tool", turn: report},
+		{name: "a chat that only called a tool of Studio", turn: tool},
+		{name: "a chat that ran a command titled like the reporting tool", turn: titled, owes: true},
 		{name: "a chat that ran a command", turn: completed, owes: true},
 		{name: "a chat whose command failed", turn: command(linkv1.ToolStatus_TOOL_STATUS_FAILED), owes: true},
 		{name: "a chat whose command never ran", turn: command(linkv1.ToolStatus_TOOL_STATUS_PENDING)},
@@ -823,6 +829,13 @@ func TestEveryWaitEnds(t *testing.T) {
 		"a removed machine": func(t *testing.T, f *workersFixture, worker reportLead) {
 			f.removeMachine(t, worker.machine)
 		},
+		"a machine that was removed while the lead was away": func(t *testing.T, f *workersFixture, worker reportLead) {
+			storetest.Exec(t, f.observer, "UPDATE agents SET state='failed', failure_reason='machine_restarted', active_turn=NULL WHERE id=$1", f.leadReport.agent)
+			f.removeMachine(t, worker.machine)
+			f.sweepAt(t, time.Now())
+			f.told(t, 0)
+			storetest.Exec(t, f.observer, "UPDATE agents SET state='idle', failure_reason=NULL WHERE id=$1", f.leadReport.agent)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -840,6 +853,163 @@ func TestEveryWaitEnds(t *testing.T) {
 				f.told(t, 1)
 			}
 		})
+	}
+}
+
+// The removal of a machine settles the open request of its agent, before and after the report was
+// saved. The next sweep then reaches the leads on the other machines.
+func TestRemovalDuringARequest(t *testing.T) {
+	t.Parallel()
+	for _, saved := range []bool{false, true} {
+		t.Run(fmt.Sprintf("saved %t", saved), func(t *testing.T) {
+			t.Parallel()
+			f, worker, request := newRemoteWorker(t, 1, "")
+			f.turnEnd(t, worker, worker.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			prompt := f.ask(t, worker, true)
+			if saved {
+				if refusal := f.file(t, worker, prompt); refusal != "" {
+					t.Fatal(refusal)
+				}
+			}
+			_, err := f.start(t, request)
+			requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL)
+			f.apply(t, f.leadReport.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.AwaitPlace(ctx, tx, err.(*WorkerRefusal), f.leadReport.agent)
+			})
+			storetest.Exec(t, f.observer, "UPDATE agents SET state='idle', active_turn=NULL WHERE id=$1", f.leadReport.agent)
+			f.removeMachine(t, worker.machine)
+			want := "missing/machine_removed"
+			if saved {
+				want = "no_lesson/"
+			}
+			for range 2 {
+				f.sweepAt(t, time.Now().Add(48*time.Hour))
+				if state := f.closingState(t, worker); state != want {
+					t.Fatalf("The report is %q, want %q.", state, want)
+				}
+				f.told(t, 1)
+				if queued := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1", f.leadReport.agent); queued != 0 {
+					t.Fatal("The message to the lead was not delivered.")
+				}
+			}
+			if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM session_closings WHERE deadline IS NOT NULL"); n != 0 {
+				t.Fatalf("%d deadlines are left.", n)
+			}
+		})
+	}
+}
+
+// The project of a lead can finish after the removal of its machine. The lead is listed once.
+func TestDoneLeadOfARemovedMachine(t *testing.T) {
+	t.Parallel()
+	f := newClosingFixture(t)
+	lead := f.lead(t, f.connected, "working", true)
+	f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	move := newProjectStage(t, f, lead)
+	f.removeMachine(t, lead.machine)
+	move(true)
+	for range 2 {
+		if err := f.service.closeLeads(t.Context(), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if state := f.closingState(t, lead); state != "missing/machine_removed" {
+			t.Fatal(state)
+		}
+	}
+}
+
+// One agent or machine that cannot be handled is logged and does not stop the rest of the sweep.
+func TestSweepSurvivesOneFault(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 8)
+	enableClosings(t, f.actionsFixture)
+	machine := f.connectedMachine(t)
+	leads := []reportLead{f.lead(t, f.connected, "starting", true), f.lead(t, f.connected, "starting", true), f.lead(t, machine, "starting", true), f.lead(t, machine, "starting", true)}
+	slices.SortFunc(leads, func(a, b reportLead) int { return strings.Compare(a.agent, b.agent) })
+	broken := leads[0].agent
+	storetest.Exec(t, f.observer, "UPDATE agents SET created_at=clock_timestamp()-interval '1 hour' WHERE state='starting'")
+	storetest.Exec(t, f.observer, `CREATE FUNCTION broken_agent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'broken'; END $$`)
+	storetest.Exec(t, f.observer, "CREATE TRIGGER broken_agent BEFORE UPDATE ON agents FOR EACH ROW WHEN (OLD.id = '"+broken+"') EXECUTE FUNCTION broken_agent()")
+	// The request of an agent whose machine has no record can never be handled.
+	lost := recordsID(t)
+	storetest.Exec(t, f.observer, `INSERT INTO agents SELECT (jsonb_populate_record(a, jsonb_build_object('id', $2::text, 'machine_id', $3::text, 'project_id', $4::text, 'state', 'failed', 'failure_reason', 'machine_removed', 'failure_before_start', false, 'holds_folder', false, 'start_id', NULL))).* FROM agents a WHERE id=$1`,
+		leads[1].agent, lost, recordsID(t), recordsID(t))
+	storetest.Exec(t, f.observer, "INSERT INTO session_closings(id,agent_id,project_id,repository_id,state,ask_turn) VALUES('lost',$1,'','','asked',7)", lost)
+	if err := f.service.Sweep(t.Context(), time.Now()); err == nil {
+		t.Fatal("The sweep hides that a request could not be handled.")
+	}
+	for _, lead := range leads {
+		want := "failed"
+		if lead.agent == broken {
+			want = "starting"
+		}
+		if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id=$1", lead.agent); state != want {
+			t.Fatalf("The agent %s is %s, want %s.", lead.agent, state, want)
+		}
+	}
+}
+
+// An assignment that arrives while the agent answers a request gets a request of its own, before the
+// agent stops. The answer never settles it, in whatever way the harness reports the tool call.
+func TestLaterAssignmentGetsItsOwnRequest(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 4)
+	enableClosings(t, f.actionsFixture)
+	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_REVIEWER)
+	f.turnEnd(t, worker, worker.run, f.record(t, worker.agent).GetActiveTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	first := f.ask(t, worker, true)
+	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.Closings.Assigned(ctx, tx, worker.agent, "")
+	})
+	if refusal := f.file(t, worker, first); refusal != "" {
+		t.Fatal(refusal)
+	}
+	f.turnEnd(t, worker, worker.run, first.GetPrompt().GetTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	f.requireStops(t, worker, 0)
+	prompts := f.agentCommands(t, worker, link.CommandPrompt)
+	if len(prompts) != 2 || prompts[1].GetPrompt().GetClosingRequestId() == first.GetPrompt().GetClosingRequestId() {
+		t.Fatalf("The later assignment has no request of its own: %v", prompts)
+	}
+	if refusal := f.file(t, worker, prompts[1]); refusal != "" {
+		t.Fatal(refusal)
+	}
+	f.turnEnd(t, worker, worker.run, prompts[1].GetPrompt().GetTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	f.requireStops(t, worker, 1)
+	if n := storetest.Scalar[int](t, f.observer, "SELECT count(DISTINCT w.closing_id) FROM session_work w JOIN session_reports r ON r.id=w.closing_id WHERE w.agent_id=$1", worker.agent); n != 2 {
+		t.Fatalf("The two assignments have %d reports.", n)
+	}
+}
+
+// Every harness reports the call of the reporting tool in its own way. Codex reports it as a command.
+// None of them makes another request, because the call belongs to the turn of the request.
+func TestAnswerMakesNoOtherRequest(t *testing.T) {
+	t.Parallel()
+	f := newClosingFixture(t)
+	parent := f.idleLead(t, f.connected)
+	for _, call := range []struct {
+		kind  linkv1.ToolKind
+		title string
+	}{
+		{linkv1.ToolKind_TOOL_KIND_OTHER, "mcp__lgtm__submit_session_report"},
+		{linkv1.ToolKind_TOOL_KIND_EXECUTE, "mcp.lgtm.submit_session_report"},
+		{linkv1.ToolKind_TOOL_KIND_EXECUTE, "submit_session_report"},
+		{linkv1.ToolKind_TOOL_KIND_EDIT, "submit_session_report"},
+	} {
+		for _, status := range []linkv1.ToolStatus{linkv1.ToolStatus_TOOL_STATUS_COMPLETED, linkv1.ToolStatus_TOOL_STATUS_FAILED} {
+			chat := f.writingChat(t, parent, "project_chat")
+			f.worked(t, chat, 1)
+			prompt := f.ask(t, chat, false)
+			turn := prompt.GetPrompt().GetTurn()
+			f.usedWith(t, chat, int(turn), call.kind, call.title, status)
+			if refusal := f.file(t, chat, prompt); refusal != "" {
+				t.Fatal(refusal)
+			}
+			f.usedWith(t, chat, int(turn), call.kind, call.title, status)
+			f.turnEnd(t, chat, chat.run, turn, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			if f.owes(t, chat) {
+				t.Fatalf("The answer %q with the kind %v owes another report.", call.title, call.kind)
+			}
+		}
 	}
 }
 

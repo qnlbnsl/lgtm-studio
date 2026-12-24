@@ -86,7 +86,19 @@ func readReports(ctx context.Context, tx *store.ReadTx, req *v1.ListSessionRepor
 		r.CreatedAt = timestamppb.New(created)
 		result.Reports = append(result.Reports, r)
 	}
-	return rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	ids := make([]string, len(result.Reports))
+	for i, r := range result.Reports {
+		ids[i] = r.Id
+	}
+	covered, err := readAssignments(ctx, tx, ids)
+	for _, r := range result.Reports {
+		r.Assignments = covered[r.Id]
+	}
+	return err
 }
 
 // Read just the requested group heads and their twenty newest evidence IDs.
@@ -240,21 +252,26 @@ func (s *Service) AddSessionReport(ctx context.Context, req *connect.Request[v1.
 var errReportsDisabled = store.NewDomainError("Enable session reports first.")
 
 func insertReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool, fingerprint []byte) error {
-	return saveReport(ctx, tx, r, automatic, fingerprint, false)
+	return saveReport(ctx, tx, r, automatic, fingerprint, "")
 }
 
-func saveReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool, fingerprint []byte, submitted bool) error {
+// saveReport saves a report. The report of an agent has the identifier of its request, which links it
+// to the assignments that it covers.
+func saveReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool, fingerprint []byte, request string) error {
 	category := r.Category
 	if category == "" {
 		category = "workflow"
 	}
-	id, err := store.NewID()
-	if err != nil {
-		return err
+	id := request
+	if id == "" {
+		var err error
+		if id, err = store.NewID(); err != nil {
+			return err
+		}
 	}
-	_, err = tx.Exec(ctx, `
+	_, err := tx.Exec(ctx, `
 INSERT INTO session_reports (id, agent_id, project_id, outcome, what_went_wrong, prevention, improvement, automatic, success_session,repository_id,category,agent_submitted)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (success_session) DO NOTHING`, id, r.AgentId, r.ProjectId, strings.TrimSpace(r.Outcome), strings.TrimSpace(r.WhatWentWrong), strings.TrimSpace(r.Prevention), strings.TrimSpace(r.Improvement), automatic, fingerprint, r.RepositoryId, category, submitted)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (success_session) DO NOTHING`, id, r.AgentId, r.ProjectId, strings.TrimSpace(r.Outcome), strings.TrimSpace(r.WhatWentWrong), strings.TrimSpace(r.Prevention), strings.TrimSpace(r.Improvement), automatic, fingerprint, r.RepositoryId, category, request != "")
 	return err
 }
 

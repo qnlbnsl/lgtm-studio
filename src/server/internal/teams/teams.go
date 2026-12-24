@@ -56,9 +56,9 @@ type Part struct {
 	AwaitPlace func(ctx context.Context, tx *store.Tx, refusal *agents.WorkerRefusal, leadID string) error
 	GotPlace   func(ctx context.Context, tx *store.Tx, leadID, workerID string) error
 	// ChangedBoard records that the agent changed the board, and Assigned that a worker got a new
-	// assignment.
+	// assignment, which is a task of the board or empty.
 	ChangedBoard func(ctx context.Context, tx *store.Tx, agentID string) error
-	Assigned     func(ctx context.Context, tx *store.Tx, workerID string) error
+	Assigned     func(ctx context.Context, tx *store.Tx, workerID, taskID string) error
 	// Stopping says whether a stop of this start of an agent was requested.
 	Stopping func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.

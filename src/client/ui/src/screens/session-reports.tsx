@@ -25,6 +25,7 @@ const unfiledWhy = {
   [UnfiledReason.CANCELLED]: 'reports.why_cancelled', [UnfiledReason.USAGE_LIMIT]: 'reports.why_usage_limit',
   [UnfiledReason.NOT_DELIVERED]: 'reports.why_not_delivered', [UnfiledReason.STOPPED]: 'reports.why_stopped',
   [UnfiledReason.FAILED]: 'reports.why_failed', [UnfiledReason.NO_ANSWER]: 'reports.why_no_answer',
+  [UnfiledReason.MACHINE_REMOVED]: 'reports.why_machine_removed',
 } as const;
 type Recording = Pick<ListSessionReportsResponse, 'enabled' | 'automaticReview' | 'reviewRunnerId'>;
 const bytes = (v: string) => new TextEncoder().encode(v).length;
@@ -175,6 +176,7 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
           {result.unfiled.map(item => <li key={item.agentId + (item.recordedAt?.seconds ?? '')}>
             <strong>{s.agents.find(a => a.id === item.agentId)?.name || item.agentId}</strong>
             {item.projectId && <span class="muted">{s.projects.find(p => p.id === item.projectId)?.name || item.projectId}</span>}
+            {item.assignments.map((name, i) => <span key={i}>{name || t('reports.no_task')}</span>)}
             <span>{t(unfiledWhy[item.reason] ?? 'reports.why_not_filed')}</span>
             <time class="muted">{date(item.recordedAt)}</time>
           </li>)}
@@ -222,6 +224,7 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
             {report.agentId && <span>{t('reports.agent')} · {s.agents.find(a => a.id === report.agentId)?.name || report.agentId}</span>}
           </div>
           <strong>{report.outcome}</strong>
+          {report.assignments.length > 0 && <div><b>{t('reports.assignments')}</b>{report.assignments.map((name, i) => <p key={i}>{name || t('reports.no_task')}</p>)}</div>}
           {fields.slice(1).map(([key, label]) => report[key] && <div key={key}><b>{t(label)}</b><p>{report[key]}</p></div>)}
           <div class="report-actions">
             {report.automatic && recording.enabled && !editor && <button class="btn sm" type="button"

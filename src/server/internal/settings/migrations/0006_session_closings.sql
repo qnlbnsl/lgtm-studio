@@ -2,15 +2,25 @@
 ALTER TABLE session_report_settings ADD COLUMN enabled_at timestamptz;
 UPDATE session_report_settings SET enabled_at = CURRENT_TIMESTAMP WHERE enabled;
 
--- The agents that owe a closing report that Studio has not asked for yet. A request for a report
--- takes the row over and removes it.
+-- One record for each assignment of a worker, and for each stretch of work of another agent.
 CREATE TABLE session_work (
-    agent_id text PRIMARY KEY
+    id text PRIMARY KEY,
+    agent_id text NOT NULL,
+    -- The task on the board, or empty for work without one.
+    name text NOT NULL DEFAULT '',
+    -- The first turn of the work. Until then it owes nothing.
+    first_turn bigint,
+    -- The request in session_closings that covers the work, and so its report or its reason. It is
+    -- empty while the work waits for a request.
+    closing_id text NOT NULL DEFAULT ''
 );
+CREATE INDEX session_work_agent ON session_work (agent_id, closing_id);
+CREATE INDEX session_work_closing ON session_work (closing_id) WHERE closing_id <> '';
 
 -- One row for each request for a closing report, and for each session that closed without one. It
--- holds no text of the session. An open row is asked or interrupted, and an agent has at most one.
--- Only an asked request takes a report. A request of an earlier period of recording is cancelled.
+-- holds no text of the session. An open row is asked or interrupted. An agent has at most one asked
+-- row, and only that takes a report, whose identifier is the one of the row. A request of an earlier
+-- period of recording is cancelled.
 CREATE TABLE session_closings (
     id text PRIMARY KEY,
     agent_id text NOT NULL,
@@ -26,11 +36,9 @@ CREATE TABLE session_closings (
     deadline timestamptz,
     -- True when the agent stops after its request. A lead whose work is done stays idle instead.
     closes boolean NOT NULL DEFAULT false,
-    -- False once the worker has a newer assignment, which owes a report of its own.
-    current boolean NOT NULL DEFAULT true,
     updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE UNIQUE INDEX session_closings_open ON session_closings (agent_id) WHERE state IN ('asked', 'interrupted');
+CREATE UNIQUE INDEX session_closings_open ON session_closings (agent_id) WHERE state = 'asked';
 CREATE INDEX session_closings_turn ON session_closings (agent_id, ask_turn);
 CREATE INDEX session_closings_unfiled ON session_closings (updated_at DESC) WHERE state NOT IN ('reported', 'no_lesson');
 

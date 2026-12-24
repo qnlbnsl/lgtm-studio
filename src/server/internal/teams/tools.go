@@ -133,8 +133,8 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 		if reply.GetResult() == nil || reply.GetRefusal() != nil {
 			return nil
 		}
-		if worker := assignedWorker(req, reply); worker != "" && p.Assigned != nil {
-			if err := p.Assigned(ctx, child, worker); err != nil {
+		if worker, task := assignment(req, reply); worker != "" && p.Assigned != nil {
+			if err := p.Assigned(ctx, child, worker, task); err != nil {
 				return err
 			}
 		}
@@ -937,17 +937,18 @@ func boardToolSet(req *linkv1.CallToolRequest) (toolSet, bool) {
 	}
 }
 
-// assignedWorker returns the worker to which a successful call gave an assignment, or nothing.
-func assignedWorker(req *linkv1.CallToolRequest, reply *linkv1.CallToolResponse) string {
+// assignment returns the worker to which a successful call gave an assignment, or nothing, and the
+// task of it, if any.
+func assignment(req *linkv1.CallToolRequest, reply *linkv1.CallToolResponse) (worker, task string) {
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_ClaimTask:
-		return req.GetAgentId()
+		return req.GetAgentId(), reply.GetClaimTask().GetTask().GetTask().GetTaskId()
 	case *linkv1.CallToolRequest_AssignTask:
-		return tool.AssignTask.GetWorkerId()
+		return tool.AssignTask.GetWorkerId(), tool.AssignTask.GetTaskId()
 	case *linkv1.CallToolRequest_StartWorker:
-		return reply.GetStartWorker().GetWorkerId()
+		return reply.GetStartWorker().GetWorkerId(), tool.StartWorker.GetTaskId()
 	}
-	return ""
+	return "", ""
 }
 
 // changesBoard reports whether a successful call changed a record of the board, the plan or the

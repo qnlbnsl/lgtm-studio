@@ -273,6 +273,7 @@ An agent cannot decide a recommendation or select the review machine.
 On 2026-12-24, the development amendment to link revision 4 added `no_lesson` to `submit_session_report`.
 An agent gives either a lesson or the reason that its session has none.
 `ListSessionReports` gained `unfiled`, the sessions that closed without a report, with the reason.
+Both lists gained `assignments`, the names of the assignments that one report or one missing report covers.
 `StopWorkerResult` gained `closing`, which says that the worker files its closing report before it stops.
 These additions apply in every deployment mode.
 `Prompt` and `CallToolRequest` gained `closing_request_id`.

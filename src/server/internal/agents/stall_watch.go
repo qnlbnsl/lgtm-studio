@@ -292,25 +292,22 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.session_id IS NOT NULL AND
 // watchStalls applies every rule of the stall watch to the agents of one machine. The caller's
 // write holds the machine's lock, and the machine can receive commands.
 func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
-	if err := s.releaseUsageHolds(ctx, tx, machine.ID); err != nil {
-		return err
-	}
 	if !rules.on {
-		return s.watchCrashes(ctx, tx, machine.ID, checkedAt, stallRules{})
+		// Only the waiting messages and the queues of crashed agents are handled then.
+		rules = stallRules{}
 	}
-	if err := s.watchSilence(ctx, tx, machine, checkedAt, rules); err != nil {
-		return err
+	type watch struct {
+		name string
+		do   func(*store.Tx) error
 	}
-	if err := s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules); err != nil {
-		return err
-	}
-	if err := s.watchUsageLimits(ctx, tx, machine, checkedAt, rules); err != nil {
-		return err
-	}
-	if err := s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules); err != nil {
-		return err
-	}
-	return s.watchIdleTeams(ctx, tx, machine, checkedAt, rules)
+	return sweepEach(ctx, tx, "stall watch", []watch{
+		{"usage holds", func(tx *store.Tx) error { return s.releaseUsageHolds(ctx, tx, machine.ID) }},
+		{"silent agents", func(tx *store.Tx) error { return s.watchSilence(ctx, tx, machine, checkedAt, rules) }},
+		{"assigned work", func(tx *store.Tx) error { return s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules) }},
+		{"usage limits", func(tx *store.Tx) error { return s.watchUsageLimits(ctx, tx, machine, checkedAt, rules) }},
+		{"crashed programs", func(tx *store.Tx) error { return s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules) }},
+		{"idle teams", func(tx *store.Tx) error { return s.watchIdleTeams(ctx, tx, machine, checkedAt, rules) }},
+	}, func(w watch) string { return w.name }, func(tx *store.Tx, w watch) error { return w.do(tx) })
 }
 
 // stallKind is how the watch treats a silent agent.
@@ -378,15 +375,15 @@ ORDER BY a.id`, machine.ID)
 	if err != nil {
 		return err
 	}
-	for _, agent := range agents {
+	return sweepEach(ctx, tx, "silent agent", agents, func(a silentAgent) string { return a.ID }, func(tx *store.Tx, agent silentAgent) error {
 		kind, silence := agent.kind(rules)
 		if kind == 0 || silence == 0 {
-			continue
+			return nil
 		}
 		switch {
 		case !agent.Recorded:
 			if agent.Since.After(checkedAt.Add(-silence)) {
-				continue
+				return nil
 			}
 			if err := s.newStall(ctx, tx, machine, agent, kind, silence, checkedAt, rules); err != nil {
 				return err
@@ -394,10 +391,10 @@ ORDER BY a.id`, machine.ID)
 		case agent.WokenAt != nil && agent.ToldAt == nil:
 			// Output after the wake ends the stall. Silence for the wait after it is told.
 			if agent.LastOutput != nil && agent.LastOutput.After(*agent.WokenAt) {
-				continue
+				return nil
 			}
 			if agent.WokenAt.Add(rules.wakeWait).After(checkedAt) {
-				continue
+				return nil
 			}
 			// The agent can ask a question after the probe. Allow the full
 			// wait after its answer without sending another probe.
@@ -406,14 +403,14 @@ ORDER BY a.id`, machine.ID)
 				return err
 			}
 			if waiting {
-				continue
+				return nil
 			}
 			if err := s.tellStall(ctx, tx, machine.ID, agent, kind, silence, checkedAt); err != nil {
 				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // newStall records the first stall of an agent in its turn. A worker that waits for the owner's
@@ -599,13 +596,13 @@ ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 	if err != nil {
 		return err
 	}
-	for _, task := range tasks {
+	return sweepEach(ctx, tx, "assigned work", tasks, func(t unstarted) string { return t.TaskID }, func(tx *store.Tx, task unstarted) error {
 		waiting, err := s.requestWaiting(ctx, tx, task.HolderID, checkedAt.Add(-rules.assigned))
 		if err != nil {
 			return err
 		}
 		if waiting {
-			continue
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO task_assignment_stalls (task_id, event_number, told_at) VALUES ($1, $2, $3)`,
@@ -616,8 +613,8 @@ INSERT INTO task_assignment_stalls (task_id, event_number, told_at) VALUES ($1, 
 			LeadID: task.LeadID, TaskID: task.TaskID, Silence: rules.assigned}); err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // watchUsageLimits tries again each idle agent of the machine whose latest turn a usage limit
@@ -647,15 +644,15 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 	if err != nil {
 		return err
 	}
-	for _, agent := range agents {
+	return sweepEach(ctx, tx, "usage limit", agents, func(a limited) string { return a.ID }, func(tx *store.Tx, agent limited) error {
 		if agent.ActedOn != nil && *agent.ActedOn {
-			continue
+			return nil
 		}
 		// An agent that hit the limit in the turn of its closing report has no work to go on with.
 		if _, hidden, err := s.closingTurn(ctx, tx, agent.ID, agent.Turn); err != nil {
 			return err
 		} else if hidden {
-			continue
+			return nil
 		}
 		givenUp := agent.Tries >= rules.usageTries
 		if givenUp {
@@ -668,7 +665,7 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 			_, err := s.deliverProbe(ctx, tx, machine.ID, agent.ID,
 				MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, usageTryMessage)
 			if noticeWaits(err) {
-				continue
+				return nil
 			}
 			if err != nil {
 				return err
@@ -683,8 +680,8 @@ ON CONFLICT (agent_id) DO UPDATE SET turn = EXCLUDED.turn, tries = EXCLUDED.trie
 			agent.ID, agent.Turn, agent.Tries, givenUp, checkedAt); err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // watchCrashes resumes each agent of the machine that failed because its harness process died, at
@@ -714,7 +711,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 		return err
 	}
 	gateClosed := false
-	for _, agent := range agents {
+	return sweepEach(ctx, tx, "crashed program", agents, func(a crashed) string { return a.ID }, func(tx *store.Tx, agent crashed) error {
 		// A saved session may have disappeared since the crash report.
 		// Only a governed restart can rebind dispatched items to a new start.
 		canRestart := enabled && agent.InWindow
@@ -725,12 +722,12 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 			}
 		}
 		if !canRestart {
-			continue
+			return nil
 		}
 		var resumed *string
 		if !agent.RestartFailed && agent.Recent < int64(rules.crashRestarts) {
 			if gateClosed {
-				continue
+				return nil
 			}
 			// A savepoint keeps a refusal that comes after a write from leaving any part of it.
 			if _, err := tx.Exec(ctx, "SAVEPOINT crash_restart"); err != nil {
@@ -753,7 +750,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 					return err
 				}
 				gateClosed = true
-				continue
+				return nil
 			case automaticResumeRefused(err) || errors.Is(err, errActionNoAgent):
 				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
 					return err
@@ -773,8 +770,8 @@ INSERT INTO agent_crash_restarts (agent_id, failed_start_id, at, resumed_start_i
 			agent.ID, agent.StartID, checkedAt, resumed); err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 const protectImportTeam = `    AND NOT EXISTS (SELECT FROM sprints sp JOIN projects project ON project.id=sp.project_id
@@ -824,7 +821,7 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 	if err != nil {
 		return err
 	}
-	for _, team := range teams {
+	return sweepEach(ctx, tx, "idle team", teams, func(t idleTeam) string { return t.LeadID }, func(tx *store.Tx, team idleTeam) error {
 		waits := false
 		on := map[string]machines.Machine{machine.ID: machine}
 		for _, id := range team.RemoteMachines {
@@ -846,7 +843,7 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 				return err
 			}
 			if !stillIdle {
-				continue
+				return nil
 			}
 		}
 		rows, err := tx.Query(ctx, "SELECT id, machine_id FROM agents WHERE started_by_agent_id = $1 AND state = 'idle' ORDER BY id", team.LeadID)
@@ -878,7 +875,7 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 			}
 		}
 		if waits {
-			continue
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO team_idle_closes (team_lead_id, start_id, closed_at) VALUES ($1, $2, $3)`, team.LeadID, team.StartID, checkedAt); err != nil {
@@ -890,6 +887,6 @@ INSERT INTO team_idle_closes (team_lead_id, start_id, closed_at) VALUES ($1, $2,
 				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	})
 }

@@ -220,33 +220,37 @@ const (
 	UnfiledReason_UNFILED_REASON_FAILED UnfiledReason = 8
 	// The agent did not end its closing turn in time.
 	UnfiledReason_UNFILED_REASON_NO_ANSWER UnfiledReason = 9
+	// The machine of the agent was removed before it reported.
+	UnfiledReason_UNFILED_REASON_MACHINE_REMOVED UnfiledReason = 10
 )
 
 // Enum value maps for UnfiledReason.
 var (
 	UnfiledReason_name = map[int32]string{
-		0: "UNFILED_REASON_UNSPECIFIED",
-		1: "UNFILED_REASON_NOT_FILED",
-		2: "UNFILED_REASON_REFUSED",
-		3: "UNFILED_REASON_TURN_FAILED",
-		4: "UNFILED_REASON_CANCELLED",
-		5: "UNFILED_REASON_USAGE_LIMIT",
-		6: "UNFILED_REASON_NOT_DELIVERED",
-		7: "UNFILED_REASON_STOPPED",
-		8: "UNFILED_REASON_FAILED",
-		9: "UNFILED_REASON_NO_ANSWER",
+		0:  "UNFILED_REASON_UNSPECIFIED",
+		1:  "UNFILED_REASON_NOT_FILED",
+		2:  "UNFILED_REASON_REFUSED",
+		3:  "UNFILED_REASON_TURN_FAILED",
+		4:  "UNFILED_REASON_CANCELLED",
+		5:  "UNFILED_REASON_USAGE_LIMIT",
+		6:  "UNFILED_REASON_NOT_DELIVERED",
+		7:  "UNFILED_REASON_STOPPED",
+		8:  "UNFILED_REASON_FAILED",
+		9:  "UNFILED_REASON_NO_ANSWER",
+		10: "UNFILED_REASON_MACHINE_REMOVED",
 	}
 	UnfiledReason_value = map[string]int32{
-		"UNFILED_REASON_UNSPECIFIED":   0,
-		"UNFILED_REASON_NOT_FILED":     1,
-		"UNFILED_REASON_REFUSED":       2,
-		"UNFILED_REASON_TURN_FAILED":   3,
-		"UNFILED_REASON_CANCELLED":     4,
-		"UNFILED_REASON_USAGE_LIMIT":   5,
-		"UNFILED_REASON_NOT_DELIVERED": 6,
-		"UNFILED_REASON_STOPPED":       7,
-		"UNFILED_REASON_FAILED":        8,
-		"UNFILED_REASON_NO_ANSWER":     9,
+		"UNFILED_REASON_UNSPECIFIED":     0,
+		"UNFILED_REASON_NOT_FILED":       1,
+		"UNFILED_REASON_REFUSED":         2,
+		"UNFILED_REASON_TURN_FAILED":     3,
+		"UNFILED_REASON_CANCELLED":       4,
+		"UNFILED_REASON_USAGE_LIMIT":     5,
+		"UNFILED_REASON_NOT_DELIVERED":   6,
+		"UNFILED_REASON_STOPPED":         7,
+		"UNFILED_REASON_FAILED":          8,
+		"UNFILED_REASON_NO_ANSWER":       9,
+		"UNFILED_REASON_MACHINE_REMOVED": 10,
 	}
 )
 
@@ -1780,7 +1784,11 @@ type SessionReport struct {
 	// A structured retrospective submitted through the private agent tools.
 	AgentSubmitted bool `protobuf:"varint,11,opt,name=agent_submitted,json=agentSubmitted,proto3" json:"agent_submitted,omitempty"`
 	// The proposed area of change.
-	Category      string `protobuf:"bytes,12,opt,name=category,proto3" json:"category,omitempty"`
+	Category string `protobuf:"bytes,12,opt,name=category,proto3" json:"category,omitempty"`
+	// The assignments that a closing report covers, in the order of their first turns: the label and
+	// the title of a task, or an empty text for work without a task. Empty for a report of one work
+	// without a task.
+	Assignments   []string `protobuf:"bytes,140,rep,name=assignments,proto3" json:"assignments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1897,6 +1905,13 @@ func (x *SessionReport) GetCategory() string {
 		return x.Category
 	}
 	return ""
+}
+
+func (x *SessionReport) GetAssignments() []string {
+	if x != nil {
+		return x.Assignments
+	}
+	return nil
 }
 
 // SessionSuggestion is a proposal for the owner to review.
@@ -2236,7 +2251,7 @@ func (x *ListSessionReportsResponse) GetUnfiled() []*UnfiledSessionReport {
 	return nil
 }
 
-// UnfiledSessionReport is one stretch of work whose closing report is missing. It holds no text of
+// UnfiledSessionReport is one missing closing report. It holds no text of
 // the session.
 type UnfiledSessionReport struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2249,7 +2264,9 @@ type UnfiledSessionReport struct {
 	// Why the report is missing.
 	Reason UnfiledReason `protobuf:"varint,4,opt,name=reason,proto3,enum=lgtm.v1.UnfiledReason" json:"reason,omitempty"`
 	// When the reason was recorded.
-	RecordedAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	RecordedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	// The assignments without a report, as in SessionReport.
+	Assignments   []string `protobuf:"bytes,140,rep,name=assignments,proto3" json:"assignments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2315,6 +2332,13 @@ func (x *UnfiledSessionReport) GetReason() UnfiledReason {
 func (x *UnfiledSessionReport) GetRecordedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.RecordedAt
+	}
+	return nil
+}
+
+func (x *UnfiledSessionReport) GetAssignments() []string {
+	if x != nil {
+		return x.Assignments
 	}
 	return nil
 }
@@ -3454,7 +3478,7 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x11replace_checklist\x18\x03 \x01(\bR\x10replaceChecklist\x12'\n" +
 	"\x0fclear_checklist\x18\x04 \x01(\bR\x0eclearChecklist\":\n" +
 	"\x1cRestorePortableSetupResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\x04R\brevision\"\xa0\x03\n" +
+	"\brevision\x18\x01 \x01(\x04R\brevision\"\xc3\x03\n" +
 	"\rSessionReport\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x129\n" +
 	"\n" +
@@ -3472,7 +3496,8 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\rrepository_id\x18\n" +
 	" \x01(\tR\frepositoryId\x12'\n" +
 	"\x0fagent_submitted\x18\v \x01(\bR\x0eagentSubmitted\x12\x1a\n" +
-	"\bcategory\x18\f \x01(\tR\bcategory\"\xec\x01\n" +
+	"\bcategory\x18\f \x01(\tR\bcategory\x12!\n" +
+	"\vassignments\x18\x8c\x01 \x03(\tR\vassignments\"\xec\x01\n" +
 	"\x11SessionSuggestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -3504,7 +3529,7 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x10review_runner_id\x18\t \x01(\tR\x0ereviewRunnerId\x12,\n" +
 	"\x12model_review_state\x18\n" +
 	" \x01(\tR\x10modelReviewState\x128\n" +
-	"\aunfiled\x18\x8c\x01 \x03(\v2\x1d.lgtm.v1.UnfiledSessionReportR\aunfiled\"\xe2\x01\n" +
+	"\aunfiled\x18\x8c\x01 \x03(\v2\x1d.lgtm.v1.UnfiledSessionReportR\aunfiled\"\x85\x02\n" +
 	"\x14UnfiledSessionReport\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -3512,7 +3537,8 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\rrepository_id\x18\x03 \x01(\tR\frepositoryId\x12.\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x16.lgtm.v1.UnfiledReasonR\x06reason\x12;\n" +
 	"\vrecorded_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"recordedAt\"\x8f\x01\n" +
+	"recordedAt\x12!\n" +
+	"\vassignments\x18\x8c\x01 \x03(\tR\vassignments\"\x8f\x01\n" +
 	"\x1eConfigureSessionReportsRequest\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12)\n" +
 	"\x10automatic_review\x18\x02 \x01(\bR\x0fautomaticReview\x12(\n" +
@@ -3592,7 +3618,7 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x17UPDATE_CHECK_UP_TO_DATE\x10\x01\x12\x16\n" +
 	"\x12UPDATE_CHECK_NEWER\x10\x02\x12\x1a\n" +
 	"\x16UPDATE_CHECK_NO_SOURCE\x10\x03\x12\x1b\n" +
-	"\x17UPDATE_CHECK_UNREADABLE\x10\x04*\xbe\x02\n" +
+	"\x17UPDATE_CHECK_UNREADABLE\x10\x04*\xe2\x02\n" +
 	"\rUnfiledReason\x12\x1e\n" +
 	"\x1aUNFILED_REASON_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18UNFILED_REASON_NOT_FILED\x10\x01\x12\x1a\n" +
@@ -3603,7 +3629,9 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x1cUNFILED_REASON_NOT_DELIVERED\x10\x06\x12\x1a\n" +
 	"\x16UNFILED_REASON_STOPPED\x10\a\x12\x19\n" +
 	"\x15UNFILED_REASON_FAILED\x10\b\x12\x1c\n" +
-	"\x18UNFILED_REASON_NO_ANSWER\x10\t2\xea\r\n" +
+	"\x18UNFILED_REASON_NO_ANSWER\x10\t\x12\"\n" +
+	"\x1eUNFILED_REASON_MACHINE_REMOVED\x10\n" +
+	"2\xea\r\n" +
 	"\x0fSettingsService\x12_\n" +
 	"\x12WatchModelDefaults\x12\".lgtm.v1.WatchModelDefaultsRequest\x1a#.lgtm.v1.WatchModelDefaultsResponse0\x01\x12W\n" +
 	"\x10SetModelDefaults\x12 .lgtm.v1.SetModelDefaultsRequest\x1a!.lgtm.v1.SetModelDefaultsResponse\x12e\n" +

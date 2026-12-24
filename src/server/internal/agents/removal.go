@@ -85,5 +85,10 @@ WHERE machine_id = $1 AND (holds_folder OR
 	if _, err = tx.Exec(ctx, "DELETE FROM agent_deferred_settlements WHERE machine_id = $1", machineID); err != nil {
 		return err
 	}
+	if s.Closings != nil {
+		if err := s.Closings.MachineRemoved(ctx, tx, machineID); err != nil {
+			return err
+		}
+	}
 	return s.placesGone(ctx, tx, machineID)
 }

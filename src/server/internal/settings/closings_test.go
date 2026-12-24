@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,7 +53,9 @@ func newClosingFixture(t *testing.T, engine string) *closingFixture {
 	f := &closingFixture{t: t, db: db, service: NewService(db, nil, nil, ctx, Options{}), c: &Closings{}, requests: map[string]string{}}
 	f.write(func(ctx context.Context, tx *store.Tx) error {
 		for _, q := range []string{closingAgents, closingItems,
-			"CREATE TABLE projects(id text PRIMARY KEY,repository_id text,kind text)", "CREATE TABLE chats(agent_id text PRIMARY KEY,repository_id text)",
+			"CREATE TABLE projects(id text PRIMARY KEY,repository_id text,kind text)",
+			"CREATE TABLE sprints(id text PRIMARY KEY,number integer)", "INSERT INTO sprints VALUES('sprint',1)",
+			"CREATE TABLE tasks(id text PRIMARY KEY,sprint_id text,number integer,title text)", "CREATE TABLE chats(agent_id text PRIMARY KEY,repository_id text)",
 			"INSERT INTO projects VALUES('project','repo',NULL),('repository','repo','repository')"} {
 			if _, err := tx.Exec(ctx, q); err != nil {
 				return err
@@ -90,7 +93,44 @@ func (f *closingFixture) work(id string, turn int) {
 
 func (f *closingFixture) assigned(id string) {
 	f.t.Helper()
-	f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Assigned(ctx, tx, id) })
+	f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Assigned(ctx, tx, id, "") })
+}
+
+// task gives an agent the task with the number on the board and returns the name of the assignment.
+func (f *closingFixture) task(id string, number int) string {
+	f.t.Helper()
+	task, title := fmt.Sprintf("task-%d", number), fmt.Sprintf("Review part %d", number)
+	f.exec("INSERT INTO tasks(id,sprint_id,number,title) VALUES($1,'sprint',$2,$3)", task, number, title)
+	f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Assigned(ctx, tx, id, task) })
+	return fmt.Sprintf("1.%d %s", number, title)
+}
+
+// names checks the assignments that the message of the agent's newest request names.
+func (f *closingFixture) names(id string, want ...string) {
+	f.t.Helper()
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		text, err := f.c.Text(ctx, tx, id, f.requests[id])
+		if err != nil {
+			return err
+		}
+		if strings.Contains(text, "recording is on") {
+			f.t.Fatalf("The message claims that recording is on: %q", text)
+		}
+		var got []string
+		for _, line := range strings.Split(text, "\n")[1:] {
+			got = append(got, strings.TrimPrefix(line, "- "))
+		}
+		if !slices.Equal(got, want) {
+			f.t.Fatalf("The message names %q, want %q.", got, want)
+		}
+		return nil
+	})
+}
+
+func (f *closingFixture) ended(id, state string) {
+	f.t.Helper()
+	f.exec("UPDATE agents SET state=$2,active_turn=NULL WHERE id=$1", id, state)
+	f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Ended(ctx, tx, id, state, false) })
 }
 
 func (f *closingFixture) used(id string, turn int) {
@@ -586,22 +626,23 @@ func TestFiledTurnKeepsItsDeadline(t *testing.T) {
 					t.Fatal(refusal)
 				}
 			}
-			late := time.Now().Add(closingWait + time.Second)
+			// The deadline counts from the request, so each check takes its time after it.
+			late := func() time.Time { return time.Now().Add(closingWait + time.Second) }
 			filedTurn("stuck")
 			if turn, _ := f.expire("stuck", time.Now(), false); turn != 0 {
 				t.Fatal("The turn ended before its deadline.")
 			}
-			if turn, active := f.expire("stuck", late, false); turn != 2 || !active {
+			if turn, active := f.expire("stuck", late(), false); turn != 2 || !active {
 				t.Fatal("The turn has no deadline after its report.", turn, active)
 			}
-			if turn, _ := f.expire("stuck", late, false); turn != 0 {
+			if turn, _ := f.expire("stuck", late(), false); turn != 0 {
 				t.Fatal("The turn was ended twice.")
 			}
 			f.unfiled("stuck", filed)
 
 			filedTurn("ended")
 			f.end("ended", finished)
-			if turn, _ := f.expire("ended", late, false); turn != 0 {
+			if turn, _ := f.expire("ended", late(), false); turn != 0 {
 				t.Fatal("The deadline outlived its turn.")
 			}
 			f.next("ended", ClosingSettled)
@@ -609,7 +650,7 @@ func TestFiledTurnKeepsItsDeadline(t *testing.T) {
 			filedTurn("joined")
 			f.join("joined", 2)
 			f.used("joined", 2)
-			if turn, _ := f.expire("joined", late, true); turn != 0 {
+			if turn, _ := f.expire("joined", late(), true); turn != 0 {
 				t.Fatal("The deadline ended the turn of another message.")
 			}
 			f.endWith("joined", finished, true)
@@ -671,32 +712,213 @@ func TestQuestionsMakeNoOtherRequest(t *testing.T) {
 	}
 }
 
-// The next assignment owes its own report, also when the one before it was interrupted. The
-// interruption stays listed.
-func TestNextAssignmentKeepsTheInterruption(t *testing.T) {
+// One request at the end covers every assignment since the last report. It names them, each keeps its
+// own record, and the list shows which report covers it.
+func TestOneRequestCoversSeveralAssignments(t *testing.T) {
+	t.Parallel()
+	lesson := func(text string) *linkv1.SubmitSessionReportRequest {
+		return &linkv1.SubmitSessionReportRequest{NoLesson: text}
+	}
+	file := func(f *closingFixture, text string) {
+		f.t.Helper()
+		if refusal := f.submit("worker", lesson(text)); refusal != "" {
+			f.t.Fatal(refusal)
+		}
+		f.end("worker", finished)
+	}
+	// covers checks the assignments of the saved reports, the newest first, and of the missing ones.
+	covers := func(f *closingFixture, reports, missing [][]string) {
+		f.t.Helper()
+		list := f.list()
+		var gotReports, gotMissing [][]string
+		for _, r := range list.Reports {
+			gotReports = append(gotReports, r.Assignments)
+		}
+		for _, r := range list.Unfiled {
+			gotMissing = append(gotMissing, r.Assignments)
+		}
+		if fmt.Sprintf("%q", gotReports) != fmt.Sprintf("%q", reports) || fmt.Sprintf("%q", gotMissing) != fmt.Sprintf("%q", missing) {
+			f.t.Fatalf("The reports cover %q and the missing ones %q, want %q and %q.", gotReports, gotMissing, reports, missing)
+		}
+	}
+	// given gives the worker the tasks one after the other, each with a turn of its own.
+	given := func(f *closingFixture, from, to int) (names []string) {
+		f.t.Helper()
+		for number := from; number <= to; number++ {
+			names = append(names, f.task("worker", number))
+			f.opened("worker", number)
+		}
+		return names
+	}
+	for _, engine := range []string{"SQLite", "PostgreSQL"} {
+		for name, test := range map[string]func(*closingFixture){
+			"six reviews in a row": func(f *closingFixture) {
+				six := given(f, 1, 6)
+				f.ask("worker", 7)
+				f.names("worker", six...)
+				file(f, "Six routine reviews.")
+				f.next("worker", ClosingSettled)
+				covers(f, [][]string{six}, nil)
+			},
+			"an assignment without a turn": func(f *closingFixture) {
+				name := f.task("worker", 1)
+				f.next("worker", ClosingSettled)
+				f.opened("worker", 1)
+				next := f.task("worker", 2)
+				f.ask("worker", 2)
+				f.names("worker", name)
+				file(f, "The first review.")
+				f.next("worker", ClosingSettled)
+				f.opened("worker", 3)
+				f.ask("worker", 4)
+				f.names("worker", next)
+			},
+			"an assignment after the request, and a late receipt": func(f *closingFixture) {
+				first := given(f, 1, 2)
+				f.ask("worker", 3)
+				request := f.requests["worker"]
+				later := f.task("worker", 4)
+				f.end("worker", finished)
+				covers(f, nil, [][]string{first})
+				f.next("worker", ClosingDue)
+				f.names("worker", later)
+				if refusal := f.submitFor("worker", request, lesson("Late.")); !strings.Contains(refusal, "no longer waits") {
+					f.t.Fatal(refusal)
+				}
+				f.ask("worker", 5)
+				if f.requests["worker"] == request {
+					f.t.Fatal("The later assignment has the request of the earlier ones.")
+				}
+				if refusal := f.submitFor("worker", request, lesson("Late.")); !strings.Contains(refusal, "no longer waits") {
+					f.t.Fatal(refusal)
+				}
+				file(f, "The later review.")
+				covers(f, [][]string{{later}}, [][]string{first})
+			},
+			"a request that a message interrupted": func(f *closingFixture) {
+				first := given(f, 1, 1)
+				f.ask("worker", 2)
+				request := f.requests["worker"]
+				f.endWith("worker", finished, true)
+				later := given(f, 3, 3)
+				f.ask("worker", 4)
+				if f.requests["worker"] != request {
+					f.t.Fatal("The repeated request has another identifier.")
+				}
+				f.names("worker", first...)
+				file(f, "The first review.")
+				f.ask("worker", 5)
+				f.names("worker", later...)
+				file(f, "The second review.")
+				covers(f, [][]string{later, first}, nil)
+			},
+			"a stop before the request": func(f *closingFixture) {
+				both := given(f, 1, 2)
+				f.ended("worker", "stopped")
+				covers(f, nil, [][]string{both})
+				f.unfiled("worker", v1.UnfiledReason_UNFILED_REASON_STOPPED)
+			},
+			"a crash before the request, a resume and another assignment": func(f *closingFixture) {
+				both := given(f, 1, 2)
+				f.ended("worker", "failed")
+				covers(f, nil, [][]string{both})
+				f.unfiled("worker", v1.UnfiledReason_UNFILED_REASON_FAILED)
+				f.exec("UPDATE agents SET state='idle' WHERE id='worker'")
+				all := append(both, given(f, 3, 3)...)
+				f.ask("worker", 4)
+				f.names("worker", all...)
+				file(f, "Three reviews.")
+				covers(f, [][]string{all}, nil)
+			},
+			"an account without usage": func(f *closingFixture) {
+				both := given(f, 1, 2)
+				f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.NotAsked(ctx, tx, "worker", "usage_limit") })
+				covers(f, nil, [][]string{both})
+			},
+			"recording off and on": func(f *closingFixture) {
+				saved := given(f, 1, 2)
+				f.ask("worker", 3)
+				file(f, "Two reviews.")
+				given(f, 4, 5)
+				f.record(false, "off")
+				f.record(true, "on again")
+				f.next("worker", ClosingSettled)
+				covers(f, [][]string{saved}, nil)
+				later := given(f, 6, 7)
+				f.ask("worker", 8)
+				f.names("worker", later...)
+				file(f, "Two more reviews.")
+				covers(f, [][]string{later, saved}, nil)
+			},
+			"work without a task": func(f *closingFixture) {
+				f.assigned("worker")
+				f.opened("worker", 1)
+				f.exec("UPDATE agents SET state='working',active_turn=1 WHERE id='worker'")
+				claimed := f.task("worker", 1)
+				f.exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id='worker'")
+				f.next("worker", ClosingDue)
+				f.names("worker", claimed)
+				f.assigned("worker")
+				f.opened("worker", 2)
+				f.ask("worker", 3)
+				f.names("worker", claimed, "The work without a task on the board")
+				file(f, "Two kinds of work.")
+				covers(f, [][]string{{claimed, ""}}, nil)
+			},
+		} {
+			t.Run(engine+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				f := newClosingFixture(t, engine)
+				f.record(true, "on")
+				f.agent("worker", "reviewer")
+				test(f)
+			})
+		}
+	}
+}
+
+// The removal of a machine settles every request of its agents. A saved report stays, and no deadline
+// does. The agents of the other machines keep theirs.
+func TestRemovedMachineSettlesItsRequests(t *testing.T) {
 	t.Parallel()
 	for _, engine := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
 			f := newClosingFixture(t, engine)
 			f.record(true, "on")
-			f.agent("worker", "reviewer")
-			f.opened("worker", 1)
-			f.exec("UPDATE agents SET state='failed' WHERE id='worker'")
-			f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.Ended(ctx, tx, "worker", "failed", false) })
-			f.unfiled("worker", v1.UnfiledReason_UNFILED_REASON_FAILED)
-			f.exec("UPDATE agents SET state='idle' WHERE id='worker'")
-			f.assigned("worker")
-			f.next("worker", ClosingSettled)
-			f.opened("worker", 2)
-			f.ask("worker", 3)
-			if refusal := f.submit("worker", &linkv1.SubmitSessionReportRequest{NoLesson: "The second review."}); refusal != "" {
+			for _, id := range []string{"asked", "due", "filed", "other", "archived"} {
+				f.agent(id, "builder")
+				f.work(id, 1)
+			}
+			f.exec("UPDATE agents SET machine_id='another' WHERE id='other'")
+			for _, id := range []string{"asked", "filed", "other", "archived"} {
+				f.ask(id, 2)
+			}
+			if refusal := f.submit("filed", &linkv1.SubmitSessionReportRequest{NoLesson: "Routine."}); refusal != "" {
 				t.Fatal(refusal)
 			}
-			f.end("worker", finished)
-			f.unfiled("worker", v1.UnfiledReason_UNFILED_REASON_FAILED)
-			if r := f.list(); len(r.Reports) != 1 || len(r.Unfiled) != 1 {
+			f.exec("UPDATE agents SET chat_retired=true WHERE id='archived'")
+			f.exec("UPDATE agents SET state='failed',active_turn=NULL WHERE machine_id='machine'")
+			f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.MachineRemoved(ctx, tx, "machine") })
+			for _, id := range []string{"asked", "due", "archived"} {
+				f.unfiled(id, v1.UnfiledReason_UNFILED_REASON_MACHINE_REMOVED)
+			}
+			f.unfiled("filed", filed)
+			f.unfiled("other", filed)
+			if r := f.list(); len(r.Reports) != 1 || len(r.Unfiled) != 3 {
 				t.Fatal(r)
+			}
+			if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				late, err := f.c.Overdue(ctx, tx, time.Now().Add(time.Hour))
+				if err == nil && !slices.Equal(late, []ClosingAgent{{"another", "other"}}) {
+					t.Fatalf("%v still wait for a turn.", late)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if refusal := f.submit("asked", &linkv1.SubmitSessionReportRequest{NoLesson: "Late."}); !strings.Contains(refusal, "no longer waits") {
+				t.Fatal(refusal)
 			}
 		})
 	}
@@ -796,6 +1018,30 @@ func TestFreePlaces(t *testing.T) {
 				return err
 			})
 			free("a removed machine", true)
+
+			// A lead that ended hears of the removal after its resume. A lead of that machine is never
+			// resumed, so its wait ends.
+			f.agent("away", "lead")
+			f.exec("UPDATE agents SET state='failed',machine_id='another' WHERE id='away'")
+			f.agent("gone", "lead")
+			f.exec("UPDATE agents SET state='failed' WHERE id IN ('gone','lead')")
+			gone := func(want ...string) {
+				t.Helper()
+				f.write(func(ctx context.Context, tx *store.Tx) error {
+					leads, err := f.c.PlacesGone(ctx, tx, "machine")
+					if err == nil && !slices.Equal(leads, want) {
+						t.Fatalf("%v hear of the removal, want %v.", leads, want)
+					}
+					return err
+				})
+			}
+			for _, lead := range []string{"away", "gone"} {
+				f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.AwaitPlace(ctx, tx, "machine", "", lead) })
+			}
+			gone()
+			f.exec("UPDATE agents SET state='idle' WHERE id IN ('away','gone')")
+			gone("away")
+			gone()
 		})
 	}
 }

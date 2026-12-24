@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -78,8 +77,12 @@ func (s *Service) settleSession(ctx context.Context, tx *store.Tx, machineID, ag
 	}
 	// The request gives no new work, so it needs no assignment. The task of a finished worker is no
 	// longer its own. closingRequestAllowed checks the start again before the machine receives it.
+	text, err := s.Closings.Text(ctx, tx, agentID, request)
+	if err != nil {
+		return closingLater, err
+	}
 	delivered, err := s.deliverValidatedMessage(ctx, tx, machineID, lead,
-		MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO, closingRequestID: request}, settings.ClosingRequest, nil, false, false)
+		MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO, closingRequestID: request}, text, nil, false, false)
 	switch {
 	case errors.Is(err, errActionStopping):
 		return closingSettled, nil
@@ -165,6 +168,9 @@ func (s *Service) closeLeads(ctx context.Context, now time.Time) error {
 				return err
 			}
 		}
+		if lead.MachineGone {
+			return s.Closings.MachineRemoved(ctx, tx, lead.Machine)
+		}
 		if state := lead.State; state == "stopped" || state == "failed" {
 			return s.Closings.Ended(ctx, tx, lead.ID, state, false)
 		}
@@ -180,9 +186,6 @@ func (s *Service) closeLeads(ctx context.Context, now time.Time) error {
 	})
 }
 
-// reportingTool is in the title that every harness gives a call of the reporting tool.
-const reportingTool = "submit_session_report"
-
 // outputWorked records a tool call that changed, removed or moved a file, or that ran a command. A
 // command counts when it has ended, also with an error, because nobody judges what it changed. It is
 // saved with the tool call, so that it survives an end of the program right after it.
@@ -197,8 +200,7 @@ func (s *Service) outputWorked(ctx context.Context, tx *store.Tx, agentID string
 			return nil
 		}
 	case linkv1.ToolKind_TOOL_KIND_EXECUTE:
-		if status != linkv1.ToolStatus_TOOL_STATUS_COMPLETED && status != linkv1.ToolStatus_TOOL_STATUS_FAILED ||
-			item.toolTitle != nil && strings.Contains(*item.toolTitle, reportingTool) {
+		if status != linkv1.ToolStatus_TOOL_STATUS_COMPLETED && status != linkv1.ToolStatus_TOOL_STATUS_FAILED {
 			return nil
 		}
 	default:
@@ -222,8 +224,9 @@ SELECT NOT EXISTS (SELECT 1 FROM thread_items WHERE agent_id = $1 AND turn = $2 
 }
 
 // closeAfterTurn stops an agent right after the turn of its closing report, so that it holds its
-// place no longer than that turn. A message that reached the agent keeps it open. The caller holds
-// the lock of the machine.
+// place no longer than that turn. A message that reached the agent keeps it open, and so does work
+// that came after the request, which gets a request of its own. The caller holds the lock of the
+// machine.
 func (s *Service) closeAfterTurn(ctx context.Context, tx *store.Tx, machineID, agentID string, hidden bool) error {
 	lead := actionLead{agentID: agentID}
 	var quiet bool
@@ -233,7 +236,15 @@ SELECT start_id, state, active_turn, NOT EXISTS (SELECT 1 FROM agent_waiting_mes
 FROM agents a WHERE id = $1`, agentID).Scan(&lead.startID, &lead.state, &lead.activeTurn, &quiet); err != nil {
 		return err
 	}
-	if !hidden || !quiet || lead.state != "idle" {
+	open := !hidden || !quiet || lead.state != "idle"
+	if !open {
+		step, err := s.settleSession(ctx, tx, machineID, agentID, true)
+		if err != nil || step == closingAsked {
+			return err
+		}
+		open = step == closingLater
+	}
+	if open {
 		// The team works again, so a later idle time may close it.
 		_, err := tx.Exec(ctx, "DELETE FROM team_idle_closes WHERE team_lead_id = $1", agentID)
 		return err
@@ -272,6 +283,7 @@ func (s *Service) EndClosings(ctx context.Context, now time.Time) error {
 		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			return s.endClosing(ctx, tx, agent, now)
 		}); err != nil {
+			sweepFailed(ctx, "closing report", agent.AgentID, err)
 			failure = err
 		}
 	}
@@ -426,7 +438,8 @@ SELECT count(*) FROM agents WHERE machine_id = $1
 // placeGone names no machine, because its record is gone by then.
 const placeGone = "The machine without a free place was removed, so no place there becomes free."
 
-// placesGone tells each lead that waits for a place on a removed machine.
+// placesGone tells each living lead that waits for a place on a removed machine. A lead that ended
+// hears it from the sweep after its resume.
 func (s *Service) placesGone(ctx context.Context, tx *store.Tx, machineID string) error {
 	if s.Closings == nil {
 		return nil
@@ -444,7 +457,7 @@ func (s *Service) placesGone(ctx context.Context, tx *store.Tx, machineID string
 }
 
 // checkPlaces finds the places that became free in any other way, such as a higher limit of the
-// machine, and those of a lead that was resumed.
+// machine, and those of a lead that was resumed, whose machine may be removed by now.
 func (s *Service) checkPlaces(ctx context.Context) error {
 	if s.Closings == nil {
 		return nil
@@ -459,8 +472,12 @@ func (s *Service) checkPlaces(ctx context.Context) error {
 	var failure error
 	for _, machineID := range waited {
 		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := s.registry.Lock(ctx, tx, machineID); errors.Is(err, machines.ErrNoMachine) {
+				return s.placesGone(ctx, tx, machineID)
+			}
 			return s.placesFreed(ctx, tx, machineID)
 		}); err != nil {
+			sweepFailed(ctx, "places on a machine", machineID, err)
 			failure = err
 		}
 	}

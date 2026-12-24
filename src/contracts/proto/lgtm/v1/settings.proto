@@ -348,6 +348,10 @@ message SessionReport {
   bool agent_submitted = 11;
   // The proposed area of change.
   string category = 12;
+  // The assignments that a closing report covers, in the order of their first turns: the label and
+  // the title of a task, or an empty text for work without a task. Empty for a report of one work
+  // without a task.
+  repeated string assignments = 140;
 }
 
 // SessionSuggestion is a proposal for the owner to review.
@@ -435,9 +439,11 @@ enum UnfiledReason {
   UNFILED_REASON_FAILED = 8;
   // The agent did not end its closing turn in time.
   UNFILED_REASON_NO_ANSWER = 9;
+  // The machine of the agent was removed before it reported.
+  UNFILED_REASON_MACHINE_REMOVED = 10;
 }
 
-// UnfiledSessionReport is one stretch of work whose closing report is missing. It holds no text of
+// UnfiledSessionReport is one missing closing report. It holds no text of
 // the session.
 message UnfiledSessionReport {
   // The agent that did the work.
@@ -450,6 +456,8 @@ message UnfiledSessionReport {
   UnfiledReason reason = 4;
   // When the reason was recorded.
   google.protobuf.Timestamp recorded_at = 5;
+  // The assignments without a report, as in SessionReport.
+  repeated string assignments = 140;
 }
 
 // ConfigureSessionReportsRequest replaces both opt-in choices.

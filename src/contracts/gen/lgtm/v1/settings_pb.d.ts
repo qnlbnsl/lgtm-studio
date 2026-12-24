@@ -893,6 +893,15 @@ export declare type SessionReport = Message<"lgtm.v1.SessionReport"> & {
    * @generated from field: string category = 12;
    */
   category: string;
+
+  /**
+   * The assignments that a closing report covers, in the order of their first turns: the label and
+   * the title of a task, or an empty text for work without a task. Empty for a report of one work
+   * without a task.
+   *
+   * @generated from field: repeated string assignments = 140;
+   */
+  assignments: string[];
 };
 
 /**
@@ -1117,7 +1126,7 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
 export declare const ListSessionReportsResponseSchema: GenMessage<ListSessionReportsResponse>;
 
 /**
- * UnfiledSessionReport is one stretch of work whose closing report is missing. It holds no text of
+ * UnfiledSessionReport is one missing closing report. It holds no text of
  * the session.
  *
  * @generated from message lgtm.v1.UnfiledSessionReport
@@ -1157,6 +1166,13 @@ export declare type UnfiledSessionReport = Message<"lgtm.v1.UnfiledSessionReport
    * @generated from field: google.protobuf.Timestamp recorded_at = 5;
    */
   recordedAt?: Timestamp | undefined;
+
+  /**
+   * The assignments without a report, as in SessionReport.
+   *
+   * @generated from field: repeated string assignments = 140;
+   */
+  assignments: string[];
 };
 
 /**
@@ -1864,6 +1880,13 @@ export enum UnfiledReason {
    * @generated from enum value: UNFILED_REASON_NO_ANSWER = 9;
    */
   NO_ANSWER = 9,
+
+  /**
+   * The machine of the agent was removed before it reported.
+   *
+   * @generated from enum value: UNFILED_REASON_MACHINE_REMOVED = 10;
+   */
+  MACHINE_REMOVED = 10,
 }
 
 /**

@@ -32,7 +32,7 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
   const deleted: string[] = [];
   const lessons: Omit<AddSessionReportRequest, '$typeName'>[] = [];
   const when = timestampFromMs(Date.parse('2026-12-12T12:00:00Z'));
-  const automatic = { id: 'automatic', createdAt: when, automatic: true, outcome: 'The agent stopped after a restart.' };
+  const automatic = { id: 'automatic', createdAt: when, automatic: true, outcome: 'The agent stopped after a restart.', assignments: ['1.1 Review the parser', ''] };
   let reviews = 0;
   // A test can hold or refuse the next answers, and leave a model review queued.
   const answers: { read?: () => Promise<void>; configure?: () => Promise<void>; modelReviewState?: string } = {};
@@ -96,7 +96,8 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
         const suggestions = reviews && lesson && !deleted.includes('manual') && !dismissed.includes('manual')
           ? [{ id: 'manual', suggestion: lesson.improvement, reportIds: ['manual'] }] : [];
         if (suggestionOffset === 100) return { ...saved, modelReviewState: answers.modelReviewState, reports, suggestions: [{ id: 'prior', suggestion: 'Check the older step.', reportIds: ['manual'] }] };
-        const unfiled = saved?.enabled ? [{ agentId: 'builder-1', reason: UnfiledReason.NO_ANSWER, recordedAt: when }] : [];
+        const unfiled = saved?.enabled ? [{ agentId: 'builder-1', reason: UnfiledReason.NO_ANSWER, recordedAt: when, assignments: ['1.2 Review the lexer', '1.3 Review the printer'] },
+          { agentId: 'builder-2', reason: UnfiledReason.MACHINE_REMOVED, recordedAt: when }] : [];
         return { ...saved, modelReviewState: answers.modelReviewState, reports, suggestions, unfiled, hasMoreSuggestions: !!suggestions.length, lastReviewAt: reviews ? when : undefined };
       });
       router.rpc(SettingsService.method.configureSessionReports, async ({ enabled, automaticReview }, context) => {
@@ -156,6 +157,11 @@ test('Session reports keep evidence searchable after recording stops and separat
       await expect(record).toBeChecked();
       const missing = pane.getByRole('listitem').filter({ hasText: 'builder-1' });
       await expect(missing).toContainText('The agent did not answer in five minutes.');
+      await expect(missing).toContainText('1.2 Review the lexer');
+      await expect(missing).toContainText('1.3 Review the printer');
+      await expect(pane.getByRole('listitem').filter({ hasText: 'builder-2' })).toContainText('The machine was removed before the report.');
+      await expect(pane.getByText('1.1 Review the parser', { exact: true })).toBeVisible();
+      await expect(pane.getByText('Work without a task', { exact: true })).toBeVisible();
       await fits();
       await expect(daily).toBeEnabled();
       await daily.click();

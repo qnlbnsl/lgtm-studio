@@ -46,7 +46,9 @@ type FeedRow struct {
 // Tx exposes queries within the lifetime of a Store write callback.
 // It buffers the recorded changes until the store flushes them before commit.
 type Tx struct {
-	tx          transaction
+	tx transaction
+	// outer is the write that holds this savepoint, or nil.
+	outer       *Tx
 	changes     []ChangeRef
 	removals    []ChangeRef
 	afterCommit []func()
@@ -67,7 +69,7 @@ func (tx *Tx) Savepoint(ctx context.Context, write func(*Tx) error) error {
 			}
 		}
 	}()
-	child := &Tx{tx: nested.transaction}
+	child := &Tx{tx: nested.transaction, outer: tx}
 	err = write(child)
 	if child.err != nil {
 		err = child.err
@@ -141,13 +143,15 @@ func (tx *Tx) Record(change ChangeRef) error {
 	return tx.err
 }
 
-// RecordOnce records a reference if this write has not already recorded it.
+// RecordOnce records a reference if this write has not already recorded it, also outside the savepoint.
 func (tx *Tx) RecordOnce(change ChangeRef) error {
 	if tx.err != nil {
 		return tx.err
 	}
-	if slices.Contains(tx.changes, change) {
-		return nil
+	for write := tx; write != nil; write = write.outer {
+		if slices.Contains(write.changes, change) {
+			return nil
+		}
 	}
 	return tx.Record(change)
 }

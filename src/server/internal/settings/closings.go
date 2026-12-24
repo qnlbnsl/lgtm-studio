@@ -3,7 +3,10 @@ package settings
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,8 +30,9 @@ const (
 	unfiledPage = 50
 )
 
-// ClosingRequest is the message that asks an agent for its closing report.
-const ClosingRequest = "This session is about to close, and session recording is on. Call submit_session_report once now. " +
+// ClosingRequest is the message that asks an agent for its closing report. It does not say that
+// recording is on, because the owner can switch it off while the message is under way.
+const ClosingRequest = "This session is about to close. Call submit_session_report once now. " +
 	"Give one concrete lesson from this session with outcome and improvement, or give only no_lesson with the reason that there is none. " +
 	"Omit secrets, paths, raw output and conversation excerpts. Do no other work in this turn. " +
 	"If the tool is missing or refuses the report twice, say so in one sentence and end the turn."
@@ -47,27 +51,32 @@ const (
 
 // Closings enforces the closing reports of sessions. Who owes one follows from the assignment:
 //
-//   - A worker, a reviewer or a team lead owes one report for its assignment from its first turn on.
+//   - A worker, a reviewer or a team lead owes a report for each assignment from its first turn on.
 //   - A project lead owes one when its project is finished.
 //   - A repository agent and a chat owe one after an edit, a command or a change of the board of their
 //     own. Nobody judges what a command changed.
 //
-// One request is one row with its own identifier,
-// which travels with the agent's turn and comes back with the report. Studio accepts a report only
-// for a request that is open, so an answer never settles other work. With recording off, it asks for
-// nothing and keeps nothing. Every method that decides about a report locks the recording preference
-// first, so that a change of it never overtakes the decision.
+// Each assignment and each stretch of work is a record of its own. One request covers every record
+// that waits when Studio asks for the first time, and names them. Work that comes later waits for
+// another request. A request is one row with its own identifier, which travels with the agent's turn
+// and comes back with the report. Studio accepts a report only for a request that is open, so an
+// answer never settles other work. With recording off, it asks for nothing and keeps nothing. Every
+// method that decides about a report locks the recording preference first, so that a change of it
+// never overtakes the decision.
 type Closings struct{}
 
 type closing struct {
 	project, repository string
 	active              *int64
-	// id, state, reason and attempts belong to the open row, or are empty.
+	// id, state, reason and attempts belong to the oldest open row, or are empty.
 	id, state, reason string
 	attempts          int
-	// worked is true when a report is owed that no request has taken over.
+	// worked is true when work waits that no request covers.
 	worked bool
 }
+
+// waits holds for a record w of work that has begun and that no request covers.
+const waits = "w.closing_id='' AND w.first_turn IS NOT NULL"
 
 func (c closing) owed() bool { return c.id != "" || c.worked }
 
@@ -77,16 +86,17 @@ func lockRecording(ctx context.Context, tx *store.Tx) (enabled bool, err error) 
 	return enabled, err
 }
 
-// readClosing reads the open request of an agent and whether it owes another one. found is false when
-// recording is off, or when the role files no closing report.
+// readClosing reads the oldest open request of an agent and whether it owes another one. found is
+// false when recording is off, or when the role files no closing report.
 func readClosing(ctx context.Context, q machines.Querier, agentID string) (c closing, found bool, err error) {
 	err = q.QueryRow(ctx, `
 SELECT coalesce(a.project_id,''), coalesce(p.repository_id,c.repository_id,''), a.active_turn,
     coalesce(o.id,''), coalesce(o.state,''), coalesce(o.reason,''), coalesce(o.attempts,0),
-    EXISTS (SELECT 1 FROM session_work w WHERE w.agent_id=a.id)
+    EXISTS (SELECT 1 FROM session_work w WHERE w.agent_id=a.id AND `+waits+`)
 FROM session_report_settings s JOIN agents a ON a.id=$1
 LEFT JOIN projects p ON p.id=a.project_id LEFT JOIN chats c ON c.agent_id=a.id
-LEFT JOIN session_closings o ON o.agent_id=a.id AND o.state IN ('asked','interrupted')
+LEFT JOIN session_closings o ON o.id=(SELECT i.id FROM session_closings i WHERE i.agent_id=a.id AND i.state IN ('asked','interrupted')
+    ORDER BY i.state, i.id LIMIT 1)
 WHERE s.id=1 AND s.enabled AND NOT a.chat_retired
 AND a.role IN ('lead','team_lead','builder','test_writer','reviewer','repository_chat','project_chat')`, agentID).
 		Scan(&c.project, &c.repository, &c.active, &c.id, &c.state, &c.reason, &c.attempts, &c.worked)
@@ -109,24 +119,28 @@ func lockClosing(ctx context.Context, tx *store.Tx, agentID string) (closing, bo
 	return readClosing(ctx, tx, agentID)
 }
 
-// owe records that the agent owes a report, when the condition holds for the agent a. The turn must
+// owe records a stretch of work of an agent, when the condition holds for the agent a. The turn must
 // have begun while recording was on. A turn of zero is the running turn, or the last one of an idle
 // agent. With recording off it keeps nothing.
 func owe(ctx context.Context, tx *store.Tx, agentID string, turn int64, condition string, args ...any) error {
-	owes := `
-SELECT a.id FROM agents a JOIN session_report_settings s ON s.id=1 AND s.enabled
+	from := `
+FROM agents a JOIN session_report_settings s ON s.id=1 AND s.enabled
 JOIN thread_items u ON u.agent_id=a.id AND u.number=CASE WHEN $2::bigint=0 THEN coalesce(a.active_turn,a.last_turn) ELSE $2 END
     AND coalesce(u.turn_opened_at,u.began_at)>=s.enabled_at
-WHERE a.id=$1 AND ` + condition + ` AND NOT EXISTS (SELECT 1 FROM session_work w WHERE w.agent_id=a.id)`
+WHERE a.id=$1 AND ` + condition + ` AND NOT EXISTS (SELECT 1 FROM session_work w WHERE w.agent_id=a.id AND ` + waits + `)`
 	args = append([]any{agentID, turn}, args...)
 	var due bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS ("+owes+")", args...).Scan(&due); err != nil || !due {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1"+from+")", args...).Scan(&due); err != nil || !due {
 		return err
 	}
 	if _, err := lockRecording(ctx, tx); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO session_work (agent_id)"+owes+" ON CONFLICT DO NOTHING", args...)
+	id, err := store.NewID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO session_work (id,agent_id,first_turn) SELECT $"+strconv.Itoa(len(args)+1)+", a.id, u.number"+from, append(args, id)...)
 	return err
 }
 
@@ -138,27 +152,60 @@ const (
     AND NOT EXISTS (SELECT 1 FROM session_closings o WHERE o.agent_id=a.id AND o.ask_turn>=u.number)`
 )
 
-// Began records that a turn of the agent began. A worker owes the report of its assignment from
-// then on, whatever it does, until a request took the obligation over.
+// Began records that a turn of the agent began, which is the first turn of every assignment that had
+// none. A worker whose assignment came before recording was switched on gets a record without a name.
 func (*Closings) Began(ctx context.Context, tx *store.Tx, agentID string, turn int64) error {
-	return owe(ctx, tx, agentID, turn, assignedRole+" AND NOT EXISTS (SELECT 1 FROM session_closings o WHERE o.agent_id=a.id AND o.current AND o.state<>'cancelled')")
-}
-
-// Assigned records that a worker got a new assignment, which owes a report of its own once it has a
-// turn. The interrupted request of the assignment before it stays listed.
-func (*Closings) Assigned(ctx context.Context, tx *store.Tx, agentID string) error {
-	var before bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM session_closings WHERE agent_id=$1 AND current)", agentID).Scan(&before); err != nil || !before {
+	const unknown = `
+FROM agents a JOIN session_report_settings s ON s.id=1 AND s.enabled WHERE a.id=$1 AND ` + assignedRole + ` AND NOT EXISTS (
+    SELECT 1 FROM session_work w JOIN thread_items u ON u.agent_id=w.agent_id AND u.number=w.first_turn
+    WHERE w.agent_id=a.id AND coalesce(u.turn_opened_at,u.began_at)>=s.enabled_at)`
+	var due bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM session_work WHERE agent_id=$1 AND first_turn IS NULL) OR EXISTS (SELECT 1"+unknown+")", agentID).
+		Scan(&due); err != nil || !due {
 		return err
 	}
 	if _, err := lockRecording(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE session_closings SET current=false, reason=CASE WHEN reason='joined' THEN 'not_filed' ELSE reason END,
-state=CASE WHEN state='interrupted' THEN 'unavailable' ELSE state END WHERE agent_id=$1 AND current`, agentID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE session_work SET first_turn=$2 WHERE agent_id=$1 AND first_turn IS NULL", agentID, turn); err != nil {
 		return err
 	}
-	return owe(ctx, tx, agentID, 0, assignedRole+" AND a.active_turn IS NOT NULL")
+	id, err := store.NewID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO session_work (id,agent_id,first_turn) SELECT $2, a.id, $3::bigint"+unknown, agentID, id, turn)
+	return err
+}
+
+// Assigned records a new assignment of a worker. The task may be empty. The running turn is its first
+// one. A worker that was started without a task and claims one in its first turn has one assignment.
+func (*Closings) Assigned(ctx context.Context, tx *store.Tx, agentID, taskID string) error {
+	if enabled, err := lockRecording(ctx, tx); err != nil || !enabled {
+		return err
+	}
+	var name string
+	if taskID != "" {
+		var sprint, number int
+		if err := tx.QueryRow(ctx, "SELECT s.number, t.number, t.title FROM tasks t JOIN sprints s ON s.id=t.sprint_id WHERE t.id=$1", taskID).
+			Scan(&sprint, &number, &name); err != nil {
+			return err
+		}
+		name = fmt.Sprintf("%d.%d %s", sprint, number, name)
+	}
+	tag, err := tx.Exec(ctx, `UPDATE session_work SET name=$2 WHERE agent_id=$1 AND name='' AND closing_id=''
+AND (first_turn IS NULL OR first_turn=(SELECT active_turn FROM agents WHERE id=$1))`, agentID, name)
+	if err != nil || tag.RowsAffected() > 0 {
+		return err
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO session_work (id,agent_id,name,first_turn) SELECT $2, a.id, $3, (SELECT u.number FROM thread_items u
+    WHERE u.agent_id=a.id AND u.number=a.active_turn AND coalesce(u.turn_opened_at,u.began_at)>=s.enabled_at)
+FROM agents a JOIN session_report_settings s ON s.id=1 WHERE a.id=$1 AND `+assignedRole, agentID, id, name)
+	return err
 }
 
 // Finished records that the project of a lead is finished.
@@ -186,34 +233,82 @@ func (*Closings) Owes(ctx context.Context, q machines.Querier, agentID string) (
 // reached the agent, because the end of its turn settles every request that did. With ClosingDue it
 // returns the identifier of the request to ask. An interrupted request keeps its identifier.
 func (*Closings) Next(ctx context.Context, tx *store.Tx, agentID string) (ClosingStep, string, error) {
-	c, found, err := lockClosing(ctx, tx, agentID)
-	switch {
-	case err != nil || !found || !c.owed():
-		return ClosingSettled, "", err
-	case c.state == "asked" && c.active != nil:
-		return ClosingWaits, "", nil
-	case c.state == "asked":
-		return ClosingSettled, "", settle(ctx, tx, c.id, "unavailable", "not_delivered")
-	case c.id != "" && c.attempts < maxClosingAttempts:
-		return ClosingDue, c.id, nil
-	case c.id != "":
-		if err := settle(ctx, tx, c.id, "unavailable", c.reason); err != nil || !c.worked {
+	for {
+		c, found, err := lockClosing(ctx, tx, agentID)
+		switch {
+		case err != nil || !found || !c.owed():
+			return ClosingSettled, "", err
+		case c.state == "asked" && c.active != nil:
+			return ClosingWaits, "", nil
+		case c.state == "asked":
+			err = settle(ctx, tx, c.id, "unavailable", "not_delivered")
+		case c.id != "" && c.attempts < maxClosingAttempts:
+			return ClosingDue, c.id, nil
+		case c.id != "":
+			err = settle(ctx, tx, c.id, "unavailable", c.reason)
+		default:
+			id, err := store.NewID()
+			return ClosingDue, id, err
+		}
+		if err != nil {
 			return ClosingSettled, "", err
 		}
 	}
-	id, err := store.NewID()
-	return ClosingDue, id, err
+}
+
+// maxNamed bounds the assignments that the message of a request names. The rest is counted.
+const maxNamed = 40
+
+// Text is the message of a request that Next returned. It names the assignments that the request
+// covers.
+func (*Closings) Text(ctx context.Context, q machines.Querier, agentID, id string) (string, error) {
+	rows, err := q.Query(ctx, `SELECT w.name FROM session_work w WHERE w.agent_id=$1 AND (w.closing_id=$2
+    OR `+waits+` AND NOT EXISTS (SELECT 1 FROM session_closings WHERE id=$2 AND attempts>0)) ORDER BY w.first_turn, w.id`, agentID, id)
+	if err != nil {
+		return "", err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", err
+	}
+	if names = assignments(names); len(names) == 0 {
+		return ClosingRequest, nil
+	}
+	rest := ""
+	if more := len(names) - maxNamed; more > 0 {
+		names, rest = names[:maxNamed], fmt.Sprintf("\n- %d more", more)
+	}
+	for i, name := range names {
+		if name == "" {
+			names[i] = "The work without a task on the board"
+		}
+	}
+	return ClosingRequest + " Your one answer covers this work:\n- " + strings.Join(names, "\n- ") + rest, nil
+}
+
+// assignments leaves out the name of a single work without one, which says nothing.
+func assignments(names []string) []string {
+	if len(names) == 1 && names[0] == "" {
+		return nil
+	}
+	return names
 }
 
 // Asked records that the turn asks the request, and the deadline of the turn. closes is true when
-// the agent stops after it. The request takes over what the agent owes.
+// the agent stops after it. The first prompt fixes the work that the request covers.
 func (*Closings) Asked(ctx context.Context, tx *store.Tx, agentID, id string, turn int64, closes bool) error {
 	c, found, err := lockClosing(ctx, tx, agentID)
 	if err != nil || !found {
 		return err
 	}
-	if id, err = open(ctx, tx, agentID, id, c); err != nil {
-		return err
+	if c.id == "" || c.attempts == 0 {
+		// An assignment whose message has not reached the agent does not begin with the request.
+		if _, err := tx.Exec(ctx, "UPDATE session_work SET first_turn=NULL WHERE agent_id=$1 AND closing_id='' AND first_turn=$2", agentID, turn); err != nil {
+			return err
+		}
+		if id, err = cover(ctx, tx, agentID, id, c); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE session_closings SET state='asked', reason='', ask_turn=$2, deadline=$3, closes=$4,
 attempts=attempts+1, updated_at=CURRENT_TIMESTAMP WHERE id=$1`, id, turn, time.Now().Add(closingWait), closes)
@@ -223,14 +318,52 @@ attempts=attempts+1, updated_at=CURRENT_TIMESTAMP WHERE id=$1`, id, turn, time.N
 // NotAsked closes the session of an agent that cannot be asked, for the reason.
 func (*Closings) NotAsked(ctx context.Context, tx *store.Tx, agentID, reason string) error {
 	c, found, err := lockClosing(ctx, tx, agentID)
-	if err != nil || !found || !c.owed() {
+	if err != nil || !found {
 		return err
 	}
-	id, err := open(ctx, tx, agentID, "", c)
+	return settleAll(ctx, tx, agentID, c, "unavailable", reason)
+}
+
+// settleAll gives every open request of the agent, and all work that no request covers, one state and
+// reason. No work disappears without a record.
+func settleAll(ctx context.Context, tx *store.Tx, agentID string, c closing, state, reason string) error {
+	if c.worked {
+		if _, err := cover(ctx, tx, agentID, "", c); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE session_closings SET state=$2, reason=$3, updated_at=CURRENT_TIMESTAMP WHERE agent_id=$1 AND state IN ('asked','interrupted')", agentID, state, reason)
+	return err
+}
+
+// MachineRemoved ends every request of the agents of a removed machine. No turn of them ends any
+// more, and none of them is resumed. A saved report stays.
+func (*Closings) MachineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
+	if _, err := lockRecording(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE session_closings SET deadline=NULL WHERE deadline IS NOT NULL AND agent_id IN (SELECT id FROM agents WHERE machine_id=$1)", machineID); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT a.id FROM agents a WHERE a.machine_id=$1 AND (EXISTS (SELECT 1 FROM session_work w WHERE w.agent_id=a.id AND `+waits+`)
+    OR EXISTS (SELECT 1 FROM session_closings o WHERE o.agent_id=a.id AND o.state IN ('asked','interrupted'))) ORDER BY a.id`, machineID)
 	if err != nil {
 		return err
 	}
-	return settle(ctx, tx, id, "unavailable", reason)
+	agents, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, agentID := range agents {
+		c, _, err := readClosing(ctx, tx, agentID)
+		if err != nil {
+			return err
+		}
+		if err := settleAll(ctx, tx, agentID, c, "missing", "machine_removed"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Request is what Studio knows of a turn that asked for a closing report.
@@ -304,14 +437,13 @@ func (*Closings) Ended(ctx context.Context, tx *store.Tx, agentID, state string,
 	if _, err := tx.Exec(ctx, "UPDATE session_closings SET deadline=NULL WHERE agent_id=$1 AND deadline IS NOT NULL", agentID); err != nil {
 		return err
 	}
-	if !found || !c.owed() || resumes && c.state != "asked" {
+	if !found || resumes && c.state != "asked" {
 		return nil
 	}
-	id, err := open(ctx, tx, agentID, "", c)
-	if err != nil {
-		return err
+	if resumes {
+		return settle(ctx, tx, c.id, "interrupted", state)
 	}
-	return settle(ctx, tx, id, "interrupted", state)
+	return settleAll(ctx, tx, agentID, c, "interrupted", state)
 }
 
 // ClosingAgent is an agent whose request needs Studio's hand.
@@ -370,7 +502,8 @@ func (*Closings) Expire(ctx context.Context, tx *store.Tx, agentID string, now t
 // becomes the agent's last answer.
 func cancelClosings(ctx context.Context, tx *store.Tx) error {
 	for _, query := range []string{
-		"DELETE FROM session_work",
+		`DELETE FROM session_work WHERE NOT EXISTS (SELECT 1 FROM session_closings o
+    WHERE o.id=session_work.closing_id AND o.state IN ('reported','no_lesson'))`,
 		"DELETE FROM session_closings WHERE ask_turn=0 AND state NOT IN ('reported','no_lesson')",
 		`UPDATE session_closings SET state='cancelled', reason='', updated_at=CURRENT_TIMESTAMP,
 deadline=CASE WHEN state='asked' THEN CURRENT_TIMESTAMP END WHERE state NOT IN ('reported','no_lesson','cancelled')`,
@@ -435,7 +568,8 @@ func (*Closings) FreePlaces(ctx context.Context, tx *store.Tx, machineID string,
 	return places, err
 }
 
-// PlacesGone takes every wait for a place on a removed machine, and returns the living leads.
+// PlacesGone takes the waits for a place on a removed machine and returns their leads. The wait of an
+// ended lead lasts until the lead is resumed. No lead of the removed machine is, so its waits end.
 func (*Closings) PlacesGone(ctx context.Context, tx *store.Tx, machineID string) ([]string, error) {
 	rows, err := tx.Query(ctx, "SELECT DISTINCT w.lead_id FROM session_closing_waits w WHERE w.machine_id=$1 AND "+waiting+" ORDER BY w.lead_id", machineID)
 	if err != nil {
@@ -445,24 +579,28 @@ func (*Closings) PlacesGone(ctx context.Context, tx *store.Tx, machineID string)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, "DELETE FROM session_closing_waits WHERE machine_id=$1", machineID)
+	_, err = tx.Exec(ctx, "DELETE FROM session_closing_waits AS w WHERE w.machine_id=$1 AND "+waiting+" OR EXISTS (SELECT 1 FROM agents l WHERE l.id=w.lead_id AND l.machine_id=$1)", machineID)
 	return leads, err
 }
 
-// open returns the agent's open row. Without one it makes the row id, or a new one, which takes the
-// agent's obligation over.
-func open(ctx context.Context, tx *store.Tx, agentID, id string, c closing) (string, error) {
-	if _, err := tx.Exec(ctx, "DELETE FROM session_work WHERE agent_id=$1", agentID); err != nil || c.id != "" {
-		return c.id, err
-	}
-	if id == "" {
-		var err error
-		if id, err = store.NewID(); err != nil {
+// cover links the waiting work of the agent to a request, which is the open row that was never asked,
+// or a new row with the id.
+func cover(ctx context.Context, tx *store.Tx, agentID, id string, c closing) (string, error) {
+	if c.id != "" && c.attempts == 0 {
+		id = c.id
+	} else {
+		if id == "" {
+			var err error
+			if id, err = store.NewID(); err != nil {
+				return "", err
+			}
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO session_closings (id,agent_id,project_id,repository_id,state) VALUES ($1,$2,$3,$4,'interrupted')",
+			id, agentID, c.project, c.repository); err != nil {
 			return "", err
 		}
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO session_closings (id,agent_id,project_id,repository_id,state) VALUES ($1,$2,$3,$4,'interrupted')",
-		id, agentID, c.project, c.repository)
+	_, err := tx.Exec(ctx, "UPDATE session_work AS w SET closing_id=$2 WHERE w.agent_id=$1 AND "+waits, agentID, id)
 	return id, err
 }
 
@@ -473,37 +611,67 @@ func settle(ctx context.Context, tx *store.Tx, id, state, reason string) error {
 }
 
 var unfiledReasons = map[string]v1.UnfiledReason{
-	"not_filed":     v1.UnfiledReason_UNFILED_REASON_NOT_FILED,
-	"refused":       v1.UnfiledReason_UNFILED_REASON_REFUSED,
-	"turn_failed":   v1.UnfiledReason_UNFILED_REASON_TURN_FAILED,
-	"cancelled":     v1.UnfiledReason_UNFILED_REASON_CANCELLED,
-	"usage_limit":   v1.UnfiledReason_UNFILED_REASON_USAGE_LIMIT,
-	"not_delivered": v1.UnfiledReason_UNFILED_REASON_NOT_DELIVERED,
-	"stopped":       v1.UnfiledReason_UNFILED_REASON_STOPPED,
-	"failed":        v1.UnfiledReason_UNFILED_REASON_FAILED,
-	"no_answer":     v1.UnfiledReason_UNFILED_REASON_NO_ANSWER,
+	"not_filed":       v1.UnfiledReason_UNFILED_REASON_NOT_FILED,
+	"refused":         v1.UnfiledReason_UNFILED_REASON_REFUSED,
+	"turn_failed":     v1.UnfiledReason_UNFILED_REASON_TURN_FAILED,
+	"cancelled":       v1.UnfiledReason_UNFILED_REASON_CANCELLED,
+	"usage_limit":     v1.UnfiledReason_UNFILED_REASON_USAGE_LIMIT,
+	"not_delivered":   v1.UnfiledReason_UNFILED_REASON_NOT_DELIVERED,
+	"stopped":         v1.UnfiledReason_UNFILED_REASON_STOPPED,
+	"failed":          v1.UnfiledReason_UNFILED_REASON_FAILED,
+	"no_answer":       v1.UnfiledReason_UNFILED_REASON_NO_ANSWER,
+	"machine_removed": v1.UnfiledReason_UNFILED_REASON_MACHINE_REMOVED,
 }
 
 // readUnfiled lists the sessions without their report. A request that is under way, or that Studio
 // asks once more after a message took its turn, is not one yet.
 func readUnfiled(ctx context.Context, tx *store.ReadTx, repositoryID string, result *v1.ListSessionReportsResponse) error {
 	rows, err := tx.Query(ctx, `
-SELECT agent_id, project_id, repository_id, reason, updated_at FROM session_closings
+SELECT id, agent_id, project_id, repository_id, reason, updated_at FROM session_closings
 WHERE state NOT IN ('asked','reported','no_lesson','cancelled') AND reason<>'joined' AND updated_at>=$1 AND ($2='' OR repository_id=$2)
 ORDER BY updated_at DESC, agent_id, id LIMIT $3`, time.Now().AddDate(0, 0, -unfiledDays), repositoryID, unfiledPage)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+	var ids []string
 	for rows.Next() {
 		r := &v1.UnfiledSessionReport{}
-		var reason string
+		var id, reason string
 		var at time.Time
-		if err := rows.Scan(&r.AgentId, &r.ProjectId, &r.RepositoryId, &reason, &at); err != nil {
+		if err := rows.Scan(&id, &r.AgentId, &r.ProjectId, &r.RepositoryId, &reason, &at); err != nil {
 			return err
 		}
 		r.Reason, r.RecordedAt = unfiledReasons[reason], timestamppb.New(at)
-		result.Unfiled = append(result.Unfiled, r)
+		result.Unfiled, ids = append(result.Unfiled, r), append(ids, id)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	covered, err := readAssignments(ctx, tx, ids)
+	for i, id := range ids {
+		result.Unfiled[i].Assignments = covered[id]
+	}
+	return err
+}
+
+// readAssignments reads the names of the assignments that each request covers. The identifier of a
+// closing report is the one of its request.
+func readAssignments(ctx context.Context, tx *store.ReadTx, ids []string) (map[string][]string, error) {
+	rows, err := tx.Query(ctx, "SELECT closing_id, name FROM session_work WHERE closing_id = ANY($1) ORDER BY first_turn, id", ids)
+	if err != nil {
+		return nil, err
+	}
+	covered := map[string][]string{}
+	var id, name string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		covered[id] = append(covered[id], name)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	for id, names := range covered {
+		covered[id] = assignments(names)
+	}
+	return covered, nil
 }
