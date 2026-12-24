@@ -2598,14 +2598,16 @@ type RepositoryCreation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty selects the workspace or configured root of this runner.
 	ParentFolder string `protobuf:"bytes,1,opt,name=parent_folder,json=parentFolder,proto3" json:"parent_folder,omitempty"`
-	// Top-level text files, including .gitignore. Empty means start clean.
-	Files         map[string]string `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Host          string            `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
-	Account       string            `protobuf:"bytes,4,opt,name=account,proto3" json:"account,omitempty"`
-	Owner         string            `protobuf:"bytes,5,opt,name=owner,proto3" json:"owner,omitempty"`
-	Public        bool              `protobuf:"varint,6,opt,name=public,proto3" json:"public,omitempty"`
-	CreateRemote  bool              `protobuf:"varint,7,opt,name=create_remote,json=createRemote,proto3" json:"create_remote,omitempty"`
-	Publish       bool              `protobuf:"varint,8,opt,name=publish,proto3" json:"publish,omitempty"`
+	// Relative text files, including .gitignore. Empty means start clean.
+	Files        map[string]string `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Host         string            `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	Account      string            `protobuf:"bytes,4,opt,name=account,proto3" json:"account,omitempty"`
+	Owner        string            `protobuf:"bytes,5,opt,name=owner,proto3" json:"owner,omitempty"`
+	Public       bool              `protobuf:"varint,6,opt,name=public,proto3" json:"public,omitempty"`
+	CreateRemote bool              `protobuf:"varint,7,opt,name=create_remote,json=createRemote,proto3" json:"create_remote,omitempty"`
+	Publish      bool              `protobuf:"varint,8,opt,name=publish,proto3" json:"publish,omitempty"`
+	// The retained key of a refused attempt being corrected.
+	PreviousKey   string `protobuf:"bytes,170,opt,name=previous_key,json=previousKey,proto3" json:"previous_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2694,6 +2696,13 @@ func (x *RepositoryCreation) GetPublish() bool {
 		return x.Publish
 	}
 	return false
+}
+
+func (x *RepositoryCreation) GetPreviousKey() string {
+	if x != nil {
+		return x.PreviousKey
+	}
+	return ""
 }
 
 // CreateRepositoryResponse returns the saved repository and the folder for this operation.
@@ -5895,7 +5904,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"check_only\x18\xab\x01 \x01(\bR\tcheckOnly\x12 \n" +
 	"\vstatus_only\x18\xac\x01 \x01(\bR\n" +
-	"statusOnly\"\xcc\x02\n" +
+	"statusOnly\"\xf0\x02\n" +
 	"\x12RepositoryCreation\x12#\n" +
 	"\rparent_folder\x18\x01 \x01(\tR\fparentFolder\x12<\n" +
 	"\x05files\x18\x02 \x03(\v2&.lgtm.v1.RepositoryCreation.FilesEntryR\x05files\x12\x12\n" +
@@ -5904,7 +5913,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x05owner\x18\x05 \x01(\tR\x05owner\x12\x16\n" +
 	"\x06public\x18\x06 \x01(\bR\x06public\x12#\n" +
 	"\rcreate_remote\x18\a \x01(\bR\fcreateRemote\x12\x18\n" +
-	"\apublish\x18\b \x01(\bR\apublish\x1a8\n" +
+	"\apublish\x18\b \x01(\bR\apublish\x12\"\n" +
+	"\fprevious_key\x18\xaa\x01 \x01(\tR\vpreviousKey\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

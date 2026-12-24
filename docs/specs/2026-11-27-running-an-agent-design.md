@@ -564,23 +564,37 @@ In both modes, the browser keeps the draft in the current tab when the machine g
 The destination check resolves the parent on that machine.
 The runner publishes the new directory with a rename that refuses to replace another entry.
 
-A clean start leaves the working tree empty.
+The decision of 2026-12-24 keeps a clean start empty until the first work project starts.
+The runner then creates one empty commit on the unborn branch.
+If a commit already exists, the runner uses it.
+If there are files and no commit, the owner must commit or move the files before starting the project.
 A boilerplate start allows a discussion with the Studio agent.
+The conversation includes the name, goal, chosen starter and list of paths.
+The agent can propose a complete set of files through a tool.
+The preview shows additions, changes and removals.
+Accepting the proposal updates only the draft.
 The owner reviews the starter files and the ignore rules before the runner writes them.
 The runner writes those files before it initializes Git.
+It records them together in one local commit.
 Neither choice needs a hosting account or an add-on.
 
 The owner can also select a GitHub account, an owner and a visibility.
 The first approval creates an empty remote and links it as `origin`.
-Only a separate publication approval lets the runner commit and push the reviewed files.
+A separate publication approval lets the runner push that same commit.
 The description on GitHub includes the creation identifier so a lost response can be reconciled.
+The server clears its temporary description after it stores the numeric identifier.
 A different remote with the requested name stops the operation.
+A failed push leaves the local repository registered.
+The owner can retry the push or keep the local repository.
 
 Canceling stops the browser request and checks the original operation.
 Work already dispatched can finish.
 The status shows the confirmed folder, remote, publication and Studio record.
 A retry uses the same request key and checks the local directory and the remote before continuing.
 A completed request returns the saved record.
+A refusal leaves the setup editable.
+An edited draft uses a new request key.
+Only the remote identified by the refused operation can be reused at the same destination.
 
 ### How the runner keeps order for one agent
 

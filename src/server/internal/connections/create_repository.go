@@ -78,7 +78,7 @@ func (s *Service) EnsureRepository(ctx context.Context, setup *webv1.RepositoryC
 		return err
 	})
 	if err != nil {
-		return 0, publicError(err)
+		return 0, creationError(err)
 	}
 	slug := setup.Owner + "/" + name
 	marker := "Created by LGTM Studio · " + operation
@@ -96,7 +96,7 @@ func (s *Service) EnsureRepository(ctx context.Context, setup *webv1.RepositoryC
 		}
 		user, err := s.github.user(ctx, credential.token, "/user")
 		if err != nil {
-			return 0, publicError(err)
+			return 0, creationError(err)
 		}
 		path := "/user/repos"
 		if !strings.EqualFold(user.Login, setup.Owner) {
@@ -104,13 +104,17 @@ func (s *Service) EnsureRepository(ctx context.Context, setup *webv1.RepositoryC
 		}
 		err = s.github.post(ctx, credential.token, path, map[string]any{"name": name, "private": !setup.Public, "auto_init": false, "description": marker}, &repo)
 		if hasGitHubStatus(err, http.StatusConflict, http.StatusUnprocessableEntity) {
-			return 0, remoteConflict(slug)
+			// A concurrent request can have won, including a retry of ours.
+			err = s.github.get(ctx, credential.token, "/repos/"+slug, nil, maxUserBytes, &repo)
+			if hasGitHubStatus(err, http.StatusNotFound) {
+				return 0, connect.NewError(connect.CodeFailedPrecondition, errors.New("GitHub rejected the repository settings. Check the name and the organization’s rules."))
+			}
 		}
 		if err != nil {
-			return 0, publicError(err)
+			return 0, creationError(err)
 		}
 	} else if err != nil {
-		return 0, publicError(err)
+		return 0, creationError(err)
 	}
 	if repo.ID <= 0 || !strings.EqualFold(repo.Name, slug) || repo.Private == setup.Public ||
 		known != 0 && repo.ID != known || known == 0 && repo.Description != marker {
@@ -137,4 +141,31 @@ func (s *Service) CreationToken(ctx context.Context, tx *store.Tx, setup *webv1.
 		return nil, denied
 	}
 	return &linkv1.GetPushTokenResponse{Token: cred.token, Repository: slug, ApiBase: s.github.base, ExpiresAt: timestamppb.New(cred.expiresAt), PushPath: linkv1.PushPath_PUSH_PATH_GIT}, nil
+}
+
+func creationError(err error) error {
+	if hasGitHubStatus(err, http.StatusForbidden) && errors.Is(err, errRefused) {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("This GitHub account lacks permission to create a repository for the selected owner."))
+	}
+	return publicError(err)
+}
+
+// ClearCreationMarker removes only our own temporary description after the
+// numeric ID is durable. A user edit always takes precedence.
+func (s *Service) ClearCreationMarker(ctx context.Context, setup *webv1.RepositoryCreation, name, operation string, id int64) {
+	var credential pushCredential
+	if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		credential, err = s.creationCredential(ctx, tx, setup.Account)
+		return err
+	}); err != nil {
+		return
+	}
+	slug := setup.Owner + "/" + name
+	var repo createdRepository
+	path := "/repos/" + slug
+	if s.github.get(ctx, credential.token, path, nil, maxUserBytes, &repo) != nil || repo.ID != id || !strings.EqualFold(repo.Name, slug) || repo.Description != "Created by LGTM Studio · "+operation {
+		return
+	}
+	_ = s.github.do(ctx, http.MethodPatch, credential.token, path, "application/json", strings.NewReader(`{"description":""}`), 0, nil)
 }

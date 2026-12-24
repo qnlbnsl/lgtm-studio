@@ -477,7 +477,8 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
 
   /**
    * A global chat uses an isolated, runner-created scratch directory. There is no
-   * resolved path, folder target, shared claim, repository setup or Studio tool.
+   * resolved path, folder target, shared claim or repository setup. Only
+   * Architecture and starter conversations have dedicated tool sets.
    *
    * @generated from field: bool global_chat = 83;
    */
@@ -2501,6 +2502,13 @@ export enum AgentToolSet {
    * @generated from enum value: AGENT_TOOL_SET_ARCHITECTURE = 8;
    */
   ARCHITECTURE = 8,
+
+  /**
+   * Only propose a file list in a creation conversation.
+   *
+   * @generated from enum value: AGENT_TOOL_SET_STARTER = 170;
+   */
+  STARTER = 170,
 }
 
 /**

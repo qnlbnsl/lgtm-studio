@@ -29,15 +29,16 @@ type Limits struct {
 type Service struct {
 	OnMergeFinished func(context.Context, *store.Tx, string, string) error
 	lgtmv1connect.UnimplementedProjectServiceHandler
-	store           *store.Store
-	sessions        *auth.Sessions
-	registry        *machines.Registry
-	commands        CommandLink
-	agents          AgentLifecycle
-	promotionClient promotionClient
-	follower        *store.Follower
-	watchShutdown   context.Context
-	limits          Limits
+	store            *store.Store
+	sessions         *auth.Sessions
+	registry         *machines.Registry
+	commands         CommandLink
+	checkProjectBase func(context.Context, string, string) error
+	agents           AgentLifecycle
+	promotionClient  promotionClient
+	follower         *store.Follower
+	watchShutdown    context.Context
+	limits           Limits
 	// projectRuleRemovals publishes standing rule removals in a project deletion write.
 	projectRuleRemovals func(context.Context, *store.Tx, string) error
 	// roles composes the role instructions of each start. Without it a start carries none.
@@ -73,8 +74,10 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	}
 	configured.ProjectStart = cmp.Or(configured.ProjectStart, projectStartTTL)
 	configured.FolderWait = cmp.Or(configured.FolderWait, folderWaitLimit)
-	return &Service{
+	s := &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
 		follower: follower, watchShutdown: shutdown, limits: configured,
 	}
+	s.checkProjectBase = s.inspectProjectBase
+	return s
 }

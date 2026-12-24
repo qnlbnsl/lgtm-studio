@@ -87,7 +87,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	defer root.Close()
 
 	path := filepath.Join(canonical, name)
-	if canonical != expected || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
+	if !allowedCreationParent(ctx, canonical, opts.StateDir) || canonical != expected || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
 		return nil, repositoryPathRefusal, nil
 	}
 	rootFD := int(root.Fd())
@@ -109,7 +109,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 			result.FirstCommit = &commit
 			result.CurrentCommit = &commit
 			result.RootCommits = []string{commit}
-			if !seed.Probe && !snapshot.publish(published, seed, opts) {
+			if seed.Publish && !seed.Probe && !snapshot.publish(published, seed, opts) {
 				if opts.Report == nil {
 					return nil, noRepositoryRefusal, errRepositoryUnknown
 				}
@@ -177,12 +177,10 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	if opts.AfterStage != nil && opts.AfterStage(ctx) != nil {
 		return unpublished(noRepositoryRefusal, errRepositoryUnknown)
 	}
-	for file, data := range seed.GetFiles() {
-		if writeSeedFile(stage, file, data) != nil {
-			return unpublished(repositoryInitRefusal, nil)
-		}
+	if seedTree(ctx, stage, seed.GetFiles(), false, true) != nil {
+		return unpublished(repositoryInitRefusal, nil)
 	}
-	if seed.GetOrigin() != "" {
+	if seed.GetOrigin() != "" || len(seed.GetFiles()) > 0 {
 		if snapshot.prepare(ctx, seed, opts) != nil || copySeedMetadata(ctx, snapshot.path, stage, ".git") != nil {
 			return unpublished(repositoryInitRefusal, nil)
 		}
@@ -213,7 +211,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	if rootErr != nil {
 		return nil, repositoryReadRefusal, nil
 	}
-	if !matches || !repositoryEntryMatches(rootFD, stagingName, stage) {
+	if !matches || !allowedCreationParent(ctx, canonical, opts.StateDir) || !repositoryEntryMatches(rootFD, stagingName, stage) {
 		return nil, repositoryPathRefusal, nil
 	}
 	canPublish := opts.CanPublish != nil && opts.CanPublish()

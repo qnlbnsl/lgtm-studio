@@ -96,14 +96,14 @@ FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStar
 			if remote > 0 {
 				response.RemoteCreated = setup.Owner + "/" + name
 			}
-			if probe || made.PublicationFailed {
+			if probe {
 				reply, err := proto.Marshal(&response)
 				if err != nil {
 					return err
 				}
 				return finishRepositoryOperation(ctx, tx, id, "succeeded", reply, nil)
 			}
-			response.Published = setup.Publish
+			response.Published = setup.Publish && !made.PublicationFailed
 		}
 	} else if made.Available || made.PublicationFailed {
 		facts = nil
@@ -331,10 +331,10 @@ func cloneReportFailure(refusal linkv1.CloneRefusal) string {
 func reviewedCreationFacts(f *linkv1.FolderFacts, name, root string, setup *webv1.RepositoryCreation) (*webv1.FolderFacts, []string) {
 	facts, roots := translateFolderFacts(f)
 	if facts == nil || !reportedCreationPath(f.ResolvedPath, root, name) || f.Name != name || f.MainBranch != "main" || f.GetCheckedOutBranch() != "main" ||
-		f.RemoteOmitted || f.RootsUnknown || f.GetRemote() != creationSeed(setup, name, 0, false).Origin || f.Clean != (setup.Publish || len(setup.Files) == 0) {
+		f.RemoteOmitted || f.RootsUnknown || f.GetRemote() != creationSeed(setup, name, 0, false).Origin || !f.Clean {
 		return nil, nil
 	}
-	if setup.Publish {
+	if len(setup.Files) > 0 {
 		if len(roots) != 1 || roots[0] != f.GetCurrentCommit() || roots[0] != f.GetFirstCommit() {
 			return nil, nil
 		}

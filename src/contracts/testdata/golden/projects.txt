@@ -129,6 +129,7 @@ message lgtm.v1.RepositoryCreation
   6 public bool
   7 create_remote bool
   8 publish bool
+  170 previous_key string
 message lgtm.v1.CreateRepositoryResponse
   1 repository lgtm.v1.Repository
   2 folder lgtm.v1.RepositoryFolder

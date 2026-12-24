@@ -165,7 +165,7 @@ message MakeRepository {
 message RepositorySeed {
   // Check the path without writing.
   bool probe = 1;
-  // Reviewed top-level starter files.
+  // Reviewed starter files with relative paths.
   map<string, string> files = 2;
   // Credential-free GitHub destination, if requested.
   string origin = 3;

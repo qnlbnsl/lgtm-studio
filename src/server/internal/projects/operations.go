@@ -116,6 +116,7 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 	)
 	if err != nil {
 		if errors.Is(err, errCreationAbsent) {
+			response.(*webv1.CreateRepositoryResponse).Pending = request.creation.Setup.CreateRemote
 			return nil
 		}
 		if errors.Is(err, errRepositoryRootUnusable) {
@@ -251,8 +252,30 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 	}
 	var plan []byte
 	var probe, workspace bool
-	var stamp int64
+	var stamp, remote int64
 	if setup := request.creation.GetSetup(); setup != nil {
+		// A changed draft may carry the remote left by its failed predecessor.
+		// The runner must still find a free folder. Never take over another
+		// operation’s local files or a remote identified only by its name.
+		if setup.CreateRemote && setup.PreviousKey != "" {
+			var prior []byte
+			var previous string
+			err = tx.QueryRow(ctx, `SELECT id, creation_plan, creation_remote FROM folder_operations
+                WHERE request_key=$1 AND kind='create' AND state='failed' AND requested_name=$2
+                AND creation_remote>0 FOR UPDATE`, setup.PreviousKey, request.requestedName).Scan(&previous, &prior, &remote)
+			if err != nil && err != pgx.ErrNoRows {
+				return nil, err
+			}
+			var old webv1.RepositoryCreation
+			if remote != 0 && (proto.Unmarshal(prior, &old) != nil || !old.CreateRemote || old.Host != setup.Host || !strings.EqualFold(old.Owner, setup.Owner) || old.Public != setup.Public) {
+				remote = 0
+			}
+			if remote != 0 && !request.creation.CheckOnly {
+				if _, err = tx.Exec(ctx, "UPDATE folder_operations SET creation_remote=0 WHERE id=$1", previous); err != nil {
+					return nil, err
+				}
+			}
+		}
 		stamp = time.Now().Unix()
 		plan, err = proto.Marshal(setup)
 		if err != nil {
@@ -267,9 +290,9 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 		return nil, err
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO folder_operations (id, machine_id, request_key, kind, target_repository_id, command_id, state, requested_name, expected_root, creation_plan, creation_probe, creation_time, creation_workspace)
-VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9, $10, $11, $12)`,
-		id, request.machineID, key, request.kind, request.targetID, commandID, requestedName, expectedRoot, plan, probe, stamp, workspace)
+INSERT INTO folder_operations (id, machine_id, request_key, kind, target_repository_id, command_id, state, requested_name, expected_root, creation_plan, creation_probe, creation_time, creation_workspace,creation_remote)
+VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9, $10, $11, $12,$13)`,
+		id, request.machineID, key, request.kind, request.targetID, commandID, requestedName, expectedRoot, plan, probe, stamp, workspace, remote)
 	if err != nil {
 		return nil, err
 	}

@@ -327,3 +327,30 @@ func TestARecoveryDoesNotMakeAPrivateFolder(t *testing.T) {
 		t.Fatalf("The recovery made a folder: %v", err)
 	}
 }
+
+func TestConcurrentFirstLeadsShareOneEmptyCommit(t *testing.T) {
+	f := newWorktreeFixture(t)
+	repo := t.TempDir()
+	f.run(t, repo, "init", "--quiet", "--initial-branch=main")
+	var wg sync.WaitGroup
+	for i := range 2 {
+		wg.Go(func() {
+			agent := fmt.Sprintf("writer-%d", i)
+			req := &linkv1.StartAgent{ResolvedPath: repo, FolderTarget: attachedTarget(nil), WorktreeBranch: proto.String("lgtm/" + agent), WorktreeStartPoint: proto.String("main")}
+			if opened, reason := openWorktree(t.Context(), f.workspace, agent, req); opened == nil {
+				t.Errorf("start refused: %v", reason)
+			}
+		})
+	}
+	wg.Wait()
+	if t.Failed() {
+		return
+	}
+	head := f.run(t, repo, "rev-parse", "HEAD")
+	if f.run(t, repo, "rev-list", "--count", "--all") != "1" || f.run(t, repo, "ls-tree", "HEAD") != "" {
+		t.Fatal("expected only one empty root")
+	}
+	if firstEmptyCommit(t.Context(), f.git, repo, "refs/heads/main", false) == nil || head != f.run(t, repo, "rev-parse", "HEAD") {
+		t.Fatal("a late start replaced an existing branch")
+	}
+}

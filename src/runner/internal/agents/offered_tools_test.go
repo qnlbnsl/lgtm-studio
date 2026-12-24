@@ -93,6 +93,8 @@ func (s testScope) names() []string {
 
 func (s testScope) setNames() []string {
 	switch s.toolSet {
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_STARTER:
+		return []string{"propose_starter"}
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
 		if s.importLead {
 			return append(slices.Clone(leadToolNames), "record_ui_inventory", "capture_ui_page", "check_ui_item", "decide_ui_region", "add_ui_flow", "record_design", "set_read_up", "start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import")

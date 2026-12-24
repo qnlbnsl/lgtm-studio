@@ -13,30 +13,23 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 )
 
-// A creation only writes regular top-level files. Never allow Git metadata,
+// A creation only writes regular files. Never allow Git metadata,
 // attributes, control files or a directory supplied by a client.
 func validSeed(cmd *linkv1.MakeRepository, safe func(string) bool) bool {
 	seed := cmd.Seed
 	if seed == nil {
 		return true
 	}
-	if len(seed.Files) > 24 || len(seed.Files) > 0 && strings.TrimSpace(seed.Files[".gitignore"]) == "" {
+	if !projectfolder.ValidStarter(seed.Files) || seed.Publish && (len(seed.Files) == 0 || seed.Origin == "" || seed.CommitTime <= 0) {
 		return false
 	}
-	total := 0
-	names := map[string]bool{}
 	for name, content := range seed.Files {
-		key := strings.ToLower(name)
-		if !validRepositoryName(name) || names[key] || strings.HasPrefix(name, "-") || strings.HasPrefix(name, ".") && name != ".gitignore" || !safe(name) || !safe(content) {
+		if !safe(name) || !safe(content) {
 			return false
 		}
-		names[key] = true
-		total += len(content)
-	}
-	if total > 32768 || seed.Publish && (len(seed.Files) == 0 || seed.Origin == "" || seed.CommitTime <= 0) {
-		return false
 	}
 	if seed.Origin != "" {
 		slug, ok := gitHubRepository(seed.Origin)
@@ -93,14 +86,8 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 		return "", false
 	}
 	defer dir.Close()
-	entries, err := dir.Readdirnames(-1)
-	if err != nil || len(entries) != len(cmd.Seed.Files)+1 {
+	if seedTree(ctx, dir, cmd.Seed.Files, true, true) != nil {
 		return "", false
-	}
-	for name, data := range cmd.Seed.Files {
-		if got, err := seedText(ctx, dir, name); err != nil || got != data {
-			return "", false
-		}
 	}
 	meta, err := seedDirectory(ctx, dir, ".git")
 	if err != nil {
@@ -126,7 +113,7 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 	}
 	defer heads.Close()
 	commit, err := seedText(ctx, heads, "main")
-	if cmd.Seed.Publish {
+	if len(cmd.Seed.Files) > 0 {
 		if err != nil {
 			return "", false
 		}
@@ -138,7 +125,7 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 	return commit, err == nil && got == note+" "+commit && repositoryEntryMatches(int(root.Fd()), cmd.Name, dir)
 }
 
-// Hosted starts prepare Git metadata in a private scratch repository. Even
+// Reviewed starts prepare Git metadata in a private scratch repository. Even
 // on retry, Git can only publish the reviewed bytes, never later local edits,
 // a replaced checkout, its credentials, its configuration or its hooks.
 type seedSnapshot struct{ path, git, commit string }
@@ -155,10 +142,8 @@ func (s *seedSnapshot) prepare(ctx context.Context, seed *linkv1.RepositorySeed,
 		return err
 	}
 	defer dir.Close()
-	for name, data := range seed.Files {
-		if err := writeSeedFile(dir, name, data); err != nil {
-			return err
-		}
+	if err := seedTree(ctx, dir, seed.Files, false, true); err != nil {
+		return err
 	}
 	if err := opts.InitGit(ctx, dir); err != nil {
 		return err
@@ -170,10 +155,12 @@ func (s *seedSnapshot) prepare(ctx context.Context, seed *linkv1.RepositorySeed,
 		}
 		return strings.TrimSpace(out), nil
 	}
-	if _, err := run("remote", "add", "origin", seed.Origin); err != nil {
-		return err
+	if seed.Origin != "" {
+		if _, err := run("remote", "add", "origin", seed.Origin); err != nil {
+			return err
+		}
 	}
-	if !seed.Publish {
+	if len(seed.Files) == 0 {
 		return nil
 	}
 	if _, err := run("add", "--force", "--", "."); err != nil {
@@ -256,4 +243,98 @@ func recoverSeedStage(parent int, note string) error {
 		return errFolderUnreadable
 	}
 	return os.Remove(note)
+}
+
+// seedTree opens one component at a time relative to a held directory.
+// During replay every entry must belong to the reviewed tree.
+func seedTree(ctx context.Context, dir *os.File, files map[string]string, verify, top bool) error {
+	dirs := map[string]map[string]string{}
+	count := 0
+	for path, text := range files {
+		name, child, sub := strings.Cut(path, "/")
+		if sub {
+			if dirs[name] == nil {
+				dirs[name] = map[string]string{}
+			}
+			dirs[name][child] = text
+			continue
+		}
+		count++
+		if verify {
+			actual, err := seedText(ctx, dir, name)
+			if err != nil || actual != text {
+				return errFolderUnreadable
+			}
+		} else {
+			f, err := createSeedFile(dir, name)
+			if err != nil {
+				return err
+			}
+			_, err = f.WriteString(text)
+			if err = errors.Join(err, f.Chmod(0644), f.Sync(), f.Close()); err != nil {
+				return err
+			}
+		}
+	}
+	if verify {
+		if top {
+			count++
+		}
+		entries, err := dir.Readdirnames(-1)
+		if err != nil || len(entries) != count+len(dirs) {
+			return errFolderUnreadable
+		}
+	}
+	for name, children := range dirs {
+		if !verify {
+			if err := makeSeedDirectory(dir, name); err != nil {
+				return err
+			}
+		}
+		sub, err := seedDirectory(ctx, dir, name)
+		if err != nil {
+			return err
+		}
+		err = seedTree(ctx, sub, children, verify, false)
+		if !verify && err == nil {
+			err = syncRepositoryDirectory(sub)
+		}
+		if err = errors.Join(err, sub.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Walk the canonical parent one component at a time. A path longer than
+// the system call limit can still be checked without following links.
+func allowedCreationParent(ctx context.Context, root, state string) bool {
+	if state != "" && folderWithin(state, root) {
+		return false
+	}
+	volume := filepath.VolumeName(root) + string(filepath.Separator)
+	dir, err := os.Open(volume)
+	if err != nil {
+		return false
+	}
+	defer func() { dir.Close() }()
+	outside := func() bool {
+		var stat folderStat
+		return errors.Is(statAt(int(dir.Fd()), ".git", &stat, noFollow), os.ErrNotExist)
+	}
+	for name := range strings.SplitSeq(strings.TrimPrefix(root, volume), string(filepath.Separator)) {
+		if name == "" {
+			continue
+		}
+		if !outside() || strings.EqualFold(name, ".git") {
+			return false
+		}
+		next, err := seedDirectory(ctx, dir, name)
+		if err != nil {
+			return false
+		}
+		dir.Close()
+		dir = next
+	}
+	return outside()
 }

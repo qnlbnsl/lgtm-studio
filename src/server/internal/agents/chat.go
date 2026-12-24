@@ -200,6 +200,8 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	if s.Workflows != nil {
 		profile := workflow.ProfileGlobalChat
 		switch {
+		case req.Starter && c.role == roleGlobalChat && !architecture:
+			profile = workflow.ProfileStarterChat
 		case architecture:
 			profile = workflow.ProfileArchitecture
 		case c.role == roleRepositoryChat:
@@ -358,8 +360,8 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 
 func (s *Service) chatFolder(ctx context.Context, tx *store.Tx, machine, project, role string, start *linkv1.StartAgent) (resumedFolder, error) {
 	if role == roleGlobalChat {
-		// A global chat has no folder and no tools. The dedicated Architecture agent is the one
-		// global chat with a tool set (decision of 2026-12-15).
+		// A global chat has no folder. Equip assigns the starter profile's
+		// proposal tool separately from the dedicated Architecture tools.
 		architecture, err := architectureChat(ctx, tx, start.AgentId)
 		if err != nil {
 			return resumedFolder{}, err

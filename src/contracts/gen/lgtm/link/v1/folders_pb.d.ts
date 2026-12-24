@@ -305,7 +305,7 @@ export declare type RepositorySeed = Message<"lgtm.link.v1.RepositorySeed"> & {
   probe: boolean;
 
   /**
-   * Reviewed top-level starter files.
+   * Reviewed starter files with relative paths.
    *
    * @generated from field: map<string, string> files = 2;
    */

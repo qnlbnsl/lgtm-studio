@@ -875,7 +875,7 @@ type RepositorySeed struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Check the path without writing.
 	Probe bool `protobuf:"varint,1,opt,name=probe,proto3" json:"probe,omitempty"`
-	// Reviewed top-level starter files.
+	// Reviewed starter files with relative paths.
 	Files map[string]string `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Credential-free GitHub destination, if requested.
 	Origin string `protobuf:"bytes,3,opt,name=origin,proto3" json:"origin,omitempty"`

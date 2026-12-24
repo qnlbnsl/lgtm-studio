@@ -72,6 +72,7 @@ const PROTOCOL = [
  * `keep` leaves it in the code without a report line.
  */
 const DECISIONS = [
+  { file: 'screens/create-repository.tsx', decision: 'keep', why: 'starter source files and Git ignore patterns', match: /^(?:\.env\n|ignore \+ '|'(?:module example\.com|package main|def main|<!doctype html))/ },
   { file: 'font-preferences.ts', text: 'JetBrains Mono', decision: 'keep', why: 'font family name' },
   { file: 'screens/browser.tsx', text: 'mono pv-port', decision: 'keep', why: 'stylesheet classes for the preview port input' },
   { file: 'screens/workflows/map.tsx', text: 'top left', decision: 'keep', why: 'transform origin' },

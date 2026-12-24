@@ -342,7 +342,7 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		// rules of a branch name too.
 		(start.WorktreeStartPoint == nil || validWorktreeBranch(*start.WorktreeStartPoint)) &&
 		start.ToolSet >= linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
-		(start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE) &&
+		(start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_STARTER) &&
 		(start.SharedClaimAgentId == nil || runUUID.MatchString(*start.SharedClaimAgentId)) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
@@ -388,6 +388,10 @@ func validCheckoutRecovery(start *linkv1.StartAgent) bool {
 // chat that carries the Architecture tool set and nothing else: no checkout, read-only, a managed
 // sign-in. No other start may carry that tool set.
 func validStartScope(start *linkv1.StartAgent) bool {
+	starter := start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_STARTER
+	if starter && (!start.GlobalChat || len(start.Tools) != 1 || start.Tools[0] != "propose_starter") {
+		return false
+	}
 	architecture := start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
 	if start.ChatId == "" {
 		return !start.GlobalChat && !architecture && start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT &&
@@ -408,7 +412,7 @@ func validStartScope(start *linkv1.StartAgent) bool {
 	return (start.Harness == "claude" || start.Harness == "codex") && start.SignInId != nil &&
 		start.PermissionLevel == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE &&
-		(start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || architecture) &&
+		(start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || architecture || starter) &&
 		start.ResolvedPath == "" && start.FirstCommit == nil && start.FolderTarget == nil &&
 		start.SharedClaimAgentId == nil && !start.KeepCheckout && !start.RestoreSessionBackup &&
 		start.GitIdentity == nil && !start.RemoveCredits && len(start.ReadOnlyFolders) == 0 &&

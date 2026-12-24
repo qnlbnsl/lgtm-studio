@@ -311,3 +311,7 @@ func openCloneStage(parent int, name string) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(fd), name), nil
 }
+
+func makeSeedDirectory(parent *os.File, name string) error {
+	return unix.Mkdirat(int(parent.Fd()), name, 0755)
+}

@@ -281,3 +281,11 @@ func copySeedMetadata(ctx context.Context, source string, parent *os.File, name 
 	defer closeHandle(src)
 	return installMetadata(ctx, windows.Handle(src), windows.Handle(parent.Fd()), name)
 }
+
+func makeSeedDirectory(parent *os.File, name string) error {
+	h, err := winfile.CreateAt(windows.Handle(parent.Fd()), name, windows.FILE_GENERIC_READ, windows.FILE_DIRECTORY_FILE, nil)
+	if err != nil {
+		return err
+	}
+	return windows.CloseHandle(h)
+}

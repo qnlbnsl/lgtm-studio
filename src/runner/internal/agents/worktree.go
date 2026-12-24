@@ -75,6 +75,17 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 	if lead == nil {
 		return nil, reason, err
 	}
+	if lead.Unborn && request.WorktreeStartPoint != nil && !request.ImportLead {
+		if err := ensureProjectBase(ctx, lead); err != nil {
+			lead.Dir.Close()
+			return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, err
+		}
+		lead.Dir.Close()
+		lead, reason, err = folders.OpenAttached(ctx, source, target)
+		if lead == nil {
+			return nil, reason, err
+		}
+	}
 	roots := slices.Clone(lead.Roots)
 	direct := request.ImportLead && importdestination.IsLocalBranch(request.GetWorktreeBranch()) && fullCommitName(request.GetWorktreeStartPoint()) && !request.KeepCheckout
 	path, err := preparePinnedWorktree(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead, false, direct, request.GetRecoverImportBranch())
@@ -857,4 +868,41 @@ func (out *limitedWorktreeOutput) Write(p []byte) (int, error) {
 		return 0, errWorktreeRefused
 	}
 	return out.Buffer.Write(p)
+}
+
+var errUncommittedBase = errors.New("The repository has files but no commit. Commit the files or move them out before starting a project.")
+
+// Only the first project needs a base. Reopen after taking the same lock
+// used for worktree creation. A concurrent Git writer wins the ref update.
+func ensureProjectBase(ctx context.Context, lead *folders.Reserved) error {
+	git := worktreeGit()
+	if git == "" || lead.Branch == nil || !validWorktreeBranch(ctx, git, *lead.Branch) {
+		return errWorktreeRefused
+	}
+	unlock, err := lockWorktreeRepository(ctx, lead.CommonGitFolder())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ref := "refs/heads/" + *lead.Branch
+	exists := func() bool {
+		_, err := projectGit(ctx, git, lead.Path, nil, "rev-parse", "--verify", ref+"^{commit}")
+		return err == nil
+	}
+	if exists() {
+		return nil
+	}
+	held, err := lead.Dir.Stat()
+	named, pathErr := os.Lstat(lead.Path)
+	branch, branchErr := projectGit(ctx, git, lead.Path, nil, "symbolic-ref", "HEAD")
+	if err != nil || pathErr != nil || !os.SameFile(held, named) || branchErr != nil || branch != ref || lead.CommonGitFolder() != filepath.Join(lead.Path, ".git") {
+		return errWorktreeRefused
+	}
+	if !folders.EmptyCheckout(lead.Path) {
+		return errUncommittedBase
+	}
+	if err := firstEmptyCommit(ctx, git, lead.Path, ref, false); err != nil && !exists() {
+		return err
+	}
+	return nil
 }

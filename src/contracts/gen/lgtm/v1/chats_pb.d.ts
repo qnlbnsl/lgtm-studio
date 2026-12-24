@@ -20,6 +20,13 @@ export declare const file_lgtm_v1_chats: GenFile;
  */
 export declare type Chat = Message<"lgtm.v1.Chat"> & {
   /**
+   * The latest complete proposal for the creation preview.
+   *
+   * @generated from field: map<string, string> starter_files = 170;
+   */
+  starterFiles: { [key: string]: string };
+
+  /**
    * @generated from field: string id = 1;
    */
   id: string;
@@ -201,6 +208,13 @@ export declare const ListChatsResponseSchema: GenMessage<ListChatsResponse>;
  * @generated from message lgtm.v1.CreateChatRequest
  */
 export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
+  /**
+   * Offer the proposal tool in this read-only Studio conversation.
+   *
+   * @generated from field: bool starter = 170;
+   */
+  starter: boolean;
+
   /**
    * @generated from field: lgtm.v1.ChatScope scope = 1;
    */

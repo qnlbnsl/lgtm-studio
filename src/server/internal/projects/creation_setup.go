@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -16,6 +17,7 @@ import (
 )
 
 type CreationHost interface {
+	ClearCreationMarker(context.Context, *webv1.RepositoryCreation, string, string, int64)
 	EnsureRepository(context.Context, *webv1.RepositoryCreation, string, string, int64, bool) (int64, error)
 	CreationToken(context.Context, *store.Tx, *webv1.RepositoryCreation, string, int64) (*linkv1.GetPushTokenResponse, error)
 }
@@ -31,28 +33,27 @@ func validateCreation(req *webv1.CreateRepositoryRequest) error {
 		}
 		return nil
 	}
+	if len(setup.PreviousKey) > 256 || strings.ContainsRune(setup.PreviousKey, 0) {
+		return invalidFolderInput()
+	}
 	if parent := setup.ParentFolder; parent != "" && (!link.ValidCloneParent(parent, req.Name) || !link.ValidCreationRoot(parent, req.Name, true)) {
 		return invalidFolderInput()
 	}
-	if len(setup.Files) > 24 || len(setup.Files) > 0 && strings.TrimSpace(setup.Files[".gitignore"]) == "" {
-		return projectError(connect.CodeInvalidArgument, "The starter files need a .gitignore.")
-	}
-	names := map[string]bool{}
-	total := 0
-	for name, text := range setup.Files {
-		key := strings.ToLower(name)
-		total += len(text)
-		if !validRepositoryCreationName(name) || reservedRepositoryName(name) || names[key] || strings.HasPrefix(name, "-") || strings.HasPrefix(name, ".") && name != ".gitignore" || total > 32768 || strings.ContainsRune(text, 0) {
-			return projectError(connect.CodeInvalidArgument, "The starter files are invalid.")
-		}
-		names[key] = true
+	if !projectfolder.ValidStarter(setup.Files) {
+		return projectError(connect.CodeInvalidArgument, "The starter needs a .gitignore and up to 24 distinct, safe files totaling at most 32,768 bytes.")
 	}
 	if setup.Publish && (!setup.CreateRemote || len(setup.Files) == 0) {
 		return projectError(connect.CodePermissionDenied, "Publication requires the new remote and reviewed files.")
 	}
 	if setup.CreateRemote {
-		if setup.Host != "github.com" || !githubLogin.MatchString(setup.Account) || !githubLogin.MatchString(setup.Owner) || strings.HasSuffix(strings.ToLower(req.Name), ".git") || len(req.Name) > 100 {
-			return invalidFolderInput()
+		if setup.Host != "github.com" || !githubLogin.MatchString(setup.Account) {
+			return projectError(connect.CodeInvalidArgument, "The selected GitHub account is invalid.")
+		}
+		if !githubLogin.MatchString(setup.Owner) {
+			return projectError(connect.CodeInvalidArgument, "The GitHub owner or organization is invalid.")
+		}
+		if strings.HasSuffix(strings.ToLower(req.Name), ".git") || len(req.Name) > 100 {
+			return projectError(connect.CodeInvalidArgument, "The repository name must be at most 100 characters and cannot end in .git.")
 		}
 	} else if setup.Host != "" || setup.Account != "" || setup.Owner != "" || setup.Public {
 		return projectError(connect.CodePermissionDenied, "Creating a remote requires permission.")
@@ -123,14 +124,26 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 		}
 		return nil
 	}
-	if err := readReply(); err != nil || out.Repository != nil {
+	if err := readReply(); err != nil {
 		return err
+	}
+	if out.Repository != nil {
+		if !out.PublicationFailed || req.StatusOnly || !replay {
+			return nil
+		}
+		// A missing permission or a replaced remote cannot invalidate the
+		// saved local result. Keep the original receipt for a later retry.
+		if s.CreationHost == nil {
+			return nil
+		}
+		if _, err := s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, result.remote, true); err != nil {
+			return nil
+		}
 	}
 
 	// An unknown result can hide a published folder. A status request may
 	// inspect it, but must never create a local folder, remote or commit.
-	inspect := replay && !req.StatusOnly && !req.CheckOnly && (result.state == "succeeded" ||
-		result.failure == "not_taken" || result.failure == "repository_initialization_failed")
+	inspect := replay && !req.StatusOnly && !req.CheckOnly && (result.state == "succeeded" || result.state == "failed" && result.failure != "machine_removed")
 	if inspect || result.state == "unknown" && (replay || req.StatusOnly) {
 		err := s.repeatCreation(ctx, id, req, result, result.remote, true)
 		if err == nil {
@@ -150,13 +163,13 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 			out.Pending = true
 		}
 	}
-	if out.PublicationFailed {
-		return nil
-	}
 	if result.remote > 0 {
 		out.RemoteCreated = slug
 	}
 	if req.StatusOnly {
+		if result.state == "failed" {
+			return storedFolderFailure(result.failure)
+		}
 		if setup.CreateRemote && result.remote == 0 && s.CreationHost != nil {
 			found, err := s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, 0, true)
 			if err != nil {
@@ -164,6 +177,8 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 			}
 			if found != 0 {
 				out.RemoteCreated = slug
+			} else {
+				out.Pending = true
 			}
 		}
 		out.Pending = out.Pending || result.state == "unknown"
@@ -188,6 +203,9 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 	}
 	if err := s.repeatCreation(ctx, id, req, result, remote, false); err != nil {
 		return folderOperationError(err)
+	}
+	if remote > 0 {
+		s.CreationHost.ClearCreationMarker(ctx, setup, req.Name, id, remote)
 	}
 	var err error
 	result, err = s.waitFolderOperation(ctx, id)

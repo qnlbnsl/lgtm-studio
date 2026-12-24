@@ -490,7 +490,12 @@ func TestSQLiteRepositoryCreation(t *testing.T) {
 			t.Fatal("The SQLite service lost the reviewed setup.")
 		}
 		facts := &linkv1.FolderFacts{ResolvedPath: root + "/" + name, Name: name, MainBranch: "main",
-			CheckedOutBranch: proto.String("main"), Clean: len(setup.Files) == 0}
+			CheckedOutBranch: proto.String("main"), Clean: true}
+		if len(setup.Files) > 0 {
+			facts.FirstCommit = proto.String(strings.Repeat("a", 40))
+			facts.CurrentCommit = facts.FirstCommit
+			facts.RootCommits = []string{*facts.FirstCommit}
+		}
 		report := func(cmd *linkv1.Command, probe bool) {
 			t.Helper()
 			if cmd.GetMakeRepository().GetOperationId() != makeRepo.OperationId || cmd.GetMakeRepository().GetSeed().GetProbe() != probe {

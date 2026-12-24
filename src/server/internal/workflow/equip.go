@@ -38,6 +38,12 @@ func Equip(ctx context.Context, q RowsQuerier, start *linkv1.StartAgent, sprintI
 			", so its agent gets no folder with the repository's files. The owner can add the permission to the profile.")
 	}
 	start.Tools = a.Tools(start.GetMapTools())
+	if start.GlobalChat && a.Profile.GetId() == ProfileStarterChat {
+		if len(start.Tools) != 1 || start.Tools[0] != "propose_starter" {
+			return "", notAssigned("The starter conversation needs only the file proposal tool.")
+		}
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_STARTER
+	}
 	start.MapTools = slices.ContainsFunc(start.Tools, func(tool string) bool {
 		permission, _ := agentactions.Of(tool)
 		return permission == agentactions.MapRead

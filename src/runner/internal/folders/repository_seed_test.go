@@ -13,7 +13,7 @@ import (
 
 func TestReviewedRepository(t *testing.T) {
 	_, root, opts := newMakeRepositoryFixture(t)
-	seed := &linkv1.RepositorySeed{Files: map[string]string{"main.py": "print('ready')\n", ".gitignore": "__pycache__/\n"}, Probe: true}
+	seed := &linkv1.RepositorySeed{CommitTime: 1700000000, Files: map[string]string{"main.py": "print('ready')\n", ".gitignore": "__pycache__/\n"}, Probe: true}
 	req := &linkv1.MakeRepository{OperationId: "op", Name: "example", ExpectedRoot: root, Seed: seed}
 	path := filepath.Join(root, req.Name)
 	check := func(want linkv1.RepositoryRefusal) {
@@ -29,7 +29,7 @@ func TestReviewedRepository(t *testing.T) {
 	init := opts.InitGit
 	opts.InitGit = func(ctx context.Context, stage *os.File) error {
 		for name, data := range seed.Files {
-			got, err := os.ReadFile(filepath.Join(root, stage.Name(), name))
+			got, err := os.ReadFile(filepath.Join(stage.Name(), name))
 			if err != nil || string(got) != data {
 				t.Fatal("starter missing at init", name)
 			}
@@ -87,4 +87,40 @@ func TestReviewedCreationLeftoverStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireRepositoryEntries(t, root.Name(), name+"-other")
+}
+
+func TestReviewedNestedFiles(t *testing.T) {
+	_, root, opts := newMakeRepositoryFixture(t)
+	files := map[string]string{".gitignore": "bin/", "src/deep/main.go": "package main", "src/util.go": "package util"}
+	cmd := &linkv1.MakeRepository{OperationId: "abc", Name: "nested", ExpectedRoot: root, Seed: &linkv1.RepositorySeed{Files: files, CommitTime: 1700000000}}
+	for i := 0; i < 2; i++ {
+		facts, refusal, err := MakeRepository(t.Context(), root, cmd, opts)
+		if err != nil || refusal != repositoryOK || facts.GetCurrentCommit() == "" || !facts.Clean {
+			t.Fatalf("local commit %d: %v %v", i, refusal, err)
+		}
+	}
+	path := filepath.Join(root, "nested")
+	for name := range files {
+		if st, err := os.Stat(filepath.Join(path, name)); err != nil || st.Mode().Perm() != 0644 {
+			t.Fatal("mode", name, err)
+		}
+	}
+	cmd.Name = "another"
+	for _, name := range []string{"src/../outside", "src/.git/config", "SRC/file", "src/util.go/sub", "src//bad", "src/link\\escape"} {
+		files[name] = "unsafe"
+		if validSeed(cmd, opts.SafeKey) {
+			t.Fatal("accepted", name)
+		}
+		delete(files, name)
+	}
+	for _, parent := range []string{path, filepath.Join(path, ".git"), filepath.Join(path, "src"), root} {
+		cmd.ExpectedRoot = parent
+		if parent == root {
+			opts.StateDir = root
+		}
+		_, refusal, _ := MakeRepository(t.Context(), parent, cmd, opts)
+		if refusal != repositoryBadPath {
+			t.Fatal("accepted parent", parent)
+		}
+	}
 }

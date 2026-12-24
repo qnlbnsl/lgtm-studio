@@ -463,7 +463,7 @@ entryTest('A GitHub destination keeps publication separate and pins the checked 
   await form.getByRole('combobox', { name: 'GitHub account' }).selectOption('Octo');
   await form.getByLabel('Owner or organization').fill('Team');
   const remote = form.getByLabel('Create the remote repository');
-  const publish = form.getByLabel('Commit and publish');
+  const publish = form.getByLabel('Publish the reviewed commit');
   await expect(publish).toBeDisabled();
   await remote.check();
   await publish.check();
@@ -477,4 +477,65 @@ entryTest('A GitHub destination keeps publication separate and pins the checked 
   await expect(form.getByText('Remote created · Team/hosted')).toBeVisible();
   expect(sent).toMatchObject({ host: 'github.com', account: 'Octo', owner: 'Team', public: true, createRemote: true, parentFolder: '/checked' });
   expect(sent).not.toMatchObject({ publish: true });
+});
+
+entryTest('A definite refusal keeps the setup editable and a failed push leaves a local repository', async ({ page, rig }) => {
+  await visit(page, rig, '/home', fleet);
+  const form = await openCreation(page);
+  await expect(form.getByLabel('Repository name')).toBeFocused();
+  await cancel(form).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openCreation(page);
+  await page.route(rig.origin + '/' + ConnectionService.typeName + '/' + ConnectionService.method.listGitHubAccounts.name,
+    route => route.fulfill({ json: { accounts: [{ login: 'Octo' }] } }));
+  const keys: string[] = [];
+  const destination = '/checked/demo';
+  await page.route(rig.origin + creationURL, route => {
+    const body = route.request().postDataJSON();
+    if (body.checkOnly) return route.fulfill({ json: { destination } });
+    keys.push(route.request().headers()['lgtm-request-key']!);
+    if (keys.length === 1) return route.fulfill({ status: 403, json: { code: 'permission_denied', message: 'This GitHub account lacks permission for this owner.' } });
+    expect(body.setup.previousKey).toBe(keys[0]);
+    expect(body.setup.files['src/main.py']).toBe('print(2)');
+    return route.fulfill({ json: { destination, folderCreated: true, remoteCreated: 'Octo/demo', publicationFailed: true,
+      repository: { id: 'demo', name: 'demo' }, folder: { runnerId: body.runnerId } } });
+  });
+  await form.getByLabel('Start with boilerplate').check();
+  await form.getByLabel('File name', exact).fill('src/main.py');
+  await form.getByRole('button', { name: 'Add file', ...exact }).click();
+  await form.getByText('src/main.py', exact).click();
+  await form.getByLabel('src/main.py', exact).fill('print(2)');
+  await form.getByLabel('Repository name').fill('demo');
+  await form.getByLabel('What are you building?').fill('A calculator');
+  await form.getByText('README.md', exact).click();
+  await expect(form.getByLabel('README.md', exact)).toHaveValue('# demo\n\nA calculator\n');
+  page.once('dialog', dialog => dialog.dismiss());
+  await form.getByRole('combobox', { name: 'Starter', ...exact }).selectOption('go');
+  await expect(form.getByRole('combobox', { name: 'Starter', ...exact })).toHaveValue('web');
+  await form.getByRole('combobox', { name: 'Host', ...exact }).selectOption('github.com');
+  await page.clock.runFor(80);
+  await form.getByRole('combobox', { name: 'GitHub account' }).selectOption('Octo');
+  for (const owner of ['Team', 'Octo']) {
+    await form.getByLabel('Owner or organization').fill(owner);
+    await form.getByLabel('Create the remote repository').check();
+    await form.getByLabel('Publish the reviewed commit').check();
+    await form.getByRole('button', { name: 'Check destination' }).click();
+    const confirm = form.getByRole('button', { name: 'Create repository', ...exact });
+    await expect(confirm).toBeFocused();
+    await confirm.click();
+    if (owner === 'Team') {
+      await expect(form.getByRole('alert')).toContainText('permission');
+      await expect(form.getByText('The result is still unknown.')).toHaveCount(0);
+      await expect(form.getByLabel('What are you building?')).toHaveValue('A calculator');
+      await expect(form.getByLabel('src/main.py', exact)).toHaveValue('print(2)');
+      await expect(form.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    }
+  }
+  await expect(form.getByText('Saved in Studio')).toBeVisible();
+  await form.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(() => keys.length).toBe(3);
+  expect(keys[0]).not.toBe(keys[1]);
+  expect(keys[1]).toBe(keys[2]);
+  await form.getByRole('button', { name: 'Keep local' }).click();
+  await expect(form).toHaveCount(0);
 });

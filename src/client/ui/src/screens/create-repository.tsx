@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Chat } from '@lgtm/api/chats';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { ChatScope, type Chat } from '@lgtm/api/chats';
 import type { CreateRepositoryResponse } from '@lgtm/api/projects';
 import { closeDialog } from '../actions';
 import { FolderPickerDialog } from '../folder-picker';
 import { go, href } from '../lib';
 import { createRepository, repositoryIntent, requestKey } from '../server/agent-actions';
-import { chatsOffered } from '../server/chats';
+import { chatsOffered, useChats } from '../server/chats';
 import { connectionsOffered, listGitHubAccounts, type GitHubAccountRow } from '../server/connections';
 import { defaultFolderMachine } from '../server/folders';
 import { captureSession, expireSession, reason } from '../server/sync';
@@ -21,7 +22,8 @@ type Files = Record<string, string>;
 type Draft = {
   runnerId: string; name: string; parentFolder: string; starter: boolean;
   goal: string; template: string; files?: Files; host: string; account: string; owner: string;
-  public: boolean; createRemote: boolean; publish: boolean; key?: string;
+  public: boolean; createRemote: boolean; publish: boolean; key?: string; previousKey?: string;
+  refusal?: string; chatId?: string;
 };
 
 function starters({ name, goal, template }: Draft): Files {
@@ -44,6 +46,21 @@ function starters({ name, goal, template }: Draft): Files {
   }
 }
 
+function Proposal({ files, proposed, apply }: { files: Files; proposed: Files; apply: () => void }) {
+  if (!Object.keys(proposed).length) return null;
+  const changes = [...new Set([...Object.keys(files), ...Object.keys(proposed)])]
+    .filter(path => files[path] !== proposed[path]);
+  if (!changes.length) return null;
+  return <section class="col">
+    <strong>{t('creation.proposal')}</strong>
+    {changes.map(file => <details key={file}>
+      <summary>{t(!Object.hasOwn(proposed, file) ? 'creation.removed' : Object.hasOwn(files, file) ? 'creation.changed' : 'creation.added', { file })}</summary>
+      <pre class="mono" style="white-space:pre-wrap">{proposed[file] ?? files[file]}</pre>
+    </details>)}
+    <button class="btn" onClick={apply}>{t('creation.apply')}</button>
+  </section>;
+}
+
 function CreateRepository({ s }: { s: State }) {
   const [scope] = useState(captureSession);
   const storage = 'repository-creation:' + scope?.url;
@@ -64,7 +81,11 @@ function CreateRepository({ s }: { s: State }) {
   const [accounts, list] = useState<GitHubAccountRow[]>([]);
   const [browsing, browse] = useState(false);
   const [discuss, talk] = useState(false);
-  const [chat, selectChat] = useState<Chat>();
+  const [created, selectChat] = useState<Chat>();
+  const { chats, refresh } = useChats({ scope: ChatScope.GLOBAL });
+  const chat = chats.find(c => c.id === draft.chatId) ?? created;
+  const proposed = chat?.starterFiles;
+  const actionButton = useRef<HTMLButtonElement>(null);
   const [sending, send] = useState(false);
   const [filename, file] = useState('');
   const current = useRef<AbortController | undefined>(undefined);
@@ -80,18 +101,29 @@ function CreateRepository({ s }: { s: State }) {
   };
   const edit = (patch: Partial<Draft>) => {
     check(''); fail(''); show(undefined); cancel(false);
-    save({ ...draft, key: undefined, ...patch });
+    const next = { ...draft, previousKey: draft.key ?? draft.previousKey, key: undefined, refusal: undefined, ...patch };
+    if (patch.files || patch.goal !== undefined) next.publish = false;
+    if (draft.files && (patch.name !== undefined || patch.goal !== undefined)) {
+      const original = starters(draft);
+      const defaults = starters(next);
+      next.files = Object.fromEntries(Object.entries(draft.files).map(([path, text]) =>
+        [path, original[path] === text ? defaults[path] : text]));
+    }
+    save(next);
   };
   useEffect(() => {
-    if (draft.key) void run('status');
+    if (draft.key && !draft.refusal) void run('status');
     return () => current.current?.abort();
   }, []);
+  useLayoutEffect(() => {
+    if (!pending && checked) actionButton.current?.focus();
+  }, [pending, checked]);
   useEffect(() => {
     if (!scope || !hosted) return;
     const controller = new AbortController();
     listGitHubAccounts(scope, controller.signal).then(rows => {
       if (!controller.signal.aborted) list(rows.filter(row => !row.refused));
-    }, e => { if (!controller.signal.aborted) fail(reason(e)); });
+    }, e => { if (!controller.signal.aborted && !expireSession(scope, e)) fail(t('creation.accounts_failed')); });
     return () => controller.abort();
   }, [scope, hosted]);
 
@@ -104,9 +136,9 @@ function CreateRepository({ s }: { s: State }) {
     const checkOnly = action === 'check';
     const key = checkOnly ? requestKey() : draft.key ?? requestKey();
     const intent = repositoryIntent({ runnerId: draft.runnerId, name: draft.name, statusOnly, checkOnly,
-      setup: { parentFolder: draft.parentFolder, files, host: draft.host, owner: draft.owner, account: draft.account,
+      setup: { previousKey: draft.previousKey, parentFolder: draft.parentFolder, files, host: draft.host, owner: draft.owner, account: draft.account,
         public: draft.public, createRemote: draft.createRemote, publish: draft.starter && draft.publish } });
-    if (action === 'create') save({ ...draft, files, key });
+    if (action === 'create') save({ ...draft, key, refusal: undefined });
     busy(action); fail(''); if (!statusOnly) cancel(false);
     const isCurrent = () => current.current === controller && scope.isCurrent() && !controller.signal.aborted;
     try {
@@ -121,32 +153,50 @@ function CreateRepository({ s }: { s: State }) {
         return;
       }
       show(reply);
-      if (reply.repository && reply.folder?.runnerId === draft.runnerId) {
+      if (reply.repository && !reply.publicationFailed && reply.folder?.runnerId === draft.runnerId) {
         try { sessionStorage.removeItem(storage); } catch { /* The result stays visible. */ }
       }
     } catch (e) {
-      if (isCurrent() && !expireSession(scope, e)) fail(reason(e));
+      if (!isCurrent() || expireSession(scope, e)) return;
+      const refused = e instanceof ConnectError && [Code.InvalidArgument, Code.AlreadyExists, Code.FailedPrecondition,
+        Code.PermissionDenied, Code.NotFound, Code.ResourceExhausted].includes(e.code);
+      if (refused) {
+        const message = e.code === Code.ResourceExhausted ? t('creation.too_large') : reason(e);
+        cancel(false); check('');
+        if (checkOnly) fail(message);
+        else save({ ...draft, key, refusal: message });
+      } else if (checkOnly) fail(t('server.sync.reason.the_server_did_not_answer'));
     } finally { if (isCurrent()) busy(''); }
   }
   const stop = () => {
+    if (!pending && (draft.refusal || !draft.key && JSON.stringify(draft) === JSON.stringify(fresh()))) return closeDialog();
     current.current?.abort(); busy(''); cancel(true); fail(''); check('');
-    if (draft.key) void run('status');
+    if (draft.key && !draft.refusal) void run('status');
   };
   const title = t('creation.title');
   const close = () => pending && pending !== 'status' ? stop() : closeDialog();
-  if (discuss) return <Dialog title={t('creation.chat')} onClose={() => talk(false)}
-    foot={<button class="btn" disabled={sending} onClick={() => talk(false)}>{t('creation.back')}</button>}>
+  const back = () => { talk(false); refresh(); };
+  if (discuss) return <Dialog title={t('creation.chat')} onClose={back}
+    foot={<button class="btn" disabled={sending} onClick={back}>{t('creation.back')}</button>}>
     {chat ? <div style="height:55vh;display:flex;flex-direction:column"><ChatConversation s={s} chat={chat} compact /></div>
-      : <StudioSetup s={s} active pending={sending} onPending={send} onCreated={selectChat} close={() => talk(false)}
-          opening={{ title, initial: draft.goal, context: t('creation.chat_context'), skillsLevel: '' }} />}
+      : <StudioSetup s={s} active pending={sending} onPending={send} onCreated={c => { selectChat(c); save({ ...draft, chatId: c.id }); }} close={back}
+          opening={{ starter: true, title, initial: draft.goal, skillsLevel: '', context: t('creation.chat_context') + '\n'
+            + JSON.stringify({ name: draft.name, goal: draft.goal, starter: draft.template, files: Object.keys(files) }) }} />}
   </Dialog>;
   const saved = result?.repository;
-  if (canceled || draft.key && pending !== 'create') return <Dialog title={canceled ? t('creation.canceled') : title} onClose={closeDialog}
+  const leave = () => {
+    if (saved) {
+      try { sessionStorage.removeItem(storage); } catch { /* No draft storage. */ }
+    }
+    closeDialog();
+  };
+  if (canceled || draft.key && !draft.refusal && pending !== 'create') return <Dialog title={canceled ? t('creation.canceled') : title} onClose={closeDialog}
     foot={<>
-      {!saved && <button class="btn" disabled={!!pending} onClick={() => edit({ ...fresh(), files: undefined })}>{t('creation.reset')}</button>}
-      <button class="btn" onClick={closeDialog}>{t('ui.dialog.close')}</button>
+      {!saved && <button class="btn" disabled={!!pending} onClick={() => { save(fresh()); show(undefined); cancel(false); selectChat(undefined); file(''); fail(''); check(''); }}>{t('creation.reset')}</button>}
+      <button class="btn" onClick={leave}>{t(result?.publicationFailed ? 'creation.keep' : 'ui.dialog.close')}</button>
+      {result?.publicationFailed && <button class="btn" disabled={!!pending || offline} onClick={() => void run('create')}>{t('creation.retry')}</button>}
       {saved ? <button class="btn primary" onClick={() => {
-        chooseCheckout(saved.id, draft.runnerId); closeDialog(); go('/r/' + saved.id + '/center');
+        chooseCheckout(saved.id, draft.runnerId); leave(); go('/r/' + saved.id + '/center');
       }}>{t('creation.open')}</button> : <button class="btn primary" disabled={!!pending || (offline && !!draft.key)} onClick={() => {
         cancel(false); if (draft.key) void run('create');
       }}>{draft.key ? t('creation.retry') : t('creation.edit')}</button>}
@@ -167,10 +217,17 @@ function CreateRepository({ s }: { s: State }) {
     </div>
   </Dialog>;
 
-  return <Dialog title={title} onClose={close} foot={<>
+  const problem = draft.refusal || error;
+  const field = /token|account.*(connect|invalid)/i.test(problem) || problem === t('creation.accounts_failed') ? 'account'
+    : /GitHub|organization|owner/i.test(problem) && !/already exists/i.test(problem) ? 'owner'
+    : /starter|bytes|gitignore/i.test(problem) ? 'files' : /name|already exists/i.test(problem) ? 'name'
+    : /machine.*(connected|removed|found|agents)/i.test(problem) ? 'machine' : 'parent';
+  const refusal = (name: string) => problem && field === name && <p role="alert">{problem}</p>;
+  const retry = !!draft.refusal && !!draft.key;
+  return <Dialog title={title} initialFocus="#creation-name" onClose={close} foot={<>
     <button class="btn" onClick={stop}>{t('service.watched_add_repository.cancel')}</button>
-    <button class="btn primary" disabled={!valid || !!pending} onClick={() => void run(checked ? 'create' : 'check')}>
-      {pending === 'check' ? t('creation.checking') : pending ? t('creation.creating') : checked ? t('creation.create') : t('creation.check')}
+    <button ref={actionButton} class="btn primary" disabled={!valid || !!pending} onClick={() => void run(checked || retry ? 'create' : 'check')}>
+      {pending === 'check' ? t('creation.checking') : pending ? t('creation.creating') : retry ? t('creation.retry') : checked ? t('creation.create') : t('creation.check')}
     </button>
   </>}>
     <fieldset disabled={!!pending} class="col" style="border:0;padding:0;margin:0;min-width:0;gap:var(--space-3);overflow-wrap:anywhere">
@@ -179,27 +236,35 @@ function CreateRepository({ s }: { s: State }) {
           onChange={() => edit({ starter, publish: false })} />{starter ? t('creation.starter') : t('creation.clean')}</label>)}
       </div>
       {!draft.starter && <span>{t('creation.empty')}</span>}
-      <label class="field">{t('creation.name')}<input class="input" autofocus value={draft.name} maxLength={128}
+      <label class="field">{t('creation.name')}<input id="creation-name" class="input" value={draft.name} maxLength={128}
         onInput={e => edit({ name: e.currentTarget.value, createRemote: false, publish: false })} /></label>
+      {refusal('name')}
       <label class="field">{t('service.watched_add_repository.machine')}
         <select class="select" value={draft.runnerId} onChange={e => edit({ runnerId: e.currentTarget.value, parentFolder: '' })}>
           {!machine && <option value={draft.runnerId}>{t('creation.missing')}</option>}
           {runners.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select></label>
+      {refusal('machine')}
       {offline && <p role="status">{t('creation.offline', { machine: machine?.name || draft.runnerId })}</p>}
       <div class="row wrap"><label class="field grow">{t('creation.parent')}
         <input class="input mono" value={draft.parentFolder} placeholder={machine?.workspace || t('creation.default')}
           onInput={e => edit({ parentFolder: e.currentTarget.value })} /></label>
         <button class="btn" disabled={offline} onClick={() => browse(true)}>{t('folder_picker.browse')}</button></div>
+      {refusal('parent')}
       {draft.starter && <>
         <label class="field">{t('creation.goal')}<textarea class="textarea" rows={2} value={draft.goal}
           onInput={e => edit({ goal: e.currentTarget.value })} /></label>
         {chatsOffered() && <button class="btn" onClick={() => talk(true)}>{t('creation.chat')}</button>}
         <label class="field">{t('creation.template')}
-          <select class="select" value={draft.template} onChange={e => edit({ template: e.currentTarget.value, files: undefined })}>
+          <select class="select" value={draft.template} onChange={e => {
+            if (draft.files && !confirm(t('creation.replace'))) { e.currentTarget.value = draft.template; return; }
+            edit({ template: e.currentTarget.value, files: undefined, publish: false });
+          }}>
             {(['web', 'python', 'go', 'node'] as const).map(item => <option value={item}>{t(`creation.${item}`)}</option>)}
           </select></label>
+        {proposed && <Proposal files={files} proposed={proposed} apply={() => edit({ files: proposed, publish: false })} />}
         <strong>{t('creation.files')}</strong>
+        {refusal('files')}
         {Object.entries(files).map(([name, data]) => <details key={name}>
           <summary class="mono">{name}</summary>
           <textarea aria-label={name} class="textarea mono" rows={5} value={data} onInput={e => edit({ files: { ...files, [name]: e.currentTarget.value } })} />
@@ -209,7 +274,8 @@ function CreateRepository({ s }: { s: State }) {
         </details>)}
         <div class="row"><input class="input mono" aria-label={t('creation.filename')} placeholder={t('creation.filename')}
           value={filename} onInput={e => file(e.currentTarget.value)} />
-          <button class="btn" disabled={!/^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/.test(filename) || filename in files || Object.keys(files).length >= 24}
+          <button class="btn" disabled={filename.length > 512 || filename.split('/').length > 16 || !filename.split('/').every(part => /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/.test(part) && !part.endsWith('.'))
+            || Object.keys(files).some(path => path.toLowerCase() === filename.toLowerCase()) || Object.keys(files).length >= 24}
             onClick={() => { edit({ files: { ...files, [filename]: '' } }); file(''); }}>{t('creation.more')}</button></div>
       </>}
       {connectionsOffered() && <label class="field">{t('creation.host')}
@@ -221,9 +287,11 @@ function CreateRepository({ s }: { s: State }) {
           <select class="select" value={draft.account} onChange={e => edit({ account: e.currentTarget.value, owner: e.currentTarget.value, createRemote: false, publish: false })}>
             <option value="" />{accounts.map(a => <option value={a.login}>{a.login}</option>)}
           </select></label>
+        {refusal('account')}
         {!accounts.length && <a href={href('/settings?section=connections')} onClick={closeDialog}>{t('service.track_repository.connect_github')}</a>}
         <label class="field">{t('creation.owner')}<input class="input" value={draft.owner}
           onInput={e => edit({ owner: e.currentTarget.value, createRemote: false, publish: false })} /></label>
+        {refusal('owner')}
         <label class="field">{t('creation.visibility')}<select class="select" value={draft.public ? 'public' : 'private'}
           onChange={e => edit({ public: e.currentTarget.value === 'public', createRemote: false, publish: false })}>
           <option value="private">{t('creation.private')}</option><option value="public">{t('creation.public')}</option>
@@ -233,7 +301,6 @@ function CreateRepository({ s }: { s: State }) {
           onChange={e => edit({ publish: e.currentTarget.checked })} /> {t('creation.publish')}</label>}
       </>}
       {checked && <div role="status">{t('creation.available', { machine: machine?.name })}<div class="mono">{checked}</div></div>}
-      {error && <p role="alert">{error}</p>}
     </fieldset>
     {browsing && <FolderPickerDialog scope={scope} machine={machine} title={t('folder_picker.browse')} initialPath={draft.parentFolder || machine?.workspace}
       onPick={parentFolder => { edit({ parentFolder }); return ''; }} onClose={() => browse(false)} />}
