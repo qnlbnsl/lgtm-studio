@@ -39,7 +39,7 @@ The [repository agent](../../src/server/internal/projects/agent_tools.go#L65) us
 
 ## What a tab action should do
 
-[Draw Architecture](../../src/server/internal/maps/service.go#L299) currently sends the request to the repository agent or project lead.
+Draw Architecture currently sends the request to the repository agent or project lead.
 The new scopes allow a dedicated conversation for the action.
 The owner has not chosen a default destination.
 Opening the tab should continue to display the existing diagram without starting a conversation.

@@ -1,13 +1,13 @@
 ---
 kind: roadmap
-updated: 2026-12-18
+updated: 2026-12-24
 ---
 
 # Roadmap
 
-LGTM Studio is meant to let anyone install it, and set up and steer teams of coding agents from a phone, with every agent's conversation available as a thread.
+LGTM Studio is meant to let anyone install it, and set up and steer teams of coding agents, with every agent's conversation available as a thread.
 
-The owner decided on 2026-11-24 that the engine is rewritten from scratch in Go, as a server and a client.
+The owner decided on 2026-11-24 that the engine is rewritten from scratch in Go, as a server and a runner.
 The voice add-ons use the rewritten server and website.
 The work that was planned for the old engine is not continued there. What the product still needs from it returns in the later waves of the rewrite.
 
@@ -16,17 +16,17 @@ The work that was planned for the old engine is not continued there. What the pr
 | Kind | Name | Overview |
 |---|---|---|
 | epic | [lead-voice](epics/lead-voice/epic.md) | A lead can explain progress aloud, show the source message and pass work to an existing chat. The first build needs a listening test. |
-| epic | go-rewrite | A Go server on PostgreSQL and a Go client on each machine replace the TypeScript engine. The website stays. The first four sprints are built: a machine joins a server and stays connected. The second wave, in seven sprints, makes the stack do work: a repository on a machine, then an agent, its conversation, its permissions and its survival of a restart. Its first sprint, a repository on a machine, is built. A machine whose saved history does not fit the server's now heals without a person. The sprint of the first agent is planned and in the build. |
+| epic | [go-rewrite](epics/go-rewrite/epic.md) | A Go server and a Go runner on each machine replace the TypeScript engine. All sprints of the epic and the two stages of the work after the move were built by 2026-12-03. Since 2026-12-23, the desktop app is the client and carries the interface, and the server serves no page. The work now makes agent profiles, workflows and limits complete. |
 
 ## Later
 
 | Kind | Name | Overview |
 |---|---|---|
-| other | Desktop and phone apps | Native apps on the same contract as the website. |
+| other | A phone app | A native app on the same contract as the desktop. |
 | other | A Visual Studio Code extension | Threads and approvals in a side panel of Cursor or Visual Studio Code, on the same contract. |
 
 ## Done
 
 | Kind | Name | Overview |
 |---|---|---|
-| epic | lgtm-foundation | The TypeScript engine, its client API, the message board and the foundry roles. The rewrite replaces it, and it stays in `packages/` as a reference. |
+| epic | lgtm-foundation | The TypeScript engine, its client API, the message board and the foundry roles. The rewrite replaced it, and the project removed it on 2026-12-21. Its code is in Git history at `6581dded7`. |

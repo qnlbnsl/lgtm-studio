@@ -3691,7 +3691,7 @@ The change leaves existing names in place in every deployment mode.
 On 2026-12-12, a repository agent and a project agent both found Node.js 24.14.0 where the [project](../package.json) requires at least 26.13 and less than 27.
 The package manager also failed to resolve Corepack metadata inside the agent environment.
 The user shell reported pnpm 12.16.1 successfully.
-The [client](../src/client/internal/devenv/resolve.go) now selects installed tools for each checkout.
+The [client](../src/runner/internal/devenv/resolve.go) now selects installed tools for each checkout.
 Each machine needs its own compatible installations.
 The Linux sandbox check alternated between two versions in an agent and a test job.
 It left the default version unchanged.
@@ -3702,18 +3702,18 @@ The original macOS environment still needs verification.
 On 2026-12-12, the two-client sign-in test failed when it requested a project.
 The simulated harness advertised a choice outside the server's model policy.
 The test also skipped the onboarding step that saves model choices.
-The [fixture](../src/linktest/sign_ins_fixture_test.go) now uses the same policy as a new installation.
-The [test adapter](../src/linktest/sprint_six_fixture_test.go) also gets private permissions on machines that create group-writable files by default.
+The [fixture](../src/server/integration/link/sign_ins_fixture_test.go) now uses the same policy as a new installation.
+The [test adapter](../src/server/integration/link/sprint_six_fixture_test.go) also gets private permissions on machines that create group-writable files by default.
 The guard still rejects a writable adapter.
-The [local restart test](../src/linktest/local_profile_test.go) exercises a second client that joins after the server restarts.
+The [local restart test](../src/server/integration/link/local_profile_test.go) exercises a second client that joins after the server restarts.
 The test uses a simulated account and an in-memory replacement for the operating system key store.
 
 ## 2210. A repository chat could refuse promotion even on a clean checkout
 
-On 2026-12-12, a [paired test](../src/linktest/chat_history_test.go) reproduced a refusal on both server profiles.
+On 2026-12-12, a [paired test](../src/server/integration/link/chat_history_test.go) reproduced a refusal on both server profiles.
 The background process saved the record of chat edits inside its own temporary directory.
 The client looked for the record in its permanent state directory.
-The [client](../src/client/internal/runner/promotion_ledger.go) now gives the background process a persistent location for that record.
+The [client](../src/runner/internal/agents/promotion_ledger.go) now gives the background process a persistent location for that record.
 The test checks that the original question reaches the new lead.
 It also retries the same acceptance and checks that the server returns the same project.
 A missing record from an older installation cannot prove which edits belong to a chat.

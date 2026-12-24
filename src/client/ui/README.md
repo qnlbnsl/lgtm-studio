@@ -1,6 +1,6 @@
 # The interface of LGTM Studio
 
-This folder holds the interface that the desktop app shows, in Preact 11, Vite and TypeScript (TSX).
+This folder holds the interface that the desktop app shows, and that a web server of your own can hand out, in Preact 11, Vite and TypeScript (TSX).
 The desktop app in `src/client/electron/` ships the built files.
 A Studio server never sends them.
 The client, the server and the runner meet only through the contract in `src/contracts/`.
@@ -18,6 +18,7 @@ An address is a name or an Internet Protocol (IP) address, with a port when it h
 A server on this computer is reached over `http`. Port 80 is `http`. Every other address is `https`.
 A full address such as `http://192.0.2.5:8787` is used as written.
 `/` means the page's own address. The program that serves the page then passes the calls on to a server.
+A build with `VITE_LGTM_SERVER=/` is a static site for [your own web server](../../../deploy/README.md#host-the-interface-on-your-own-web-server).
 
 Only `src/server/` knows how a call reaches the server.
 `src/server/api.ts` makes the typed clients, and `src/server/sync.ts` keeps the store in step with the server.

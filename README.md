@@ -41,11 +41,11 @@ The project lead's conversation stays beside every view of a project.
 
 ![The message board of a project](docs/screenshots/message-board.png)
 
-**You read and commit the work in the website.** Each team works in its own worktree.
+**You read and commit the work in Studio.** Each team works in its own worktree.
 
 ![The Git view of a project, with a diff and the staged files](docs/screenshots/git.png)
 
-**A terminal opens where the agent works.** A project's terminal opens in its worktree, and a repository's in its main checkout. Anywhere else, the website asks which repository or machine you mean.
+**A terminal opens where the agent works.** A project's terminal opens in its worktree, and a repository's in its main checkout. Anywhere else, Studio asks which repository or machine you mean.
 
 **The product runs beside the conversation.** The Design view shows the drawn screens, the design file, the running product and a diagram of the code.
 
@@ -94,9 +94,9 @@ These are the intended pieces. Each one is tracked in more detail in
   turns and tokens.
 - **Threads.** Every agent's conversation is visible and steerable as a
   thread, in the spirit of [T3 Code](https://github.com/pingdotgg/t3code).
-- **One contract for every client.** The website, a future desktop app and a
-  future mobile app all use the same authenticated calls. Nothing a person
-  can do is reserved for the terminal.
+- **One contract for every client.** The desktop app, the interface in a
+  browser and a future mobile app all use the same authenticated calls.
+  Nothing a person can do is reserved for the terminal.
 
 LGTM Studio comes with one default workflow, the build loop.
 Its design is [docs/specs/2026-12-01-teams-tasks-build-loop-design.md](docs/specs/2026-12-01-teams-tasks-build-loop-design.md).
@@ -122,10 +122,11 @@ The local profile starts a separate workspace.
 
 The [stack guide](deploy/README.md) describes every step.
 
-- The server, the website, PostgreSQL and OpenBao run as one Docker Compose stack on Linux.
+- The server, its web server, PostgreSQL and OpenBao run as one Docker Compose stack on Linux. The stack serves no page.
 - On Linux, `deploy/stack-service.sh install` installs the stack as a service of your user.
 - `deploy/install-runner.sh` installs the runner on each computer that runs agents, on Linux or macOS.
-- You sign in on the website with the password that the stack's settings file holds.
+- You choose **Connect** in the desktop app, enter the address of the stack, and sign in with the password that the stack's settings file holds.
+- To use a browser instead, [host the interface on your own web server](deploy/README.md#host-the-interface-on-your-own-web-server). It is a static site, and a build with `VITE_LGTM_SERVER=/` calls the server at the address of the page.
 
 ## Work on the code
 
@@ -133,7 +134,7 @@ The [stack guide](deploy/README.md) describes every step.
 
 - **Go** at the version that [`go.mod`](go.mod) names, for the server and the runner.
 - **Docker**, for the stack and for the test database.
-- **Node.js 26**, as [`.nvmrc`](.nvmrc) names, for the website and its checks.
+- **Node.js 26**, as [`.nvmrc`](.nvmrc) names, for the interface and its checks.
 - **pnpm** at the version that the field `packageManager` of [`package.json`](package.json) names, which is 12.16.1 on 2026-12-02.
 
 Node.js 26 installs only `node`, `npm` and `npx`.
@@ -184,7 +185,7 @@ A change to what the parts exchange starts in `src/contracts/proto/`.
 - [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md):
   the design of the Go rewrite.
 - [src/contracts/README.md](src/contracts/README.md): the contract between the three parts.
-- [docs/website-checklist.md](docs/website-checklist.md): every feature of the website, and which ones the server makes real.
+- [docs/website-checklist.md](docs/website-checklist.md): every feature of the interface, and which ones work against the server.
 - [docs/features.md](docs/features.md): the feature list.
 - [docs/issues.md](docs/issues.md): the running list of problems found.
 - [docs/research/acp.md](docs/research/acp.md): research of 2026-10-30 on what

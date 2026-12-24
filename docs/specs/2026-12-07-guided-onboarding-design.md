@@ -327,7 +327,7 @@ These notes apply that distinction to the first run without replacing the earlie
 
 | Mode | First-run behavior |
 |---|---|
-| Single node local mode (SNLM) | Personal promises the server and its only client on the person's computer. Agents, scans and clones refer to that computer. There is no machine choice. The desktop app's local startup remains future work under “What comes later” in [its README](../../src/desktop/README.md#what-comes-later). |
+| Single node local mode (SNLM) | Personal promises the server and its only client on the person's computer. Agents, scans and clones refer to that computer. There is no machine choice. The desktop app's local startup remains future work under “What comes later” in [its README](../../src/client/electron/README.md). |
 | Multi node local mode (MNLM) | Studio server connects to a server on the local network. Agents and repository operations identify the chosen client machine. A join token must name an address that the joining machine can reach. |
 | Single node remote mode (SNRM) | Studio server connects to the hosted server. Agents, scans and clone destinations belong to the person's one client machine. The hosted server's folders are not the person's folders. |
 | Multi node remote mode (MNRM) | Studio server connects to the hosted server. Machine selection identifies where harnesses run and where scans and clones take place. A path on one client is not a path on every client. |
