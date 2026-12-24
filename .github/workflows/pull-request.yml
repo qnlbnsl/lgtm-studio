@@ -43,6 +43,8 @@ jobs:
         run: pnpm --filter @lgtm/api check
       - name: Build, vet and test the fast Go packages
         run: bash scripts/check-fast-go.sh
+      - name: Check that the image builds include every Go package
+        run: bash deploy/test/server-image.sh --context-only
       - name: Type-check and unit-test the website
         run: |
           pnpm typecheck

@@ -20,6 +20,8 @@
 !src/contracts/importpaths/**
 !src/contracts/linkrevision/**
 !src/contracts/webaddress/**
+!src/contracts/localmodel/**
+!src/contracts/studioevents/**
 !src/runner/**
 !src/internal/screening/**
 !deploy/install-runner.sh
