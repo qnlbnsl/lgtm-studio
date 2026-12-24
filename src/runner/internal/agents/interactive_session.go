@@ -849,7 +849,7 @@ func (s *nativeSession) finishNativeTurn(turn *nativeTurn, outcome linkv1.TurnOu
 	}
 	s.flushTranscriptText(turn)
 	report := s.transcriptTurnEnd(turn, outcome)
-	turn.t.checkout.report(s.r.ctx, s.r.opts.Filter, report)
+	turn.t.chat.report(s.r.ctx, s.r.opts.Filter, report)
 	if message != "" {
 		report.ErrorMessage = message
 	}

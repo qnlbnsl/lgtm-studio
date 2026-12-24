@@ -20,11 +20,10 @@ var (
 
 type runnerTurn struct {
 	number uint64
+	chat   *projectChatTurn
 	// closing is the request for a closing report that the turn's prompt asks, or "". The runner
 	// returns it with the report of the turn, because the agent cannot name it.
 	closing string
-	// checkout is the state of the checkout before the turn.
-	checkout *checkoutTurn
 	// initial marks the first turn of a start, which StartAgent.opening_turn numbers.
 	initial  bool
 	previous <-chan struct{}
@@ -221,7 +220,7 @@ func (r *Runner) finishUnwritten(l *lead, t *runnerTurn, err error) {
 }
 
 func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, session *acpSession, text string, canStart func() bool) (<-chan linkv1.TurnOutcome, error) {
-	checkout := r.beginCheckoutTurn(ctx, l)
+	chat := r.beginProjectChatTurn(ctx, l)
 	if err := r.checkpoint(ctx, "before-prompt-write", l, t.number); err != nil {
 		return nil, err
 	}
@@ -265,7 +264,7 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 			if !allowed(canStart) {
 				return errPromptExpired
 			}
-			t.checkout, t.writing = checkout, true
+			t.chat, t.writing = chat, true
 			if !t.initial {
 				l.promptWrites.Add(1)
 			}
@@ -408,7 +407,7 @@ func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutc
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{
 		TurnEnded: &linkv1.TurnEnded{AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: t.number, Outcome: outcome, ErrorMessage: message},
 	}}
-	t.checkout.report(r.ctx, r.opts.Filter, event.GetTurnEnded())
+	t.chat.report(r.ctx, r.opts.Filter, event.GetTurnEnded())
 	r.mu.Lock()
 	event.GetTurnEnded().Usage = t.usage
 	event.GetTurnEnded().ObservedSelection = l.session.modelObservation()

@@ -2192,14 +2192,6 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: bool project_chat_changes_incomplete = 11;
    */
   projectChatChangesIncomplete: boolean;
-
-  /**
-   * True when the runner saw that a file or the commit of the agent's checkout changed during the
-   * turn. Another agent in the same checkout can cause it too.
-   *
-   * @generated from field: bool checkout_changed = 140;
-   */
-  checkoutChanged: boolean;
 };
 
 /**

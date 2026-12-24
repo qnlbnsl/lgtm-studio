@@ -69,10 +69,9 @@ type keeperHandoff struct {
 	// TerminalRecords is the runner's folder of the terminals' records, in which the keeper of an
 	// interactive start registers its program's terminal (interactive.go).
 	TerminalRecords string `json:",omitempty"`
-	// Git is the resolved Git program of the runner, because a keeper has no search path. The keeper
-	// compares the checkout before and after a turn with it, and a repository chat verifies its edits
-	// against the index and blobs. A global chat has none.
-	Git string `json:",omitempty"`
+	// A keeper has no search path. Only a repository chat needs the runner's
+	// resolved Git executable to verify edits against the index and blobs.
+	PromotionGit string `json:",omitempty"`
 	// Secrets are the secrets of the runner's filter when it started the keeper, so that the keeper
 	// never screens its agent's output with an empty list. They are the runner's frame 1 (issue
 	// 1876).
@@ -230,7 +229,7 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 			handoff.Launch.Sandbox != nil && handoff.Launch.Sandbox.StateFolder != root {
 			return nil, errors.New("the repository chat's state folder is invalid")
 		}
-		if !filepath.IsAbs(handoff.Git) || filepath.Clean(handoff.Git) != handoff.Git {
+		if !filepath.IsAbs(handoff.PromotionGit) || filepath.Clean(handoff.PromotionGit) != handoff.PromotionGit {
 			return nil, errors.New("the repository chat's Git path is invalid")
 		}
 	}
@@ -338,7 +337,7 @@ func (k *keeper) run() int {
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		attachmentsRoot: k.handoff.Attachments, terminalRecords: k.handoff.TerminalRecords,
 		promotionStateDir: filepath.Dir(filepath.Dir(k.handoff.JournalPath)),
-		git:               k.handoff.Git,
+		promotionGit:      k.handoff.PromotionGit,
 		keeperCheckout: withRoots(folders.ReopenReserved(k.checkout, k.handoff.Checkout, k.handoff.Branch, k.handoff.Unborn,
 			k.gitIdentity, true), k.handoff.Roots),
 		keepMarker: keepMarkerFor(k.handoff.JournalPath),

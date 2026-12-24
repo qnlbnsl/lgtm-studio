@@ -193,7 +193,6 @@ message lgtm.link.v1.TurnEnded
   9 observed_selection lgtm.v1.ModelObservedSelection
   10 project_chat_changed_paths string repeated
   11 project_chat_changes_incomplete bool
-  140 checkout_changed bool
 enum lgtm.link.v1.TurnOutcome
   0 TURN_OUTCOME_UNSPECIFIED
   1 TURN_OUTCOME_FINISHED

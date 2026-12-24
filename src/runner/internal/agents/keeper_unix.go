@@ -123,12 +123,13 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		Checkout: checkout.Path, Branch: checkout.Branch, Unborn: checkout.Unborn, Roots: roots,
 		StartupLimit: r.opts.GuardStartupLimit, RunnerWait: r.opts.KeeperClientWait, SocketDir: socketDir,
 		Checkpoints: r.opts.Checkpoint != nil, Attachments: r.attachmentsRoot(),
-		TerminalRecords: r.nativeTerminalRecords(), Git: worktreeGit(),
+		TerminalRecords: r.nativeTerminalRecords(),
 	}
 	if request.GetGlobalChat() {
-		handoff.Env, handoff.Workspace, handoff.Attachments, handoff.TerminalRecords, handoff.Git = nil, "", "", "", ""
+		handoff.Env, handoff.Workspace, handoff.Attachments, handoff.TerminalRecords = nil, "", "", ""
 	}
 	if startToolScope(request).repositoryChat {
+		handoff.PromotionGit = worktreeGit()
 		ledger, err := openPromotionLedger(r.opts.StateDir, l.agent, checkout)
 		if err != nil || ledger.recoverInterrupted(ctx) && ledger.save() != nil {
 			return nil, errPromotionEvidence

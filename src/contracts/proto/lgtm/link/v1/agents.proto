@@ -1029,9 +1029,6 @@ message TurnEnded {
   repeated string project_chat_changed_paths = 10;
   // True when observation failed or the changed path list was truncated.
   bool project_chat_changes_incomplete = 11;
-  // True when the runner saw that a file or the commit of the agent's checkout changed during the
-  // turn. Another agent in the same checkout can cause it too.
-  bool checkout_changed = 140;
 }
 
 // TurnOutcome gives the observed end of a turn.

@@ -280,7 +280,6 @@ The server gives each request for a closing report its own identifier.
 The runner keeps that identifier with the turn of the request, and it returns the identifier with the report of that turn.
 The agent neither sees the identifier nor sets it.
 The server accepts a report only for a request that is still open.
-`TurnEnded` gained `checkout_changed`, which says that a file or the commit of the agent's checkout changed during the turn.
 `AgentStarted` gained `tool_guide`, the guide to the tools that the runner gave to the session.
 `ApproveSessionSuggestion` gained `apply`, and `ListInstructionChanges` and `SaveInstructionChange` read and change the applied text.
 

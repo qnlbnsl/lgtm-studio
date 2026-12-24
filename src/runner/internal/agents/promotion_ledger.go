@@ -157,7 +157,7 @@ func (l *promotionLedger) recoverInterrupted(ctx context.Context) bool {
 }
 
 func (opts *Options) startPromotionLedger(ctx context.Context, agent string, checkout *folders.Reserved) (*promotionLedger, error) {
-	stateDir, git := opts.promotionStateDir, opts.git
+	stateDir, git := opts.promotionStateDir, opts.promotionGit
 	if opts.keeperCheckout == nil {
 		stateDir, git = opts.StateDir, worktreeGit()
 	}
