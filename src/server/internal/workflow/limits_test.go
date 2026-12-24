@@ -3,8 +3,10 @@ package workflow_test
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -19,7 +21,7 @@ func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	t.Helper()
 	prepare := func(t *testing.T, db *store.Store) {
 		workflowtest.Exec(t, db, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
-		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working')`)
+		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working', started_by_agent_id text)`)
 		workflowtest.Exec(t, db, `CREATE TABLE repositories (id text PRIMARY KEY, scratch boolean NOT NULL DEFAULT false)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_listings (scope text NOT NULL)`)
@@ -179,6 +181,7 @@ func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
 			workflowtest.Exec(t, db, "ALTER TABLE agents ADD COLUMN "+column)
 		}
 		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN lead_agent_id text")
+		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN deleted boolean NOT NULL DEFAULT false")
 		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN folder_id text")
 		workflowtest.Exec(t, db, "CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL)")
 		workflowtest.Exec(t, db, "INSERT INTO repositories (id, scratch) VALUES ('code', false), ('empty', true)")
@@ -227,12 +230,17 @@ func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
 		write(func(ctx context.Context, tx *store.Tx) error {
 			return tx.QueryRow(ctx, "SELECT id FROM workflow_runs").Scan(&run)
 		})
-		finished := func(what, runID, machineID string, want int) {
+		finished := func(what, runID, machineID string, want ...string) {
 			t.Helper()
 			write(func(ctx context.Context, tx *store.Tx) error {
-				list, err := workflow.Finished(ctx, tx, runID, machineID)
-				if err == nil && len(list) != want {
-					t.Fatalf("%s: the agents %q are finished, want %d.", what, list, want)
+				list, err := workflow.Finished(ctx, tx, runID, machineID, "")
+				if err == nil && !slices.Equal(list, want) {
+					t.Fatalf("%s: the agents %q are finished, want %q.", what, list, want)
+				}
+				for _, id := range []string{"lead", "helper", "second"} {
+					if one, err := workflow.Finished(ctx, tx, runID, machineID, id); err != nil || slices.Contains(list, id) != (len(one) == 1) {
+						t.Fatalf("%s: the agent %s alone is answered with %q, %v.", what, id, one, err)
+					}
 				}
 				return err
 			})
@@ -247,22 +255,44 @@ func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
 				return err
 			})
 		}
-		finished("The step goes on", run, "desk", 0)
+		// The lead started a helper, and the helper started a second one on another machine.
+		started := func(id, by, state, machine string) {
+			t.Helper()
+			workflowtest.Exec(t, db, "INSERT INTO agents (id, state, holds_folder, machine_id, started_by_agent_id) VALUES ($1, $2, true, $3, $4)", id, state, machine, by)
+			workflowtest.Exec(t, db, `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, assigned_at)
+SELECT $1, run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, assigned_at FROM workflow_assignments WHERE agent_id = 'lead'`, id)
+		}
+		started("helper", "lead", "idle", "desk")
+		started("second", "helper", "working", "laptop")
+		finished("The step goes on", run, "desk")
+		finished("The step goes on", "", "")
 		workflowtest.Exec(t, db, "UPDATE workflow_run_steps SET state = 'done' WHERE result = 'A reason.'")
-		finished("The step is over", "", "", 0)
-		finished("A start of the run needs the place", run, "desk", 1)
-		finished("A start on another machine needs a place", run, "laptop", 0)
+		finished("The step is over", "", "", "helper")
+		finished("A start of the run needs the place", run, "desk", "helper", "lead")
+		finished("A start on another machine needs a place", run, "laptop")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'idle' WHERE id = 'second'")
+		finished("The second helper is idle", "", "", "helper", "second")
+		finished("A start on its machine needs a place", run, "laptop", "second")
 		keeps(true)
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false, worktree_path = 'tree'")
-		finished("The run goes on", "", "", 0)
-		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'finished', ended_at = started_at")
-		workflowtest.Exec(t, db, "INSERT INTO agents (id, state, holds_folder) VALUES ('guest', 'working', true)")
-		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, assigned_at)
-SELECT 'guest', run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, assigned_at FROM workflow_assignments`)
-		finished("Another agent of the run works", "", "", 0)
-		workflowtest.Exec(t, db, "UPDATE agents SET holds_folder = false")
-		finished("Every agent of the run ended", "", "", 1)
+		finished("The run goes on", "", "")
+		workflowtest.Exec(t, db, "UPDATE projects SET deleted = true")
+		finished("The project is deleted", "", "", "lead")
 		keeps(false)
-		finished("The folder was given back", "", "", 0)
+		finished("The folder of the deleted project was given back", "", "")
+		workflowtest.Exec(t, db, "UPDATE projects SET deleted = false")
+		keeps(true)
+		workflowtest.Exec(t, db, "UPDATE workflow_run_steps SET state = 'blocked'")
+		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped', ended_at = started_at")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'idle', holds_folder = true, created_at = (SELECT started_at FROM workflow_runs)")
+		finished("The run ended", "", "", "helper", "lead", "second")
+		workflowtest.Exec(t, db, "UPDATE agents SET created_at = $1 WHERE id <> 'second'", time.Now().Add(time.Hour))
+		finished("The owner started two of the agents again", "", "", "second")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped'")
+		finished("The agents still hold their folders", "", "")
+		workflowtest.Exec(t, db, "UPDATE agents SET holds_folder = false")
+		finished("Every agent of the run ended", "", "", "lead")
+		keeps(false)
+		finished("The folder was given back", "", "")
 	})
 }

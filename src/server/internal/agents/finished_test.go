@@ -2,6 +2,8 @@ package agents
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 // The server ends a finished agent only when nothing that a stop would end is open: a request or a
@@ -21,10 +24,13 @@ func TestFinishedAgentKeepsWhatAStopWouldEnd(t *testing.T) {
 	f.withWorkflows(t)
 	lead := f.leadReport
 	storetest.Exec(t, f.observer, "UPDATE agents SET state = 'idle', active_turn = NULL WHERE id = $1", lead.agent)
+	storetest.Exec(t, f.observer, "UPDATE workflow_assignments SET step_id = 'do', attempt = 1 WHERE agent_id = $1", lead.agent)
+	storetest.Exec(t, f.observer, "INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) SELECT run_id, 'do', 1, 'done', assigned_at FROM workflow_assignments WHERE agent_id = $1", lead.agent)
+	run := storetest.Scalar[string](t, f.observer, "SELECT run_id FROM workflow_assignments WHERE agent_id = $1", lead.agent)
 	stop := func() (keeps string) {
 		t.Helper()
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) (err error) {
-			keeps, err = f.service.StopFinished(ctx, tx, lead.agent)
+			keeps, err = f.service.StopFinished(ctx, tx, lead.agent, run)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -106,4 +112,85 @@ VALUES ('agent', 'project', 'desk', 'Lead', 'claude', 1, 'idle', false, 'start',
 			t.Fatal(err)
 		}
 	})
+}
+
+// awayLink is the link to machines that are all away, so each stop is stored and waits.
+type awayLink struct{ CommandLink }
+
+func (awayLink) Presence(context.Context, machines.Querier, []string) (map[string]machines.Presence, error) {
+	return nil, nil
+}
+
+// The queue lists the finished agents in a read, and ends each of them in a later write. An agent whose
+// work is not over any more in that write goes on, and so does the folder that it needs.
+func TestStopFinishedLooksAgainOnBothDatabases(t *testing.T) {
+	t.Parallel()
+	const kept = "UPDATE agents SET state = 'stopped', holds_folder = false, branch = 'work', worktree_path = 'tree'"
+	for name, c := range map[string]struct {
+		before, between []string
+		stops           int
+	}{
+		"nothing changed":                     {stops: 1},
+		"the owner started it again":          {between: []string{"UPDATE agents SET created_at = '2030-01-01T00:00:00Z' WHERE id = 'agent'"}},
+		"it got the work of a new run":        {between: []string{"UPDATE workflow_assignments SET run_id = 'next' WHERE agent_id = 'agent'"}},
+		"nobody uses the folder":              {before: []string{kept}, stops: 1},
+		"another agent uses the folder again": {before: []string{kept}, between: []string{"UPDATE agents SET state = 'idle', holds_folder = true WHERE id = 'other'"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mapStartStores(t, func(t *testing.T, db *store.Store) {
+				service := NewService(db, nil, machines.NewRegistry(), awayLink{}, nil, nil, t.Context())
+				service.Workflows = workflow.NewService(db)
+				change := func(statements []string) {
+					t.Helper()
+					for _, statement := range statements {
+						var bytes []any
+						if strings.Contains(statement, "$1") {
+							bytes = []any{make([]byte, 32)}
+						}
+						workflowtest.Exec(t, db, statement, bytes...)
+					}
+				}
+				assignment := `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, step_id, attempt, folder_kept, assigned_at)
+VALUES ('%s', 'run', 'main', 'starter', 'global', '', 1, $1, 'do', 1, true, '2026-01-01T00:00:00Z')`
+				agent := `INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, holds_folder, start_id, run_id,
+    last_turn, last_item_number, thread_revision, state_thread_revision, role, architecture_chat, started_by_agent_id, task, created_at)
+VALUES ('%[1]s', 'project', '01930000-0000-7000-8000-000000000001', '%[1]s', 'claude', 1, '%[2]s', %[3]t, 'start-%[1]s', 'run', 1, 1, 1, 1, '%[4]s', false, %[5]s, %[6]s, '2026-01-01T00:00:00Z')`
+				change([]string{
+					"INSERT INTO machines (id, public_key, host_name, approval, state_revision, token_id) VALUES ('01930000-0000-7000-8000-000000000001', $1, 'Desk', 'waiting', 1, 'token')",
+					"INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Example', 'main', true)",
+					`INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, archived, deleted)
+VALUES ('project', 'repo', 'folder', '01930000-0000-7000-8000-000000000001', 'agent', 'Project', 'Goal', false, false)`,
+					fmt.Sprintf(agent, "agent", "idle", true, "lead", "NULL", "NULL"), fmt.Sprintf(agent, "other", "stopped", false, "builder", "'agent'", "'Do it.'"),
+					"INSERT INTO workflow_copies (sha256, body) VALUES ($1, $1)",
+					`INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at, ended_at)
+VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'),
+    ('next', 'project', 2, 'one', 'global', '', 1, $1, 'open', '2026-01-02T00:00:00Z', NULL)`,
+					"INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) VALUES ('run', 'do', 1, 'done', '2026-01-01T00:00:00Z'), ('next', 'do', 1, 'working', '2026-01-02T00:00:00Z')",
+					fmt.Sprintf(assignment, "agent"), fmt.Sprintf(assignment, "other"),
+				})
+				change(c.before)
+				var list []string
+				if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
+					list, err = workflow.Finished(ctx, tx, "", "", "")
+					return err
+				}); err != nil || !slices.Contains(list, "agent") {
+					t.Fatalf("The list of the finished agents is %q, %v.", list, err)
+				}
+				change(c.between)
+				if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+					_, err := service.StopFinished(ctx, tx, "agent", "")
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				var stops, keeping int
+				if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+					return tx.QueryRow(ctx, "SELECT count(*), count(CASE WHEN keep_checkout THEN 1 END) FROM agent_stop_intents").Scan(&stops, &keeping)
+				}); err != nil || stops != c.stops || keeping != 0 {
+					t.Fatalf("%d stops wait for the machine and %d of them keep the checkout, %v, want %d and none.", stops, keeping, err, c.stops)
+				}
+			})
+		})
+	}
 }

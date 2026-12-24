@@ -72,13 +72,13 @@ func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, _
 // the full machine refuses now. It returns why the start still waits. The caller tried the start in this
 // write and holds the lock of the machine.
 func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID string) (string, error) {
-	ids, err := workflow.Finished(ctx, tx, runID, machineID)
+	ids, err := workflow.Finished(ctx, tx, runID, machineID, "")
 	if err != nil {
 		return "", err
 	}
 	reason := workflow.MachineFull
 	for _, id := range ids {
-		if keeps, err := s.StopFinished(ctx, tx, id); err != nil {
+		if keeps, err := s.StopFinished(ctx, tx, id, runID); err != nil {
 			return "", err
 		} else if keeps != "" {
 			reason = keeps
@@ -91,13 +91,19 @@ func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID s
 // is the one point where the server ends such an agent, so anything that the agent still has to do goes
 // before the stop here. The stop leaves the folder as it is while the run goes on. After the run,
 // StopFinished gives back the folder of an agent that ended before.
-func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+//
+// The caller can have found the agent in an earlier read, so its work must still be over under the lock of
+// the machine. The run is the one whose start needs the place, or empty when nothing waits for it.
+func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID string) (string, error) {
 	machine, target, holds, err := s.lockedTarget(ctx, tx, agentID)
 	if errors.Is(err, machines.ErrNoMachine) {
 		_, err = workflow.KeepFolder(ctx, tx, agentID)
 		return "", err
 	}
 	if err != nil || target.startID == nil {
+		return "", err
+	}
+	if still, err := workflow.Finished(ctx, tx, runID, machine.ID, agentID); err != nil || len(still) == 0 {
 		return "", err
 	}
 	switch {
