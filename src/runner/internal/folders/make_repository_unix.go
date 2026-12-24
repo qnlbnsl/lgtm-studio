@@ -256,3 +256,58 @@ func RunRepositoryInit(ctx context.Context, helper string, dir *os.File) error {
 func publishStage(fd int, stagingName, name string, stage *os.File) error {
 	return publishRepository(fd, stagingName, name)
 }
+
+func createSeedFile(parent *os.File, name string) (*os.File, error) {
+	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), name), nil
+}
+
+func copySeedMetadata(ctx context.Context, source string, parent *os.File, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path := filepath.Join(source, name)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		if err := unix.Mkdirat(int(parent.Fd()), name, 0700); err != nil {
+			return err
+		}
+		child, err := seedDirectory(ctx, parent, name)
+		if err != nil {
+			return err
+		}
+		defer child.Close()
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if err := copySeedMetadata(ctx, path, child, e.Name()); err != nil {
+				return err
+			}
+		}
+		return child.Sync()
+	}
+	if !info.Mode().IsRegular() {
+		return errFolderUnreadable
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return writeSeedFile(parent, name, string(data))
+}
+
+func openCloneStage(parent int, name string) (*os.File, error) {
+	fd, err := openContainedDirectory(context.Background(), parent, name)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), name), nil
+}

@@ -291,7 +291,7 @@ Four things on these screens change what the owner sees. The owner approved them
 
 1. "Add repository" says today, for every folder, that the working tree is clean. With real data, a repository with uncommitted changes needs a second sentence.
 2. "New project" cannot start an agent before sprint 5. In sprint 4 its button is on without a lead choice, and answers that projects are not connected to this server yet, in the way the views Files and Terminal already answer in the mode of the old engine.
-3. The plus sign in the sidebar opens a dialog that follows a repository by its remote, with a sample search. With a real server it opens "Add repository" directly, until following by remote is built.
+3. The sidebar plus menu offers "Create a new repository" and "Import an existing repository". All imports use the same wizard.
 4. A server without a machine has no machine to choose. Both dialogs then show an empty choice, and their buttons are off.
 
 ### How sprint 4 is proven done
@@ -357,7 +357,7 @@ Website                      Server                          Client             
 | Call | What it does |
 |---|---|
 | `WatchProjects` | Sends every project, then each change. |
-| `CreateRepository` | Takes a machine and a name. The client makes the repository. The call returns the repository and its folder. It is a folder operation, as in sprint 4. |
+| `CreateRepository` | Takes a machine, a name and an optional setup. The runner checks or creates the folder. A completed creation returns the repository and its folder. It is a folder operation, as in sprint 4. |
 | `CreateProject` | Takes a goal, a machine, a repository, and the lead's harness, model, effort and permission level. It stores the project and its lead, starts the lead, and returns both identifiers. |
 
 `AgentService`, in `agents.proto`:
@@ -548,11 +548,39 @@ It stores one when the stop is asked, when a stream of the machine is admitted, 
 **`DescribeHarness`** carries a harness. It expires after 5 minutes. Done means that the event `HarnessDescribed` is in the buffer. Any other outcome leaves the stored description as it was.
 
 **`MakeRepository`** carries a name of letters, digits, dots, dashes and underscores, which is not `.` and not `..`. It expires after 20 seconds.
-The client makes a new folder of that name directly under the folder for repositories that the machine reported when it joined, and starts a git repository in it with the main branch `main`.
-It refuses a name that exists there, whatever it is.
+The runner uses the selected parent, the configured workspace or the repository root on that machine.
+It initializes Git with the main branch `main`.
+It refuses an existing entry unless it can verify that the same creation already produced it.
 Its operation follows the table of sprint 4, with one difference: after `interrupted` or `timed out` the folder may exist.
 The call then says that the outcome is unknown, and "New project" keeps its fields. The owner adds the folder with the dialog's existing action "Add to", if it is there.
 A report `RepositoryMade` that arrives later still completes the operation.
+
+### How the plus menu creates a repository
+
+The decision of 2026-12-21 separates repository creation from starting a project.
+In Personal, the local runner can supply the default location.
+In Connect, the machine selection identifies the runner that owns the folder.
+In both modes, the browser keeps the draft in the current tab when the machine goes offline.
+The destination check resolves the parent on that machine.
+The runner publishes the new directory with a rename that refuses to replace another entry.
+
+A clean start leaves the working tree empty.
+A boilerplate start allows a discussion with the Studio agent.
+The owner reviews the starter files and the ignore rules before the runner writes them.
+The runner writes those files before it initializes Git.
+Neither choice needs a hosting account or an add-on.
+
+The owner can also select a GitHub account, an owner and a visibility.
+The first approval creates an empty remote and links it as `origin`.
+Only a separate publication approval lets the runner commit and push the reviewed files.
+The description on GitHub includes the creation identifier so a lost response can be reconciled.
+A different remote with the requested name stops the operation.
+
+Canceling stops the browser request and checks the original operation.
+Work already dispatched can finish.
+The status shows the confirmed folder, remote, publication and Studio record.
+A retry uses the same request key and checks the local directory and the remote before continuing.
+A completed request returns the saved record.
 
 ### How the runner keeps order for one agent
 

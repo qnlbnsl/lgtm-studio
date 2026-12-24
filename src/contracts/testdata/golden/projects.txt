@@ -114,9 +114,27 @@ message lgtm.v1.ImportDiscoveryPart
 message lgtm.v1.CreateRepositoryRequest
   1 runner_id string
   2 name string
+  170 setup lgtm.v1.RepositoryCreation
+  171 check_only bool
+  172 status_only bool
+message lgtm.v1.RepositoryCreation
+  1 parent_folder string
+  2 files lgtm.v1.RepositoryCreation.FilesEntry
+  3 host string
+  4 account string
+  5 owner string
+  6 public bool
+  7 create_remote bool
+  8 publish bool
 message lgtm.v1.CreateRepositoryResponse
   1 repository lgtm.v1.Repository
   2 folder lgtm.v1.RepositoryFolder
+  170 destination string
+  171 remote_created string
+  172 published bool
+  173 pending bool
+  174 folder_created bool
+  175 publication_failed bool
 message lgtm.v1.CreateProjectRequest
   1 runner_id string
   2 repository_id string

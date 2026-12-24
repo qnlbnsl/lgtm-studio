@@ -229,7 +229,7 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
 export declare const FolderFactsSchema: GenMessage<FolderFacts>;
 
 /**
- * MakeRepository creates one empty repository directly under the configured repository root.
+ * MakeRepository checks or creates one repository directly under the selected root.
  * The command expires after 20 seconds. Done means a success or fixed refusal was buffered.
  * The server snapshots the workspace setting, or the root from fresh approved Facts when the
  * workspace is unset. Creation returns the fixed path-unusable reply when that root cannot be used.
@@ -275,6 +275,13 @@ export declare type MakeRepository = Message<"lgtm.link.v1.MakeRepository"> & {
    * @generated from field: bool use_workspace = 4;
    */
   useWorkspace: boolean;
+
+  /**
+   * Optional setup for a reviewed creation.
+   *
+   * @generated from field: lgtm.link.v1.RepositorySeed seed = 170;
+   */
+  seed?: RepositorySeed | undefined;
 };
 
 /**
@@ -284,12 +291,62 @@ export declare type MakeRepository = Message<"lgtm.link.v1.MakeRepository"> & {
 export declare const MakeRepositorySchema: GenMessage<MakeRepository>;
 
 /**
+ * The runner checks a destination without writing during a probe. It accepts an
+ * existing folder only if it can verify the exact result of this operation.
+ *
+ * @generated from message lgtm.link.v1.RepositorySeed
+ */
+export declare type RepositorySeed = Message<"lgtm.link.v1.RepositorySeed"> & {
+  /**
+   * Check the path without writing.
+   *
+   * @generated from field: bool probe = 1;
+   */
+  probe: boolean;
+
+  /**
+   * Reviewed top-level starter files.
+   *
+   * @generated from field: map<string, string> files = 2;
+   */
+  files: { [key: string]: string };
+
+  /**
+   * Credential-free GitHub destination, if requested.
+   *
+   * @generated from field: string origin = 3;
+   */
+  origin: string;
+
+  /**
+   * Explicit authorization to publish the reviewed files.
+   *
+   * @generated from field: bool publish = 4;
+   */
+  publish: boolean;
+
+  /**
+   * Seconds since the Unix epoch, fixed across retries.
+   *
+   * @generated from field: int64 commit_time = 5;
+   */
+  commitTime: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepositorySeed.
+ * Use `create(RepositorySeedSchema)` to create a new message.
+ */
+export declare const RepositorySeedSchema: GenMessage<RepositorySeed>;
+
+/**
  * RepositoryMade reports the result of a specific creation command. Under the machine lock,
  * the server checks the authenticated machine, operation and command. A mismatch is consumed
  * without changing the operation. An absent result, zero refusal or unknown refusal is invalid.
- * Success has the exact requested name and resolved path of a canonical direct child of the
+ * A clean start has the exact requested name and resolved path of a canonical direct child of the
  * stored root, with both branches main, clean true, absent first commit and origin, and
- * remote_omitted=false. Contradictory creation facts yield REPOSITORY_REFUSAL_PATH_NOT_USABLE
+ * remote_omitted=false. A seed can add files, an origin and an authorized first commit.
+ * Contradictory creation facts yield REPOSITORY_REFUSAL_PATH_NOT_USABLE
  * for the eligible operation and change no folder. Creation and manual attachment reuse the
  * machine-locked resolved-path lookup. Return the existing identifiers at that path and
  * preserve later saved facts and reservations. A fixed refusal guarantees this attempt left
@@ -342,6 +399,20 @@ export declare type RepositoryMade = Message<"lgtm.link.v1.RepositoryMade"> & {
     value: RepositoryRefusal;
     case: "refusal";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * A probe reports whether the target is free or holds this operation's result.
+   *
+   * @generated from field: bool available = 170;
+   */
+  available: boolean;
+
+  /**
+   * The folder exists, but the authorized first push did not finish.
+   *
+   * @generated from field: bool publication_failed = 171;
+   */
+  publicationFailed: boolean;
 };
 
 /**

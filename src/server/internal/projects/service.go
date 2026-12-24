@@ -46,6 +46,7 @@ type Service struct {
 	mergeNotices      MergeNotices
 	mergeTests        MergeTests
 	mergeGitHub       mergeGitHub
+	CreationHost      CreationHost
 	mergeHead         func(context.Context, string) (string, error)
 	importBlocked     func(context.Context, *store.Tx, string) error
 	importPublished   func(context.Context, *store.Tx, string, string) error

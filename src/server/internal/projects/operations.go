@@ -38,12 +38,15 @@ type folderRequest struct {
 	typedPath     string
 	targetID      *string
 	requestedName string
+	creation      *webv1.CreateRepositoryRequest
 }
 
 type folderResult struct {
 	state   string
 	reply   []byte
 	failure string
+	command string
+	remote  int64
 }
 
 // InspectFolder starts or replays an inspection of a folder on a machine.
@@ -100,6 +103,9 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 	result := folderResult{state: "open"}
 	savedID, err := s.store.WriteOnceRetained(ctx, request.receipt(key),
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			if request.creation.GetStatusOnly() {
+				return nil, errCreationAbsent
+			}
 			return s.startFolderOperation(ctx, tx, key, request)
 		},
 		func(ctx context.Context, tx *store.Tx, savedID []byte) error {
@@ -109,6 +115,9 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 		},
 	)
 	if err != nil {
+		if errors.Is(err, errCreationAbsent) {
+			return nil
+		}
 		if errors.Is(err, errRepositoryRootUnusable) {
 			return connect.NewError(connect.CodeFailedPrecondition, errRepositoryRootUnusable)
 		}
@@ -119,6 +128,9 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 			return connect.NewError(connect.CodeAlreadyExists, errRepositoryDestinationAttached)
 		}
 		return folderOperationError(err)
+	}
+	if request.creation.GetSetup() != nil {
+		return s.continueCreation(ctx, string(savedID), request.creation, result, response.(*webv1.CreateRepositoryResponse))
 	}
 	if result.state == "open" {
 		result, err = s.waitFolderOperation(ctx, string(savedID))
@@ -148,6 +160,13 @@ func (r folderRequest) receipt(key string) store.Request {
 		input = r.requestedName
 	}
 	fields := []string{r.machineID, input}
+	if setup := r.creation.GetSetup(); setup != nil {
+		plan, _ := proto.MarshalOptions{Deterministic: true}.Marshal(setup)
+		fields = append(fields, string(plan), "create")
+		if r.creation.CheckOnly {
+			fields[len(fields)-1] = "check"
+		}
+	}
 	if r.kind == "add" {
 		target := ""
 		if r.targetID != nil {
@@ -192,9 +211,25 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 	var command linkv1.Command
 	var requestedName, expectedRoot *string
 	if request.kind == "create" {
-		root, workspace, err := s.repositoryCreationRoot(ctx, tx, request.machineID, request.requestedName)
+		root, workspace := request.creation.GetSetup().GetParentFolder(), true
+		if root == "" {
+			root, workspace, err = s.repositoryCreationRoot(ctx, tx, request.machineID, request.requestedName)
+		}
 		if err != nil {
 			return nil, err
+		}
+		// The runner has a single creation slot. Reject a racing request for
+		// this destination while still holding the machine lock.
+		if request.creation.GetSetup() != nil {
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM folder_operations
+    WHERE machine_id=$1 AND expected_root=$2 AND requested_name=$3 AND kind='create' AND state='open')`,
+				request.machineID, root, request.requestedName).Scan(&taken); err != nil {
+				return nil, err
+			}
+			if taken {
+				return nil, errRepositoryDestinationAttached
+			}
 		}
 		// Make never takes a destination that is already an attached folder, so that a creation
 		// report can only describe a folder attached after the creation began (issue 2033).
@@ -214,14 +249,27 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 			OperationId: id, Path: request.typedPath, SaveCheckout: request.kind == "add",
 		}}
 	}
+	var plan []byte
+	var probe, workspace bool
+	var stamp int64
+	if setup := request.creation.GetSetup(); setup != nil {
+		stamp = time.Now().Unix()
+		plan, err = proto.Marshal(setup)
+		if err != nil {
+			return nil, err
+		}
+		probe = request.creation.CheckOnly || setup.CreateRemote
+		workspace = command.GetMakeRepository().UseWorkspace
+		command.GetMakeRepository().Seed = creationSeed(setup, request.requestedName, stamp, probe)
+	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, request.machineID, &command, folderCommandTTL)
 	if err != nil {
 		return nil, err
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO folder_operations (id, machine_id, request_key, kind, target_repository_id, command_id, state, requested_name, expected_root)
-VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8)`,
-		id, request.machineID, key, request.kind, request.targetID, commandID, requestedName, expectedRoot)
+INSERT INTO folder_operations (id, machine_id, request_key, kind, target_repository_id, command_id, state, requested_name, expected_root, creation_plan, creation_probe, creation_time, creation_workspace)
+VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9, $10, $11, $12)`,
+		id, request.machineID, key, request.kind, request.targetID, commandID, requestedName, expectedRoot, plan, probe, stamp, workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -232,8 +280,8 @@ func readFolderResult(ctx context.Context, q machines.Querier, id string) (folde
 	var result folderResult
 	// Scanning BYTEA into a byte slice copies the reply while the read transaction is open.
 	err := q.QueryRow(ctx, `
-SELECT state, reply, COALESCE(failure, '') FROM folder_operations WHERE id = $1`, id).
-		Scan(&result.state, &result.reply, &result.failure)
+SELECT state, reply, COALESCE(failure, ''), command_id, creation_remote FROM folder_operations WHERE id = $1`, id).
+		Scan(&result.state, &result.reply, &result.failure, &result.command, &result.remote)
 	return result, err
 }
 

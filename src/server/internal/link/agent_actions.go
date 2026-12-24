@@ -173,7 +173,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		return string(CommandMakeRepository), &linkv1.Command{
 			Action: &linkv1.Command_MakeRepository{MakeRepository: &linkv1.MakeRepository{
-				OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot, UseWorkspace: makeRepo.UseWorkspace,
+				Seed: makeRepo.Seed, OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot, UseWorkspace: makeRepo.UseWorkspace,
 			}},
 		}, nil
 	case *linkv1.Command_CloneRepository:

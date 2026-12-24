@@ -264,3 +264,20 @@ func installMetadata(ctx context.Context, source, parent windows.Handle, name st
 	_, err = io.Copy(file, src)
 	return errors.Join(err, file.Sync(), file.Close())
 }
+
+func createSeedFile(parent *os.File, name string) (*os.File, error) {
+	h, err := winfile.CreateAt(windows.Handle(parent.Fd()), name, windows.FILE_GENERIC_WRITE, windows.FILE_NON_DIRECTORY_FILE, nil)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), name), nil
+}
+
+func copySeedMetadata(ctx context.Context, source string, parent *os.File, name string) error {
+	src, err := openAnchoredDirectory(ctx, source)
+	if err != nil {
+		return err
+	}
+	defer closeHandle(src)
+	return installMetadata(ctx, windows.Handle(src), windows.Handle(parent.Fd()), name)
+}

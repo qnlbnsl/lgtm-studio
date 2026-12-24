@@ -1,0 +1,219 @@
+package projects
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+type CreationHost interface {
+	EnsureRepository(context.Context, *webv1.RepositoryCreation, string, string, int64, bool) (int64, error)
+	CreationToken(context.Context, *store.Tx, *webv1.RepositoryCreation, string, int64) (*linkv1.GetPushTokenResponse, error)
+}
+
+var errCreationAbsent = store.NewDomainError("No creation was started.")
+var githubLogin = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$`)
+
+func validateCreation(req *webv1.CreateRepositoryRequest) error {
+	setup := req.GetSetup()
+	if setup == nil {
+		if req.GetCheckOnly() || req.GetStatusOnly() {
+			return invalidFolderInput()
+		}
+		return nil
+	}
+	if parent := setup.ParentFolder; parent != "" && (!link.ValidCloneParent(parent, req.Name) || !link.ValidCreationRoot(parent, req.Name, true)) {
+		return invalidFolderInput()
+	}
+	if len(setup.Files) > 24 || len(setup.Files) > 0 && strings.TrimSpace(setup.Files[".gitignore"]) == "" {
+		return projectError(connect.CodeInvalidArgument, "The starter files need a .gitignore.")
+	}
+	names := map[string]bool{}
+	total := 0
+	for name, text := range setup.Files {
+		key := strings.ToLower(name)
+		total += len(text)
+		if !validRepositoryCreationName(name) || reservedRepositoryName(name) || names[key] || strings.HasPrefix(name, "-") || strings.HasPrefix(name, ".") && name != ".gitignore" || total > 32768 || strings.ContainsRune(text, 0) {
+			return projectError(connect.CodeInvalidArgument, "The starter files are invalid.")
+		}
+		names[key] = true
+	}
+	if setup.Publish && (!setup.CreateRemote || len(setup.Files) == 0) {
+		return projectError(connect.CodePermissionDenied, "Publication requires the new remote and reviewed files.")
+	}
+	if setup.CreateRemote {
+		if setup.Host != "github.com" || !githubLogin.MatchString(setup.Account) || !githubLogin.MatchString(setup.Owner) || strings.HasSuffix(strings.ToLower(req.Name), ".git") || len(req.Name) > 100 {
+			return invalidFolderInput()
+		}
+	} else if setup.Host != "" || setup.Account != "" || setup.Owner != "" || setup.Public {
+		return projectError(connect.CodePermissionDenied, "Creating a remote requires permission.")
+	}
+	return nil
+}
+
+func creationSeed(setup *webv1.RepositoryCreation, name string, stamp int64, probe bool) *linkv1.RepositorySeed {
+	seed := &linkv1.RepositorySeed{Files: setup.Files, Probe: probe, Publish: setup.Publish, CommitTime: stamp}
+	if setup.CreateRemote {
+		seed.Origin = "https://github.com/" + setup.Owner + "/" + name + ".git"
+	}
+	return seed
+}
+
+// Keep the original operation, root, runner, commit time and approval. Only
+// replace the command that completed. Two callers may observe the same probe.
+func (s *Service) repeatCreation(ctx context.Context, id string, req *webv1.CreateRepositoryRequest, previous folderResult, remote int64, probe bool) error {
+	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		m, err := s.registry.Lock(ctx, tx, req.RunnerId)
+		if err != nil {
+			return err
+		}
+		var current, root, state string
+		var stamp int64
+		var workspace bool
+		err = tx.QueryRow(ctx, "SELECT command_id,expected_root,creation_time,creation_workspace,state FROM folder_operations WHERE id=$1 AND machine_id=$2 FOR UPDATE", id, req.RunnerId).Scan(&current, &root, &stamp, &workspace, &state)
+		if err != nil || current != previous.command || state != previous.state {
+			return err
+		}
+		if m.Approval != machines.ApprovalApproved || !m.RunsAgents {
+			return errFolderMachineUnavailable
+		}
+		presence, err := s.commands.Presence(ctx, tx, []string{req.RunnerId})
+		if err != nil {
+			return err
+		}
+		if !presence[req.RunnerId].Held {
+			return errFolderMachineUnavailable
+		}
+		command := &linkv1.MakeRepository{OperationId: id, Name: req.Name, ExpectedRoot: root, UseWorkspace: workspace, Seed: creationSeed(req.Setup, req.Name, stamp, probe)}
+		next, err := s.commands.EnqueueCommand(ctx, tx, req.RunnerId, &linkv1.Command{Action: &linkv1.Command_MakeRepository{MakeRepository: command}}, folderCommandTTL)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE folder_operations SET command_id=$2,state='open',failure=NULL,reply=NULL,
+   creation_probe=$3,creation_remote=$4,retention_started_at=NULL,deferred_outcome=NULL WHERE id=$1`, id, next, probe, remote)
+		return err
+	})
+}
+
+func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.CreateRepositoryRequest, result folderResult, out *webv1.CreateRepositoryResponse) error {
+	setup := req.Setup
+	slug := setup.Owner + "/" + req.Name
+	// Only a replay has an observed command. A new hosted operation already
+	// starts with a read-only command, so it does not need a second probe.
+	replay := result.command != ""
+	if result.state == "open" {
+		var err error
+		result, err = s.waitFolderOperation(ctx, id)
+		if err != nil {
+			return folderOperationError(err)
+		}
+	}
+	readReply := func() error {
+		if result.state == "succeeded" && proto.Unmarshal(result.reply, out) != nil {
+			return projectError(connect.CodeInternal, messageProjectInternal)
+		}
+		return nil
+	}
+	if err := readReply(); err != nil || out.Repository != nil {
+		return err
+	}
+
+	// An unknown result can hide a published folder. A status request may
+	// inspect it, but must never create a local folder, remote or commit.
+	inspect := replay && !req.StatusOnly && !req.CheckOnly && (result.state == "succeeded" ||
+		result.failure == "not_taken" || result.failure == "repository_initialization_failed")
+	if inspect || result.state == "unknown" && (replay || req.StatusOnly) {
+		err := s.repeatCreation(ctx, id, req, result, result.remote, true)
+		if err == nil {
+			var probed folderResult
+			probed, err = s.waitFolderOperation(ctx, id)
+			if err == nil {
+				result = probed
+				if err := readReply(); err != nil || out.Repository != nil {
+					return err
+				}
+			}
+		}
+		if err != nil {
+			if !req.StatusOnly {
+				return folderOperationError(err)
+			}
+			out.Pending = true
+		}
+	}
+	if out.PublicationFailed {
+		return nil
+	}
+	if result.remote > 0 {
+		out.RemoteCreated = slug
+	}
+	if req.StatusOnly {
+		if setup.CreateRemote && result.remote == 0 && s.CreationHost != nil {
+			found, err := s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, 0, true)
+			if err != nil {
+				return err
+			}
+			if found != 0 {
+				out.RemoteCreated = slug
+			}
+		}
+		out.Pending = out.Pending || result.state == "unknown"
+		return nil
+	}
+	if result.state != "succeeded" {
+		return storedFolderFailure(result.failure)
+	}
+	remote := result.remote
+	if setup.CreateRemote {
+		if s.CreationHost == nil {
+			return projectError(connect.CodeUnavailable, "GitHub is unavailable.")
+		}
+		var err error
+		remote, err = s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, remote, req.CheckOnly)
+		if err != nil {
+			return err
+		}
+	}
+	if req.CheckOnly {
+		return nil
+	}
+	if err := s.repeatCreation(ctx, id, req, result, remote, false); err != nil {
+		return folderOperationError(err)
+	}
+	var err error
+	result, err = s.waitFolderOperation(ctx, id)
+	if err != nil {
+		return folderOperationError(err)
+	}
+	if result.state != "succeeded" {
+		return storedFolderFailure(result.failure)
+	}
+	return readReply()
+}
+
+// CreationToken ties the user's separate publication approval to the current
+// stream, the selected runner and the one unexpired creation command.
+func (s *Service) CreationToken(ctx context.Context, tx *store.Tx, machine, id string) (*linkv1.GetPushTokenResponse, error) {
+	var plan []byte
+	var name string
+	var remote int64
+	err := tx.QueryRow(ctx, `SELECT o.creation_plan,o.requested_name,o.creation_remote FROM folder_operations o
+ JOIN link_commands c ON c.id=o.command_id AND c.machine_id=o.machine_id
+ JOIN link_connections l ON l.machine_id=c.machine_id AND l.stream_id=c.sent_stream_id
+ WHERE o.id=$1 AND o.machine_id=$2 AND o.state='open' AND o.kind='create' AND NOT o.creation_probe
+ AND c.action='make_repository' AND c.dispatched AND c.outcome IS NULL AND c.staged_outcome IS NULL AND c.expires_at>clock_timestamp()`, id, machine).Scan(&plan, &name, &remote)
+	var setup webv1.RepositoryCreation
+	if err != nil || s.CreationHost == nil || proto.Unmarshal(plan, &setup) != nil || !setup.Publish || !setup.CreateRemote || remote <= 0 {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("There is no authorized publication for this operation."))
+	}
+	return s.CreationHost.CreationToken(ctx, tx, &setup, name, remote)
+}

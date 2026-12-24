@@ -1,4 +1,5 @@
 import { create, toJson, type MessageInitShape } from '@bufbuild/protobuf';
+import { ConnectionService } from '@lgtm/api/connections';
 import { RunnerSchema, RunnerState, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import {
   AddRepositoryResponseSchema, InspectFolderResponseSchema, ProjectService, RepositoryFolderSchema,
@@ -51,7 +52,7 @@ const entryTest = test.extend<{ rig: Rig }>({
     try {
       const server = await serveRepositorySession({
         pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'entry', registry: sessionRegistry(),
-        controlled: { services: [ProjectService.typeName], machines: machines.read, repositories: repositories.read },
+        controlled: { services: [ProjectService.typeName, ConnectionService.typeName], machines: machines.read, repositories: repositories.read },
       });
       try {
         await use({ web: web.origin, origin: server.origin, machines, repositories });
@@ -249,7 +250,8 @@ entryTest('add uses the sidebar or the opening machine', async ({ page, rig }) =
   await openNavigation(page);
   await expect(plus(page)).toHaveAttribute('data-tip', 'Add a repository');
   await plus(page).click();
-  await expect(form, 'The advertising server opens Add repository directly from the sidebar.').toBeVisible();
+  await page.getByRole('menuitem', { name: 'Import an existing repository' }).click();
+  await expect(form, 'Import opens the existing Add repository dialog.').toBeVisible();
   await expect(chooser).toHaveValue(first.id);
   await expect(chooser.getByRole('option', { name: waiting.name })).toHaveCount(0);
   await chooser.selectOption(second.id);
@@ -336,3 +338,143 @@ for (const [name, initial] of [['zero machines', []], ['offline-only machines', 
     await expectCalls(page, trace);
   });
 }
+
+const creationURL = '/' + ProjectService.typeName + '/' + ProjectService.method.createRepository.name;
+async function openCreation(page: Page) {
+  await openNavigation(page);
+  await plus(page).click();
+  await expect(page.getByRole('menuitem', { name: 'Import an existing repository' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Create a new repository' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create a new repository' });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  return dialog;
+}
+
+for (const starter of [false, true]) {
+  entryTest('Plus menu creates ' + (starter ? 'reviewed boilerplate' : 'an empty repository'), async ({ page, rig }) => {
+    await visit(page, rig, '/home', fleet);
+    const form = await openCreation(page);
+    const calls: { runnerId: string; name: string; checkOnly?: boolean; setup: { parentFolder: string; files?: Record<string, string> } }[] = [];
+    const destination = '/source/demo';
+    await page.route(rig.origin + creationURL, route => {
+      const body = route.request().postDataJSON();
+      calls.push(body);
+      return route.fulfill({ json: body.checkOnly ? { destination } : {
+        destination, folderCreated: true, folder: { id: 'new-folder', runnerId: second.id, resolvedPath: destination },
+        repository: { id: 'new-repository', name: 'demo' },
+      } });
+    });
+    await form.getByLabel('Repository name').fill('demo');
+    await machineChoice(form, 'Machine').selectOption(second.id);
+    await form.getByLabel('Parent folder').fill('/source');
+    if (starter) {
+      await form.getByLabel('Start with boilerplate').check();
+      await form.getByLabel('What are you building?').fill('A Python calculator');
+      await form.getByRole('combobox', { name: 'Starter', ...exact }).selectOption('python');
+      await expect(form.getByText('main.py', exact)).toBeVisible();
+      await form.getByText('.gitignore', exact).click();
+      await expect(form.getByLabel('.gitignore')).toHaveValue(/__pycache__/);
+      await form.getByText('main.py', exact).click();
+      await form.getByLabel('main.py', exact).fill('print(2 + 2)');
+    } else {
+      await expect(form.getByLabel('Start clean')).toBeChecked();
+      await expect(form.getByText('Files to create')).toHaveCount(0);
+    }
+    expect(calls).toHaveLength(0);
+    await form.getByRole('button', { name: 'Check destination' }).click();
+    await expect(form.getByText(destination)).toBeVisible();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.checkOnly).toBe(true);
+    await form.getByRole('button', { name: 'Create repository', ...exact }).click();
+    await expect(form.getByText('Saved in Studio')).toBeVisible();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ name: 'demo', runnerId: second.id, setup: { parentFolder: '/source' } });
+    expect(calls[1]?.setup).toEqual(calls[0]?.setup);
+    if (starter) expect(calls[1]?.setup.files).toMatchObject({ 'main.py': 'print(2 + 2)', 'README.md': expect.stringContaining('calculator') });
+    else expect(calls[1]?.setup.files ?? {}).toEqual({});
+  });
+}
+
+entryTest('An offline creation draft stays on the chosen machine after reopening', async ({ page, rig }) => {
+  await visit(page, rig, '/home', fleet);
+  const form = await openCreation(page);
+  await machineChoice(form, 'Machine').selectOption(second.id);
+  await form.getByLabel('Repository name').fill('my-draft');
+  await form.getByLabel('Parent folder').fill('/kept');
+  rig.machines.attempts[0]!.send({ change: { case: 'saved', value: machine(second.id, second.name, RunnerState.OFFLINE) }, position: { value: 2n } });
+  await expect(form.getByText(/Draft saved/)).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Check destination' })).toBeDisabled();
+  await form.getByRole('button', { name: 'Close', ...exact }).click();
+  await openCreation(page);
+  await expect(machineChoice(form, 'Machine')).toHaveValue(second.id);
+  await expect(form.getByLabel('Repository name')).toHaveValue('my-draft');
+  await expect(form.getByLabel('Parent folder')).toHaveValue('/kept');
+});
+
+entryTest('Cancel shows a completed folder without starting another creation', async ({ page, rig }) => {
+  await visit(page, rig, '/home', fleet);
+  const form = await openCreation(page);
+  let started = '';
+  let observed = '';
+  await page.route(rig.origin + creationURL, async route => {
+    const body = route.request().postDataJSON();
+    const key = route.request().headers()['lgtm-request-key']!;
+    const destination = '/source/partial';
+    if (body.checkOnly) return route.fulfill({ json: { destination } });
+    if (body.statusOnly) {
+      observed = key;
+      return route.fulfill({ json: { destination, folderCreated: true } });
+    }
+    started = key;
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    await route.abort().catch(() => {});
+  });
+  await form.getByLabel('Repository name').fill('partial');
+  await form.getByRole('button', { name: 'Check destination' }).click();
+  await form.getByRole('button', { name: 'Create repository', ...exact }).click();
+  await expect.poll(() => started).toBeTruthy();
+  await cancel(form).click();
+  const stopped = page.getByRole('dialog', { name: 'Creation canceled' });
+  await expect(stopped.getByText('Folder created · /source/partial')).toBeVisible();
+  expect(observed).toBe(started);
+  await expect(stopped.getByRole('button', { name: 'Retry' })).toBeVisible();
+});
+
+entryTest('A GitHub destination keeps publication separate and pins the checked parent', async ({ page, rig }) => {
+  await visit(page, rig, '/home', fleet);
+  const form = await openCreation(page);
+  await page.route(rig.origin + '/' + ConnectionService.typeName + '/' + ConnectionService.method.listGitHubAccounts.name,
+    route => route.fulfill({ json: { accounts: [{ login: 'Octo' }] } }));
+  let sent: unknown;
+  await page.route(rig.origin + creationURL, route => {
+    const body = route.request().postDataJSON();
+    const destination = '/checked/hosted';
+    if (body.checkOnly) return route.fulfill({ json: { destination } });
+    sent = body.setup;
+    return route.fulfill({ json: { destination, folderCreated: true, remoteCreated: 'Team/hosted',
+      folder: { runnerId: body.runnerId }, repository: { id: 'hosted', name: 'hosted' } } });
+  });
+  await form.getByLabel('Repository name').fill('hosted');
+  await form.getByLabel('Start with boilerplate').check();
+  await form.getByLabel('What are you building?').fill('A page');
+  await form.getByRole('combobox', { name: 'Host', ...exact }).selectOption('github.com');
+  await page.clock.runFor(80);
+  await form.getByRole('combobox', { name: 'GitHub account' }).selectOption('Octo');
+  await form.getByLabel('Owner or organization').fill('Team');
+  const remote = form.getByLabel('Create the remote repository');
+  const publish = form.getByLabel('Commit and publish');
+  await expect(publish).toBeDisabled();
+  await remote.check();
+  await publish.check();
+  await form.getByRole('combobox', { name: 'Visibility' }).selectOption('public');
+  await expect(publish).not.toBeChecked();
+  await expect(remote).not.toBeChecked();
+  await remote.check();
+  await form.getByRole('button', { name: 'Check destination' }).click();
+  await expect(form.getByLabel('Parent folder')).toHaveValue('/checked');
+  await form.getByRole('button', { name: 'Create repository', ...exact }).click();
+  await expect(form.getByText('Remote created · Team/hosted')).toBeVisible();
+  expect(sent).toMatchObject({ host: 'github.com', account: 'Octo', owner: 'Team', public: true, createRemote: true, parentFolder: '/checked' });
+  expect(sent).not.toMatchObject({ publish: true });
+});

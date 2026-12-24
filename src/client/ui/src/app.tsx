@@ -4,6 +4,7 @@ import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
 import { ChatsPage, chatStatus } from './screens/scoped-chat';
 import { VoiceHost } from './screens/lead-voice';
+import './screens/create-repository';
 import { GlobalChat } from './screens/global-chat';
 import { ModelsPage } from './screens/model-defaults';
 import { connectionWord } from './live/startup';
@@ -396,9 +397,11 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         <button type="button" class="icon-btn sm" aria-pressed={s.prefs.onlyNeedingYou} aria-label={tx('app.sidebar.only_projects_needing_you')} data-tip={tx('app.sidebar.only_projects_needing_you')} data-tip-side="left" onClick={() => update((st) => { st.prefs.onlyNeedingYou = !st.prefs.onlyNeedingYou; })}>
           <Icon name="filter" size={13} />
         </button>
-        <button type="button" class="icon-btn sm" aria-label={tx('app.sidebar.add_a_repository')} data-tip={tx('app.sidebar.add_a_repository')} data-tip-side="left" onClick={() => act.openDialog({ type: 'add-repository' })}>
-            <Icon name="plus" size={14} />
-          </button>
+        <Menu class="icon-btn sm" label={tx('app.sidebar.add_a_repository')} tip={tx('app.sidebar.add_a_repository')}
+          trigger={<Icon name="plus" size={14} />} width={270} items={[
+            { icon: 'plus', label: tx('creation.title'), onSelect: () => act.openDialog({ type: 'create-repository' }) },
+            { icon: 'folder-git-2', label: tx('creation.import'), onSelect: () => act.openDialog({ type: 'add-repository' }) },
+          ]} />
       </div>
       <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} activity={activity} /></nav>
     </div>

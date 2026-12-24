@@ -201,6 +201,13 @@ export declare type GetPushTokenRequest = Message<"lgtm.link.v1.GetPushTokenRequ
    * @generated from field: string clone_operation_id = 4;
    */
   cloneOperationId: string;
+
+  /**
+   * Only a dispatched MakeRepository with explicit publication permission.
+   *
+   * @generated from field: string creation_operation_id = 170;
+   */
+  creationOperationId: string;
 };
 
 /**

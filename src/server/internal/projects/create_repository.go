@@ -67,10 +67,13 @@ type repositoryRootReader interface {
 
 // CreateRepository starts or replays a keyed repository creation on a machine.
 func (s *Service) CreateRepository(ctx context.Context, req *connect.Request[webv1.CreateRepositoryRequest]) (*connect.Response[webv1.CreateRepositoryResponse], error) {
+	if err := validateCreation(req.Msg); err != nil {
+		return nil, err
+	}
 	var response webv1.CreateRepositoryResponse
 	if err := s.runFolderOperation(ctx, req.Header(), folderRequest{
 		kind: "create", procedure: lgtmv1connect.ProjectServiceCreateRepositoryProcedure,
-		machineID: req.Msg.GetRunnerId(), requestedName: req.Msg.GetName(),
+		machineID: req.Msg.GetRunnerId(), requestedName: req.Msg.GetName(), creation: req.Msg,
 	}, &response); err != nil {
 		return nil, err
 	}

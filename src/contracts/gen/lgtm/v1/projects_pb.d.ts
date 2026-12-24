@@ -1102,6 +1102,27 @@ export declare type CreateRepositoryRequest = Message<"lgtm.v1.CreateRepositoryR
    * @generated from field: string name = 2;
    */
   name: string;
+
+  /**
+   * The shared setup of the two choices in the plus menu.
+   *
+   * @generated from field: lgtm.v1.RepositoryCreation setup = 170;
+   */
+  setup?: RepositoryCreation | undefined;
+
+  /**
+   * Check availability without creating anything.
+   *
+   * @generated from field: bool check_only = 171;
+   */
+  checkOnly: boolean;
+
+  /**
+   * Read the outcome of the original key without advancing it.
+   *
+   * @generated from field: bool status_only = 172;
+   */
+  statusOnly: boolean;
 };
 
 /**
@@ -1109,6 +1130,63 @@ export declare type CreateRepositoryRequest = Message<"lgtm.v1.CreateRepositoryR
  * Use `create(CreateRepositoryRequestSchema)` to create a new message.
  */
 export declare const CreateRepositoryRequestSchema: GenMessage<CreateRepositoryRequest>;
+
+/**
+ * RepositoryCreation describes the reviewed files and the optional GitHub destination.
+ *
+ * @generated from message lgtm.v1.RepositoryCreation
+ */
+export declare type RepositoryCreation = Message<"lgtm.v1.RepositoryCreation"> & {
+  /**
+   * Empty selects the workspace or configured root of this runner.
+   *
+   * @generated from field: string parent_folder = 1;
+   */
+  parentFolder: string;
+
+  /**
+   * Top-level text files, including .gitignore. Empty means start clean.
+   *
+   * @generated from field: map<string, string> files = 2;
+   */
+  files: { [key: string]: string };
+
+  /**
+   * @generated from field: string host = 3;
+   */
+  host: string;
+
+  /**
+   * @generated from field: string account = 4;
+   */
+  account: string;
+
+  /**
+   * @generated from field: string owner = 5;
+   */
+  owner: string;
+
+  /**
+   * @generated from field: bool public = 6;
+   */
+  public: boolean;
+
+  /**
+   * @generated from field: bool create_remote = 7;
+   */
+  createRemote: boolean;
+
+  /**
+   * @generated from field: bool publish = 8;
+   */
+  publish: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.RepositoryCreation.
+ * Use `create(RepositoryCreationSchema)` to create a new message.
+ */
+export declare const RepositoryCreationSchema: GenMessage<RepositoryCreation>;
 
 /**
  * CreateRepositoryResponse returns the saved repository and the folder for this operation.
@@ -1130,6 +1208,40 @@ export declare type CreateRepositoryResponse = Message<"lgtm.v1.CreateRepository
    * @generated from field: lgtm.v1.RepositoryFolder folder = 2;
    */
   folder?: RepositoryFolder | undefined;
+
+  /**
+   * The path checked by the runner.
+   *
+   * @generated from field: string destination = 170;
+   */
+  destination: string;
+
+  /**
+   * The confirmed GitHub owner and name.
+   *
+   * @generated from field: string remote_created = 171;
+   */
+  remoteCreated: string;
+
+  /**
+   * @generated from field: bool published = 172;
+   */
+  published: boolean;
+
+  /**
+   * @generated from field: bool pending = 173;
+   */
+  pending: boolean;
+
+  /**
+   * @generated from field: bool folder_created = 174;
+   */
+  folderCreated: boolean;
+
+  /**
+   * @generated from field: bool publication_failed = 175;
+   */
+  publicationFailed: boolean;
 };
 
 /**
@@ -3303,8 +3415,11 @@ export declare const ProjectService: GenService<{
    * Creation operates locally and refuses an existing entry. The new checkout must
    * be the saved root's canonical direct child at the requested name. The report must
    * match the machine, operation and command. A report with mismatched identifiers
-   * leaves the operation as it was. Success reports both branches as main, a clean
-   * checkout, no first commit or origin, and remote_omitted set to false.
+   * leaves the operation as it was. A clean start reports both branches as main, a clean
+   * checkout, no first commit or origin, and remote_omitted set to false. A reviewed setup can
+   * include starter files and an origin. Only a separately authorized publication makes
+   * a first commit. A check never registers the repository. An interrupted setup retries
+   * with the same key and verifies the original destination and remote before resuming.
    * A correlated but contradictory success produces the path-unusable refusal and
    * changes no folder. A fixed runner refusal means the attempt left no usable new folder.
    * Creation and manual attachment use the same machine-locked resolved-path lookup.

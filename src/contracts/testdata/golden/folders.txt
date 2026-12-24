@@ -40,11 +40,20 @@ message lgtm.link.v1.MakeRepository
   2 name string
   3 expected_root string
   4 use_workspace bool
+  170 seed lgtm.link.v1.RepositorySeed
+message lgtm.link.v1.RepositorySeed
+  1 probe bool
+  2 files lgtm.link.v1.RepositorySeed.FilesEntry
+  3 origin string
+  4 publish bool
+  5 commit_time int64
 message lgtm.link.v1.RepositoryMade
   1 operation_id string
   2 command_id string
   3 facts lgtm.link.v1.FolderFacts oneof=result
   4 refusal lgtm.link.v1.RepositoryRefusal oneof=result
+  170 available bool
+  171 publication_failed bool
 enum lgtm.link.v1.RepositoryRefusal
   0 REPOSITORY_REFUSAL_UNSPECIFIED
   1 REPOSITORY_REFUSAL_NAME_EXISTS
