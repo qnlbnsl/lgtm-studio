@@ -331,7 +331,12 @@ func allowedCreationParent(ctx context.Context, root, state string) bool {
 	defer func() { dir.Close() }()
 	outside := func() bool {
 		var stat folderStat
-		return errors.Is(statAt(int(dir.Fd()), ".git", &stat, noFollow), os.ErrNotExist)
+		err := statAt(int(dir.Fd()), ".git", &stat, noFollow)
+		if err == nil && stat.Mode&modeMask == directoryMode {
+			// A folder with this name is a repository for Git only when it has a HEAD.
+			err = statAt(int(dir.Fd()), ".git/HEAD", &stat, noFollow)
+		}
+		return errors.Is(err, os.ErrNotExist)
 	}
 	for name := range strings.SplitSeq(strings.TrimPrefix(root, volume), string(filepath.Separator)) {
 		if name == "" {

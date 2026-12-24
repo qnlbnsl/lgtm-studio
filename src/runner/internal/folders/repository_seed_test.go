@@ -124,3 +124,35 @@ func TestReviewedNestedFiles(t *testing.T) {
 		}
 	}
 }
+
+// Git takes a .git folder without a HEAD for no repository, so it does not stand in the way of a new one.
+func TestCreationParentBelowAnEmptyGitFolder(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, git := filepath.Join(root, "projects"), filepath.Join(root, ".git")
+	for _, dir := range []string{parent, git} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !allowedCreationParent(t.Context(), parent, "") {
+		t.Error("an empty .git folder refused the parent")
+	}
+	if err := os.WriteFile(filepath.Join(git, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if allowedCreationParent(t.Context(), parent, "") {
+		t.Error("a parent inside a repository was accepted")
+	}
+	if err := os.RemoveAll(git); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(git, []byte("gitdir: /elsewhere\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if allowedCreationParent(t.Context(), parent, "") {
+		t.Error("a parent inside a linked worktree was accepted")
+	}
+}
