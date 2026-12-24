@@ -1418,6 +1418,7 @@
   "browser.browser_page.name_failed_to_start": "{name} errored while starting",
   "browser.browser_page.name_is_not_running": "{name} is not running",
   "browser.browser_page.name_of_name_2": "{name} of {name_2}",
+  "browser.browser_page.new_tab_blocked": "The browser blocked the new tab.",
   "browser.browser_page.no_previews": "No previews",
   "browser.browser_page.open_in_a_new_tab": "Open in a new tab",
   "browser.browser_page.pick_an_element": "Pick an element",

@@ -325,11 +325,20 @@ export declare type OpenPreviewRequest = Message<"lgtm.v1.OpenPreviewRequest"> &
   id: string;
 
   /**
-   * A visible viewer renews its own frame without changing the page address.
+   * A viewer renews its own frame without changing the page address.
    *
    * @generated from field: string frame_id = 120;
    */
   frameId: string;
+
+  /**
+   * A new frame for the bare page in a tab of its own. An open socket keeps it, and a release only
+   * offers its port to the next viewer, because a browser also reports a live tab as closed after
+   * it visits an isolated page.
+   *
+   * @generated from field: bool own_tab = 180;
+   */
+  ownTab: boolean;
 };
 
 /**

@@ -66,14 +66,14 @@ func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now ti
 				http.Error(w, "This frame has reached its preview socket limit.", http.StatusTooManyRequests)
 				return
 			}
-			// A socket consumes a slot until its handler returns. A visible
-			// Studio tab renews the frame independently of socket activity.
+			// A socket consumes a slot until its handler returns. Only a page in
+			// a tab of its own lives by its socket.
 			f.sockets++
 			f.mu.Unlock()
 			defer func() {
 				f.mu.Lock()
 				f.sockets--
-				if f.internal {
+				if f.ownTab {
 					f.deadline = l.options.Now().Add(l.options.PreviewIdle)
 				}
 				f.mu.Unlock()

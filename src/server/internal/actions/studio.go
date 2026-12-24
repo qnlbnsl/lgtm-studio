@@ -357,6 +357,11 @@ func (p *studioPass) deliverStudio(ctx context.Context, d studioDelivery) error 
 			return err
 		})
 	}
+	if commit == "" && offline {
+		// The stream of machine calls can come back without a new admission,
+		// so this wait stays near a minute.
+		d.Attempts = min(d.Attempts, 5)
+	}
 	return p.pause(ctx, d, commit == "" || !offline || p.remaining < remaining)
 }
 

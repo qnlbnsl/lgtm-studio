@@ -410,6 +410,20 @@ func checkOfflineTask(f *fixture, machine string) {
 	if z.calls != 4 || f.deliveryCount(pendingCount+" WHERE attempts=4") != 1 {
 		t.Errorf("expected four main branch reads after 30 seconds, got %d", z.calls)
 	}
+	// The stream of machine calls can return without a new admission, so
+	// even a long wait looks again about once a minute.
+	for range 60 {
+		f.step(f.part.studioPass().deliverPending(t.Context()))
+		f.now = f.now.Add(time.Minute)
+	}
+	calls := z.calls
+	for range 70 {
+		f.step(f.part.studioPass().deliverPending(t.Context()))
+		f.now = f.now.Add(time.Second)
+	}
+	if z.calls == calls {
+		t.Error("a long wait did not look again for more than a minute")
+	}
 	z.offline = nil
 	f.step(f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		return f.part.admitActions(ctx, tx, link.Admission{MachineID: machine})

@@ -8,6 +8,7 @@ import { PreviewService } from '@lgtm/api/preview';
 import { Icon, cx, href, store, swap, uid } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
+import { openPreviewTab } from '../server/preview-tabs';
 import { machineRoles } from '../server/tests';
 import { offers, type Api } from '../server/api';
 import { actionOptions, requestKey } from '../server/agent-actions';
@@ -149,6 +150,7 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
   const scale = size.w ? Math.min(1, (room.w - 32) / size.w, (room.h - 32) / size.h) : 1;
 
   const start = () => { if (cur) void startPreview(scope, cur.id).catch((e) => { if (current()) act.toast(server.reason(e), 'error'); }); };
+  const openTab = () => { if (cur && scope) void openPreviewTab(scope, cur.id).catch((e) => { if (current()) act.toast(server.reason(e), 'error'); }); };
   const stop = () => { if (cur) void stopPreview(scope, cur.id).catch((e) => { if (current()) act.toast(server.reason(e), 'error'); }); };
 
   if (error && !list) return <div class="bw"><div class="bw-none"><Icon name="triangle-alert" size={20} class="error-text" /><strong>{error}</strong></div></div>;
@@ -177,9 +179,9 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
           {SIZES.map((x) => <button key={x.id} type="button" aria-pressed={size.id === x.id} data-tip={x.w ? `${x.w} × ${x.h}` : undefined} onClick={() => show(cur.id, x.id)}>{x.label}</button>)}
         </div>
         <button type="button" class="icon-btn" aria-label={t('browser.browser_page.reload')} data-tip={t('browser.browser_page.reload')} onClick={() => setTurn(turn + 1)}><Icon name="refresh-cw" size={14} /></button>
-        {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={href(`${placePath(project)}/design/previews?show=${encodeURIComponent(cur.id)}`)} target="_blank" rel="noopener noreferrer" aria-label={t('browser.browser_page.open_in_a_new_tab')} data-tip={t('browser.browser_page.open_in_a_new_tab')} data-tip-side="left">
+        {frame && !frame.url.startsWith('data:') && <button type="button" class="icon-btn" aria-label={t('browser.browser_page.open_in_a_new_tab')} data-tip={t('browser.browser_page.open_in_a_new_tab')} data-tip-side="left" onClick={openTab}>
           <Icon name="external-link" size={14} />
-        </a>}
+        </button>}
         <button type="button" class="btn sm" onClick={stop}><Icon name="square" size={12} />{t('browser.browser_page.stop')}</button>
       </>}
     </div>

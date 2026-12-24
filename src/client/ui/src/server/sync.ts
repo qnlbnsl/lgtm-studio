@@ -733,9 +733,9 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
   })();
   return () => stop.abort();
 }
-export async function openPreview(scope: SessionScope, id: string, frameId = ''): Promise<PreviewFrame> {
+export async function openPreview(scope: SessionScope, id: string, frameId = '', ownTab = false): Promise<PreviewFrame> {
   scope.signal.throwIfAborted();
-  const { frame } = await scope.clients.previews.openPreview({ id, frameId }, { signal: scope.signal });
+  const { frame } = await scope.clients.previews.openPreview({ id, frameId, ownTab }, { signal: scope.signal });
   scope.signal.throwIfAborted();
   if (!frame) throw new Error(t('server.sync.labels.the_server_gave_no_address_for_the'));
   return { id: frame.id, url: onServer(frame.url, scope.url), expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };

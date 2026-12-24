@@ -147,8 +147,12 @@ message StopPreviewResponse {}
 
 message OpenPreviewRequest {
   string id = 1;
-  // A visible viewer renews its own frame without changing the page address.
+  // A viewer renews its own frame without changing the page address.
   string frame_id = 120;
+  // A new frame for the bare page in a tab of its own. An open socket keeps it, and a release only
+  // offers its port to the next viewer, because a browser also reports a live tab as closed after
+  // it visits an isolated page.
+  bool own_tab = 180;
 }
 
 message OpenPreviewResponse {
