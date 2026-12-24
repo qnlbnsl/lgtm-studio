@@ -29,6 +29,8 @@
 .ts-result .wf-log.ts-output { grid-column: 1 / -1; margin: 4px 0 0; }
 .ts-item { min-width: 0; overflow-wrap: anywhere; }
 .wf-log.ts-output, .wf-log.ts-definition { margin-left: 0; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ts-all { min-width: 0; }
+.ts-all > :not(summary) { margin-top: var(--space-3); }
 .ts-none { padding: var(--space-2) 0; }
 
 /* ---- the Tests view of a repository ------------------------------------------------------- */

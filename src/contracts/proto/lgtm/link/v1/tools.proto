@@ -458,7 +458,8 @@ message StartWorkerRequest {
   string paired_assignment_id = 16;
   // The exact reviewed subject.
   string reviewed_subject_id = 17;
-  // The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+  // The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+  // named harness, model or effort.
   optional string user_model_grant_id = 18;
   // An explicit boundary that permits inspection and forbids code changes.
   bool read_only_boundary = 19;
@@ -1279,6 +1280,10 @@ message FinishTaskRequest {
   // The tree of the checkout that the runner packed for the finish. The runner fills it, never the
   // agent. Stage 2, part 11.
   optional string tree_id = 10;
+  // The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+  // agent. It is the reviewed revision of a task that names no commit. Absent when the runner cannot
+  // read it.
+  optional string head_commit = 150;
 }
 
 // FinishTaskResult is the task's new state.
@@ -1698,8 +1703,8 @@ message StartProjectRequest {
   optional string plan_goal_id = 8;
   // The lead area. Unspecified explicitly means none.
   lgtm.v1.ModelWorkArea work_area = 9;
-  // The one-start grant. This call cannot save persistent defaults.
-  optional string user_model_grant_id = 10;
+  reserved 10;
+  reserved "user_model_grant_id";
 }
 
 // StartProjectResult names the project and its lead.
@@ -2347,6 +2352,19 @@ message AskOwnerRequest {
   string import_choice = 12;
   // The exact option labels of active products. Never an owner answer.
   repeated string active_products = 13;
+  // True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
+  // review is the review task of task_id, or the submitted import deliverable of the team in
+  // reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
+  // user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
+  bool same_vendor_review = 150;
+  // The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+  string reviewed_subject_id = 151;
+  // The classification of a review without a task, as the lead gives it to start_worker.
+  lgtm.v1.ModelWorkArea work_area = 152;
+  // The complexity of that review.
+  WorkerComplexity complexity = 153;
+  // The capabilities that that review requires.
+  repeated lgtm.v1.ModelCapability required_capabilities = 154;
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.

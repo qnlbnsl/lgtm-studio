@@ -14,67 +14,46 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - "Left by the design" names a line, or the rest of a line, that a design of stage 1 did not make real, with the reason. No part after the move holds it yet, so it needs a decision of the owner.
 - A line that waits for a fault of a part that is built names its issue, and is counted under that part.
 - "Not assigned yet" means that no design names the feature. Such a line needs a decision of the owner before it can be planned.
-- "Old engine only" means that only the mode of the old TypeScript engine reaches the feature.
 - When a sprint passes its checks, its lines are ticked in the commit that closes the sprint.
 - When a feature is added to the website, a line is added here.
 
-## Counts on 2026-12-03
+## Counts on 2026-12-24
 
-Sprints 4 to 10 are built, with the selection registry and Codex beside Claude Code, through commit 7d69b609.
-Stage 1, parts 1 to 5, was built on 2026-12-01 and 2026-12-02, through commit f41cf1e7.
-On 2026-12-02, seven lines of part 3 were ticked for the website of stage 1 through commit 690f8925 and item s1-web-after.
-On 2026-12-02, five lines of part 5 were ticked for tracking, set-up and GitHub accounts, item s1-repo-W3.
-On 2026-12-02, eight lines of part 2 were ticked for requests, answers, standing rules and the lead's level, item s1-perm-X1.
-On 2026-12-02, every unticked line that named a part of stage 1 or a sprint was checked against the website and the server, and against the browser specs of stage 1 (item s1-retick). Thirty-eight lines were ticked, and three lines were added for features of stage 1 that the list lacked.
-On 2026-12-02 the six lines of part 3 that waited for issue 1881 were ticked (item s1-fix-1881). Nine lines still waited for a design at the end of stage 1.
-Stage 2, parts 6 to 12, was built on 2026-12-02 and 2026-12-03 through commit bf496be9.
-The first pass on 2026-12-03 ticked 106 existing lines and added 33 ticked lines after reading the website, the Go server, the browser specifications, and the paired checks (commit 77e71a1b).
-The next pass on 2026-12-03 reviewed the 29 open lines through commits e3178820 and 1b25bb1a. All 29 lines remain open.
-On 2026-12-03, twelve lines of part 9 were ticked for the bot identity, the GitHub delivery of a merge review, saved settings and live views, through commit a93b0603. Two lines were ticked as sample mode by design. Fifteen lines remain open.
-On 2026-12-05 three lines were added and ticked: the installer command of "Add a machine", the removal of a repository with a folder, and the purge of a post. The table below was not taken again (issue 1952).
-On 2026-12-05 a fourth line was added and ticked: the dialog of an interactive agent’s program (issue 1931). The table below was not taken again (issue 1952).
-On 2026-12-06, two lines were added and ticked for website updates over plain Hypertext Transfer Protocol (HTTP) on the local network and guided harness sign-in. The counts below are the historical snapshot.
-On 2026-12-15 the section of the architecture map was replaced by the section Architecture. Two ticked lines of the older map were removed, seventeen open lines were added for the page that opens on demand, and one ticked line was added under Files for a link to a line. The table below was not taken again (issue 1952).
-No line is marked "Not assigned yet".
-A line is counted under the last part after the move that it names.
-On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
+The lines were counted again on 2026-12-24, after the interface moved into the client.
+Seven lines were removed, because sample mode, its controls and the switch for the folded sidebar are gone.
+Two more lines were removed, because only the page Models sets the models of new agents.
+The older counts and their history are in Git.
 
-| State | Lines |
-|---|---:|
-| Real today | 238 |
-| Works in the browser, needs no server | 24 |
-| Sample mode only, by design | 3 |
-| Ticked | 265 |
-| **Stage 1, retire Herdr** | |
-| 1. Full survival of a restart | 0 |
-| 2. Permissions | 0 |
-| 3. Teams, tasks and the build loop | 0 |
-| 4. Usage of each account | 0 |
-| 5. Repositories in full | 0 |
-| Left by the designs of stage 1, in no part yet | 0 |
-| **Stage 2, the product** | |
-| 6. The sign-in that the server holds | 0 |
-| 7. Cursor and Gemini | 0 |
-| 8. Conversation extras | 1 |
-| 9. The rest of the website | 15 |
-| 10. Guardrail files and harness settings | 1 |
-| 11. The testing client | 0 |
-| 12. Isolation of agents | 0 |
-| After sprint 10: memories | 1 |
-| Later, by the owner’s decision of 2026-12-01 | 2 |
-| Later, by the owner’s decision of 2026-12-02 | 1 |
-| Not assigned yet | 0 |
-| Old engine only | 8 |
-| Total | 294 |
-
-Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
+| Section | Ticked | Open |
+|---|---:|---:|
+| Signing in and connecting to the server | 8 | 0 |
+| Sidebar and navigation | 12 | 0 |
+| Machines | 19 | 0 |
+| Harnesses, subscriptions, and usage | 27 | 0 |
+| Repositories | 11 | 0 |
+| Projects and the Define stage | 14 | 0 |
+| Conversation with an agent | 22 | 0 |
+| Questions and requests | 12 | 0 |
+| Teams and other agents | 9 | 0 |
+| Tasks and the board | 12 | 0 |
+| End result and statements | 6 | 0 |
+| Status, Actions, and workflows | 21 | 0 |
+| Design, mockups, and previews | 19 | 0 |
+| Files | 13 | 0 |
+| Git | 15 | 0 |
+| Terminals | 10 | 0 |
+| Messages and posts | 9 | 0 |
+| Architecture | 3 | 15 |
+| Memories | 1 | 0 |
+| Project and service settings | 48 | 0 |
+| Notifications | 7 | 0 |
+| First-run setup | 4 | 0 |
+| Total | 302 | 15 |
 
 ## Signing in and connecting to the server
 
 - [x] Connect to a server, see validation and connection errors, and retry the probe.
       Where: Connect to a server. When: real today.
-- [x] Use sample data through the in-page server.
-      Where: Connect to a server. When: sample mode only, by design.
 - [x] Change the remembered server on a build that allows an address choice.
       Where: Sign in to the server. When: works in the browser, needs no server.
 - [x] Sign in with the server password and see rejection, expiration, or service availability.
@@ -86,7 +65,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] See the connected server and the connection state as the machine watch runs or retries.
       Where: Navigation, Connection. When: real today.
 - [x] Receive live machine updates on a signed-in page opened over plain HTTP at the stack’s local-network address.
-      Where: Navigation, Connection, and Settings → Machines. When: real since 2026-12-06. The shared stream preserves the host of the request that started each watch. The paired check in `src/linktest/lan_http_test.go` covers the initial machine list and its online and offline updates at that address.
+      Where: Navigation, Connection, and Settings → Machines. When: real since 2026-12-06. The shared stream preserves the host of the request that started each watch. The paired check in `src/server/integration/link/lan_http_test.go` covers the initial machine list and its online and offline updates at that address.
 - [x] Mark the connection as restored from the connection menu.
       Where: Connection. When: Real since 2026-12-04. Reconnect now restores the connection after fresh authenticated snapshots arrive.
 
@@ -125,11 +104,11 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Settings → Machines → This machine. When: real today.
 - [x] See scanned harness availability and versions.
       Where: Settings → Machines → Harnesses. When: real today. Since 2026-12-06, Harnesses and machine details identify a missing program. The website marks its sign-in as “Not checked” and omits the sign-in check for that machine.
-- [x] See how many sample accounts are signed in on a machine.
+- [x] See how many accounts are signed in on a machine.
       Where: Settings → Machines → Harnesses. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). The machine shows the number of working sign-ins for each harness.
-- [x] See sample repository checkouts, project worktrees, and running agents for a machine.
+- [x] See repository checkouts, project worktrees, and running agents for a machine.
       Where: Settings → Machines → Repositories, Worktrees and agents. When: sprint 4 for folders, real since 2026-11-28, sprint 5 for running agents, real since 2026-11-29, and after the move: repositories in full, for worktrees. Real since 2026-12-01 (commit 690f8925, item s1-repo-W2): the page lists the worktree of every agent of the machine, workers included.
-- [x] See how many sample agents run on a machine and whether it is at capacity.
+- [x] See how many agents run on a machine and whether it is at capacity.
       Where: Settings → Machines. When: real today, since 2026-11-29.
 - [x] Change the displayed machine’s agent limit.
       Where: Settings → Machines → This machine. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
@@ -168,9 +147,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Settings → Harnesses, Add harness. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B. The recipe is shown before the install. The output grows while it runs.
 - [x] Preview the import of the owner’s harness settings after installation and approve the filtered import or skip it.
       Where: Settings → Harnesses → Install on. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
-- [x] Set the starting harness, model, and effort for new project leads.
-      Where: Settings → Harnesses → Defaults for new project leads. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
-- [x] Set the run mode and default model and effort for a harness.
+- [x] Set the run mode for a harness.
       Where: Settings → Harnesses → Defaults for this harness. When: Real since 2026-12-04. Interactive mode is available for Claude Code on a machine that reports support for its keeper.
 - [x] Add an account with a name and login folder and see installation and sign-in instructions.
       Where: Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
@@ -189,8 +166,6 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Enable or disable an account for starting agents.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Choose the account preferred for new agents on its machine.
-      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
-- [x] Choose an account’s model for new agents.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Rename or remove an account after seeing its affected agents.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
@@ -315,8 +290,6 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Message composer. When: real since 2026-12-06 (issue 1944). When usage returns, the server delivers Send now messages in their arrival order ahead of ordinary queued messages.
 - [x] Stop an agent or resume a stopped agent.
       Where: Message composer, Agent actions. When: sprint 5 to stop, real since 2026-11-29, and sprint 6 to resume, real since 2026-12-01 (commits 0a85fca9 and fb78e60c).
-- [x] Read a worker’s conversation and go to its lead when direct replies are disabled.
-      Where: Agent thread. When: sample mode only, by design. The owner keeps direct replies to workers, so the disabled state stays in sample mode (decided 2026-12-03).
 - [x] Open the standalone Chat view and see the agent’s task, configuration, or peers.
       Where: Chat. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md) retired the separate view. An old Chat address opens the agent's conversation, which shows its task, configuration and team. Real since 2026-12-04, checked by the real-server browser check of the roster (G2).
 - [x] Compact an agent’s conversation context.
@@ -446,8 +419,6 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Actions → Actions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
 - [x] Browse workflow definitions, their scope, and their phase and block diagrams.
       Where: Settings → Workflows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
-- [ ] See the server's shipped default build loop in sample mode.
-      Where: Settings → Workflows. When: open since 2026-12-06 (issue 2056).
 - [x] Clone a workflow as a repository or service-wide override.
       Where: Workflows → Clone workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Add, rename, reorder, or remove phases and blocks, and set each block’s role and steps.
@@ -481,7 +452,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Design → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] See mockup components, their visual examples, and the screens that use them.
       Where: Design → Components. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
-- [x] Filter mockup fields by schema match and see sample values and usage.
+- [x] Filter mockup fields by schema match and see example values and usage.
       Where: Design → Data. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Create a repository design file and see its path and last change.
       Where: Design → Design file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. The button asks the repository agent to create, commit and record the file.
@@ -572,12 +543,10 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Terminal → Terminal sessions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [x] See the shell prompt, directory, branch, running command, and output.
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The terminal displays the shell prompt and output. The status bar shows the directory, branch, and running command when the shell reports them. The paired check `TestFinalGapsG11OwnerTerminalBrowser` passed on 2026-12-04 with the real runner, server, Bash and browser.
-- [x] Run sample shell, file, Git, harness, and test commands and interrupt a running command.
+- [x] Run shell, file, Git, harness, and test commands and interrupt a running command.
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The panel runs the machine’s real shell. Available commands depend on that machine.
 - [x] Use command history, completion, clipboard input, and phone keys.
       Where: Terminal → Extra keys. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. History and completion come from the machine’s shell.
-- [x] Open and edit a sample file in the simulated terminal editor.
-      Where: Terminal. When: sample mode only, by design. A real terminal runs the machine’s installed editors, so the simulated editor stays in sample mode (decided 2026-12-03).
 - [x] Paste a command from an agent’s message into the project terminal.
       Where: Project lead, Agent thread, Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [x] Change terminal text size, copy output, or clear scrollback.
@@ -615,10 +584,12 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 The owner decided on 2026-12-15 that Architecture is built into Studio and opens on demand.
 The lines of this section replace the three lines of the older map, which drew a list of components from one scan.
 The design is [Architecture opens on demand](specs/2026-12-15-architecture-agent.md).
-The browser specifications `src/client/ui/e2e/architecture-start.spec.ts` and `src/client/ui/e2e/architecture-graph.spec.ts` walk each line that names them against the sample server, on desktop and at the width of a phone.
-A line is ticked when the same walk passes against the Go server and a runner.
+The browser specifications `src/client/ui/e2e/architecture-start.spec.ts` and `src/client/ui/e2e/architecture-graph.spec.ts` walk these lines against a stand-in server with saved records, on desktop and at the width of a phone.
+A line is ticked when a walk passes against the Go server and a runner.
+On 2026-12-24, `src/client/ui/e2e/real-server/architecture-personal.spec.ts` passed. It draws a checkout from the scan alone and asks one question.
+The open lines wait for such a walk. The Go tests in `deploy/test/architecture` cover the analysis without a browser.
 
-- [ ] Open Architecture and see, before anything starts, which checkout the analysis reads, how many files it holds and what it costs with and without the agent.
+- [x] Open Architecture and see, before anything starts, which checkout the analysis reads, how many files it holds and what it costs with and without the agent.
       Where: Project or repository → Design → Architecture. When: Architecture, 2026-12-15. No other page asks the server about Architecture, and opening the page only follows the saved state.
 - [ ] Start an analysis with the agent or as a scan only, and follow its stages and the files read.
       Where: Design → Architecture → Start. When: Architecture, 2026-12-15. A reload returns to the same job, and a second Start is answered with the running job.
@@ -637,10 +608,10 @@ A line is ticked when the same walk passes against the Go server and a runner.
 - [ ] Take the guided tour, and play a flow step by step, with the steps that cross a process boundary named.
       Where: Design → Architecture → Start here or Flows. When: Architecture, 2026-12-15.
 - [ ] Search the map, filter the kinds of link and the statuses, and trace a path between two items.
-      Where: Design → Architecture → Search, Filters or Flows. When: Architecture, 2026-12-15. The specifications walk the search. The filters and the traced path are checked in the tests of the sample server only.
+      Where: Design → Architecture → Search, Filters or Flows. When: Architecture, 2026-12-15. The specifications walk the search. The filters and the traced path have no browser walk.
 - [ ] Open the lists of screens, entry points, recent changes, health findings, coverage, history and corrections.
       Where: Design → Architecture → Lists. When: Architecture, 2026-12-15. The specifications walk the recent changes and the health findings.
-- [ ] Ask the Architecture agent a question in the dedicated conversation beside the board, and see its answer marked on the board.
+- [x] Ask the Architecture agent a question in the dedicated conversation beside the board, and see its answer marked on the board.
       Where: Design → Architecture → Ask. When: Architecture, 2026-12-15. The conversation is not in the ordinary list of chats.
 - [ ] See that the checkout changed since the graph was drawn, list the changed files, and refresh while the saved graph stays readable.
       Where: Design → Architecture → Refresh. When: Architecture, 2026-12-15.
@@ -657,7 +628,7 @@ A line is ticked when the same walk passes against the Go server and a runner.
 
 ## Memories
 
-- [x] See a sample memory-file edit in the lead’s tool output.
+- [x] See a memory-file edit in the lead’s tool output.
       Where: Project lead → Tool output. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md). The memory is the repository file `notes/MEMORY.md` in the lead's worktree, and its edit opens in Files. Real since 2026-12-04, checked by the real-server browser check of files and memory (G10).
 
 ## Project and service settings
@@ -708,8 +679,8 @@ A line is ticked when the same walk passes against the Go server and a runner.
       Where: Project Settings → Agents. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Change or approve the proposed harness, model, and effort for each kind of work.
       Where: Project Settings → Agents → Models. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
-- [ ] Verify the approved Models matrix in the guided first run and in service, project and repository Settings.
-      Where: Models. The approved design is `design/builds/models-page-handoff.md`, dated 2026-12-13. The coordinator accepted the eight visual corrections, the phone selector correction, and the restored guided heading. The test owner closed issue 2229’s original helper conflict in `0d189bdd`. The ninth browser run passed 47 checks, failed 11 checks, and skipped 16 checks. The sixth builder pass derives layouts directly from fixed width thresholds, retains column nodes during complexity switches, and preserves full model names in spanning Guide cells. Service Settings retains its window breakpoints. The full-screen modal sheet remains dismissible without discarding the draft. The leaving-draft walk must dismiss it before clicking Home, and the repository mark walk must select Low before its direct cell click. Issues 2228 and 2230 await browser verification. Typecheck, all seven frozen helper tests, and three browser-free probes pass on 2026-12-14. Guide cells remain plain content with evidence in their titles and accessible descriptions.
+- [x] Choose models in one matrix in the guided first run and in service, project and repository Settings.
+      Where: Models. When: real today. On 2026-12-24, the real-server browser specification `models.spec.ts` passed at 1440 and at 390 pixels, through the first run and all three kinds of Settings.
 - [x] Edit guardrails, harness documents, and skills at the global, repository, or project level and see the settings supplied by LGTM Studio.
       Where: Settings, Repository settings, Project Settings → Agent files. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
 - [x] Edit a role’s instructions and set or remove the secrets used by tool servers.
@@ -776,7 +747,7 @@ A line is ticked when the same walk passes against the Go server and a runner.
 - [x] Accept the invitation to set up phone alerts or dismiss it.
       Where: Home, Settings → Notifications. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 
-## First-run setup and sample controls
+## First-run setup
 
 - [x] See detected harnesses and sign in to an account or skip this setup step.
       Where: First run → Harnesses. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
@@ -786,19 +757,3 @@ A line is ticked when the same walk passes against the Go server and a runner.
       Where: First run → First project. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 - [x] Skip setup and continue to Home.
       Where: First run → Skip setup. When: works in the browser, needs no server.
-- [x] Switch between sample connection and login states and open the first-run wizard.
-      Where: Mock controls. When: sample mode only, by design.
-- [x] Toggle whether the folded sidebar peeks on hover.
-      Where: Mock controls. When: works in the browser, needs no server.
-- [x] Reset the sample and reload the website.
-      Where: Mock controls → Reset the sample. When: sample mode only, by design.
-
-## Controls that are real today and promise more than they do
-
-These were found while the list was made. They are recorded as issue 1675 in [issues.md](issues.md).
-
-- "Reconnect now" in the connection menu changes the badge in the browser. The watch of the machines retries by itself.
-- "Try to reconnect" is offered for an offline machine. The server refuses a restart of a machine that is not connected.
-- "Scan harnesses again" reports that nothing changed. It does not compare with the scan that follows.
-- The sign-in screen says that the owner returns to where they were after an expired session. The owner lands on Home.
-- Logging out clears the browser's view also when the server did not confirm the logout.

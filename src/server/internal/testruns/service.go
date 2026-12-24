@@ -3,12 +3,15 @@ package testruns
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -27,11 +30,10 @@ var lowerUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 // The sizes of the lists of GetTestRun and ListTestResults.
 const (
-	notableLimit     = 200
-	slowestLimit     = 20
-	defaultPageSize  = 200
-	largestPageSize  = 1000
-	largestPageIndex = 1 << 30
+	notableLimit    = 200
+	slowestLimit    = 20
+	defaultPageSize = 200
+	largestPageSize = 1000
 )
 
 // GetTestRun reads one run with its failed, over-budget and slowest results.
@@ -76,7 +78,8 @@ func (p *Part) GetTestRun(ctx context.Context, req *connect.Request[lgtmv1.GetTe
 }
 
 // ListTestResults reads a page of the results of a run, in the order of suite, system and item.
-// The page token is the position of the page's first result.
+// The page token names the last result of the page before, so a result that arrives between two reads
+// moves no other result to another page.
 func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.ListTestResultsRequest]) (*connect.Response[lgtmv1.ListTestResultsResponse], error) {
 	id := req.Msg.GetRunId()
 	if !lowerUUID.MatchString(id) {
@@ -89,13 +92,14 @@ func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.
 	case size > largestPageSize:
 		size = largestPageSize
 	}
-	offset := 0
+	where, after := "true", []any(nil)
 	if token := req.Msg.GetPageToken(); token != "" {
-		value, err := strconv.Atoi(token)
-		if err != nil || value <= 0 || value > largestPageIndex || strconv.Itoa(value) != token {
+		var last [3]string
+		data, err := base64.RawURLEncoding.DecodeString(token)
+		if err != nil || json.Unmarshal(data, &last) != nil || strings.ContainsRune(strings.Join(last[:], ""), 0) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidPage)
 		}
-		offset = value
+		where, after = "(r.suite_key, r.os, r.item) > ($5, $6, $7)", []any{last[0], last[1], last[2]}
 	}
 	response := &lgtmv1.ListTestResultsResponse{}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -106,13 +110,18 @@ func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.
 		if !exists {
 			return errNoRun
 		}
-		results, err := readResults(ctx, tx, id, "true", "suite_key, os, item", size+1, offset)
+		results, err := readResults(ctx, tx, id, where, "r.suite_key, r.os, r.item", size+1, 0, after...)
 		if err != nil {
 			return err
 		}
 		if len(results) > size {
 			results = results[:size]
-			response.NextPageToken = strconv.Itoa(offset + size)
+			last := results[size-1]
+			token, err := json.Marshal([3]string{last.GetSuiteKey(), last.GetOs(), last.GetItem()})
+			if err != nil {
+				return err
+			}
+			response.NextPageToken = base64.RawURLEncoding.EncodeToString(token)
 		}
 		response.Results = results
 		return nil
@@ -124,13 +133,13 @@ func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.
 }
 
 // readResults reads results of a run that match a fixed condition. The condition and the order
-// are constants of this file, never input.
-func readResults(ctx context.Context, q machines.Querier, runID, where, order string, limit, offset int) ([]*lgtmv1.TestResult, error) {
+// are constants of this package, never input. The condition names its own arguments from $5 on.
+func readResults(ctx context.Context, q machines.Querier, runID, where, order string, limit, offset int, args ...any) ([]*lgtmv1.TestResult, error) {
 	rows, err := q.Query(ctx, `
 SELECT r.suite_key, r.os, r.item, r.outcome, r.duration_ms, r.budget_ms, l.test_budget_ms, r.output, r.machine_id
 FROM test_results r JOIN test_legs l USING (run_id, suite_key, os)
 WHERE r.run_id = $1 AND (`+where+`) AND $2::integer[] IS NOT NULL
-ORDER BY `+order+` LIMIT $3 OFFSET $4`, runID, failedOutcomes, limit, offset)
+ORDER BY `+order+` LIMIT $3 OFFSET $4`, append([]any{runID, failedOutcomes, limit, offset}, args...)...)
 	if err != nil {
 		return nil, err
 	}

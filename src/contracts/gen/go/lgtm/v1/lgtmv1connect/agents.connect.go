@@ -35,15 +35,6 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// AgentServiceCreateModelProjectIntentProcedure is the fully-qualified name of the AgentService's
-	// CreateModelProjectIntent RPC.
-	AgentServiceCreateModelProjectIntentProcedure = "/lgtm.v1.AgentService/CreateModelProjectIntent"
-	// AgentServiceGrantModelOverrideProcedure is the fully-qualified name of the AgentService's
-	// GrantModelOverride RPC.
-	AgentServiceGrantModelOverrideProcedure = "/lgtm.v1.AgentService/GrantModelOverride"
-	// AgentServiceRevokeModelOverrideProcedure is the fully-qualified name of the AgentService's
-	// RevokeModelOverride RPC.
-	AgentServiceRevokeModelOverrideProcedure = "/lgtm.v1.AgentService/RevokeModelOverride"
 	// AgentServiceWatchAgentsProcedure is the fully-qualified name of the AgentService's WatchAgents
 	// RPC.
 	AgentServiceWatchAgentsProcedure = "/lgtm.v1.AgentService/WatchAgents"
@@ -89,13 +80,6 @@ const (
 
 // AgentServiceClient is a client for the lgtm.v1.AgentService service.
 type AgentServiceClient interface {
-	// Saves one user-authorized creation intent before a grant for a new project.
-	// Requires Lgtm-Request-Key and repository model-policy write authority.
-	CreateModelProjectIntent(context.Context, *connect.Request[v1.CreateModelProjectIntentRequest]) (*connect.Response[v1.CreateModelProjectIntentResponse], error)
-	// GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-	GrantModelOverride(context.Context, *connect.Request[v1.GrantModelOverrideRequest]) (*connect.Response[v1.GrantModelOverrideResponse], error)
-	// RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-	RevokeModelOverride(context.Context, *connect.Request[v1.RevokeModelOverrideRequest]) (*connect.Response[v1.RevokeModelOverrideResponse], error)
 	// WatchAgents sends every agent, then each change. An agent is retained after its machine is
 	// removed.
 	WatchAgents(context.Context, *connect.Request[v1.WatchAgentsRequest]) (*connect.ServerStreamForClient[v1.WatchAgentsResponse], error)
@@ -228,24 +212,6 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 	baseURL = strings.TrimRight(baseURL, "/")
 	agentServiceMethods := v1.File_lgtm_v1_agents_proto.Services().ByName("AgentService").Methods()
 	return &agentServiceClient{
-		createModelProjectIntent: connect.NewClient[v1.CreateModelProjectIntentRequest, v1.CreateModelProjectIntentResponse](
-			httpClient,
-			baseURL+AgentServiceCreateModelProjectIntentProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("CreateModelProjectIntent")),
-			connect.WithClientOptions(opts...),
-		),
-		grantModelOverride: connect.NewClient[v1.GrantModelOverrideRequest, v1.GrantModelOverrideResponse](
-			httpClient,
-			baseURL+AgentServiceGrantModelOverrideProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("GrantModelOverride")),
-			connect.WithClientOptions(opts...),
-		),
-		revokeModelOverride: connect.NewClient[v1.RevokeModelOverrideRequest, v1.RevokeModelOverrideResponse](
-			httpClient,
-			baseURL+AgentServiceRevokeModelOverrideProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("RevokeModelOverride")),
-			connect.WithClientOptions(opts...),
-		),
 		watchAgents: connect.NewClient[v1.WatchAgentsRequest, v1.WatchAgentsResponse](
 			httpClient,
 			baseURL+AgentServiceWatchAgentsProcedure,
@@ -335,38 +301,20 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 
 // agentServiceClient implements AgentServiceClient.
 type agentServiceClient struct {
-	createModelProjectIntent *connect.Client[v1.CreateModelProjectIntentRequest, v1.CreateModelProjectIntentResponse]
-	grantModelOverride       *connect.Client[v1.GrantModelOverrideRequest, v1.GrantModelOverrideResponse]
-	revokeModelOverride      *connect.Client[v1.RevokeModelOverrideRequest, v1.RevokeModelOverrideResponse]
-	watchAgents              *connect.Client[v1.WatchAgentsRequest, v1.WatchAgentsResponse]
-	watchThread              *connect.Client[v1.WatchThreadRequest, v1.WatchThreadResponse]
-	watchHarnessChoices      *connect.Client[v1.WatchHarnessChoicesRequest, v1.WatchHarnessChoicesResponse]
-	sendMessage              *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
-	cancelReply              *connect.Client[v1.CancelReplyRequest, v1.CancelReplyResponse]
-	stopAgent                *connect.Client[v1.StopAgentRequest, v1.StopAgentResponse]
-	resumeAgent              *connect.Client[v1.ResumeAgentRequest, v1.ResumeAgentResponse]
-	listThreadItems          *connect.Client[v1.ListThreadItemsRequest, v1.ListThreadItemsResponse]
-	getToolOutput            *connect.Client[v1.GetToolOutputRequest, v1.GetToolOutputResponse]
-	setAgentLevel            *connect.Client[v1.SetAgentLevelRequest, v1.SetAgentLevelResponse]
-	setAgentChoices          *connect.Client[v1.SetAgentChoicesRequest, v1.SetAgentChoicesResponse]
-	compactAgent             *connect.Client[v1.CompactAgentRequest, v1.CompactAgentResponse]
-	changeAgentRunMode       *connect.Client[v1.ChangeAgentRunModeRequest, v1.ChangeAgentRunModeResponse]
-	requestHandoff           *connect.Client[v1.RequestHandoffRequest, v1.RequestHandoffResponse]
-}
-
-// CreateModelProjectIntent calls lgtm.v1.AgentService.CreateModelProjectIntent.
-func (c *agentServiceClient) CreateModelProjectIntent(ctx context.Context, req *connect.Request[v1.CreateModelProjectIntentRequest]) (*connect.Response[v1.CreateModelProjectIntentResponse], error) {
-	return c.createModelProjectIntent.CallUnary(ctx, req)
-}
-
-// GrantModelOverride calls lgtm.v1.AgentService.GrantModelOverride.
-func (c *agentServiceClient) GrantModelOverride(ctx context.Context, req *connect.Request[v1.GrantModelOverrideRequest]) (*connect.Response[v1.GrantModelOverrideResponse], error) {
-	return c.grantModelOverride.CallUnary(ctx, req)
-}
-
-// RevokeModelOverride calls lgtm.v1.AgentService.RevokeModelOverride.
-func (c *agentServiceClient) RevokeModelOverride(ctx context.Context, req *connect.Request[v1.RevokeModelOverrideRequest]) (*connect.Response[v1.RevokeModelOverrideResponse], error) {
-	return c.revokeModelOverride.CallUnary(ctx, req)
+	watchAgents         *connect.Client[v1.WatchAgentsRequest, v1.WatchAgentsResponse]
+	watchThread         *connect.Client[v1.WatchThreadRequest, v1.WatchThreadResponse]
+	watchHarnessChoices *connect.Client[v1.WatchHarnessChoicesRequest, v1.WatchHarnessChoicesResponse]
+	sendMessage         *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
+	cancelReply         *connect.Client[v1.CancelReplyRequest, v1.CancelReplyResponse]
+	stopAgent           *connect.Client[v1.StopAgentRequest, v1.StopAgentResponse]
+	resumeAgent         *connect.Client[v1.ResumeAgentRequest, v1.ResumeAgentResponse]
+	listThreadItems     *connect.Client[v1.ListThreadItemsRequest, v1.ListThreadItemsResponse]
+	getToolOutput       *connect.Client[v1.GetToolOutputRequest, v1.GetToolOutputResponse]
+	setAgentLevel       *connect.Client[v1.SetAgentLevelRequest, v1.SetAgentLevelResponse]
+	setAgentChoices     *connect.Client[v1.SetAgentChoicesRequest, v1.SetAgentChoicesResponse]
+	compactAgent        *connect.Client[v1.CompactAgentRequest, v1.CompactAgentResponse]
+	changeAgentRunMode  *connect.Client[v1.ChangeAgentRunModeRequest, v1.ChangeAgentRunModeResponse]
+	requestHandoff      *connect.Client[v1.RequestHandoffRequest, v1.RequestHandoffResponse]
 }
 
 // WatchAgents calls lgtm.v1.AgentService.WatchAgents.
@@ -441,13 +389,6 @@ func (c *agentServiceClient) RequestHandoff(ctx context.Context, req *connect.Re
 
 // AgentServiceHandler is an implementation of the lgtm.v1.AgentService service.
 type AgentServiceHandler interface {
-	// Saves one user-authorized creation intent before a grant for a new project.
-	// Requires Lgtm-Request-Key and repository model-policy write authority.
-	CreateModelProjectIntent(context.Context, *connect.Request[v1.CreateModelProjectIntentRequest]) (*connect.Response[v1.CreateModelProjectIntentResponse], error)
-	// GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-	GrantModelOverride(context.Context, *connect.Request[v1.GrantModelOverrideRequest]) (*connect.Response[v1.GrantModelOverrideResponse], error)
-	// RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-	RevokeModelOverride(context.Context, *connect.Request[v1.RevokeModelOverrideRequest]) (*connect.Response[v1.RevokeModelOverrideResponse], error)
 	// WatchAgents sends every agent, then each change. An agent is retained after its machine is
 	// removed.
 	WatchAgents(context.Context, *connect.Request[v1.WatchAgentsRequest], *connect.ServerStream[v1.WatchAgentsResponse]) error
@@ -576,24 +517,6 @@ type AgentServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	agentServiceMethods := v1.File_lgtm_v1_agents_proto.Services().ByName("AgentService").Methods()
-	agentServiceCreateModelProjectIntentHandler := connect.NewUnaryHandler(
-		AgentServiceCreateModelProjectIntentProcedure,
-		svc.CreateModelProjectIntent,
-		connect.WithSchema(agentServiceMethods.ByName("CreateModelProjectIntent")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceGrantModelOverrideHandler := connect.NewUnaryHandler(
-		AgentServiceGrantModelOverrideProcedure,
-		svc.GrantModelOverride,
-		connect.WithSchema(agentServiceMethods.ByName("GrantModelOverride")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceRevokeModelOverrideHandler := connect.NewUnaryHandler(
-		AgentServiceRevokeModelOverrideProcedure,
-		svc.RevokeModelOverride,
-		connect.WithSchema(agentServiceMethods.ByName("RevokeModelOverride")),
-		connect.WithHandlerOptions(opts...),
-	)
 	agentServiceWatchAgentsHandler := connect.NewServerStreamHandler(
 		AgentServiceWatchAgentsProcedure,
 		svc.WatchAgents,
@@ -680,12 +603,6 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 	)
 	return "/lgtm.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case AgentServiceCreateModelProjectIntentProcedure:
-			agentServiceCreateModelProjectIntentHandler.ServeHTTP(w, r)
-		case AgentServiceGrantModelOverrideProcedure:
-			agentServiceGrantModelOverrideHandler.ServeHTTP(w, r)
-		case AgentServiceRevokeModelOverrideProcedure:
-			agentServiceRevokeModelOverrideHandler.ServeHTTP(w, r)
 		case AgentServiceWatchAgentsProcedure:
 			agentServiceWatchAgentsHandler.ServeHTTP(w, r)
 		case AgentServiceWatchThreadProcedure:
@@ -722,18 +639,6 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 
 // UnimplementedAgentServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAgentServiceHandler struct{}
-
-func (UnimplementedAgentServiceHandler) CreateModelProjectIntent(context.Context, *connect.Request[v1.CreateModelProjectIntentRequest]) (*connect.Response[v1.CreateModelProjectIntentResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.CreateModelProjectIntent is not implemented"))
-}
-
-func (UnimplementedAgentServiceHandler) GrantModelOverride(context.Context, *connect.Request[v1.GrantModelOverrideRequest]) (*connect.Response[v1.GrantModelOverrideResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.GrantModelOverride is not implemented"))
-}
-
-func (UnimplementedAgentServiceHandler) RevokeModelOverride(context.Context, *connect.Request[v1.RevokeModelOverrideRequest]) (*connect.Response[v1.RevokeModelOverrideResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.RevokeModelOverride is not implemented"))
-}
 
 func (UnimplementedAgentServiceHandler) WatchAgents(context.Context, *connect.Request[v1.WatchAgentsRequest], *connect.ServerStream[v1.WatchAgentsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.WatchAgents is not implemented"))

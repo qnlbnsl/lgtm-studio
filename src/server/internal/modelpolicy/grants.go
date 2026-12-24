@@ -2,164 +2,149 @@ package modelpolicy
 
 import (
 	"context"
-	"crypto/sha256"
+	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// GrantModelOverride issues authority only through an authenticated structured control.
-// Neither natural-language text nor a machine or agent credential is an authority surface.
-func (s *Service) GrantModelOverride(ctx context.Context, req *connect.Request[v1.GrantModelOverrideRequest]) (*connect.Response[v1.GrantModelOverrideResponse], error) {
-	var actor string
-	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		var e error
-		actor, e = s.authorize(ctx, tx, req.Msg.GetScope().GetPolicyScope(), true)
-		return e
-	})
-	if err != nil {
-		return nil, publicError(err)
-	}
-	keys := req.Header().Values(store.RequestKeyHeader)
-	if len(keys) != 1 || keys[0] == "" {
-		return nil, publicError(store.ErrInvalidRequestKey)
-	}
-	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(req.Msg)
-	if err != nil || len(data) > 4096 {
-		return nil, publicError(invalid)
-	}
-	digest := sha256.Sum256(data)
-	reply, err := s.options.Store.WriteOnce(ctx, store.Request{Caller: actor, Key: keys[0], Procedure: lgtmv1connect.AgentServiceGrantModelOverrideProcedure, ReceiptSafe: true, FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: digest[:]}}, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		actor, err := s.authorize(ctx, tx, req.Msg.GetScope().GetPolicyScope(), true)
-		if err != nil {
-			return nil, err
-		}
-		if err = Lock(ctx, tx); err != nil {
-			return nil, err
-		}
-		if err = s.validateGrantSurface(ctx, tx, req.Msg); err != nil {
-			return nil, err
-		}
-		id, err := store.NewID()
-		if err != nil {
-			return nil, err
-		}
-		var now time.Time
-		if err = tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&now); err != nil {
-			return nil, err
-		}
-		g := &v1.ModelOverrideGrant{Id: id, UserId: actor, Scope: proto.CloneOf(req.Msg.Scope), Selection: proto.CloneOf(req.Msg.Selection), AllowSameVendorReview: req.Msg.AllowSameVendorReview, AuthoritySurface: req.Msg.AuthoritySurface, ThreadAgentId: req.Msg.ThreadAgentId, UserMessageItem: req.Msg.UserMessageItem, IssuedAt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(time.Hour))}
-		encoded, err := proto.Marshal(g)
-		if err != nil {
-			return nil, err
-		}
+// ErrReviewChanged refuses a same-vendor review whose work or reviewer is not the one that the
+// owner allowed.
+var ErrReviewChanged = store.NewDomainError("The review changed after the owner allowed it.")
 
-		var classification uint64
-		if g.Scope.TaskId != "" {
-			if err = tx.QueryRow(ctx, "SELECT classification_revision FROM tasks WHERE id=$1", g.Scope.TaskId).Scan(&classification); err != nil {
-				return nil, err
-			}
-		}
-		if _, err = tx.Exec(ctx, "INSERT INTO model_policy_grants(id,grant_record,thread_agent_id,user_message_item,classification_revision) VALUES($1,$2,$3,$4,$5)", id, encoded, g.ThreadAgentId, g.UserMessageItem, classification); err != nil {
-			return nil, err
-		}
-		return proto.Marshal(&v1.GrantModelOverrideResponse{Grant: g})
-	})
-	if err != nil {
-		return nil, publicError(err)
-	}
-	out := &v1.GrantModelOverrideResponse{}
-	if err = proto.Unmarshal(reply, out); err != nil {
-		return nil, publicError(err)
-	}
-	return connect.NewResponse(out), nil
+// ReviewPermission is what the owner allows with one same-vendor review: one version of the work and
+// the reviewer that the model policy chooses for it. A change of any field ends the permission.
+type ReviewPermission struct {
+	Machine, Task, Subject string
+	// Classification is the revision of the review task's classification.
+	Classification uint64
+	// Work is the version of the work and of the review's instructions, from the Board.
+	Work                            string
+	Harness, Model, Effort, Account string
 }
 
-func (s *Service) validateGrantSurface(ctx context.Context, q Querier, r *v1.GrantModelOverrideRequest) error {
-	scope := r.GetScope()
-	if scope == nil || scope.PolicyScope == nil || (scope.TaskId == "") == (scope.ProjectStartId == "") {
-		return invalid
+// ReviewAsk is a lead's question for a same-vendor review, kept with the owner's request. A review
+// without a task names its subject and its classification.
+type ReviewAsk struct {
+	Lead, Project, Task, Subject string
+	WorkArea                     v1.ModelWorkArea
+	Complexity                   linkv1.WorkerComplexity
+	Capabilities                 []v1.ModelCapability
+	Permission                   ReviewPermission
+}
+
+// PermitReview returns the permission that the ask stands for now, on the project's machine for new
+// agents. It returns ErrAssignment for a review that cannot start and when no model fits.
+func (s *Service) PermitReview(ctx context.Context, tx *store.Tx, ask ReviewAsk, work string) (ReviewPermission, error) {
+	if err := Lock(ctx, tx); err != nil {
+		return ReviewPermission{}, err
 	}
-	kind, _, project, repository, err := s.checkScope(ctx, q, scope.PolicyScope)
+	var r ResolveRequest
+	var err error
+	if ask.Task != "" {
+		if _, _, err = ReviewSubject(ctx, tx, ask.Project, ask.Task); err == nil {
+			r, err = s.TaskRequest(ctx, tx, ask.Task)
+		}
+	} else if r.Request, err = WorkRequest(v1.AgentRole_AGENT_ROLE_REVIEWER, ask.WorkArea, ask.Complexity, ask.Capabilities); err == nil {
+		r.Request.ProjectID, r.Request.ReviewedSubjectID = ask.Project, ask.Subject
+		err = s.ReviewContext(ctx, tx, &r.Request, "")
+	}
 	if err != nil {
-		return err
+		return ReviewPermission{}, err
 	}
-	if scope.TaskId != "" {
-		var saved string
-		if err = q.QueryRow(ctx, "SELECT project_id FROM tasks WHERE id=$1", scope.TaskId).Scan(&saved); err != nil {
-			return invalid
-		}
-		if kind != "project" || saved != project {
-			return denied
-		}
-	} else {
-		if kind != "repository" || scope.RepositoryId == "" || scope.RepositoryId != repository || scope.CreationIntentId == "" || scope.CreationIntentId != scope.ProjectStartId {
-			return invalid
-		}
-		var live bool
-		if err = q.QueryRow(ctx, `SELECT expires_at>transaction_timestamp() AND consumed_assignment_id IS NULL FROM model_policy_project_intents WHERE id=$1 AND repository_id=$2`, scope.CreationIntentId, repository).Scan(&live); err != nil || !live {
-			return denied
-		}
+	if err := tx.QueryRow(ctx, "SELECT coalesce(new_agents_machine_id, machine_id) FROM projects WHERE id = $1", ask.Project).Scan(&r.Request.TargetMachine); err != nil {
+		return ReviewPermission{}, err
 	}
-	if r.AllowSameVendorReview && scope.ReviewedSubjectId == "" {
-		return invalid
+	r.Request.RunMode = "acp"
+	return s.permission(ctx, tx, r, work)
+}
+
+// permission resolves the reviewer that a start would get with the owner's exception. It stores nothing.
+func (s *Service) permission(ctx context.Context, q Querier, r ResolveRequest, work string) (ReviewPermission, error) {
+	_, _, project, repository, err := s.checkScope(ctx, q, scopePB("project", r.Request.ProjectID))
+	if err != nil {
+		return ReviewPermission{}, err
 	}
-	if r.Selection == nil && !r.AllowSameVendorReview {
-		return invalid
+	const pending = "pending"
+	r.Request.ExactChoice, r.Request.GrantID = nil, pending
+	r.Request.ReviewException = &md.ReviewException{GrantID: pending, ProjectID: project, RepositoryID: repository, SubjectID: r.Request.ReviewedSubjectID}
+	req, _, err := s.request(ctx, q, r.Request)
+	if err != nil {
+		return ReviewPermission{}, err
 	}
-	if r.Selection != nil {
-		c := r.Selection
-		if c.Effort != effort(c.EffortId) || c.LaunchTier != v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD {
-			return invalid
-		}
-		approved := false
-		for _, h := range s.catalog().HarnessModels {
-			if h.Harness == c.Harness && h.ModelID == c.ModelId && h.Canonical == c.CanonicalModel {
-				approved = slices.Contains(h.Efforts, c.EffortId) && slices.Contains(h.Tiers, "standard")
-			}
-		}
-		if !approved {
-			return invalid
-		}
+	result, err := s.catalog().Resolve(req)
+	if err != nil {
+		return ReviewPermission{}, invalid
 	}
-	switch r.AuthoritySurface {
-	case v1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD:
-		if scope.TaskId == "" || r.ThreadAgentId != "" || r.UserMessageItem != 0 {
-			return invalid
-		}
-	case v1.ModelGrantSurface_MODEL_GRANT_SURFACE_USER_MESSAGE:
-		if r.ThreadAgentId == "" || r.UserMessageItem == 0 {
-			return invalid
-		}
-		var threadProject, origin, kind string
-		if err = q.QueryRow(ctx, `SELECT a.project_id,i.origin,i.kind FROM agents a JOIN thread_items i ON i.agent_id=a.id WHERE a.id=$1 AND i.number=$2`, r.ThreadAgentId, r.UserMessageItem).Scan(&threadProject, &origin, &kind); err != nil {
-			return invalid
-		}
-		if kind != "user" || origin != "owner" {
-			return denied
-		}
-		if project != "" && threadProject != project {
-			return denied
-		}
-		if project == "" {
-			var repo string
-			if err = q.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id=$1", threadProject).Scan(&repo); err != nil || repo != repository {
-				return denied
-			}
-		}
-	default:
-		return denied
+	if result.Selection == nil {
+		return ReviewPermission{}, ErrAssignment
 	}
-	return nil
+	if r.TaskID == "" {
+		// Only a task keeps its classification. The chosen reviewer carries that of the lead's call.
+		r.ClassificationRevision = 0
+	}
+	c := result.Selection
+	return ReviewPermission{
+		Machine: r.Request.TargetMachine, Task: r.TaskID, Subject: r.Request.ReviewedSubjectID, Classification: r.ClassificationRevision, Work: work,
+		Harness: c.Rung.Harness, Model: c.Rung.ModelID, Effort: c.Rung.Effort, Account: c.Placement.SignInID,
+	}, nil
+}
+
+// GrantSameVendorReview lets one reviewer of the author's vendor start within an hour for the
+// review that the lead asked about, while its permission still holds. The caller has read the
+// owner's acceptance of the request in the same write, so no text of an agent is an authority.
+func (s *Service) GrantSameVendorReview(ctx context.Context, tx *store.Tx, ask ReviewAsk, work, request string) (string, error) {
+	permission, err := s.PermitReview(ctx, tx, ask, work)
+	if err != nil {
+		return "", err
+	}
+	if permission != ask.Permission {
+		return "", ErrReviewChanged
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return "", err
+	}
+	var now time.Time
+	if err = tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&now); err != nil {
+		return "", err
+	}
+	record, err := proto.Marshal(&v1.ModelOverrideGrant{
+		Id: id, UserId: "owner", RequestId: request, AllowSameVendorReview: true,
+		Scope:    &v1.ModelGrantScope{PolicyScope: scopePB("project", ask.Project), TaskId: permission.Task, ReviewedSubjectId: permission.Subject},
+		IssuedAt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(time.Hour)),
+	})
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(permission)
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO model_policy_grants(id,grant_record,permission) VALUES($1,$2,$3)", id, record, string(data))
+	return id, err
+}
+
+// ReviewSubject returns what an unfinished review task of the project reviews and the revision of
+// its classification. It returns ErrAssignment for any other task.
+func ReviewSubject(ctx context.Context, q Querier, project, task string) (string, uint64, error) {
+	var subject string
+	var classification uint64
+	err := q.QueryRow(ctx, `
+SELECT coalesce(subject_task_id, 'round:' || series_id || ':' || round, ''), classification_revision FROM tasks
+WHERE id=$1 AND project_id=$2 AND kind=$3 AND state NOT IN ('done','dropped')`,
+		task, project, int32(linkv1.TaskKind_TASK_KIND_REVIEW)).Scan(&subject, &classification)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && (subject == "" || classification == 0) {
+		return "", 0, ErrAssignment
+	}
+	return subject, classification, err
 }
 
 func (s *Service) grantAuthority(ctx context.Context, q Querier, g *v1.ModelOverrideGrant) error {
@@ -192,15 +177,15 @@ func (s *Service) CheckGrantAuthority(ctx context.Context, q Querier, id string)
 }
 
 // ResolveGranted consumes one exact, scoped grant in the command's transaction.
-// Only the immutable launch-and-attempt replay may read a consumed grant again.
-func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveRequest, id string) (*v1.ModelResolution, error) {
+// Only the immutable launch-and-attempt replay may read a consumed grant again. work is the version
+// of the work that the start hands to the reviewer.
+func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveRequest, id, work string) (*v1.ModelResolution, error) {
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
 	var data []byte
-	var consumed *string
-	var classification uint64
-	if err := tx.QueryRow(ctx, "SELECT grant_record,consumed_resolution_id,classification_revision FROM model_policy_grants WHERE id=$1 FOR UPDATE", id).Scan(&data, &consumed, &classification); err != nil {
+	var consumed, granted *string
+	if err := tx.QueryRow(ctx, "SELECT grant_record,consumed_resolution_id,permission FROM model_policy_grants WHERE id=$1 FOR UPDATE", id).Scan(&data, &consumed, &granted); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, denied
 		}
@@ -213,25 +198,19 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 	if err := s.grantAuthority(ctx, tx, g); err != nil {
 		return nil, err
 	}
-	if g.Scope.TaskId != r.TaskID || g.Scope.TaskId == "" && g.Scope.ProjectStartId != r.LaunchID || g.Scope.ReviewedSubjectId != "" && g.Scope.ReviewedSubjectId != r.Request.ReviewedSubjectID {
+	if !g.AllowSameVendorReview || g.Scope.ReviewedSubjectId == "" || g.Scope.TaskId != r.TaskID || g.Scope.ReviewedSubjectId != r.Request.ReviewedSubjectID {
 		return nil, denied
 	}
 	kind, _, project, repository, err := s.checkScope(ctx, tx, g.Scope.PolicyScope)
 	if err != nil {
 		return nil, err
 	}
-	if kind == "project" && r.Request.ProjectID != project || kind == "repository" && r.Request.RepositoryID != repository {
+	if kind != "project" || r.Request.ProjectID != project {
 		return nil, denied
 	}
 	r.Request.GrantID = g.Id
 	r.Request.ExactChoice = nil
-	r.Request.ReviewException = nil
-	if c := g.Selection; c != nil {
-		r.Request.ExactChoice = &md.Rung{ID: g.Id, Harness: c.Harness, ModelID: c.ModelId, Canonical: c.CanonicalModel, Effort: c.EffortId, Tier: "standard"}
-	}
-	if g.AllowSameVendorReview {
-		r.Request.ReviewException = &md.ReviewException{GrantID: g.Id, ProjectID: project, RepositoryID: repository, SubjectID: g.Scope.ReviewedSubjectId}
-	}
+	r.Request.ReviewException = &md.ReviewException{GrantID: g.Id, ProjectID: project, RepositoryID: repository, SubjectID: g.Scope.ReviewedSubjectId}
 	if consumed != nil {
 		var launch, attempt string
 		if err = tx.QueryRow(ctx, "SELECT launch_id,attempt_id FROM model_policy_resolutions WHERE id=$1", *consumed).Scan(&launch, &attempt); err != nil {
@@ -245,21 +224,30 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 		}
 		return s.ResolveInTx(ctx, tx, r)
 	}
-	if g.Scope.TaskId != "" {
-		var current uint64
-		if err = tx.QueryRow(ctx, "SELECT classification_revision FROM tasks WHERE id=$1", g.Scope.TaskId).Scan(&current); err != nil {
-			return nil, err
-		}
-		if classification == 0 || classification != current || r.ClassificationRevision != current {
-			return nil, denied
-		}
+	// A grant without a permission comes from no request that the owner accepted.
+	var allowed ReviewPermission
+	if granted == nil || g.RequestId == "" {
+		return nil, denied
+	}
+	if err = json.Unmarshal([]byte(*granted), &allowed); err != nil {
+		return nil, err
 	}
 	var now time.Time
 	if err = tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&now); err != nil {
 		return nil, err
 	}
-	if g.RevokedAt != nil || g.ExpiresAt == nil || !now.Before(g.ExpiresAt.AsTime()) {
+	if g.ExpiresAt == nil || !now.Before(g.ExpiresAt.AsTime()) {
 		return nil, denied
+	}
+	if err = s.lockInventory(ctx, tx); err != nil {
+		return nil, err
+	}
+	current, err := s.permission(ctx, tx, r, work)
+	if err != nil {
+		return nil, err
+	}
+	if current != allowed {
+		return nil, ErrReviewChanged
 	}
 	out, err := s.ResolveInTx(ctx, tx, r)
 	if err != nil {
@@ -282,70 +270,4 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 		}
 	}
 	return out, nil
-}
-
-func (s *Service) RevokeModelOverride(ctx context.Context, req *connect.Request[v1.RevokeModelOverrideRequest]) (*connect.Response[v1.RevokeModelOverrideResponse], error) {
-	var actor string
-	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		var data []byte
-		if err := tx.QueryRow(ctx, "SELECT grant_record FROM model_policy_grants WHERE id=$1", req.Msg.GrantId).Scan(&data); err != nil {
-			return denied
-		}
-		g := &v1.ModelOverrideGrant{}
-		if err := proto.Unmarshal(data, g); err != nil {
-			return err
-		}
-		var err error
-		actor, err = s.authorize(ctx, tx, g.Scope.PolicyScope, true)
-		return err
-	})
-	if err != nil {
-		return nil, publicError(err)
-	}
-	keys := req.Header().Values(store.RequestKeyHeader)
-	if len(keys) != 1 || keys[0] == "" {
-		return nil, publicError(store.ErrInvalidRequestKey)
-	}
-	digest := sha256.Sum256([]byte(req.Msg.GrantId))
-	_, err = s.options.Store.WriteOnce(ctx, store.Request{Caller: actor, Key: keys[0], Procedure: lgtmv1connect.AgentServiceRevokeModelOverrideProcedure, ReceiptSafe: true, FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: digest[:]}}, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		err := s.revokeGrant(ctx, tx, req.Msg.GrantId)
-		if err != nil {
-			return nil, err
-		}
-		return proto.Marshal(&v1.RevokeModelOverrideResponse{})
-	})
-	if err != nil {
-		return nil, publicError(err)
-	}
-	return connect.NewResponse(&v1.RevokeModelOverrideResponse{}), nil
-}
-
-func (s *Service) revokeGrant(ctx context.Context, tx *store.Tx, id string) error {
-	if err := Lock(ctx, tx); err != nil {
-		return err
-	}
-	var data []byte
-	var consumed *string
-	if err := tx.QueryRow(ctx, "SELECT grant_record,consumed_resolution_id FROM model_policy_grants WHERE id=$1 FOR UPDATE", id).Scan(&data, &consumed); err != nil {
-		return err
-	}
-	g := &v1.ModelOverrideGrant{}
-	if err := proto.Unmarshal(data, g); err != nil {
-		return err
-	}
-	if _, err := s.authorize(ctx, tx, g.Scope.PolicyScope, true); err != nil {
-		return err
-	}
-	if consumed != nil {
-		return denied
-	}
-	if g.RevokedAt == nil {
-		g.RevokedAt = timestamppb.Now()
-	}
-	data, err := proto.Marshal(g)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, "UPDATE model_policy_grants SET grant_record=$2 WHERE id=$1", g.Id, data)
-	return err
 }

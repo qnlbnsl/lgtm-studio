@@ -11,7 +11,7 @@ import { PreviewService } from '@lgtm/api/preview';
 import type { Runner } from '@lgtm/api/runners';
 import {
   TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope, TestService,
-  type GetTestRunResponse, type GetTestSettingsResponse, type TestBellEntry, type TestBudget, type TestLeg, type TestNeed,
+  type GetTestRunResponse, type GetTestSettingsResponse, type ListTestResultsResponse, type TestBellEntry, type TestBudget, type TestLeg, type TestNeed,
   type TestBellEntryList, type TestResult, type TestRun, type TestRunList, type TestTrendPoint,
 } from '@lgtm/api/tests';
 import type { Machine } from '../types';
@@ -23,7 +23,7 @@ import { captureSession, expireSession, type SessionScope } from './sync';
 import { t } from '../texts';
 
 export { TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope };
-export type { GetTestRunResponse, GetTestSettingsResponse, TestBellEntry, TestBudget, TestLeg, TestNeed, TestResult, TestRun, TestTrendPoint };
+export type { GetTestRunResponse, GetTestSettingsResponse, ListTestResultsResponse, TestBellEntry, TestBudget, TestLeg, TestNeed, TestResult, TestRun, TestTrendPoint };
 
 /** True when the connected server runs tests on machines with the role "Tests". */
 export const testsOffered = (): boolean => offers(TestService.typeName);
@@ -295,6 +295,9 @@ async function keyed<T>(scope: SessionScope, intent: string, run: (options: Call
 /** A run with its failed tests, its tests over budget and its slowest tests. */
 export const getTestRun = (scope: SessionScope, runId: string): Promise<GetTestRunResponse> =>
   call(scope, () => scope.clients.tests.getTestRun({ runId }, { signal: scope.signal }));
+/** One page of all the results of a run, in the order of suite, system and test. */
+export const listTestResults = (scope: SessionScope, runId: string, pageToken: string): Promise<ListTestResultsResponse> =>
+  call(scope, () => scope.clients.tests.listTestResults({ runId, pageToken }, { signal: scope.signal }));
 /** Stops an open run. */
 export async function stopTestRun(scope: SessionScope, runId: string): Promise<void> {
   await keyed(scope, JSON.stringify(['stop', runId]), (options) => scope.clients.tests.stopTestRun({ runId }, options));

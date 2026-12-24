@@ -244,7 +244,6 @@ function clearRepositorySession(s: State, retainDrafts = false): void {
     subscriptions: [], projects: [], teams: [], agents: [], chatAgents: undefined, pendingProposals: undefined,
     epics: [], sprints: [], tasks: [], requests: [], threads: {}, channels: [], posts: [], notifications: [],
     gitUi: {},
-    boardRevision: 0,
     usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },
   });
   if (!retainDrafts) s.drafts = Object.create(null);
@@ -691,11 +690,9 @@ export const reconnectRunner = (scope: SessionScope, id: string) =>
 export const removeRunner = (scope: SessionScope, id: string) =>
   machineCall(scope, (clients) => clients.removeRunner({ id }, { signal: scope.signal })).then(() => {});
 
-// A map or a preview belongs to a project, or to the main checkout of a repository. The screens
+// A preview belongs to a project, or to the main checkout of a repository. The screens
 // name the second as "repository:" and the repository's id.
 const place = (id: string) => (id.startsWith('repository:') ? { projectId: '', repositoryId: id.slice(11) } : { projectId: id, repositoryId: '' });
-
-// ---- the codebase map of a project ---------------------------------------------------
 
 // ---- the running product of a project -------------------------------------------------
 export interface PreviewView {

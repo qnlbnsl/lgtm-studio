@@ -372,8 +372,6 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
   const rootCh = root && byId(channels, root.channel);
   const scroller = useRef<HTMLDivElement>(null);
   const count = ch ? s.posts.filter((p) => p.channel === ch.id).length : 0;
-  useEffect(() => { return; }, [pid, curId, threadId, s.boardRevision]);
-  useEffect(() => { }, [count]);
   // Reading a channel on the server's board moves the owner's read mark to its newest post.
   const unreadHere = ch ? unreadOf(s, ch) : 0;
   useEffect(() => { if (ch && unreadHere) work.markChannelRead(ch.id); }, [ch?.id, count, unreadHere]);

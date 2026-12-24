@@ -22,7 +22,6 @@ type record struct {
 	platform          *string
 	position          int32
 	enabled           bool
-	defaultModel      *string
 	hasToken          bool
 	syncSession       bool
 	documentRevision  int64
@@ -45,7 +44,7 @@ type machineRow struct {
 	checkFailure               lgtmv1.RegistryCheckFailure
 }
 
-const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at,
+const recordColumns = `id, harness, name, position, enabled, has_token, revision, added_at, secret_changed_at,
     kind, platform, sync_session, document_revision, registry_id, renew_after_ms`
 
 const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision, check_failure, harness_description, description_revision,
@@ -55,7 +54,7 @@ const machineColumns = `sign_in_id, machine_id, state, checked_at, account, pref
 
 func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	var r record
-	err := row.Scan(&r.id, &r.harness, &r.name, &r.position, &r.enabled, &r.defaultModel, &r.hasToken,
+	err := row.Scan(&r.id, &r.harness, &r.name, &r.position, &r.enabled, &r.hasToken,
 		&r.revision, &r.addedAt, &r.secretChangedAt, &r.kind, &r.platform, &r.syncSession, &r.documentRevision, &r.registryID, &r.renewAfter)
 	return r, err
 }
@@ -257,7 +256,7 @@ ORDER BY sign_in_id, machine_id`, onlyID)
 func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgtmv1.SignIn {
 	out := &lgtmv1.SignIn{
 		Id: r.id, Harness: r.harness, RegistryId: r.registryID, Name: r.name, Enabled: r.enabled, Position: uint32(r.position),
-		DefaultModelId: r.defaultModel, AddedAt: timestamppb.New(r.addedAt),
+		AddedAt:         timestamppb.New(r.addedAt),
 		SecretChangedAt: timestamppb.New(r.secretChangedAt), Kind: methodKind(r.kind), Platform: r.platform,
 	}
 	hasSessions := false

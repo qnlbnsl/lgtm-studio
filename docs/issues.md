@@ -3691,7 +3691,7 @@ The change leaves existing names in place in every deployment mode.
 On 2026-12-12, a repository agent and a project agent both found Node.js 24.14.0 where the [project](../package.json) requires at least 26.13 and less than 27.
 The package manager also failed to resolve Corepack metadata inside the agent environment.
 The user shell reported pnpm 12.16.1 successfully.
-The [client](../src/client/internal/devenv/resolve.go) now selects installed tools for each checkout.
+The [client](../src/runner/internal/devenv/resolve.go) now selects installed tools for each checkout.
 Each machine needs its own compatible installations.
 The Linux sandbox check alternated between two versions in an agent and a test job.
 It left the default version unchanged.
@@ -3702,18 +3702,18 @@ The original macOS environment still needs verification.
 On 2026-12-12, the two-client sign-in test failed when it requested a project.
 The simulated harness advertised a choice outside the server's model policy.
 The test also skipped the onboarding step that saves model choices.
-The [fixture](../src/linktest/sign_ins_fixture_test.go) now uses the same policy as a new installation.
-The [test adapter](../src/linktest/sprint_six_fixture_test.go) also gets private permissions on machines that create group-writable files by default.
+The [fixture](../src/server/integration/link/sign_ins_fixture_test.go) now uses the same policy as a new installation.
+The [test adapter](../src/server/integration/link/sprint_six_fixture_test.go) also gets private permissions on machines that create group-writable files by default.
 The guard still rejects a writable adapter.
-The [local restart test](../src/linktest/local_profile_test.go) exercises a second client that joins after the server restarts.
+The [local restart test](../src/server/integration/link/local_profile_test.go) exercises a second client that joins after the server restarts.
 The test uses a simulated account and an in-memory replacement for the operating system key store.
 
 ## 2210. A repository chat could refuse promotion even on a clean checkout
 
-On 2026-12-12, a [paired test](../src/linktest/chat_history_test.go) reproduced a refusal on both server profiles.
+On 2026-12-12, a [paired test](../src/server/integration/link/chat_history_test.go) reproduced a refusal on both server profiles.
 The background process saved the record of chat edits inside its own temporary directory.
 The client looked for the record in its permanent state directory.
-The [client](../src/client/internal/runner/promotion_ledger.go) now gives the background process a persistent location for that record.
+The [client](../src/runner/internal/agents/promotion_ledger.go) now gives the background process a persistent location for that record.
 The test checks that the original question reaches the new lead.
 It also retries the same acceptance and checks that the server returns the same project.
 A missing record from an older installation cannot prove which edits belong to a chat.
@@ -6399,17 +6399,6 @@ The agent step shows its Continue button before the page has read the accounts o
 A click in that moment stays on the step and says that no agent is signed in, although one is.
 The step needs to tell accounts that are still loading from a server without a signed-in agent.
 
-## 2555. No screen lets the owner allow a reviewer of the same vendor
-
-Found on 2026-12-23 when Studio was used to change Studio with Codex as the only signed-in harness. State: open.
-The model policy refuses a reviewer from the vendor of the author unless the owner grants an exception.
-The server has a call for that grant, `GrantModelOverride`, and no screen uses it.
-The lead asked the owner a question and got the answer yes, which does not create a grant.
-An owner with one vendor therefore cannot finish a first review.
-The workflow's own setting, "other preferred", says that the same vendor is used with a mark when no other is available.
-What must hold: an owner with one vendor can finish a review from the website.
-The owner decides whether the exception stays a grant for each review or follows the workflow's setting.
-
 ## 2556. The desktop blames the server when its own folder has the wrong permissions
 
 Found on 2026-12-23 when Studio was used to change Studio. State: open.
@@ -6480,7 +6469,7 @@ A crash or an update takes another path, where Studio can keep the process or re
 That path has not been tested for a reviewer with such a permission.
 A new permission for each start is the safe default and stays in force.
 The owner can decide whether it should also cover a resume of the same agent, task and commit.
-This belongs with issue 2555.
+This belonged with issue 2555, which is closed.
 
 ## 2572. The sandbox shows an agent a clean main checkout as thousands of deleted files
 
@@ -6513,15 +6502,3 @@ That range now has more room.
 `scripts/go-test-pool.sh` waits while less than a quarter of the memory is free, but it starts the test after two minutes anyway.
 It also does not count the tests that already run and still grow.
 The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
-
-## 2577. Idle agents stay stopped after a refused sign-in token is replaced
-
-Found on 2026-12-23 while a failed `TestSignInRefusedAndRepaired` was examined. State: open. The base branch has the same code.
-A vendor refuses the token of a sign-in, and the check of the machine then stores that the harness is signed out.
-The owner replaces the token. The server stops each idle agent of that sign-in, so that it starts again with the new token.
-The new start still reads the check that was made with the old token, and it is refused with "The harness is not signed in on the machine."
-The agent then stays stopped until the owner resumes it, and nothing says why.
-It happens when the check is stored before the token is replaced, which is the usual order for a person.
-What must hold: a check that is older than the token does not refuse the new start, and the start waits for a new check.
-Where: `finishRenewal` in `src/server/internal/agents/sign_ins.go` and the check of `GetSignedIn` in `src/server/internal/agents/resume.go`.
-A slow agent watch in the test shows it every time, and it can still make that test fail on a busy machine.

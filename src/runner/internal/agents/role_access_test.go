@@ -28,7 +28,7 @@ func TestRoleToolAgreement(t *testing.T) {
 	}{
 		{"lead", &link.StartAgent{ToolSet: lead, MapTools: true}, nil},
 		{"import-lead", &link.StartAgent{ToolSet: lead, ImportLead: true}, []string{"start_review_round", "close_review_round", "browser_tab"}},
-		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true, ImportLead: true}, []string{"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "plan_sprint", "move_project", "write_end_result", "browser_tab", "read_promoted_chat", "defer_import_baseline", "read_import_extras", "set_read_up"}},
+		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true, ImportLead: true}, []string{"start_review_round", "close_review_round", "run_tests", "read_test_run", "plan_sprint", "move_project", "write_end_result", "browser_tab", "read_promoted_chat", "defer_import_baseline", "read_import_extras", "set_read_up"}},
 		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true}, []string{"plan_sprint", "write_end_result", "move_project", "read_promoted_chat"}},
 		{"builder", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"run_tests", "read_test_run", "record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
 		{"reviewer", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"run_tests", "read_test_run", "record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},

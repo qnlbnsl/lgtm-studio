@@ -314,9 +314,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
 	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations())
 	if err == nil {
-		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
-	}
-	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
 			if err := settings.ScopeExistingReports(ctx, tx); err != nil {
@@ -666,6 +663,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	requestService.SetAgentMessages(agentService.SendOwnerAnswer)
 	requestService.SetExtrasNotice(agentService.SendNotice)
+	requestService.SetReviewPermissions(work)
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
@@ -708,9 +706,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	tools.SetTests(testService)
 	projectService.SetMergeTests(testService)
-	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines,
-	// and the codebase map is built by a message to the project's lead. Each shows in a frame on a
-	// display port of its own.
+	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines.
+	// Each shows in a frame on a display port of its own.
 	displays := display.New(display.Options{
 		Sessions: sessions, Follower: follower,
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),

@@ -37,6 +37,12 @@ message lgtm.v1.Request
   20 sprint_id string optional
   21 statement uint32 optional
   22 grant lgtm.v1.LeadGrantKind
+  150 same_vendor_reviewer lgtm.v1.SameVendorReviewer
+message lgtm.v1.SameVendorReviewer
+  1 harness string
+  2 model_id string
+  3 effort_id string
+  4 sign_in_id string
 message lgtm.v1.RequestAnswer
   1 by lgtm.v1.RequestAnswerer
   2 decision lgtm.v1.RequestDecision oneof=answer

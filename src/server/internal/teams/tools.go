@@ -73,9 +73,6 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 			return nil, connect.NewError(connect.CodeAlreadyExists, errCallReused)
 		}
 		grant := req.GetStartWorker().GetUserModelGrantId()
-		if r := req.GetStartProject(); r != nil {
-			grant = r.GetUserModelGrantId()
-		}
 		if checker, ok := p.workers.(interface {
 			CheckModelGrantAuthority(context.Context, *store.Tx, string) error
 		}); ok && grant != "" {
@@ -355,6 +352,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if verification.Sprint != "" || (permission == 0 && request.GetTaskId() != "" && request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER) {
 			permission = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		}
+		// The owner allowed a review of one commit, which the lead's checkout can leave. The server
+		// itself puts the review of an import deliverable there.
+		if request.GetUserModelGrantId() != "" && request.GetInLeadCheckout() && verification.Sprint == "" {
+			return nil, errReviewGrantCheckout
+		}
 		// Supply the workflow preference. Model policy enforces reviewer independence.
 		review, err := p.reviewChoice(ctx, tx, request)
 		if err != nil {
@@ -419,6 +421,16 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			Branch:            request.Branch,
 			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
+		}
+		if start.UserModelGrantID != "" {
+			if verification.Sprint != "" {
+				start.ReviewWork, _, err = board.ImportReviewWork(ctx, tx, leadID, start.ReviewedSubjectID)
+			} else {
+				start.ReviewWork, err = board.ReviewWork(ctx, tx, start.TaskID)
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 		var started agents.StartedWorker
 		var label *string
@@ -678,9 +690,14 @@ const (
 
 var (
 	errBoardMissing = errors.New("The Board part is not installed.")
-	errNotALead     = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD, Sentence: "Only a lead has this tool."}
-	errNotAWorker   = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER, Sentence: "Only a worker has this tool."}
-	errTeamPlans    = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
+
+	errReviewRevision = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		Sentence: "LGTM Studio does not know the commit of the reviewed work. Merge its branch into your checkout, and start the reviewer with in_lead_checkout true."}
+	errReviewGrantCheckout = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		Sentence: "The owner allowed a review of one commit, and your checkout can hold another one. Omit in_lead_checkout."}
+	errNotALead   = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD, Sentence: "Only a lead has this tool."}
+	errNotAWorker = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER, Sentence: "Only a worker has this tool."}
+	errTeamPlans  = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
 		Sentence: "Only the project lead plans a sprint. A team lead leads the sprint that it was started for."}
 	errTeamSprint = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		Sentence: "A team lead is started for a sprint, and only a team lead names one."}
@@ -1222,6 +1239,9 @@ func (p *Part) reviewChoice(ctx context.Context, tx *store.Tx, request *linkv1.S
 	review, found, err := board.ReviewOf(ctx, tx, request.GetTaskId())
 	if err != nil || !found {
 		return nil, err
+	}
+	if review.StartPoint == "" && !request.GetInLeadCheckout() {
+		return nil, errReviewRevision
 	}
 	return &agents.ReviewChoice{SubjectVendor: review.SubjectVendor, Rule: review.Rule, StartPoint: review.StartPoint}, nil
 }

@@ -126,7 +126,7 @@ Starting at system boot or login is a separate decision.
 ## What the desktop and client each start
 
 The app starts the local server and local client, waits for readiness and opens the bundled website.
-The desktop also needs a native way to serve the editor assets that currently come from a [separate image](../../src/desktop/README.md).
+The desktop also needs a native way to serve the editor assets that currently come from a [separate image](../../src/client/electron/README.md).
 A clean install should open without a source checkout, a compiler or a container engine.
 Optional harness downloads and provider authorization can still require a network connection.
 
@@ -141,7 +141,7 @@ The leads need to decide how long an already running job may continue offline.
 1. From Machines, ask whether this computer or another computer will host the server.
 2. For this computer, offer to keep the current local installation or set up the dedicated stack. Explain the availability of each choice. Check for Docker only when the user chooses the stack.
 3. For another computer, allow connection to an existing server or show the server setup guide. Until a hosted setup page exists, use the versioned instructions supplied with the server release. The proposed installer should explain any system changes before installing Docker.
-4. Confirm a reachable server address before offering enrollment. The existing [address selection](../../src/server/internal/machines/tokens.go#L123) and [client installer](../../deploy/install-client.sh) are starting points.
+4. Confirm a reachable server address before offering enrollment. The existing [address selection](../../src/server/internal/machines/tokens.go#L123) and [client installer](../../deploy/install-runner.sh) are starting points.
 5. Offer one installation command for the chosen platform. Use a versioned download of the actual installer and a short-lived, single-use enrollment invitation. Keep the invitation out of public downloads and diagnostic output. The user approves the new client on the website.
 
 A local installation starts with access limited to this computer.
@@ -160,11 +160,11 @@ A failed build leaves the previous latest release available.
 | Download | What to verify |
 | --- | --- |
 | macOS disk image (`.dmg`) | The user can install the application bundle (`.app`), launch it, reopen saved state and upgrade it. Validate signing and notarization on macOS. |
-| Windows executable (`.exe`) | The installer and the local client both work on Windows. The current [fallback sandbox](../../src/client/internal/sandbox/sandbox_other.go#L1) reports missing isolation there. Verify an actual agent and a test job before claiming support. |
+| Windows executable (`.exe`) | The installer and the local client both work on Windows. The current [fallback sandbox](../../src/runner/internal/sandbox/sandbox_other.go) reports missing isolation there. Verify an actual agent and a test job before claiming support. |
 | Linux desktop download | AppImage is a proposal. Verify installation, desktop launch, isolation and upgrade on a clean supported distribution. |
 | Dedicated server bundle | Supply a Compose file with versioned, prebuilt images, configuration instructions, client downloads, backup and upgrade steps. Start it without a source checkout. |
 
-The [current client installer](../../deploy/install-client.sh#L149) lists Linux on two processor architectures and macOS on Apple silicon.
+The [current client installer](../../deploy/install-runner.sh) lists Linux on two processor architectures and macOS on Apple silicon.
 Windows support needs a client installation and isolation path of its own.
 
 Cross-compile portable components on the build host where supported.

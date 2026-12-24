@@ -113,7 +113,6 @@ function base(): Pick<State, 'prefs' | 'drafts' | 'expanded' | 'inspecting' | 't
       repoCenterOrder: persist<string[]>('repoCenterOrder', []),
       repoCenterWide: persist<Record<string, boolean>>('repoCenterWide', {}),
       // Whether the folded sidebar slides over the page when the pointer is at the window's left edge.
-      peek: persist('peek', true),
       // The projects the owner pinned, in the order they were pinned.
       pinned: persist<Id[]>('pinned', []),
     },
@@ -143,7 +142,7 @@ export function emptyState(): State {
     conn: { status: 'reconnecting', lastHeard: Date.now() },
     server: { status: 'ready', address: '', label: '', synced: true, fixed: true }, joining: [],
     machines: [], subscriptions: [], repos: [], projects: [], teams: [], agents: [], epics: [], sprints: [], tasks: [], requests: [],
-    threads: {}, channels: [], posts: [], notifications: [], ui: {}, gitUi: {}, boardRevision: 0,
+    threads: {}, channels: [], posts: [], notifications: [], ui: {}, gitUi: {},
     usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },
   };
 }

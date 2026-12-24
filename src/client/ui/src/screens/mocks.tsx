@@ -1,6 +1,5 @@
 // The Design view of a project, which was the Mocks tab until 2026-11-23. It follows the Workflow tab's pattern: one secondary tab row,
 // the same page padding, and the same structure when there is nothing in it yet.
-// A mock screen here is drawn from the same tokens and parts as the page itself.
 import { useState, useEffect, useRef, useLayoutEffect } from 'preact/hooks';
 import { Fragment, type ComponentChildren } from 'preact';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
@@ -12,14 +11,13 @@ import { Avatar, Back, OwnerAvatar, Dialog, registerDialog, Empty, NotConnected 
 import { useCanvas, Canvas, ZoomControls, ServerRepoDesign, RecordedRepositoryFlows, RefreshDesignButton, ServerDesignFrame, showDesignEditor, type CanvasState } from './design';
 import { designPage } from './browser';
 import { designPages } from './architecture/design-pages';
-import type { ComponentType } from 'preact';
 import type { Id, Ms, Project, Route, State } from '../types';
 import { t } from '../texts';
 import { approveDesign, approveScreen, feedbackFits, markSeen, mockupsOffered, sendFeedback, useDesignFile, useMockAction, useMockups, type MockupPlace } from '../server/mockups';
 
 // A comment of the Go server has its identifier, and a reply names the comment it answers and may name a revision.
 interface MockComment { from: Id; ts: Ms; text: string; id?: string; replyTo?: string; rev?: number }
-/** One drawn screen of a project's mocks. */
+/** One screen of a project's mocks. */
 export interface MockScreen {
   id: Id; name: string; kind: string; status: 'draft' | 'changed' | 'approved' | string; rev: number; updatedAt: Ms; note: string;
   comments: MockComment[]; replying?: boolean; states?: string[];
@@ -38,145 +36,6 @@ export interface Mocks {
 
 const VIEWPORTS: Record<string, [number, number]> = { phone: [390, 780], desktop: [1180, 780] };
 const STATUS: Record<string, [string, string]> = { draft: ['', t('mocks.status.draft_draft')], changed: ['warn', t('mocks.status.changed_changed')], approved: ['success', t('mocks.status.approved_approved')] };
-
-// ---- the drawn screens ---------------------------------------------------------------
-const ROWS = [
-  [t('mocks.rows.question'), t('mocks.rows.where_should_an_agent_s_thread'), t('mocks.rows.build_lead_agent_console'), t('mocks.rows.18_min')],
-  [t('mocks.rows.approval'), t('mocks.rows.run_the_web_tests'), t('mocks.rows.builder_2_agent_console'), t('mocks.rows.6_min')],
-  [t('mocks.rows.approval'), t('mocks.rows.read_the_review_trace'), t('mocks.rows.reviewer_agent_console'), t('mocks.rows.2_min')],
-  [t('mocks.rows.merge'), t('mocks.rows.merge_docs_api_reference_into_main'), t('mocks.rows.project_lead_api_reference'), t('mocks.rows.1_hr_25_min')],
-  [t('mocks.rows.question'), t('mocks.rows.statement_7_is_stuck_keep_change'), t('mocks.rows.planning_lead_standing_permission_rules'), t('mocks.rows.34_min')],
-];
-function PhoneTabs({ at }: { at: string }) {
-  return <nav class="mu-tabs">
-    {[['bell', t('mocks.phone_tabs.requests')], ['kanban', t('mocks.phone_tabs.projects')], ['settings', t('mocks.phone_tabs.settings')]].map(([i, l]) => <span key={l} class={cx(at === l && 'on')}><Icon name={i} size={18} />{l}</span>)}
-  </nav>;
-}
-function RequestBody({ before }: { before?: boolean }) {
-  return <div class="mu-req">
-    <span class="mu-kind">{t('mocks.request_body.approval')}</span>
-    <h4>{t('mocks.request_body.run_the_web_tests')}</h4>
-    <dl>
-      <dt>{t('mocks.request_body.command')}</dt>
-      <dd>{t('mocks.request_body.pnpm_filter_lgtm_web_test')}</dd>
-      <dt>{t('mocks.request_body.folder')}</dt>
-      <dd>{t('mocks.request_body.projects_lgtm_studio_worktrees_agent_console')}</dd>
-    </dl>
-    <p class="mu-agent">
-      <span class="avatar sm"><Icon name="hammer" size={12} /></span>
-      <b>{t('mocks.request_body.builder_2')}</b>
-      <span>{t('mocks.request_body.build_team_shell')}</span>
-      <span class="grow" />
-      <span>{t('mocks.request_body.waiting_6_min')}</span>
-    </p>
-    <div class="mu-actions">
-      <span class="btn primary lg">{t('mocks.request_body.allow')}</span>
-      {!before && <span class="btn lg">{t('mocks.request_body.always_allow')}</span>}
-      <span class="btn lg ghost">{t('mocks.request_body.deny')}</span>
-    </div>
-  </div>;
-}
-function ListUI({ before }: { before?: boolean }) {
-  return <div class="mu mu-split">
-    <div class="mu-main">
-      <header class="mu-bar"><b>{t('mocks.list_ui.requests')}</b><span class="count warn">5</span><span class="grow" /><Icon name="search" size={18} /></header>
-      {!before && <div class="mu-chips"><span class="on">{t('mocks.list_ui.all_5')}</span><span>{t('mocks.list_ui.questions_2')}</span><span>{t('mocks.list_ui.approvals_2')}</span><span>{t('mocks.list_ui.merges_1')}</span></div>}
-      <ul class="mu-list">
-        {ROWS.map((r, i) => <li key={i} class={cx(i === 1 && 'sel')}>
-        <span class="mu-kind">{r[0]}</span>
-        {!before && <time>{r[3]}</time>}
-        <b>{r[1]}</b>
-        <span>{r[2]}</span>
-      </li>)}
-      </ul>
-      <PhoneTabs at={t('mocks.phone_tabs.requests')} />
-    </div>
-    <div class="mu-side"><RequestBody before={before} /></div>
-  </div>;
-}
-function RequestUI({ before }: { before?: boolean }) {
-  return <div class="mu">
-    <div class="mu-main">
-      <header class="mu-bar">
-        <Icon name="chevron-left" size={20} />
-        <b>{t('mocks.request_ui.request')}</b>
-        <span class="grow" />
-        <span class="mu-of">{t('mocks.request_ui.2_of_5')}</span>
-      </header>
-      <RequestBody before={before} />
-      <PhoneTabs at={t('mocks.phone_tabs.requests')} />
-    </div>
-  </div>;
-}
-function SettingsUI() {
-  const rows: [string, string, boolean][] = [[t('mocks.settings_ui.an_agent_asks_you_a_question'), t('mocks.settings_ui.sent_at_once'), true], [t('mocks.settings_ui.an_approval_has_waited_10_minutes'), t('mocks.settings_ui.one_alert_for_each_approval'), true], [t('mocks.settings_ui.a_stalled_agent_reached_you'), t('mocks.settings_ui.only_after_its_lead_could_not'), true], [t('mocks.settings_ui.a_full_run_failed'), t('mocks.settings_ui.nightly_runs_are_in_the_morning'), false]];
-  return <div class="mu">
-    <div class="mu-main">
-      <header class="mu-bar"><b>{t('mocks.settings_ui.notifications')}</b></header>
-      <div class="mu-form">
-        <h5>{t('mocks.settings_ui.alerts_on_this_phone')}</h5>
-        {rows.map(([t, h, on]) => <div class="mu-set" key={t}><div><b>{t}</b><span>{h}</span></div><span class="switch" aria-checked={on} /></div>)}
-        <h5>{t('mocks.settings_ui.quiet_hours')}</h5>
-        <div class="mu-set">
-          <div><b>{t('mocks.settings_ui.22_00_to_07_00')}</b><span>{t('mocks.settings_ui.failed_starts_still_come_through')}</span></div>
-          <Icon name="chevron-right" size={16} />
-        </div>
-        <h5>{t('mocks.settings_ui.server')}</h5>
-        <div class="mu-set">
-          <div><b>{t('mocks.settings_ui.ntfy_example_net')}</b><span>{t('mocks.settings_ui.topic_lgtm_owner_last_alert_6')}</span></div>
-          <span class="badge success">{t('mocks.settings_ui.connected')}</span>
-        </div>
-      </div>
-      <PhoneTabs at={t('mocks.phone_tabs.settings')} />
-    </div>
-  </div>;
-}
-function BoardUI() {
-  const cols: [string, [string, string][]][] = [[t('mocks.board_ui.planned'), [['LS-A01-5', t('mocks.board_ui.cols.project_board')], ['LS-A01-6', t('mocks.board_ui.cols.git_and_merge_review')]]], [t('mocks.board_ui.in_progress'), [['LS-A01-9', t('mocks.board_ui.cols.fix_the_flaky_reconnect_test')], ['LS-A01-3', t('mocks.board_ui.cols.sidebar_and_attention')], ['LS-A01-2', t('mocks.board_ui.cols.thread_view')]]], [t('mocks.board_ui.review'), [['LS-A01-4', t('mocks.board_ui.cols.narrow_screen_pass')]]], [t('mocks.board_ui.done'), [['LS-A01-1', t('mocks.board_ui.cols.navigation_foundation')]]]];
-  return <div class="mu">
-    <div class="mu-main">
-      <header class="mu-bar">
-        <b>{t('mocks.board_ui.agent_console')}</b>
-        <span class="badge info">{t('mocks.board_ui.build')}</span>
-        <span class="grow" />
-        <Icon name="message-square" size={18} />
-      </header>
-      <div class="mu-board">
-        {cols.map(([c, cards]) => <section key={c}>
-      <h5>{c} <span>{cards.length}</span></h5>
-      {cards.map(([l, n], i) => <div class="mu-card" key={l}>
-      <span class="tag">{l}</span>
-      <b>{n}</b>
-      <div class="progress"><i style={{ width: (c === 'Done' ? 100 : c === 'Planned' ? 0 : 30 + i * 22) + '%' }} /></div>
-    </div>)}
-    </section>)}
-      </div>
-      <PhoneTabs at={t('mocks.phone_tabs.projects')} />
-    </div>
-  </div>;
-}
-function ChatUI() {
-  return <div class="mu">
-    <div class="mu-main">
-      <header class="mu-bar">
-        <Icon name="chevron-left" size={20} />
-        <span class="avatar sm lead"><Icon name="crown" size={12} /></span>
-        <b>{t('mocks.chat_ui.project_lead')}</b>
-        <span class="grow" />
-        <span class="mu-of">{t('mocks.chat_ui.waiting_on_3')}</span>
-      </header>
-      <div class="mu-thread">
-        <p class="me">{t('mocks.chat_ui.good_start_the_shell_and_threads')}</p>
-        <p>{t('mocks.chat_ui.started_build_team_shell_and_build', { b: (children) => <b>{children}</b>, b_2: (children) => <b>{children}</b> })}</p>
-        <p>{t('mocks.chat_ui.three_things_need_you_before_the')}</p>
-        <div class="mu-mini"><span class="mu-kind">{t('mocks.chat_ui.question')}</span><b>{t('mocks.chat_ui.where_should_an_agent_s_thread')}</b></div>
-        <div class="mu-mini"><span class="mu-kind">{t('mocks.chat_ui.approval')}</span><b>{t('mocks.chat_ui.run_the_web_tests')}</b></div>
-      </div>
-      <div class="mu-compose"><span>{t('mocks.chat_ui.message_the_project_lead')}</span><i><Icon name="arrow-up" size={15} /></i></div>
-    </div>
-  </div>;
-}
-const DRAW: Record<string, ComponentType<{ before?: boolean }>> = { list: ListUI, request: RequestUI, settings: SettingsUI, board: BoardUI, chat: ChatUI };
 
 function ScaledFrame({ viewport, fit = 'width', max = 1, children, show = false }: {
   viewport: string; fit?: 'width' | 'both'; max?: number; children: ComponentChildren; show?: boolean;
@@ -303,7 +162,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
           <Icon name="chevron-right" size={16} />
         </a>
       </div>
-      <Stage key={vp} stage={stage} kind={sc.kind} vp={vp}>
+      <Stage key={vp} stage={stage} vp={vp}>
         <ServerDesignFrame key={JSON.stringify([sc.id, m.revisionId, state, frameVersion])} place={server} page={{ screenId: sc.id, ...(state ? { state } : {}) }} title={frameTitle} interactive width={VIEWPORTS[vp]![0]} height={VIEWPORTS[vp]![1]} />
       </Stage>
     </div>
@@ -388,12 +247,12 @@ function StageZoom({ stage }: { stage: PreviewStage }) {
   useLayoutEffect(() => { const f = () => force((n) => n + 1); stage.listeners.add(f); return () => { stage.listeners.delete(f); }; }, []);
   return stage.c ? <ZoomControls c={stage.c} /> : null;
 }
-function Stage({ stage, kind, vp, children }: { stage: PreviewStage; kind: string; vp: string; children?: ComponentChildren }) {
+function Stage({ stage, vp, children }: { stage: PreviewStage; vp: string; children: ComponentChildren }) {
   const c = useCanvas({ initial: 'fit' }); stage.c = c;
   useLayoutEffect(() => { for (const f of stage.listeners) f(); });
-  const [w, h] = VIEWPORTS[vp]!; const UI = DRAW[kind] || ListUI;
+  const [w, h] = VIEWPORTS[vp]!;
   return <Canvas c={c}>
-    <div class={cx('mk-frame flat', vp)} style={{ width: w + 'px', height: h + 'px' }} aria-hidden={children ? undefined : 'true'} inert={!children}>{children || <UI />}</div>
+    <div class={cx('mk-frame flat', vp)} style={{ width: w + 'px', height: h + 'px' }}>{children}</div>
   </Canvas>;
 }
 

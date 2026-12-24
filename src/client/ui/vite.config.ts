@@ -42,7 +42,7 @@ const https = ownCertificate();
 // The host of the website can pass the contract's calls on to a server it reaches itself.
 // The browser then talks to one address only, and the address "/" on the first screen means that.
 // LGTM_SERVER_BEHIND names the server, and a Studio server on this computer is used when it is not set.
-// The page of a codebase map is read from a frame's address on the server, so that address is passed on too.
+// The page of a mockup is read from a frame's address on the server, so that address is passed on too.
 const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:8787';
 const behind = { '/lgtm.v1.Voice/Call': { target: server, ws: true }, '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 

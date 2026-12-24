@@ -514,6 +514,13 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	} else if renewing && !removedSignIn && !lead.final() && !startFailed && intent != nil {
 		return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
 	}
+	if startFailed && !removedSignIn && !lead.final() && intent == nil {
+		if replaced, err := renewalOvertaken(ctx, tx, agentID); err != nil {
+			return err
+		} else if replaced {
+			return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
+		}
+	}
 	if lead.final() {
 		_, err := tx.Exec(ctx, `
 UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision WHERE id = $1`, agentID)

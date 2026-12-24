@@ -63,7 +63,6 @@ var (
 	errInvalidName     = errors.New("The name must be 1 to 64 bytes of text.")
 	errInvalidToken    = errors.New("The token must be 1 to 4,096 printable characters without spaces.")
 	errInvalidSecret   = errors.New("This harness does not accept that kind of secret.")
-	errInvalidModel    = errors.New("The model must be at most 128 bytes.")
 	errInvalidID       = errors.New("The sign-in identifier is invalid.")
 	errInvalidMachine  = errors.New("The machine identifier is invalid.")
 	errSecretKind      = store.NewDomainError("This harness does not accept that kind of secret.")
@@ -114,11 +113,6 @@ func validToken(token string) bool {
 		}
 	}
 	return true
-}
-
-// validModel accepts 1 to 128 bytes of printable ASCII without spaces.
-func validModel(model string) bool {
-	return len(model) <= maxModelBytes && validToken(model)
 }
 
 // tokenName names the OpenBao entry of a sign-in's shared secret.

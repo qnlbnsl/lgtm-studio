@@ -139,6 +139,22 @@ message Request {
   // The grant of the project that the lead asks for. Unspecified for none. "Accept" records the
   // grant in the project's settings. Sprint I.
   LeadGrantKind grant = 22;
+  // The reviewer of the author's vendor that a lead asks for. "Accept" lets this reviewer start once
+  // within an hour, while the work and the reviewer stay the same. Absent for every other request.
+  SameVendorReviewer same_vendor_reviewer = 150;
+}
+
+// SameVendorReviewer is the reviewer that the model policy chooses when the owner allows the vendor
+// of the author.
+message SameVendorReviewer {
+  // The harness that runs the reviewer, such as "claude" or "codex".
+  string harness = 1;
+  // The harness's own identifier of the model.
+  string model_id = 2;
+  // The harness's own identifier of the effort. Empty for a model with one fixed effort.
+  string effort_id = 3;
+  // The harness sign-in that the reviewer uses.
+  string sign_in_id = 4;
 }
 
 // LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.

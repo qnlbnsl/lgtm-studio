@@ -17,7 +17,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -85,6 +84,13 @@ var (
 		"and effort is close to a usage limit of its account.")
 	errWorkerNoOtherVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No harness of another vendor than "+
 		"the reviewed work's can start on the machine, and the workflow requires a review of another vendor.")
+	errWorkerAskSameVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
+		"the author's can review this task now. Ask the owner with ask_owner, the review's task_id and same_vendor_review true.")
+	errWorkerAskSameVendorImport = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
+		"the author's can review this deliverable now. Ask the owner with ask_owner, the same reviewed_subject_id, work_area, complexity and "+
+		"required_capabilities, and same_vendor_review true.")
+	errWorkerReviewChanged = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "The review or the chosen reviewer "+
+		"changed after the owner allowed it. Ask the owner again with ask_owner and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
 	errWorkerPlacementFolder = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The repository has no folder on the machine for new agents.")
 	errWorkerPlacementShared = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout must run on the lead's machine.")
@@ -101,10 +107,12 @@ type WorkerStart struct {
 	PreviousReviewer                                                string
 	DiscoveryPart                                                   string
 	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
-	ReadOnlyBoundary                                                bool
-	WorkArea                                                        webv1.ModelWorkArea
-	ComplexityReason                                                string
-	RequiredCapabilities                                            []webv1.ModelCapability
+	// ReviewWork is the version of the reviewed work of a start with a grant, from the Board.
+	ReviewWork           string
+	ReadOnlyBoundary     bool
+	WorkArea             webv1.ModelWorkArea
+	ComplexityReason     string
+	RequiredCapabilities []webv1.ModelCapability
 	// LeadID is the calling agent. StartWorker checks that it is a working lead of the machine.
 	LeadID string
 	// Role is explorer, builder, test writer, reviewer or team lead.
@@ -139,7 +147,7 @@ type ReviewChoice struct {
 	SubjectVendor string
 	// Rule is the workflow's rule for the vendor of a reviewer. Unspecified means other preferred.
 	Rule webv1.ReviewVendorRule
-	// StartPoint is the commit or branch from which the reviewer's new worktree branch is made, or
+	// StartPoint is the commit from which the reviewer's new worktree branch is made, or
 	// empty for the lead's commit.
 	StartPoint string
 }
@@ -468,7 +476,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			}
 		}
 		if request.UserModelGrantID != "" {
-			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID)
+			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID, request.ReviewWork)
+			if errors.Is(err, modelpolicy.ErrReviewChanged) {
+				err = errWorkerReviewChanged
+			}
 		} else {
 			resolution, err = s.modelPolicy.ResolveInTx(ctx, tx, r)
 		}
@@ -480,7 +491,11 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED) {
 				cause = errWorkerUsageLimit
 			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
-				cause = errWorkerNoOtherVendor
+				// Only the review of an import deliverable has no task.
+				cause = errWorkerAskSameVendorImport
+				if request.TaskID != "" {
+					cause = errWorkerAskSameVendor
+				}
 			}
 			return StartedWorker{}, s.modelPolicy.RefusedStart(ctx, tx, resolution, cause)
 		}
@@ -498,10 +513,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			launch.SignInRevision = int64(p.CredentialRevision)
 		}
 	} else {
-		registry, err := selection.ForProject(ctx, tx, lead.projectID)
-		if err != nil {
-			return StartedWorker{}, err
-		}
+		registry := selection.Shipped()
 		if serverChoosesReviewer {
 			launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, registry, request, choiceRole, lead.harness)
 		} else {
@@ -634,7 +646,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
-		// A reviewer's new branch starts from the subject's commit, or from its holder's branch.
+		// A reviewer's new branch starts from the reviewed commit.
 		if review := request.Review; review != nil && review.StartPoint != "" && len(review.StartPoint) <= maxStartPointBytes {
 			start.WorktreeStartPoint = proto.String(review.StartPoint)
 		}
@@ -813,18 +825,14 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	}
 	isolated := selection.IsolationAllows(harness,
 		request.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation())
-	defaults, err := harnesssettings.Defaults(ctx, tx, harness)
-	if err != nil {
-		return workerLaunch{}, "", 0, err
-	}
 	candidates := registry.StartCandidates(harness, role, request.Complexity, request.ModelID, request.EffortID)
-	choices := func(description *webv1.HarnessDescription, signInModel string) ([]selection.Candidate, func(selection.Candidate) bool) {
+	choices := func(description *webv1.HarnessDescription) ([]selection.Candidate, func(selection.Candidate) bool) {
 		supports := func(model, effort string) bool {
 			return isolated && supportsLeadSelection(harness, description, model, effort)
 		}
 		resolved := make([]selection.Candidate, 0, len(candidates))
 		for _, candidate := range candidates {
-			resolved = append(resolved, resolveLaunchDefaults(candidate, signInModel, defaults, description, supports))
+			resolved = append(resolved, resolveLaunchDefaults(candidate, description, supports))
 		}
 		return resolved, func(candidate selection.Candidate) bool { return supports(candidate.Model, candidate.Effort) }
 	}
@@ -840,7 +848,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	if harness == "claude" {
 		return workerLaunch{}, "", selection.Unavailable, nil
 	}
-	resolved, offered := choices(description, "")
+	resolved, offered := choices(description)
 	launch, outcome := selection.Choose(resolved, now, offered, limits)
 	if outcome == selection.UsageLimited {
 		launch, _ = selection.Choose(resolved, now, offered, nil)
@@ -851,7 +859,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 // launchWithSignIn tries the choices of each usable sign-in in its preferred order. Each
 // account's usage gate sees the resolved model that the start would actually receive.
 func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, preferredDescription *webv1.HarnessDescription,
-	choices func(*webv1.HarnessDescription, string) ([]selection.Candidate, func(selection.Candidate) bool), now time.Time) (workerLaunch, string, selection.Outcome, error) {
+	choices func(*webv1.HarnessDescription) ([]selection.Candidate, func(selection.Candidate) bool), now time.Time) (workerLaunch, string, selection.Outcome, error) {
 	signIns, err := s.signIns.Candidates(ctx, tx, machineID, harness)
 	if err != nil {
 		return workerLaunch{}, "", 0, err
@@ -859,7 +867,7 @@ func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID,
 	result := selection.Unavailable
 	var blocked workerLaunch
 	if len(signIns) == 0 {
-		resolved, offered := choices(preferredDescription, "")
+		resolved, offered := choices(preferredDescription)
 		if candidate, outcome := selection.Choose(resolved, now, offered, nil); outcome == selection.Chosen {
 			blocked.Candidate, result = candidate, selection.UsageLimited
 		}
@@ -884,7 +892,7 @@ func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID,
 				account = limits
 			}
 		}
-		resolved, offered := choices(description, signIn.DefaultModel)
+		resolved, offered := choices(description)
 		launch, outcome := selection.Choose(resolved, now, offered, account)
 		if outcome == selection.Chosen {
 			return workerLaunch{Candidate: launch, SignInID: signIn.ID, SignInRevision: signIn.Revision}, accountID, outcome, nil
@@ -1431,11 +1439,11 @@ func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, _, leadID, worke
 	if err != nil {
 		return err
 	}
-	if worker.Final() {
-		return errWorkerEnded
-	}
 	machine, err := s.registry.TryLock(ctx, tx, worker.MachineID)
 	if err != nil {
+		if worker.Final() {
+			return errWorkerEnded
+		}
 		return err
 	}
 	target := actionLead{agentID: workerID}

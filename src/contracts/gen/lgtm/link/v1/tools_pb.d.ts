@@ -1536,7 +1536,8 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   reviewedSubjectId: string;
 
   /**
-   * The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+   * The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+   * named harness, model or effort.
    *
    * @generated from field: optional string user_model_grant_id = 18;
    */
@@ -3559,6 +3560,15 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
    * @generated from field: optional string tree_id = 10;
    */
   treeId?: string | undefined;
+
+  /**
+   * The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+   * agent. It is the reviewed revision of a task that names no commit. Absent when the runner cannot
+   * read it.
+   *
+   * @generated from field: optional string head_commit = 150;
+   */
+  headCommit?: string | undefined;
 };
 
 /**
@@ -4436,13 +4446,6 @@ export declare type StartProjectRequest = Message<"lgtm.link.v1.StartProjectRequ
    * @generated from field: lgtm.v1.ModelWorkArea work_area = 9;
    */
   workArea: ModelWorkArea;
-
-  /**
-   * The one-start grant. This call cannot save persistent defaults.
-   *
-   * @generated from field: optional string user_model_grant_id = 10;
-   */
-  userModelGrantId?: string | undefined;
 };
 
 /**
@@ -6361,6 +6364,44 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
    * @generated from field: repeated string active_products = 13;
    */
   activeProducts: string[];
+
+  /**
+   * True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
+   * review is the review task of task_id, or the submitted import deliverable of the team in
+   * reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
+   * user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
+   *
+   * @generated from field: bool same_vendor_review = 150;
+   */
+  sameVendorReview: boolean;
+
+  /**
+   * The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+   *
+   * @generated from field: string reviewed_subject_id = 151;
+   */
+  reviewedSubjectId: string;
+
+  /**
+   * The classification of a review without a task, as the lead gives it to start_worker.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 152;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The complexity of that review.
+   *
+   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 153;
+   */
+  complexity: WorkerComplexity;
+
+  /**
+   * The capabilities that that review requires.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 154;
+   */
+  requiredCapabilities: ModelCapability[];
 };
 
 /**

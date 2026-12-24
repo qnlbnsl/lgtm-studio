@@ -3,12 +3,13 @@ package agents
 import (
 	"context"
 	"errors"
+	"strings"
+
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
-	"strings"
 )
 
 func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.Agent, msg *v1.CreateProjectRequest) error {
@@ -24,9 +25,9 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	if err := modelpolicy.CheckRunner(ctx, tx, lead.RunnerId, false); err != nil {
 		return projects.ErrLeadChoiceUnavailable
 	}
-	agentStart, fromAgent := projects.AgentStart(ctx)
+	_, fromAgent := projects.AgentStart(ctx)
 	if fromAgent {
-		if (msg.ModelOverrides != nil || msg.Harness != "" || msg.ModelId != nil || msg.EffortId != nil) && agentStart.UserModelGrantID == "" {
+		if msg.ModelOverrides != nil || msg.Harness != "" || msg.ModelId != nil || msg.EffortId != nil {
 			return modelpolicy.ErrAssignment
 		}
 	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, lead.RunnerId, msg); err != nil {
@@ -54,20 +55,12 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		req.RunMode = "interactive"
 	}
 	run := modelpolicy.ResolveRequest{Request: req, AssignmentID: lead.Id, LaunchID: lead.Id}
-	var r *v1.ModelResolution
-	if fromAgent && agentStart.UserModelGrantID != "" {
-		r, err = s.modelPolicy.ResolveProjectGranted(ctx, tx, run, agentStart.UserModelGrantID, msg.RepositoryId, msg.Goal, msg.WorkArea)
-	} else {
-		r, err = s.modelPolicy.ResolveInTx(ctx, tx, run)
-	}
+	r, err := s.modelPolicy.ResolveInTx(ctx, tx, run)
 	if err != nil {
 		return err
 	}
 	if r.Selection == nil {
 		return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLeadChoiceUnavailable)
-	}
-	if fromAgent && (msg.Harness != "" && msg.Harness != r.Selection.Harness || msg.ModelId != nil && *msg.ModelId != r.Selection.ModelId || msg.EffortId != nil && *msg.EffortId != r.Selection.EffortId) {
-		return modelpolicy.ErrAssignment
 	}
 	lead.Harness = r.Selection.Harness
 	lead.ModelId = proto.String(r.Selection.ModelId)

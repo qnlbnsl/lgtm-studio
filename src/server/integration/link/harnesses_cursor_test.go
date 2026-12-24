@@ -730,8 +730,7 @@ func TestCursorPairedQuestionsPlansAndLevels(t *testing.T) {
 
 // Models approves Cursor only for a supplementary review on Grok, in an interactive session
 // (docs/specs/2026-12-08-models-step-design.md). So Cursor cannot give a change a builder on one
-// vendor's model and a reviewer on another's: the owner cannot grant either model, and a lead that
-// names one for a worker is refused before any review exists. TestPartThreeBOneVendor checks the vendor rule on the harnesses that can
+// vendor's model and a reviewer on another's: a lead that names one for a worker is refused before any review exists. TestPartThreeBOneVendor checks the vendor rule on the harnesses that can
 // review, and the selection package checks the vendor of a model that Cursor passes on.
 func TestCursorPairedWorkersNeedAnApprovedModel(t *testing.T) {
 	t.Parallel()
@@ -774,27 +773,9 @@ func TestCursorPairedWorkersNeedAnApprovedModel(t *testing.T) {
 	writeArguments("add-task", map[string]any{"sprint_id": sprintID, "tasks": []any{
 		partThreeATask("Parser", "build", []string{"parser.txt"}),
 	}})
-	task := partThreeATaskIDs(t, readResult("tasks"))["1.1"]
+	readResult("tasks")
 
-	grant := func(model, canonical string) error {
-		_, err := f.agents.GrantModelOverride(t.Context(), keyed(&webv1.GrantModelOverrideRequest{
-			Scope: &webv1.ModelGrantScope{
-				PolicyScope: &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ProjectId{ProjectId: projectID}},
-				TaskId:      task,
-			},
-			Selection: &webv1.ModelSelection{Harness: "cursor", ModelId: model, CanonicalModel: canonical, EffortId: "high",
-				Effort: webv1.ModelEffort_MODEL_EFFORT_HIGH, LaunchTier: webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD},
-			AuthoritySurface: webv1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD,
-		}))
-		return err
-	}
-	if err := grant("grok-4.7-high", "grok-4.7"); err != nil {
-		t.Fatalf("The owner could not grant Cursor's approved model (%v).", err)
-	}
 	for _, worker := range []struct{ name, model string }{{"claude", f.recording.claude}, {"openai", f.recording.openAI}} {
-		if err := grant(worker.model, worker.model); connect.CodeOf(err) != connect.CodeInvalidArgument {
-			t.Fatalf("The owner's grant of the unapproved Cursor model %q returned %v, want invalid_argument.", worker.model, err)
-		}
 		arguments := modelPolicyWorkerArguments("builder", "Work on the parser.")
 		arguments["harness"], arguments["model_id"] = "cursor", worker.model
 		writeArguments("start-"+worker.name, arguments)

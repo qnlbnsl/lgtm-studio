@@ -8,6 +8,7 @@ import { checkContract } from './contract.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
 import { needsLoopback, openLoopback } from './loopback.mjs';
 import { limitPermissions } from './voice-permissions.mjs';
+import { getServer, projectService } from './calls.mjs';
 
 export const PERSONAL = 'personal';
 
@@ -71,7 +72,7 @@ export const runnerFolder = address => siteHash(address) + '-' + randomBytes(8).
 async function discover(target, ses, signal) {
   let server;
   try {
-    const response = await ses.fetch(new URL('lgtm.v1.SessionService/GetServer', target).href, {
+    const response = await ses.fetch(new URL('.' + getServer, target).href, {
       method: 'POST', redirect: 'error', credentials: 'omit', signal,
       headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' }, body: '{}',
     });
@@ -81,7 +82,7 @@ async function discover(target, ses, signal) {
     throw new Error('Studio could not reach this server. Check the address, including http:// or https:// and the port.');
   }
   checkContract(server);
-  if (!server.services?.includes('lgtm.v1.ProjectService')) throw new Error('This server does not offer Studio projects.');
+  if (!server.services?.includes(projectService)) throw new Error('This server does not offer Studio projects.');
 }
 
 /**

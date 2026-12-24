@@ -114,28 +114,16 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
 			return projects.ErrLeadChoiceUnavailable
 		}
-		defaults, err := harnesssettings.Defaults(ctx, tx, lead.GetHarness())
-		if err != nil {
-			return err
-		}
 		candidates := []selection.Candidate{{Harness: lead.GetHarness(), Model: lead.GetModelId(), Effort: lead.GetEffortId()}}
 		if ctx.Value(leadChoiceSelected{}) == nil {
-			registry, err := selection.ForProject(ctx, tx, lead.GetProjectId())
-			if err != nil {
-				return err
-			}
-			candidates = registry.StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
+			candidates = selection.Shipped().StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
 		}
 		supports := func(model, effort string) bool {
 			return supportsLeadSelection(lead.GetHarness(), description, model, effort)
 		}
-		signInModelID := ""
-		if signIn != nil {
-			signInModelID = signIn.DefaultModel
-		}
 		found := false
 		for _, candidate := range candidates {
-			choice := resolveLaunchDefaults(candidate, signInModelID, defaults, description, supports)
+			choice := resolveLaunchDefaults(candidate, description, supports)
 			if supports(choice.Model, choice.Effort) {
 				lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
 				found = true

@@ -52,7 +52,8 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
   githubAs: GithubAs;
 
   /**
-   * The model that writes commit messages. Absent for none.
+   * The model that writes commit messages. Absent for none. The server fills it from the model
+   * defaults, and SetServiceSettings refuses another value.
    *
    * @generated from field: optional lgtm.v1.GitMessagesModel git_messages = 6;
    */

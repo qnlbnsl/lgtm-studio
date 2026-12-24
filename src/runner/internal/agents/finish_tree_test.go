@@ -51,7 +51,7 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	checkOmitted := func(file string) {
 		t.Helper()
 		req := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}
-		if err := observeFinish(t.Context(), root, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil {
+		if err := observeFinish(t.Context(), root, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil || req.GetHeadCommit() != git("rev-parse", "HEAD") {
 			t.Fatalf("Observed %v, wanted %q, err=%v", req, file, err)
 		}
 	}
@@ -98,6 +98,14 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	}
 	if tree := finishTree(t.Context(), root, head); tree != nil {
 		t.Fatalf("a commit that is no longer the head named the tree %s", *tree)
+	}
+	// The runner names the head itself, whatever the agent sent, and names none that it cannot read.
+	forged := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Commit: &tested, HeadCommit: &head}
+	if err := observeFinish(t.Context(), root, forged); err != nil || forged.GetHeadCommit() != tested {
+		t.Fatalf("The finish named the head %q (%v), want %q.", forged.GetHeadCommit(), err, tested)
+	}
+	if err := observeFinish(t.Context(), "", forged); err != nil || forged.HeadCommit != nil {
+		t.Fatalf("A finish without a checkout named the head %q (%v).", forged.GetHeadCommit(), err)
 	}
 	if tree := finishTree(t.Context(), root, ""); tree != nil {
 		t.Fatal("a finish without a commit named a tree")

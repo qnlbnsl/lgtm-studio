@@ -185,8 +185,6 @@ type SignInChoice struct {
 	ID, Name string
 	// Revision is the revision of the sign-in's secret, which the start records (rule 21).
 	Revision int64
-	// DefaultModel is the sign-in's model for new agents, or empty (rule 11).
-	DefaultModel string
 }
 
 // SignInUsageFunc reads the usage account of a sign-in as a machine sees it (rule 48). accountID is
@@ -215,6 +213,12 @@ type SignInHooks struct {
 	// RecheckRegistry handles a failed identity probe for the exact sign-in used by a start.
 	// A registry account must never fall back to the machine's preferred account.
 	RecheckRegistry func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string, revision int64) (bool, error)
+	// Standing returns the outcome of the sign-in's current secret on the machine, as the state of
+	// sign_in_machines, and the revision that a replacement of the secret raises.
+	Standing func(ctx context.Context, q machines.Querier, machineID, id string) (string, int64, error)
+	// CheckSecret asks the machine to check a sign-in whose current secret it has not checked yet. It
+	// reports whether it asked.
+	CheckSecret func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string) (bool, error)
 	// Usage reads the usage account of a sign-in as the machine sees it. Nil excludes nothing.
 	Usage SignInUsageFunc
 }

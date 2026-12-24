@@ -16,7 +16,7 @@ import (
 const choiceColumns = `s.id, s.name,
     CASE WHEN s.document_revision>0 THEN s.document_revision
          WHEN NOT s.sync_session AND s.harness = 'antigravity' AND s.kind = 'subscription' THEN coalesce(m.session_revision, 0)
-         ELSE s.revision END, s.default_model_id,
+         ELSE s.revision END,
     CASE WHEN s.document_revision>0 AND m.state='signed_out' THEN false
          WHEN s.registry_id <> '' THEN coalesce(s.document_revision>0 AND m.state='works' AND m.session_revision=s.document_revision,false)
          ELSE s.has_token OR coalesce(m.has_session,false) END, coalesce(m.preferred, false)`
@@ -34,11 +34,7 @@ type chosen struct {
 
 func scanChosen(row pgx.Row) (chosen, error) {
 	var c chosen
-	var model *string
-	err := row.Scan(&c.choice.ID, &c.choice.Name, &c.choice.Revision, &model, &c.usable, &c.preferred)
-	if model != nil {
-		c.choice.DefaultModel = *model
-	}
+	err := row.Scan(&c.choice.ID, &c.choice.Name, &c.choice.Revision, &c.usable, &c.preferred)
 	return c, err
 }
 
@@ -143,13 +139,51 @@ func Revision(ctx context.Context, q machines.Querier, id string) (int64, bool, 
 	return revision, err == nil, err
 }
 
+// standing returns the outcome of a sign-in's current secret on a machine, because every new secret
+// resets the outcome. A registry account counts only for the revision that the machine holds. The
+// revision is the one that a replacement raises, and it is 0 for a sign-in that no longer exists.
+func standing(ctx context.Context, q machines.Querier, machineID, id string) (string, int64, error) {
+	state, revision := "not_checked", int64(0)
+	err := q.QueryRow(ctx, `
+SELECT CASE WHEN m.state = 'works' AND s.registry_id <> '' AND m.session_revision <> s.document_revision THEN 'not_checked'
+            ELSE coalesce(m.state, 'not_checked') END,
+       CASE WHEN s.document_revision = 0 AND NOT s.sync_session AND s.harness = 'antigravity' AND s.kind = 'subscription'
+            THEN coalesce(m.session_revision, 0) ELSE s.revision END
+FROM sign_ins s LEFT JOIN sign_in_machines m ON m.sign_in_id = s.id AND m.machine_id = $1
+WHERE s.id = $2`, machineID, id).Scan(&state, &revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "not_checked", 0, nil
+	}
+	return state, revision, err
+}
+
+// checkSecret asks a machine to check a sign-in whose current secret it has not checked, such as a
+// new token of a sign-in that is not the preferred one there. It reports whether it asked.
+func checkSecret(ctx context.Context, tx *store.Tx, commands agents.CommandLink, machineID, id string) (bool, error) {
+	r, err := readRecord(ctx, tx, id)
+	if errors.Is(err, errNoSignIn) {
+		return false, nil
+	}
+	if err != nil || !r.enabled {
+		return false, err
+	}
+	row, found, err := readMachineRow(ctx, tx, id, machineID)
+	if err != nil || found && row.state != "not_checked" || !r.hasToken && !row.hasSession {
+		return false, err
+	}
+	if eligible, err := agentMachine(ctx, tx, machineID); err != nil || !eligible {
+		return false, err
+	}
+	return true, enqueueSignInCheck(ctx, tx, commands, machineID, r)
+}
+
 // AgentHooks returns the answers of this part that the Agents part needs for each start, each
 // description and each report of a machine. usage reads the usage account of a sign-in as a
 // machine sees it; nil excludes nothing.
 func AgentHooks(usage agents.SignInUsageFunc) agents.SignInHooks {
 	return agents.SignInHooks{
 		Held: Held, Usable: Usable, Preferred: Preferred, Candidates: Candidates, Name: Name,
-		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Usage: usage,
+		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Standing: standing, CheckSecret: checkSecret, Usage: usage,
 	}
 }
 

@@ -234,7 +234,6 @@ function MachineAccountRow({ s, scope, account, now }: { s: State; scope: Sessio
       <div class="c-use" data-label={t('service.harnesses.5_hours')}><Window limit={five} now={now} /></div>
       <div class="c-use" data-label={t('service.harnesses.this_week')}><Window limit={week} now={now} /></div>
       <div class="c-agents" data-label={t('service.harnesses.agents')}><span class="faint">{t('service.sub_row.not_reported')}</span></div>
-      <div class="c-model" data-label={t('service.harnesses.model_for_new_agents')}><span class="faint">{t('service.sub_row.not_reported')}</span></div>
       <div class="c-act">
         {clear && <Menu class="icon-btn sm" label={t('service.sub_row.actions_for_name', { name })} align="end"
           trigger={<Icon name="ellipsis" size={15} />} items={[clear]} />}
@@ -265,7 +264,6 @@ export function SignInsSeg({ s, harness }: { s: State; harness: string }) {
         <div>{t('service.harnesses.5_hours')}</div>
         <div>{t('service.harnesses.this_week')}</div>
         <div>{t('service.harnesses.agents')}</div>
-        <div>{t('service.harnesses.model_for_new_agents')}</div>
         <div />
       </div>
       {own.map((x, i) => <SignInRow key={x.id} s={s} scope={scope} x={x} list={rows} first={i === 0} last={i === own.length - 1}
@@ -316,14 +314,6 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
     ?? (!works && !unverified && !preparing ? needs[0] : undefined);
   const preferredHere = available.filter((m) => machineEntry(x, m.id)?.preferred);
   const accounts = [...new Set(x.machines.map((e) => e.account).filter(Boolean))].join(', ');
-  const choices = currentChoices(scope) ?? [];
-  const models = new Map<string, string>();
-  for (const c of choices) {
-    if (c.harness !== x.harness || c.result.case !== 'description') continue;
-    if (antigravity && (c.signInId !== x.id || !c.result.value.signedIn)) continue;
-    for (const m of c.result.value.models) if (!models.has(m.id)) models.set(m.id, m.label || m.id);
-  }
-  if (x.defaultModelId && !models.has(x.defaultModelId)) models.set(x.defaultModelId, x.defaultModelId);
   const { five, week } = limitWindows(account?.limits ?? (subscription && !antigravity ? limitViews(x) : []));
   const restriction = account ? accountRestriction(account, now) : null;
   const clear = useClearRestriction(scope, account, restriction);
@@ -396,13 +386,6 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
           <button type="button" class="link" onClick={() => setOpen(true)}>{t('signins.used_by', { count: agents.length })}</button>
           <span class="muted">{(" " + t('service.sub_row.active_running', { active }))}</span>
         </> : <span class="faint">{t('service.sub_row.none')}</span>}
-      </div>
-      <div class="c-model" data-label={t('service.harnesses.model_for_new_agents')}>
-        <select class="select" aria-label={t('service.sub_row.model_for_new_agents_on_name', { name: x.name })} value={x.defaultModelId ?? ''}
-          onChange={(e) => run(updateSignIn(scope, x.id, { defaultModelId: e.currentTarget.value }))}>
-          <option value="">{t('service.harnesses.harness_default')}</option>
-          {[...models].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
       </div>
       <div class="c-act">
         {signInTarget && <button type="button" class="btn sm primary" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: signInTarget.id })}>{t('service.sub_row.sign_in')}</button>}

@@ -265,7 +265,7 @@ func TestCodexApprovesSprintBTools(t *testing.T) {
 }
 
 // TestSprintBReviewerWorktreeStartPoint checks the reviewer's start point of sprint B: a reviewer's
-// new branch starts from its subject's commit, or from the head of the holder's branch, while the
+// new branch starts from the reviewed commit, or from the head of a named branch, while the
 // holder's worktree still holds that branch.
 func TestSprintBReviewerWorktreeStartPoint(t *testing.T) {
 	t.Parallel()

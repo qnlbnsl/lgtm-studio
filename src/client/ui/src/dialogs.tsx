@@ -267,18 +267,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const [feedback, setFeedback] = useState('');
   const { goal, runnerId, repo, name, mergeTarget } = form.current;
 
-  const leadFor = (f: CreationForm): LeadPick => {
-    const pick = f.lead;
-    if (!scope || f.submitted || pick.harness !== undefined || pick.modelId !== undefined || pick.effortId !== undefined || !defaults?.leadHarness) return pick;
-    const option = realLeadChoiceOptions(scope, f.runnerId).find((choice) => choice.harness === defaults.leadHarness);
-    if (option?.result.case !== 'description') return pick;
-    const description = option.result.value;
-    const model = description.models.find((item) => item.id === defaults.leadModelId);
-    const effort = (model?.efforts ?? (defaults.leadModelId === undefined ? description.defaultModelEfforts : []))
-      .find((item) => item.id === defaults.leadEffortId);
-    return { ...pick, harness: option.harness, modelId: model?.id, effortId: effort?.id };
-  };
-  const lead = leadFor(form.current);
+  const lead = form.current.lead;
 
   const isCurrent = () => !!scope?.isCurrent() && store.state.dialog === d;
   const setProgress = (next: CreationProgress | null) => {
@@ -313,7 +302,7 @@ function RealNewProject({ s, d }: DialogProps) {
     leadRunMode(support, defaults?.harnesses.find((item) => item.harness === harness)?.runMode, picked);
   const freshChoice = (f: CreationForm) => {
     if (!scope || currentMachine(scope, f.runnerId)?.state !== RunnerState.ONLINE) return undefined;
-    const pick = leadFor(f);
+    const pick = f.lead;
     const { modelId, effortId, permissionLevel } = pick;
     const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.runnerId));
     const choice = resolveRealLeadChoice(scope, f.runnerId, {
@@ -452,7 +441,7 @@ function RealNewProject({ s, d }: DialogProps) {
       return;
     }
     // The submission is the form as submitted, so a later edit is a different object and stops the chain.
-    if (!form.current!.submitted) form.current = { ...form.current!, lead: leadFor(form.current!), submitted: true };
+    if (!form.current!.submitted) form.current = { ...form.current!, submitted: true };
     const submission = form.current!;
     setFeedback('');
     if (step.kind === 'repository') {

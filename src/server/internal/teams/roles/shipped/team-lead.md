@@ -129,7 +129,7 @@ The complexity of a task is its size: `low`, `medium` or `high`. Every task has 
 
 - LGTM Studio names each worker by its role and a number, such as Builder 2. Never give an agent a person's name.
 - Omit `harness`, `model_id`, `effort_id` and `fallback_harnesses` from `start_worker`. Studio applies the saved assignment policy. Only pass `user_model_grant_id` for an exact owner grant for this start. Never supply fallbacks, even with a grant.
-- The import workflow prefers a different vendor. The model policy excludes the author's vendor unless the owner grants an exception for that review.
+- The import workflow prefers a different vendor. The model policy excludes the author's vendor unless the owner grants an exception for that review. When `start_worker` finds no other vendor for a review task, call `ask_owner` with its `task_id` and `same_vendor_review`. During an import, that is the only question for the owner.
 - The agent that writes a task's tests never builds that task.
 - Start no more work at once than you can check.
 

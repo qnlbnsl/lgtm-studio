@@ -277,6 +277,14 @@ export declare type Request = Message<"lgtm.v1.Request"> & {
    * @generated from field: lgtm.v1.LeadGrantKind grant = 22;
    */
   grant: LeadGrantKind;
+
+  /**
+   * The reviewer of the author's vendor that a lead asks for. "Accept" lets this reviewer start once
+   * within an hour, while the work and the reviewer stay the same. Absent for every other request.
+   *
+   * @generated from field: lgtm.v1.SameVendorReviewer same_vendor_reviewer = 150;
+   */
+  sameVendorReviewer?: SameVendorReviewer | undefined;
 };
 
 /**
@@ -284,6 +292,48 @@ export declare type Request = Message<"lgtm.v1.Request"> & {
  * Use `create(RequestSchema)` to create a new message.
  */
 export declare const RequestSchema: GenMessage<Request>;
+
+/**
+ * SameVendorReviewer is the reviewer that the model policy chooses when the owner allows the vendor
+ * of the author.
+ *
+ * @generated from message lgtm.v1.SameVendorReviewer
+ */
+export declare type SameVendorReviewer = Message<"lgtm.v1.SameVendorReviewer"> & {
+  /**
+   * The harness that runs the reviewer, such as "claude" or "codex".
+   *
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * The harness's own identifier of the model.
+   *
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+
+  /**
+   * The harness's own identifier of the effort. Empty for a model with one fixed effort.
+   *
+   * @generated from field: string effort_id = 3;
+   */
+  effortId: string;
+
+  /**
+   * The harness sign-in that the reviewer uses.
+   *
+   * @generated from field: string sign_in_id = 4;
+   */
+  signInId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.SameVendorReviewer.
+ * Use `create(SameVendorReviewerSchema)` to create a new message.
+ */
+export declare const SameVendorReviewerSchema: GenMessage<SameVendorReviewer>;
 
 /**
  * RequestAnswer is what answered a request, and who.

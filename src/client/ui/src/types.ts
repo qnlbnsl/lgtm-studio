@@ -209,7 +209,7 @@ export interface Post {
 export interface Prefs {
   theme: string; density: string; sidebarFolded: boolean; sidebarWidth: number; panelWidth: number; panelOpen: boolean;
   interfaceFont: 'inter' | 'system'; terminalFontName: string; termFont: number; terminalLigatures: boolean;
-  onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; peek: boolean; pinned: Id[];
+  onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; pinned: Id[];
   // The add-on placements saved by the project grid also apply to its repository.
   projectCenter: { widget: string; size: string; columns?: number; height?: number }[] | null;
   repoCenterHidden: string[];
@@ -322,7 +322,6 @@ export interface State {
   gitUi: GitUi;
   notifications: Notification[];
   usage: UsageState;
-  boardRevision?: number;
  
 }
 

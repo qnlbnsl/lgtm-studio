@@ -7,7 +7,7 @@ import { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import { LevelMode } from '@lgtm/api/agent_files';
 import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Icon, cx, parseRoute, store } from './lib';
+import { Icon, cx, href, parseRoute, store } from './lib';
 import { modelName } from './model-policy';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
@@ -21,6 +21,7 @@ import * as server from './server/sync';
 import type { Agent, DialogState, Machine, State } from './types';
 import { registryProblemOn, type SignIn } from './server/signins';
 import { accountStateWord, AddSignInButton, SignInsSeg, signInsOffered, useSignIns, workingOn } from './signins';
+import { settingsOffered } from './server/settings';
 import { HarnessDefaults, useSaveHarnessDefaults } from './models';
 import { CodeBox, Dialog, registerDialog } from './ui';
 import { t } from './texts';
@@ -325,9 +326,10 @@ export function RealHarnesses({ s }: { s: State }) {
           </select>
           <button class="btn primary" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness:harnessId(selectedEntry), registryId:selectedEntry.id, registryName:selectedEntry.name, another:true})}>{t('auth.first_run.sign_in')}</button>
         </section>}
-        {offered && <section class="svc-card svc-card-defaults">
-          <HarnessDefaults listed={LEAD_HARNESSES} choices={list} settings={settings} {...saving} />
-        </section>}
+        {offered && settingsOffered() && <section class="svc-card svc-card-defaults"><div class="svc-seg">
+          <h3 class="svc-seg-title">{t('service.harnesses.defaults_for_new_project_leads')}</h3>
+          <a class="link" href={href('/settings?section=models')}>{t('service.harnesses.open_models')}</a>
+        </div></section>}
         {ids.map((harness) => {
           const entry = catalogue.agents.find((e) => harnessId(e) === harness);
           const updatable = offered ? s.machines.filter((m) => canUpdate(m, harness)) : [];
@@ -353,7 +355,7 @@ export function RealHarnesses({ s }: { s: State }) {
                 </button>
                 : <AddSignInButton harness={harness} />}
             </div>
-            {offered && <HarnessDefaults listed={ids} choices={list} settings={settings} harness={harness} {...saving} />}
+            {offered && <HarnessDefaults settings={settings} harness={harness} {...saving} />}
             {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} install={installable.includes(m)} accounts={signIns} />)}
             {machines.length === 0 && <div class="svc-seg"><p class="muted">{t('harnesses.card.on_no_machine')}</p></div>}
             {harness !== 'opencode' && <SignInsSeg s={s} harness={harness} />}

@@ -31,7 +31,7 @@ import (
 type Kind int
 
 const (
-	// KindPage is a page of an agent, such as the codebase map or a mockup. It ends a fixed time
+	// KindPage is a page of an agent, such as a mockup. It ends a fixed time
 	// after it opens. A page that is open keeps working, because it needs no further request.
 	KindPage Kind = iota + 1
 	// KindPreview is a running product. An open socket or a renewal keeps it alive.

@@ -144,7 +144,7 @@ func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, strin
 	})
 }
 
-func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler, keyInPath bool) (*webv1.MapFrame, error) {
+func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler, keyInPath bool) (*webv1.MockupFrame, error) {
 	if s.options.Display == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
 	}
@@ -152,7 +152,7 @@ func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler,
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &webv1.MapFrame{Id: f.ID, Url: f.URL, ExpiresAt: timestamppb.New(f.ExpiresAt)}, nil
+	return &webv1.MockupFrame{Id: f.ID, Url: f.URL, ExpiresAt: timestamppb.New(f.ExpiresAt)}, nil
 }
 
 func (s *Service) ReleaseMockFrame(_ context.Context, req *connect.Request[webv1.ReleaseMockFrameRequest]) (*connect.Response[webv1.ReleaseMockFrameResponse], error) {

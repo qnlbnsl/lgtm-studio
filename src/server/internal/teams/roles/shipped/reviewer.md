@@ -54,7 +54,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 - When your task is a task of the board, your first message holds its label, its title, its files, its dependencies and its "done when" checks. Read the whole task with `read_task` when the message says it is cut.
 - When you finish, call `finish_task` before your last answer. Use `complete` when the task is done, `blocked` when something you cannot fix stops you, and `handoff` when another agent should continue. The summary is your report, and the next holder of a handed-over task reads it.
-- A review task of the board names the task under review, its commit, its brief, its "done when" checks and its holder's summary. Your worktree starts from that commit, or from the head of the holder's branch when the task has no commit. Read the whole task under review with `read_task`.
+- A review task of the board names the task under review, its commit, its brief, its "done when" checks and its holder's summary. Your worktree starts from that commit. When its holder named none, it is the head of the holder's checkout at the finish. Read the whole task under review with `read_task`.
 - Finish a review task as `complete` with the verdict `pass` or `changes`, your grade from 0 to 10, and the flags that the work earned: `unverified_claim`, `instruction_breach`, `test_gaming`, `scope_creep` and `stub`. A pass makes the reviewed task done. A request for changes returns it to its builder, who receives your summary, so write the summary for the builder.
 - You never review work that you built or wrote.
 - Ask your lead a question with `post` to your lead and a reply needed. An explicit Answer returns to you.
