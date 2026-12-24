@@ -159,6 +159,10 @@ type stack struct {
 }
 
 func startStack(t *testing.T, built tools, site, spec string) *stack {
+	return startWithServer(t, built, site, spec, nil)
+}
+
+func startWithServer(t *testing.T, built tools, site, spec string, candidate *servertest.Server) *stack {
 	codex, models := spec == codexDeviceSpec, spec == "models.spec.ts"
 	review := spec == "import-acceptance.spec.ts"
 	// The Architecture spec runs on the profile of the desktop installation: SQLite, the keys of
@@ -176,7 +180,11 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		// leaves the server, named by the command, which is the start (architecture_test.go).
 		options.LinkSeams.BeforeCommandSend = s.scriptBeforeSend
 	}
-	s.server = servertest.Start(t, options)
+	if candidate == nil {
+		s.server = servertest.Start(t, options)
+	} else {
+		s.server = candidate
+	}
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
 	signedIn.Timeout = 35 * time.Second
@@ -237,7 +245,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		ReconnectDelays: []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, 1500 * time.Millisecond},
 	}
 	joinToken := ""
-	if desktop {
+	if desktop || candidate != nil && candidate.Environment()["LGTM_SERVER_PROFILE"] == "local" {
 		// The desktop enrolls its own client with the local join token.
 		joinToken = s.server.LocalJoinToken(t)
 	} else {
@@ -281,16 +289,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		t.Fatal("The server did not approve the machine.")
 	}
 	s.runRunner(t, opts)
-	s.waitFor(t, "the machine to come online", func(ctx context.Context) bool {
-		watch, err := s.page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
-		if err != nil {
-			return false
-		}
-		defer watch.Close()
-		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetRunners(), func(client *webv1.Runner) bool {
-			return client.GetId() == s.machineID && client.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE
-		})
-	})
+	s.waitOnline(t)
 	s.addRepository(t, spec == "import-inventory.spec.ts", spec == "import-options.spec.ts", desktop,
 		spec == "import-direct.spec.ts" || spec == "import-options.spec.ts")
 	// A terminal login is not a credential that Studio can put in an agent's private home.
@@ -337,8 +336,23 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 	if !models && !codex {
 		s.server.KeepModelDefaults(t, requestKey())
 	}
-	s.serveWebsite(t, site)
+	if candidate == nil {
+		s.serveWebsite(t, site)
+	}
 	return s
+}
+
+func (s *stack) waitOnline(t *testing.T) {
+	s.waitFor(t, "the machine to come online", func(ctx context.Context) bool {
+		watch, err := s.page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
+		if err != nil {
+			return false
+		}
+		defer watch.Close()
+		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetRunners(), func(client *webv1.Runner) bool {
+			return client.GetId() == s.machineID && client.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE
+		})
+	})
 }
 
 func openLog(t *testing.T, path string) *os.File {
@@ -619,30 +633,7 @@ func (s *stack) checkpoint(_ context.Context, name, agent, start string, _ uint6
 // serves the controls of the spec.
 func (s *stack) serveWebsite(t *testing.T, site string) {
 	t.Helper()
-	target, err := url.Parse(s.server.URL)
-	if err != nil {
-		t.Fatal("The server's address is not an address.")
-	}
-	var protocols http.Protocols
-	protocols.SetUnencryptedHTTP2(true)
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(target)
-			r.Out.Host = r.In.Host
-		},
-		Transport:     &http.Transport{Protocols: &protocols, Proxy: nil},
-		FlushInterval: -1,
-	}
-	files := http.FileServer(http.Dir(site))
-	mux := http.NewServeMux()
-	mux.Handle("/.harness/", http.StripPrefix("/.harness", s.controls(t)))
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") || strings.HasPrefix(r.URL.Path, "/lgtm.link.v1.") {
-			proxy.ServeHTTP(w, r)
-			return
-		}
-		files.ServeHTTP(w, r)
-	})
+	mux := s.website(t, site, "")
 	s.socket = filepath.Join(privateFolder(t, "w"), "web")
 	listener, err := net.Listen("unix", s.socket)
 	if err != nil {
@@ -812,4 +803,47 @@ func (s *stack) runSpec(t *testing.T, root, spec string) {
 		}
 		t.Fatalf("The spec %s failed against the real server: %v.", spec, err)
 	}
+}
+
+func (s *stack) website(t *testing.T, site string, cookie string) *http.ServeMux {
+	target, err := url.Parse(s.server.URL)
+	if err != nil {
+		t.Fatal("The server's address is not an address.")
+	}
+	var protocols http.Protocols
+	protocols.SetUnencryptedHTTP2(true)
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Host = r.In.Host
+		},
+		Transport:     &http.Transport{Protocols: &protocols, Proxy: nil},
+		FlushInterval: -1,
+	}
+	if cookie != "" {
+		proxy.ModifyResponse = func(res *http.Response) error {
+			cookies := res.Cookies()
+			res.Header.Del("Set-Cookie")
+			for _, c := range cookies {
+				if c.Name == "lgtm_session" {
+					c.Name = cookie
+					res.Header.Add("Set-Cookie", c.String())
+				}
+			}
+			return nil
+		}
+	}
+	files := http.FileServer(http.Dir(site))
+	mux := http.NewServeMux()
+	if cookie == "" {
+		mux.Handle("/.harness/", http.StripPrefix("/.harness", s.controls(t)))
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") || strings.HasPrefix(r.URL.Path, "/lgtm.link.v1.") {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	return mux
 }

@@ -1,0 +1,258 @@
+#!/usr/bin/python3 -I
+"""Run one disposable Studio from this checkout. Linux only."""
+
+import argparse
+import ctypes
+import fcntl
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import secrets
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = Path("/run/user") / str(os.getuid())
+BASE = RUNTIME if RUNTIME.is_dir() and RUNTIME.stat().st_uid == os.getuid() else Path("/tmp")
+NAME = re.compile(r"lgtm-c-[0-9a-f]{12}")
+MARK = ".studio-candidate"
+STOP = False
+
+
+def stop(*_):
+    global STOP
+    STOP = True
+
+
+def mark(folder):
+    info = folder.lstat()
+    if folder.parent != BASE or not NAME.fullmatch(folder.name) or not stat.S_ISDIR(info.st_mode):
+        raise ValueError("Not a candidate directory")
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Not a private candidate directory")
+    return f"studio-candidate-v1 {folder.name} {info.st_dev} {info.st_ino}"
+
+
+def verify(folder):
+    expected = mark(folder)
+    fd = os.open(folder / MARK, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        if not stat.S_ISREG(os.fstat(fd).st_mode) or file.read(128) != expected.encode():
+            raise ValueError("Candidate mark does not match")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        return False
+
+
+def control(folder, op):
+    if not verify(folder):
+        if op != "remove":
+            raise ValueError("Candidate has stopped")
+        shutil.rmtree(folder)
+        return
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(110)
+        client.connect(str(folder / "control"))
+        client.sendall(json.dumps(op).encode() + b"\n")
+        if op != "remove":
+            result = json.load(client.makefile())
+            if "error" in result:
+                raise ValueError(result["error"])
+            print(json.dumps(result))
+            return
+    for _ in range(600):
+        if not folder.exists():
+            return
+        time.sleep(.05)
+    raise ValueError("Candidate cleanup did not finish")
+
+
+def clean_env(folder):
+    # Only installed compilers, prepared modules and the checkout are inputs.
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    # Test parts unpack a source tree beside an isolated, prefilled cache.
+    job = ROOT.name == "src" and Path(os.environ.get("HOME", "")) == ROOT.parent / "home"
+    modules = ROOT.parent / "caches/go-mod" if job else home / "go/pkg/mod"
+    env = dict(HOME=str(folder), TMPDIR=str(folder), XDG_RUNTIME_DIR=str(folder),
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GOENV="off", GOPROXY="off", GOWORK="off",
+               GOCACHE=str(folder / "go-build"), GOMODCACHE=str(modules),
+               GOMAXPROCS="6", RAYON_NUM_THREADS="4", VITE_LGTM_SERVER="/",
+               PATH="/usr/bin:/bin", LC_ALL="C.UTF-8")
+    return env
+
+
+def run(cmd, env, log, parent, cwd=ROOT, capture=False):
+    with subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stderr=log,
+                          stdout=subprocess.PIPE if capture else log) as proc:
+        while True:
+            try:
+                data, _ = proc.communicate(timeout=.2)
+                break
+            except subprocess.TimeoutExpired:
+                if STOP or os.getppid() != parent:
+                    proc.kill()
+                    raise InterruptedError("Candidate build cancelled")
+        if proc.returncode:
+            raise ValueError(f"{cmd[0]} failed")
+        return data
+
+
+def build(folder, env, log, parent):
+    def git(*args):
+        return run(["git", "-c", "core.fsmonitor=false", "--no-optional-locks", *args],
+                   env, log, parent, capture=True).strip()
+    if (ROOT/".git").exists():
+        commit = git("rev-parse", "HEAD").decode()
+        dirty = bool(git("status", "--porcelain", "--untracked-files=normal"))
+        source = commit + ("-dirty" if dirty else "-clean")
+    else:
+        commit = dirty = None
+        source = "archive"
+    identity = source + "-" + secrets.token_hex(12)
+    modules = "-mod=vendor" if (ROOT/"vendor/modules.txt").is_file() else "-mod=readonly"
+    go, node = shutil.which("go"), shutil.which("node")
+    if not go or not node:
+        raise ValueError("Go and Node are required")
+    for name, package in [("lgtm-runner", "./src/runner/cmd/lgtm-runner"),
+                          ("stand-in", "./src/server/integration/link/testdata/stand-in")]:
+        run([go, "build", modules, "-buildvcs=false", "-o", folder/name, package], env, log, parent)
+    flag = "-X github.com/qnlbnsl/lgtm-studio/deploy/test/realserver.candidateBuild=" + identity
+    run([go, "test", "-c", modules, "-buildvcs=false", "-ldflags", flag,
+         "-o", folder/"fixture", "./deploy/test/realserver"], env, log, parent)
+    shutil.rmtree(env["GOCACHE"])
+    run([node, "--input-type=module", "-e",
+         "import { build } from 'vite'; await build({envDir:false,configLoader:'runner',"
+         "build:{outDir:process.env.HOME+'/site'}})"], env, log, parent, ROOT/"src/client/ui")
+    return dict(commit=commit, dirty=dirty, build=identity)
+
+
+def reap():
+    # As a subreaper we adopt even detached keepers. Only our own direct
+    # children are signalled. An unreaped child cannot have its PID reused.
+    children = Path(f"/proc/self/task/{os.getpid()}/children")
+    while True:
+        try:
+            if os.waitpid(-1, os.WNOHANG)[0]:
+                continue
+        except ChildProcessError:
+            return
+        for pid in children.read_text().split():
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        time.sleep(.03)
+
+
+def supervise(parent, postgres):
+    os.setsid()
+    # PR_SET_CHILD_SUBREAPER
+    if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0):
+        raise OSError("Cannot supervise candidate descendants")
+    folder = BASE / ("lgtm-c-" + secrets.token_hex(6))
+    folder.mkdir(mode=0o700)
+    marker = (folder / MARK).open("xb")
+    fcntl.flock(marker, fcntl.LOCK_EX)
+    marker.write(mark(folder).encode())
+    marker.flush()
+    log = (folder / "log").open("wb")
+    proc = None
+    try:
+        env = clean_env(folder)
+        info = build(folder, env, log, parent)
+        if postgres:
+            env["LGTM_TEST_POSTGRES"] = postgres
+        proc = subprocess.Popen([folder/"fixture", "-test.run=^TestCandidate$", "-test.timeout=0", "-test.v"],
+                                env=env, cwd=folder, stdin=subprocess.PIPE, stdout=log, stderr=log,
+                                pass_fds=(marker.fileno(),))
+        ready = folder / "ready.json"
+        announced = False
+        while not STOP and os.getppid() == parent:
+            if proc.poll() is not None:
+                if proc.returncode or not announced:
+                    raise ValueError("Candidate fixture exited")
+                return
+            if not announced and ready.exists():
+                record = json.loads(ready.read_text())
+                if record["build"] != info["build"] or record["folder"] != str(folder):
+                    raise ValueError("Candidate build mismatch")
+                print(json.dumps({**record, **info}), flush=True)
+                announced = True
+            time.sleep(.1)
+    except Exception:
+        if not STOP and os.getppid() == parent:
+            print((folder/"log").read_text(errors="replace")[-3500:], file=sys.stderr)
+        raise
+    finally:
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=16)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        reap()
+        log.close()
+        if (folder/MARK).read_bytes() == mark(folder).encode():
+            shutil.rmtree(folder)
+        marker.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="op", required=True)
+    start = commands.add_parser("start")
+    start.add_argument("--postgres", type=Path, help="file containing a disposable loopback test database URL")
+    commands.add_parser("list")
+    for op in ("remove", "status", "restart", "step", "finish"):
+        commands.add_parser(op).add_argument("folder", type=Path)
+    args = parser.parse_args()
+    if args.op == "list":
+        for folder in BASE.glob("lgtm-c-????????????"):
+            try:
+                print(json.dumps(dict(folder=str(folder), active=verify(folder))))
+            except (OSError, ValueError):
+                pass
+        return
+    if args.op != "start":
+        return control(args.folder, args.op)
+    postgres = args.postgres.read_text().strip() if args.postgres else None
+    if args.postgres:
+        url = urlsplit(postgres)
+        if (url.scheme not in ("postgres", "postgresql") or url.hostname != "127.0.0.1"
+                or not url.port or url.port in (8790, 8791, 8801, 9443, 9444)
+                or url.path != "/lgtm_store_test" or url.query != "sslmode=disable"):
+            raise ValueError("Expected a disposable loopback lgtm_store_test database")
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    parent, caller = os.getpid(), os.getppid()
+    pid = os.fork()
+    if not pid:
+        supervise(parent, postgres)
+        return
+    while True:
+        child, status = os.waitpid(pid, os.WNOHANG)
+        if child:
+            return os.waitstatus_to_exitcode(status)
+        if STOP or os.getppid() != caller:
+            os.kill(pid, signal.SIGTERM)
+            return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+        time.sleep(.1)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError) as error:
+        sys.exit(f"Candidate failed. {error}")
