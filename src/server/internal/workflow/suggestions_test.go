@@ -151,6 +151,16 @@ func (f *suggestionsFixture) changes(repository string) []*webv1.SuggestedChange
 	return reply.Msg.GetChanges()
 }
 
+// prompt returns the instructions of one version.
+func (f *suggestionsFixture) prompt(ref *webv1.DefinitionRef, version uint32) string {
+	f.t.Helper()
+	reply, err := f.page.GetDefinition(f.t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Version: &version}))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return reply.Msg.GetProfile().GetPrompt()
+}
+
 // change returns the change of the suggestion in the profile.
 func (f *suggestionsFixture) change(ref *webv1.DefinitionRef, id string) *webv1.SuggestedChange {
 	f.t.Helper()
@@ -389,6 +399,113 @@ func TestSuggestionForARepositoryIsProposed(t *testing.T) {
 		}
 		if one, two := f.change(own, "one"), f.change(own, "two"); one.GetState() != ended || two.GetState() != proposed {
 			t.Fatalf("After the withdrawal the changes are %v and %v.", one, two)
+		}
+	})
+}
+
+// The withdrawal of a suggestion takes its text out, whatever it changes besides. The server refuses one
+// that leaves the text in force, and the change stays active.
+func TestWithdrawalTakesTheTextOut(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newSuggestionsFixture(t, db)
+		workflowtest.Exec(t, db, "INSERT INTO role_texts (role, text) VALUES ($1, 'The owner''s builder.  ')", int32(webv1.AgentRole_AGENT_ROLE_BUILDER))
+		builder := globalAgent("builder")
+		// A second suggestion has the same text.
+		f.save(builder, suggestion("one"), add("Text one"))
+		f.save(builder, &webv1.DefinitionCause{Cause: &webv1.DefinitionCause_Suggestion{Suggestion: &webv1.AppliedSuggestion{Id: "again", Text: "Text one"}}}, add("Text one"))
+		f.save(builder, suggestion("two"), add("The owner's words for two."))
+		refused := func(what string, version uint32, prompt string, code connect.Code) {
+			t.Helper()
+			draft := f.draft(builder)
+			if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, draft, withdrawal(builder, version), prompt)); connect.CodeOf(err) != code {
+				t.Fatalf("A withdrawal with %s gave %v.", what, err)
+			}
+		}
+		full := f.draft(builder).GetProfile().GetPrompt()
+		if full != "The owner's builder.  \n\nText one\n\nText one\n\nThe owner's words for two." {
+			t.Fatalf("The instructions are %q.", full)
+		}
+		refused("the same text", 3, full, connect.CodeFailedPrecondition)
+		refused("another edit that keeps the text", 3, "New. "+full, connect.CodeFailedPrecondition)
+		refused("both copies", 1, "New. "+full, connect.CodeFailedPrecondition)
+		if c := f.change(builder, "two"); c.GetState() != active {
+			t.Fatalf("The refused withdrawal left the change %v.", c.GetState())
+		}
+		// One copy goes and the other change keeps its own.
+		f.save(builder, withdrawal(builder, 1), take("Text one"))
+		if one, again := f.change(builder, "one"), f.change(builder, "again"); one.GetState() != ended || again.GetState() != active {
+			t.Fatalf("After the withdrawal of one copy the changes are %v and %v.", one, again)
+		}
+		// The owner takes the text out in another way.
+		f.save(builder, withdrawal(builder, 3), func(string) string { return "Rewritten.\n\nText one" })
+		if two, again := f.change(builder, "two"), f.change(builder, "again"); two.GetState() != ended || again.GetState() != active {
+			t.Fatalf("After the edited withdrawal the changes are %v and %v.", two, again)
+		}
+	})
+}
+
+// Only a run whose instructions had the text received a change, and each of those runs can be read, also
+// after the withdrawal.
+func TestEveryReceiverHadTheText(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newSuggestionsFixture(t, db)
+		builder := globalAgent("builder")
+		open := func(id string) {
+			f.project(id, "repository")
+			f.agent(id+"-1", id, "builder")
+			f.received(id + "-1")
+		}
+		reached := func(what string, want int) {
+			t.Helper()
+			c := f.change(builder, "one")
+			seen := map[string]bool{}
+			for offset := 0; offset < want+20; offset += 20 {
+				reply, err := f.page.ListSuggestedChanges(t.Context(), connect.NewRequest(&webv1.ListSuggestedChangesRequest{Ref: c.GetRef(), Change: c.GetChange(), ReceiverOffset: uint32(offset)}))
+				if err != nil || len(reply.Msg.GetChanges()) != 1 || len(reply.Msg.GetChanges()[0].GetReceivers()) > 20 || reply.Msg.GetChanges()[0].GetReceived() != uint32(want) {
+					t.Fatalf("%s: the page from %d is %v, %v.", what, offset, reply, err)
+				}
+				for _, r := range reply.Msg.GetChanges()[0].GetReceivers() {
+					seen[r.GetProjectId()] = true
+				}
+			}
+			if len(seen) != want || c.GetReceived() != uint32(want) || seen["replaced"] {
+				t.Fatalf("%s: %d runs are reached of %d: %v", what, len(seen), want, seen)
+			}
+		}
+		f.save(builder, suggestion("one"), add("Rule one."))
+		f.save(builder, suggestion("two"), add("Rule two."))
+		for i := range 45 {
+			open(fmt.Sprintf("run-%02d", i))
+		}
+		reached("after 45 runs", 45)
+
+		// The owner replaces the whole text with an ordinary edit.
+		draft := f.draft(builder)
+		if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, draft, nil, "Another builder.")); err != nil {
+			t.Fatal(err)
+		}
+		open("replaced")
+		if c := f.change(builder, "one"); c.GetState() != ended {
+			t.Fatalf("The change is %v although the instructions lost it.", c.GetState())
+		}
+		reached("after the text was replaced", 45)
+		draft = f.draft(builder)
+		if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, draft, withdrawal(builder, 1), "Third.")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("The withdrawal of a change that is gone gave %v.", err)
+		}
+
+		// The owner brings the earlier version back, runs get it again, and then it is withdrawn.
+		f.save(builder, &webv1.DefinitionCause{Cause: &webv1.DefinitionCause_RevertsTo{RevertsTo: 2}}, func(string) string {
+			return f.prompt(builder, 2)
+		})
+		open("again")
+		f.save(builder, withdrawal(builder, 1), take("Rule one."))
+		open("late")
+		reached("after the withdrawal", 46)
+		if two := f.change(builder, "two"); two.GetState() != active || two.GetReceived() != 47 {
+			t.Fatalf("The other change is %v with %d runs.", two.GetState(), two.GetReceived())
 		}
 	})
 }

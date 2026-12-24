@@ -291,14 +291,15 @@ export function definitionRoutes(store: DefinitionStore) {
         store.written?.add(definitionKey(req.ref!));
         return {};
       },
-      listSuggestedChanges(_req, ctx) {
+      listSuggestedChanges(req, ctx) {
         needSession(ctx);
-        return { changes: [...places].flatMap(([key, kept]) => kept.flatMap((k) => {
+        const all = [...places].flatMap(([key, kept]) => kept.flatMap((k) => {
           if (k.cause?.cause.case !== 'suggestion') return [];
           const text = k.cause.cause.value.text, has = (one: Kept | undefined) => !!one?.profile?.prompt.includes(text);
           const state = has(latest(key)) ? SuggestedChangeState.ACTIVE : has(kept.find((one) => one.state === DefinitionState.PROPOSED)) ? SuggestedChangeState.PROPOSED : SuggestedChangeState.ENDED;
-          return [{ ref: refOf(key), profileName: nameOf(k), change: { ref: refOf(key), version: k.version }, suggestion: k.cause.cause.value, savedAt: timestampFromMs(k.savedAt), state, receivers: k.received ?? [], received: k.received?.length ?? 0 }];
-        })) };
+          return [{ ref: refOf(key), profileName: nameOf(k), change: { ref: refOf(key), version: k.version }, suggestion: k.cause.cause.value, savedAt: timestampFromMs(k.savedAt), state, receivers: (k.received ?? []).slice(req.receiverOffset, req.receiverOffset + 20), received: k.received?.length ?? 0 }];
+        }));
+        return { changes: req.ref ? all.filter((c) => definitionKey(c.ref) === definitionKey(req.ref!) && c.change.version === req.change?.version) : all };
       },
       listAgentActions(_req, ctx) { needSession(ctx); return { actions: sampleActions }; },
       chooseWorkflow(req, ctx) { call('chooseWorkflow', ctx, { subject: req.subject, workflowId: req.workflowId }); if (req.subject.case === 'repositoryId') store.choices?.set(req.subject.value, req.workflowId); return {}; },

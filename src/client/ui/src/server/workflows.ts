@@ -148,6 +148,10 @@ export async function writeDefinitionFiles(ref: Ref, version: number): Promise<v
 export const listSuggestedChanges = (repositoryId: string): Promise<SuggestedChange[]> =>
   read((scope, options) => scope.clients.workflows.listSuggestedChanges({ repositoryId }, options)).then((r) => r.changes);
 
+/** One change of the list, with its receivers from the offset. */
+export const readSuggestedChange = (one: SuggestedChange, receiverOffset: number): Promise<SuggestedChange | undefined> =>
+  read((scope, options) => scope.clients.workflows.listSuggestedChanges({ ref: one.ref, change: one.change, receiverOffset }, options)).then((r) => r.changes[0]);
+
 /** The owner's decision of a version. Retiring version 0 retires every version of a definition. */
 export async function decideDefinition(ref: Ref, version: number, decision: DefinitionDecision): Promise<void> {
   await change(`decide:${refKey(ref)}:${version}:${decision}`, (scope, options) => scope.clients.workflows.decideDefinition({ ref, version, decision }, options));

@@ -2453,7 +2453,10 @@ A run keeps the profiles with which it began, for its later agents and for every
 A repository agent keeps its profile for as long as its repository is in Studio, so a change reaches only the agent of a repository that is added later.
 Withdraw and the return to an earlier version are new versions too.
 The Approved list names every suggestion that a profile got, its state, and the runs and chats that received it.
-A run counts when an agent opened its session with the changed profile, and it counts once.
+A run counts when an agent opened its session with instructions that have the text of the suggestion, and it counts once.
+Every one of these runs and chats can be read, also after a withdrawal.
+An ordinary edit that takes the text out ends the change, and later runs do not count for it.
+A withdrawal is refused while the text is still in the instructions.
 The version keeps the suggestion, the identifiers of its reports, the version it is based on and the profile before the change.
 It stays in force when a report is deleted or when recording is switched off, because it is the owner's own text.
 The profiles of the global chat, of the chat that proposes starter files and of the Architecture agent take no suggestion, because no start of theirs carries the text.

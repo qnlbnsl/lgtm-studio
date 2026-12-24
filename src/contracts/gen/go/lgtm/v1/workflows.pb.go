@@ -203,7 +203,8 @@ const (
 	SuggestedChangeState_SUGGESTED_CHANGE_STATE_ACTIVE SuggestedChangeState = 1
 	// A proposed version of the repository's profile has the change.
 	SuggestedChangeState_SUGGESTED_CHANGE_STATE_PROPOSED SuggestedChangeState = 2
-	// Neither has it, because it was withdrawn, reverted, retired or refused.
+	// Neither has it, because it was withdrawn, reverted, retired or refused, or because another edit
+	// took its text out.
 	SuggestedChangeState_SUGGESTED_CHANGE_STATE_ENDED SuggestedChangeState = 3
 )
 
@@ -2113,9 +2114,15 @@ func (*WriteDefinitionFilesResponse) Descriptor() ([]byte, []int) {
 type ListSuggestedChangesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The repository whose own profiles are listed too. Empty lists those of every repository.
-	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The profile of one change. With it the response holds that change alone.
+	Ref *DefinitionRef `protobuf:"bytes,180,opt,name=ref,proto3" json:"ref,omitempty"`
+	// The version that brought the change, as SuggestedChange names it. Required with ref.
+	Change *DefinitionVersionRef `protobuf:"bytes,181,opt,name=change,proto3" json:"change,omitempty"`
+	// How many of the newest receivers of that change to skip. Only with ref.
+	ReceiverOffset uint32 `protobuf:"varint,182,opt,name=receiver_offset,json=receiverOffset,proto3" json:"receiver_offset,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListSuggestedChangesRequest) Reset() {
@@ -2153,6 +2160,27 @@ func (x *ListSuggestedChangesRequest) GetRepositoryId() string {
 		return x.RepositoryId
 	}
 	return ""
+}
+
+func (x *ListSuggestedChangesRequest) GetRef() *DefinitionRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *ListSuggestedChangesRequest) GetChange() *DefinitionVersionRef {
+	if x != nil {
+		return x.Change
+	}
+	return nil
+}
+
+func (x *ListSuggestedChangesRequest) GetReceiverOffset() uint32 {
+	if x != nil {
+		return x.ReceiverOffset
+	}
+	return 0
 }
 
 // ListSuggestedChangesResponse returns the changes.
@@ -2217,7 +2245,8 @@ type SuggestedChange struct {
 	SavedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
 	// The state.
 	State SuggestedChangeState `protobuf:"varint,6,opt,name=state,proto3,enum=lgtm.v1.SuggestedChangeState" json:"state,omitempty"`
-	// The newest runs and conversations that received the change, at most 20.
+	// The runs and conversations that received the change, the newest first, at most 20 from the
+	// offset of the request.
 	Receivers []*SuggestedChangeReceiver `protobuf:"bytes,7,rep,name=receivers,proto3" json:"receivers,omitempty"`
 	// How many runs and conversations received the change.
 	Received      uint32 `protobuf:"varint,8,opt,name=received,proto3" json:"received,omitempty"`
@@ -2312,7 +2341,7 @@ func (x *SuggestedChange) GetReceived() uint32 {
 }
 
 // SuggestedChangeReceiver is a run, or a conversation without a run, of which an agent opened its
-// session with the change.
+// session with the text of the change in its instructions.
 type SuggestedChangeReceiver struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project of the run. Empty for a conversation.
@@ -4082,9 +4111,12 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x1bWriteDefinitionFilesRequest\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\"\x1e\n" +
-	"\x1cWriteDefinitionFilesResponse\"B\n" +
+	"\x1cWriteDefinitionFilesResponse\"\xcf\x01\n" +
 	"\x1bListSuggestedChangesRequest\x12#\n" +
-	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"R\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12)\n" +
+	"\x03ref\x18\xb4\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x126\n" +
+	"\x06change\x18\xb5\x01 \x01(\v2\x1d.lgtm.v1.DefinitionVersionRefR\x06change\x12(\n" +
+	"\x0freceiver_offset\x18\xb6\x01 \x01(\rR\x0ereceiverOffset\"R\n" +
 	"\x1cListSuggestedChangesResponse\x122\n" +
 	"\achanges\x18\x01 \x03(\v2\x18.lgtm.v1.SuggestedChangeR\achanges\"\x99\x03\n" +
 	"\x0fSuggestedChange\x12(\n" +
@@ -4382,70 +4414,72 @@ var file_lgtm_v1_workflows_proto_depIdxs = []int32{
 	57, // 31: lgtm.v1.SaveDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
 	13, // 32: lgtm.v1.SaveDefinitionRequest.cause:type_name -> lgtm.v1.DefinitionCause
 	7,  // 33: lgtm.v1.WriteDefinitionFilesRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	31, // 34: lgtm.v1.ListSuggestedChangesResponse.changes:type_name -> lgtm.v1.SuggestedChange
-	7,  // 35: lgtm.v1.SuggestedChange.ref:type_name -> lgtm.v1.DefinitionRef
-	11, // 36: lgtm.v1.SuggestedChange.change:type_name -> lgtm.v1.DefinitionVersionRef
-	12, // 37: lgtm.v1.SuggestedChange.suggestion:type_name -> lgtm.v1.AppliedSuggestion
-	56, // 38: lgtm.v1.SuggestedChange.saved_at:type_name -> google.protobuf.Timestamp
-	3,  // 39: lgtm.v1.SuggestedChange.state:type_name -> lgtm.v1.SuggestedChangeState
-	32, // 40: lgtm.v1.SuggestedChange.receivers:type_name -> lgtm.v1.SuggestedChangeReceiver
-	56, // 41: lgtm.v1.SuggestedChangeReceiver.received_at:type_name -> google.protobuf.Timestamp
-	7,  // 42: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	4,  // 43: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
-	16, // 44: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
-	9,  // 45: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
-	7,  // 46: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
-	5,  // 47: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
-	42, // 48: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
-	43, // 49: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
-	44, // 50: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
-	24, // 51: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
-	56, // 52: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
-	56, // 53: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
-	7,  // 54: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
-	6,  // 55: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
-	56, // 56: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
-	8,  // 57: lgtm.v1.GetRunProfileResponse.profile:type_name -> lgtm.v1.AgentProfile
-	7,  // 58: lgtm.v1.GetRunProfileResponse.ref:type_name -> lgtm.v1.DefinitionRef
-	49, // 59: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
-	41, // 60: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
-	58, // 61: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
-	41, // 62: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
-	17, // 63: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
-	20, // 64: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
-	22, // 65: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
-	25, // 66: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
-	27, // 67: lgtm.v1.WorkflowService.WriteDefinitionFiles:input_type -> lgtm.v1.WriteDefinitionFilesRequest
-	29, // 68: lgtm.v1.WorkflowService.ListSuggestedChanges:input_type -> lgtm.v1.ListSuggestedChangesRequest
-	33, // 69: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
-	35, // 70: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
-	37, // 71: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
-	39, // 72: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
-	45, // 73: lgtm.v1.WorkflowService.GetRunProfile:input_type -> lgtm.v1.GetRunProfileRequest
-	47, // 74: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
-	50, // 75: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
-	52, // 76: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
-	54, // 77: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
-	18, // 78: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
-	21, // 79: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
-	23, // 80: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
-	26, // 81: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
-	28, // 82: lgtm.v1.WorkflowService.WriteDefinitionFiles:output_type -> lgtm.v1.WriteDefinitionFilesResponse
-	30, // 83: lgtm.v1.WorkflowService.ListSuggestedChanges:output_type -> lgtm.v1.ListSuggestedChangesResponse
-	34, // 84: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
-	36, // 85: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
-	38, // 86: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
-	40, // 87: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
-	46, // 88: lgtm.v1.WorkflowService.GetRunProfile:output_type -> lgtm.v1.GetRunProfileResponse
-	48, // 89: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
-	51, // 90: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
-	53, // 91: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
-	55, // 92: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
-	78, // [78:93] is the sub-list for method output_type
-	63, // [63:78] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	7,  // 34: lgtm.v1.ListSuggestedChangesRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	11, // 35: lgtm.v1.ListSuggestedChangesRequest.change:type_name -> lgtm.v1.DefinitionVersionRef
+	31, // 36: lgtm.v1.ListSuggestedChangesResponse.changes:type_name -> lgtm.v1.SuggestedChange
+	7,  // 37: lgtm.v1.SuggestedChange.ref:type_name -> lgtm.v1.DefinitionRef
+	11, // 38: lgtm.v1.SuggestedChange.change:type_name -> lgtm.v1.DefinitionVersionRef
+	12, // 39: lgtm.v1.SuggestedChange.suggestion:type_name -> lgtm.v1.AppliedSuggestion
+	56, // 40: lgtm.v1.SuggestedChange.saved_at:type_name -> google.protobuf.Timestamp
+	3,  // 41: lgtm.v1.SuggestedChange.state:type_name -> lgtm.v1.SuggestedChangeState
+	32, // 42: lgtm.v1.SuggestedChange.receivers:type_name -> lgtm.v1.SuggestedChangeReceiver
+	56, // 43: lgtm.v1.SuggestedChangeReceiver.received_at:type_name -> google.protobuf.Timestamp
+	7,  // 44: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	4,  // 45: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
+	16, // 46: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
+	9,  // 47: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
+	7,  // 48: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
+	5,  // 49: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
+	42, // 50: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
+	43, // 51: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
+	44, // 52: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
+	24, // 53: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
+	56, // 54: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
+	56, // 55: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
+	7,  // 56: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
+	6,  // 57: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
+	56, // 58: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
+	8,  // 59: lgtm.v1.GetRunProfileResponse.profile:type_name -> lgtm.v1.AgentProfile
+	7,  // 60: lgtm.v1.GetRunProfileResponse.ref:type_name -> lgtm.v1.DefinitionRef
+	49, // 61: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
+	41, // 62: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
+	58, // 63: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
+	41, // 64: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
+	17, // 65: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
+	20, // 66: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
+	22, // 67: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
+	25, // 68: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
+	27, // 69: lgtm.v1.WorkflowService.WriteDefinitionFiles:input_type -> lgtm.v1.WriteDefinitionFilesRequest
+	29, // 70: lgtm.v1.WorkflowService.ListSuggestedChanges:input_type -> lgtm.v1.ListSuggestedChangesRequest
+	33, // 71: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
+	35, // 72: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
+	37, // 73: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
+	39, // 74: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
+	45, // 75: lgtm.v1.WorkflowService.GetRunProfile:input_type -> lgtm.v1.GetRunProfileRequest
+	47, // 76: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
+	50, // 77: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
+	52, // 78: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
+	54, // 79: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
+	18, // 80: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
+	21, // 81: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
+	23, // 82: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
+	26, // 83: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
+	28, // 84: lgtm.v1.WorkflowService.WriteDefinitionFiles:output_type -> lgtm.v1.WriteDefinitionFilesResponse
+	30, // 85: lgtm.v1.WorkflowService.ListSuggestedChanges:output_type -> lgtm.v1.ListSuggestedChangesResponse
+	34, // 86: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
+	36, // 87: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
+	38, // 88: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
+	40, // 89: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
+	46, // 90: lgtm.v1.WorkflowService.GetRunProfile:output_type -> lgtm.v1.GetRunProfileResponse
+	48, // 91: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
+	51, // 92: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
+	53, // 93: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
+	55, // 94: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
+	80, // [80:95] is the sub-list for method output_type
+	65, // [65:80] is the sub-list for method input_type
+	65, // [65:65] is the sub-list for extension type_name
+	65, // [65:65] is the sub-list for extension extendee
+	0,  // [0:65] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_workflows_proto_init() }
