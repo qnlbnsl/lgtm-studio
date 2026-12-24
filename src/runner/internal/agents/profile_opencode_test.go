@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/localmodel"
 )
 
@@ -62,7 +64,7 @@ func TestOpenCodePrivateNamesAndAddresses(t *testing.T) {
 	if !localmodel.Private(shared) || localmodel.Private(public) {
 		t.Fatal("wrong address boundary")
 	}
-	if _, err = dialPrivate(t.Context(), "tcp", net.JoinHostPort(public.String(), port)); err != localUnavailable {
+	if _, err = dialPrivate(t.Context(), "tcp", net.JoinHostPort(public.String(), port)); err != publicAddress {
 		t.Fatal("public numeric address admitted")
 	}
 }
@@ -125,5 +127,28 @@ func TestOpenCodeModelBoundary(t *testing.T) {
 	}
 	if _, err := localModels(t.Context(), state, localCredential{upstream.URL, "test"}); err != localUnavailable {
 		t.Fatal("reused credential on another endpoint")
+	}
+}
+
+func TestOpenCodeLookupFailures(t *testing.T) {
+	private := netip.MustParseAddr("127.0.0.1")
+	public := netip.MustParseAddr("2001:db8::1")
+	for _, tc := range []struct {
+		host string
+		ips  []netip.Addr
+		want webv1.LocalModelFailure
+	}{
+		{"model.test", []netip.Addr{private, public}, webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS},
+		{"model.LOCAL.", nil, webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_LOCAL_NAME},
+		{"model.test", nil, webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_UNREACHABLE},
+		{"model.local", []netip.Addr{private}, 0},
+	} {
+		err := checkLocalAnswers(tc.host, tc.ips)
+		if err == nil && tc.want == 0 {
+			continue
+		}
+		if err == nil || localDialFailure(&url.Error{Err: err}) != tc.want {
+			t.Errorf("%s with %v got %v, want %v", tc.host, tc.ips, err, tc.want)
+		}
 	}
 }

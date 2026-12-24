@@ -449,7 +449,7 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("The preview frame has ended."))
 		}
 	} else {
-		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, Owner: id, Handler: s.proxy(id)})
+		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, OwnTab: req.Msg.OwnTab, Owner: id, Handler: s.proxy(id)})
 		if err != nil {
 			return nil, publicError(err)
 		}

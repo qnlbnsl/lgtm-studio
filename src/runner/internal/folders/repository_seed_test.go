@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -154,5 +155,19 @@ func TestCreationParentBelowAnEmptyGitFolder(t *testing.T) {
 	}
 	if allowedCreationParent(t.Context(), parent, "") {
 		t.Error("a parent inside a linked worktree was accepted")
+	}
+}
+
+func TestInspectionWaitsForWorktree(t *testing.T) {
+	path := t.TempDir()
+	unlock, err := LockWorktreeRepository(t.Context(), filepath.Join(path, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, refusal := Inspect(ctx, path, ""); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY {
+		t.Fatal(refusal)
 	}
 }

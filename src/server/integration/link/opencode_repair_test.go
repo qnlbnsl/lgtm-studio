@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -358,6 +359,7 @@ func TestOpenCodePermissionsAndSearch(t *testing.T) {
 	f, profiles := ocReview(t, m)
 	asked := ocAllowAll(t, f)
 	m.scripts["tools"] = []ocCall{{"read", `{"filePath":"notes.md"}`}, {"glob", `{"pattern":"*.md"}`}, {"grep", `{"pattern":"ocneedle"}`}, {"write", `{"filePath":"answer.txt","content":"written"}`}, {"bash", `{"command":"echo executed","description":"test command"}`}}
+	m.scripts["outside"] = append(slices.Clone(m.scripts["tools"][:4]), ocCall{"bash", `{"command":"cd /usr/lib && echo executed","description":"enter system folder"}`})
 	repo, _ := f.m.addRepository(t, func(dir string) {
 		if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("ocneedle"), 0644); err != nil {
 			t.Fatal(err)
@@ -365,6 +367,9 @@ func TestOpenCodePermissionsAndSearch(t *testing.T) {
 	})
 	for level := 1; level <= 5; level++ {
 		goal := fmt.Sprintf("level%d scn-tools;", level)
+		if level == 1 || level == 5 {
+			goal = fmt.Sprintf("level%d scn-outside;", level)
+		}
 		agent := ocProject(t, f, repo, goal, profiles["qwen"], webv1.PermissionLevel(level))
 		f.idle(t, agent, "the tool sequence")
 		var requests []string

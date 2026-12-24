@@ -111,6 +111,7 @@ enum lgtm.v1.AgentFailureReason
   24 AGENT_FAILURE_REASON_MEMORY_LIMIT
   25 AGENT_FAILURE_REASON_START_REPORT_REFUSED
   26 AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED
+  180 AGENT_FAILURE_REASON_MODEL_UNAVAILABLE
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse

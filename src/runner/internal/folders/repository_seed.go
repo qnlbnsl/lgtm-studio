@@ -3,6 +3,7 @@ package folders
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,8 +72,16 @@ func seedText(ctx context.Context, dir *os.File, name string) (string, error) {
 
 // The note stays inside .git. Binding it to the directory identity prevents
 // treating a copied repository as a completed attempt.
-func seedNote(ctx context.Context, dir, metadata *os.File, operation string) (string, error) {
+func seedIdentity(dir *os.File, operation string) (string, error) {
 	identity, err := directoryIdentity(dir)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s %d %d", operation, identity.Device, identity.Inode), nil
+}
+
+func seedNote(ctx context.Context, dir, metadata *os.File, operation string) (string, error) {
+	identity, err := seedIdentity(dir, operation)
 	if err != nil {
 		return "", err
 	}
@@ -80,7 +89,7 @@ func seedNote(ctx context.Context, dir, metadata *os.File, operation string) (st
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s %d %d %x", operation, identity.Device, identity.Inode, sha256.Sum256([]byte(config))), nil
+	return fmt.Sprintf("%s %x", identity, sha256.Sum256([]byte(config))), nil
 }
 
 func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) (string, bool) {
@@ -97,10 +106,6 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 		return "", false
 	}
 	defer meta.Close()
-	note, err := seedNote(ctx, dir, meta, cmd.OperationId)
-	if err != nil {
-		return "", false
-	}
 	// Publication of a saved result uses only its receipt and the rebuilt
 	// snapshot. The owner may have edited files or advanced the branch.
 	got, err := seedText(ctx, meta, "studio-creation")
@@ -108,7 +113,17 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 		return "", false
 	}
 	if pinned := cmd.Seed.PublicationCommit; pinned != "" {
-		return pinned, got == note+" "+pinned
+		// A private snapshot supplies the destination and bytes. The live
+		// Git settings are irrelevant to publication after attachment.
+		identity, err := seedIdentity(dir, cmd.OperationId)
+		rest, ok := strings.CutPrefix(got, identity+" ")
+		digest, commit, found := strings.Cut(rest, " ")
+		_, digestErr := hex.DecodeString(digest)
+		return pinned, err == nil && ok && found && digestErr == nil && len(digest) == sha256.Size*2 && commit == pinned
+	}
+	note, err := seedNote(ctx, dir, meta, cmd.OperationId)
+	if err != nil {
+		return "", false
 	}
 	head, err := seedText(ctx, meta, "HEAD")
 	if err != nil || head != "ref: refs/heads/main\n" {

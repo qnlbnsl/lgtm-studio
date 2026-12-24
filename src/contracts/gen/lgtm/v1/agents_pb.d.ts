@@ -2264,6 +2264,13 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED = 26;
    */
   LEVEL_NOT_OFFERED = 26,
+
+  /**
+   * A restart could not reuse the saved model assignment.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
+   */
+  MODEL_UNAVAILABLE = 180,
 }
 
 /**

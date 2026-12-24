@@ -34,7 +34,7 @@ const (
 	// KindPage is a page of an agent, such as a mockup. It ends a fixed time
 	// after it opens. A page that is open keeps working, because it needs no further request.
 	KindPage Kind = iota + 1
-	// KindPreview is a running product. An open socket or a renewal keeps it alive.
+	// KindPreview is a running product. Its viewer renews it.
 	KindPreview
 )
 
@@ -97,6 +97,8 @@ type Spec struct {
 	// Internal is reserved for the server-owned review browser.
 	Internal bool
 	Kind     Kind
+	// OwnTab marks a preview that fills a browser tab outside Studio.
+	OwnTab bool
 	// Owner is what the frame shows, such as a preview's identifier. EndOwner ends every frame of
 	// one owner.
 	Owner string
@@ -126,6 +128,8 @@ type Listener struct {
 	// busy holds the configured ports that serve a frame.
 	busy   map[int]bool
 	closed bool
+	// beforeReclaim lets a test act between the choice of a released tab and its end.
+	beforeReclaim func(*frame)
 }
 
 // frame is one open frame on its own port.
@@ -136,6 +140,7 @@ type frame struct {
 	origin, address string
 	cancel          context.CancelFunc
 	kind            Kind
+	ownTab          bool
 	port            int
 	handler         http.Handler
 	server          *http.Server
@@ -149,6 +154,9 @@ type frame struct {
 	mu       sync.Mutex
 	deadline time.Time
 	sockets  int
+	// released offers the port of an own tab to the next viewer. A request, a
+	// socket or a renewal takes it back.
+	released bool
 	ended    bool
 }
 
@@ -226,19 +234,22 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		return Frame{}, err
 	}
 	f := &frame{
-		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind,
+		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind, ownTab: spec.OwnTab,
 		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.closed {
-		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
-	}
 	listener, slot, index, err := l.takePort()
-	if err != nil {
-		return Frame{}, err
+	for err != nil {
+		l.mu.Unlock()
+		reclaimed := l.reclaim()
+		l.mu.Lock()
+		if !reclaimed {
+			return Frame{}, err
+		}
+		listener, slot, index, err = l.takePort()
 	}
 	f.slot = slot
 	f.port = listener.Addr().(*net.TCPAddr).Port
@@ -270,6 +281,9 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 // takePort opens the first free display port and returns its slot and its index among the
 // configured ports. The caller holds the lock.
 func (l *Listener) takePort() (net.Listener, int, int, error) {
+	if l.closed {
+		return nil, 0, 0, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
+	}
 	used := 0
 	for _, f := range l.frames {
 		if !f.isEnded() {
@@ -394,15 +408,55 @@ func (l *Listener) RenewPreview(ctx context.Context, id, owner string) (Frame, b
 	if f.ended || f.expiredLocked(now) {
 		return Frame{}, false
 	}
-	f.deadline = now.Add(l.options.PreviewIdle)
+	f.deadline, f.released = now.Add(l.options.PreviewIdle), false
 	return Frame{ID: f.id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, true
 }
 
+// ReleasePreview ends a viewer's frame. A tab of its own only offers its port.
 func (l *Listener) ReleasePreview(ctx context.Context, id string) {
-	if f := l.viewerPreview(ctx, id); f != nil {
+	f := l.viewerPreview(ctx, id)
+	if f == nil {
+		return
+	}
+	if !f.ownTab {
 		l.end(f)
+		return
+	}
+	// The browser cannot tell a closed tab from one that visited an isolated
+	// page, such as a sign-in page, and comes back.
+	f.mu.Lock()
+	f.released = true
+	f.mu.Unlock()
+}
+
+// reclaim ends the released tab without a socket whose lease ends first. A
+// tab that comes back before its end is kept, and the next one is tried.
+func (l *Listener) reclaim() bool {
+	for {
+		l.mu.Lock()
+		var oldest *frame
+		var ends time.Time
+		for _, f := range l.frames {
+			f.mu.Lock()
+			if f.abandonedLocked() && !f.ended && (oldest == nil || f.deadline.Before(ends)) {
+				oldest, ends = f, f.deadline
+			}
+			f.mu.Unlock()
+		}
+		l.mu.Unlock()
+		if oldest == nil {
+			return false
+		}
+		if l.beforeReclaim != nil {
+			l.beforeReclaim(oldest)
+		}
+		if l.endWhen(oldest, (*frame).abandonedLocked) {
+			return true
+		}
 	}
 }
+
+func (f *frame) abandonedLocked() bool { return f.released && f.sockets == 0 }
 
 // Release ends one frame. It reports whether the frame was open.
 func (l *Listener) Release(id string) bool {
@@ -452,8 +506,14 @@ func (l *Listener) Owner(id string) (string, bool) {
 
 // end closes a frame's port. It reports whether this call ended it.
 func (l *Listener) end(f *frame) bool {
+	return l.endWhen(f, func(*frame) bool { return true })
+}
+
+// endWhen decides and ends in one step under the frame's lock, so a sign of
+// life either comes before the decision or finds the frame ended.
+func (l *Listener) endWhen(f *frame, due func(*frame) bool) bool {
 	f.mu.Lock()
-	if f.ended {
+	if f.ended || !due(f) {
 		f.mu.Unlock()
 		return false
 	}
@@ -495,7 +555,7 @@ func (l *Listener) sweep() {
 	}
 	l.mu.Unlock()
 	for _, f := range ending {
-		l.end(f)
+		l.endWhen(f, func(f *frame) bool { return f.expiredLocked(now) })
 	}
 }
 
@@ -526,7 +586,9 @@ func (f *frame) expired(now time.Time) bool {
 }
 
 func (f *frame) expiredLocked(now time.Time) bool {
-	return f.sockets == 0 && !now.Before(f.deadline)
+	// The socket of a page in its own tab proves that the tab exists, also
+	// after the window of Studio that renews it was closed or loaded again.
+	return (!f.ownTab || f.sockets == 0) && !now.Before(f.deadline)
 }
 
 // touch moves a preview frame's end after a request.
@@ -535,7 +597,7 @@ func (f *frame) touch(now time.Time, idle time.Duration) {
 		return
 	}
 	f.mu.Lock()
-	f.deadline = now.Add(idle)
+	f.deadline, f.released = now.Add(idle), false
 	f.mu.Unlock()
 }
 
