@@ -163,6 +163,7 @@ message ModelChoice {
 
 // InstallHarnessRequest names a machine and a harness to install.
 message InstallHarnessRequest {
+  string local_model_key = 161;
   // The machine.
   string runner_id = 1;
   // The harness slug.

@@ -28,6 +28,7 @@ import (
 // checked by its bytes only.
 type adapterLaunch struct {
 	LocalSocket     string            `json:",omitempty"`
+	LocalContext    uint32            `json:",omitempty"`
 	LocalModel      string            `json:",omitempty"`
 	RegistryBundle  string            `json:",omitempty"`
 	RegistryRuntime string            `json:",omitempty"`

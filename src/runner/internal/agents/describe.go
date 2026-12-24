@@ -444,7 +444,8 @@ func pinnedCaches(harness string) ([]*adapterCache, string) {
 		}
 	case openCodeHarness:
 		if part, ok := openCodePin(platform); ok {
-			return []*adapterCache{{root: openCodeHarness, part: &part}}, openCodeVersion
+			rg := openCodeRGPin()
+			return []*adapterCache{{root: openCodeHarness, part: &part}, {root: openCodeSearch, part: &rg}}, openCodeVersion
 		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {
@@ -540,7 +541,9 @@ func PinnedParts(harness string) []PinnedPart {
 		}
 	case openCodeHarness:
 		if part, ok := openCodePin(platform); ok {
-			return []PinnedPart{pinnedPart(pinnedFact{"OpenCode", openCodeVersion, "https://opencode.ai", "MIT"}, part.Asset, part.URL, part.ArchiveSHA256)}
+			rg := openCodeRGPin()
+			return []PinnedPart{pinnedPart(pinnedFact{"OpenCode", openCodeVersion, "https://opencode.ai", "MIT"}, part.Asset, part.URL, part.ArchiveSHA256),
+				pinnedPart(pinnedFact{"ripgrep", rg.Version, "https://www.npmjs.com/package/@vscode/ripgrep-linux-x64", "MIT / Unlicense"}, rg.Asset, rg.URL, rg.ArchiveSHA256)}
 		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {
@@ -608,7 +611,7 @@ func (d *describer) installing(ctx context.Context, command *linkv1.DescribeHarn
 			write([]byte("This Antigravity target is not admitted.\n"))
 		} else if err != nil {
 			write([]byte("The installation failed.\n"))
-		} else {
+		} else if d.harness != openCodeHarness {
 			write([]byte("Installed.\n"))
 		}
 		return launch, err

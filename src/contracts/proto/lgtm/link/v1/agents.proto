@@ -673,6 +673,7 @@ message HarnessDescribed {
 // The efforts may be empty for a harness that has none. A Cursor description never lists a model
 // whose identifier sets fast=true.
 message HarnessDescription {
+  lgtm.v1.LocalModelFailure local_model_failure = 160;
   // The masked adapter version, at most 128 bytes.
   string adapter_version = 1;
   // Whether the adapter reports an active sign-in.

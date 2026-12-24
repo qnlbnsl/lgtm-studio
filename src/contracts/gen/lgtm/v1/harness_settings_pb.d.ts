@@ -358,6 +358,11 @@ export declare const ModelChoiceSchema: GenMessage<ModelChoice>;
  */
 export declare type InstallHarnessRequest = Message<"lgtm.v1.InstallHarnessRequest"> & {
   /**
+   * @generated from field: string local_model_key = 161;
+   */
+  localModelKey: string;
+
+  /**
    * The machine.
    *
    * @generated from field: string runner_id = 1;

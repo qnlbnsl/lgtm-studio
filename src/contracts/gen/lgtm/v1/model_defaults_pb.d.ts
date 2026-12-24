@@ -1098,6 +1098,11 @@ export declare const ModelScopeFallbackSchema: GenMessage<ModelScopeFallback>;
  */
 export declare type ModelResolution = Message<"lgtm.v1.ModelResolution"> & {
   /**
+   * @generated from field: bool local_only = 160;
+   */
+  localOnly: boolean;
+
+  /**
    * The immutable resolution identifier.
    *
    * @generated from field: string id = 1;
@@ -1610,6 +1615,16 @@ export declare const ModelContinuationValidationSchema: GenMessage<ModelContinua
  */
 export declare type ModelLaunchPolicy = Message<"lgtm.v1.ModelLaunchPolicy"> & {
   /**
+   * @generated from field: bool local_only = 160;
+   */
+  localOnly: boolean;
+
+  /**
+   * @generated from field: uint32 context_window = 161;
+   */
+  contextWindow: number;
+
+  /**
    * Exactly 1 for this policy version.
    *
    * @generated from field: uint32 version = 1;
@@ -1966,6 +1981,11 @@ export declare const ResolvedModelDefaultsSchema: GenMessage<ResolvedModelDefaul
  * @generated from message lgtm.v1.TeamModelProfile
  */
 export declare type TeamModelProfile = Message<"lgtm.v1.TeamModelProfile"> & {
+  /**
+   * @generated from field: uint32 context_window = 160;
+   */
+  contextWindow: number;
+
   /**
    * @generated from field: string harness = 1;
    */
@@ -2972,4 +2992,41 @@ export enum ModelGrantSurface {
  * Describes the enum lgtm.v1.ModelGrantSurface.
  */
 export declare const ModelGrantSurfaceSchema: GenEnum<ModelGrantSurface>;
+
+/**
+ * Only fixed reasons leave the runner. Server error bodies may contain credentials.
+ *
+ * @generated from enum lgtm.v1.LocalModelFailure
+ */
+export enum LocalModelFailure {
+  /**
+   * @generated from enum value: LOCAL_MODEL_FAILURE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: LOCAL_MODEL_FAILURE_UNREACHABLE = 1;
+   */
+  UNREACHABLE = 1,
+
+  /**
+   * @generated from enum value: LOCAL_MODEL_FAILURE_AUTHORIZATION = 2;
+   */
+  AUTHORIZATION = 2,
+
+  /**
+   * @generated from enum value: LOCAL_MODEL_FAILURE_MODELS_PATH = 3;
+   */
+  MODELS_PATH = 3,
+
+  /**
+   * @generated from enum value: LOCAL_MODEL_FAILURE_EMPTY = 4;
+   */
+  EMPTY = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.LocalModelFailure.
+ */
+export declare const LocalModelFailureSchema: GenEnum<LocalModelFailure>;
 

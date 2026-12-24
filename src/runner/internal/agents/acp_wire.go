@@ -1077,7 +1077,20 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 // that it refuses by itself, which leaves the note "permission refused" in the thread. A request
 // outside an active proven turn is answered with the outcome cancelled.
 func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, id json.RawMessage, request acpPermission) error {
-	if !s.setup.globalChat && !s.allowsTool(pending, request) && s.holdPermission(ctx, pending, id, &request) {
+	allowed := s.allowsTool(pending, request)
+	if s.harness == openCodeHarness && !s.setup.globalChat && !allowed && request.allow != "" {
+		q := &s.requests
+		q.mu.Lock()
+		level, call := q.level, q.calls[request.callID]
+		q.mu.Unlock()
+		action := classifyPermission(&request, call)
+		// OpenCode has no native automatic reviewer. Like the other
+		// edit-mode adapters it sends commands to Studio for approval.
+		allowed = level == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
+			action == linkv1.RequestAction_REQUEST_ACTION_READ ||
+			action == linkv1.RequestAction_REQUEST_ACTION_EDIT && level >= linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+	}
+	if !s.setup.globalChat && !allowed && s.holdPermission(ctx, pending, id, &request) {
 		return nil
 	}
 	if pending.needsProof() || pending == nil || pending.output == nil {
@@ -1093,7 +1106,6 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	cancelling := active && pending.cancelled
 	s.mu.Unlock()
 	option := request.option
-	allowed := s.allowsTool(pending, request)
 	if allowed {
 		// A global chat without tools never gets here: allowsTool needs the start's own tool server,
 		// which only the dedicated Architecture agent has among global chats.

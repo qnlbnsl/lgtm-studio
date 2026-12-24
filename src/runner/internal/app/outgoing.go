@@ -228,6 +228,20 @@ func (s filteredSignIns) PutSignIn(ctx context.Context, request *linkv1.PutSignI
 	return s.puts.PutSignIn(ctx, request)
 }
 
+func (s filteredSignIns) LocalModelKey(ctx context.Context, base string) (string, error) {
+	keys, ok := s.calls.(interface {
+		LocalModelKey(context.Context, string) (string, error)
+	})
+	if !ok {
+		return "", link.ErrCallRefused
+	}
+	key, err := keys.LocalModelKey(ctx, base)
+	if key != "" {
+		s.filter.AddSecrets(secretForms(key)...)
+	}
+	return key, err
+}
+
 func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error) {
 	response, err := s.calls.GetSignIn(ctx, signInID)
 	if err != nil {

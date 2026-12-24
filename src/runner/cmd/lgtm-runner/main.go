@@ -72,8 +72,8 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	if len(args) >= 2 && args[0] == "addon" {
 		return addonMain(ctx, args[1:], stdout)
 	}
-	if len(args) == 4 && args[0] == agents.OpenCodeRole {
-		return agents.OpenCodeMain(ctx, args[1], args[2], args[3])
+	if len(args) == 6 && args[0] == agents.OpenCodeRole {
+		return agents.OpenCodeMain(ctx, args[1], args[2], args[3], args[4], args[5])
 	}
 	switch len(args) {
 	case 1:

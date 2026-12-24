@@ -151,7 +151,12 @@ func (d *describer) generateObserved(ctx context.Context, request *linkv1.Genera
 		return "", nil, err
 	}
 	if d.harness == openCodeHarness {
-		path, closeRelay, err := prepareOpenCode(ctx, d.stateDir, d.stateDir, request.GetModelId())
+		launch.LocalContext = request.GetLaunchPolicy().GetContextWindow()
+		credential, err := fetchLocalCredential(ctx, d.stateDir, d.signIns)
+		if err != nil {
+			return "", nil, err
+		}
+		path, closeRelay, err := prepareOpenCode(ctx, d.stateDir, d.stateDir, request.GetModelId(), &launch.LocalContext, credential, nil)
 		if err != nil {
 			return "", nil, err
 		}

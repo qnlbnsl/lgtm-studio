@@ -448,7 +448,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if previous != "" {
 			err = tx.Savepoint(ctx, launch)
 			if err != nil && started.Continuing {
-				start.PreviousReviewer = ""
+				start.FreshReviewer = true
 				started, err = p.workers.StartWorker(ctx, tx, machineID, start)
 			}
 		} else {

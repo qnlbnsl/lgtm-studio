@@ -295,7 +295,7 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 func (s *Service) GetSignIn(ctx context.Context, req *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
 	msg := req.Msg
 	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
-		runUUID.MatchString(msg.GetSignInId()) && proto.Size(msg) <= unaryLinkLimit,
+		(msg.LocalModelUrl == "" && runUUID.MatchString(msg.GetSignInId()) || msg.LocalModelUrl != "" && msg.SignInId == "" && msg.RenewalId == "") && proto.Size(msg) <= unaryLinkLimit,
 		func(ctx context.Context, tx *store.Tx, state *State, machineID, _ string) (*linkv1.GetSignInResponse, error) {
 			get, _ := state.signInHandlers()
 			if get == nil {

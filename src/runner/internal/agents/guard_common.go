@@ -178,7 +178,7 @@ func validGuardLaunch(launch adapterLaunch) bool {
 	profile := harnessProfileOf(launch.Harness)
 	if launch.Harness == openCodeHarness {
 		part, ok := openCodePin(hostAdapterPlatform())
-		if !ok || launch.Registry || launch.Native != nil || launch.Members[launch.Program] != part.MemberSHA256 ||
+		if !ok || launch.Members[filepath.Join(launch.CodexSearchPath, codexRipgrepName)] != openCodeRGPin().MemberSHA256 || launch.Registry || launch.Native != nil || launch.Members[launch.Program] != part.MemberSHA256 ||
 			launch.Sandbox == nil || !cleanSandboxPath(launch.Sandbox.RunnerProgram) || !cleanSandboxPath(launch.Sandbox.RelaySocket) ||
 			launch.SignIn == nil || !cleanSandboxPath(launch.SignIn.Home) || launch.LocalModel == "" {
 			return false
@@ -351,6 +351,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			k, _, _ := strings.Cut(e, "=")
 			return k == "HOME" || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "OPENCODE_") || strings.HasPrefix(k, "BUN_") || k == "NODE_OPTIONS" || strings.Contains(strings.ToUpper(k), "PROXY")
 		})
+		env = withCodexSearchPath(env, launch.CodexSearchPath)
 		return append(env, "HOME="+launch.SignIn.Home, "XDG_DATA_HOME="+filepath.Join(launch.SignIn.Home, "data"), "GIT_CONFIG_GLOBAL="+filepath.Join(launch.Sandbox.Home, ".gitconfig")), true
 	}
 	if launch.Harness == antigravityHarness {

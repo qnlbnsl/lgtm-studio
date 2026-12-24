@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { InteractiveSupport, RunMode } from "./harness_settings_pb.js";
-import type { AgentModelSelection, ContextTarget, CreateModelProjectIntentRequestSchema, CreateModelProjectIntentResponseSchema, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
+import type { AgentModelSelection, ContextTarget, CreateModelProjectIntentRequestSchema, CreateModelProjectIntentResponseSchema, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, LocalModelFailure, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/agents.proto.
@@ -1253,6 +1253,11 @@ export declare const HarnessChoiceSchema: GenMessage<HarnessChoice>;
  * @generated from message lgtm.v1.HarnessDescription
  */
 export declare type HarnessDescription = Message<"lgtm.v1.HarnessDescription"> & {
+  /**
+   * @generated from field: lgtm.v1.LocalModelFailure local_model_failure = 160;
+   */
+  localModelFailure: LocalModelFailure;
+
   /**
    * The adapter version for display.
    *

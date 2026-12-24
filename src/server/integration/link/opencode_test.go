@@ -20,6 +20,9 @@ import (
 )
 
 func openCodeArchive(_ context.Context, name string) (io.ReadCloser, error) {
+	if name == "vscode-ripgrep-linux-x64-1.18.0.tgz" {
+		return os.Open(filepath.Join(filepath.Dir(os.Getenv("LGTM_TEST_OPENCODE_ARCHIVE")), name))
+	}
 	if name != "opencode-linux-x64-1.19.6.tgz" {
 		return nil, os.ErrNotExist
 	}
@@ -34,6 +37,11 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	}
 	var recalled, studio, steered atomic.Bool
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture-value" {
+			t.Error("missing local model credential")
+			w.WriteHeader(401)
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/v1/models" {
 			io.WriteString(w, `{"data":[{"id":"qwen"},{"id":"other"}]}`)
 			return
@@ -91,7 +99,7 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, part := range []any{map[string]any{"delta": delta, "finish_reason": nil}, map[string]any{"delta": map[string]any{}, "finish_reason": finish}} {
-			b, _ := json.Marshal(map[string]any{"id": "response", "object": "chat.completion.chunk", "created": 1, "model": req.Model, "choices": []any{part}})
+			b, _ := json.Marshal(map[string]any{"id": "response", "object": "chat.completion.chunk", "created": 1, "model": req.Model, "choices": []any{part}, "usage": map[string]int{"prompt_tokens": 1200, "completion_tokens": 10, "total_tokens": 1210}})
 			fmt.Fprintf(w, "data: %s\n\n", b)
 		}
 		io.WriteString(w, "data: [DONE]\n\n")
@@ -99,7 +107,7 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	defer api.Close()
 	f, _, _ := settingsInstallMachine(t, "opencode")
 	m := f.m
-	receipt, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{RunnerId: m.id, Harness: "opencode", LocalModelUrl: api.URL + "/v1"}))
+	receipt, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{RunnerId: m.id, Harness: "opencode", LocalModelUrl: api.URL + "/v1", LocalModelKey: "fixture-value"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +141,12 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	if profile == nil || !profile.Available || profile.Vendor != "local" {
 		t.Fatal("no local model in Models")
 	}
+	unapproved, _ := m.addRepository(t, nil)
+	_, err = f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{RunnerId: m.id, RepositoryId: unapproved, Goal: "unapproved", Harness: "opencode", ModelId: &profile.ModelId}))
+	if err == nil || !strings.Contains(err.Error(), "Team models") {
+		t.Fatalf("missing approval reason: %v", err)
+	}
+	profile.ContextWindow = 65536
 	profile.Capabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_COORDINATES, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}
 	if _, err = service.SetModelDefaults(t.Context(), keyed(&webv1.SetModelDefaultsRequest{Scope: scope, BaseRevision: view.Local.Revision, PreviewSources: view.Sources, TeamModel: profile})); err != nil {
 		t.Fatal(err)
@@ -148,7 +162,7 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	}
 	agent := reply.Msg.GetLeadAgentId()
 	_, start := m.latestStart(t, agent, 0)
-	if start.SignInId != nil || start.Harness != "opencode" || start.GetModelId() != profile.ModelId {
+	if !start.GetLaunchPolicy().GetLocalOnly() || start.GetLaunchPolicy().GetContextWindow() != 65536 || start.SignInId != nil || start.Harness != "opencode" || start.GetModelId() != profile.ModelId {
 		t.Fatal("start diverged from selection")
 	}
 	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -190,6 +204,9 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 		if _, err = os.Stat(filepath.Join(checkout, name)); !os.IsNotExist(err) {
 			t.Fatal(name)
 		}
+	}
+	if got := f.log.latest(agent).GetContext().GetWindowTokens(); got != 65536 {
+		t.Errorf("owner window was not applied: %d", got)
 	}
 	if !studio.Load() {
 		t.Fatal("no Studio task result")

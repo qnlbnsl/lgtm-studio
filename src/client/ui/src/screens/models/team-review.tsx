@@ -7,6 +7,7 @@ import { chatsOffered } from '../../server/chats';
 import { modelScope, useModelDefaults } from '../../server/model-defaults';
 import { settingsOffered } from '../../server/settings';
 import type { State } from '../../types';
+import { t } from '../../texts';
 import { Dialog } from '../../ui';
 import { StudioSetup } from '../global-chat';
 import { ChatConversation } from '../scoped-chat';
@@ -45,6 +46,9 @@ function ReviewDialog({ s, profile: p, profiles, model, select, close }: {
   select: (p: TeamModelProfile) => void; close: () => void;
 }) {
   const [tags, setTags] = useState<ModelCapability[]>(p.capabilities);
+  const [windowSize, setWindowSize] = useState(p.contextWindow ? String(p.contextWindow) : '');
+  const contextWindow = Number(windowSize);
+  const invalid = !!windowSize && (!Number.isInteger(contextWindow) || contextWindow < 1024 || contextWindow > 10000000);
   const [vendor, setVendor] = useState(p.vendor);
   const [showChat, setShowChat] = useState(false);
   const [chat, setChat] = useState<Chat>();
@@ -55,7 +59,7 @@ function ReviewDialog({ s, profile: p, profiles, model, select, close }: {
   const title = p.label || p.modelId;
   const blocked = model.saving || sending || !!model.pending || !!model.edits.length || changed;
   const submit = async (capabilities: ModelCapability[]) => {
-    if (!blocked && await model.save(false, false, { ...p, vendor: vendor.trim(), capabilities })) close();
+    if (!blocked && await model.save(false, false, { ...p, vendor: vendor.trim(), contextWindow, capabilities })) close();
   };
   const suggest = () => {
     const last = chat && openThreadView(chat.agentId)?.items.findLast((i) => i.kind === ThreadItemKind.AGENT || i.kind === ThreadItemKind.USER);
@@ -76,7 +80,7 @@ function ReviewDialog({ s, profile: p, profiles, model, select, close }: {
     </> : <>
       {!!p.revision && <button type="button" class="btn" disabled={blocked} onClick={() => void submit([])}>Remove team access</button>}
       <button type="button" class="btn" onClick={dismiss}>Cancel</button>
-      <button type="button" class="btn primary" disabled={blocked || !p.available || !tags.length || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(vendor.trim())}
+      <button type="button" class="btn primary" disabled={blocked || invalid || !p.available || !tags.length || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(vendor.trim())}
         onClick={() => void submit(tags)}>Save capabilities</button>
     </>}>
     <div class="team-review-body">
@@ -101,6 +105,9 @@ function ReviewDialog({ s, profile: p, profiles, model, select, close }: {
         {chatsOffered() && <button type="button" class="btn" onClick={() => { setShowChat(true); setNote(''); }}>{chat ? 'Continue discussion' : 'Discuss in chat'}</button>}
         <label class="field"><span class="label">Model provider</span><input class="input" value={vendor} disabled={!!p.vendor} maxLength={64}
           placeholder="Provider name, e.g. anthropic" onInput={(e) => setVendor(e.currentTarget.value)} /></label>
+        {p.harness === 'opencode' && <label class="field"><span class="label">{t('harnesses.local.window')}</span>
+          <input class="input" type="number" min={1024} max={10000000} value={windowSize} placeholder={t('harnesses.local.auto')}
+            aria-invalid={invalid} onInput={(e) => setWindowSize(e.currentTarget.value)} /></label>}
         <div class="team-review-tags">{capabilities.map(([tag,, name]) => <label key={tag}>
           <input type="checkbox" checked={tags.includes(tag)} onChange={(e) => setTags(e.currentTarget.checked ? [...tags, tag] : tags.filter((t) => t !== tag))} /> {name}
         </label>)}</div>

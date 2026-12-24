@@ -10,7 +10,16 @@ import (
 
 var basePath = regexp.MustCompile(`^(/[a-zA-Z0-9_-]+)*/?$`)
 
-// ValidURL requires a literal address so the target cannot change after validation.
+var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$`)
+var shared = netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 64}), 10)
+
+func Private(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.Zone() == "" && (ip.IsLoopback() || ip.IsPrivate() || shared.Contains(ip))
+}
+
+// ValidURL checks syntax and numeric addresses. Names must be resolved
+// and checked on the runner at dial time, including on reconnect.
 func ValidURL(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || len(raw) > 512 || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !basePath.MatchString(u.EscapedPath()) {
@@ -21,5 +30,8 @@ func ValidURL(raw string) bool {
 		return false
 	}
 	ip, err := netip.ParseAddr(u.Hostname())
-	return err == nil && ip.Zone() == "" && (ip.IsLoopback() || ip.IsPrivate())
+	if err == nil {
+		return Private(ip)
+	}
+	return len(u.Hostname()) <= 253 && hostname.MatchString(u.Hostname())
 }

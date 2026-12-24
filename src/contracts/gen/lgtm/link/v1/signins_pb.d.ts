@@ -306,6 +306,11 @@ export declare const SignInFinishedSchema: GenMessage<SignInFinished>;
  */
 export declare type GetSignInRequest = Message<"lgtm.link.v1.GetSignInRequest"> & {
   /**
+   * @generated from field: string local_model_url = 160;
+   */
+  localModelUrl: string;
+
+  /**
    * A unique nonce for this fetch, reused only on a transport retry. A runner
    * that can coordinate renewal supplies it before receiving refresh material.
    *

@@ -113,6 +113,7 @@ async function peer(pageOrigin: string) {
     router.rpc(SignInService.method.cancelMachineSignIn, () => ({}));
     router.rpc(SignInService.method.checkSignIn, (body) => { calls.check.push(body.signInId); return {}; });
     router.rpc(HarnessSettingsService.method.installHarness, (body) => {
+      if (body.harness === 'opencode') expect(body.localModelKey === 'fixture-value').toBeTruthy();
       calls.install.push([body.runnerId, body.harness, ...(body.localModelUrl ? [body.localModelUrl] : [])]);
       return { installId: 'install-antigravity' };
     });
@@ -221,6 +222,7 @@ harnessTest('OpenCode configures a local model server without a sign-in', async 
   await card.getByRole('button', { name: 'Install on Office', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Install OpenCode', ...exact });
   const url = rig.origin + '/v1';
+  await dialog.getByLabel('Server key', { exact: false }).fill('fixture-value');
   await dialog.getByLabel('Local model base URL', { exact: false }).fill(url);
   await dialog.getByRole('button', { name: 'Configure and test', ...exact }).click();
   await expect.poll(() => rig.calls.install).toEqual([[office.id, 'opencode', url]]);

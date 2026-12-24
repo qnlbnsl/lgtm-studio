@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -730,7 +731,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	env = box.Development.Apply(env)
 	argv := append([]string{launch.Program}, launch.Args...)
 	if launch.Harness == openCodeHarness {
-		argv = []string{box.RunnerProgram, OpenCodeRole, launch.Program, box.RelaySocket, launch.LocalModel}
+		argv = []string{box.RunnerProgram, OpenCodeRole, launch.Program, box.RelaySocket, launch.LocalModel, strconv.Itoa(int(launch.LocalContext)), box.AttachmentsFolder}
 	} else if launch.Registry {
 		argv, err = registryArgv(launch, argv)
 		if err != nil {

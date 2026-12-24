@@ -1,6 +1,10 @@
 package agents
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -10,11 +14,37 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// rememberLocal runs under the start lock before checkout or credential
+// access. A later command for the same agent cannot drop the boundary,
+// even after the runner restarts. A new runner checks the signed-in link's
+// launch policy against its own machine and the pinned local provider.
+func (r *Runner) rememberLocal(start *linkv1.StartAgent) error {
+	folder := filepath.Join(r.dir, "local-agents")
+	name := fmt.Sprintf("%x", sha256.Sum256([]byte(start.AgentId)))
+	_, err := os.Lstat(filepath.Join(folder, name))
+	if err == nil {
+		if !start.GetLaunchPolicy().GetLocalOnly() {
+			return acpChoiceRefused
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return errGuardJournal
+	}
+	if !start.GetLaunchPolicy().GetLocalOnly() {
+		return nil
+	}
+	if r.dir == "" || os.MkdirAll(folder, 0700) != nil || writePrivateFile(folder, name, []byte("local")) != nil {
+		return errGuardJournal
+	}
+	return nil
+}
+
 // validateModelPolicy runs before any process, credentials or checkout are opened.
 // The server supplies approved permissions; adapter output only establishes availability.
 func validateModelPolicy(s *linkv1.StartAgent) error {
 	p := s.GetLaunchPolicy()
-	if s.GetHarness() == openCodeHarness && (p == nil || s.SignInId != nil || interactiveStart(s) || p.GetApprovedModel().GetModel().GetVendor() != "local") {
+	if p.GetLocalOnly() != (s.GetHarness() == openCodeHarness) || s.GetHarness() == openCodeHarness && (p == nil || s.SignInId != nil || interactiveStart(s) || p.GetApprovedModel().GetModel().GetVendor() != "local") {
 		return acpChoiceRefused
 	}
 	if s.GetOwnerAccountRevision() != 0 && (p != nil || !validSignInID(s.GetSignInId()) ||
@@ -63,6 +93,9 @@ func validateModelPolicy(s *linkv1.StartAgent) error {
 		return acpChoiceRefused
 	}
 	local := strings.HasPrefix(p.Placement.SignInId, "local:")
+	if p.LocalOnly && !local {
+		return acpChoiceRefused
+	}
 	if local {
 		if p.Placement.SignInId != "local:"+p.Placement.MachineId+":"+s.Harness || s.SignInId != nil {
 			return acpChoiceRefused

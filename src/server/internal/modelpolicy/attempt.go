@@ -58,6 +58,17 @@ func (s *Service) RetryAttempt(ctx context.Context, tx *store.Tx, resolution str
 	if state != "refused" {
 		return nil, ErrAssignment
 	}
+	var data []byte
+	if err := tx.QueryRow(ctx, `SELECT resolution FROM model_policy_resolutions WHERE id=$1`, resolution).Scan(&data); err != nil {
+		return nil, err
+	}
+	var previous v1.ModelResolution
+	if err := proto.Unmarshal(data, &previous); err != nil {
+		return nil, err
+	}
+	if previous.LocalOnly {
+		return nil, ErrLocalOnly
+	}
 	if next != nil {
 		var data []byte
 		if err := tx.QueryRow(ctx, `SELECT resolution FROM model_policy_resolutions WHERE id=$1`, *next).Scan(&data); err != nil {

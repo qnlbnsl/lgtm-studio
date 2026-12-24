@@ -53,9 +53,10 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
 // does: in memory and in the handoffs that pipes carry.
 type harnessSignIn struct {
-	SignInID           string `json:",omitempty"`
-	CredentialRevision uint64 `json:",omitempty"`
-	Home               string `json:",omitempty"`
+	LocalCredential    *localCredential `json:",omitempty"`
+	SignInID           string           `json:",omitempty"`
+	CredentialRevision uint64           `json:",omitempty"`
+	Home               string           `json:",omitempty"`
 	// CredentialRevision remains the revision authorized by the launch policy.
 	ClaudeLoginRevision uint64         `json:"-"`
 	ClaudeSyncRevision  uint64         `json:"-"`
@@ -253,6 +254,13 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 		return harnessSignIn{}, acpSetupFailed
 	}
 	signIn := &harnessSignIn{Home: home}
+	if request.Harness == openCodeHarness {
+		credential, err := fetchLocalCredential(ctx, r.opts.StateDir, r.opts.SignIns)
+		if err != nil {
+			return harnessSignIn{}, err
+		}
+		signIn.LocalCredential = &credential
+	}
 	if request.SignInId != nil {
 		fetched, err := fetchHarnessSignIn(ctx, r.opts.SignIns, r.opts.StateDir, request.GetHarness(), request.GetSignInId())
 		if err != nil {

@@ -443,6 +443,7 @@ message ModelScopeFallback {
 
 // ModelResolution is a bounded model-policy record.
 message ModelResolution {
+  bool local_only = 160;
   // The immutable resolution identifier.
   string id = 1;
   // The actual work key, including the subject area.
@@ -592,6 +593,8 @@ message ModelContinuationValidation {
 
 // ModelLaunchPolicy is shared by agent starts and text generation. Its encoded size is at most 2048 bytes.
 message ModelLaunchPolicy {
+  bool local_only = 160;
+  uint32 context_window = 161;
   // Exactly 1 for this policy version.
   uint32 version = 1;
   // The immutable resolution reference, at most 128 bytes.
@@ -697,6 +700,7 @@ message ResolvedModelDefaults {
 // TeamModelProfile authorizes capabilities for one exact model option.
 // The server obtains identity and effort choices from the current inventory.
 message TeamModelProfile {
+  uint32 context_window = 160;
   string harness = 1;
   string model_id = 2;
   string label = 3;
@@ -823,4 +827,13 @@ message ModelWakeOutcome {
   ModelRejectionCode refusal = 3;
   string post_id = 4;
   string notice_id = 5;
+}
+
+// Only fixed reasons leave the runner. Server error bodies may contain credentials.
+enum LocalModelFailure {
+  LOCAL_MODEL_FAILURE_UNSPECIFIED = 0;
+  LOCAL_MODEL_FAILURE_UNREACHABLE = 1;
+  LOCAL_MODEL_FAILURE_AUTHORIZATION = 2;
+  LOCAL_MODEL_FAILURE_MODELS_PATH = 3;
+  LOCAL_MODEL_FAILURE_EMPTY = 4;
 }

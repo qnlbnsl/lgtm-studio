@@ -227,6 +227,7 @@ type acpRequest struct {
 
 // acpSessionSetup holds what a start gives its session when it opens.
 type acpSessionSetup struct {
+	localDenials    *localDenials
 	globalChat      bool
 	fixedCodexLevel linkv1.PermissionLevel
 	// Harness names the adapter's harness. Empty means Claude Code.

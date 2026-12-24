@@ -34,6 +34,9 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		}
 	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, lead.RunnerId, msg); err != nil {
 		if modelpolicy.Refusal(err) {
+			if msg.Harness == "opencode" {
+				return projects.ErrLocalModel
+			}
 			return projects.ErrLeadChoiceUnavailable
 		}
 		return err
@@ -67,6 +70,9 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return err
 	}
 	if r.Selection == nil {
+		if msg.Harness == "opencode" {
+			return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLocalModel)
+		}
 		return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLeadChoiceUnavailable)
 	}
 	if msg.Harness == "opencode" && (r.Selection.Harness != "opencode" || r.Selection.ModelId != msg.GetModelId()) {

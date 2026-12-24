@@ -170,7 +170,7 @@ func testFilteredMachineReports(t *testing.T, workspace string) {
 		t.Error("wire Facts missed display masking before truncation or changed an exact or numeric field")
 	}
 	if !filteredInventoryMatches(inventoryFrame.GetHarnessesFound(), map[string]string{
-		"claude": "key [redacted] ok", "codex": "token [redacted] ok", "cursor": "1.2.3",
+		"claude": "key [redacted] ok", "codex": "token [redacted] ok", "cursor": "1.2.3", "opencode": "",
 	}) {
 		t.Error("wire inventory missed display masking, exact identifier omission or an unchanged safe row")
 	}

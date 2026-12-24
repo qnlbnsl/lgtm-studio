@@ -9,36 +9,62 @@ This release supports Linux on x86-64 with the GNU C Library and a working bubbl
 1. In Harnesses, open OpenCode on the runner that will do the work.
    Install it, or choose Configure and test for an existing installation.
 2. Enter the base address of the OpenAI-compatible service, including the scheme, the port and the path before `/models`.
-   Use a literal loopback or private Internet Protocol address.
+   Use a loopback address, a private or shared network address, or a home network host name.
+   The runner checks every address returned for the host on each new connection.
+   Enter the optional bearer key in the same dialog.
+   Saving with the key field empty clears the saved key.
    The runner accepts `http` and `https`.
    Use a trusted service that performs inference locally.
    Studio cannot verify how the service routes a request after accepting it.
 3. Check the reported models on the OpenCode card.
    The test reads the model list.
+   The card distinguishes an unreachable server, a refused key, a missing model list and an empty list.
    It does not measure model quality or test tool support.
 4. Open Team models in Models and approve the capabilities of the exact model.
    For a project lead, include coordination.
+   Set a context window in tokens if the model server omits it or advertises more than the loaded model can use.
    Choose OpenCode and that model in New project.
    A local model has no vendor sign-in or effort menu.
 
 The runner keeps one address in `opencode-url` in its private state folder.
-For an authenticated service, the runner administrator can create `opencode-key` in that folder with permissions `0600`.
-The first line holds the same base address.
-The second holds a dedicated bearer token.
-The runner refuses a credential for another address.
+The Studio server keeps the optional key in its credential vault.
+Only the authenticated runner for the configured address can fetch it.
+The runner adds it to requests outside the sandbox.
 Keep credentials out of the address and the repository.
-The address passes through the Studio server during configuration.
-Only the runner reads the credential.
+
+## Which work stays local
+
+On 2026-12-24, Studio made the local model choice part of each saved assignment.
+Restarts, resumes and replacement workers recheck the approved local model.
+Changing the order for new work cannot redirect this assignment.
+If the choice is unavailable, the work stops.
+Only the owner can authorize a different choice for a new assignment.
+The choice applies to one assignment.
+Other workers, reviewers and commit messages can use hosted models according to their own settings.
 
 ## What happens during an assignment
 
 OpenCode needs a model that supports streaming chat completions and tool calls.
-The profile assumes a context window of 32,000 tokens with up to 4,000 output tokens.
+The owner's setting takes precedence over the model list.
+The runner reads `context_length`, `context_window` or `max_model_len` from each model.
+When both sources omit the window, the runner uses 32,000 tokens.
+The output limit is one quarter of the window, up to 4,000 tokens.
+A context overflow tells OpenCode to compact the conversation.
 OpenCode manages the conversation, tool results, automatic compaction and saved history.
 A message sent during a turn waits for the next turn with this release.
 Each agent has a separate home and each start has a separate sandbox.
 The runner supplies the Studio tools granted for that assignment.
 Studio checks each call and handles permission decisions.
+Read only allows reads and searches, including reads of the agent's attached files.
+A refused change returns a reason to the model, which can continue the turn.
+Ask before every change requests approval for edits and commands.
+Edit without asking allows edits and requests approval for commands.
+Automatic review uses the same fallback because OpenCode has no native automatic reviewer.
+Full access runs without permission prompts inside the sandbox.
+The runner verifies the archive and executable for the ripgrep search tool.
+The Linux package `@vscode/ripgrep-linux-x64` version 1.18.0 contains ripgrep 15.0.0.
+The package uses the Massachusetts Institute of Technology licence.
+Ripgrep is available under that licence or the Unlicense.
 The profile disables project configuration, native delegation, updates and session sharing.
 
 OpenCode can reach only the local relay inside its network namespace.

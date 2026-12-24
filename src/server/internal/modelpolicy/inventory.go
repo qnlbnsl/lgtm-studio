@@ -111,7 +111,9 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			if !held || d.harness == "opencode" {
 				digest := sha256.Sum256(d.data)
 				revision := binary.BigEndian.Uint64(digest[:8]) & 0x7fffffffffffffff
-				if revision == 0 {
+				// OpenCode has no machine login. Its model identifier binds the
+				// endpoint. Adding a model does not change existing credentials.
+				if revision == 0 || d.harness == "opencode" {
 					revision = 1
 				}
 				as = append(as, account{id: "local:" + d.machine + ":" + d.harness, revision: revision})

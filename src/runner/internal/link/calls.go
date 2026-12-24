@@ -366,6 +366,17 @@ func (c *Calls) GetStartSecrets(ctx context.Context, request *linkv1.GetStartSec
 	return response, nil
 }
 
+// LocalModelKey uses the authenticated, unlogged sign-in channel.
+func (c *Calls) LocalModelKey(ctx context.Context, base string) (string, error) {
+	response, err := call(ctx, c, &linkv1.GetSignInRequest{LocalModelUrl: base}, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
+		return client.GetSignIn(ctx, request)
+	})
+	if err != nil {
+		return "", err
+	}
+	return response.GetApiKey(), nil
+}
+
 // GetSignIn fetches the secret of a sign-in for a start or a description of this machine (stage 2,
 // part 6, rule 15). It tries until ctx ends; the runner bounds it by the start's 120 seconds. The
 // reply holds a secret: it is never stored or logged, and the caller registers it with the

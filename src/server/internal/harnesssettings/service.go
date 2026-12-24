@@ -19,12 +19,13 @@ import (
 )
 
 type Options struct {
-	Store    *store.Store
-	Sessions *auth.Sessions
-	Follower *store.Follower
-	Shutdown context.Context
-	Install  func(context.Context, *store.Tx, string, string, bool, string) (string, error)
-	Machines interface {
+	SetLocalKey func(context.Context, string, string, string) error
+	Store       *store.Store
+	Sessions    *auth.Sessions
+	Follower    *store.Follower
+	Shutdown    context.Context
+	Install     func(context.Context, *store.Tx, string, string, bool, string) (string, error)
+	Machines    interface {
 		Call(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	}
 	ImportDocuments ImportDocuments
@@ -110,8 +111,13 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 	if s.options.Install == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Harness installation is unavailable."))
 	}
-	if req.Msg.Harness == "opencode" && !localmodel.ValidURL(req.Msg.LocalModelUrl) || req.Msg.Harness != "opencode" && req.Msg.LocalModelUrl != "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("OpenCode needs a local model server address with a loopback or private IP address."))
+	if req.Msg.Harness == "opencode" && !localmodel.ValidURL(req.Msg.LocalModelUrl) || req.Msg.Harness != "opencode" && (req.Msg.LocalModelUrl != "" || req.Msg.LocalModelKey != "") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("OpenCode needs a local server name or private address and a port."))
+	}
+	for _, c := range req.Msg.LocalModelKey {
+		if c < 33 || c > 126 || len(req.Msg.LocalModelKey) > 4096 {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The local model key is invalid."))
+		}
 	}
 	response := &webv1.InstallHarnessResponse{}
 	// Only a store domain error survives a transaction rollback. Preserve the
@@ -126,6 +132,14 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 			}
 			if err != nil {
 				return err
+			}
+			if harness == "opencode" {
+				if s.options.SetLocalKey == nil {
+					return errInstallRefused
+				}
+				if err = s.options.SetLocalKey(ctx, machine, req.Msg.LocalModelUrl, req.Msg.LocalModelKey); err != nil {
+					return err
+				}
 			}
 			response.InstallId = id
 			_, err = tx.Exec(ctx, "INSERT INTO harness_installs (id, machine_id, harness) VALUES ($1, $2, $3)", id, machine, harness)

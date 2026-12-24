@@ -1,3 +1,4 @@
+import { LocalModelFailure } from '@lgtm/api/model_defaults';
 import { modelOptions } from './model-options';
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
@@ -49,9 +50,13 @@ function signInState(machine: Machine, harness: string, choice: HarnessChoice | 
   { word: string; tone: 'success' | 'warn' | 'error' | null; fromAccount?: boolean } {
   if (harness === 'opencode' && choice?.result.case === 'description') {
     if (machine.status !== 'online') return { word: t('signins.state.not_checked'), tone: null };
-    return choice.result.value.signedIn && choice.result.value.models.length
-      ? { word: t('harnesses.local.ready'), tone: 'success' }
-      : { word: t('harnesses.local.unavailable'), tone: 'warn' };
+    const description = choice.result.value;
+    if (description.signedIn && description.models.length) return { word: t('harnesses.local.ready'), tone: 'success' };
+    const failure = description.localModelFailure;
+    const word = failure === LocalModelFailure.AUTHORIZATION ? t('harnesses.local.refused')
+      : failure === LocalModelFailure.MODELS_PATH ? t('harnesses.local.path')
+      : failure === LocalModelFailure.EMPTY ? t('harnesses.local.empty') : t('harnesses.local.unavailable');
+    return { word, tone: 'warn' };
   }
   if (workingOn(accounts, harness, machine.id)) return { word: t('harnesses.state.signed_in'), tone: 'success', fromAccount: true };
   const problem = registryProblemOn(accounts, harness, machine.id, choice?.signInId);
@@ -375,6 +380,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const update = d.update === true;
   const local = harness === 'opencode';
   const [address, setAddress] = useState('');
+  const [key, setKey] = useState('');
   const eligible = update ? canUpdate : canInstall;
   const progress = t(update ? 'harness_settings.updating' : 'service.add_subscription.installing');
   const [scope] = useState(server.captureSession);
@@ -392,7 +398,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const current = () => scope?.isCurrent() && store.state.dialog === d;
   useEffect(() => () => readController.current?.abort(), []);
   useEffect(() => {
-    if (!update && stage === 'requested' && !installId && installed) setStage('import');
+    if (!local && !update && stage === 'requested' && !installId && installed) setStage('import');
   }, [stage, installId, installed, update]);
   useEffect(() => {
     if (!scope || !installId) return;
@@ -405,7 +411,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
       if (state === HarnessInstallState.FAILED) {
         setStage('recipe');
         setInstallId('');
-        setError(t(update ? 'harness_settings.update_failed' : 'harness_settings.install_failed'));
+        setError(t(local ? 'harnesses.local.unavailable' : update ? 'harness_settings.update_failed' : 'harness_settings.install_failed'));
       }
     }).catch((failure) => {
       if (!controller.signal.aborted && current()) setError(server.reason(failure));
@@ -423,7 +429,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     setError('');
     setOutput('');
     try {
-      const receipt = await installHarness(scope, machine.id, harness, update, address.trim());
+      const receipt = await installHarness(scope, machine.id, harness, update, address.trim(), key);
       if (current()) {
         setInstallId(receipt.installId);
         setStage('requested');
@@ -520,6 +526,8 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
           <p>{t('harnesses.local.platform')}</p>
           <label for="local-model-base">{t('harnesses.local.address')}</label>
           <input id="local-model-base" class="input" type="url" value={address} onInput={e => setAddress(e.currentTarget.value)} />
+          <label for="local-model-key">{t('harnesses.local.key')}</label>
+          <input id="local-model-key" class="input" type="password" autoComplete="new-password" maxLength={4096} value={key} onInput={e => setKey(e.currentTarget.value)} />
         </>}
         <InstallRecipe harness={harness} os={record?.os} arch={record?.arch} />
         {(pending || stage === 'requested') && <p role="status">{progress}</p>}
@@ -537,6 +545,7 @@ const claudeRelease = 'https://github.com/agentclientprotocol/claude-agent-acp/r
 const codexRelease = 'https://github.com/openai/codex/releases';
 const ripgrepRelease = 'https://github.com/BurntSushi/ripgrep/releases';
 const pinFacts = {
+  localSearch: ['ripgrep', '1.18.0', 'https://www.npmjs.com/package/@vscode/ripgrep-linux-x64', 'MIT / Unlicense', 'https://registry.npmjs.org/@vscode/ripgrep-linux-x64/-/'],
   opencode: ['OpenCode', '1.19.6', 'https://opencode.ai', 'MIT', 'https://registry.npmjs.org/opencode-linux-x64/-/'],
   claudeBundle: [t('harnesses.pin_facts.claude_code_2_1_355_claude'), '0.119.2', claudeRelease + '/tag/v0.119.2', 'Apache-2.0 · Anthropic terms', claudeRelease + '/download/v0.119.2/'],
   codexAdapter: [t('harnesses.codex_adapter.codex_acp_adapter'), '2.12.1', 'https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/2.12.1', t('harnesses.codex_adapter.apache_2_0'), 'https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/'],
@@ -571,6 +580,7 @@ const installPins: readonly (readonly [string, string, keyof typeof pinFacts, st
   ['codex', 'darwin-arm64', 'codexHost', 'codex-code-mode-host-aarch64-apple-darwin.tar.gz', 'eab24f88e6e20c881d8c11b7f70ee220fd19a94c586ec6bcead12a20e02cb6e4'],
   ['codex', 'linux-amd64', 'bwrap', 'bwrap-x86_64-unknown-linux-musl.tar.gz', 'e3968d3fdca4d9e078c118a52b2d0d76c7b55a03fc012cc210c544e9e60561d8'],
   ['codex', 'linux-arm64', 'bwrap', 'bwrap-aarch64-unknown-linux-musl.tar.gz', '930aa531c655619af55ba6ea0323bb739ffeb33a2fafd509c5b9a1706718b305'],
+  ['opencode', 'linux-amd64', 'localSearch', 'ripgrep-linux-x64-1.18.0.tgz', '8cc06e25e29f9c258ee9a09eecd7707c1ea2e99d9e76151e53dbe39f8d6b4a09'],
   ['codex', 'linux-amd64', 'ripgrep', 'ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz', '33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c'],
   ['codex', 'linux-arm64', 'ripgrep', 'ripgrep-15.2.0-aarch64-unknown-linux-gnu.tar.gz', 'a740b91c82eaf9914cfedd353572f2791cbe0162c84101ee0951058f4dcbc90d'],
   ['codex', 'darwin-arm64', 'ripgrep', 'ripgrep-15.2.0-aarch64-apple-darwin.tar.gz', '3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4'],

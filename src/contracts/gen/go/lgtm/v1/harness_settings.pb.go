@@ -855,7 +855,8 @@ func (x *ModelChoice) GetEffortId() string {
 
 // InstallHarnessRequest names a machine and a harness to install.
 type InstallHarnessRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	LocalModelKey string                 `protobuf:"bytes,161,opt,name=local_model_key,json=localModelKey,proto3" json:"local_model_key,omitempty"`
 	// The machine.
 	RunnerId string `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The harness slug.
@@ -896,6 +897,13 @@ func (x *InstallHarnessRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use InstallHarnessRequest.ProtoReflect.Descriptor instead.
 func (*InstallHarnessRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *InstallHarnessRequest) GetLocalModelKey() string {
+	if x != nil {
+		return x.LocalModelKey
+	}
+	return ""
 }
 
 func (x *InstallHarnessRequest) GetRunnerId() string {
@@ -1260,8 +1268,9 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"proposedBy\"E\n" +
 	"\vModelChoice\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\x12\x1b\n" +
-	"\teffort_id\x18\x02 \x01(\tR\beffortId\"\x8f\x01\n" +
-	"\x15InstallHarnessRequest\x12\x1b\n" +
+	"\teffort_id\x18\x02 \x01(\tR\beffortId\"\xb8\x01\n" +
+	"\x15InstallHarnessRequest\x12'\n" +
+	"\x0flocal_model_key\x18\xa1\x01 \x01(\tR\rlocalModelKey\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\x12\x16\n" +
 	"\x06update\x18\x03 \x01(\bR\x06update\x12'\n" +

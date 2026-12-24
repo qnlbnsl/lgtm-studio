@@ -91,6 +91,7 @@ func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original Reso
 	if err = s.bindPairRequest(ctx, tx, r, &req); err != nil {
 		return err
 	}
+	req.LocalChoice = nil
 	req.ExactChoice = &md.Rung{ID: r.RungId, Harness: r.Selection.Harness, ModelID: r.Selection.ModelId, Canonical: r.Selection.CanonicalModel, Effort: r.Selection.EffortId, Tier: "standard"}
 	req.GrantID = r.Id
 	req.TargetMachine = r.Placement.MachineId

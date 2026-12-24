@@ -554,6 +554,9 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	if r.closing {
 		return nil, errRunnerStopping
 	}
+	if err := r.rememberLocal(request); err != nil {
+		return nil, err
+	}
 	if l := r.leads[id]; l != nil && l.kept && l.keeper != nil && l.agent == request.GetAgentId() {
 		// The link hands an earlier process's StartAgent to the runner again when this process
 		// attached the start's keeper in its recovery.
@@ -1094,7 +1097,14 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		if r.opts.toolsSocket != "" {
 			dir = filepath.Dir(r.opts.toolsSocket)
 		}
-		path, closeRelay, e := prepareOpenCode(ctx, box.StateFolder, dir, request.GetModelId())
+		launch.LocalContext = request.GetLaunchPolicy().GetContextWindow()
+		if launch.SignIn.LocalCredential == nil {
+			return nil, sessionChoices{}, localUnavailable
+		}
+		credential := *launch.SignIn.LocalCredential
+		launch.SignIn.LocalCredential = nil
+		setup.localDenials = &localDenials{}
+		path, closeRelay, e := prepareOpenCode(ctx, box.StateFolder, dir, request.GetModelId(), &launch.LocalContext, credential, setup.localDenials)
 		if e != nil {
 			return nil, sessionChoices{}, e
 		}

@@ -345,6 +345,7 @@ func harnessChoiceResult(harness string, report *linkv1.HarnessDescribed) *webv1
 		}
 		translated := &webv1.HarnessDescription{
 			AdapterVersion:      description.GetAdapterVersion(),
+			LocalModelFailure:   description.GetLocalModelFailure(),
 			SignedIn:            description.GetSignedIn(),
 			Cut:                 description.GetCut(),
 			Modes:               translateHarnessOptions(description.GetModes()),
