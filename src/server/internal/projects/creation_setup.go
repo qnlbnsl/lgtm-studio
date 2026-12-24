@@ -91,14 +91,17 @@ func (s *Service) repeatCreation(ctx context.Context, id string, req *webv1.Crea
 			// Another caller already advanced this operation. Wait for its result.
 			return nil
 		}
-		if m.Approval != machines.ApprovalApproved || !m.RunsAgents {
-			return errFolderMachineUnavailable
-		}
 		presence, err := s.commands.Presence(ctx, tx, []string{req.RunnerId})
 		if err != nil {
 			return err
 		}
-		if !presence[req.RunnerId].Held {
+		if m.Approval != machines.ApprovalApproved || !m.RunsAgents || !presence[req.RunnerId].Held {
+			// The host has already created the remote. Record it and the
+			// definite non-dispatch together, before offering an edited retry.
+			if !probe && remote > 0 && previous.saved == nil {
+				_, err := tx.Exec(ctx, `UPDATE folder_operations SET creation_remote=$2, state='failed',reply=NULL,failure='not_taken' WHERE id=$1`, id, remote)
+				return err
+			}
 			return errFolderMachineUnavailable
 		}
 		command := &linkv1.MakeRepository{OperationId: id, Name: req.Name, ExpectedRoot: root, UseWorkspace: workspace, Seed: creationSeed(req.Setup, req.Name, stamp, probe)}
@@ -267,6 +270,9 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 // even if the next draft selects a different name or host.
 func creationFailure(result folderResult, slug string) error {
 	err := storedFolderFailure(result.failure)
+	if result.failure == "not_taken" {
+		err = projectError(connect.CodeFailedPrecondition, "The machine did not take the folder command.")
+	}
 	var refusal *connect.Error
 	if result.remote > 0 && errors.As(err, &refusal) {
 		if detail, e := connect.NewErrorDetail(&webv1.CreateRepositoryResponse{RemoteCreated: slug}); e == nil {

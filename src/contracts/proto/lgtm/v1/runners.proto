@@ -389,6 +389,8 @@ message RevokeRunnerTokenRequest {
 
 message RevokeRunnerTokenResponse {}
 
+// If all role switches are false or omitted, approval keeps the stored roles.
+// A newly joined runner defaults to Agents only.
 message ApproveRunnerRequest {
   string id = 1;
   // The name the owner gives the runner. Two runners cannot have the same name.

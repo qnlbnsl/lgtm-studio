@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -100,6 +102,35 @@ var modelClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+var publicAddress = acpDiagnostic{acpSetupFailed, "The local model name resolves to a non-private address."}
+var unresolvedLocal = acpDiagnostic{acpSetupFailed, "The runner could not resolve the .local name. Release builds do not use multicast DNS."}
+
+func localDialFailure(err error) webv1.LocalModelFailure {
+	switch {
+	case errors.Is(err, publicAddress):
+		return webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS
+	case errors.Is(err, unresolvedLocal):
+		return webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_LOCAL_NAME
+	default:
+		return webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_UNREACHABLE
+	}
+}
+
+func checkLocalAnswers(host string, ips []netip.Addr) error {
+	if len(ips) == 0 {
+		if strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".local") {
+			return unresolvedLocal
+		}
+		return localUnavailable
+	}
+	for _, ip := range ips {
+		if !localmodel.Private(ip) {
+			return publicAddress
+		}
+	}
+	return nil
+}
+
 // Validate every answer and dial only the numeric address we checked.
 // Neither environment proxies nor a second lookup can change the target.
 func dialPrivate(ctx context.Context, network, address string) (net.Conn, error) {
@@ -108,13 +139,11 @@ func dialPrivate(ctx context.Context, network, address string) (net.Conn, error)
 		return nil, localUnavailable
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(ips) == 0 {
-		return nil, localUnavailable
+	if err != nil {
+		ips = nil
 	}
-	for _, ip := range ips {
-		if !localmodel.Private(ip) {
-			return nil, localUnavailable
-		}
+	if err := checkLocalAnswers(host, ips); err != nil {
+		return nil, err
 	}
 	for _, ip := range ips {
 		conn, e := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
@@ -175,7 +204,7 @@ func localModels(ctx context.Context, state string, credential localCredential) 
 	defer cancel()
 	response, err := p.request(ctx, http.MethodGet, "/models", nil)
 	if err != nil {
-		return localProvider{}, localUnavailable
+		return localProvider{failure: localDialFailure(err)}, localUnavailable
 	}
 	defer response.Body.Close()
 	if response.StatusCode == 401 || response.StatusCode == 403 {
@@ -263,6 +292,10 @@ func (d *describer) describeOpenCode(ctx context.Context, cmd *linkv1.DescribeHa
 	if write, _ := ctx.Value(installOutputKey{}).(func([]byte)); cmd.Install && write != nil {
 		if desc.SignedIn {
 			write([]byte("Local models available.\n"))
+		} else if desc.LocalModelFailure == webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS {
+			write([]byte(publicAddress.message + "\n"))
+		} else if desc.LocalModelFailure == webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_LOCAL_NAME {
+			write([]byte(unresolvedLocal.message + "\n"))
 		} else {
 			write([]byte("The local model server is unavailable or returned no usable models.\n"))
 		}

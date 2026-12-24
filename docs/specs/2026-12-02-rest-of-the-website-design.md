@@ -493,7 +493,12 @@ These facts were read in the code at `1d6ac963`.
 - **The key is the frame's only pass.** The first request that carries the key sets a cookie of that port, and later requests must carry the cookie. Any other request gets 404.
 - **A frame never carries the owner's session.** The display listener removes the website's session cookie from every request, and refuses a response that sets a cookie of that name.
 - **A map frame and a mockup frame** end 10 minutes after they open. A page that is open keeps working. They are sandboxed with `allow-scripts allow-popups`, and their Content Security Policy blocks background requests, peer connections and form submissions.
-- **A preview frame** ends when the preview stops or the page releases it. An open socket keeps the frame alive. The visible Previews screen renews its frame every two minutes through `OpenPreview` with the frame identifier. A frame without a socket expires after ten minutes without a request or renewal. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
+- **A preview frame** ends when the preview stops or the page releases it. The visible Previews screen renews its frame every two minutes through `OpenPreview` with the frame identifier. A frame expires after ten minutes without a request or renewal, also with an open socket. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
+- **A preview in a tab of its own** shows the bare page of the site, without Studio and without a sandbox. It has its own frame and display port.
+  - The window of Studio that opened the tab renews the frame while the tab exists, also while that window is hidden. An open socket of the site keeps the frame as well.
+  - After the tab is closed, the renewal ends, and the port is free for the next viewer that needs it. The frame ends at the latest ten minutes after its last request or renewal. A page that isolates itself, such as some sign-in pages, looks closed to Studio, so the page can still come back in this time.
+  - When the window of Studio is closed or loaded again, nothing renews a page without a socket. That page ends ten minutes after its last request.
+  - The desktop opens the page in the owner's browser and cannot see that tab. It renews one tab for each preview until the owner opens that preview in a tab again, stops it, or closes the window of Studio.
 
 ### Previews
 

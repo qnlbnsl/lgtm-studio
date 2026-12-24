@@ -1,3 +1,4 @@
+import { LocalModelFailure } from '@lgtm/api/model_defaults';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, type HarnessChoiceSchema } from '@lgtm/api/agents';
@@ -34,6 +35,9 @@ const choices: MessageInitShape<typeof HarnessChoiceSchema>[] = harnesses.map((h
     ? [{ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts }]
     : [{ id: `${harness}-model`, label: `${harness} model` }] } },
 }));
+
+choices.push({ id: 'laptop-opencode', runnerId: laptop.id, harness: 'opencode',
+  result: { case: 'description', value: { signedIn: false, localModelFailure: LocalModelFailure.PUBLIC_ADDRESS } } });
 
 function untilAborted(signal: AbortSignal): Promise<void> {
   return new Promise((done) => {
@@ -218,6 +222,7 @@ harnessTest('machine details and search find the selected harness on narrow scre
 harnessTest('OpenCode configures a local model server without a sign-in', async ({ page, rig }) => {
   const card = page.getByRole('region', { name: 'OpenCode', ...exact });
   await expect(card.getByText('Models available', exact)).toBeVisible();
+  await expect(card.getByText('The server name resolves to a non-private address.', exact)).toBeVisible();
   await expect(card.getByRole('button', { name: 'Add account', ...exact })).toHaveCount(0);
   await card.getByRole('button', { name: 'Install on Office', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Install OpenCode', ...exact });

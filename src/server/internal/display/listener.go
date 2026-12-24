@@ -66,14 +66,16 @@ func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now ti
 				http.Error(w, "This frame has reached its preview socket limit.", http.StatusTooManyRequests)
 				return
 			}
-			// An upgraded connection stays in the handler until it closes. Keep
-			// the frame alive even while the viewer waits for the next edit.
+			// A socket consumes a slot until its handler returns. Only a page in
+			// a tab of its own lives by its socket.
 			f.sockets++
 			f.mu.Unlock()
 			defer func() {
 				f.mu.Lock()
 				f.sockets--
-				f.deadline = l.options.Now().Add(l.options.PreviewIdle)
+				if f.ownTab {
+					f.deadline = l.options.Now().Add(l.options.PreviewIdle)
+				}
 				f.mu.Unlock()
 			}()
 			f.handler.ServeHTTP(w, r)

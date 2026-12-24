@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1834,4 +1835,37 @@ func TestCreateRepositoryIntegratedReport(t *testing.T) {
 			t.Fatal("The Projects inventory callback did not apply the deferred creation exactly at the fresh cutoff.")
 		}
 	})
+}
+
+func TestReviewedFolderRefusals(t *testing.T) {
+	check := func(t *testing.T, f *projectApp) {
+		machine := f.join(t)
+		peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Fixture", Cores: 2, RepositoryRoot: proto.String("/work/repos")})
+		look, inspection := f.inspect(t, peer, machine.ID, "/work/repos/busy", "busy-inspection")
+		peer.folder(t, look, nil, linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY)
+		requireProjectStatus(t, inspection.Wait(t).err, connect.CodeFailedPrecondition, "The inspection timed out waiting for another operation in this repository.")
+
+		request := &webv1.CreateRepositoryRequest{RunnerId: machine.ID, Name: "expired", Setup: &webv1.RepositoryCreation{}}
+		send := func() (*connect.Response[webv1.CreateRepositoryResponse], error) {
+			return f.web.CreateRepository(t.Context(), projectRequest(request, "expired-creation"))
+		}
+		call := beginProjectRPC(t, send)
+		cmd := peer.receive(t).GetCommand()
+		if cmd.GetMakeRepository().GetSeed() == nil {
+			t.Fatal("Missing reviewed creation command.")
+		}
+		peer.result(t, cmd, linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED, peer.mark)
+		const message = "The machine did not take the folder command."
+		requireProjectStatus(t, call.Wait(t).err, connect.CodeFailedPrecondition, message)
+		request.StatusOnly = true
+		_, err := send()
+		requireProjectStatus(t, err, connect.CodeFailedPrecondition, message)
+	}
+	t.Run("sqlite", func(t *testing.T) {
+		owner := appClient(t)
+		f := sqliteServices(t, filepath.Join(t.TempDir(), "creation.sqlite"), owner, fixturePassword)
+		signIn(t, owner, f.cfg)
+		check(t, f)
+	})
+	t.Run("postgres", func(t *testing.T) { check(t, startProjectApp(t)) })
 }

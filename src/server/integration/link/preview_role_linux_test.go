@@ -104,9 +104,14 @@ func TestPreviewOnlyViteReload(t *testing.T) {
 	local("share-preview", preview.Id, number)
 	start()
 	watch.state(t, 15*time.Second, preview.Id, web.PreviewState_PREVIEW_STATE_RUNNING)
+	ownTab := false
 	open := func() (*web.PreviewFrame, *websocket.Conn) {
 		t.Helper()
-		frame := f.open(t, preview.Id)
+		opened, err := f.previews.OpenPreview(t.Context(), connect.NewRequest(&web.OpenPreviewRequest{Id: preview.Id, OwnTab: ownTab}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := opened.Msg.Frame
 		jar, _ := cookiejar.New(nil)
 		tab := restGBrowser(jar)
 		if status, _, body := restGGet(t, tab, frame.Url, nil); status != 200 || !strings.Contains(body, "/@vite/client") {
@@ -176,6 +181,8 @@ func TestPreviewOnlyViteReload(t *testing.T) {
 	local("share-preview", preview.Id, number)
 	start()
 	watch.state(t, 15*time.Second, preview.Id, web.PreviewState_PREVIEW_STATE_RUNNING)
+	// A page in a tab of its own ends with the role as well.
+	ownTab = true
 	_, ws = open()
 	restAChange(t, "revoke preview", f.page.SetRunnerRoles, &web.SetRunnerRolesRequest{Id: id, RunsTests: true})
 	closed(ws)
@@ -186,4 +193,9 @@ func TestPreviewOnlyViteReload(t *testing.T) {
 	if _, err = f.previews.StartPreview(t.Context(), s1RepoKeyed(&web.StartPreviewRequest{Id: preview.Id})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("restart without Preview: %v", err)
 	}
+	restAChange(t, "restore preview", f.page.SetRunnerRoles, &web.SetRunnerRolesRequest{Id: id, RunsPreviews: true})
+	start()
+	watch.state(t, 15*time.Second, preview.Id, web.PreviewState_PREVIEW_STATE_RUNNING)
+	_, ws = open()
+	ws.Close()
 }

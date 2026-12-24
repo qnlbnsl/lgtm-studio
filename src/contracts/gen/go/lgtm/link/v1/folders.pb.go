@@ -50,18 +50,21 @@ const (
 	// Nothing exists at the path. Send this only when Welcome.missing_folder_refusal is true.
 	// Otherwise send FOLDER_REFUSAL_NOT_A_FOLDER, including during replay to an older server.
 	FolderRefusal_FOLDER_REFUSAL_NOT_FOUND FolderRefusal = 8
+	// Inspection waited for another worktree operation on this repository.
+	FolderRefusal_FOLDER_REFUSAL_BUSY FolderRefusal = 180
 )
 
 // Enum value maps for FolderRefusal.
 var (
 	FolderRefusal_name = map[int32]string{
-		0: "FOLDER_REFUSAL_UNSPECIFIED",
-		1: "FOLDER_REFUSAL_NOT_A_FOLDER",
-		2: "FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY",
-		3: "FOLDER_REFUSAL_NOT_READABLE",
-		4: "FOLDER_REFUSAL_PATH_NOT_USABLE",
-		7: "FOLDER_REFUSAL_OTHER_REPOSITORY",
-		8: "FOLDER_REFUSAL_NOT_FOUND",
+		0:   "FOLDER_REFUSAL_UNSPECIFIED",
+		1:   "FOLDER_REFUSAL_NOT_A_FOLDER",
+		2:   "FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY",
+		3:   "FOLDER_REFUSAL_NOT_READABLE",
+		4:   "FOLDER_REFUSAL_PATH_NOT_USABLE",
+		7:   "FOLDER_REFUSAL_OTHER_REPOSITORY",
+		8:   "FOLDER_REFUSAL_NOT_FOUND",
+		180: "FOLDER_REFUSAL_BUSY",
 	}
 	FolderRefusal_value = map[string]int32{
 		"FOLDER_REFUSAL_UNSPECIFIED":          0,
@@ -71,6 +74,7 @@ var (
 		"FOLDER_REFUSAL_PATH_NOT_USABLE":      4,
 		"FOLDER_REFUSAL_OTHER_REPOSITORY":     7,
 		"FOLDER_REFUSAL_NOT_FOUND":            8,
+		"FOLDER_REFUSAL_BUSY":                 180,
 	}
 )
 
@@ -3300,7 +3304,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\n" +
 	"public_key\x18\x02 \x01(\tH\x00R\tpublicKey\x12;\n" +
 	"\arefusal\x18\x03 \x01(\x0e2\x1f.lgtm.link.v1.SigningKeyRefusalH\x00R\arefusalB\b\n" +
-	"\x06result*\xd1\x02\n" +
+	"\x06result*\xeb\x02\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
@@ -3308,7 +3312,8 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x1bFOLDER_REFUSAL_NOT_READABLE\x10\x03\x12\"\n" +
 	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04\x12#\n" +
 	"\x1fFOLDER_REFUSAL_OTHER_REPOSITORY\x10\a\x12\x1c\n" +
-	"\x18FOLDER_REFUSAL_NOT_FOUND\x10\b\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x1dFOLDER_REFUSAL_FOLDER_CHANGED*#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE*\xd6\x01\n" +
+	"\x18FOLDER_REFUSAL_NOT_FOUND\x10\b\x12\x18\n" +
+	"\x13FOLDER_REFUSAL_BUSY\x10\xb4\x01\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x1dFOLDER_REFUSAL_FOLDER_CHANGED*#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE*\xd6\x01\n" +
 	"\x11RepositoryRefusal\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_NAME_EXISTS\x10\x01\x12&\n" +

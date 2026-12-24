@@ -267,6 +267,9 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	fail := func(reason web.PreviewFailureReason, detail string) linkv1.CommandOutcome {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if r.previews[id] != p {
+			return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+		}
 		delete(r.previews, id)
 		select {
 		case <-p.stopped:
@@ -463,13 +466,15 @@ func (r *Runner) endGroup(p *preview) {
 }
 
 // finish reserves the last report before freeing the ID for another start.
-func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail failure) {
+func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail failure) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.previews[p.id] == p {
 		r.endLocked(p.id, emit, state, detail, &p.processRecord)
 		delete(r.previews, p.id)
+		return true
 	}
+	return false
 }
 
 // endLocked orders reports of the same preview without making the command
@@ -516,6 +521,12 @@ func (r *Runner) Withdraw(agents, previews bool) {
 	for _, p := range r.previews {
 		if !previews || !agents && !p.external {
 			p.stop()
+			// The server already stopped this share when it withdrew the role.
+			// A registered site has no process group to reap. Detach it now so
+			// its delayed cleanup cannot refuse or stop a fresh registration.
+			if p.external {
+				delete(r.previews, p.id)
+			}
 		}
 	}
 }

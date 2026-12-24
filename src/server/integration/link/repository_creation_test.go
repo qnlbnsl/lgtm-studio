@@ -399,20 +399,52 @@ func reviewedCreation(t *testing.T, desktop bool) {
 	if err := os.WriteFile(notes, []byte("mine"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	sprintSevenGit(t, refused.Destination, "config", "user.name", "Local author")
 	restored := create(deniedKey, "denied", hosted)
 	if data, err := os.ReadFile(notes); err != nil || string(data) != "mine" {
 		t.Fatal("publication changed a local file")
 	}
-	if sprintSevenGit(t, deniedRemote, "ls-tree", "--name-only", "main") != ".gitignore\nmain.py" {
+	if !restored.Published || sprintSevenGit(t, refused.Destination, "config", "user.name") != "Local author" {
+		t.Error("a new Git setting blocked publication or was overwritten")
+	}
+	if restored.Published && sprintSevenGit(t, deniedRemote, "ls-tree", "--name-only", "main") != ".gitignore\nmain.py" {
 		t.Fatal("published unreviewed files")
 	}
 	if !restored.Published || restored.Repository.Id != refused.Repository.Id || sprintSevenGit(t, deniedRemote, "rev-parse", "refs/heads/main") != sprintSevenGit(t, refused.Destination, "rev-parse", "HEAD") {
-		t.Fatal("publication did not recover the saved commit")
+		t.Error("publication did not recover the saved commit")
 	}
 	published := create(newPairedID(), "published", hosted)
 	if !published.Published || sprintSevenGit(t, remote, "rev-parse", "refs/heads/main") != sprintSevenGit(t, published.Folder.ResolvedPath, "rev-parse", "HEAD") {
 		t.Fatal("wrong published head")
 	}
+	// The host succeeds while the selected runner disconnects.
+	host.slow, host.release = make(chan struct{}), make(chan struct{})
+	offlineKey := newPairedID()
+	waiting = beginItemSeven(t, func(ctx context.Context) (*webv1.CreateRepositoryResponse, error) {
+		return createReviewed(ctx, f, offlineKey, "offline", slow, false, false)
+	})
+	select {
+	case <-host.slow:
+	case <-time.After(15 * time.Second):
+		close(host.release)
+		t.Fatal("no host request")
+	}
+	f.run.stop(t)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
+	close(host.release)
+	got := finishItemSeven(t, waiting)
+	_, statusErr = createReviewed(t.Context(), f, offlineKey, "offline", slow, false, true)
+	for _, failure := range []error{got.err, statusErr} {
+		var refused *connect.Error
+		if !errors.As(failure, &refused) || refused.Code() != connect.CodeFailedPrecondition || len(refused.Details()) != 1 {
+			t.Fatalf("expected a definite folder refusal with the saved remote, got %v", failure)
+		}
+		detail, err := refused.Details()[0].Value()
+		if err != nil || detail.(*webv1.CreateRepositoryResponse).RemoteCreated != "Slow/offline" {
+			t.Fatal("wrong saved remote", err)
+		}
+	}
+
 }
 
 func TestReviewedCreationRestart(t *testing.T) {
