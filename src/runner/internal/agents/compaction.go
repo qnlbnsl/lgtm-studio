@@ -95,6 +95,9 @@ func (s *acpSession) readCompaction(ctx context.Context, reader *bufio.Reader, p
 	if status != "completed" && status != "failed" || id == "" || !s.compactions.take(id) {
 		return true, nil
 	}
+	if status == "completed" {
+		s.cursorRoleSent.Store(false)
+	}
 	return true, s.noteCompaction(pending, status)
 }
 

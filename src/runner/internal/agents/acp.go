@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -92,8 +93,9 @@ const (
 )
 
 type acpSession struct {
-	// cursorRoleSent is guarded by the writer lane.
-	cursorRoleSent bool
+	// cursorRoleSent says that the running program has the role instructions. The writer lane sets
+	// it, and a completed compaction clears it.
+	cursorRoleSent atomic.Bool
 	process        *guardProcess
 	dir            *os.File
 	writer         chan struct{}
@@ -829,7 +831,7 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 			"sessionId": s.id, "prompt": blocks,
 		}}, hooks)
 		if err == nil && s.harness == cursorHarness {
-			s.cursorRoleSent = true
+			s.cursorRoleSent.Store(true)
 		}
 		return err
 	})

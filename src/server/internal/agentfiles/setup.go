@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -191,6 +192,7 @@ type storedSetup struct {
 	secrets                     []string
 	composedAt                  time.Time
 	repositoryFile              []byte
+	toolGuide                   string
 	filesApplied                bool
 }
 
@@ -198,9 +200,9 @@ func readSetup(ctx context.Context, q machines.Querier, agentID string) (storedS
 	var s storedSetup
 	var data []byte
 	err := q.QueryRow(ctx, `
-SELECT machine_id, start_id, harness, files, files_sha256, composition_sha256, secrets, composed_at, repository_file, files_applied
+SELECT machine_id, start_id, harness, files, files_sha256, composition_sha256, secrets, composed_at, repository_file, files_applied, tool_guide
 FROM agent_start_setups WHERE agent_id = $1`, agentID).Scan(&s.machineID, &s.startID, &s.harness, &data,
-		&s.filesHash, &s.composition, &s.secrets, &s.composedAt, &s.repositoryFile, &s.filesApplied)
+		&s.filesHash, &s.composition, &s.secrets, &s.composedAt, &s.repositoryFile, &s.filesApplied, &s.toolGuide)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return storedSetup{}, false, nil
 	}
@@ -355,6 +357,10 @@ func agentSetup(ctx context.Context, q machines.Querier, agentID string) (*lgtmv
 		Scan(&reply.Instructions)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
+	}
+	// The runner put its guide to the tools after these instructions.
+	if setup.toolGuide != "" {
+		reply.Instructions = strings.TrimPrefix(reply.Instructions+"\n\n"+setup.toolGuide, "\n\n")
 	}
 	for _, file := range setup.files {
 		text := ""

@@ -177,7 +177,7 @@ func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[str
 	}}
 	for _, start := range starts {
 		if digest := start.GetInstructionsSha256(); len(digest) != 0 {
-			meta["systemPrompt"] = map[string]any{"append": sprintFiveInstructions(digest)}
+			meta["systemPrompt"] = map[string]any{"append": sprintFiveInstructions(digest) + "\n\n" + runnertest.ToolGuide(start)}
 		}
 		if len(start.GetFilesSha256()) != 0 {
 			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["settingSources"] = []any{"user"}

@@ -308,8 +308,11 @@ func permittedModelOptions(harness string, config acpConfig) acpConfig {
 	return config
 }
 
+// cursorPromptBlocks puts the role instructions before the first prompt of a program. Cursor takes no
+// system prompt, so a resumed session and a session whose conversation was compacted get them again
+// with the next prompt.
 func (s *acpSession) cursorPromptBlocks(blocks []map[string]string) []map[string]string {
-	if s.harness != cursorHarness || s.cursorRoleSent || s.setup.ResumeID != "" || s.setup.Instructions == "" {
+	if s.harness != cursorHarness || s.cursorRoleSent.Load() || s.setup.Instructions == "" {
 		return blocks
 	}
 	role := map[string]string{"type": "text", "text": "[Role instructions] " + s.setup.Instructions}

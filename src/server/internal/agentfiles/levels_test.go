@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
@@ -64,7 +65,7 @@ type project struct {
 func newFixture(t *testing.T, schema string) *fixture {
 	t.Helper()
 	db := migrated.NewStore(t, schema, machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), roles.Migrations(), Migrations())
+		agents.Migrations(), roles.Migrations(), changes.Migrations(), Migrations())
 	secrets := &memorySecrets{values: map[string][]byte{}}
 	f := &fixture{db: db, secrets: secrets, machine: newID(t),
 		service: NewService(Options{Store: db, Secrets: secrets})}

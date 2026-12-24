@@ -614,6 +614,9 @@ func validReportAgent(agentID, startID, runID string) bool {
 	return validAgentTarget(agentID, startID) && runUUID.MatchString(runID)
 }
 
+// toolGuideLimit bounds the guide to the tools of a start in its report.
+const toolGuideLimit = 32 << 10
+
 func validAgentStarted(report *linkv1.AgentStarted) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		(len(report.AppliedFilesSha256) == 0 || len(report.AppliedFilesSha256) == sha256.Size) &&
@@ -622,6 +625,7 @@ func validAgentStarted(report *linkv1.AgentStarted) bool {
 		validOptionalReportText(report.ModelId, 128) &&
 		validOptionalReportText(report.EffortId, 128) &&
 		validOptionalReportText(report.ModeId, 128) &&
+		len(report.ToolGuide) <= toolGuideLimit && utf8.ValidString(report.ToolGuide) &&
 		validReadOnlyFolders(report.SkippedReadOnlyFolders) && foldertarget.ValidRoots(report.RootCommits) &&
 		(report.WorktreePath == nil || validResolvedPath(*report.WorktreePath))
 }

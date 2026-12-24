@@ -491,6 +491,7 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	if request.WorktreeBranch != nil {
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
+	reportToolGuide(started, request)
 	err = r.checkpoint(ctx, "before-agent-started-buffered", l, 0)
 	var number uint64
 	if err == nil {
@@ -544,6 +545,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	if err != nil {
 		return nil, nil, err
 	}
+	instructions = withToolGuide(instructions, request)
 	repositoryFile, given := readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
 	instructions = withRepositoryFile(instructions, repositorySetupEvidence(l.checkout.Dir, request))
 	launch, err := r.resolveLaunch(ctx, l, request, development)

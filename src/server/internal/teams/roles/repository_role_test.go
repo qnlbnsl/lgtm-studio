@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
@@ -27,15 +29,6 @@ func TestRepositoryRole(t *testing.T) {
 	if got.Role != webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT || got.Text == lead.Text ||
 		!strings.HasPrefix(got.Text, "LGTM Studio calls you Repository agent.\n\n# Repository agent\n") {
 		t.Fatal("The repository agent must compose its own file, not the lead's.")
-	}
-	for _, tool := range []string{
-		"start_project", "list_projects", "read_project", "stop_project", "merge_project",
-		"archive_project", "restore_project", "delete_project", "post", "set_read_up", "list_plan", "set_plan_goal", "remove_plan_goal",
-		"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
-	} {
-		if !strings.Contains(got.Text, "| `"+tool+"` |") {
-			t.Errorf("The repository agent's instructions do not list the tool %s in their table.", tool)
-		}
 	}
 	for _, rule := range []string{
 		"Start a project only for work that the owner asked for.",
@@ -60,7 +53,7 @@ func TestRepositoryRole(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("The agents table could not be made: %v", err)
 	}
-	if err := db.Migrate(t.Context(), roles.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), roles.Migrations(), changes.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -81,7 +74,7 @@ func TestRepositoryChatInstructions(t *testing.T) {
 	l := roles.Library{}
 	for _, chat := range []string{"", "chat"} {
 		start := &linkv1.StartAgent{ChatId: chat, ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
-		got, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent", "project", "claude", start, "")
+		got, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent", "project", "claude", start, "", time.Time{})
 		if err != nil {
 			t.Fatal(err)
 		}

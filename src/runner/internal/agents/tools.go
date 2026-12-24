@@ -881,7 +881,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"requests_from": map[string]any{"type": "integer", "minimum": 0,
 				"description": "The position of the first open request to read, from 0. Absent for 0."},
 		}, "worker_id")},
-		{"stop_worker", object("Ask one of your workers to stop.", worker, "worker_id")},
+		{"stop_worker", object("Ask one of your workers to stop. An idle worker that still owes its closing report files it first and then stops.", worker, "worker_id")},
 		{"list_workers", object("List your workers with their identifier, name, role and state, and what a waiting worker asked and who must answer it. "+
 			"A worker whose requests_left_out is above 0 has more open requests, which read_worker returns.", map[string]any{})},
 		answerWorkerDefinition(str, object),
@@ -1204,8 +1204,9 @@ func askToolDefinitions(str func(string) map[string]any,
 				"description": "Required only for products. Give one to 32 tracked repository-relative component paths from read_import_extras. Use the names in inventory.components or in each component’s subpaths. Root means top-level files. Separate inventory components such as src and src/web are independent. Within one component, use distinct subpaths and never combine a folder with its descendant. Include each shared dependency in every product that uses it. Omit for other questions."},
 		}}
 	return []toolSchema{
-		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
-			"The owner reviews these suggestions. Omit secrets, paths, raw output and conversation excerpts. If recording is off, skip this step.", reportFields(), "outcome", "improvement")},
+		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective. Give a concrete lesson with outcome "+
+			"and improvement, or only no_lesson with the reason that there is none. The owner reviews the lessons. Omit secrets, paths, raw output "+
+			"and conversation excerpts. If the reply says that recording is off, skip this step.", closingFields())},
 		{"save_handoff", object("Save your handoff when a message says that the owner is about to stop this computer. "+
 			"Call it at a safe point, as the last act of the turn, and then end the turn. Studio refuses it when nobody requested a handoff.", map[string]any{
 			"text": text(4096, "What you finished, what remains and the next step. Name uncommitted work. No secrets."),
@@ -1913,6 +1914,13 @@ func reportFields() map[string]any {
 		"improvement":     text("A specific change for the owner to consider."),
 		"category":        map[string]any{"type": "string", "description": "What should change.", "enum": []string{"rule", "skill", "workflow", "product", "reliability", "other"}},
 	}
+}
+
+// closingFields are the fields of a closing report: one retrospective, or the reason that there is none.
+func closingFields() map[string]any {
+	fields := reportFields()
+	fields["no_lesson"] = map[string]any{"type": "string", "description": "The reason that this session has no concrete lesson. Use it instead of every other field. At most 500 bytes.", "maxLength": 500}
+	return fields
 }
 
 // fillToolMessage fills message from the object of arguments that schema describes. prefix names

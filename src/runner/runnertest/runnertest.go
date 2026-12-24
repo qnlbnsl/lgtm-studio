@@ -53,6 +53,9 @@ type Options struct {
 // RunnerFixture is the scripted agent supervisor of the runner.
 type RunnerFixture = app.RunnerFixture
 
+// ToolGuide returns the guide to its tools that the runner adds to the instructions of a start.
+func ToolGuide(start *linkv1.StartAgent) string { return agents.ToolGuide(start) }
+
 // Join enrolls a runner using the supplied state folder.
 func Join(ctx context.Context, opts Options, address, token string) error {
 	if !filepath.IsAbs(opts.StateDir) {

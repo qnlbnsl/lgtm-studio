@@ -197,7 +197,7 @@ func TestCursorLoginEnvironmentIsIsolated(t *testing.T) {
 	}
 }
 
-func TestCursorRoleBlockOnlyPrecedesTheFirstPrompt(t *testing.T) {
+func TestCursorRoleBlockPrecedesTheFirstPromptOfEachProgram(t *testing.T) {
 	t.Parallel()
 	s := &acpSession{harness: "cursor", setup: acpSessionSetup{Instructions: "Use the test fixture."}}
 	original := []map[string]string{{"type": "text", "text": "Check the output."}}
@@ -206,12 +206,12 @@ func TestCursorRoleBlockOnlyPrecedesTheFirstPrompt(t *testing.T) {
 		blocks[1]["text"] != "Check the output." {
 		t.Fatalf("First prompt = %v.", blocks)
 	}
-	s.cursorRoleSent = true
+	s.cursorRoleSent.Store(true)
 	if blocks := s.cursorPromptBlocks(original); len(blocks) != 1 || blocks[0]["text"] != "Check the output." {
 		t.Fatalf("Later prompt = %v.", blocks)
 	}
-	s.cursorRoleSent, s.setup.ResumeID = false, "saved-session"
-	if blocks := s.cursorPromptBlocks(original); len(blocks) != 1 {
+	resumed := &acpSession{harness: "cursor", setup: acpSessionSetup{Instructions: "Use the test fixture.", ResumeID: "saved-session"}}
+	if blocks := resumed.cursorPromptBlocks(original); len(blocks) != 2 || blocks[0]["text"] != "[Role instructions] Use the test fixture." {
 		t.Fatalf("Resumed prompt = %v.", blocks)
 	}
 }

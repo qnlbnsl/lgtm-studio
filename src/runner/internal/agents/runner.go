@@ -708,6 +708,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
+	instructions = withToolGuide(instructions, request)
 	// The repository file of the ready folder follows the instructions when the owner approved its
 	// content (stage 2, part 10, rules 30 to 34a).
 	var repositoryFile *linkv1.RepositoryFile
@@ -767,6 +768,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if request.WorktreeBranch != nil {
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
+	reportToolGuide(started, request)
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: started}}
 	if reply != nil {
 		r.mu.Lock()
