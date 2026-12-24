@@ -1930,6 +1930,13 @@ export declare const StopWorkerRequestSchema: GenMessage<StopWorkerRequest>;
  * @generated from message lgtm.link.v1.StopWorkerResult
  */
 export declare type StopWorkerResult = Message<"lgtm.link.v1.StopWorkerResult"> & {
+  /**
+   * True when the worker files its closing report first. A message tells the lead when the worker has
+   * stopped and its place is free.
+   *
+   * @generated from field: bool closing = 140;
+   */
+  closing: boolean;
 };
 
 /**

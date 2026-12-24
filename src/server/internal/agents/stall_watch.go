@@ -651,6 +651,12 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 		if agent.ActedOn != nil && *agent.ActedOn {
 			continue
 		}
+		// An agent that hit the limit in the turn of its closing report has no work to go on with.
+		if _, hidden, err := s.closingTurn(ctx, tx, agent.ID, agent.Turn); err != nil {
+			return err
+		} else if hidden {
+			continue
+		}
 		givenUp := agent.Tries >= rules.usageTries
 		if givenUp {
 			// The failure comes to the owner; the contract has no field for it on the bell yet, so
@@ -819,6 +825,7 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 		return err
 	}
 	for _, team := range teams {
+		waits := false
 		on := map[string]machines.Machine{machine.ID: machine}
 		for _, id := range team.RemoteMachines {
 			remote, err := s.registry.TryLock(ctx, tx, id)
@@ -851,10 +858,27 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 		if err != nil {
 			return err
 		}
+		// Each agent files the closing report that it owes and stops after that turn. The lead comes
+		// last, so that the team stays idle for the next sweep while a worker cannot be asked yet.
 		for _, agent := range append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID}) {
+			if on[agent.MachineID].ID != "" {
+				step, err := s.settleSession(ctx, tx, agent.MachineID, agent.ID, true)
+				if err != nil {
+					return err
+				}
+				if waits = step == closingLater; waits {
+					break
+				}
+				if step == closingAsked {
+					continue
+				}
+			}
 			if err := s.watchStop(ctx, tx, on[agent.MachineID], agent.ID); err != nil {
 				return err
 			}
+		}
+		if waits {
+			continue
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO team_idle_closes (team_lead_id, start_id, closed_at) VALUES ($1, $2, $3)`, team.LeadID, team.StartID, checkedAt); err != nil {

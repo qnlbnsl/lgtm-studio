@@ -106,7 +106,6 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  DELETE FROM project_stages WHERE project_id='p1';
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(project_id text,open boolean);
- CREATE TABLE thread_items(agent_id text,text text);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text);
  CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
  ALTER TABLE projects ADD COLUMN folder_id text DEFAULT 'original';
@@ -150,7 +149,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before+1 {
 					t.Fatal("missed idle lead", err)
 				}
-				if _, err = tx.Exec(ctx, "INSERT INTO thread_items VALUES('lead-1',$1)", strings.TrimPrefix(f.told[before], "lead-1: ")); err != nil {
+				if _, err = tx.Exec(ctx, "INSERT INTO thread_items(agent_id,text) VALUES('lead-1',$1)", strings.TrimPrefix(f.told[before], "lead-1: ")); err != nil {
 					t.Fatal(err)
 				}
 				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before+1 {
@@ -356,7 +355,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 || !strings.Contains(f.told[before], "move_project") {
 						t.Fatal("the idle lead needs a reminder to reconcile the guide", err, f.told[before:])
 					}
-					if _, err := tx.Exec(ctx, "INSERT INTO thread_items VALUES('lead-1',$1)", strings.TrimPrefix(f.told[before], "lead-1: ")); err != nil {
+					if _, err := tx.Exec(ctx, "INSERT INTO thread_items(agent_id,text) VALUES('lead-1',$1)", strings.TrimPrefix(f.told[before], "lead-1: ")); err != nil {
 						return err
 					}
 					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 {

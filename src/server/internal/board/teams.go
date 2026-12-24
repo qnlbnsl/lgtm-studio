@@ -186,7 +186,8 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 	var leading string
 	err = tx.QueryRow(ctx, `
 SELECT tm.name FROM teams tm JOIN agents a ON a.id = tm.id
-WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) AND a.state NOT IN ('stopped', 'failed')`, sprint.ID).Scan(&leading)
+WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) AND a.state NOT IN ('stopped', 'failed')
+    AND NOT `+closingAgent, sprint.ID).Scan(&leading)
 	switch {
 	case err == nil:
 		return invalid(leading + " leads sprint " + sprint.label() + ", and its team lead has not ended.")
@@ -479,6 +480,12 @@ func (b *Board) loadTeam(ctx context.Context, q querier, id string) (*webv1.Team
 	return teams[0], true, nil
 }
 
+// closingAgent holds for an agent a whose work is over and that only files its closing report before
+// it stops. It holds no place in its team.
+const closingAgent = `(a.state = 'idle' AND EXISTS (SELECT 1 FROM worker_retirements r WHERE r.agent_id = a.id)
+        OR EXISTS (SELECT 1 FROM session_closings o WHERE o.agent_id = a.id AND o.ask_turn = a.active_turn AND o.closes)
+            AND NOT EXISTS (SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.active_turn AND i.kind = 'user' AND i.number <> i.turn))`
+
 // ownerDeleteTeam deletes the team of a team lead whose agents have ended and none of whose
 // sprints' tasks is queued or claimed. Its channel is archived, and its posts stay readable. Its
 // sprints return to the project lead's team. The project lead's team cannot be deleted.
@@ -512,7 +519,8 @@ func (b *Board) ownerDeleteTeam(ctx context.Context, tx *store.Tx, teamID string
 	}
 	var living, open bool
 	if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT 1 FROM agents WHERE (id = $1 OR started_by_agent_id = $1) AND state NOT IN ('stopped', 'failed')),
+SELECT EXISTS (SELECT 1 FROM agents a WHERE (id = $1 OR started_by_agent_id = $1) AND state NOT IN ('stopped', 'failed')
+        AND NOT `+closingAgent+`),
     EXISTS (SELECT 1 FROM tasks WHERE sprint_id = ANY($2) AND state IN ('queued', 'claimed'))`,
 		teamID, nonNil(sprints)).Scan(&living, &open); err != nil {
 		return "", err

@@ -65,6 +65,13 @@ func (s *Service) sweep(ctx context.Context, now *time.Time) error {
 	if _, err := s.confirmDialogs(ctx, "", now); err != nil {
 		return errAgentSweep
 	}
+	at := time.Now()
+	if now != nil {
+		at = *now
+	}
+	if err := s.EndClosings(ctx, at); err != nil {
+		return errAgentSweep
+	}
 	var machineIDs []string
 	var rules stallRules
 	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {

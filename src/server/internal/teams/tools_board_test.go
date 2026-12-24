@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
@@ -55,19 +56,20 @@ func boardToolsFixtureOn(t *testing.T, db *store.Store, workers *fakeWorkers) to
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     deleted boolean NOT NULL DEFAULT false, import_request_id text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
-    role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL)`); err != nil {
+    role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL, active_turn bigint);
+CREATE TABLE thread_items (agent_id text, number bigint, turn bigint, kind text)`); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO projects (id, repository_id, machine_id, lead_agent_id) VALUES ('p1', 'r1', $1, $2)", testMachine, testLead); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-INSERT INTO agents VALUES ($2, 'p1', $1, 'Project lead', 'lead', NULL, 'claude', 'opus', 'high', 'working')`, testMachine, testLead)
+INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ($2, 'p1', $1, 'Project lead', 'lead', NULL, 'claude', 'opus', 'high', 'working')`, testMachine, testLead)
 		return err
 	}); err != nil {
 		t.Fatalf("The stand-in tables could not be made: %v", err)
 	}
-	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations(), settings.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 	part := teams.NewWithWorkers(boardWorkers{workers})
@@ -238,7 +240,7 @@ func TestSQLiteBoardPreviewRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := boardToolsFixtureOn(t, db, &fakeWorkers{})
-	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations(), previews.Migrations(), settings.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	planned, err := f.call(t, boardCall(testLead, "plan", &linkv1.PlanSprintRequest{Name: "Home", Goal: "- [screen:home] Capture the home page."}))

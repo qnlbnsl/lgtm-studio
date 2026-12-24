@@ -44,12 +44,21 @@ const (
 type WorkerRefusal struct {
 	Kind     linkv1.ToolRefusalKind
 	Sentence string
+	// MachineID is the machine whose place or branch another agent holds. Empty for every other refusal.
+	MachineID string
 }
 
 func (r *WorkerRefusal) Error() string { return r.Sentence }
 
 func refuseWorker(kind linkv1.ToolRefusalKind, sentence string) error {
 	return &WorkerRefusal{Kind: kind, Sentence: sentence}
+}
+
+// refusedOn adds the machine to a refusal of refuseWorker.
+func refusedOn(refusal error, machineID string) error {
+	r := *refusal.(*WorkerRefusal)
+	r.MachineID = machineID
+	return &r
 }
 
 var (
@@ -575,7 +584,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		}
 	}
 	if held >= facts.GetAgentLimit() {
-		return StartedWorker{}, errWorkerMachineFull
+		return StartedWorker{}, refusedOn(errWorkerMachineFull, machineID)
 	}
 	if !request.InLeadCheckout {
 		switch {
@@ -591,7 +600,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return StartedWorker{}, err
 		}
 		if branchHeld {
-			return StartedWorker{}, errWorkerBranchHeld
+			return StartedWorker{}, refusedOn(errWorkerBranchHeld, machineID)
 		}
 	}
 

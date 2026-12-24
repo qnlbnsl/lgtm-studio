@@ -59,6 +59,8 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	limits        Limits
+	// started is when this server began to watch its machines.
+	started time.Time
 	// RecordSessionReport receives accepted turn outcomes and failures, including those of top-level agents.
 	RecordSessionReport func(context.Context, *store.Tx, string, linkv1.TurnOutcome, string) error
 	// Closings enforces the closing reports. Without it every session closes without one.
@@ -255,7 +257,7 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	configured.Dialog = cmp.Or(configured.Dialog, terminalDialogWait)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
-		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured,
+		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured, started: time.Now(),
 	}
 }
 

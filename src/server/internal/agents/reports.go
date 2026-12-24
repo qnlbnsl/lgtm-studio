@@ -382,7 +382,7 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 			return err
 		}
 	}
-	closing, hidden, err := s.closingTurn(ctx, tx, report.AgentId, *lead.activeTurn)
+	request, hidden, err := s.closingTurn(ctx, tx, report.AgentId, *lead.activeTurn)
 	if err != nil {
 		return err
 	}
@@ -407,8 +407,8 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
 		return err
 	}
-	if closing {
-		if err := s.Closings.TurnEnded(ctx, tx, report.AgentId, *lead.activeTurn, report.Outcome); err != nil {
+	if request.Asked {
+		if err := s.Closings.TurnEnded(ctx, tx, report.AgentId, *lead.activeTurn, report.Outcome, !hidden); err != nil {
 			return err
 		}
 	}
@@ -419,7 +419,10 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		}
 	}
 	// A lead whose turn ended may now receive notices that waited for its earlier messages.
-	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
+	if err := s.sendWaitingNotices(ctx, tx, machineID, report.AgentId); err != nil || !request.Closes {
+		return err
+	}
+	return s.closeAfterTurn(ctx, tx, machineID, report.AgentId, hidden)
 }
 
 // ApplyAgentEnded accepts exact cleanup evidence from the ordered Link stream.

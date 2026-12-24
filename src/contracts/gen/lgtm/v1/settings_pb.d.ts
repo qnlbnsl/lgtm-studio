@@ -1152,16 +1152,9 @@ export declare type UnfiledSessionReport = Message<"lgtm.v1.UnfiledSessionReport
   reason: UnfiledReason;
 
   /**
-   * True while Studio asks the agent again.
-   *
-   * @generated from field: bool pending = 5;
-   */
-  pending: boolean;
-
-  /**
    * When the reason was recorded.
    *
-   * @generated from field: google.protobuf.Timestamp recorded_at = 6;
+   * @generated from field: google.protobuf.Timestamp recorded_at = 5;
    */
   recordedAt?: Timestamp | undefined;
 };
@@ -1864,6 +1857,13 @@ export enum UnfiledReason {
    * @generated from enum value: UNFILED_REASON_FAILED = 8;
    */
   FAILED = 8,
+
+  /**
+   * The agent did not end its closing turn in time.
+   *
+   * @generated from enum value: UNFILED_REASON_NO_ANSWER = 9;
+   */
+  NO_ANSWER = 9,
 }
 
 /**

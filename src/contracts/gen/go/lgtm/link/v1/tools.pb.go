@@ -5475,7 +5475,10 @@ func (x *StopWorkerRequest) GetWorkerId() string {
 
 // StopWorkerResult says that the stop is asked. The lead hears of the end in a notice.
 type StopWorkerResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when the worker files its closing report first. A message tells the lead when the worker has
+	// stopped and its place is free.
+	Closing       bool `protobuf:"varint,140,opt,name=closing,proto3" json:"closing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5508,6 +5511,13 @@ func (x *StopWorkerResult) ProtoReflect() protoreflect.Message {
 // Deprecated: Use StopWorkerResult.ProtoReflect.Descriptor instead.
 func (*StopWorkerResult) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StopWorkerResult) GetClosing() bool {
+	if x != nil {
+		return x.Closing
+	}
+	return false
 }
 
 // ListWorkersRequest asks for the caller's workers.
@@ -16029,8 +16039,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x0e_changed_pathsB\x10\n" +
 	"\x0e_commits_aheadJ\x04\b\b\x10\tR\x04wait\"0\n" +
 	"\x11StopWorkerRequest\x12\x1b\n" +
-	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"\x12\n" +
-	"\x10StopWorkerResult\"\x14\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"-\n" +
+	"\x10StopWorkerResult\x12\x19\n" +
+	"\aclosing\x18\x8c\x01 \x01(\bR\aclosing\"\x14\n" +
 	"\x12ListWorkersRequest\"J\n" +
 	"\x11ListWorkersResult\x125\n" +
 	"\aworkers\x18\x01 \x03(\v2\x1b.lgtm.link.v1.WorkerSummaryR\aworkers\"o\n" +

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -134,11 +135,39 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 	requireCode(deleteTeam(lead), connect.CodeFailedPrecondition, "Deleting the project lead's team")
 	requireCode(deleteTeam("team-9"), connect.CodeNotFound, "Deleting an unknown team")
 	requireCode(deleteTeam("team-1"), connect.CodeFailedPrecondition, "Deleting a team whose agents work")
+	// The team is deleted below while its agents still close their sessions.
+
+	// An agent whose work is over holds no place in its team while it files its closing report. A
+	// message that joins the turn of the report makes it work again.
+	closing := func(what string, holds bool, sql string) {
+		t.Helper()
+		f.write(what, func(ctx context.Context, tx *store.Tx) error {
+			for _, q := range strings.Split(sql, ";") {
+				if _, err := tx.Exec(ctx, q); err != nil {
+					return err
+				}
+			}
+			var living bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM agents a WHERE a.started_by_agent_id='team-1' AND NOT "+closingAgent+")").Scan(&living); err != nil {
+				return err
+			}
+			err := f.board.CheckTeamStart(ctx, tx, lead, one)
+			var refusal *Refusal
+			if living != holds || errors.As(err, &refusal) != holds {
+				t.Fatalf("%s: a builder holds its team: %v, a new team lead was answered with %v.", what, living, err)
+			}
+			return nil
+		})
+	}
+	closing("Agents in a turn", true, "UPDATE agents SET active_turn=4 WHERE id IN ('team-1','builder-3')")
+	closing("Agents in the turn of their reports", false, `
+INSERT INTO session_closings (agent_id,from_turn,through_turn,project_id,repository_id,state,ask_turn,closes)
+SELECT id,0,4,'p1','r1','asked',4,true FROM agents WHERE id IN ('team-1','builder-3')`)
+	closing("Agents that received another message", true, "INSERT INTO thread_items (agent_id,number,turn,kind) SELECT id,5,4,'user' FROM agents WHERE id IN ('team-1','builder-3')")
+	closing("Retired agents that are idle", false, `UPDATE agents SET state='idle',active_turn=NULL WHERE id IN ('team-1','builder-3');
+INSERT INTO worker_retirements (agent_id) VALUES ('team-1'),('builder-3')`)
+
 	tasks := f.add(one, build("Lexer", []string{"lexer.go"}))
-	f.write("The team's agents could not end", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE agents SET state = 'stopped' WHERE id IN ('team-1', 'builder-3')")
-		return err
-	})
 	requireCode(deleteTeam("team-1"), connect.CodeFailedPrecondition, "Deleting a team with a queued task")
 	must(f, "The queued task could not be dropped", func(ctx context.Context, tx *store.Tx) (*linkv1.UpdateTaskResult, error) {
 		return f.board.UpdateTask(ctx, tx, lead, &linkv1.UpdateTaskRequest{TaskId: tasks[0].GetTaskId(), Drop: true})

@@ -180,13 +180,16 @@ func (s *Service) ConfigureSessionReports(ctx context.Context, req *connect.Requ
 			_, err = tx.Exec(ctx, "UPDATE session_reports SET model_pending=false WHERE model_pending")
 		}
 		if err == nil && !req.Msg.Enabled {
-			// Nothing is owed while recording is off, and no list of missing reports stays.
-			_, err = tx.Exec(ctx, "DELETE FROM session_closings WHERE state NOT IN ('reported','no_lesson')")
+			err = cancelClosings(ctx, tx)
 		}
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !req.Msg.Enabled && s.EndClosings != nil {
+		// Every request is already cancelled. The sweep of the agents ends a turn that this misses.
+		_ = s.EndClosings(ctx, time.Now())
 	}
 	return connect.NewResponse(&v1.ConfigureSessionReportsResponse{}), nil
 }

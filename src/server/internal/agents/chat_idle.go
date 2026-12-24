@@ -74,6 +74,18 @@ WHERE a.id = $1 AND a.machine_id = $2 AND a.chat_id IS NOT NULL AND NOT a.chat_r
 	if err != nil {
 		return err
 	}
+	if limited && s.Closings != nil {
+		// A chat that hit the limit in the turn of its closing report has no work to go on with.
+		var last int64
+		if err := tx.QueryRow(ctx, "SELECT last_turn FROM agents WHERE id = $1", agentID).Scan(&last); err != nil {
+			return err
+		}
+		_, hidden, err := s.closingTurn(ctx, tx, agentID, last)
+		if err != nil {
+			return err
+		}
+		limited = !hidden
+	}
 	if limited {
 		// The stall watch has its own retry and stop policy for these turns.
 		rules, err := s.readStallRules(ctx, tx)
@@ -85,7 +97,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND a.chat_id IS NOT NULL AND NOT a.chat_r
 		return err
 	}
 	if report {
-		if settled, err := s.sessionSettled(ctx, tx, machineID, agentID); err != nil || !settled {
+		if step, err := s.settleSession(ctx, tx, machineID, agentID, true); err != nil || step != closingSettled {
 			return err
 		}
 	}

@@ -433,6 +433,8 @@ enum UnfiledReason {
   UNFILED_REASON_STOPPED = 7;
   // The agent failed before it reported.
   UNFILED_REASON_FAILED = 8;
+  // The agent did not end its closing turn in time.
+  UNFILED_REASON_NO_ANSWER = 9;
 }
 
 // UnfiledSessionReport is one stretch of work whose closing report is missing. It holds no text of
@@ -446,10 +448,8 @@ message UnfiledSessionReport {
   string repository_id = 3;
   // Why the report is missing.
   UnfiledReason reason = 4;
-  // True while Studio asks the agent again.
-  bool pending = 5;
   // When the reason was recorded.
-  google.protobuf.Timestamp recorded_at = 6;
+  google.protobuf.Timestamp recorded_at = 5;
 }
 
 // ConfigureSessionReportsRequest replaces both opt-in choices.

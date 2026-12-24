@@ -39,7 +39,8 @@ type Workers interface {
 	DeliverAssignment(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, taskID, text string) (agents.DeliveredMessage, error)
 	ReadWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (agents.Worker, error)
 	LastAnswer(ctx context.Context, tx *store.Tx, workerID string, limit int) (string, bool, error)
-	StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error
+	// StopWorker reports whether the worker files its closing report before it stops.
+	StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) (closing bool, err error)
 	ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error)
 }
 
@@ -50,10 +51,13 @@ type Part struct {
 	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (string, error)
 	// ReportRefused keeps the refusal of a report with the open request of the agent's closing report.
 	ReportRefused func(ctx context.Context, tx *store.Tx, agentID string) error
+	// AwaitPlaces makes a lead wait for the place of any agent of the machine that stops after its
+	// closing report. It reports whether there is one.
+	AwaitPlaces func(ctx context.Context, tx *store.Tx, machineID, leadID string) (bool, error)
 	// Stopping says whether a stop of this start of an agent was requested.
 	Stopping func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.
-	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest, reported bool) (string, error)
+	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (string, error)
 	workers           Workers
 }
 
@@ -99,7 +103,7 @@ func (a agentWorkers) LastAnswer(ctx context.Context, tx *store.Tx, workerID str
 	return agents.LastAnswer(ctx, tx, workerID, limit)
 }
 
-func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error {
+func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) (bool, error) {
 	return a.service.CloseWorker(ctx, tx, machineID, leadID, workerID)
 }
 

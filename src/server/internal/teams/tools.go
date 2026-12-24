@@ -116,16 +116,7 @@ func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, machineID st
 	if p.CloseImportReport == nil {
 		return nil
 	}
-	accepted, err := proto.Marshal(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}})
-	if err != nil {
-		return err
-	}
-	var reported bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tool_call_receipts WHERE agent_id=$1 AND start_id=$2 AND reply=$3)",
-		req.GetAgentId(), req.GetStartId(), accepted).Scan(&reported); err != nil {
-		return err
-	}
-	sentence, err := p.CloseImportReport(ctx, tx, machineID, req, reported)
+	sentence, err := p.CloseImportReport(ctx, tx, machineID, req)
 	if err != nil || sentence == "" {
 		return err
 	}
@@ -154,8 +145,18 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 				return nil, err
 			}
 		}
+		sentence := refusal.Sentence
+		if refusal.MachineID != "" && p.AwaitPlaces != nil {
+			closing, err := p.AwaitPlaces(ctx, tx, refusal.MachineID, req.GetAgentId())
+			if err != nil {
+				return nil, err
+			}
+			if closing {
+				sentence += " An agent there is filing its closing report. A message tells you when its place is free."
+			}
+		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
-			Kind: refusal.Kind, Sentence: refusal.Sentence,
+			Kind: refusal.Kind, Sentence: sentence,
 		}}}, nil
 	}
 	var boardRefusal *board.Refusal
@@ -527,10 +528,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadWorker{ReadWorker: result}}, nil
 
 	case *linkv1.CallToolRequest_StopWorker:
-		if err := p.workers.StopWorker(ctx, tx, machineID, leadID, tool.StopWorker.GetWorkerId()); err != nil {
+		closing, err := p.workers.StopWorker(ctx, tx, machineID, leadID, tool.StopWorker.GetWorkerId())
+		if err != nil {
 			return nil, err
 		}
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StopWorker{StopWorker: &linkv1.StopWorkerResult{}}}, nil
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StopWorker{StopWorker: &linkv1.StopWorkerResult{Closing: closing}}}, nil
 
 	case *linkv1.CallToolRequest_ListWorkers:
 		workers, err := p.workers.ListWorkers(ctx, tx, leadID)

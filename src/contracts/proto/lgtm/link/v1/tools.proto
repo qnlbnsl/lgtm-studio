@@ -591,7 +591,11 @@ message StopWorkerRequest {
 }
 
 // StopWorkerResult says that the stop is asked. The lead hears of the end in a notice.
-message StopWorkerResult {}
+message StopWorkerResult {
+  // True when the worker files its closing report first. A message tells the lead when the worker has
+  // stopped and its place is free.
+  bool closing = 140;
+}
 
 // ListWorkersRequest asks for the caller's workers.
 message ListWorkersRequest {}

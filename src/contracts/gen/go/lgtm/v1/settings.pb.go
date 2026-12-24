@@ -218,6 +218,8 @@ const (
 	UnfiledReason_UNFILED_REASON_STOPPED UnfiledReason = 7
 	// The agent failed before it reported.
 	UnfiledReason_UNFILED_REASON_FAILED UnfiledReason = 8
+	// The agent did not end its closing turn in time.
+	UnfiledReason_UNFILED_REASON_NO_ANSWER UnfiledReason = 9
 )
 
 // Enum value maps for UnfiledReason.
@@ -232,6 +234,7 @@ var (
 		6: "UNFILED_REASON_NOT_DELIVERED",
 		7: "UNFILED_REASON_STOPPED",
 		8: "UNFILED_REASON_FAILED",
+		9: "UNFILED_REASON_NO_ANSWER",
 	}
 	UnfiledReason_value = map[string]int32{
 		"UNFILED_REASON_UNSPECIFIED":   0,
@@ -243,6 +246,7 @@ var (
 		"UNFILED_REASON_NOT_DELIVERED": 6,
 		"UNFILED_REASON_STOPPED":       7,
 		"UNFILED_REASON_FAILED":        8,
+		"UNFILED_REASON_NO_ANSWER":     9,
 	}
 )
 
@@ -2244,10 +2248,8 @@ type UnfiledSessionReport struct {
 	RepositoryId string `protobuf:"bytes,3,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// Why the report is missing.
 	Reason UnfiledReason `protobuf:"varint,4,opt,name=reason,proto3,enum=lgtm.v1.UnfiledReason" json:"reason,omitempty"`
-	// True while Studio asks the agent again.
-	Pending bool `protobuf:"varint,5,opt,name=pending,proto3" json:"pending,omitempty"`
 	// When the reason was recorded.
-	RecordedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	RecordedAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2308,13 +2310,6 @@ func (x *UnfiledSessionReport) GetReason() UnfiledReason {
 		return x.Reason
 	}
 	return UnfiledReason_UNFILED_REASON_UNSPECIFIED
-}
-
-func (x *UnfiledSessionReport) GetPending() bool {
-	if x != nil {
-		return x.Pending
-	}
-	return false
 }
 
 func (x *UnfiledSessionReport) GetRecordedAt() *timestamppb.Timestamp {
@@ -3509,15 +3504,14 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x10review_runner_id\x18\t \x01(\tR\x0ereviewRunnerId\x12,\n" +
 	"\x12model_review_state\x18\n" +
 	" \x01(\tR\x10modelReviewState\x128\n" +
-	"\aunfiled\x18\x8c\x01 \x03(\v2\x1d.lgtm.v1.UnfiledSessionReportR\aunfiled\"\xfc\x01\n" +
+	"\aunfiled\x18\x8c\x01 \x03(\v2\x1d.lgtm.v1.UnfiledSessionReportR\aunfiled\"\xe2\x01\n" +
 	"\x14UnfiledSessionReport\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12#\n" +
 	"\rrepository_id\x18\x03 \x01(\tR\frepositoryId\x12.\n" +
-	"\x06reason\x18\x04 \x01(\x0e2\x16.lgtm.v1.UnfiledReasonR\x06reason\x12\x18\n" +
-	"\apending\x18\x05 \x01(\bR\apending\x12;\n" +
-	"\vrecorded_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"\x06reason\x18\x04 \x01(\x0e2\x16.lgtm.v1.UnfiledReasonR\x06reason\x12;\n" +
+	"\vrecorded_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"recordedAt\"\x8f\x01\n" +
 	"\x1eConfigureSessionReportsRequest\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12)\n" +
@@ -3598,7 +3592,7 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x17UPDATE_CHECK_UP_TO_DATE\x10\x01\x12\x16\n" +
 	"\x12UPDATE_CHECK_NEWER\x10\x02\x12\x1a\n" +
 	"\x16UPDATE_CHECK_NO_SOURCE\x10\x03\x12\x1b\n" +
-	"\x17UPDATE_CHECK_UNREADABLE\x10\x04*\xa0\x02\n" +
+	"\x17UPDATE_CHECK_UNREADABLE\x10\x04*\xbe\x02\n" +
 	"\rUnfiledReason\x12\x1e\n" +
 	"\x1aUNFILED_REASON_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18UNFILED_REASON_NOT_FILED\x10\x01\x12\x1a\n" +
@@ -3608,7 +3602,8 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x1aUNFILED_REASON_USAGE_LIMIT\x10\x05\x12 \n" +
 	"\x1cUNFILED_REASON_NOT_DELIVERED\x10\x06\x12\x1a\n" +
 	"\x16UNFILED_REASON_STOPPED\x10\a\x12\x19\n" +
-	"\x15UNFILED_REASON_FAILED\x10\b2\xea\r\n" +
+	"\x15UNFILED_REASON_FAILED\x10\b\x12\x1c\n" +
+	"\x18UNFILED_REASON_NO_ANSWER\x10\t2\xea\r\n" +
 	"\x0fSettingsService\x12_\n" +
 	"\x12WatchModelDefaults\x12\".lgtm.v1.WatchModelDefaultsRequest\x1a#.lgtm.v1.WatchModelDefaultsResponse0\x01\x12W\n" +
 	"\x10SetModelDefaults\x12 .lgtm.v1.SetModelDefaultsRequest\x1a!.lgtm.v1.SetModelDefaultsResponse\x12e\n" +

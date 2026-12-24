@@ -3,12 +3,11 @@ package settings
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
-	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -27,37 +26,71 @@ func validCategory(value string) bool {
 }
 
 // SubmitAgentReport runs inside the authenticated tool call and its receipt. The model supplies only
-// lesson text. Its current start supplies the scope. A saved report also settles the closing report
-// of the agent's work so far. It returns the sentence of a refusal, or none.
+// lesson text. Its current start supplies the scope. The server decides whether the agent may file:
+// its role files closing reports, and it owes one for work that it did while recording was on. A
+// saved report settles exactly that work. It returns the sentence of a refusal, or none.
 func SubmitAgentReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest) (string, error) {
-	var enabled bool
-	if err := tx.QueryRow(ctx, "SELECT enabled FROM session_report_settings WHERE id=1").Scan(&enabled); err != nil {
+	return fileReport(ctx, tx, machine, req, false)
+}
+
+// fileReport saves the report of the agent's open stretch of work. closes is true for a session that
+// ends with the call, which gives its lesson even when no tool of its work was stored yet.
+func fileReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest, closes bool) (string, error) {
+	enabled, err := lockRecording(ctx, tx)
+	if err != nil {
 		return "", err
 	}
 	if !enabled {
 		return "Session recording is off. Skip the report and continue.", nil
 	}
+	c, files, err := readClosing(ctx, tx, req.GetAgentId())
+	if err != nil {
+		return "", err
+	}
+	if !files {
+		return "This agent files no closing report. Skip the report and continue.", nil
+	}
 	r, state, sentence := agentReport(req)
 	if sentence != "" {
 		return sentence, nil
 	}
-	err := tx.QueryRow(ctx, `SELECT coalesce(a.project_id,''),coalesce(p.repository_id,c.repository_id,'')
- FROM agents a LEFT JOIN projects p ON p.id=a.project_id LEFT JOIN chats c ON c.agent_id=a.id
- WHERE a.id=$1 AND a.machine_id=$2 AND a.start_id=$3 AND a.state='working'`, req.AgentId, machine, req.StartId).Scan(&r.ProjectId, &r.RepositoryId)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "Only a working agent can submit a report. Skip the report.", nil
-	}
-	if err != nil {
+	var working bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM agents WHERE id=$1 AND machine_id=$2 AND start_id=$3 AND state='working')",
+		req.GetAgentId(), machine, req.GetStartId()).Scan(&working); err != nil {
 		return "", err
+	}
+	if !working {
+		return "Only a working agent can submit a report. Skip the report.", nil
 	}
 	fields := []string{r.Outcome}
 	if state == "reported" {
 		fields = []string{r.Outcome, r.WhatWentWrong, r.Prevention, r.Improvement, r.Category}
 	}
-	if err := saveReport(ctx, tx, r, false, submission(req, fields...), true); err != nil {
+	if !c.owed() {
+		from, reported, err := settledReport(ctx, tx, req.GetAgentId())
+		if err != nil {
+			return "", err
+		}
+		if reported {
+			// An agent that lost the reply sends the same report again.
+			var saved bool
+			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM session_reports WHERE success_session=$1)", submission(req.GetAgentId(), from, fields...)).Scan(&saved)
+			if err != nil || saved {
+				return "", err
+			}
+			if !closes {
+				return "This work already has its report. Continue without another one.", nil
+			}
+		}
+		if !closes {
+			return "There is no new work to report. Skip the report and continue.", nil
+		}
+	}
+	r.ProjectId, r.RepositoryId = c.project, c.repository
+	if err := saveReport(ctx, tx, r, false, submission(req.GetAgentId(), c.from, fields...), true); err != nil {
 		return "", err
 	}
-	return "", settleClosing(ctx, tx, req.AgentId, state)
+	return "", settleClosing(ctx, tx, req.GetAgentId(), state, c)
 }
 
 // agentReport checks a lesson, or the reason that there is none, and returns the report and the
@@ -88,11 +121,11 @@ func agentReport(req *linkv1.CallToolRequest) (*v1.AddSessionReportRequest, stri
 		Prevention: m.Prevention, Improvement: m.Improvement, Category: m.Category}, "reported", ""
 }
 
-// submission identifies one report of one start. An agent that lost the reply can send the same
-// report in a new call, and the unique column keeps one row. Another text is another lesson.
-func submission(req *linkv1.CallToolRequest, fields ...string) []byte {
+// submission identifies the report of one stretch of an agent's work. The unique column keeps one
+// row for it.
+func submission(agentID string, from int64, fields ...string) []byte {
 	hash := sha256.New()
-	for _, field := range append([]string{"agent report", req.GetAgentId(), req.GetStartId()}, fields...) {
+	for _, field := range append([]string{"agent report", agentID, strconv.FormatInt(from, 10)}, fields...) {
 		field = strings.TrimSpace(field)
 		_, _ = fmt.Fprintf(hash, "%d:%s", len(field), field)
 	}
@@ -100,11 +133,11 @@ func submission(req *linkv1.CallToolRequest, fields ...string) []byte {
 }
 
 // CloseImportReport settles the lesson of an import in the write that ends its session, because the
-// archived lead can submit nothing afterwards. reported is true when this start already submitted a
-// report. It returns the sentence of a refusal, or none.
-func CloseImportReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest, reported bool) (string, error) {
-	var enabled bool
-	if err := tx.QueryRow(ctx, "SELECT enabled FROM session_report_settings WHERE id=1").Scan(&enabled); err != nil || !enabled {
+// archived lead can submit nothing afterwards. A report that already covers all of the lead's work
+// counts. It returns the sentence of a refusal, or none.
+func CloseImportReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest) (string, error) {
+	enabled, err := lockRecording(ctx, tx)
+	if err != nil || !enabled {
 		return "", err
 	}
 	report := &linkv1.SubmitSessionReportRequest{}
@@ -114,13 +147,19 @@ func CloseImportReport(ctx context.Context, tx *store.Tx, machine string, req *l
 	case *linkv1.FinishImportRequest_NoLesson:
 		report.NoLesson = lesson.NoLesson
 	default:
-		if reported {
-			return "", settleClosing(ctx, tx, req.GetAgentId(), "reported")
+		c, files, err := readClosing(ctx, tx, req.GetAgentId())
+		if err != nil || !files {
+			return "", err
+		}
+		if !c.owed() {
+			if _, reported, err := settledReport(ctx, tx, req.GetAgentId()); err != nil || reported {
+				return "", err
+			}
 		}
 		return "Session recording is on. Call finish_import again with retrospective for one concrete lesson, or with no_lesson for the reason that there is none. The import is still open.", nil
 	}
-	sentence, err := SubmitAgentReport(ctx, tx, machine, &linkv1.CallToolRequest{AgentId: req.GetAgentId(), StartId: req.GetStartId(),
-		Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: report}})
+	sentence, err := fileReport(ctx, tx, machine, &linkv1.CallToolRequest{AgentId: req.GetAgentId(), StartId: req.GetStartId(),
+		Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: report}}, true)
 	if err != nil || sentence == "" {
 		return "", err
 	}

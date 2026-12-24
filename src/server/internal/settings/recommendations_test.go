@@ -81,6 +81,13 @@ func TestRecommendations(t *testing.T) {
 				t.Fatal(err)
 			}
 			submit("other", false)
+			// The turn began before recording was switched on, so it has nothing to report.
+			submit("computer", false)
+			write(func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, `INSERT INTO thread_items(agent_id,number,turn,kind,tool_kind,began_at)
+VALUES('agent',1,1,'user',NULL,CURRENT_TIMESTAMP),('agent',2,1,'tools',$1,CURRENT_TIMESTAMP)`, int32(linkv1.ToolKind_TOOL_KIND_EDIT))
+				return err
+			})
 			submit("computer", true)
 			write(func(ctx context.Context, tx *store.Tx) error {
 				for _, r := range []*v1.AddSessionReportRequest{

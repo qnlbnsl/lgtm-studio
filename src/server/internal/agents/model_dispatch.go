@@ -14,7 +14,7 @@ import (
 
 // CheckCommandModel runs under the outbox's machine lock immediately before transport.
 func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command) (bool, error) {
-	if s.modelPolicy == nil && s.WorkerBoard == nil {
+	if s.modelPolicy == nil && s.WorkerBoard == nil && s.Closings == nil {
 		return true, nil
 	}
 	if start := command.GetStartAgent(); start != nil {
@@ -54,11 +54,11 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 			return false, err
 		}
 	}
-	if s.modelPolicy == nil {
-		return true, nil
-	}
 	if allowed, asked, err := s.closingRequestAllowed(ctx, tx, machine, agent, start, item); err != nil || asked {
 		return allowed, err
+	}
+	if s.modelPolicy == nil {
+		return true, nil
 	}
 	selection, err := s.modelPolicy.Selection(ctx, tx, agent, start)
 	if err != nil {

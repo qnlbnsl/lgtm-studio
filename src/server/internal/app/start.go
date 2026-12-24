@@ -517,6 +517,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SubmitReport = settings.SubmitAgentReport
 	tools.ReportRefused = closings.Refused
 	tools.CloseImportReport = settings.CloseImportReport
+	tools.AwaitPlaces = closings.AwaitPlaces
 	tools.Stopping = agents.Stopping
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
@@ -1017,6 +1018,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Online:  machineCalls.Online,
 		Restart: st.restarter.Restart,
 	})
+	settingsService.EndClosings = agentService.EndClosings
 	st.workers.Go(func() { settingsService.RunReportReviews(st.life, report) })
 	websiteCtx, cancelWebsite := context.WithTimeout(st.life, probeBudget)
 	err = settingsService.LoadWebsiteAccess(websiteCtx)
