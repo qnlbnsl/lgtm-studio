@@ -45,12 +45,17 @@ func TestClosingReports(t *testing.T) {
 		// Studio asked for no report yet, so it takes none, and the worker still owes its own.
 		{name: "FiledUnasked", turns: [][]sprintSevenAction{{edit, early, sevenText("done")}, {report(lesson)}},
 			prompts: 2, reports: []string{"The fixture needed two attempts."}},
-		{name: "OnlyCalledTheTool", turns: [][]sprintSevenAction{{early, sevenText("I could not file a report.")}}, prompts: 1},
+		// The assignment owes the report, whatever the worker did with it.
+		{name: "NothingDone", turns: [][]sprintSevenAction{{early, sevenText("There was nothing to do.")}, {report(map[string]any{"no_lesson": "Nothing was done."})}},
+			prompts: 2, reports: []string{"No new lesson: Nothing was done."}},
 		{name: "NotFiled", turns: [][]sprintSevenAction{{edit, sevenText("done")}, {sevenText("I have nothing to say.")}},
 			prompts: 2, unfiled: webv1.UnfiledReason_UNFILED_REASON_NOT_FILED},
 		{name: "Crashed", turns: [][]sprintSevenAction{{edit, sevenText("done")}, {{sprintSixAction: sprintSixAction{Exit: &crash}}}},
 			prompts: 2, unfiled: webv1.UnfiledReason_UNFILED_REASON_FAILED, state: webv1.AgentState_AGENT_STATE_FAILED},
 		{name: "SwitchedOff", turns: [][]sprintSevenAction{{edit, sevenText("done")}, {sevenMark("asked"), sevenWait("never"), report(lesson)}}, prompts: 2},
+		// Stop now ends the worker in the turn of its request, without an answer.
+		{name: "StopNow", turns: [][]sprintSevenAction{{edit, sevenText("done")}, {sevenMark("asked"), sevenWait("never")}},
+			prompts: 2, unfiled: webv1.UnfiledReason_UNFILED_REASON_STOPPED},
 		{name: "RecordingOff", off: true, turns: [][]sprintSevenAction{{edit, report(lesson), sevenText("done")}}, prompts: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -97,6 +102,12 @@ func TestClosingReports(t *testing.T) {
 				record(false)
 				record(true)
 			}
+			if test.name == "StopNow" {
+				f.waitMarker(t, workerStart, "asked")
+				if _, err := f.agents.StopAgent(t.Context(), s1RepoKeyed(&webv1.StopAgentRequest{AgentId: worker.GetId()})); err != nil {
+					t.Fatal(err)
+				}
+			}
 			state := test.state
 			if state == 0 {
 				state = webv1.AgentState_AGENT_STATE_STOPPED
@@ -123,7 +134,7 @@ func TestClosingReports(t *testing.T) {
 					t.Fatalf("The report's call answered %s", record.text())
 				}
 			}
-			if test.name == "FiledUnasked" || test.name == "OnlyCalledTheTool" {
+			if test.name == "FiledUnasked" || test.name == "NothingDone" {
 				if record := f.record(t, workerStart, "early"); !record.refused() || !strings.Contains(record.text(), "did not ask") {
 					t.Fatalf("The report that nobody asked for was answered with %s", record.text())
 				}
@@ -216,8 +227,8 @@ func TestClosingReportSurvivesRestart(t *testing.T) {
 	}
 }
 
-// A read-only reviewer without a task on the board finishes its assignment with its verdict, so its
-// session closes with a report too. The reviewer runs on another harness than the builder.
+// A read-only reviewer without a task on the board has an assignment, so its session closes with a
+// report too. The reviewer runs on another harness than the builder.
 func TestReadOnlyReviewerClosingReport(t *testing.T) {
 	t.Parallel()
 	f := newRestDStallFixture(t)
@@ -322,8 +333,8 @@ func TestRepositoryAgentClosingReport(t *testing.T) {
 			return nil
 		}
 		return [][]sprintNineAction{
-			{tool("question", "execute", "git log"), nineText("The repository is from May.")},
-			// The command names no file, so only the runner sees that it changed one.
+			{tool("question", "read", "Read notes"), nineText("The repository is from May.")},
+			// The command counts as it stands. Nobody looks for what it changed.
 			{tool("work-1", "execute", "make generate"), {Write: &sprintNineWrite{Path: "generated.txt", Text: "generated"}}, nineText("Generated.")},
 			{report("first-report", "The first work.")},
 			{tool("work-2", "edit", "Edit notes"), nineText("Edited.")},
@@ -399,5 +410,120 @@ func TestRepositoryAgentClosingReport(t *testing.T) {
 	idle(6)
 	if saved := reports(); len(saved) != 1 || saved[0].GetOutcome() != "No new lesson: The second work." {
 		t.Fatalf("The saved reports are %v.", saved)
+	}
+}
+
+// A command counts for its agent as soon as Studio records it. The repository agent and a chat work in
+// the same checkout. The program of one writes a file and ends with an error right after its command.
+// This leaves the record of an interruption, and the other one owes nothing.
+func TestClosingReportCommandBeforeACrash(t *testing.T) {
+	t.Parallel()
+	const goal, question = "Keep this repository in order", "How old is this repository?"
+	for _, chatRuns := range []bool{false, true} {
+		t.Run(fmt.Sprintf("chat runs it %t", chatRuns), func(t *testing.T) {
+			t.Parallel()
+			f := newS1RepoFixture(t, lifecycleOptions{server: func(o *servertest.Options) { o.Limits.AgentSweep = restDSweep }})
+			settings := lgtmv1connect.NewSettingsServiceClient(f.server.HTTPClient, f.server.URL)
+			if _, err := settings.ConfigureSessionReports(t.Context(), s1RepoKeyed(&webv1.ConfigureSessionReportsRequest{Enabled: true})); err != nil {
+				t.Fatal(err)
+			}
+			crash := 1
+			f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
+				if again {
+					return nil
+				}
+				return [][]sprintNineAction{
+					{nine(sprintSevenAction{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: "read", Kind: "read", Title: "Read notes", Status: "completed"}}}), nineText("It is from May.")},
+					{
+						nine(sprintSevenAction{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: "work", Kind: "execute", Title: "make generate", Status: "completed"}}}),
+						{Write: &sprintNineWrite{Path: "generated.txt", Text: "generated"}},
+						nine(sprintSevenAction{sprintSixAction: sprintSixAction{Exit: &crash}}),
+					},
+				}
+			})
+			works, project, repositoryStart := f.repositoryAgent(t, goal)
+			f.log.wait(t, sprintSixWait, "the repository agent to answer", works, sprintFiveIdle)
+			repository := scalar[string](t, f.db, "SELECT repository_id FROM projects WHERE id=$1", project)
+			chats := lgtmv1connect.NewChatServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+			created, err := chats.CreateChat(t.Context(), s1RepoKeyed(&webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_REPOSITORY, RepositoryId: repository, Text: question}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			reads := created.Msg.GetChat().GetAgentId()
+			chatStart, start := f.startAgentOf(t, reads)
+			f.log.wait(t, sprintSixWait, "the chat to answer", reads, sprintFiveIdle)
+			if sprintSevenRealPath(t, start.GetResolvedPath()) != sprintSevenRealPath(t, f.checkout) {
+				t.Fatal("The chat does not share the checkout of the repository agent.")
+			}
+			readsStart := chatStart
+			if chatRuns {
+				works, reads, readsStart = reads, works, repositoryStart
+			}
+			if _, err := f.agents.SendMessage(t.Context(), s1RepoKeyed(&webv1.SendMessageRequest{AgentId: works, Text: "Generate the files."})); err != nil {
+				t.Fatal(err)
+			}
+			var unfiled []*webv1.UnfiledSessionReport
+			waitFor(t, sprintSixWait, "the interrupted report", func() bool {
+				reply, err := settings.ListSessionReports(t.Context(), connect.NewRequest(&webv1.ListSessionReportsRequest{}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				unfiled = reply.Msg.GetUnfiled()
+				return len(unfiled) > 0
+			})
+			execute(t, f.db, "UPDATE agents SET created_at=created_at-interval '2 hours', last_output_at=last_output_at-interval '2 hours' WHERE id=$1", reads)
+			for range 3 {
+				restDAwaitSweep(t)
+			}
+			if len(unfiled) != 1 || unfiled[0].GetAgentId() != works || unfiled[0].GetReason() != webv1.UnfiledReason_UNFILED_REASON_FAILED {
+				t.Fatalf("The missing reports are %v.", unfiled)
+			}
+			if n := scalar[int](t, f.db, "SELECT count(*) FROM session_closings"); n != 1 {
+				t.Fatalf("Studio keeps %d records, want only the one of the agent that ran the command.", n)
+			}
+			if n := len(sprintSixCalls(f.journal(t, readsStart), "session/prompt")); n != 1 {
+				t.Fatalf("The agent that only read received %d messages, want 1.", n)
+			}
+		})
+	}
+}
+
+// Questions that join the turn of the request are answered. Studio asks once more with the same
+// request and then lists the report as missing, so questions never make further prompts.
+func TestClosingReportQuestions(t *testing.T) {
+	t.Parallel()
+	f := newRestDStallFixture(t)
+	if _, err := f.settings.ConfigureSessionReports(t.Context(), s1RepoKeyed(&webv1.ConfigureSessionReportsRequest{Enabled: true})); err != nil {
+		t.Fatal(err)
+	}
+	answer := func(n int) []sprintSevenAction {
+		return []sprintSevenAction{sevenMark(fmt.Sprintf("asked-%d", n)), sevenSteered(1), sevenText("Yes, it is done.")}
+	}
+	f.plan7 = func(_ int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		edit := sprintSevenAction{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: "edit-1", Kind: "edit", Title: "Edit a file", Path: "a.txt", Status: "completed"}}}
+		config.Turns = [][]sprintSevenAction{{edit, sevenText("The project is done.")}, answer(1), answer(2), answer(3)}
+		return config
+	}
+	lead, start, project := f.createLead(t, "closing report questions goal")
+	f.log.wait(t, sprintSixWait, "the lead to finish", lead, sprintFiveIdle)
+	execute(t, f.db, "UPDATE project_stages SET phase_id='done', phase_entered_at=clock_timestamp() WHERE project_id=$1", project)
+	for n := 1; n <= 2; n++ {
+		f.waitMarker(t, start, fmt.Sprintf("asked-%d", n))
+		if _, err := f.agents.SendMessage(t.Context(), s1RepoKeyed(&webv1.SendMessageRequest{AgentId: lead, Text: "Is it done?"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, sprintSixWait, "the missing report", func() bool {
+		return scalar[string](t, f.db, "SELECT coalesce(max(state||'/'||reason),'') FROM session_closings WHERE agent_id=$1", lead) == "missing/not_filed"
+	})
+	for range 4 {
+		restDAwaitSweep(t)
+	}
+	if n := len(sprintSixCalls(f.journal(t, start), "session/prompt")); n != 3 {
+		t.Errorf("The lead received %d prompts, want its goal and two requests.", n)
+	}
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM session_closings WHERE agent_id=$1 AND attempts=2", lead); n != 1 {
+		t.Errorf("Studio keeps %d requests, want one with two prompts.", n)
 	}
 }

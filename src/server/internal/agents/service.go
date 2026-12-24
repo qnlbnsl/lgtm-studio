@@ -11,6 +11,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -75,7 +76,7 @@ type Service struct {
 	WorkerBoard interface {
 		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error
 		RetireWorker(context.Context, *store.Tx, string) (bool, error)
-		CloseLeads(context.Context, time.Time, func(context.Context, machines.Querier, string) (bool, error), func(context.Context, *store.Tx, string, string) error) error
+		CloseLeads(context.Context, time.Time, func(context.Context, machines.Querier, string) (bool, error), func(context.Context, *store.Tx, board.DoneLead) error) error
 		WorkerEvent(context.Context, *store.Tx, string, string, string, string, string, linkv1.PostKind) error
 		AssignmentPost(context.Context, *store.Tx, string, *linkv1.PostRequest) (*linkv1.PostResult, error)
 	}

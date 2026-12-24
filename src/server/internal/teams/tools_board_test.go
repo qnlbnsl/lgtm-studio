@@ -130,9 +130,13 @@ func TestBoardTools(t *testing.T) {
 	workers := &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 3, Item: 3}}
 	f := newBoardToolsFixture(t, workers)
 	// Only a call that changed the board is work of its caller.
-	var worked []string
-	f.part.Worked = func(_ context.Context, _ *store.Tx, agentID string, _ int64) error {
+	var worked, given []string
+	f.part.ChangedBoard = func(_ context.Context, _ *store.Tx, agentID string) error {
 		worked = append(worked, agentID)
+		return nil
+	}
+	f.part.Assigned = func(_ context.Context, _ *store.Tx, workerID string) error {
+		given = append(given, workerID)
 		return nil
 	}
 	calls := 0
@@ -238,6 +242,10 @@ func TestBoardTools(t *testing.T) {
 	// The lead planned, added and assigned, and the worker finished its task.
 	if want := []string{testLead, testLead, testWorker, testLead}; !slices.Equal(worked, want) {
 		t.Fatalf("The work of %v was recorded, want %v.", worked, want)
+	}
+	// start_worker and assign_task gave the worker one assignment each.
+	if want := []string{testWorker, testWorker}; !slices.Equal(given, want) {
+		t.Fatalf("The assignments of %v were recorded, want %v.", given, want)
 	}
 }
 

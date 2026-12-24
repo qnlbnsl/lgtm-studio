@@ -2353,15 +2353,24 @@ The rule is the same in all four deployment modes, because the server alone deci
 It covers project leads, team leads, builders, test writers, reviewers, the repository agent, and repository and project chats.
 Explorers, global chats and the Architecture agent have no part in it.
 
-Only verified work owes a report.
-A worker's finished assignment counts, which includes the verdict of a read-only reviewer without a task on the board.
-A changed file, a commit and a change of the board count too.
-The machine compares the checkout before and after each turn, because a harness does not name the files that a command changed.
-Studio does not count such a change while another agent works in the same checkout, unless the agent's own edit names the file.
-A call of the reporting tool never counts.
-A chat or a lead that only answered a question owes no report.
+An assignment owes a report, whatever the agent did with it.
+A worker is a team lead, a builder, a test writer or a reviewer.
+It owes one report for its assignment as soon as its first turn has begun.
+A worker that got another assignment owes one more report for it.
+A project lead owes a report when its project is finished.
 
-Studio asks once for the report when a session is about to close.
+The repository agent and the chats have no assignment, so their own work decides.
+An edit of a file, a change of the board and an executed command count as work.
+A commit made with a command counts for the same reason.
+A command counts when it has ended, also with an error, and nobody judges what it changed.
+"No lesson" is the answer to a command that changed nothing.
+Reading, searching and the reporting tool never count, and no command counts for a chat that may only read.
+An answer to a question therefore owes no report.
+Studio stores the obligation together with the tool call, so a crash right after a command still leaves a record.
+Only the agent that made the call owes the report, also when several agents share a checkout.
+
+Studio asks for the report when a session is about to close.
+One assignment, or one stretch of work, gets one request.
 Each request has its own identifier, which the machine returns with the report of that turn.
 Studio accepts a report only for a request that is still open, and it refuses every other report.
 An agent therefore files nothing unasked, and nothing leaves an agent while recording is off.
@@ -2370,23 +2379,30 @@ A worker closes when its lead stops it or when its work is done.
 A chat closes when it has been idle for an hour.
 A lead closes when its project is done, or when its team's sprints are done.
 A repository agent has no phase that ends its work.
-Studio asks it once after its work, when it has been quiet for ten minutes and waits for no worker and no answer.
+Studio asks it after its work, when it has been quiet for ten minutes and waits for no worker and no answer.
 It stays open after that request, as a project lead does.
 A team that stops because it was idle is asked first, like any other session.
 The session stays open until the agent files a lesson, gives the reason that it has none, or ends the turn without either.
 Studio gives the turn of the request five minutes, and then closes the session with that reason.
 The turn ends in time also when the agent filed its report but does not finish, and the report stays.
-A message that joins the turn lifts the limit, because the agent then does other work.
+A message that joins the turn is answered, and it lifts the limit for that turn.
+Studio then asks once more with the same request, and after that it lists the report as missing.
+No message makes another request or allows another repetition.
+Stop now ends an agent at once and never waits for a report.
 A machine that has been away for five minutes is not waited for either.
 The same report sent twice for one request is saved once, so a lost reply makes no duplicate.
 A later report covers only the work after the earlier one, and an earlier failure stays in the list.
 
 A worker that files its report before it stops no longer blocks a new team for its sprint, or the deletion of its team.
 It keeps its place on the machine until it has ended.
-A lead that was refused a place on a full machine hears once from Studio when an agent there has ended.
+A lead that was refused a place on a full machine hears once from Studio when a place there is free.
+The same holds for a lead whose start was refused because another worker holds the branch.
+Studio registers the wait and checks the place in one step, so a place that became free in the meantime is told at once.
+A lead also hears when the machine was removed.
 
-A stopped agent is never asked, and a crash marks the request as interrupted.
-After the agent resumes and closes again, Studio asks again.
+A stopped agent is never asked, and a stop or a crash before the report leaves one record of an interruption.
+The project lead of an unfinished project leaves none, because it owes nothing yet.
+After the agent resumes and closes again, Studio asks with the same request, at most twice in all.
 Settings, Session reports lists every session that closed without a report, with its reason.
 While recording is off, Studio asks for nothing, stores nothing and lists nothing new.
 Switching recording off ends every open request at once, and an answer to it is refused even after recording is on again.

@@ -49,6 +49,14 @@ func (f *actionsFixture) setRecording(t *testing.T, on bool) {
 	}
 }
 
+// writingChat makes a working chat that may write.
+func (f *actionsFixture) writingChat(t *testing.T, parent reportLead, role string) reportLead {
+	t.Helper()
+	chat := f.seedIdleTestChat(t, parent, role, "working")
+	storetest.Exec(t, f.observer, "UPDATE agents SET permission_level=$2 WHERE id=$1", chat.agent, int32(webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING))
+	return chat
+}
+
 // ask opens the turn of the closing report of an agent and returns its prompt.
 func (f *actionsFixture) ask(t *testing.T, agent reportLead, closes bool) *linkv1.Command {
 	t.Helper()
@@ -78,11 +86,30 @@ func (f *actionsFixture) edited(t *testing.T, agent reportLead, turn int) {
 	f.used(t, agent, turn, linkv1.ToolKind_TOOL_KIND_EDIT, "Edit")
 }
 
-// used gives a turn one finished tool call, as the machine reports it.
+// used gives a turn one completed tool call, as the machine reports it.
 func (f *actionsFixture) used(t *testing.T, agent reportLead, turn int, kind linkv1.ToolKind, title string) {
 	t.Helper()
+	f.usedWith(t, agent, turn, kind, title, linkv1.ToolStatus_TOOL_STATUS_COMPLETED)
+}
+
+func (f *actionsFixture) usedWith(t *testing.T, agent reportLead, turn int, kind linkv1.ToolKind, title string, status linkv1.ToolStatus) {
+	t.Helper()
 	f.output(t, agent, turn, &linkv1.ThreadOutput{Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS, Part: &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
-		Title: title, Revision: 1, Status: linkv1.ToolStatus_TOOL_STATUS_COMPLETED, Kind: kind}}})
+		Title: title, Revision: 1, Status: status, Kind: kind}}})
+}
+
+// finishedProject records that the project of a lead is finished.
+func (f *actionsFixture) finishedProject(t *testing.T, lead reportLead) {
+	t.Helper()
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error { return f.service.Closings.Finished(ctx, tx, lead.agent) })
+}
+
+// died ends the program of an agent with an error.
+func (f *actionsFixture) died(t *testing.T, agent reportLead, turn int) {
+	t.Helper()
+	f.apply(t, agent.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.finishLeadState(ctx, tx, agent.agent, "failed", "unexpected_exit", false, false, int64(turn), 0, "")
+	})
 }
 
 func (f *actionsFixture) said(t *testing.T, agent reportLead, turn int, text string) {
@@ -150,7 +177,7 @@ func TestIdleChatReportsBeforeItsStop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	chat := f.seedIdleTestChat(t, parent, "project_chat", "working")
+	chat := f.writingChat(t, parent, "project_chat")
 	f.edited(t, chat, 1)
 	f.turnEnd(t, chat, chat.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	closeChat(chat)
@@ -170,12 +197,12 @@ func TestIdleChatReportsBeforeItsStop(t *testing.T) {
 	f.requireStops(t, chat, 1)
 
 	// A chat that only answered a question owes nothing.
-	question := f.seedIdleTestChat(t, parent, "repository_chat", "working")
+	question := f.writingChat(t, parent, "repository_chat")
 	f.turnEnd(t, question, question.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	closeChat(question)
 	f.requireStops(t, question, 1)
 
-	promoted := f.seedIdleTestChat(t, parent, "repository_chat", "working")
+	promoted := f.writingChat(t, parent, "repository_chat")
 	f.edited(t, promoted, 1)
 	f.turnEnd(t, promoted, promoted.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	storetest.Exec(t, f.observer, "UPDATE agents SET chat_idle_since=$2, last_output_at=NULL WHERE id=$1", promoted.agent, cutoff)
@@ -183,32 +210,47 @@ func TestIdleChatReportsBeforeItsStop(t *testing.T) {
 	f.requireStops(t, promoted, 1)
 }
 
-// A project lead is asked once its project is done, and a restart of the machine during that turn
-// interrupts the request without repeating it.
-func TestDoneLeadReports(t *testing.T) {
-	t.Parallel()
-	f := newClosingFixture(t)
-	lead := f.lead(t, f.connected, "working", true)
-	f.edited(t, lead, 1)
-	f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
-	var done string
+// newProjectStage puts the project of a lead into its first phase, and returns a move into the done
+// phase or back.
+func newProjectStage(t *testing.T, f *actionsFixture, lead reportLead) (move func(done bool)) {
+	t.Helper()
+	var first, done string
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		effective := workflow.New(t.TempDir(), nil).Effective("")
 		sum, err := workflow.Keep(ctx, tx, effective)
 		if err != nil {
 			return err
 		}
+		first = effective.Workflow.GetPhases()[0].GetId()
 		for _, p := range effective.Workflow.GetPhases() {
-			if p.GetLane() == 4 && p.GetScope() == 1 {
+			if p.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE && p.GetScope() == webv1.PhaseScope_PHASE_SCOPE_PROJECT {
 				done = p.GetId()
 			}
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256) VALUES ($1,$2,$3,$4)",
-			lead.project, lead.repository, effective.Workflow.GetPhases()[0].GetId(), sum)
+			lead.project, lead.repository, first, sum)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if done == "" {
+		t.Fatal("The shipped workflow has no done phase of a project.")
+	}
+	return func(to bool) {
+		t.Helper()
+		storetest.Exec(t, f.observer, "UPDATE project_stages SET phase_id=CASE WHEN $2 THEN $3 ELSE $4 END, phase_entered_at=clock_timestamp() WHERE project_id=$1", lead.project, to, done, first)
+	}
+}
+
+// A project lead is asked once its project is done, whatever it did, and a restart of the machine
+// during that turn interrupts the request. Studio repeats it once. A question about the finished
+// project owes nothing, and a project that finished again owes another report.
+func TestDoneLeadReports(t *testing.T) {
+	t.Parallel()
+	f := newClosingFixture(t)
+	lead := f.lead(t, f.connected, "working", true)
+	f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	move := newProjectStage(t, f, lead)
 	sweep := func(want int) []*linkv1.Command {
 		t.Helper()
 		if err := f.service.closeLeads(t.Context(), time.Now()); err != nil {
@@ -221,10 +263,7 @@ func TestDoneLeadReports(t *testing.T) {
 		return prompts
 	}
 	sweep(0)
-	if done == "" {
-		t.Fatal("The shipped workflow has no done phase of a project.")
-	}
-	storetest.Exec(t, f.observer, "UPDATE project_stages SET phase_id=$2 WHERE project_id=$1", lead.project, done)
+	move(true)
 	turn := sweep(1)[0].GetPrompt().GetTurn()
 	sweep(1)
 
@@ -243,6 +282,56 @@ func TestDoneLeadReports(t *testing.T) {
 	turn = sweep(2)[1].GetPrompt().GetTurn()
 	f.turnEnd(t, lead, lead.run, turn, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	sweep(2)
+	if state := f.closingState(t, lead); state != "missing/not_filed" {
+		t.Fatal(state)
+	}
+	question := f.message(t, lead)
+	f.used(t, lead, question, linkv1.ToolKind_TOOL_KIND_EXECUTE, "git log")
+	f.turnEnd(t, lead, lead.run, uint64(question), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	sweep(2)
+	move(false)
+	sweep(2)
+	move(true)
+	sweep(3)
+}
+
+// A lead that ended owes nothing for an unfinished project, also after a command. When the project
+// finishes without a report of its lead, one interruption is listed.
+func TestEndedLeadLeavesOneInterruption(t *testing.T) {
+	t.Parallel()
+	f := newClosingFixture(t)
+	lead := f.lead(t, f.connected, "working", true)
+	move := newProjectStage(t, f, lead)
+	f.used(t, lead, 1, linkv1.ToolKind_TOOL_KIND_EXECUTE, "make generate")
+	f.died(t, lead, 1)
+	sweep := func(want string) {
+		t.Helper()
+		for range 2 {
+			if err := f.service.closeLeads(t.Context(), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if state := f.closingState(t, lead); state != want {
+			t.Fatalf("The report of the ended lead is %q, want %q.", state, want)
+		}
+		if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM session_closings"); n != min(len(want), 1) {
+			t.Fatalf("%d records", n)
+		}
+	}
+	sweep("")
+	move(true)
+	sweep("interrupted/failed")
+}
+
+// message opens a turn with a message of the owner on an idle agent and returns its number.
+func (f *actionsFixture) message(t *testing.T, agent reportLead) int {
+	t.Helper()
+	storetest.Exec(t, f.observer, `
+WITH next AS (UPDATE agents SET last_item_number=last_item_number+1, last_turn=last_item_number+1, active_turn=last_item_number+1, state='working',
+    thread_revision=thread_revision+1 WHERE id=$1 RETURNING last_item_number, thread_revision)
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, delivery)
+SELECT $1, last_item_number, last_item_number, clock_timestamp(), thread_revision, 'user', 'Next.', 'owner', 'sent' FROM next`, agent.agent)
+	return storetest.Scalar[int](t, f.observer, "SELECT active_turn::int FROM agents WHERE id=$1", agent.agent)
 }
 
 // Switching recording off ends the requests at once. A prompt that has not left Studio never does, a
@@ -253,7 +342,8 @@ func TestRecordingOffEndsTheRequests(t *testing.T) {
 	f := newClosingFixture(t)
 	lead := f.lead(t, f.connected, "working", true)
 	f.worked(t, lead, 1)
-	chat := f.seedIdleTestChat(t, f.idleLead(t, f.connected), "project_chat", "working")
+	f.finishedProject(t, lead)
+	chat := f.writingChat(t, f.idleLead(t, f.connected), "project_chat")
 	f.worked(t, chat, 1)
 	allowed := func(agent reportLead, prompt *linkv1.Command) (allowed bool) {
 		t.Helper()
@@ -290,16 +380,17 @@ func TestRecordingOffEndsTheRequests(t *testing.T) {
 	}
 }
 
-// A session never waits for its report without end. A message of a person in the same turn makes it
-// a working turn, which has no deadline.
+// A session never waits for its report without end. A message of a person in the same turn is
+// answered without a deadline. Studio then asks once more with the same request, and a second message
+// makes no third prompt.
 func TestUnansweredRequestEnds(t *testing.T) {
 	t.Parallel()
 	f := newClosingFixture(t)
 	parent := f.idleLead(t, f.connected)
-	silent := f.seedIdleTestChat(t, parent, "project_chat", "working")
+	silent := f.writingChat(t, parent, "project_chat")
 	f.worked(t, silent, 1)
 	f.ask(t, silent, true)
-	joined := f.seedIdleTestChat(t, parent, "project_chat", "working")
+	joined := f.writingChat(t, parent, "project_chat")
 	f.worked(t, joined, 1)
 	turn := f.ask(t, joined, true).GetPrompt().GetTurn()
 	f.joined(t, joined, turn)
@@ -323,18 +414,62 @@ func TestUnansweredRequestEnds(t *testing.T) {
 	if last := storetest.Scalar[int64](t, f.observer, "SELECT last_answer_turn FROM agents WHERE id=$1", joined.agent); last != int64(turn) {
 		t.Fatal("The answer to the person is not the chat's last answer.")
 	}
-	// Its report is still owed, so the chat is asked when it closes the next time.
-	f.ask(t, joined, true)
+	if state := f.closingState(t, joined); state != "interrupted/joined" {
+		t.Fatal(state)
+	}
+	first := f.agentCommands(t, joined, link.CommandPrompt)[0].GetPrompt().GetClosingRequestId()
+	again := f.ask(t, joined, true).GetPrompt()
+	if again.GetClosingRequestId() != first {
+		t.Fatal("The repeated prompt has another request.")
+	}
+	f.joined(t, joined, again.GetTurn())
+	f.used(t, joined, int(again.GetTurn()), linkv1.ToolKind_TOOL_KIND_EXECUTE, "git log")
+	f.turnEnd(t, joined, joined.run, again.GetTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	if state := f.closingState(t, joined); state != "missing/not_filed" || f.owes(t, joined) {
+		t.Fatalf("The chat is asked without end: %s", state)
+	}
+	if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM session_closings WHERE agent_id=$1", joined.agent); n != 1 {
+		t.Fatalf("One stretch of work has %d requests.", n)
+	}
 }
 
-// newClosingTeam makes a team lead whose finished turn changed a file.
+// Stop now ends an agent at once, also while Studio waits for its report.
+func TestStopNowDoesNotWaitForTheReport(t *testing.T) {
+	t.Parallel()
+	for _, asked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("asked %t", asked), func(t *testing.T) {
+			t.Parallel()
+			f := newClosingFixture(t)
+			chat := f.writingChat(t, f.idleLead(t, f.connected), "project_chat")
+			f.worked(t, chat, 1)
+			if asked {
+				f.ask(t, chat, false)
+			}
+			if _, err := callAction(t, f, f.client.StopAgent, &webv1.StopAgentRequest{AgentId: chat.agent}, actionKey(t)); err != nil {
+				t.Fatal(err)
+			}
+			f.requireStops(t, chat, 1)
+			f.apply(t, chat.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentEnded(ctx, tx, chat.machine, chat.ended(chat.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+			})
+			if state := f.closingState(t, chat); state != "interrupted/stopped" {
+				t.Fatal(state)
+			}
+			if n := len(f.agentCommands(t, chat, link.CommandPrompt)); asked && n > 1 || !asked && n != 0 {
+				t.Fatalf("The stopped chat has %d requests.", n)
+			}
+		})
+	}
+}
+
+// newClosingTeam makes a team lead that finished a turn.
 func newClosingTeam(t *testing.T) (*workersFixture, *stallEvents, reportLead) {
 	t.Helper()
 	f := newWorkersFixture(t, 4)
 	events := installStallWatch(t, f, mockStallWatch(nil))
-	team := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD)
 	enableClosings(t, f.actionsFixture)
-	f.worked(t, team, int(f.record(t, team.agent).GetActiveTurn()))
+	team := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD)
+	f.turnEnd(t, team, team.run, f.record(t, team.agent).GetActiveTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	storetest.Exec(t, f.observer, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES($1,$2,1,'Team 1','{}')", team.agent, team.project)
 	return f, events, team
 }
@@ -388,6 +523,10 @@ func TestIdleTeamReportsBeforeItsStop(t *testing.T) {
 	})
 }
 
+// placeNotices counts the messages that told a lead of a free place.
+const placeNotices = `SELECT (SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='user' AND (text LIKE '%Its place is free.' OR text LIKE '%has a free place for an agent.' OR text LIKE '%was removed, so %'))
+    + (SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1)`
+
 // A worker that its lead stops files its report first and stops right after it. A second stop joins
 // the first one. A lead that asked for the place on the full machine hears once that it is free, at
 // whatever moment it asked, and not before the machine released it.
@@ -398,13 +537,13 @@ func TestStoppedWorkerReportsAndFreesItsPlace(t *testing.T) {
 			t.Run(fmt.Sprintf("asked %s, retired %t", asked, retired), func(t *testing.T) {
 				t.Parallel()
 				f := newWorkersFixture(t, 2)
-				worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
 				enableClosings(t, f.actionsFixture)
-				f.worked(t, worker, int(f.record(t, worker.agent).GetActiveTurn()))
+				worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
+				f.turnEnd(t, worker, worker.run, f.record(t, worker.agent).GetActiveTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 				lead := f.leadReport
 				told := func(want int) {
 					t.Helper()
-					if n := storetest.Scalar[int](t, f.observer, `SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='user' AND text LIKE '%has ended. Its place is free.'`, lead.agent); n != want {
+					if n := storetest.Scalar[int](t, f.observer, placeNotices, lead.agent); n != want {
 						t.Fatalf("The lead heard %d times that the place is free, want %d.", n, want)
 					}
 				}
@@ -422,7 +561,7 @@ func TestStoppedWorkerReportsAndFreesItsPlace(t *testing.T) {
 						t.Fatalf("The refusal names machine %q.", refusal.MachineID)
 					}
 					f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
-						return f.service.Closings.AwaitAnyPlace(ctx, tx, refusal.MachineID, lead.agent)
+						return f.service.AwaitPlace(ctx, tx, refusal, lead.agent)
 					})
 					storetest.Exec(t, f.observer, "UPDATE agents SET state='idle', active_turn=NULL WHERE id=$1", lead.agent)
 				}
@@ -472,14 +611,15 @@ func TestStoppedWorkerReportsAndFreesItsPlace(t *testing.T) {
 }
 
 // The turn of a report ends in time also when its report was saved. The report stays. A message
-// that joined the turn keeps the agent, and its work owes its own report.
+// that joined the turn keeps the agent. What it does in that turn belongs to the request, and its
+// next work owes its own report.
 func TestFiledTurnEndsInTime(t *testing.T) {
 	t.Parallel()
 	f := newClosingFixture(t)
 	parent := f.idleLead(t, f.connected)
 	filed := func(closes bool) (reportLead, uint64) {
 		t.Helper()
-		chat := f.seedIdleTestChat(t, parent, "project_chat", "working")
+		chat := f.writingChat(t, parent, "project_chat")
 		f.worked(t, chat, 1)
 		prompt := f.ask(t, chat, closes)
 		if refusal := f.file(t, chat, prompt); refusal != "" {
@@ -513,86 +653,254 @@ func TestFiledTurnEndsInTime(t *testing.T) {
 	}
 	f.turnEnd(t, joined, joined.run, joinedTurn, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	f.requireStops(t, joined, 0)
+	if f.owes(t, joined) {
+		t.Fatal("The answer in the turn of the request owes another report.")
+	}
+	f.worked(t, joined, f.message(t, joined))
 	f.ask(t, joined, true)
 }
 
-// Only verified work owes a report. The kind of a tool call alone is no work, and a call of the
-// reporting tool never is.
-func TestVerifiedWorkOwesAReport(t *testing.T) {
+// Who owes a report follows from the assignment, and for an agent without one from its own edits,
+// commands and changes of the board. Nothing compares the checkout, so no change of somebody else
+// counts, and a program that ends right after its command still leaves the interruption.
+func TestWhoOwesAReport(t *testing.T) {
 	t.Parallel()
 	const execute, other, read = linkv1.ToolKind_TOOL_KIND_EXECUTE, linkv1.ToolKind_TOOL_KIND_OTHER, linkv1.ToolKind_TOOL_KIND_READ
-	report := func(f *workersFixture, agent reportLead, turn int) {
+	answer := func(f *workersFixture, t *testing.T, agent reportLead, turn int) {
+		f.used(t, agent, turn, read, "Read parser.go")
+		f.said(t, agent, turn, "The parser is from May.")
+	}
+	command := func(status linkv1.ToolStatus) func(f *workersFixture, t *testing.T, agent reportLead, turn int) {
+		return func(f *workersFixture, t *testing.T, agent reportLead, turn int) {
+			f.usedWith(t, agent, turn, execute, "make generate", status)
+		}
+	}
+	completed := command(linkv1.ToolStatus_TOOL_STATUS_COMPLETED)
+	report := func(f *workersFixture, t *testing.T, agent reportLead, turn int) {
 		f.used(t, agent, turn, other, "mcp__lgtm__submit_session_report")
+		f.used(t, agent, turn, execute, "submit_session_report")
 		f.said(t, agent, turn, "The report was refused.")
 	}
 	for _, test := range []struct {
 		name string
 		role webv1.AgentRole
-		// shared is true for a chat in the checkout of its lead, while that lead works, and lead turns
-		// the two around.
-		shared  bool
-		lead    bool
-		changed bool
-		outcome linkv1.TurnOutcome
-		turn    func(f *workersFixture, agent reportLead, turn int)
-		owes    bool
+		// lead is true for the project lead, and otherwise an agent without a role is a chat in the
+		// checkout of that lead.
+		lead, readOnly bool
+		turn           func(f *workersFixture, t *testing.T, agent reportLead, turn int)
+		owes           bool
 	}{
-		{name: "a clean verdict of a read-only reviewer", role: webv1.AgentRole_AGENT_ROLE_REVIEWER, owes: true, turn: func(f *workersFixture, agent reportLead, turn int) {
-			f.used(t, agent, turn, read, "Read parser.go")
-			f.said(t, agent, turn, "The change is clean.")
-		}},
-		{name: "a reviewer that was interrupted", role: webv1.AgentRole_AGENT_ROLE_REVIEWER, outcome: linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED, turn: func(f *workersFixture, agent reportLead, turn int) {
-			f.used(t, agent, turn, read, "Read parser.go")
-			f.said(t, agent, turn, "I begin with the parser.")
-		}},
-		{name: "a reviewer that only called the reporting tool", role: webv1.AgentRole_AGENT_ROLE_REVIEWER, turn: report},
-		{name: "a chat that only called the reporting tool", turn: report, changed: true},
-		{name: "a question that needed a command", turn: func(f *workersFixture, agent reportLead, turn int) {
-			f.used(t, agent, turn, execute, "git log")
-			f.used(t, agent, turn, read, "Read parser.go")
-			f.said(t, agent, turn, "The parser is from May.")
-		}},
-		{name: "a command that changed the checkout", changed: true, owes: true, turn: func(f *workersFixture, agent reportLead, turn int) {
-			f.used(t, agent, turn, execute, "make generate")
-		}},
-		{name: "a change of the lead during a command", shared: true, changed: true, turn: func(f *workersFixture, agent reportLead, turn int) {
-			f.used(t, agent, turn, execute, "git log")
-		}},
-		{name: "a change of a chat during a command of its lead", shared: true, lead: true, changed: true, turn: func(f *workersFixture, agent reportLead, turn int) {
-			f.used(t, agent, turn, execute, "git log")
-		}},
-		{name: "a change of somebody else", changed: true, turn: func(f *workersFixture, agent reportLead, turn int) {
-			f.used(t, agent, turn, read, "Read parser.go")
-		}},
+		{name: "a reviewer that only answered", role: webv1.AgentRole_AGENT_ROLE_REVIEWER, turn: answer, owes: true},
+		{name: "a builder that did nothing", role: webv1.AgentRole_AGENT_ROLE_BUILDER, turn: func(*workersFixture, *testing.T, reportLead, int) {}, owes: true},
+		{name: "a team lead", role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, turn: answer, owes: true},
+		{name: "a project lead with an unfinished project", lead: true, turn: completed},
+		{name: "a chat that only read", turn: answer},
+		{name: "a chat that only called the reporting tool", turn: report},
+		{name: "a chat that ran a command", turn: completed, owes: true},
+		{name: "a chat whose command failed", turn: command(linkv1.ToolStatus_TOOL_STATUS_FAILED), owes: true},
+		{name: "a chat whose command never ran", turn: command(linkv1.ToolStatus_TOOL_STATUS_PENDING)},
+		{name: "a read-only chat that ran a command", readOnly: true, turn: completed},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			f := newWorkersFixture(t, 4)
-			enableClosings(t, f.actionsFixture)
-			var agent reportLead
-			turn := 1
-			if test.role != 0 {
-				agent = stallWorker(t, f, test.role)
-				turn = int(f.record(t, agent.agent).GetActiveTurn())
-			} else {
-				agent = f.seedIdleTestChat(t, f.leadReport, "project_chat", "working")
-				if !test.shared {
-					f.turnEnd(t, f.leadReport, f.leadReport.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+		for _, dies := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, dies %t", test.name, dies), func(t *testing.T) {
+				t.Parallel()
+				f := newWorkersFixture(t, 4)
+				enableClosings(t, f.actionsFixture)
+				neighbour := f.writingChat(t, f.leadReport, "project_chat")
+				agent, turn := f.leadReport, 1
+				switch {
+				case test.role != 0:
+					agent = stallWorker(t, f, test.role)
+					turn = int(f.record(t, agent.agent).GetActiveTurn())
+				case !test.lead:
+					agent = f.writingChat(t, f.leadReport, "project_chat")
 				}
-				if test.lead {
-					agent = f.leadReport
+				if test.readOnly {
+					storetest.Exec(t, f.observer, "UPDATE agents SET permission_level=$2 WHERE id=$1", agent.agent, int32(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
 				}
-			}
-			test.turn(f, agent, turn)
-			outcome := max(test.outcome, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
-			f.apply(t, agent.machine, func(ctx context.Context, tx *store.Tx) error {
-				return f.service.ApplyTurnEnded(ctx, tx, agent.machine, &linkv1.TurnEnded{
-					AgentId: agent.agent, StartId: agent.start, RunId: agent.run, Turn: uint64(turn), Outcome: outcome, CheckoutChanged: test.changed})
+				test.turn(f, t, agent, turn)
+				if f.owes(t, neighbour) {
+					t.Fatal("An agent owes a report for the command of its neighbour in the checkout.")
+				}
+				want := ""
+				if dies {
+					f.died(t, agent, turn)
+					if test.owes {
+						want = "interrupted/failed"
+					}
+				} else {
+					f.turnEnd(t, agent, agent.run, uint64(turn), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+				}
+				if got := f.owes(t, agent); got != test.owes {
+					t.Fatalf("The agent owes a report: %t, want %t.", got, test.owes)
+				}
+				if state := f.closingState(t, agent); state != want {
+					t.Fatalf("The report is %q, want %q.", state, want)
+				}
 			})
-			if got := f.owes(t, agent); got != test.owes {
-				t.Fatalf("The agent owes a report: %t, want %t.", got, test.owes)
+		}
+	}
+}
+
+// A refused start on another machine and its wait are one step. The refusal released the lock of
+// that machine, so the last agent there may end before the wait is recorded. The lead hears once in
+// every order.
+func TestRefusedStartNeverMissesAFreePlace(t *testing.T) {
+	t.Parallel()
+	branch := "lgtm/shared-branch"
+	for _, held := range []bool{false, true} {
+		for _, first := range []string{"wait", "release", "removal"} {
+			t.Run(fmt.Sprintf("branch %t, %s first", held, first), func(t *testing.T) {
+				t.Parallel()
+				limit := uint32(1)
+				if held {
+					limit = 8
+				}
+				f, worker, request := newRemoteWorker(t, limit, branch)
+				lead := f.leadReport
+				if held {
+					request.Branch = &branch
+				}
+				_, err := f.start(t, request)
+				kind := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL
+				if held {
+					kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD
+				}
+				requireWorkerRefusal(t, err, kind)
+				refusal := err.(*WorkerRefusal)
+				if refusal.MachineID != worker.machine || (refusal.HolderID == worker.agent) != held {
+					t.Fatalf("The refusal names %q on %q.", refusal.HolderID, refusal.MachineID)
+				}
+				wait := func() {
+					t.Helper()
+					f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+						return f.service.AwaitPlace(ctx, tx, refusal, lead.agent)
+					})
+				}
+				switch first {
+				case "wait":
+					wait()
+					f.told(t, 0)
+					f.release(t, worker)
+				case "release":
+					f.release(t, worker)
+					wait()
+				case "removal":
+					f.removeMachine(t, worker.machine)
+					wait()
+				}
+				f.told(t, 1)
+				for range 2 {
+					f.sweepAt(t, time.Now())
+				}
+				f.told(t, 1)
+				if first == "removal" {
+					return
+				}
+				if _, err := f.start(t, request); err != nil {
+					t.Fatalf("The place is not free: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// Also a higher limit, a lead that was away when the place became free, and the removal of the
+// machine end the wait.
+func TestEveryWaitEnds(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(*testing.T, *workersFixture, reportLead){
+		"a higher limit": func(t *testing.T, f *workersFixture, worker reportLead) {
+			f.setLimit(t, worker.machine, 2)
+		},
+		"a lead that was away": func(t *testing.T, f *workersFixture, worker reportLead) {
+			storetest.Exec(t, f.observer, "UPDATE agents SET state='failed', failure_reason='machine_restarted', active_turn=NULL WHERE id=$1", f.leadReport.agent)
+			f.release(t, worker)
+			f.sweepAt(t, time.Now())
+			f.told(t, 0)
+			storetest.Exec(t, f.observer, "UPDATE agents SET state='idle', failure_reason=NULL WHERE id=$1", f.leadReport.agent)
+		},
+		"a removed machine": func(t *testing.T, f *workersFixture, worker reportLead) {
+			f.removeMachine(t, worker.machine)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, worker, request := newRemoteWorker(t, 1, "")
+			_, err := f.start(t, request)
+			requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL)
+			f.apply(t, f.leadReport.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.AwaitPlace(ctx, tx, err.(*WorkerRefusal), f.leadReport.agent)
+			})
+			f.sweepAt(t, time.Now())
+			f.told(t, 0)
+			end(t, f, worker)
+			for range 2 {
+				f.sweepAt(t, time.Now())
+				f.told(t, 1)
 			}
 		})
+	}
+}
+
+// newRemoteWorker starts one builder on a second machine with the limit. It returns the request of
+// another builder there.
+func newRemoteWorker(t *testing.T, limit uint32, branch string) (*workersFixture, reportLead, WorkerStart) {
+	t.Helper()
+	f := newWorkersFixture(t, 8)
+	enableClosings(t, f.actionsFixture)
+	target := f.connectedMachine(t)
+	f.saveChoice(t, target)
+	f.setLimit(t, target, limit)
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET agent_starts_received=true WHERE machine_id=$1", target)
+	storetest.Exec(t, f.observer, "UPDATE projects SET new_agents_machine_id=$2 WHERE id=$1", f.leadReport.project, target)
+	storetest.Exec(t, f.observer, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
+SELECT $1, repository_id, $2, '/workspace/selected' FROM projects WHERE id = $3`, recordsID(t), target, f.leadReport.project)
+	request := WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"}
+	first := request
+	if branch != "" {
+		first.Branch = &branch
+	}
+	started, err := f.start(t, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := f.workerReport(t, started)
+	if worker.machine = storetest.Scalar[string](t, f.observer, "SELECT machine_id FROM agents WHERE id=$1", worker.agent); worker.machine != target {
+		t.Fatal("The builder is not on the second machine.")
+	}
+	f.apply(t, target, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, target, worker.started(worker.run))
+	})
+	return f, worker, request
+}
+
+func (f *workersFixture) setLimit(t *testing.T, machine string, limit uint32) {
+	t.Helper()
+	f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.ApplyFacts(ctx, tx, machine, &linkv1.Facts{Os: "Linux", AgentLimit: limit})
+	})
+}
+
+// release ends an agent, and its machine releases its folder.
+func (f *workersFixture) release(t *testing.T, agent reportLead) {
+	t.Helper()
+	f.apply(t, agent.machine, func(ctx context.Context, tx *store.Tx) error {
+		if err := f.service.finishLeadState(ctx, tx, agent.agent, "stopped", "", false, true, 1, 0, ""); err != nil {
+			return err
+		}
+		return f.service.ApplyAgentEnded(ctx, tx, agent.machine, agent.ended(agent.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+}
+
+// told checks how many messages told the lead that a place is free.
+func (f *workersFixture) told(t *testing.T, want int) {
+	t.Helper()
+	if n := storetest.Scalar[int](t, f.observer, placeNotices, f.leadReport.agent); n != want {
+		t.Fatalf("The lead heard %d times of a free place, want %d.", n, want)
+	}
+	if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM session_closing_waits WHERE lead_id=$1", f.leadReport.agent); n != 1-want {
+		t.Fatalf("The lead has %d waits after %d messages.", n, want)
 	}
 }
 
@@ -618,15 +926,7 @@ func TestRepositoryAgentReportsWhenItsWorkIsDone(t *testing.T) {
 		return prompts[want-1]
 	}
 	const quiet = repositoryQuiet + time.Minute
-	message := func() int {
-		t.Helper()
-		storetest.Exec(t, f.observer, `
-WITH next AS (UPDATE agents SET last_item_number=last_item_number+1, last_turn=last_item_number+1, active_turn=last_item_number+1, state='working',
-    thread_revision=thread_revision+1 WHERE id=$1 RETURNING last_item_number, thread_revision)
-INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, delivery)
-SELECT $1, last_item_number, last_item_number, clock_timestamp(), thread_revision, 'user', 'Next.', 'owner', 'sent' FROM next`, lead.agent)
-		return storetest.Scalar[int](t, f.observer, "SELECT active_turn::int FROM agents WHERE id=$1", lead.agent)
-	}
+	message := func() int { t.Helper(); return f.message(t, lead) }
 	answer := func(turn int) {
 		t.Helper()
 		f.used(t, lead, turn, linkv1.ToolKind_TOOL_KIND_READ, "Read parser.go")

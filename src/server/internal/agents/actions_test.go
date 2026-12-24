@@ -714,10 +714,11 @@ func (f *actionsFixture) removeMachine(t *testing.T, machine string) {
 	t.Helper()
 	f.commands.disconnect(machine)
 	f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
-		if err := f.service.RemoveMachine(ctx, tx, machine); err != nil {
+		// RemoveRunner deletes the record of the machine first.
+		if err := f.registry.Delete(ctx, tx, machine); err != nil {
 			return err
 		}
-		return f.registry.Delete(ctx, tx, machine)
+		return f.service.RemoveMachine(ctx, tx, machine)
 	})
 }
 

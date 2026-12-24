@@ -51,12 +51,14 @@ type Part struct {
 	SubmitReport func(context.Context, *store.Tx, *linkv1.CallToolRequest) (string, error)
 	// ReportRefused keeps the refusal of a report with the open request of the agent's closing report.
 	ReportRefused func(ctx context.Context, tx *store.Tx, requestID string) error
-	// AwaitPlace makes a lead that was refused a place on the machine wait for the next one, and
-	// GotPlace ends that wait.
-	AwaitPlace func(ctx context.Context, tx *store.Tx, machineID, leadID string) error
+	// AwaitPlace makes a lead that was refused a place on a machine wait for the next one, or tells it
+	// at once that the place is free by now. GotPlace ends that wait.
+	AwaitPlace func(ctx context.Context, tx *store.Tx, refusal *agents.WorkerRefusal, leadID string) error
 	GotPlace   func(ctx context.Context, tx *store.Tx, leadID, workerID string) error
-	// Worked records that the agent finished board work or changed the board.
-	Worked func(ctx context.Context, tx *store.Tx, agentID string, turn int64) error
+	// ChangedBoard records that the agent changed the board, and Assigned that a worker got a new
+	// assignment.
+	ChangedBoard func(ctx context.Context, tx *store.Tx, agentID string) error
+	Assigned     func(ctx context.Context, tx *store.Tx, workerID string) error
 	// Stopping says whether a stop of this start of an agent was requested.
 	Stopping func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.

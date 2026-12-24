@@ -262,12 +262,12 @@ func TestToolResults(t *testing.T) {
 	// A lead that finds no place waits for the next one on that machine.
 	workers.startErr = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, Sentence: "Full.", MachineID: "machine-2"}
 	var waits []string
-	f.part.AwaitPlace = func(_ context.Context, _ *store.Tx, machineID, leadID string) error {
-		waits = append(waits, machineID+"/"+leadID)
+	f.part.AwaitPlace = func(_ context.Context, _ *store.Tx, refusal *agents.WorkerRefusal, leadID string) error {
+		waits = append(waits, refusal.MachineID+"/"+leadID)
 		return nil
 	}
 	full, err := f.call(t, toolCall(testStart, callID(8), &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, Task: "Build it.", Harness: "claude"}))
-	if err != nil || !slices.Equal(waits, []string{"machine-2/" + testLead}) || full.GetRefusal().GetSentence() != "Full. A message tells you when an agent there has ended." {
+	if err != nil || !slices.Equal(waits, []string{"machine-2/" + testLead}) || full.GetRefusal().GetSentence() != "Full. A message tells you when a place there is free." {
 		t.Fatalf("start_worker returned %v, %v; want the refusal with the coming message.", full, err)
 	}
 	stops := len(workers.stops)

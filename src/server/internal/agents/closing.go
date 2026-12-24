@@ -3,10 +3,15 @@ package agents
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -148,63 +153,58 @@ func (s *Service) closeAfterReport(ctx context.Context, tx *store.Tx, machineID,
 const repositoryQuiet = 10 * time.Minute
 
 // closeLeads asks each lead whose work is done for its closing report. The lead stays idle after it,
-// because the owner may still write to it. While its machine is away, the lead is not asked.
+// because the owner may still write to it. While its machine is away, the lead is not asked. A
+// project lead that ended before its finished project got a report leaves an interruption.
 func (s *Service) closeLeads(ctx context.Context, now time.Time) error {
 	if s.Closings == nil {
 		return nil
 	}
-	return s.WorkerBoard.CloseLeads(ctx, now.Add(-repositoryQuiet), s.Closings.Owes, func(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
-		machine, err := s.registry.Lock(ctx, tx, machineID)
+	return s.WorkerBoard.CloseLeads(ctx, now.Add(-repositoryQuiet), s.Closings.Owes, func(ctx context.Context, tx *store.Tx, lead board.DoneLead) error {
+		if lead.Finished {
+			if err := s.Closings.Finished(ctx, tx, lead.ID); err != nil {
+				return err
+			}
+		}
+		if state := lead.State; state == "stopped" || state == "failed" {
+			return s.Closings.Ended(ctx, tx, lead.ID, state, false)
+		}
+		machine, err := s.registry.Lock(ctx, tx, lead.Machine)
 		if err != nil {
 			return err
 		}
 		if held, err := s.actionMachineHeld(ctx, tx, machine); err != nil || !held {
 			return err
 		}
-		_, err = s.settleSession(ctx, tx, machineID, agentID, false)
+		_, err = s.settleSession(ctx, tx, lead.Machine, lead.ID, false)
 		return err
 	})
 }
 
-// outputWorked records the work of a tool call that changed, removed or moved a file.
+// reportingTool is in the title that every harness gives a call of the reporting tool.
+const reportingTool = "submit_session_report"
+
+// outputWorked records a tool call that changed, removed or moved a file, or that ran a command. A
+// command counts when it has ended, also with an error, because nobody judges what it changed. It is
+// saved with the tool call, so that it survives an end of the program right after it.
 func (s *Service) outputWorked(ctx context.Context, tx *store.Tx, agentID string, turn int64, item savedOutput) error {
-	if s.Closings == nil || item.toolStatus == nil || linkv1.ToolStatus(*item.toolStatus) != linkv1.ToolStatus_TOOL_STATUS_COMPLETED {
+	if s.Closings == nil || item.toolStatus == nil {
 		return nil
 	}
+	status := linkv1.ToolStatus(*item.toolStatus)
 	switch linkv1.ToolKind(item.toolKind) {
 	case linkv1.ToolKind_TOOL_KIND_EDIT, linkv1.ToolKind_TOOL_KIND_DELETE, linkv1.ToolKind_TOOL_KIND_MOVE:
-		return s.Closings.Worked(ctx, tx, agentID, turn)
-	}
-	return nil
-}
-
-// reportingTool is in the title that every harness gives a call of the reporting tool.
-const reportingTool = "%submit_session_report%"
-
-// turnWorked records what only the end of a turn verifies. The machine saw a file or the commit of
-// the checkout change while the agent ran a command, and no other agent worked in that checkout. Or
-// a worker finished its assignment, as a reviewer does with a verdict in its answer. An answer
-// without any look at the subject is no finished assignment, and neither is a call of the reporting
-// tool.
-func (s *Service) turnWorked(ctx context.Context, tx *store.Tx, report *linkv1.TurnEnded, turn int64) error {
-	if s.Closings == nil {
+		if status != linkv1.ToolStatus_TOOL_STATUS_COMPLETED {
+			return nil
+		}
+	case linkv1.ToolKind_TOOL_KIND_EXECUTE:
+		if status != linkv1.ToolStatus_TOOL_STATUS_COMPLETED && status != linkv1.ToolStatus_TOOL_STATUS_FAILED ||
+			item.toolTitle != nil && strings.Contains(*item.toolTitle, reportingTool) {
+			return nil
+		}
+	default:
 		return nil
 	}
-	var worked bool
-	if err := tx.QueryRow(ctx, `
-SELECT $3 AND EXISTS (SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = $2 AND i.kind = 'tools' AND i.tool_kind IN ($5, $6)
-        AND i.tool_title NOT LIKE $7)
-    AND NOT EXISTS (SELECT 1 FROM agents b WHERE b.id <> a.id AND b.machine_id = a.machine_id AND b.state = 'working'
-        AND (b.branch IS NULL AND b.started_by_agent_id = a.id
-            OR a.branch IS NULL AND (b.id = a.started_by_agent_id OR b.branch IS NULL AND b.started_by_agent_id = a.started_by_agent_id)))
-  OR $4 AND a.role IN ('builder', 'test_writer', 'reviewer')
-    AND EXISTS (SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = $2 AND i.kind = 'agent')
-    AND EXISTS (SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = $2 AND i.kind = 'tools' AND i.tool_title NOT LIKE $7)
-FROM agents a WHERE a.id = $1`, report.AgentId, turn, report.CheckoutChanged, report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED,
-		int32(linkv1.ToolKind_TOOL_KIND_EXECUTE), int32(linkv1.ToolKind_TOOL_KIND_OTHER), reportingTool).Scan(&worked); err != nil || !worked {
-		return err
-	}
-	return s.Closings.Worked(ctx, tx, report.AgentId, turn)
+	return s.Closings.Used(ctx, tx, agentID, turn)
 }
 
 // closingTurn reads the request that the turn asked, and whether the turn held nothing else. A
@@ -362,37 +362,107 @@ UPDATE agents SET resume_mark = 'without_turn' WHERE id = $1 AND session_id IS N
 	if err := s.Closings.Ended(ctx, tx, agentID, state, resumes); err != nil {
 		return err
 	}
-	return s.placeFreed(ctx, tx, agentID)
+	var machineID string
+	if err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID); err != nil {
+		return err
+	}
+	return s.placesFreed(ctx, tx, machineID)
 }
 
-// placeFreed tells each lead that waits for a place on the machine that the agent's place is free.
-// An agent that ended keeps its place while it holds its folder, or while Studio resumes it. Both
-// the machine's limit and the check of a branch count it until then.
-func (s *Service) placeFreed(ctx context.Context, tx *store.Tx, agentID string) error {
+// AwaitPlace makes a lead whose start was refused wait for the machine or for the agent that holds
+// the branch. The refused start released the lock of that machine, so the place may be free by now.
+// The lock is taken again here, and the lead hears at once when it is.
+func (s *Service) AwaitPlace(ctx context.Context, tx *store.Tx, refusal *WorkerRefusal, leadID string) error {
+	_, err := s.registry.TryLock(ctx, tx, refusal.MachineID)
+	if errors.Is(err, machines.ErrNoMachine) {
+		return s.SendNotice(ctx, tx, refusal.MachineID, leadID, leadID, placeGone)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.Closings.AwaitPlace(ctx, tx, refusal.MachineID, refusal.HolderID, leadID); err != nil {
+		return err
+	}
+	return s.placesFreed(ctx, tx, refusal.MachineID)
+}
+
+// placesFreed tells each lead that waits for a place on the machine when that place is free. The
+// caller holds the lock of the machine.
+func (s *Service) placesFreed(ctx context.Context, tx *store.Tx, machineID string) error {
 	if s.Closings == nil {
 		return nil
 	}
-	var machineID, name string
-	var free bool
-	if err := tx.QueryRow(ctx, `
-SELECT machine_id, name, state IN ('stopped', 'failed') AND NOT holds_folder AND resume_mark IS NULL
-FROM agents WHERE id = $1`, agentID).Scan(&machineID, &name, &free); err != nil || !free {
+	machine, err := s.registry.Lock(ctx, tx, machineID)
+	if err != nil {
 		return err
 	}
-	leads, err := s.Closings.Waiting(ctx, tx, machineID, agentID)
+	var facts linkv1.Facts
+	if err := proto.Unmarshal(machine.Facts, &facts); err != nil {
+		return err
+	}
+	// The place of an agent that Studio resumes stays taken.
+	var held uint32
+	if err := tx.QueryRow(ctx, `
+SELECT count(*) FROM agents WHERE machine_id = $1
+    AND (state NOT IN ('failed', 'stopped') OR holds_folder OR resume_mark IS NOT NULL)`, machineID).Scan(&held); err != nil {
+		return err
+	}
+	places, err := s.Closings.FreePlaces(ctx, tx, machineID, held < facts.GetAgentLimit())
+	if err != nil {
+		return err
+	}
+	for _, place := range places {
+		text := machine.Name + " has a free place for an agent."
+		if place.Agent != "" {
+			text = place.Agent + " has ended. Its place is free."
+		}
+		if err := s.SendNotice(ctx, tx, machineID, place.LeadID, place.LeadID, text); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeGone names no machine, because its record is gone by then.
+const placeGone = "The machine without a free place was removed, so no place there becomes free."
+
+// placesGone tells each lead that waits for a place on a removed machine.
+func (s *Service) placesGone(ctx context.Context, tx *store.Tx, machineID string) error {
+	if s.Closings == nil {
+		return nil
+	}
+	leads, err := s.Closings.PlacesGone(ctx, tx, machineID)
 	if err != nil {
 		return err
 	}
 	for _, lead := range leads {
-		var living bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1 AND state NOT IN ('stopped', 'failed'))", lead).Scan(&living); err != nil {
+		if err := s.SendNotice(ctx, tx, machineID, lead, lead, placeGone); err != nil {
 			return err
-		}
-		if living {
-			if err := s.SendNotice(ctx, tx, machineID, lead, lead, name+" has ended. Its place is free."); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
+}
+
+// checkPlaces finds the places that became free in any other way, such as a higher limit of the
+// machine, and those of a lead that was resumed.
+func (s *Service) checkPlaces(ctx context.Context) error {
+	if s.Closings == nil {
+		return nil
+	}
+	var waited []string
+	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) (err error) {
+		waited, err = s.Closings.WaitedMachines(ctx, tx)
+		return err
+	}); err != nil {
+		return err
+	}
+	var failure error
+	for _, machineID := range waited {
+		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			return s.placesFreed(ctx, tx, machineID)
+		}); err != nil {
+			failure = err
+		}
+	}
+	return failure
 }

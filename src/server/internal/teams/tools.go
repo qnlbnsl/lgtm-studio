@@ -130,8 +130,16 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 		if reply, err = p.run(ctx, child, machineID, req); err != nil {
 			return err
 		}
-		if p.Worked != nil && reply.GetResult() != nil && reply.GetRefusal() == nil && changesBoard(req) {
-			return p.Worked(ctx, child, req.GetAgentId(), 0)
+		if reply.GetResult() == nil || reply.GetRefusal() != nil {
+			return nil
+		}
+		if worker := assignedWorker(req, reply); worker != "" && p.Assigned != nil {
+			if err := p.Assigned(ctx, child, worker); err != nil {
+				return err
+			}
+		}
+		if p.ChangedBoard != nil && changesBoard(req) {
+			return p.ChangedBoard(ctx, child, req.GetAgentId())
 		}
 		return nil
 	})
@@ -152,10 +160,10 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 		}
 		sentence := refusal.Sentence
 		if refusal.MachineID != "" && p.AwaitPlace != nil {
-			if err := p.AwaitPlace(ctx, tx, refusal.MachineID, req.GetAgentId()); err != nil {
+			if err := p.AwaitPlace(ctx, tx, refusal, req.GetAgentId()); err != nil {
 				return nil, err
 			}
-			sentence += " A message tells you when an agent there has ended."
+			sentence += " A message tells you when a place there is free."
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
 			Kind: refusal.Kind, Sentence: sentence,
@@ -929,10 +937,22 @@ func boardToolSet(req *linkv1.CallToolRequest) (toolSet, bool) {
 	}
 }
 
-// changesBoard reports whether a successful call is verified work of its caller: it finished a task
-// or a review, or it changed a record of the board, the plan or the design. Reading, starting and
-// messaging agents is no such change, and a call of the reporting tool never is. finish_import takes
-// the lesson of its session itself.
+// assignedWorker returns the worker to which a successful call gave an assignment, or nothing.
+func assignedWorker(req *linkv1.CallToolRequest, reply *linkv1.CallToolResponse) string {
+	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ClaimTask:
+		return req.GetAgentId()
+	case *linkv1.CallToolRequest_AssignTask:
+		return tool.AssignTask.GetWorkerId()
+	case *linkv1.CallToolRequest_StartWorker:
+		return reply.GetStartWorker().GetWorkerId()
+	}
+	return ""
+}
+
+// changesBoard reports whether a successful call changed a record of the board, the plan or the
+// design. Reading, starting and messaging agents is no such change, and a call of the reporting tool
+// never is. finish_import takes the lesson of its session itself.
 func changesBoard(req *linkv1.CallToolRequest) bool {
 	switch req.GetTool().(type) {
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,

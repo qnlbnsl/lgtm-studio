@@ -2,11 +2,10 @@
 ALTER TABLE session_report_settings ADD COLUMN enabled_at timestamptz;
 UPDATE session_report_settings SET enabled_at = CURRENT_TIMESTAMP WHERE enabled;
 
--- The agents with verified work that no closing report answers for yet, and the newest turn of that
--- work. A request for a report takes the work over and removes the row.
+-- The agents that owe a closing report that Studio has not asked for yet. A request for a report
+-- takes the row over and removes it.
 CREATE TABLE session_work (
-    agent_id text PRIMARY KEY,
-    turn bigint NOT NULL
+    agent_id text PRIMARY KEY
 );
 
 -- One row for each request for a closing report, and for each session that closed without one. It
@@ -27,14 +26,16 @@ CREATE TABLE session_closings (
     deadline timestamptz,
     -- True when the agent stops after its request. A lead whose work is done stays idle instead.
     closes boolean NOT NULL DEFAULT false,
+    -- False once the worker has a newer assignment, which owes a report of its own.
+    current boolean NOT NULL DEFAULT true,
     updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX session_closings_open ON session_closings (agent_id) WHERE state IN ('asked', 'interrupted');
 CREATE INDEX session_closings_turn ON session_closings (agent_id, ask_turn);
 CREATE INDEX session_closings_unfiled ON session_closings (updated_at DESC) WHERE state NOT IN ('reported', 'no_lesson');
 
--- The leads that wait for a place on a machine: for the place of one agent, or, with an empty
--- agent, for any place there.
+-- The leads that wait for a place on a machine: until one agent there has ended, or, with an empty
+-- agent, until the machine may run another agent.
 CREATE TABLE session_closing_waits (
     machine_id text NOT NULL,
     agent_id text NOT NULL,

@@ -1131,7 +1131,7 @@ func automaticResumeRefused(err error) bool {
 // harness does not offer stores that as the agent's failure reason, so the owner sees the fixed
 // refusal (issue 272, review M6).
 func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string, refusal error) error {
-	var reason string
+	var reason, machineID string
 	var lastTurn int64
 	var levelReason *string
 	if errors.Is(refusal, selection.ErrLevelNotOffered) {
@@ -1140,7 +1140,7 @@ func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agent
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET resume_mark = NULL, failure_reason = coalesce($2, failure_reason)
 WHERE id = $1 AND resume_mark IS NOT NULL
-RETURNING failure_reason, last_turn`, agentID, levelReason).Scan(&reason, &lastTurn)
+RETURNING failure_reason, last_turn, machine_id`, agentID, levelReason).Scan(&reason, &lastTurn, &machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -1153,7 +1153,7 @@ RETURNING failure_reason, last_turn`, agentID, levelReason).Scan(&reason, &lastT
 	if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
 		return err
 	}
-	if err := s.placeFreed(ctx, tx, agentID); err != nil {
+	if err := s.placesFreed(ctx, tx, machineID); err != nil {
 		return err
 	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
