@@ -30,6 +30,8 @@ type keeperFilter struct {
 	attached        bool
 	screened, taken int
 	screenedSet     bool
+	// foreign holds the secrets of earlier runners that the attached runner did not name in its Attach.
+	foreign map[string]struct{}
 }
 
 // handoff adds the secrets of the keeper's handoff: frame 1 of the runner that starts the keeper.
@@ -50,6 +52,16 @@ func (f *keeperFilter) attach(values [][]byte, continues bool) (continued bool) 
 		f.needs = nil
 	}
 	f.attached = true
+	f.foreign = nil
+	if !continued {
+		f.foreign = make(map[string]struct{})
+		for _, secret := range f.secrets {
+			f.foreign[secret] = struct{}{}
+		}
+		for _, value := range values {
+			delete(f.foreign, string(value))
+		}
+	}
 	f.needs = append(f.needs, f.addFrameLocked(f.lastNeedLocked(), values))
 	return continued
 }

@@ -494,13 +494,13 @@ func TestTestingPoolBellFollowsOwnerRuns(t *testing.T) {
 	testingPoolBrowser(t, f, "bell-clear")
 }
 
-// T18. Three full runs use real test times. The first measures about 40 seconds
+// T18. Three full runs use real test times. The first measures about 37 seconds
 // of test time, and the next two measure over 60 seconds each. They run in parallel.
 func TestTestingPoolProposesAndAcceptsABudget(t *testing.T) {
 	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 4)
-	budget := f.suiteOf("budget", testingPoolItems(16, "2400ms"), nil)
+	budget := f.suiteOf("budget", testingPoolItems(16, "2300ms"), nil)
 	failing := f.suiteOf("broken", map[string][]testingStep{"fail": {{Fail: "No proposed budget for a failed suite."}}}, nil)
 	definition := f.commitSuites(t, budget, failing)
 	agent, start := f.repositoryAgent(t, "Approve the suites without budgets", testingPropose())

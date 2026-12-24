@@ -97,13 +97,8 @@ type keeperLink struct {
 	// guards it. A report names the last frame that the keeper had when it screened its text, so the
 	// client knows which secrets the keeper lacked (issue 1876).
 	frames [][]string
-	// pieces holds the end of each text item and each tool's output, so that a secret split across
-	// pieces is found. full is the end of a text whose item is full, which goes on in a new item.
-	// waiting holds the reports that wait until an open end of a text is known. Only the reader uses
-	// them.
-	pieces  map[keeperPieceKey]keeperPieceEnd
-	full    []keeperSegment
-	waiting []keeperWaiting
+	// pieceGuard screens the pieces of each text together. Only the reader uses it.
+	pieceGuard
 }
 
 func newKeeperLink(conn *keeperConn, attached *keeperv1.Attached, taken uint64) *keeperLink {
@@ -249,6 +244,13 @@ func (k *keeperLink) sendSecrets(secrets []string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.pushFramesLocked(secretChunks(k.unsentLocked(secrets), keeperSecretsRoom))
+}
+
+// shareSecrets gives the keeper the secrets that it lacks before a report that they mask leaves. When
+// this runner stops between two pieces of a secret, the keeper then masks the rest for the next runner.
+func (k *keeperLink) shareSecrets(secrets []string) {
+	k.sendSecrets(secrets)
+	k.conn.flush()
 }
 
 // pushFramesLocked numbers frames of secrets in the order that they travel. k.mu is held.
@@ -859,8 +861,7 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	if waitingReport(report).text != nil || len(link.waiting) > 0 {
 		secrets = r.filterSecrets()
 		if len(link.staleSecrets(report.GetSecretFrames(), secrets)) > 0 {
-			// The keeper gets the secrets that it lacked at once.
-			link.sendSecrets(secrets)
+			link.shareSecrets(secrets)
 		}
 	}
 	return r.takeScreened(l, link, link.screen(report, secrets))
@@ -871,7 +872,9 @@ func (r *Runner) takeWaiting(l *lead, link *keeperLink) bool {
 	if len(link.waiting) == 0 {
 		return true
 	}
-	return r.takeScreened(l, link, link.release(r.filterSecrets(), true))
+	secrets := r.filterSecrets()
+	link.shareSecrets(secrets)
+	return r.takeScreened(l, link, link.release(link.stale(secrets), true))
 }
 
 func (r *Runner) takeScreened(l *lead, link *keeperLink, reports []*keeperv1.Report) bool {

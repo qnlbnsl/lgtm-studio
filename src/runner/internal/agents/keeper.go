@@ -138,17 +138,20 @@ type keeper struct {
 	// screenLengths holds, for each kept piece of text, the length of the filter's list that
 	// screened it (issue 1876).
 	screenLengths map[uint64]int
-	sequence      uint64
-	space         chan struct{}
-	commands      []*keeperv1.TakenCommand
-	byCommand     map[string]*keeperv1.TakenCommand
-	tools         map[string]*keeperWait[*keeperv1.ToolAnswer]
-	toolOrder     []string
-	guidance      *keeperWait[*keeperv1.Instructions]
-	gone          *keeperv1.GroupGone
-	ending        bool
-	acknowledged  bool
-	changed       chan struct{}
+	// left follows the texts of the reports that a runner took, and sent those that the attached runner
+	// got (keeper_resend.go).
+	left, sent   pieceGuard
+	sequence     uint64
+	space        chan struct{}
+	commands     []*keeperv1.TakenCommand
+	byCommand    map[string]*keeperv1.TakenCommand
+	tools        map[string]*keeperWait[*keeperv1.ToolAnswer]
+	toolOrder    []string
+	guidance     *keeperWait[*keeperv1.Instructions]
+	gone         *keeperv1.GroupGone
+	ending       bool
+	acknowledged bool
+	changed      chan struct{}
 
 	// settledAt is the sequence of the last report before each command's outcome. Attached names an
 	// outcome only when the runner took every report up to it.
@@ -513,6 +516,7 @@ func (k *keeper) serve(raw net.Conn) {
 
 	// The inner runner's lock is never taken under the keeper's lock.
 	session, idle, open := k.innerState()
+	k.awaitPrevious()
 	k.mu.Lock()
 	previous := k.conn
 	k.conn = conn
@@ -528,12 +532,8 @@ func (k *keeper) serve(raw net.Conn) {
 		OpenRequests: open,
 	}
 	conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attached{Attached: attached}})
-	for _, report := range k.reports {
-		if length, ok := k.screenLengths[report.GetSequence()]; ok {
-			// The report names the frames of this runner that screened it (issue 1876).
-			report = proto.CloneOf(report)
-			report.SecretFrames = k.filter.framesHeld(length)
-		}
+	k.sent = k.left.clone()
+	for _, report := range k.screenLocked(k.reports...) {
 		conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
 	}
 	for _, id := range k.toolOrder {
@@ -563,6 +563,7 @@ func (k *keeper) serve(raw net.Conn) {
 	go conn.write()
 	defer func() {
 		conn.close()
+		close(conn.read)
 		k.mu.Lock()
 		if k.conn == conn {
 			k.conn = nil
@@ -658,6 +659,7 @@ func (k *keeper) dropReportsLocked(through uint64) {
 	dropped := 0
 	for dropped < len(k.reports) && k.reports[dropped].GetSequence() <= through {
 		k.reportBytes -= proto.Size(k.reports[dropped])
+		k.leftLocked(k.reports[dropped])
 		delete(k.screenLengths, k.reports[dropped].GetSequence())
 		dropped++
 	}
@@ -714,7 +716,9 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	k.reports = append(k.reports, report)
 	k.reportBytes += proto.Size(report)
 	if k.conn != nil {
-		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
+		for _, screened := range k.screenLocked(report) {
+			k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: screened}})
+		}
 	}
 	return k.sequence, nil
 }
@@ -1182,10 +1186,14 @@ type keeperConn struct {
 	wake   chan struct{}
 	closed chan struct{}
 	once   sync.Once
+	// read is closed once the keeper read the last frame of a runner. flushes are closed once every
+	// frame before them was written.
+	read    chan struct{}
+	flushes []chan struct{}
 }
 
 func newKeeperConn(raw net.Conn) *keeperConn {
-	return &keeperConn{raw: raw, wake: make(chan struct{}, 1), closed: make(chan struct{})}
+	return &keeperConn{raw: raw, wake: make(chan struct{}, 1), closed: make(chan struct{}), read: make(chan struct{})}
 }
 
 // push queues one frame. It never blocks.
@@ -1199,13 +1207,32 @@ func (c *keeperConn) push(frame *keeperv1.KeeperFrame) {
 	}
 }
 
+// flush waits until every queued frame was written, or the connection closed.
+func (c *keeperConn) flush() {
+	if c.raw == nil {
+		return
+	}
+	done := make(chan struct{})
+	c.mu.Lock()
+	c.flushes = append(c.flushes, done)
+	c.mu.Unlock()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+	select {
+	case <-done:
+	case <-c.closed:
+	}
+}
+
 // write writes the queued frames until the connection closes.
 func (c *keeperConn) write() {
 	defer c.close()
 	for {
 		c.mu.Lock()
-		frames := c.queue
-		c.queue = nil
+		frames, flushes := c.queue, c.flushes
+		c.queue, c.flushes = nil, nil
 		c.mu.Unlock()
 		for _, frame := range frames {
 			err := writeKeeperFrame(c.raw, frame)
@@ -1218,6 +1245,9 @@ func (c *keeperConn) write() {
 			if err != nil {
 				return
 			}
+		}
+		for _, done := range flushes {
+			close(done)
 		}
 		select {
 		case <-c.wake:

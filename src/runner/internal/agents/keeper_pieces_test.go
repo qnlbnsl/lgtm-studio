@@ -177,6 +177,7 @@ func keeperQueueHolds(link *keeperLink, value string) bool {
 func TestKeeperOpenEnds(t *testing.T) {
 	t.Parallel()
 	secret := "tok3nQ" + strings.Repeat("x7Ab", 8)
+	accented := "it" + "é" + strings.Repeat("y8Bc", 8)
 	turnEnd := func() *keeperv1.Report {
 		return keeperReport(0, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{AgentId: "agent-split"}}})
 	}
@@ -231,13 +232,17 @@ func TestKeeperOpenEnds(t *testing.T) {
 		{"an observation between the pieces", []*keeperv1.Report{text(old, secret[:3])[0], observed(), text(old, secret[:3], secret[3:]+" end")[1]}, 2, sameLengthMark(38) + " end"},
 		{"a full item between the pieces", []*keeperv1.Report{keeperTextPiece(full, 0), keeperTextPiece(full[:maxOutputPiece-3]+secret[:3], maxOutputPiece),
 			inNewItem(keeperTextPiece(secret[3:]+" end", 0))}, 1, full + full[:maxOutputPiece-3] + sameLengthMark(38) + " end"},
+		{"an accented letter that does not fit in the item", []*keeperv1.Report{keeperTextPiece(full, 0), keeperTextPiece(full[:maxOutputPiece-3]+accented[:2], maxOutputPiece),
+			inNewItem(keeperTextPiece(accented[2:]+" end", 0))}, 1, full + full[:maxOutputPiece-3] + sameLengthMark(len(accented)) + " end"},
+		{"a new item before the old one is full", []*keeperv1.Report{keeperTextPiece(full, 0), keeperTextPiece(full[:maxOutputPiece-3]+"it", maxOutputPiece),
+			inNewItem(keeperTextPiece("Next.", 0))}, 1, full + full[:maxOutputPiece-3] + "itNext."},
 		{"a request behind an open end", append(text(old, "a "+secret[:20]), asked()), 1, "a " + sameLengthMark(20)},
 		{"a turn that ends inside", append(text(old, "a "+secret[:20]), turnEnd()), 1, "a " + sameLengthMark(20)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			f := newKeeperPiecesFixture(t, secret)
-			f.link.frames = [][]string{{secret}}
+			f := newKeeperPiecesFixture(t, secret, accented)
+			f.link.frames = [][]string{{secret, accented}}
 			waited := 0
 			for i, report := range test.reports {
 				f.take(t, uint64(i+1), report)
