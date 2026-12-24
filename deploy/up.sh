@@ -99,18 +99,44 @@ reconcile_website_mapping() {
     start_effective_website "$effective" "$original"
 }
 
-# Read only network metadata from the resolved model. Never print the model,
-# which also contains settings such as the website password.
+# Never print the resolved model, which also contains the website password.
 check_stack_routes() {
-    python3 - 3<&0 <<'PYTHON'
+    python3 - "${1:-0}" 3<&0 <<'PYTHON'
 import ipaddress
 import json
 import os
+import re
 import subprocess
 import sys
 
 def read(*command):
     return subprocess.check_output(command, stderr=subprocess.DEVNULL, text=True, timeout=10)
+
+def check_replacement_settings(services):
+    # These settings can pass Compose validation but prevent a full restart.
+    server = services["server"]["environment"]
+    if not 1 <= len((server.get("LGTM_WEB_PASSWORD") or "").encode()) <= 4096:
+        sys.exit("LGTM_WEB_PASSWORD is missing or invalid. The network change was not started.")
+    web = services["web"]
+    origin = web["environment"]["LGTM_WEB_PUBLIC_ORIGIN"]
+    if origin:
+        match = re.fullmatch(r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(?::([1-9][0-9]{0,4}))?", origin)
+        if not match or int(match[2] or 443) > 65535:
+            sys.exit("LGTM_WEB_PUBLIC_ORIGIN must be an HTTPS origin without a path.")
+    counts = []
+    for key in ("LGTM_DISPLAY_PORTS", "LGTM_DISPLAY_PLAIN_PORTS"):
+        if not re.fullmatch(r"[0-9]+(-[0-9]+)?", server[key]):
+            sys.exit(key + " must be a port or port range.")
+        first, _, last = server[key].partition("-")
+        count = int(last or first) - int(first) + 1
+        if not 1 <= count <= 20 or int(first) < 1 or int(last or first) > 65535:
+            sys.exit(key + " must contain between 1 and 20 ports.")
+        counts.append(count)
+    if counts[1] < counts[0]:
+        sys.exit("LGTM_DISPLAY_PLAIN_PORTS must hold at least as many ports as LGTM_DISPLAY_PORTS.")
+    ports = [int(port["published"]) for port in web["ports"]]
+    if len(ports) != len(set(ports)) or any(not 1 <= port <= 65535 for port in ports):
+        sys.exit("The website and display ports must be distinct numbers from 1 to 65535.")
 
 try:
     model = json.load(os.fdopen(3))
@@ -135,12 +161,14 @@ try:
             conflicts.append((network, route))
     replace = False
     bridges = {}
+    existing = {}
     # A Compose restart sees its own connected, local and broadcast routes.
     for line in read("docker", "network", "ls", "--no-trunc", "--filter",
                      "label=com.docker.compose.project=" + model["name"],
                      "--format", "{{.ID}} {{.Name}}").splitlines():
         identifier, name = line.split()
         if name in subnets:
+            existing[identifier] = name
             config = json.loads(read("docker", "network", "inspect", "--format",
                                      "{{json .IPAM.Config}}", identifier))
             actual = [ipaddress.ip_network(entry["Subnet"]) for entry in config]
@@ -155,6 +183,18 @@ try:
             continue
         sys.exit("The stack network range overlaps a host route. Change LGTM_STACK_NETWORK_PREFIX in the stack settings before starting Studio.")
     if replace:
+        if sys.argv[1] == "1":  # --until vault
+            sys.exit("A network change requires a full start. Run deploy/up.sh without --until vault.")
+        check_replacement_settings(model["services"])
+        # Down removes even bridges whose own range did not change. Check
+        # membership by Compose label, never by a container name prefix.
+        for identifier, name in existing.items():
+            members = read("docker", "container", "ls", "--all", "--filter", "network=" + identifier,
+                           "--format", '{{.Names}} {{.Label "com.docker.compose.project"}}')
+            for member in members.splitlines():
+                container, _, project = member.partition(" ")
+                if project != model["name"]:
+                    sys.exit(f"Container {container} outside the project is attached to network {name}. Disconnect it before retrying.")
         print("replace")
 except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
     sys.exit("Studio could not check the stack network range. Check LGTM_STACK_NETWORK_PREFIX, Docker and the ip command.")
@@ -327,7 +367,7 @@ if [[ $web_ports_equal == true ]]; then
 fi
 
 network_plan() {
-    compose config --format json 2>/dev/null | check_stack_routes
+    compose config --format json 2>/dev/null | check_stack_routes "$until_vault"
 }
 
 # Refuse an invalid range before creating state. A concurrent start may
@@ -398,8 +438,7 @@ start_vault() {
 build_images() {
     local revision
     revision=$(git -C "$here/.." rev-parse HEAD 2>/dev/null) || revision=${LGTM_BUILD_REVISION:-dev}
-    LGTM_BUILD_REVISION=${revision:0:12} compose -f "$here/compose.build.yaml" build server web editor review-browser &&
-        check_server_image "$(compose config --format json | jq -r .services.server.image)"
+    LGTM_BUILD_REVISION=${revision:0:12} compose -f "$here/compose.build.yaml" build server web editor review-browser
 }
 
 # An image without the runner files would start a server that offers no installer.
@@ -411,16 +450,29 @@ check_server_image() {
     return 1
 }
 
-# Without a build, the four local images must already exist on this computer.
-check_images() {
-    local image
-    for image in $(compose config --format json | jq -r '.services.server.image, .services.web.image, .services.editor.image, .services["review-browser"].image'); do
+prepare_images() {
+    local image images server_image
+    if ((!no_build)); then
+        build_images
+        if [[ $plan != replace ]]; then
+            server_image=$(compose config --format json | jq -er .services.server.image)
+            check_server_image "$server_image"
+            return
+        fi
+        # Normally the database and vault fetch missing images on startup.
+        # Finish those downloads while the old stack is still serving.
+        compose pull --policy missing postgres openbao
+    fi
+    images=$(compose config --format json | jq -er --arg plan "$plan" '
+        .services | .server.image, .web.image, .editor.image, .["review-browser"].image,
+        (if $plan == "replace" then .postgres.image, .openbao.image else empty end)')
+    while IFS= read -r image; do
         if ! docker image inspect "$image" >/dev/null 2>&1; then
-            printf 'The image %s is missing; build it before a start with --no-build.\n' "$image" >&2
+            printf 'The image %s is missing. Run deploy/up.sh without --no-build.\n' "$image" >&2
             return 1
         fi
-    done
-    check_server_image "$(compose config --format json | jq -r .services.server.image)"
+    done <<<"$images"
+    check_server_image "${images%%$'\n'*}"
 }
 
 start_editor() {
@@ -493,15 +545,28 @@ phase() {
     printf 'phase %s done\n' "$name"
 }
 
-# A database-only recreate cannot detach the server and vault from an old
-# bridge. Use the installed unit's stop order and keep all named volumes.
+no_build_flags=()
+if ((no_build)); then
+    no_build_flags=(--no-build --pull never)
+fi
 if [[ $plan == replace ]]; then
-    compose --profile website-port down
-    # Compose may report success even when an endpoint kept a network alive.
-    plan=$(network_plan)
-    if [[ $plan == replace ]]; then
-        printf '%s\n' 'An old stack network is still in use. Release its remaining endpoints and retry this command.' >&2
+    if ! website_start_credential || ! grep -qxE '[0-9a-f]{64}' "$LGTM_WEBSITE_ADMIN_FILE" ||
+        [[ $(wc -c <"$LGTM_WEBSITE_ADMIN_FILE") != 64 ]]; then
+        printf '%s\n' 'The private website deployment credential is missing or invalid.' >&2
         exit 1
+    fi
+    phase images prepare_images
+    # A container may have joined a bridge during the build. Recheck under
+    # the lock immediately before the volume-preserving project shutdown.
+    current=$(network_plan)
+    if [[ $current == replace ]]; then
+        compose --profile website-port down
+        # Compose can report success even if a network remains busy.
+        current=$(network_plan)
+        if [[ $current == replace ]]; then
+            printf '%s\n' 'An old stack network is still in use. Release its remaining endpoints and retry this command.' >&2
+            exit 1
+        fi
     fi
 fi
 phase database prepare_database
@@ -512,12 +577,8 @@ if ((until_vault)); then
     printf '%s\n' 'postgres and openbao are healthy'
     exit 0
 fi
-no_build_flags=()
-if ((no_build)); then
-    no_build_flags=(--no-build --pull never)
-    phase images check_images
-else
-    phase images build_images
+if [[ $plan != replace ]]; then
+    phase images prepare_images
 fi
 phase editor start_editor
 phase server start_server

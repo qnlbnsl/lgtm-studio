@@ -173,6 +173,10 @@ PostgreSQL and OpenBao. The launcher prints `postgres and openbao are healthy`
 when both services are ready. OpenBao reads the same seal key on subsequent
 launches.
 
+If an existing network needs replacement, `--until vault` refuses the start
+before making changes. Run a full start with the same project and settings
+so that the website also comes back.
+
 The Compose project defaults to `lgtm` and the state directory defaults to
 `deploy/.state`. To use a separate installation, set `COMPOSE_PROJECT_NAME`
 and set `LGTM_STACK_STATE_DIR` to an absolute path. Use the same settings
@@ -257,7 +261,15 @@ If another route overlaps, choose an unused prefix in the settings file.
 The first start after this update can replace networks that Docker assigned automatically.
 A prefix change can also require replacement.
 Before starting PostgreSQL, the launcher compares the project's existing subnets with the resolved Compose settings.
-If they differ, the website goes offline while Compose removes the project's containers and networks and starts the stack again.
+If they differ, a full start checks the settings and prepares the images while the old stack still serves.
+It builds the local images and fetches missing PostgreSQL and OpenBao images.
+With `--no-build`, all six images must already be available locally.
+A failed build, download or image check leaves the running stack up.
+
+The launcher checks every project bridge before preparing the images and again just before shutdown.
+If a container outside the project is attached, the launcher stops and names the container and network.
+Move that container off the network before retrying.
+After these checks pass, the website goes offline while Compose removes the project's containers and networks and starts the stack again.
 The database volume and the state folder are kept.
 If the change is interrupted, run the same start command again with the same project and settings.
 The installed service uses the same launcher.
@@ -321,8 +333,9 @@ root.
 deploy/up.sh
 ```
 
-The launcher prints a start line and a done line for each phase. The phases
-are `database`, `seal`, `vault`, `images`, `server`, `web`, and `ready`.
+The launcher prints a start line and a done line for each phase. The usual order
+is `database`, `seal`, `vault`, `images`, `editor`, `server`, `web`, and `ready`.
+When networks need replacement, the `images` phase runs once, before shutdown.
 After startup it prints `postgres and openbao are healthy`. It then prints
 the HTTPS address, the path to the copied root certificate, and the HTTP
 address.
@@ -707,6 +720,10 @@ to apply the change. The change ends all existing sessions. Sign in
 again with the replacement password.
 
 ## Remove the password
+
+Complete any network replacement with a valid password first.
+If a network change is pending, a start without a password leaves the old
+server running and its sessions active.
 
 Delete `LGTM_WEB_PASSWORD` from `deploy/.env` and run
 `unset LGTM_WEB_PASSWORD` in the shell. Run `deploy/up.sh` again. The
