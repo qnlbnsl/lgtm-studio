@@ -25,7 +25,7 @@ import { usageOffered } from './server/usage';
 import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
 } from './server/agent-actions';
-import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
+import { agentActionFailure, agentActionUnresolved, projectCreationFailure } from './server/agent-copy';
 import { currentMachine, projectReady, retainedAgent } from './server/agent-records';
 import { interactiveSupportText, leadRunMode } from './server/interactive';
 import { useHarnessSettings } from './server/harness-settings';
@@ -392,11 +392,11 @@ function RealNewProject({ s, d }: DialogProps) {
   };
   useLayoutEffect(finishJoin);
 
-  const failed = (error: unknown, drop: () => void) => {
+  const failed = (error: unknown, drop: () => void, text = agentActionFailure) => {
     if (!scope || server.expireSession(scope, error)) return;
     setProgress(null);
     if (!agentActionUnresolved(error)) drop();
-    setFeedback(agentActionFailure(error));
+    setFeedback(text(error));
   };
   const sendProject = async (stage: ProjectStage) => {
     if (!scope) return;
@@ -418,7 +418,7 @@ function RealNewProject({ s, d }: DialogProps) {
       setProgress({ phase: 'joining', stage: accepted });
       finishJoin();
     } catch (error) {
-      if (current()) failed(error, () => { if (project.current === stage) project.current = null; });
+      if (current()) failed(error, () => { if (project.current === stage) project.current = null; }, projectCreationFailure);
     }
   };
   const sendRepository = async (stage: RepositoryStage, submission: CreationForm) => {

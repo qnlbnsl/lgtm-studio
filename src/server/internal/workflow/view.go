@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -29,7 +30,9 @@ var stepStates = map[string]webv1.WorkflowStepState{
 func (a attempt) shown() (state webv1.WorkflowStepState, agent, result string) {
 	switch {
 	case a.deserted():
-		return webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED, a.agent, "The agent " + a.agentState + " before it returned a result."
+		return webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED, a.agent, strings.TrimSpace("The agent " + a.agentState + " before it returned a result. " + a.result)
+	case a.state == "working":
+		return webv1.WorkflowStepState_WORKFLOW_STEP_STATE_WORKING, a.agent, ""
 	case a.state == "void":
 		return webv1.WorkflowStepState_WORKFLOW_STEP_STATE_WAITING, "", ""
 	}

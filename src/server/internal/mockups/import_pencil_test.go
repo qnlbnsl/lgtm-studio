@@ -21,11 +21,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestImportOpenPencil(t *testing.T) {
 	t.Parallel()
-	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()))
+	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()))
 }
 
 func TestSQLiteImportOpenPencil(t *testing.T) {
@@ -35,7 +36,7 @@ func TestSQLiteImportOpenPencil(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkImportOpenPencil(t, db)

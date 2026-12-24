@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -263,6 +265,19 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 	if lead.holdsFolder {
 		return 0, errResumeCleaningUp
+	}
+	if s.Workflows != nil {
+		// Another workflow can have given the agent a place that permits less, or more, than its last one.
+		fits, err := workflow.FitLevel(ctx, tx, agentID, lead.permission)
+		if err != nil {
+			return 0, workflowRefusal(err)
+		}
+		if fits != lead.permission {
+			if _, err := tx.Exec(ctx, "UPDATE agents SET permission_level = $2 WHERE id = $1", agentID, int32(fits)); err != nil {
+				return 0, err
+			}
+			lead.permission = fits
+		}
 	}
 
 	var importReport string
@@ -857,6 +872,9 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 			return 0, err
 		}
 	}
+	if err := s.noteAtStep(ctx, tx, agentID, ""); err != nil {
+		return 0, err
+	}
 	// The messages that wait for the account's reset stay held, and they move with their files
 	// to the new start, whose release at the reset sends them. Issue 134, review round 1.
 	if !handoff {
@@ -1070,8 +1088,8 @@ func (s *Service) resumeMarkedAgents(ctx context.Context, tx *store.Tx, machineI
 // The caller's write holds the machine's lock. An automatic resume follows the rules of
 // ResumeAgent. While the start gate is closed, every mark stays for a later write, and so does the
 // mark of an agent that waits for a check of its sign-in, which mayCheck may ask for (issue 2577).
-// A refused resume leaves the agent failed with its loss marked, as sprint 9 does. The agents whose
-// renewal waits for its new start follow the marked ones.
+// A resume that fails leaves its own agent failed with its loss marked, as sprint 9 does, and the
+// others go on. The agents whose renewal waits for its new start follow the marked ones.
 func (s *Service) startWaitingAgents(ctx context.Context, tx *store.Tx, machineID string, mayCheck bool) error {
 	if s.commands == nil {
 		return nil
@@ -1121,7 +1139,7 @@ ORDER BY role <> 'lead', id`, machineID)
 			// The start gate is closed for the whole machine, so every mark waits.
 			_, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume")
 			return err
-		case automaticResumeRefused(err):
+		case failsAlone(ctx, err):
 			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}
@@ -1142,9 +1160,35 @@ ORDER BY role <> 'lead', id`, machineID)
 	return s.startWaitingRenewals(ctx, tx, machineID, mayCheck)
 }
 
-// automaticResumeRefused reports whether an error refuses an automatic resume, as it would refuse
-// the owner's Resume, rather than fail the write.
+// failsAlone reports whether an error of one agent's start ends only that start. One agent never stops
+// the starts of the others, also when its error is unexpected. The write as a whole fails only when it
+// was cancelled or when the database asks to do it again.
+func failsAlone(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() == nil && !store.Retryable(err)
+}
+
+// whyNotStarted returns the sentence that tells the owner why LGTM Studio did not start an agent again
+// by itself. The log keeps an unexpected error.
+func whyNotStarted(ctx context.Context, err error) string {
+	var refusal *WorkerRefusal
+	var rule *board.Refusal
+	switch {
+	case errors.As(err, &refusal):
+		return refusal.Sentence
+	case errors.As(err, &rule):
+		return rule.Sentence
+	case automaticResumeRefused(err):
+		return err.Error()
+	}
+	slog.ErrorContext(ctx, "An agent did not start again.", "error", err)
+	return "Studio could not start the agent again because of an unexpected error."
+}
+
+// automaticResumeRefused reports whether an error is a refusal that the owner's Resume gives too.
 func automaticResumeRefused(err error) bool {
+	if publicRefusal(err) != nil {
+		return true
+	}
 	for _, refusal := range []error{
 		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChatPromoting, errChoiceUnavailable,
 		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived, board.ErrImportArchived,
@@ -1161,7 +1205,8 @@ func automaticResumeRefused(err error) bool {
 
 // refuseAutomaticResume clears the mark of an agent whose automatic resume was refused. The agent
 // stays failed with its loss marked, so the bell names it. Its waiting messages are marked as not
-// delivered, and its lead hears of its end, as in sprint 9. A resume refused for a level that the
+// delivered, and its lead hears of its end, as in sprint 9. Its thread and its step name the refusal.
+// A resume refused for a level that the
 // harness does not offer stores that as the agent's failure reason, so the owner sees the fixed
 // refusal (issue 272, review M6).
 func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string, refusal error) error {
@@ -1193,7 +1238,27 @@ RETURNING failure_reason, last_turn, machine_id`, agentID, levelReason).Scan(&re
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
 		return err
 	}
+	if err := s.noteNotStarted(ctx, tx, agentID, lastTurn, refusal); err != nil {
+		return err
+	}
 	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: lastTurn, State: "failed", FailureReason: reason})
+}
+
+// noteNotStarted shows the owner why a failed agent did not start again, in its thread and at its step.
+func (s *Service) noteNotStarted(ctx context.Context, tx *store.Tx, agentID string, turn int64, refusal error) error {
+	why := truncateSubject(whyNotStarted(ctx, refusal))
+	if err := appendLeadNoteWithSubject(ctx, tx, agentID, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, why, link.UseFeedRefresh(ctx)); err != nil {
+		return err
+	}
+	return s.noteAtStep(ctx, tx, agentID, why)
+}
+
+// noteAtStep shows at an agent's step why the agent did not start again. An empty text takes it back.
+func (s *Service) noteAtStep(ctx context.Context, tx *store.Tx, agentID, why string) error {
+	if s.Workflows == nil {
+		return nil
+	}
+	return s.Workflows.NoteStart(ctx, tx, agentID, why)
 }
 
 // composeResumeInstructions composes the instructions of the agent's role again, from the files

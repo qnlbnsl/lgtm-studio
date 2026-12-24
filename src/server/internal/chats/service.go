@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 //go:embed migrations/*.sql
@@ -81,6 +82,10 @@ func publicError(err error) error {
 	case errUnavailable:
 		return connect.NewError(connect.CodeUnavailable, err)
 	}
+	var public *connect.Error
+	if errors.As(err, &public) {
+		return public
+	}
 	if mapped := publicerr.Of(err); mapped != nil {
 		return mapped
 	}
@@ -107,6 +112,9 @@ func (s *Service) write(ctx context.Context, header http.Header, procedure strin
 			// A collaborator may return a public refusal with a more specific code.
 			// Keep that code across the store's sanitization of the rollback.
 			if errors.As(err, &refusal) {
+				return nil, errUnavailable
+			}
+			if refusal = workflow.Public(err); refusal != nil {
 				return nil, errUnavailable
 			}
 			return nil, err

@@ -43,7 +43,17 @@ The run must be open, and the agent's own attempt of its step must be the one th
 An agent whose step or run is over can only save its session report and its handoff.
 The label of a profile grants nothing.
 A grant that the owner restricts for an agent applies on top of the workflow, and can only take away.
+
+The level that the owner chooses for a project is the most that an agent of its run gets.
+Each agent works at the lower one of that level and the level that its profile permits.
 An agent whose profile may not change files stays at the level "Read only", and the menu offers no higher one.
+The later agents of the run, and the helpers of such an agent, can still get the owner's level.
+A project at the level "Read only" is refused when one of its steps must change files.
+
+An agent whose profile may not read the repository works in an empty folder of its own.
+Its result reaches the later steps, and they start from the newest work in the project's own folder.
+It can start helpers that read the repository, and each of them gets a checkout of the project's folder.
+A workflow for a repository cannot begin with such an agent.
 
 A revocation ends the authority of a version at once and stops the agents that work under it.
 Their branches and checkouts stay.
@@ -60,6 +70,10 @@ The first start of a new project waits in the same way.
 A start that waits for one machine does not hold back a start on another machine.
 Archiving a project ends all of its waiting starts.
 When a run ends, the server stops its idle agents, so their places are free.
+The server also stops the idle agent of a finished step, and its branch and checkout stay.
+The lead of the project is stopped only when the next step waits for a place on the full machine.
+A new agent then does the next step, also when the workflow gives both steps to the same place.
+The lead of a workflow with phases is never stopped for a place.
 
 ## A step that its agent cannot do
 
@@ -73,3 +87,10 @@ The message names the step, the profile, the missing action, its target and who 
 The owner can begin a step again when it is blocked, or when its agent ended without a result.
 A refused result also takes back every later step that was built on it, and their waiting decisions.
 A result or a decision that belongs to an earlier attempt is refused.
+
+## An agent that the server cannot start again
+
+The server starts agents again after a restart of the machine, a crash, a new sign-in and a change of the run mode.
+It checks the step of each agent again before that start.
+An agent that is refused stays failed or stopped, and the reason is shown in its thread and at its step.
+The other agents of the machine start as usual.

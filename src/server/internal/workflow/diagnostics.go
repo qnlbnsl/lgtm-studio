@@ -116,13 +116,19 @@ func startProblem(ctx context.Context, q Querier, r run, stepID, place, machine,
 
 // Available is what a project offers to the actions that the parts of its workflow name.
 type Available struct {
+	// NoRepository is true for a project without a repository, which has nothing of the below.
+	NoRepository bool
 	// Map is true when the owner shares the architecture map with the project's agents.
 	Map bool
 	// Actions are the names and paths of the repository's actions. It is nil until Studio read them.
 	Actions map[string]bool
 	// Suites are the suites of the repository's test definition. It is nil without a definition.
 	Suites map[string]bool
+	// ReadOnly is true for a start at the read-only level.
+	ReadOnly bool
 }
+
+const readOnlyStart = "this start is at the read-only level. The owner can choose a higher permission level for the project and for new agents."
 
 const (
 	resolverRepository = "someone who can change the repository"
@@ -131,7 +137,14 @@ const (
 
 // lacks returns why a project does not offer an action now, and who can change that, or empty texts.
 func (p *Available) lacks(permission, target string) (what, resolver string) {
+	if missing := map[string]string{agentactions.MapRead: "architecture map", agentactions.ActionsRun: "actions", agentactions.TestsRun: "tests"}[permission]; missing != "" && p.NoRepository {
+		return "a project without a repository has no " + missing + ". The owner can start the project with a repository, or choose another workflow.", resolverOwner
+	}
 	switch permission {
+	case agentactions.RepositoryWrite:
+		if p.ReadOnly {
+			return readOnlyStart, resolverOwner
+		}
 	case agentactions.MapRead:
 		if !p.Map {
 			return "the project does not share its architecture map with agents. The owner can share the map in the repository's settings.", resolverOwner
@@ -226,6 +239,10 @@ func Diagnose(w *webv1.Workflow, profiles map[string]*webv1.AgentProfile, projec
 // another part keeps the owner's consent.
 func available(ctx context.Context, q RowsQuerier, projectID string, sharesMap bool) (*Available, error) {
 	p := &Available{Map: sharesMap}
+	if err := q.QueryRow(ctx, "SELECT coalesce((SELECT r.scratch FROM projects p JOIN repositories r ON r.id = p.repository_id WHERE p.id = $1), false)",
+		projectID).Scan(&p.NoRepository); err != nil || p.NoRepository {
+		return p, err
+	}
 	var listed bool
 	if err := q.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM projects p JOIN action_listings l ON l.scope IN ('project:' || p.id, 'repository:' || p.repository_id) WHERE p.id = $1)`,
@@ -276,7 +293,7 @@ LEFT JOIN test_repository_presets r ON r.repository_id = p.repository_id WHERE p
 // checkPart refuses the work of an agent on a step, or on the phase of a sprint or a project, when
 // its start does not offer an action of that part. An empty identifier checks nothing. It runs before
 // every start, the first one and a resume.
-func (a *Assignment) checkPart(ctx context.Context, q RowsQuerier, id string, sharesMap bool) error {
+func (a *Assignment) checkPart(ctx context.Context, q RowsQuerier, id string, sharesMap, readOnly bool) error {
 	if a == nil || a.RunID == "" || id == "" {
 		return nil
 	}
@@ -288,6 +305,7 @@ func (a *Assignment) checkPart(ctx context.Context, q RowsQuerier, id string, sh
 		if err != nil {
 			return err
 		}
+		project.ReadOnly = readOnly
 		if problems := diagnose(a.run.workflow, part, a.Profile, project); len(problems) > 0 {
 			refusal := &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, Sentence: problems[0].GetSentence()}
 			refusal.Passes = problems[0].GetResolver() == resolverMachine
@@ -299,7 +317,7 @@ func (a *Assignment) checkPart(ctx context.Context, q RowsQuerier, id string, sh
 
 // checkNow checks the part of the workflow that the agent is on: its own step, the phase of the
 // sprint, or the phase of the project.
-func (a *Assignment) checkNow(ctx context.Context, q RowsQuerier, sprintID string, sharesMap bool) error {
+func (a *Assignment) checkNow(ctx context.Context, q RowsQuerier, sprintID string, sharesMap, readOnly bool) error {
 	if err := a.Current(); err != nil {
 		return err
 	}
@@ -314,5 +332,21 @@ SELECT coalesce((SELECT phase_id FROM sprints WHERE id = $1), (SELECT phase_id F
 			return err
 		}
 	}
-	return a.checkPart(ctx, q, id, sharesMap)
+	return a.checkPart(ctx, q, id, sharesMap, readOnly)
+}
+
+// CheckLevel refuses a workflow for a project whose level does not let a step do what the step
+// requires. The level that the owner chooses for a project is the most that an agent of its run gets.
+func CheckLevel(ctx context.Context, q Querier, projectID string, level webv1.PermissionLevel) error {
+	r, found, err := newestRun(ctx, q, projectID)
+	if err != nil || !found || level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		return err
+	}
+	for _, part := range works(r.workflow) {
+		if slices.ContainsFunc(part.requires, func(r *webv1.WorkflowRequirement) bool { return r.GetAction() == agentactions.RepositoryWrite }) {
+			return notAssigned("The step " + part.name + " cannot begin: it needs " + agentactions.RepositoryWrite +
+				", and the level of the project is read-only. The owner can choose a higher level, or another workflow.")
+		}
+	}
+	return nil
 }

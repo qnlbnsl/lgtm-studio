@@ -148,6 +148,13 @@ export function agentActionFailure(error: unknown): string {
   return noAnswer;
 }
 
+/** The server names what a new project lacks, such as the step, the profile, the action and the remedy. */
+export function projectCreationFailure(error: unknown): string {
+  const named = error instanceof ConnectError && error.code === Code.FailedPrecondition && error.rawMessage;
+  const text = agentActionFailure(error);
+  return named && text === refused ? named : text;
+}
+
 /** True when the failure leaves the outcome open, so the same request may be sent again under its key. */
 export function agentActionUnresolved(error: unknown): boolean {
   const text = agentActionFailure(error);

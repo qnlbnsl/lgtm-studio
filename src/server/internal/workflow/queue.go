@@ -253,10 +253,16 @@ func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowS
 	return "", nil
 }
 
-// stepBranches returns the branch of the newest agent of each step of a run.
+// InPrivateFolder is true for the agent a that works in an empty folder of its own. The folder is
+// another Git repository than the project's folder, so no other agent can start from its branch.
+const InPrivateFolder = `EXISTS (SELECT 1 FROM repository_folders f JOIN repositories r ON r.id = f.repository_id JOIN projects p ON p.id = a.project_id
+    WHERE f.id = a.checkout_folder_id AND r.scratch AND f.id <> p.folder_id)`
+
+// stepBranches returns the branch of the newest agent of each step of a run. An agent in a private
+// folder has none that another agent can use.
 func stepBranches(ctx context.Context, q RowsQuerier, runID string) (map[string]string, error) {
 	rows, err := q.Query(ctx, `SELECT s.step_id, a.branch FROM workflow_run_steps s JOIN agents a ON a.id = s.agent_id
-WHERE s.run_id = $1 AND a.branch IS NOT NULL ORDER BY s.attempt`, runID)
+WHERE s.run_id = $1 AND a.branch IS NOT NULL AND NOT `+InPrivateFolder+` ORDER BY s.attempt`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -272,17 +278,23 @@ WHERE s.run_id = $1 AND a.branch IS NOT NULL ORDER BY s.attempt`, runID)
 	return list, rows.Err()
 }
 
+// MachineFull is the reason of a start that waits for a place on its machine.
+const MachineFull = "The machine already runs as many agents as its limit allows."
+
 // Finished returns the idle agents of steps whose work in a run is over. The server stops them, so
-// their places on the machine are free. The project's lead stays until the run ended, because its
-// checkout serves the later steps. An agent that the owner started again after the end stays for the
-// owner.
+// their places on the machine are free. The project's lead stays while the run goes on, because the
+// owner talks to it and the later steps use its checkout. It goes too when a start of its run waits for
+// a place on its machine, because nothing else would free the place. The lead of a workflow with phases
+// has no step and stays. An agent that the owner started again after the end stays for the owner.
 func Finished(ctx context.Context, q RowsQuerier) ([]string, error) {
 	rows, err := q.Query(ctx, `
 SELECT a.id FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id JOIN workflow_runs r ON r.id = w.run_id
     JOIN projects p ON p.id = r.project_id
-WHERE a.state = 'idle' AND w.step_id <> '' AND (r.state <> 'open' AND a.created_at <= r.ended_at OR p.lead_agent_id <> a.id AND EXISTS (
-    SELECT 1 FROM workflow_run_steps s WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed', 'void')))
-ORDER BY a.id`)
+WHERE a.state = 'idle' AND w.step_id <> '' AND (r.state <> 'open' AND a.created_at <= r.ended_at OR EXISTS (
+    SELECT 1 FROM workflow_run_steps s WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed', 'void')
+) AND (p.lead_agent_id <> a.id OR EXISTS (
+    SELECT 1 FROM workflow_queued_starts q WHERE q.run_id = w.run_id AND q.machine_id = a.machine_id AND q.state = 'waiting' AND q.reason = $1)))
+ORDER BY a.id`, MachineFull)
 	if err != nil {
 		return nil, err
 	}

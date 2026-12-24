@@ -721,8 +721,23 @@ FROM projects WHERE id = $1 FOR UPDATE`, projectID).Scan(&repositoryID, &leadID,
 			return err
 		}
 	}
-	_, _, err = s.AssignFirst(ctx, tx, projectID, leadID)
-	return err
+	a, _, err := s.AssignFirst(ctx, tx, projectID, leadID)
+	if err != nil {
+		return err
+	}
+	// The lead goes on in the project's folder at the level that the owner gave it.
+	var private bool
+	var level webv1.PermissionLevel
+	if err := tx.QueryRow(ctx, "SELECT r.scratch, "+PassedLevel("a")+" FROM agents a JOIN repositories r ON r.id = $2 WHERE a.id = $1",
+		leadID, repositoryID).Scan(&private, &level); err != nil {
+		return err
+	}
+	if !private {
+		if err := a.startedPlace().checkReads(); err != nil {
+			return err
+		}
+	}
+	return CheckLevel(ctx, tx, projectID, level)
 }
 
 // DecideStep is the owner's decision of a step.

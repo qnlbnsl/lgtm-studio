@@ -67,7 +67,7 @@ func (s *Service) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatI
 		Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: req.GetText(), RunnerId: req.GetRunnerId(), Harness: req.GetHarness(),
 		SignInId: req.GetSignInId(), ModelId: req.GetModelId(), EffortId: req.GetEffortId(),
 	}
-	return s.startChat(ctx, tx, chatID, start, "", true)
+	return ownSentence(s.startChat(ctx, tx, chatID, start, "", true))
 }
 
 // SendArchitectureMessage adds a message to the dedicated Architecture agent as the person would

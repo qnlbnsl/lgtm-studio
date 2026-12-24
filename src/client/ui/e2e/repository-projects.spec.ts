@@ -246,6 +246,22 @@ projectsTest('New project leaves the merge target out when the field is empty', 
   expect(peer.createProject.calls[0]!.body.mergeTarget, 'An empty field means the main branch.').toBeUndefined();
 });
 
+projectsTest('New project shows why the first step cannot begin, and who can change it', async ({ page, peer }) => {
+  await open(page, peer, '/projects', [], []);
+  await page.getByRole('button', { name: 'New project', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'New project' });
+  await dialog.getByLabel('Goal', exact).fill('Write a report.');
+  await expect(dialog.getByRole('button', { name: `${claude.signIn.name} (Account)`, ...exact })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
+  await expect.poll(() => peer.createProject.calls.length).toBe(1);
+  const sentence = 'The step Read the map cannot begin: the profile Map reader needs map_find for project, and a project without a repository has no architecture map. The owner can start the project with a repository, or choose another workflow.';
+  peer.createProject.calls[0]!.refuse(new ConnectError(sentence, Code.FailedPrecondition));
+  await expect(dialog.getByText(sentence, exact)).toBeVisible();
+  await expect(dialog.getByText('The server refused the request.', exact)).toHaveCount(0);
+  const inside = await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth);
+  expect(inside, 'The sentence stays inside the dialog.').toBe(true);
+});
+
 projectsTest('New project without a repository asks for one writer and names no repository', async ({ page, peer }) => {
   await open(page, peer, '/projects', [], []);
   await page.getByRole('button', { name: 'New project', ...exact }).click();
