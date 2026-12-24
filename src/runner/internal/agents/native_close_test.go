@@ -48,6 +48,15 @@ func TestStopOfAChangeKeepsTheCheckout(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(path, "cache")); err != nil || string(data) != "kept" {
 		t.Fatal("the stop of a change lost the worktree's ignored file")
 	}
+
+	// A later stop of the same start that does not keep the checkout gives it back.
+	f.admit(t, &linkv1.Command{Id: "stop-later", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+		AgentId: "worker-1", StartId: "start-1",
+	}}}, nil).require(t, runnerDone)
+	if !f.ended(t, "worker-1", "start-1", runnerRun, runnerStop).GetWorktreeRemoved() {
+		t.Fatal("the later stop did not give the worktree back")
+	}
+	requireFolder(t, path, false)
 }
 
 // TestCloseWhenIdleWaitsForTheIdleProgram checks rule 4 on the runner: CloseWhenIdle refuses a

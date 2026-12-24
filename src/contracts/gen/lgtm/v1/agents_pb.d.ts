@@ -3000,7 +3000,8 @@ export declare const AgentService: GenService<{
    * "The agent's earlier start is still being cleaned up." A folder held by another lead returns
    * `failed_precondition` with "Another agent holds the folder." A harness whose latest
    * description on the machine does not say signed in returns `failed_precondition` with
-   * "The harness is not signed in on the machine."
+   * "The harness is not signed in on the machine." A machine without a free place returns
+   * `failed_precondition` with "The machine has reached its agent limit."
    * From stage 1, an agent of an archived project returns `failed_precondition`.
    * From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
    * its machine and after a new runner program could not keep it. An agent that was working then

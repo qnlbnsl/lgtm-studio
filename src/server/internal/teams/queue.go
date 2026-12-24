@@ -137,7 +137,7 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 	}
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		if finished, err = workflow.Finished(ctx, tx); err != nil {
+		if finished, err = workflow.Finished(ctx, tx, "", ""); err != nil {
 			return err
 		}
 		if revoked, err = workflow.RevokedAgents(ctx, tx); err != nil {
@@ -150,7 +150,10 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 	}
 	var failed error
 	for _, id := range finished {
-		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return service.StopFinished(ctx, tx, id) }); err != nil {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := service.StopFinished(ctx, tx, id)
+			return err
+		}); err != nil {
 			failed = err
 		}
 	}
@@ -214,7 +217,13 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 	var full *agents.NoPlace
 	switch {
 	case errors.As(err, &full):
-		return full.Reason, p.workflows.KeepWaiting(ctx, tx, w, full.Reason)
+		reason := full.Reason
+		if reason == workflow.MachineFull {
+			if reason, err = service.MakeRoom(ctx, tx, w.RunID, w.MachineID); err != nil {
+				return "", err
+			}
+		}
+		return reason, p.workflows.KeepWaiting(ctx, tx, w, reason)
 	case errors.Is(err, link.ErrAgentStartsNotReady):
 		const later = "The machine is not ready for a start."
 		return later, p.workflows.KeepWaiting(ctx, tx, w, later)

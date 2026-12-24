@@ -38,6 +38,8 @@ type actionLead struct {
 	startID    *string
 	state      string
 	activeTurn *int64
+	// keepCheckout asks a stop to leave the checkout as it is.
+	keepCheckout bool
 }
 
 // SendMessage stores the owner's message and its command in one keyed write. Send now gives a
@@ -375,7 +377,7 @@ func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machine
 	if err := s.putStopIntent(ctx, tx, machine.ID, lead.agentID, *lead.startID, false, &owner, requestedAt); err != nil {
 		return err
 	}
-	keep, err := s.keepStoppedCheckout(ctx, tx, machine.ID, lead.agentID, *lead.startID)
+	keep, err := s.keepStoppedCheckout(ctx, tx, machine.ID, lead.agentID, *lead.startID, lead.keepCheckout)
 	if err != nil {
 		return err
 	}

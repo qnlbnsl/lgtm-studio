@@ -702,7 +702,7 @@ func (s *Service) queueStopAttempts(ctx context.Context, tx *store.Tx, machineID
 }
 
 func (s *Service) queueStopAttempt(ctx context.Context, tx *store.Tx, machineID string, stop stopTarget) error {
-	keep, err := s.keepStoppedCheckout(ctx, tx, machineID, stop.AgentID, stop.StartID)
+	keep, err := s.keepStoppedCheckout(ctx, tx, machineID, stop.AgentID, stop.StartID, false)
 	if err != nil {
 		return err
 	}
