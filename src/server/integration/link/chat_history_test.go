@@ -86,7 +86,7 @@ func TestGlobalChatHistory(t *testing.T) {
 			mine := shipped.Msg.GetProfile()
 			firstPrompt := mine.GetPrompt()
 			mine.Prompt = ownPrompt
-			if _, err := flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{Ref: profile, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: mine}})); err != nil {
+			if _, err := flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{Ref: profile, Base: shipped.Msg.GetBase(), BaseSha256: shipped.Msg.GetBaseSha256(), Definition: &webv1.SaveDefinitionRequest_Profile{Profile: mine}})); err != nil {
 				t.Fatal(err)
 			}
 			second := open(questionB)
