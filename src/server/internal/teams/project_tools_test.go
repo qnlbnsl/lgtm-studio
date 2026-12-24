@@ -217,6 +217,27 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		}
 	})
 
+	// The profile of a repository agent can permit it only to read. Its projects start at the level that
+	// the owner gave the agent, as the workers of such a lead do.
+	t.Run("StartProjectFromAReadOnlyProfile", func(t *testing.T) {
+		// Serial. The cases share the team fixture and its records.
+		exec("UPDATE agents SET permission_level = 1 WHERE id = $1", testLead)
+		defer exec("UPDATE agents SET permission_level = 5 WHERE id = $1", testLead)
+		exec("UPDATE workflow_assignments SET read_only = true, granted_level = 3 WHERE agent_id = $1", testLead)
+		defer exec("UPDATE workflow_assignments SET read_only = false, granted_level = NULL WHERE agent_id = $1", testLead)
+		before := len(repositories.starts)
+		reply, err := f.call(t, repositoryCall(testLead, 51, start))
+		if err != nil || reply.GetStartProject() == nil || len(repositories.starts) != before+1 {
+			t.Fatalf("start_project returned %v, %v; want the project.", reply, err)
+		}
+		if got := repositories.starts[before].Permission; got != webv1.PermissionLevel(3) {
+			t.Errorf("The project started at the level %v, want the level that the agent was given, %v.", got, webv1.PermissionLevel(3))
+		}
+		reply, err = f.call(t, repositoryCall(testLead, 52, &linkv1.StartProjectRequest{Goal: start.Goal, Harness: "claude",
+			PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW.Enum()}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH)
+	})
+
 	t.Run("ProjectsAndPlan", func(t *testing.T) {
 		// Serial. The cases share the team fixture and its records.
 		repositories.list = []projects.AgentProject{

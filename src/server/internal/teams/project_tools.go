@@ -126,9 +126,9 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).
 	if state != "working" {
 		return repositoryAgent{}, errRepositoryAgentNotWorking
 	}
-	// The caller's level is its effective level, which counts a lowering that waits to be
-	// applied, as for a lead that starts a worker.
-	if caller.permission, err = agents.EffectiveLevel(ctx, tx, agentID); err != nil {
+	// The projects that the caller starts get at most the level that it passes on, as the workers of a
+	// lead do. A lowering that waits to be applied counts.
+	if caller.permission, err = agents.PassedLevel(ctx, tx, agentID); err != nil {
 		return repositoryAgent{}, err
 	}
 	return caller, nil
