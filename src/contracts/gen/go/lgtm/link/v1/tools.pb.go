@@ -8182,7 +8182,11 @@ type FinishTaskRequest struct {
 	Findings []*Finding `protobuf:"bytes,9,rep,name=findings,proto3" json:"findings,omitempty"`
 	// The tree of the checkout that the runner packed for the finish. The runner fills it, never the
 	// agent. Stage 2, part 11.
-	TreeId        *string `protobuf:"bytes,10,opt,name=tree_id,json=treeId,proto3,oneof" json:"tree_id,omitempty"`
+	TreeId *string `protobuf:"bytes,10,opt,name=tree_id,json=treeId,proto3,oneof" json:"tree_id,omitempty"`
+	// The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+	// agent. It is the reviewed revision of a task that names no commit. Absent when the runner cannot
+	// read it.
+	HeadCommit    *string `protobuf:"bytes,150,opt,name=head_commit,json=headCommit,proto3,oneof" json:"head_commit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8283,6 +8287,13 @@ func (x *FinishTaskRequest) GetFindings() []*Finding {
 func (x *FinishTaskRequest) GetTreeId() string {
 	if x != nil && x.TreeId != nil {
 		return *x.TreeId
+	}
+	return ""
+}
+
+func (x *FinishTaskRequest) GetHeadCommit() string {
+	if x != nil && x.HeadCommit != nil {
+		return *x.HeadCommit
 	}
 	return ""
 }
@@ -16323,7 +16334,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\b_task_id\"\x88\x01\n" +
 	"\x0fClaimTaskResult\x120\n" +
 	"\x04task\x18\x01 \x01(\v2\x1c.lgtm.link.v1.ReadTaskResultR\x04task\x12C\n" +
-	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"\xb1\x03\n" +
+	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"\xe8\x03\n" +
 	"\x11FinishTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x123\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x19.lgtm.link.v1.TaskOutcomeR\aoutcome\x12\x18\n" +
@@ -16335,11 +16346,14 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x05flags\x18\b \x03(\x0e2\x18.lgtm.link.v1.LedgerFlagR\x05flags\x121\n" +
 	"\bfindings\x18\t \x03(\v2\x15.lgtm.link.v1.FindingR\bfindings\x12\x1c\n" +
 	"\atree_id\x18\n" +
-	" \x01(\tH\x02R\x06treeId\x88\x01\x01B\t\n" +
+	" \x01(\tH\x02R\x06treeId\x88\x01\x01\x12%\n" +
+	"\vhead_commit\x18\x96\x01 \x01(\tH\x03R\n" +
+	"headCommit\x88\x01\x01B\t\n" +
 	"\a_commitB\b\n" +
 	"\x06_gradeB\n" +
 	"\n" +
-	"\b_tree_id\"A\n" +
+	"\b_tree_idB\x0e\n" +
+	"\f_head_commit\"A\n" +
 	"\x10FinishTaskResult\x12-\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x17.lgtm.link.v1.TaskStateR\x05state\"\xcb\x04\n" +
 	"\vPostRequest\x12 \n" +

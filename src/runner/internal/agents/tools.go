@@ -1467,7 +1467,9 @@ func (s toolScope) names() []string {
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 		case "start_review_round", "close_review_round":
 			return s.importLead
-		case "ask_owner", "run_tests", "read_test_run":
+		case "ask_owner":
+			return s.importWorker
+		case "run_tests", "read_test_run":
 			return s.importWorker || (s.importLead && s.teamLead)
 		case browserTabTool:
 			return s.importLead || s.importWorker
@@ -1527,6 +1529,22 @@ func (s toolScope) definitions() []map[string]any {
 			if s.importLead && name == "ask_owner" {
 				schema := definition["inputSchema"].(map[string]any)
 				properties := schema["properties"].(map[string]any)
+				if s.teamLead {
+					// The Import lead alone asks the owner everything else.
+					definition["description"] = "Ask the owner to allow a reviewer of the author's vendor for one review task of your sprint, " +
+						"after start_worker found no other vendor. The owner's answer reaches you in a message, with the user_model_grant_id " +
+						"of one start. Send every other question to your lead with post."
+					properties["same_vendor_review"] = map[string]any{"type": "boolean", "const": true}
+					properties["task_id"].(map[string]any)["description"] = "The review task that start_worker refused."
+					for key := range properties {
+						if !slices.Contains([]string{"question", "header", "rationale", "references", "task_id", "same_vendor_review"}, key) {
+							delete(properties, key)
+						}
+					}
+					schema["required"] = []string{"question", "task_id", "same_vendor_review"}
+					list = append(list, definition)
+					continue
+				}
 				for _, key := range []string{"options", "active_products"} {
 					properties[key].(map[string]any)["maxItems"] = 32
 				}

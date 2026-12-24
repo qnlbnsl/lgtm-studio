@@ -332,6 +332,31 @@ func renewalStopping(ctx context.Context, tx *store.Tx, agentID string) (bool, e
 	return renewal != nil && *renewal == "stopping", err
 }
 
+// renewalOvertaken marks a failed start as ended for its renewal when another secret replaced the one
+// that it was to receive, so its failure says nothing about the agent. It reports whether it did. Only
+// a start without a turn on a saved conversation counts. The opening message of any other start
+// belongs to a resume, which sends it again.
+func renewalOvertaken(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+UPDATE agents SET sign_in_renewal = 'stopping'
+WHERE id = $1 AND sign_in_renewal = 'waiting' AND start_without_turn AND session_id IS NOT NULL AND handoff_mode IS NULL`, agentID)
+	return tag.RowsAffected() > 0, err
+}
+
+// stopOvertakenRenewal ends a start that renewalOvertaken describes and that still holds its folder.
+// Its release starts the agent again. It reports whether it did.
+func (s *Service) stopOvertakenRenewal(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error) {
+	overtaken, err := renewalOvertaken(ctx, tx, agentID)
+	if err != nil || !overtaken {
+		return false, err
+	}
+	machine, err := s.registry.Get(ctx, tx, machineID)
+	if err != nil {
+		return false, err
+	}
+	return true, s.stopForSignIn(ctx, tx, machine, signInAgent{ID: agentID, MachineID: machineID, StartID: startID}, stopOwnerSignInRenewal)
+}
+
 // finishRenewal stores the end of a start that the new secret of its sign-in ended, and starts the
 // agent again on its saved conversation.
 func (s *Service) finishRenewal(ctx context.Context, tx *store.Tx, machineID, agentID string, lastTurn int64) error {

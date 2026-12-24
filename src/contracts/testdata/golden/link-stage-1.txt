@@ -353,6 +353,7 @@ message lgtm.link.v1.FinishTaskRequest
   8 flags lgtm.link.v1.LedgerFlag repeated
   9 findings lgtm.link.v1.Finding repeated
   10 tree_id string optional
+  150 head_commit string optional
 message lgtm.link.v1.FinishTaskResult
   1 state lgtm.link.v1.TaskState
 message lgtm.link.v1.PostRequest

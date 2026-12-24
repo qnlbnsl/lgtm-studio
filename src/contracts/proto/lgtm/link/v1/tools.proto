@@ -1280,6 +1280,10 @@ message FinishTaskRequest {
   // The tree of the checkout that the runner packed for the finish. The runner fills it, never the
   // agent. Stage 2, part 11.
   optional string tree_id = 10;
+  // The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+  // agent. It is the reviewed revision of a task that names no commit. Absent when the runner cannot
+  // read it.
+  optional string head_commit = 150;
 }
 
 // FinishTaskResult is the task's new state.

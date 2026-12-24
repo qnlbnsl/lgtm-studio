@@ -147,7 +147,7 @@ type ReviewChoice struct {
 	SubjectVendor string
 	// Rule is the workflow's rule for the vendor of a reviewer. Unspecified means other preferred.
 	Rule webv1.ReviewVendorRule
-	// StartPoint is the commit or branch from which the reviewer's new worktree branch is made, or
+	// StartPoint is the commit from which the reviewer's new worktree branch is made, or
 	// empty for the lead's commit.
 	StartPoint string
 }
@@ -646,7 +646,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
-		// A reviewer's new branch starts from the subject's commit, or from its holder's branch.
+		// A reviewer's new branch starts from the reviewed commit.
 		if review := request.Review; review != nil && review.StartPoint != "" && len(review.StartPoint) <= maxStartPointBytes {
 			start.WorktreeStartPoint = proto.String(review.StartPoint)
 		}

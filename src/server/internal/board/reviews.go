@@ -155,14 +155,17 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 // the subject's label, its complexity is the subject's, and its brief holds the subject's brief,
 // "done when" checks, summary and commit, within 16 kibibytes. The summary is cut first; the
 // reviewer reads the rest with read_task.
-func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, commit *string, tested *taskTestEvidence) error {
+func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, tested *taskTestEvidence) error {
 	var head strings.Builder
 	head.WriteString("Review task " + subject.label() + ", " + subject.Title + ", a " + kindWord(subject.Kind) + " task.\n")
 	head.WriteString("Its identifier: " + subject.ID + "\n")
-	if commit != nil {
-		head.WriteString("Its commit: " + *commit + "\n")
-	} else {
-		head.WriteString("Its commit: none. Your worktree starts from the head of its holder's branch.\n")
+	switch {
+	case subject.Commit != nil:
+		head.WriteString("Its commit: " + *subject.Commit + "\n")
+	case subject.HeadCommit != nil:
+		head.WriteString("Its commit: " + *subject.HeadCommit + ", the head of its holder's checkout at the finish. Its holder named none.\n")
+	default:
+		head.WriteString("Its commit: unknown.\n")
 	}
 	if tested != nil {
 		if tested.Failed {
@@ -368,8 +371,8 @@ type ReviewStart struct {
 	SubjectVendor string
 	// Rule is the review_vendor setting of the sprint's workflow.
 	Rule webv1.ReviewVendorRule
-	// StartPoint is the subject's commit, or the branch of its holder when it has no commit. It is
-	// empty when neither is known, and the worktree then starts from the lead's commit.
+	// StartPoint is the reviewed commit: the one that the subject names, or else the head of its
+	// holder's checkout at the finish. It is empty when neither is known.
 	StartPoint string
 }
 
@@ -388,27 +391,17 @@ func ReviewOf(ctx context.Context, q querier, taskID string) (ReviewStart, bool,
 	if err != nil {
 		return ReviewStart{}, false, err
 	}
-	review := ReviewStart{SubjectID: subject.ID, Rule: settings.GetReviewVendor()}
+	review := ReviewStart{SubjectID: subject.ID, Rule: settings.GetReviewVendor(), StartPoint: subject.revision()}
 	holder, err := lastHolder(ctx, q, subject.ID)
 	if err != nil {
 		return ReviewStart{}, false, err
 	}
-	var branch *string
 	if holder != "" {
 		agent, err := ReadAgent(ctx, q, holder)
 		if err != nil {
 			return ReviewStart{}, false, err
 		}
 		review.SubjectVendor = selection.ShippedVendor(agent.Harness, agent.ModelID)
-		if err := q.QueryRow(ctx, "SELECT branch FROM agents WHERE id = $1", holder).Scan(&branch); err != nil {
-			return ReviewStart{}, false, err
-		}
-	}
-	switch {
-	case subject.Commit != nil:
-		review.StartPoint = *subject.Commit
-	case branch != nil:
-		review.StartPoint = *branch
 	}
 	return review, true, nil
 }

@@ -3560,6 +3560,15 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
    * @generated from field: optional string tree_id = 10;
    */
   treeId?: string | undefined;
+
+  /**
+   * The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+   * agent. It is the reviewed revision of a task that names no commit. Absent when the runner cannot
+   * read it.
+   *
+   * @generated from field: optional string head_commit = 150;
+   */
+  headCommit?: string | undefined;
 };
 
 /**

@@ -20,6 +20,8 @@ import (
 // (issue 2555). The question, the owner's answer and the one start hold the same version of the
 // work and the same reviewer. A change of either ends the permission, and the lead asks again.
 
+var errRevisionUnknown = invalid("LGTM Studio does not know the commit of the reviewed work, so the owner cannot allow a reviewer of the author's vendor for it.")
+
 // workVersion is a digest of the values that make up one version of a review's work.
 func workVersion(values ...any) (string, error) {
 	data, err := json.Marshal(values)
@@ -31,8 +33,8 @@ func workVersion(values ...any) (string, error) {
 }
 
 // ReviewWork returns the version of the work that a review task checks: the instructions and the
-// completion checks of the review, and what the author submitted. A task without a commit is
-// reviewed on the branch of its holder.
+// completion checks of the review, and what the author submitted at one commit. It refuses finished
+// work whose commit is unknown, because no permission can hold that.
 func ReviewWork(ctx context.Context, q querier, taskID string) (string, error) {
 	review, found, err := readTask(ctx, q, "", taskID)
 	if err != nil {
@@ -61,7 +63,10 @@ FROM sprints s JOIN project_stages e ON e.project_id = s.project_id WHERE s.id =
 		}
 		values = append(values, goal, plan, endResult)
 		for _, task := range tasks {
-			values = append(values, task.ID, task.Brief, task.DoneWhen, task.Summary, task.Commit)
+			if task.Outcome != nil && linkv1.TaskOutcome(*task.Outcome) == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE && task.revision() == "" {
+				return "", errRevisionUnknown
+			}
+			values = append(values, task.ID, task.Brief, task.DoneWhen, task.Summary, task.revision())
 		}
 		return workVersion(values...)
 	}
@@ -72,11 +77,10 @@ FROM sprints s JOIN project_stages e ON e.project_id = s.project_id WHERE s.id =
 	if !found {
 		return "", errTaskUnknown
 	}
-	start, _, err := ReviewOf(ctx, q, taskID)
-	if err != nil {
-		return "", err
+	if subject.revision() == "" {
+		return "", errRevisionUnknown
 	}
-	return workVersion(append(values, subject.ID, subject.State, subject.Brief, subject.DoneWhen, subject.Summary, start.StartPoint)...)
+	return workVersion(append(values, subject.ID, subject.State, subject.Brief, subject.DoneWhen, subject.Summary, subject.revision())...)
 }
 
 // ImportReviewWork returns the version of the import deliverable that a team submitted and nobody
@@ -120,6 +124,12 @@ func (b *Board) AskReview(ctx context.Context, tx *store.Tx, agentID, projectID 
 	ask := &modelpolicy.ReviewAsk{
 		Lead: agentID, Project: projectID, Task: req.GetTaskId(), Subject: req.GetReviewedSubjectId(),
 		WorkArea: req.GetWorkArea(), Complexity: req.GetComplexity(), Capabilities: req.GetRequiredCapabilities(),
+	}
+	if ask.Task != "" {
+		// Only the lead that can start the reviewer asks for it.
+		if err := b.CheckStartTask(ctx, tx, agentID, ask.Task, "reviewer"); err != nil {
+			return nil, err
+		}
 	}
 	work, err := b.askedWork(ctx, tx, ask)
 	if err != nil {

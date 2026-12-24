@@ -2,6 +2,7 @@ package reviews
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -44,6 +45,7 @@ func TestRoundReviewWorkFollowsTheSprint(t *testing.T) {
 		{"the brief of a task", "UPDATE tasks SET brief = 'Another brief.' WHERE id = $1", built},
 		{"the checks of a task", "UPDATE tasks SET done_when = 'Another check.' WHERE id = $1", built},
 		{"the commit of a task", "UPDATE tasks SET commit = '1111111111111111111111111111111111111111' WHERE id = $1", built},
+		{"the observed head of a task without a commit", "UPDATE tasks SET commit = NULL, head_commit = '2222222222222222222222222222222222222222' WHERE id = $1", built},
 		{"the end result", "UPDATE project_stages SET end_result_revision = end_result_revision + 1 WHERE project_id = $1", "p1"},
 		{"the brief of the review", "UPDATE tasks SET brief = 'Another lens.' WHERE id = $1", review},
 	} {
@@ -57,4 +59,16 @@ func TestRoundReviewWorkFollowsTheSprint(t *testing.T) {
 			last = next
 		}
 	}
+
+	// Finished work whose commit is unknown has no version that the owner could allow.
+	f.write("The task could not lose its commit", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE tasks SET outcome = $2, head_commit = NULL WHERE id = $1", built, int32(linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE)); err != nil {
+			return err
+		}
+		var refusal *board.Refusal
+		if version, err := board.ReviewWork(ctx, tx, review); !errors.As(err, &refusal) || version != "" {
+			t.Errorf("The unknown commit gives the version %q and the error %v, want a refusal.", version, err)
+		}
+		return nil
+	})
 }

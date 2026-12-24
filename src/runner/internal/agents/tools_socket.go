@@ -493,6 +493,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 // A keeper without Git forwards the request to the runner for this check.
 func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
+	finish.HeadCommit = finishHead(ctx, folder)
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
 		finish.GetCommit() != "" || len(finish.FilesChanged) > 0 || finish.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES {
 		return nil
@@ -505,6 +506,20 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 		finish.FilesChanged = files
 	}
 	return nil
+}
+
+// finishHead returns the commit at the head of the worker's checkout, or nil when it cannot be read.
+// A review of a task that names no commit reads exactly this one.
+func finishHead(ctx context.Context, folder string) *string {
+	git := findWorktreeGit()
+	if folder == "" || git == "" {
+		return nil
+	}
+	head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil || !fullCommitName(head) {
+		return nil
+	}
+	return &head
 }
 
 // finishTree returns the tree of a finish's commit, which the server's gate looks up among the

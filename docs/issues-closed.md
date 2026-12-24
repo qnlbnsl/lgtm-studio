@@ -27308,13 +27308,18 @@ The refusal now tells the lead to ask with `ask_owner`, the review's task and `s
 The owner's card names the permission, and the model, the effort and the account of the reviewer. Accepting it issues a grant for one reviewer, which ends after an hour, and gives it to the lead.
 Any other answer issues no grant.
 The question holds the exact version of the work and the reviewer that the owner saw. The brief, the completion checks and the reviewed revision belong to the version.
+A task can finish without a commit. Its runner then reports the head of the checkout at the finish, and the permission and the reviewer use that commit.
+The owner cannot allow a review of work whose commit is unknown.
+A reviewer with a permission works in a checkout of its own and never in the checkout of the lead.
 A change of the work or of the reviewer ends the permission, before the answer and after it, and the lead asks again.
-The review of an import has no task. Its lead names the team in `reviewed_subject_id`, and the permission holds that import and its revision.
+The review of an import has no task. Its lead names the team in `reviewed_subject_id`, and the permission holds the submission, its requirement, its evidence and its recorded revisions.
+It does not hold the head of the import's branch, so a later commit of the Import lead reaches the reviewer.
+The review of a task in an import belongs to a team lead. That lead asks the owner itself, and it can ask nothing else.
 The upgrade ends each unused grant of the former mechanism and keeps the used ones as history.
 The three calls that no screen used, `GrantModelOverride`, `RevokeModelOverride` and `CreateModelProjectIntent`, are removed.
 An owner who wants another model for an agent sets it on the Models page.
-The checks are `TestPartThreeBOneVendor`, `TestImportReviewWithOneVendor`, `TestAskOwner`, `TestReviewGrantHoldsTheWorkAndTheReviewer`, `TestUpgradeEndsOpenGrants` and `mock-lines.spec.ts`.
-Where: `ask_owner.go` in `src/server/internal/requests`, `review_permission.go` in `src/server/internal/board` and `grants.go` in `src/server/internal/modelpolicy`.
+The checks are `TestPartThreeBOneVendor`, `TestPartThreeBOneVendorWithoutACommit`, `TestImportReviewWithOneVendor`, `TestImportTeamReviewsWithOneVendor`, `TestRoundReviewWorkFollowsTheSprint`, `TestAskOwner`, `TestReviewGrantHoldsTheWorkAndTheReviewer`, `TestUpgradeEndsOpenGrants` and `mock-lines.spec.ts`.
+Where: `ask_owner.go` in `src/server/internal/requests`, `review_permission.go` and `reviews.go` in `src/server/internal/board`, `observeFinish` in `src/runner/internal/agents/tools_socket.go` and `grants.go` in `src/server/internal/modelpolicy`.
 
 ## 2577. Idle agents stay stopped after a refused sign-in token is replaced
 
@@ -27326,6 +27331,8 @@ A second replacement during the wait moves the wait to the newest token.
 The server asks for this check itself when the sign-in is not the preferred one of the machine.
 An agent that a restart of the machine or a new runner ended waits in the same way, and so does the restart after a crash.
 A check that brings no answer ends the wait. The agent then stays stopped with a note that names the sign-in, and the lead of a worker hears of it.
-A manual Resume during the check is refused with "The machine is checking the sign-in."
-The checks are `TestSignInRefusedAndRepaired`, `TestSignInRenewalOfAnotherAccount`, `TestSignInRenewalWaitsForItsOwnCheck`, `TestSignInRenewalFollowsTheNewestToken` and `TestAutomaticResumeWaitsForSignInCheck`.
-Where: `sign_ins.go` and `resume.go` in `src/server/internal/agents`, and `checkSecret` in `src/server/internal/signins/choice.go`.
+A manual Resume during the check is refused with "The machine is checking the sign-in." when the last known result is a refusal. After an earlier good result, the Resume is accepted and starts the agent once with the newest token.
+Another token can also replace the one that a new start is about to receive. The start then ends without a failure, and the agent starts again after the check of the newest token.
+A start that carries a message is the exception. It ends as errored, and the owner resumes it.
+The checks are `TestSignInRefusedAndRepaired`, `TestSignInRenewalOfAnotherAccount`, `TestSignInRenewalWaitsForItsOwnCheck`, `TestSignInRenewalFollowsTheNewestToken`, `TestSignInRenewalOvertakenByAnotherToken`, `TestSettlementOfAnOvertakenRenewal` and `TestAutomaticResumeWaitsForSignInCheck`.
+Where: `sign_ins.go`, `settlement.go`, `reports.go` and `resume.go` in `src/server/internal/agents`, and `checkSecret` in `src/server/internal/signins/choice.go`.

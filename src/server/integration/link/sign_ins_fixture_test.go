@@ -159,6 +159,8 @@ type signInMachine struct {
 	native   bool
 	// holdChecks, while it is open, keeps each check of a sign-in from reaching the runner.
 	holdChecks chan struct{}
+	// holdStarts does the same for each start of an agent, and heldStart hears of the first one.
+	holdStarts, heldStart chan struct{}
 }
 
 // newSignInFixture starts the server and builds the real runner and the stand-in once.
@@ -309,6 +311,20 @@ func (m *signInMachine) beforeReply(ctx context.Context, frame *linkv1.OpenRespo
 	if start == nil {
 		return true
 	}
+	m.mu.Lock()
+	hold, held := m.holdStarts, m.heldStart
+	m.mu.Unlock()
+	if hold != nil {
+		select {
+		case held <- struct{}{}:
+		default:
+		}
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return false
+		}
+	}
 	id := command.GetId()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -380,6 +396,19 @@ func (m *signInMachine) holdSignInChecks(t *testing.T) func() {
 	release := sync.OnceFunc(func() { close(hold) })
 	t.Cleanup(release)
 	return release
+}
+
+// holdAgentStarts keeps every start of an agent from the runner until the returned call. The channel
+// hears of the first held start.
+func (m *signInMachine) holdAgentStarts(t *testing.T) (<-chan struct{}, func()) {
+	t.Helper()
+	hold, held := make(chan struct{}), make(chan struct{}, 1)
+	m.mu.Lock()
+	m.holdStarts, m.heldStart = hold, held
+	m.mu.Unlock()
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	return held, release
 }
 
 // writeDescription writes the configuration of the machine's descriptions with the tokens that the

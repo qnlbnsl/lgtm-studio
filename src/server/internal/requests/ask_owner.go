@@ -56,6 +56,13 @@ func askInvalid(sentence string) error {
 	return askRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, sentence)
 }
 
+// onlyTaskReview reports whether the question asks for nothing but a reviewer of the author's vendor
+// for one review task.
+func onlyTaskReview(req *linkv1.AskOwnerRequest) bool {
+	return req.GetSameVendorReview() && req.GetTaskId() != "" && len(req.GetOptions()) == 0 && !req.GetMultiple() &&
+		req.Recommendation == nil && req.Statement == nil && len(req.GetActiveProducts()) == 0
+}
+
 // cleanText reports whether a text is valid UTF-8 without NUL, within its limit.
 func cleanText(text string, limit int) bool {
 	return len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
@@ -127,14 +134,15 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 		return nil, err
 	}
 
-	// An import has one owner-facing lead, even with parallel teams.
+	// An import has one owner-facing lead, even with parallel teams. A team lead asks only to allow
+	// the reviewer of a task of its sprint, which no other lead can start.
 	if role != "lead" {
 		var importing bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)", projectID).Scan(&importing); err != nil {
 			return nil, err
 		}
-		if importing {
-			return nil, askInvalid("Only the import lead asks the owner. Use read_design_record for saved evidence. Report remaining blockers to the lead in your final answer or with post.")
+		if importing && !(role == "team_lead" && onlyTaskReview(req)) {
+			return nil, askInvalid("Only the import lead asks the owner. A team lead asks only with same_vendor_review and the review's task_id. Use read_design_record for saved evidence. Report remaining blockers to the lead in your final answer or with post.")
 		}
 	}
 

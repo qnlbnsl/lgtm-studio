@@ -90,7 +90,9 @@ type taskRow struct {
 	Outcome                *int32
 	Summary                string
 	Commit                 *string
-	HandoffNote            string
+	// HeadCommit is the head of the holder's checkout at the finish, as its runner read it.
+	HeadCommit  *string
+	HandoffNote string
 	// TestsTaskID is the tests task of a build task, and SubjectID the task that a review task
 	// that the server added reviews.
 	TestsTaskID *string
@@ -103,7 +105,7 @@ const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
-    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review
+    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review,t.head_commit
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 func scanTaskRow(row pgx.Row) (taskRow, error) {
@@ -111,7 +113,7 @@ func scanTaskRow(row pgx.Row) (taskRow, error) {
 	var kind, complexity int32
 	err := row.Scan(&t.ID, &t.ProjectID, &t.SprintID, &t.SprintNumber, &t.SprintName, &t.Number, &t.Title, &t.Brief,
 		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &complexity, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
-		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID, &t.WorkArea, &t.ComplexityReason, &t.RequiredCapabilities, &t.ClassificationRevision, &t.PairedBuildID, &t.ReadOnlyBoundary, &t.WholeFlowReview)
+		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID, &t.WorkArea, &t.ComplexityReason, &t.RequiredCapabilities, &t.ClassificationRevision, &t.PairedBuildID, &t.ReadOnlyBoundary, &t.WholeFlowReview, &t.HeadCommit)
 	t.Kind, t.Complexity = linkv1.TaskKind(kind), linkv1.WorkerComplexity(complexity)
 	return t, err
 }
@@ -126,6 +128,18 @@ func readTask(ctx context.Context, q querier, projectID, taskID string) (taskRow
 		return t, false, nil
 	}
 	return t, err == nil, err
+}
+
+// revision is the commit that a review of the task reads: the one that its holder named, or else the
+// head of the holder's checkout at the finish. It is empty when neither is known.
+func (t taskRow) revision() string {
+	if t.Commit != nil {
+		return *t.Commit
+	}
+	if t.HeadCommit != nil {
+		return *t.HeadCommit
+	}
+	return ""
 }
 
 func (t taskRow) summary() *linkv1.TaskSummary {
@@ -1424,6 +1438,10 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
 	}
+	task.Commit, task.HeadCommit = req.Commit, nil
+	if commitForm.MatchString(req.GetHeadCommit()) {
+		task.HeadCommit = req.HeadCommit
+	}
 	verified, err := reviewedChecks(ctx, tx, task, worker.ID, req)
 	if err != nil {
 		return nil, err
@@ -1486,9 +1504,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if _, err := tx.Exec(ctx, `
 UPDATE tasks SET state = $2, holder_agent_id = $3, outcome = $4, summary = $5, commit = $6, files_changed = $7,
     handoff_note = $8, verdict = $9, grade = $10, flags = $11,
-    completed_by_agent_id = coalesce($12, completed_by_agent_id)
+    completed_by_agent_id = coalesce($12, completed_by_agent_id), head_commit = $13
 WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(), req.Commit,
-		nonNil(req.GetFilesChanged()), handoff, verdict, grade, flags, completedBy); err != nil {
+		nonNil(req.GetFilesChanged()), handoff, verdict, grade, flags, completedBy, task.HeadCommit); err != nil {
 		return nil, err
 	}
 	if tested != nil {
@@ -1508,7 +1526,7 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		return nil, err
 	}
 	if state == stateReview {
-		if err := addReviewTask(ctx, tx, task, req.GetSummary(), req.Commit, tested); err != nil {
+		if err := addReviewTask(ctx, tx, task, req.GetSummary(), tested); err != nil {
 			return nil, err
 		}
 	}

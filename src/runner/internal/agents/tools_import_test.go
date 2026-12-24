@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -210,6 +211,27 @@ func TestImportLeadProductsChecklistLimit(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The team lead of an import asks the owner only to allow the reviewer of a review task.
+func TestImportTeamLeadAsksForAReviewer(t *testing.T) {
+	t.Parallel()
+	scope := toolScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true, teamLead: true}
+	for _, tool := range scope.definitions() {
+		if tool["name"] != "ask_owner" {
+			continue
+		}
+		schema := tool["inputSchema"].(map[string]any)
+		properties := slices.Sorted(maps.Keys(schema["properties"].(map[string]any)))
+		if want := []string{"header", "question", "rationale", "references", "same_vendor_review", "task_id"}; !slices.Equal(properties, want) {
+			t.Fatalf("ask_owner offers %v, want %v.", properties, want)
+		}
+		if required := schema["required"].([]string); !slices.Equal(required, []string{"question", "task_id", "same_vendor_review"}) {
+			t.Fatalf("ask_owner requires %v.", required)
+		}
+		return
+	}
+	t.Fatal("The team lead of an import has no ask_owner.")
 }
 
 func TestImportTeamWorkerPolicy(t *testing.T) {

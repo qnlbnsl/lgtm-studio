@@ -188,3 +188,45 @@ func TestSignInRenewalFollowsTheNewestToken(t *testing.T) {
 		})
 	}
 }
+
+// A third token replaces the second one while the agent's new start is on its way to the machine. The
+// runner cannot start the agent with the older token, and the agent starts once more with the newest
+// one instead of ending as failed (issue 2577).
+func TestSignInRenewalOvertakenByAnotherToken(t *testing.T) {
+	t.Parallel()
+	f := newSignInFixture(t)
+	desk := f.addMachine(t, "Desk", false)
+	f.setAccepted(t, signInTokenA, signInTokenB, signInOwnerToken)
+	account := f.addSignIn(t, "Personal", signInTokenA)
+	desk.rescan(t)
+	desk.waitChoiceWithSignIn(t, true, account)
+	lead := desk.createLead(t, desk.addRepository(t), "overtaken renewal goal", nil)
+	f.idle(t, lead, "the lead's first turn")
+	starts := desk.startCount()
+
+	held, release := desk.holdAgentStarts(t)
+	f.replace(t, account, signInTokenB)
+	receive(t, held, "the start with the second token")
+	f.replace(t, account, signInOwnerToken)
+	if r := f.renewal(t, desk, lead); r.State != "starting" || r.Mark != "waiting" {
+		t.Fatalf("The new start does not wait for the third token: %+v.", r)
+	}
+	release()
+	waitFor(t, signInWait, "the start with the third token", func() bool {
+		r := f.renewal(t, desk, lead)
+		if r.State == "failed" {
+			t.Fatalf("The overtaken start ended the agent: %v.", f.log.latest(lead).GetFailure())
+		}
+		return r.State == "idle" && r.Mark == "" && r.Starts > starts+1
+	})
+	if r := f.renewal(t, desk, lead); r.Starts != starts+2 {
+		t.Fatalf("The agent started %d times, want twice.", r.Starts-starts)
+	}
+	id, _ := desk.latestStart(t, lead, starts+1)
+	if seen := desk.seen(t, id); seen.TokenSHA256 != signInDigest(signInOwnerToken) || !seen.Accepted {
+		t.Fatal("The last start did not receive the newest token.")
+	}
+	if scalar[bool](t, f.db, "SELECT EXISTS(SELECT FROM thread_items WHERE agent_id=$1 AND note_kind=$2)", lead, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)) {
+		t.Fatal("The thread says that the agent failed.")
+	}
+}

@@ -199,3 +199,71 @@ func TestPartThreeBOneVendor(t *testing.T) {
 		t.Fatalf("A second start with the same permission returned %v.", record)
 	}
 }
+
+// A task of the kind other can finish without a commit. The owner allows a review of the head that the
+// runner read at the finish, and the reviewer starts there after the author's branch moved on.
+func TestPartThreeBOneVendorWithoutACommit(t *testing.T) {
+	t.Parallel()
+	f := newPartThreeBFixture(t)
+	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		switch n {
+		case 0:
+			config.Turns = [][]sprintSevenAction{{
+				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
+				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
+					"name": "Parser", "goal": "Parse the language."}}),
+				sevenCall(sprintSevenCall{Tool: "add_tasks", Result: "added", ArgumentsFile: "tasks"}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "author-started", ArgumentsFile: "start-author"}),
+				sevenCall(sprintSevenCall{Tool: "ask_owner", Result: "asked", ArgumentsFile: "ask"}),
+				sevenText("the lead asked the owner"),
+			}, {
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", ArgumentsFile: "start-reviewer"}),
+				sevenText("the lead started the review"),
+			}}
+		case 1:
+			config.Turns = [][]sprintSevenAction{{
+				{Where: "place"},
+				sevenCall(sprintSevenCall{Tool: "finish_task", Result: "finished", ArgumentsFile: "finish"}),
+				sevenText("the author finished"),
+			}}
+		case 2:
+			config.Turns = [][]sprintSevenAction{{{Where: "place"}, sevenText("the reviewer read the work")}}
+		}
+		return config
+	}
+	_, leadStart, project := f.createLead(t, "one vendor without a commit goal")
+	f.agree(t, project, leadStart)
+	sprint := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
+	f.withoutTestRuns(t, sprint)
+	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprint, "tasks": []any{
+		partThreeATask("Lexer notes", "other", []string{"NOTES.md"}), partThreeATask("Lexer", "build", []string{"lexer.go"})}})
+	task := partThreeATaskIDs(t, f.succeeded(t, leadStart, "added"))["1.1"]
+	start := partThreeAStartOnTask(task)
+	start["role"] = "builder"
+	f.writeArguments(t, leadStart, "start-author", start)
+	authorStart, _ := f.startAgentOf(t, partThreeAText(f.succeeded(t, leadStart, "author-started"), "worker_id"))
+	folder := f.where(t, authorStart, "place").Folder
+	finished := sprintSevenGit(t, folder, "rev-parse", "HEAD")
+	f.writeArguments(t, authorStart, "finish", map[string]any{"task_id": task, "outcome": "complete", "summary": "The notes need no change."})
+	if state := partThreeAText(f.succeeded(t, authorStart, "finished"), "state"); state != "review" {
+		t.Fatalf("finish_task returned the state %q, want review.", state)
+	}
+	review := f.reviewOf(t, project, task).GetId()
+	f.writeArguments(t, leadStart, "ask", map[string]any{"question": "May the author's vendor review it?", "task_id": review, "same_vendor_review": true})
+	asked := partThreeAText(f.succeeded(t, leadStart, "asked"), "request_id")
+	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	if _, err := stageOneAnswer(t, requests, &webv1.AnswerRequestRequest{RequestId: asked, Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}}); err != nil {
+		t.Fatal(err)
+	}
+	restAWrite(t, folder, "NOTES.md", []byte("Written after the approval.\n"))
+	sprintNineCommit(t, folder, "Later notes")
+	f.writeArguments(t, leadStart, "start-reviewer", map[string]any{"role": "reviewer", "task_id": review,
+		"user_model_grant_id": scalar[string](t, f.db, "SELECT id FROM model_policy_grants")})
+	reviewerStart, command := f.startAgentOf(t, partThreeAText(f.succeeded(t, leadStart, "started"), "worker_id"))
+	head := sprintSevenGit(t, f.where(t, reviewerStart, "place").Folder, "rev-parse", "HEAD")
+	if command.GetWorktreeStartPoint() != finished || head != finished {
+		t.Fatalf("The reviewer started at %q and reads %s, want the finished commit %s.", command.GetWorktreeStartPoint(), head, finished)
+	}
+}
