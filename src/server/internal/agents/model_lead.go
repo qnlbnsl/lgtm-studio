@@ -12,9 +12,6 @@ import (
 )
 
 func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.Agent, msg *v1.CreateProjectRequest) error {
-	if msg.Harness == "opencode" && (msg.GetModelId() == "" || msg.SignInId != nil || msg.GetRunMode() == modeInteractive) {
-		return projects.ErrLeadChoiceUnavailable
-	}
 	if s.modelPolicy == nil {
 		return nil
 	}
@@ -34,9 +31,6 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		}
 	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, lead.RunnerId, msg); err != nil {
 		if modelpolicy.Refusal(err) {
-			if msg.Harness == "opencode" {
-				return projects.ErrLocalModel
-			}
 			return projects.ErrLeadChoiceUnavailable
 		}
 		return err
@@ -70,13 +64,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return err
 	}
 	if r.Selection == nil {
-		if msg.Harness == "opencode" {
-			return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLocalModel)
-		}
 		return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLeadChoiceUnavailable)
-	}
-	if msg.Harness == "opencode" && (r.Selection.Harness != "opencode" || r.Selection.ModelId != msg.GetModelId()) {
-		return projects.ErrLeadChoiceUnavailable
 	}
 	if fromAgent && (msg.Harness != "" && msg.Harness != r.Selection.Harness || msg.ModelId != nil && *msg.ModelId != r.Selection.ModelId || msg.EffortId != nil && *msg.EffortId != r.Selection.EffortId) {
 		return modelpolicy.ErrAssignment

@@ -2658,8 +2658,7 @@ func (x *ModelScopeFallback) GetHistoryEntryId() string {
 
 // ModelResolution is a bounded model-policy record.
 type ModelResolution struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	LocalOnly bool                   `protobuf:"varint,160,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
 	// The immutable resolution identifier.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The actual work key, including the subject area.
@@ -2743,13 +2742,6 @@ func (x *ModelResolution) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ModelResolution.ProtoReflect.Descriptor instead.
 func (*ModelResolution) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{22}
-}
-
-func (x *ModelResolution) GetLocalOnly() bool {
-	if x != nil {
-		return x.LocalOnly
-	}
-	return false
 }
 
 func (x *ModelResolution) GetId() string {
@@ -3467,7 +3459,6 @@ func (x *ModelContinuationValidation) GetRejections() []*ModelRungRejection {
 // ModelLaunchPolicy is shared by agent starts and text generation. Its encoded size is at most 2048 bytes.
 type ModelLaunchPolicy struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	LocalOnly     bool                   `protobuf:"varint,160,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
 	ContextWindow uint32                 `protobuf:"varint,161,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
 	// Exactly 1 for this policy version.
 	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
@@ -3521,13 +3512,6 @@ func (x *ModelLaunchPolicy) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ModelLaunchPolicy.ProtoReflect.Descriptor instead.
 func (*ModelLaunchPolicy) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{29}
-}
-
-func (x *ModelLaunchPolicy) GetLocalOnly() bool {
-	if x != nil {
-		return x.LocalOnly
-	}
-	return false
 }
 
 func (x *ModelLaunchPolicy) GetContextWindow() uint32 {
@@ -5236,11 +5220,8 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\vreplacement\x18\x03 \x01(\v2\x19.lgtm.v1.ModelReplacementR\vreplacement\x12*\n" +
 	"\x11attention_item_id\x18\x04 \x01(\tR\x0fattentionItemId\x12#\n" +
 	"\roccurrence_id\x18\x05 \x01(\tR\foccurrenceId\x12(\n" +
-	"\x10history_entry_id\x18\x06 \x01(\tR\x0ehistoryEntryId\"\x86\n" +
-	"\n" +
-	"\x0fModelResolution\x12\x1e\n" +
-	"\n" +
-	"local_only\x18\xa0\x01 \x01(\bR\tlocalOnly\x12\x0e\n" +
+	"\x10history_entry_id\x18\x06 \x01(\tR\x0ehistoryEntryId\"\xe6\t\n" +
+	"\x0fModelResolution\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
 	"\x03key\x18\x02 \x01(\v2\x15.lgtm.v1.ModelWorkKeyR\x03key\x12\x1d\n" +
 	"\n" +
@@ -5316,10 +5297,8 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\fvalidated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vvalidatedAt\x12;\n" +
 	"\n" +
 	"rejections\x18\b \x03(\v2\x1b.lgtm.v1.ModelRungRejectionR\n" +
-	"rejections\"\xe8\x04\n" +
-	"\x11ModelLaunchPolicy\x12\x1e\n" +
-	"\n" +
-	"local_only\x18\xa0\x01 \x01(\bR\tlocalOnly\x12&\n" +
+	"rejections\"\xc8\x04\n" +
+	"\x11ModelLaunchPolicy\x12&\n" +
 	"\x0econtext_window\x18\xa1\x01 \x01(\rR\rcontextWindow\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12#\n" +
 	"\rresolution_id\x18\x02 \x01(\tR\fresolutionId\x12'\n" +

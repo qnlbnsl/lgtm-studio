@@ -10,44 +10,25 @@ import (
 	"sync/atomic"
 	"testing"
 
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/localmodel"
 )
 
-func TestOpenCodeBoundarySurvivesRestart(t *testing.T) {
-	r := &Runner{dir: t.TempDir()}
-	req := policyStart()
-	req.AgentId = "private"
-	req.LaunchPolicy.LocalOnly = true
-	if err := r.rememberLocal(req); err != nil {
-		t.Fatal(err)
-	}
-	r = &Runner{dir: r.dir}
-	req.LaunchPolicy.LocalOnly = false
-	if r.rememberLocal(req) == nil {
-		t.Fatal("hosted command after local start")
-	}
-	req.AgentId = "unrelated"
-	if err := r.rememberLocal(req); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestOpenCodeRequiresLocalPolicy(t *testing.T) {
-	if validateModelPolicy(&linkv1.StartAgent{Harness: openCodeHarness}) == nil || validateGenerationPolicy(&linkv1.GenerateText{Harness: openCodeHarness}) == nil {
-		t.Fatal("accepted an assignment without approval")
-	}
-	request := policyStart()
-	request.LaunchPolicy.LocalOnly = true
-	if validateModelPolicy(request) == nil {
-		t.Fatal("accepted a hosted start on a local-only assignment")
-	}
-	request.Harness = openCodeHarness
-	request.LaunchPolicy.Placement.SignInId = "local:machine:opencode"
-	request.LaunchPolicy.ApprovedModel.Model.Harness = openCodeHarness
-	request.LaunchPolicy.ApprovedModel.Model.Vendor = "hosted"
-	if validateModelPolicy(request) == nil {
-		t.Fatal("accepted a hosted vendor")
+func TestOpenCodeUsesCommonLaunchPolicy(t *testing.T) {
+	// The same agent may receive a fresh approved choice on another harness.
+	for _, harness := range []string{openCodeHarness, codexHarness} {
+		request := policyStart()
+		request.AgentId = "worker"
+		request.Harness = harness
+		policy := request.LaunchPolicy
+		policy.Placement.SignInId = "local:machine:" + harness
+		policy.ApprovedModel.Model.Harness = harness
+		if err := validateModelPolicy(request); err != nil {
+			t.Fatalf("%s: %v", harness, err)
+		}
+		policy.ApprovedModel.Model.ModelId = "different"
+		if validateModelPolicy(request) == nil {
+			t.Fatalf("%s accepted an unapproved model", harness)
+		}
 	}
 }
 

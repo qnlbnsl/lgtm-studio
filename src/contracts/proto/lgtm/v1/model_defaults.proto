@@ -443,7 +443,6 @@ message ModelScopeFallback {
 
 // ModelResolution is a bounded model-policy record.
 message ModelResolution {
-  bool local_only = 160;
   // The immutable resolution identifier.
   string id = 1;
   // The actual work key, including the subject area.
@@ -593,7 +592,6 @@ message ModelContinuationValidation {
 
 // ModelLaunchPolicy is shared by agent starts and text generation. Its encoded size is at most 2048 bytes.
 message ModelLaunchPolicy {
-  bool local_only = 160;
   uint32 context_window = 161;
   // Exactly 1 for this policy version.
   uint32 version = 1;

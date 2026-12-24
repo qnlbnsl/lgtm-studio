@@ -261,17 +261,16 @@ func TestOpenCodeResumeAfterReorder(t *testing.T) {
 	ocBuilders(t, f, qwen)
 	f.m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
 		if openingGoal(start) == "Start a local builder" {
-			return [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "start_worker", Result: "w", Arguments: modelPolicyWorkerArguments("builder", "PRIVATE local work")}), sevenText("Started.")}}
+			return [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "start_worker", Result: "w", Arguments: modelPolicyWorkerArguments("builder", "Build the settings panel")}), sevenText("Started.")}}
 		}
 		return nil
 	})
 	_, lead := f.m.createProject(t, settingsRepository(t, f.m), "Start a local builder", "claude")
-	worker := f.workerWithTask(t, lead, "PRIVATE local work")
+	worker := f.workerWithTask(t, lead, "Build the settings panel")
 	_, start := f.m.latestStart(t, worker, 0)
-	if start.Harness != "opencode" {
+	if start.Harness != "opencode" || start.GetModelId() != qwen.ModelId {
 		t.Fatal("expected a local start")
 	}
-	first := start.GetModelId()
 	f.log.wait(t, 30*time.Second, "the refused start", worker, func(a *webv1.Agent) bool { return a.GetFailure() != nil })
 	// The owner puts Claude first for new builders.
 	saveSettingsModel(t, f.server, nil, &webv1.ModelWorkKey{WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_BUILDER, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_MEDIUM}, settingsSonnet, "high")
@@ -281,8 +280,8 @@ func TestOpenCodeResumeAfterReorder(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, start = f.m.latestStart(t, worker, before)
-	if !start.GetLaunchPolicy().GetLocalOnly() || start.Harness != "opencode" || first != start.GetModelId() {
-		t.Fatal("resume changed local assignment")
+	if start.Harness != "claude" || start.GetModelId() != settingsSonnet || start.GetEffortId() != "high" || start.GetResumeSessionId() != "" {
+		t.Fatal("the failed builder did not restart with the current choice for builders")
 	}
 }
 

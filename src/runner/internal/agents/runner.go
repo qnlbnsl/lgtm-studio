@@ -552,9 +552,6 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	if r.closing {
 		return nil, errRunnerStopping
 	}
-	if err := r.rememberLocal(request); err != nil {
-		return nil, err
-	}
 	if l := r.leads[id]; l != nil && l.kept && l.keeper != nil && l.agent == request.GetAgentId() {
 		// The link hands an earlier process's StartAgent to the runner again when this process
 		// attached the start's keeper in its recovery.

@@ -1098,11 +1098,6 @@ export declare const ModelScopeFallbackSchema: GenMessage<ModelScopeFallback>;
  */
 export declare type ModelResolution = Message<"lgtm.v1.ModelResolution"> & {
   /**
-   * @generated from field: bool local_only = 160;
-   */
-  localOnly: boolean;
-
-  /**
    * The immutable resolution identifier.
    *
    * @generated from field: string id = 1;
@@ -1614,11 +1609,6 @@ export declare const ModelContinuationValidationSchema: GenMessage<ModelContinua
  * @generated from message lgtm.v1.ModelLaunchPolicy
  */
 export declare type ModelLaunchPolicy = Message<"lgtm.v1.ModelLaunchPolicy"> & {
-  /**
-   * @generated from field: bool local_only = 160;
-   */
-  localOnly: boolean;
-
   /**
    * @generated from field: uint32 context_window = 161;
    */

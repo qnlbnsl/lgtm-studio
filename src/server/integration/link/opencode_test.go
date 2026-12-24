@@ -143,8 +143,8 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	}
 	unapproved, _ := m.addRepository(t, nil)
 	_, err = f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{RunnerId: m.id, RepositoryId: unapproved, Goal: "unapproved", Harness: "opencode", ModelId: &profile.ModelId}))
-	if err == nil || !strings.Contains(err.Error(), "Team models") {
-		t.Fatalf("missing approval reason: %v", err)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "The selected agent choice is not available on this machine.") {
+		t.Fatalf("unexpected model refusal: %v", err)
 	}
 	profile.ContextWindow = 65536
 	profile.Capabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_COORDINATES, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}
@@ -162,7 +162,7 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	}
 	agent := reply.Msg.GetLeadAgentId()
 	_, start := m.latestStart(t, agent, 0)
-	if !start.GetLaunchPolicy().GetLocalOnly() || start.GetLaunchPolicy().GetContextWindow() != 65536 || start.SignInId != nil || start.Harness != "opencode" || start.GetModelId() != profile.ModelId {
+	if start.GetLaunchPolicy().GetContextWindow() != 65536 || start.SignInId != nil || start.Harness != "opencode" || start.GetModelId() != profile.ModelId {
 		t.Fatal("start diverged from selection")
 	}
 	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -232,7 +232,7 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	if a.Harness != "opencode" || !a.GetFailure().GetBeforeStart() {
 		t.Fatalf("wrong refusal: %v", a.GetFailure())
 	}
-	note := f.waitNote(t, agent, "a local-only refusal", webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
+	note := f.waitNote(t, agent, "an unavailable model refusal", webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
 	if !strings.Contains(note.GetSubject(), "local model is unavailable") {
 		t.Fatal("missing local refusal reason")
 	}

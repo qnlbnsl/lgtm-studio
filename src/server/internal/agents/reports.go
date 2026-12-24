@@ -243,15 +243,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if selection != nil {
-			// An account error cannot turn a local assignment into a hosted retry,
-			// even if the owner changed the model order after dispatch.
-			if selection.Requested.GetSelection().GetHarness() == "opencode" {
-				reason = "other"
-			} else {
-				retryResolution = selection.Requested.Id
-				if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
-					return err
-				}
+			retryResolution = selection.Requested.Id
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+				return err
 			}
 		}
 	}

@@ -151,7 +151,6 @@ func resolutionPB(r md.Result, req md.Request, sources *v1.ModelSourceRevisions)
 	}
 	if s := r.Selection; s != nil {
 		out.Selection = selectionPB(s.Rung, s.Vendor)
-		out.LocalOnly = s.Rung.Harness == "opencode"
 		out.WinningSource = sourcePB(s.Source)
 		out.RungId = s.Rung.ID
 		out.RungRank = uint32(s.Rank)

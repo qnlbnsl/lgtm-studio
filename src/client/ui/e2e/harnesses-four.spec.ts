@@ -172,7 +172,7 @@ harnessTest('the harnesses appear in order on the page and in New project', asyn
   await page.getByRole('menuitemradio', { name: 'OpenCode', ...exact }).click();
   await expect(dialog.getByRole('button', { name: /\(Account\)$/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
-  await expect(page.getByRole('menuitemradio')).toHaveText(['opencode model']);
+  await expect(page.getByRole('menuitemradio')).toHaveText(['Harness default', 'opencode model']);
   await page.getByRole('menuitemradio', { name: 'opencode model', ...exact }).click();
   await dialog.getByRole('button', { name: /\(Harness\)$/ }).click();
   await page.getByRole('menuitemradio', { name: 'Antigravity CLI', ...exact }).click();

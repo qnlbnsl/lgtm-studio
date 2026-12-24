@@ -773,17 +773,22 @@ func TestImportLeadUsesPlanningOrderAndCoordinates(t *testing.T) {
 	}
 }
 
-func TestOpenCodeUnavailableStopsHostedFallback(t *testing.T) {
+func TestOpenCodeUsesTheSameFallbackOrder(t *testing.T) {
 	l := shipped(t)
-	key := Key{Builder, "backend", Medium}
-	req := request(l, key)
-	if r := resolve(t, l, req); r.Selection == nil {
-		t.Fatal("fixture needs an eligible hosted model")
-	}
-	local := l.Seed(key).Rungs[0]
-	local.Harness, local.ModelID = "opencode", "local-missing/qwen"
-	req.Scopes = []Scope{workScope("project", key, Ladder{Rungs: []Rung{local, l.Seed(key).Rungs[1]}})}
-	if r := resolve(t, l, req); r.Selection != nil || len(r.Rejections) == 0 {
-		t.Fatalf("local model fell back or lacked a refusal: %+v", r)
+	for _, key := range []Key{{Builder, "backend", Medium}, {GitMessages, None, ComplexityNone}} {
+		req := request(l, key)
+		best := resolve(t, l, req).Selection
+		if best == nil {
+			t.Fatalf("missing fixture model for %v", key)
+		}
+		missing := Rung{ID: "missing", Harness: "opencode", ModelID: "local-missing/qwen", Canonical: "local-missing/qwen", Effort: "fixed", Tier: "standard"}
+		req.Scopes = []Scope{workScope("project", key, Ladder{Rungs: []Rung{missing, best.Rung}})}
+		if r := resolve(t, l, req); r.Selection == nil || r.Selection.Rank != 2 || r.Selection.Rung.ID != best.Rung.ID || r.Selection.Source.Kind != "project" || len(r.Rejections) == 0 {
+			t.Fatalf("skipped the next configured model for %v: %+v", key, r)
+		}
+		req.Scopes = []Scope{workScope("project", key, Ladder{Rungs: []Rung{missing}})}
+		if r := resolve(t, l, req); r.Selection == nil || r.Selection.Canonical != best.Canonical || len(r.Fallbacks) != 1 {
+			t.Fatalf("skipped the broader scope for %v: %+v", key, r)
+		}
 	}
 }

@@ -79,7 +79,6 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		}
 	}
 	// A replacement process requires current defaults or a new grant. Consumed authority never transfers.
-	modelpolicy.KeepLocal(&r.Request, selection.GetRequested())
 	r.Request.ExactChoice = nil
 	r.Request.GrantID = ""
 	r.Request.ReviewException = nil

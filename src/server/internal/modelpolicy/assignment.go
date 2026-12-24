@@ -181,7 +181,6 @@ func (s *Service) assign(ctx context.Context, tx *store.Tx, agent, task string) 
 	if state == "blocked" || old.UserModelGrantId != "" || old.ReviewExceptionGrantId != "" {
 		return nil, ErrAssignment
 	}
-	KeepLocal(&r.Request, old)
 	r.Request.TargetMachine = old.Placement.MachineId
 	r.Request.RunMode = old.Placement.RunMode
 	r.AssignmentID, err = store.NewID()
