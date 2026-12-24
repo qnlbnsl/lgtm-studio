@@ -79,6 +79,8 @@ The page names that profile and its state, and a later commit without a change o
 When the commit has no file for a profile, the workflow goes on with the version in force, and the page names that version.
 A rejected first version opens in the editor as the start of a new proposal.
 
+When a step of the workflow starts another workflow, the page names each workflow that the version can start, over every level.
+
 Every version with a cause keeps that cause, the version that it is based on and the profile before it.
 
 ## Which workflow a project uses
@@ -112,10 +114,58 @@ Their branches and checkouts stay.
 Nobody can accept a result or a decision for a run whose workflow is revoked.
 A stop that was already on its way to the machine without that decision may have removed a clean worktree first.
 
+## A step that starts another workflow
+
+A step names an agent, a decision of the owner, or another workflow, since 2026-12-24.
+A step that names a workflow starts a run of that workflow in the same project.
+The started run keeps the version that is in force at the start, with its own agents and its own profiles.
+The first step of a workflow can start a workflow too, and the project's lead then does the first step below it.
+The step above waits without an agent, so it takes no place of the machine.
+A tree of runs therefore finishes on a machine with one place.
+
+The result of the last step below becomes the result of the step above.
+The first agent below starts from the committed work of the step before, and the step after continues from the last work below.
+The started run belongs to one attempt of its step.
+A repeated request for the same attempt finds the same run, also after a restart of the server.
+A result that arrives for an earlier attempt is refused.
+
+No line of workflows may contain the same workflow twice, and a line has at most four levels.
+The server checks both when a definition is saved, when a repository's version is approved, and again when the step starts.
+
+The authority of a started run comes from the workflow above it, which the owner approved, with the profiles that it names.
+It does not come from the agent that finished the step before.
+The server starts the run, and no Studio tool lets an agent start one.
+A permission that no profile of the run above has is withheld from the profiles below.
+A step that needs such a permission is blocked, and its message names the step and the permission.
+The owner's level for the project is the most for every level of the tree.
+
+One rule holds for the end of a run: a started run is open only while the step above works on the attempt that started it.
+A revocation, the end of the project, another workflow for the project and a new attempt of the step above end every run below in the same write.
+Their waiting starts are cancelled, and the server stores a stop for each of their agents.
+A machine that is offline receives the stop when it connects, and every Studio call of such an agent is refused before that.
+The checkouts stay with the files that nobody committed.
+The number of agents that the page shows before a revocation includes the agents of every run below.
+
+The Status page of a project shows the tree of runs.
+Each step that waits says what it waits for, and names the owner when only the owner can end the wait.
+
+These parts are limits of the present implementation, not rules of the product:
+
+- A step cannot start a workflow with phases. Such a workflow needs its own lead, its own board and its own decisions of the owner, and a project has one of each.
+- A step cannot start the import or the workflow of the starter files. Both are bound to what Studio itself gives to a project.
+- A workflow has at least one agent of its own, also when all of its steps start other workflows.
+
 ## Limits and waiting starts
 
 A workflow can set the number of agents of a run and of each of its places.
 Without a number, the server's defaults apply.
+It can also set the number of test runs, of action runs and of jobs on other machines that its agents have at one time.
+Without a number, these three have no limit in the run.
+A job on another machine is a test job on a runner that is not the agent's own.
+Everything counts against its own run and against every run above it, on every machine.
+Work over a limit waits in the queue of its kind, and its page names the limit.
+The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.
+A proof that a test can fail counts only as jobs on other machines, because it belongs to a test run that is already counted.
 The machine has its own limit.
 A start that finds no free place waits, shows its reason on the project's Status page, and begins by itself when a place is free.
 The first start of a new project waits in the same way.
