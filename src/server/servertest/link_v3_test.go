@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -432,11 +433,11 @@ func revisionThreeReady(t *testing.T, observer *pgx.Conn, machineID string) bool
 // requireStartStorage observes the combined start gate through the website without storing a lead.
 // The probe names a saved repository with a usable folder on the machine and a harness that cannot lead.
 // A closed gate refuses at the readiness check. An open gate lets the probe reach the harness refusal.
-func requireStartStorage(t *testing.T, projects lgtmv1connect.ProjectServiceClient, machineID, repositoryID string, open bool, what string) {
+func requireStartStorage(t *testing.T, peer *revisionThreePeer, projects lgtmv1connect.ProjectServiceClient, repositoryID string, open bool, what string) {
 	t.Helper()
-	_, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
-		RunnerId: machineID, RepositoryId: repositoryID, Goal: revisionThreeGoal, Harness: revisionThreeProbeHarness,
-	}, "fixture-start-gate-"+revisionThreeID(t)))
+	_, err := createFirstProject(t, peer, projects, &webv1.CreateProjectRequest{
+		RunnerId: peer.machine.ID, RepositoryId: repositoryID, Goal: revisionThreeGoal, Harness: revisionThreeProbeHarness,
+	}, "fixture-start-gate-"+revisionThreeID(t))
 	if !open {
 		requireRevisionThreeStatus(t, err, connect.CodeUnavailable, sentenceCheckingAgents, what)
 		return
@@ -445,6 +446,31 @@ func requireStartStorage(t *testing.T, projects lgtmv1connect.ProjectServiceClie
 		message != sentenceHarnessCannotLead && message != sentenceChoiceUnavailable {
 		t.Fatalf("%s did not pass the start gate to the harness refusal. Received code %s and %q.", what, connect.CodeOf(err), message)
 	}
+}
+
+// createFirstProject creates a work project of a repository that has no commit. Before such a project the server looks
+// at the folder once more, and the scripted machine answers as every runner does: the folder is still empty.
+func createFirstProject(t *testing.T, peer *revisionThreePeer, projects lgtmv1connect.ProjectServiceClient,
+	request *webv1.CreateProjectRequest, key string) (*connect.Response[webv1.CreateProjectResponse], error) {
+	t.Helper()
+	call := beginRevisionThreeCall(t, func(ctx context.Context) (*connect.Response[webv1.CreateProjectResponse], error) {
+		return projects.CreateProject(ctx, keyedRequest(request, key))
+	})
+	look := peer.awaitCommandWhile(t, "the look at the folder", func(command *linkv1.Command) bool {
+		return command.GetLookAtFolder() != nil
+	}, call.Done())
+	if look != nil {
+		folder := look.GetLookAtFolder().GetPath()
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_FolderSeen{FolderSeen: &linkv1.FolderSeen{
+			OperationId: look.GetLookAtFolder().GetOperationId(), CommandId: look.GetId(),
+			Result: &linkv1.FolderSeen_Facts{Facts: &linkv1.FolderFacts{
+				ResolvedPath: folder, Name: path.Base(folder), MainBranch: "main", CheckedOutBranch: proto.String("main"), Clean: true,
+			}},
+		}}})
+		peer.result(t, look, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.written)
+	}
+	result := call.Wait(t)
+	return result.reply, result.err
 }
 
 // createProbeRepository creates a repository whose folder on the machine stays free for start probes.
@@ -661,7 +687,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 		t.Fatal("The retained inventory did not advance the mark alone.")
 	}
 	requireNoOwnerEffects("The retained inventory")
-	requireStartStorage(t, projects, machine.ID, probe, false, "A start before fresh inventory")
+	requireStartStorage(t, peer, projects, probe, false, "A start before fresh inventory")
 
 	fresh := peer.event(t, revisionThreeInventory(held))
 	var cleanupID string
@@ -689,7 +715,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	requireRevisionThreeStatus(t, resolved.err, connect.CodeDeadlineExceeded, sentenceOutcomeUnknown, "The deferred creation call")
 
 	// The storage gate stays closed until the runner confirms the exact cleanup.
-	requireStartStorage(t, projects, machine.ID, probe, false, "A start with cleanup pending")
+	requireStartStorage(t, peer, projects, probe, false, "A start with cleanup pending")
 	stop := peer.awaitCommand(t, "the cleanup command", func(command *linkv1.Command) bool { return command.GetId() == cleanupID })
 	if !proto.Equal(stop.GetStopAgent(), stored.GetStopAgent()) {
 		t.Fatal("The delivered cleanup command differs from the stored one.")
@@ -698,7 +724,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	storetest.Poll(t, "the cleanup command settling", func() bool {
 		return storetest.Scalar[bool](t, observer, "SELECT outcome IS NOT DISTINCT FROM 'done' FROM link_commands WHERE id=$1", cleanupID)
 	})
-	requireStartStorage(t, projects, machine.ID, probe, false, "A start after a done cleanup result without confirmation")
+	requireStartStorage(t, peer, projects, probe, false, "A start after a done cleanup result without confirmation")
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
 		AgentId: held.GetAgentId(), StartId: held.GetStartId(), RunId: restored.RunID,
 		Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
@@ -706,7 +732,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	if storetest.Scalar[bool](t, observer, "SELECT EXISTS (SELECT FROM agent_stop_intents WHERE machine_id=$1)", machine.ID) {
 		t.Fatal("The matching AgentEnded did not clear the cleanup intent.")
 	}
-	requireStartStorage(t, projects, machine.ID, probe, true, "A start after confirmed cleanup")
+	requireStartStorage(t, peer, projects, probe, true, "A start after confirmed cleanup")
 
 	// A later acknowledgement is lost with a server restart. The successor needs its own fresh report.
 	holdAckAt.Store(peer.written + 1)
@@ -724,12 +750,12 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	if revisionThreeReady(t, observer, machine.ID) {
 		t.Fatal("A replayed inventory opened the gate of the successor stream after restart.")
 	}
-	requireStartStorage(t, projects, machine.ID, probe, false, "A start after restart before fresh inventory")
+	requireStartStorage(t, peer, projects, probe, false, "A start after restart before fresh inventory")
 	peer.event(t, revisionThreeInventory())
 	if !revisionThreeReady(t, observer, machine.ID) {
 		t.Fatal("The successor's fresh inventory did not open its gate.")
 	}
-	requireStartStorage(t, projects, machine.ID, probe, true, "A start after the successor's fresh inventory")
+	requireStartStorage(t, peer, projects, probe, true, "A start after the successor's fresh inventory")
 }
 
 func TestServerLinkRevisionThreeRepositoryRoot(t *testing.T) {
@@ -1099,12 +1125,12 @@ func testRevisionThreeInventoryBudget(t *testing.T) {
 	if revisionThreeMark(t, f.observer, f.machine.ID) != over || revisionThreeReady(t, f.observer, f.machine.ID) {
 		t.Fatal("The oversized inventory did not advance the mark alone.")
 	}
-	requireStartStorage(t, f.projects, f.machine.ID, probe, false, "A start after the oversized inventory")
+	requireStartStorage(t, peer, f.projects, probe, false, "A start after the oversized inventory")
 	exact := peer.event(t, padRevisionThreeEvent(t, peer.written+1, revisionThreeInventory(), agentcapacity.InventoryEventBytes))
 	if revisionThreeMark(t, f.observer, f.machine.ID) != exact || !revisionThreeReady(t, f.observer, f.machine.ID) {
 		t.Fatal("The inventory at the inner limit did not open readiness.")
 	}
-	requireStartStorage(t, f.projects, f.machine.ID, probe, true, "A start after the inventory at the inner limit")
+	requireStartStorage(t, peer, f.projects, probe, true, "A start after the inventory at the inner limit")
 }
 
 // revisionThreeDescribed encodes a correlated description report whose description field occurs once per
