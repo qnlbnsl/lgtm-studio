@@ -20,6 +20,7 @@ func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	prepare := func(t *testing.T, db *store.Store) {
 		workflowtest.Exec(t, db, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
 		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working')`)
+		workflowtest.Exec(t, db, `CREATE TABLE repositories (id text PRIMARY KEY, scratch boolean NOT NULL DEFAULT false)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_listings (scope text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE test_definitions (repository_id text NOT NULL, definition text)`)
@@ -89,7 +90,7 @@ FROM workflow_runs WHERE parent_run_id IS NULL`
 		}
 		workflowtest.Exec(t, db, "INSERT INTO workflow_run_limits (run_id, resource, place, amount) VALUES ('child', 'agent', '', 9)")
 		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments SELECT 'one', 'child', place, profile_id, profile_scope, profile_repository_id,
-profile_version, body, '', 0, read_only, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
+profile_version, body, '', 0, read_only, granted_level, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
 
 		reserve := func(runID, agent string) (reason string) {
 			t.Helper()

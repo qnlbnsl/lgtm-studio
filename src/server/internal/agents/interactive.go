@@ -226,8 +226,12 @@ func (s *Service) startChange(ctx context.Context, tx *store.Tx, machineID, id s
 	case errors.Is(err, errResumeNotReady):
 		// Inventory opens the gate and retries this durable change.
 		return nil
-	case automaticResumeRefused(err), errors.Is(err, errModeSession), errors.Is(err, harnesssettings.ErrInteractiveUnavailable):
-		return s.failChange(ctx, tx, machineID, id, c, causeCannotResume)
+	case failsAlone(ctx, err):
+		cause := causeCannotResume
+		if publicRefusal(err) != nil || !automaticResumeRefused(err) && !errors.Is(err, errModeSession) {
+			cause = whyNotStarted(ctx, err)
+		}
+		return s.failChange(ctx, tx, machineID, id, c, cause)
 	default:
 		return err
 	}
@@ -269,6 +273,9 @@ UPDATE agents SET run_mode_change = $2, run_mode_change_cause = $3, handoff_mode
 func (s *Service) failClosedAgent(ctx context.Context, tx *store.Tx, id, cause string) error {
 	var turn int64
 	if err := tx.QueryRow(ctx, "SELECT last_turn FROM agents WHERE id = $1", id).Scan(&turn); err != nil {
+		return err
+	}
+	if err := s.noteAtStep(ctx, tx, id, cause); err != nil {
 		return err
 	}
 	return s.finishLeadState(ctx, tx, id, "failed", "other", false, false, turn,

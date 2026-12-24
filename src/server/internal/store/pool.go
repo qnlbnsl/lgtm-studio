@@ -73,6 +73,12 @@ func (e *Error) Retryable() bool {
 	}
 }
 
+// Retryable reports whether the database asks to do the whole write again because of an error.
+func Retryable(err error) bool {
+	safe, ok := sanitizeError(context.Background(), err).(*Error)
+	return ok && safe.Retryable()
+}
+
 type domainError struct{ message string }
 
 func (e *domainError) Error() string { return e.message }

@@ -7,11 +7,13 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // Equip gives a start what its agent's assignment pinned: the tools that the start really offers, and
@@ -24,18 +26,20 @@ func Equip(ctx context.Context, q RowsQuerier, start *linkv1.StartAgent, sprintI
 	if err != nil {
 		return "", err
 	}
+	readOnly := start.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	if !a.ended() {
-		if err := a.checkNow(ctx, q, sprintID, start.GetMapTools()); err != nil {
+		if err := a.checkNow(ctx, q, sprintID, start.GetMapTools(), readOnly); err != nil {
 			return "", err
 		}
 	}
 	place := a.startedPlace()
-	if only := place.ReadOnly(); only != "" && start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+	if only := place.ReadOnly(); only != "" && !readOnly {
 		return "", notAssigned(only)
 	}
-	if _, private := projectfolder.FirstCommit(); !place.reads() && !start.GetGlobalChat() && start.GetFirstCommit() != private {
-		return "", notAssigned("The profile " + a.Profile.GetName() + " lacks the permission " + agentactions.RepositoryRead +
-			", so its agent gets no folder with the repository's files. The owner can add the permission to the profile.")
+	if _, private := projectfolder.FirstCommit(); !start.GetGlobalChat() && start.GetFirstCommit() != private {
+		if err := place.checkReads(); err != nil {
+			return "", err
+		}
 	}
 	start.Tools = a.Tools(start.GetMapTools())
 	start.MapTools = slices.ContainsFunc(start.Tools, func(tool string) bool {
@@ -76,6 +80,52 @@ func LevelCeiling(ctx context.Context, q RowsQuerier, agentID string) (string, e
 		return "", err
 	}
 	return a.startedPlace().ReadOnly(), nil
+}
+
+// FitLevel returns the level that an agent works at with its assignment: the level that it was given, or
+// read-only when its profile or its place permits no more. It keeps the given level in that case, because
+// the agents that this one starts can be allowed more than it is.
+func FitLevel(ctx context.Context, tx *store.Tx, agentID string, level webv1.PermissionLevel) (webv1.PermissionLevel, error) {
+	only, err := LevelCeiling(ctx, tx, agentID)
+	if err != nil {
+		return 0, err
+	}
+	var granted *int32
+	err = tx.QueryRow(ctx, "SELECT granted_level FROM workflow_assignments WHERE agent_id = $1", agentID).Scan(&granted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return level, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if granted != nil {
+		// Another workflow can give the agent a place that permits the whole level again.
+		level = max(level, webv1.PermissionLevel(*granted))
+	}
+	granted = nil
+	if only != "" && level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		granted, level = new(int32(level)), webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	}
+	_, err = tx.Exec(ctx, "UPDATE workflow_assignments SET granted_level = $2 WHERE agent_id = $1", agentID, granted)
+	return level, err
+}
+
+// LimitGrant lowers the level that an agent below its given level passes on. It returns the level that
+// the agents which it started can have.
+func LimitGrant(ctx context.Context, tx *store.Tx, agentID string, own, ceiling webv1.PermissionLevel) (webv1.PermissionLevel, error) {
+	var granted int32
+	err := tx.QueryRow(ctx, `UPDATE workflow_assignments SET granted_level = CASE WHEN granted_level > $2 THEN $2 ELSE granted_level END
+WHERE agent_id = $1 AND granted_level IS NOT NULL RETURNING granted_level`, agentID, int32(ceiling)).Scan(&granted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return own, nil
+	}
+	return webv1.PermissionLevel(granted), err
+}
+
+// PassedLevel is the level that the agent of the table alias passes on to the agents that it starts.
+func PassedLevel(agent string) string {
+	return "coalesce((SELECT w.granted_level FROM workflow_assignments w WHERE w.agent_id = " + agent + ".id), least(" +
+		agent + ".permission_level, " + agent + ".requested_level))"
 }
 
 // OpeningStep returns the message of the step that an agent works on, or nil.

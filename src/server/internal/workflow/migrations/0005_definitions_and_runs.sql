@@ -85,6 +85,9 @@ CREATE TABLE workflow_assignments (
     attempt integer NOT NULL DEFAULT 0,
     -- True when the profile or the place lets the agent work only at the read-only level.
     read_only boolean NOT NULL DEFAULT false,
+    -- The level that such an agent was given and does not use. The agents that it starts, and the later
+    -- steps when it leads the project, get at most this level. Null for an agent at the level it was given.
+    granted_level integer,
     assigned_at timestamptz NOT NULL
 );
 CREATE INDEX workflow_assignments_run ON workflow_assignments (run_id);

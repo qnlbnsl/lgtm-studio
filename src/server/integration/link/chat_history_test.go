@@ -2,6 +2,7 @@ package linktest
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -145,7 +146,15 @@ func TestRepositoryChatPromotion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := keyed(&webv1.AnswerPromotionRequest{ChatId: chat.Id, PromotionId: proposal.Msg.Promotion.Id, Accept: true})
+			answer := &webv1.AnswerPromotionRequest{ChatId: chat.Id, PromotionId: proposal.Msg.Promotion.Id, Accept: true}
+			// The owner's profile of the lead refuses the project in its own words, and the proposal stays open.
+			flows := &workflowsFixture{flows: lgtmv1connect.NewWorkflowServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)}
+			flows.saveProfile(t, 0, limited("lead", "board.read"))
+			if _, err := api.AnswerPromotion(t.Context(), keyed(answer)); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "repository.read") {
+				t.Fatalf("The promotion that the lead's profile does not permit was answered with %v.", err)
+			}
+			flows.saveProfile(t, 1, starterProfile("lead", "Lead the project."))
+			request := keyed(answer)
 			result, err := api.AnswerPromotion(t.Context(), request)
 			if err != nil {
 				t.Fatal(err)
