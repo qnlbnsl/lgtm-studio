@@ -98,8 +98,12 @@ type keeperLink struct {
 	// client knows which secrets the keeper lacked (issue 1876).
 	frames [][]string
 	// pieces holds the end of each text item and each tool's output, so that a secret split across
-	// two pieces is found. Only the reader uses it.
-	pieces map[keeperPieceKey]keeperPieceEnd
+	// pieces is found. full is the end of a text whose item is full, which goes on in a new item.
+	// waiting holds the reports that wait until an open end of a text is known. Only the reader uses
+	// them.
+	pieces  map[keeperPieceKey]keeperPieceEnd
+	full    []keeperSegment
+	waiting []keeperWaiting
 }
 
 func newKeeperLink(conn *keeperConn, attached *keeperv1.Attached, taken uint64) *keeperLink {
@@ -309,6 +313,7 @@ func (r *Runner) refreshKeeperSecrets() {
 		select {
 		case <-r.ctx.Done():
 			return
+		case <-r.opts.SecretsChanged:
 		case <-ticker.C:
 		}
 		secrets := r.filterSecrets()
@@ -768,8 +773,12 @@ func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 		frame, err := readKeeperFrame(link.conn.raw)
 		if err != nil {
 			r.mu.Lock()
-			handed := link.handed != nil
+			handed, closing := link.handed != nil, r.closing
 			r.mu.Unlock()
+			// A runner that stops leaves the waiting reports to the keeper. A lost keeper sends no more.
+			if !failed && !closing && r.ctx.Err() == nil {
+				r.takeWaiting(l, link)
+			}
 			if handed {
 				// The keeper ended after the client took its handover.
 				link.conn.close()
@@ -778,6 +787,16 @@ func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 			}
 			r.keeperLost(l, link)
 			return
+		}
+		switch frame.GetFrame().(type) {
+		case *keeperv1.KeeperFrame_CommandDone, *keeperv1.KeeperFrame_GroupGone, *keeperv1.KeeperFrame_HandedOver:
+			// These follow the reports before them.
+			if !failed && !r.takeWaiting(l, link) {
+				if r.ctx.Err() != nil {
+					return
+				}
+				failed = true
+			}
 		}
 		switch f := frame.GetFrame().(type) {
 		case *keeperv1.KeeperFrame_Report:
@@ -830,10 +849,41 @@ func (r *Runner) passKeeperCheckpoint(l *lead, link *keeperLink, checkpoint *kee
 
 // takeReport numbers one report of the keeper with the client's run, and then records and confirms
 // the keeper's sequence. It reports false when the client stops.
+//
+// A report whose text could end inside a secret that the keeper lacked waits for the next one (keeper_pieces.go).
 func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) bool {
-	if report.GetSequence() <= link.taken {
+	if report.GetSequence() <= link.taken || len(link.waiting) > 0 && report.GetSequence() <= link.waiting[len(link.waiting)-1].report.GetSequence() {
 		return true
 	}
+	var secrets []string
+	if waitingReport(report).text != nil || len(link.waiting) > 0 {
+		secrets = r.filterSecrets()
+		if len(link.staleSecrets(report.GetSecretFrames(), secrets)) > 0 {
+			// The keeper gets the secrets that it lacked at once.
+			link.sendSecrets(secrets)
+		}
+	}
+	return r.takeScreened(l, link, link.screen(report, secrets))
+}
+
+// takeWaiting takes the reports that still wait, before something that no later report can follow.
+func (r *Runner) takeWaiting(l *lead, link *keeperLink) bool {
+	if len(link.waiting) == 0 {
+		return true
+	}
+	return r.takeScreened(l, link, link.release(r.filterSecrets(), true))
+}
+
+func (r *Runner) takeScreened(l *lead, link *keeperLink, reports []*keeperv1.Report) bool {
+	for _, report := range reports {
+		if !r.takeOne(l, link, report) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Runner) takeOne(l *lead, link *keeperLink, report *keeperv1.Report) bool {
 	r.mu.Lock()
 	run, resuming := l.run, link.resuming
 	r.mu.Unlock()
@@ -850,15 +900,6 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	}
 	if event != nil {
 		event.HappenedAt = timestamppb.Now()
-		if output := event.GetThreadOutput(); output.GetText() != nil || output.GetToolOutput() != nil {
-			secrets := r.filterSecrets()
-			stale := link.staleSecrets(report.GetSecretFrames(), secrets)
-			if len(stale) > 0 {
-				// The keeper gets the secrets that it lacked at once.
-				link.sendSecrets(secrets)
-			}
-			link.guardPiece(event, secrets, stale)
-		}
 		var err error
 		mark := keeperTakenMark{key: link.takenKey, sequence: report.GetSequence()}
 		if event.GetAgentStarted() != nil {

@@ -6511,3 +6511,12 @@ A tool that lists the runs of a commit would close this gap.
 The list must include runs that finished before their task was accepted.
 The table `test_task_runs` is not enough, because Studio writes it only when it accepts a task.
 Where: `read_test_run` in `src/runner/internal/agents/tools.go`.
+
+## 2576. A full Go check can use up the memory of the machine and stop a live runner
+
+Found on 2026-12-23. A full check with 60 tests at a time ran on a machine whose temporary folder is in memory and was half full.
+The kernel then stopped processes to free memory, and one of them was the live runner of the same user. It started again after five seconds.
+In the same check 52 tests failed, most of them because a test machine was not approved within its time limit.
+`scripts/go-test-pool.sh` waits while less than a quarter of the memory is free, but it starts the test after two minutes anyway.
+It also does not count the tests that already run and still grow.
+The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.

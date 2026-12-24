@@ -27266,7 +27266,15 @@ An answer that ended in "it" arrived as "i*". All its bytes were sent, stored an
 A runner that connects again gets a new connection token.
 A piece of text that its keeper screened without that token gets a second check for a token that is cut across two pieces.
 That check hid every end that could begin the token, also a single letter that only happened to match.
-An end of at most three bytes now stays when it could only begin a secret of 32 bytes or more.
-The next piece still loses the rest of such a secret, and a shorter secret keeps the strict rule.
-The check is `TestKeeperPieceKeepsAnOrdinaryEnd`. The first cases failed before the repair.
-Where: `guardPiece` in `src/runner/internal/agents/keeper_pieces.go`, which came from issue 1876.
+It also judged each piece alone, so a secret in three pieces kept the text of its middle piece.
+A first repair kept ends of three bytes, which left more of a secret readable, and it was withdrawn on the same day.
+The runner now judges the pieces of one text together, across a full item and across a new list of secrets.
+A piece whose end could begin a secret that its keeper lacked waits until the text goes on or ends.
+An end that turns out to be ordinary text then leaves unchanged, and a whole secret leaves as a mark of the same length.
+A waiting report is not confirmed to the keeper, so the next runner gets it again.
+At most 64 reports wait. An end that cannot wait longer is masked, for example before a request or when the keeper is lost.
+At the confirmed end of a text, at most three bytes that could begin a secret stay, because nothing follows them.
+Bytes that left before the filter knew a secret cannot be taken back.
+A keeper now also gets a new secret at once instead of within five seconds.
+The checks are `TestKeeperOpenEnds`, `TestKeeperEveryCutHidesANewSecret` and `TestKeeperSecretLearnedInsideAText`.
+Where: `src/runner/internal/agents/keeper_pieces.go`, which came from issue 1876.

@@ -40,10 +40,12 @@ type OutgoingFilter struct {
 	// joinWindow the most bytes that one of their spellings takes (issue 1697).
 	joinable   map[string]struct{}
 	joinWindow int
+	// changed receives a value when the filter learns a spelling.
+	changed chan struct{}
 }
 
 // NewOutgoingFilter starts with no known secrets.
-func NewOutgoingFilter() *OutgoingFilter { return &OutgoingFilter{} }
+func NewOutgoingFilter() *OutgoingFilter { return NewCheckedOutgoingFilter(nil) }
 
 // NewRefreshingOutgoingFilter reads more secret spellings at each output gate.
 // The reader must return the spellings without calling back into the filter.
@@ -56,8 +58,11 @@ func NewRefreshingOutgoingFilter(read func() []string) *OutgoingFilter {
 
 // NewCheckedOutgoingFilter uses a source that distinguishes absence from failure.
 func NewCheckedOutgoingFilter(read func() ([]string, error)) *OutgoingFilter {
-	return &OutgoingFilter{refresh: read}
+	return &OutgoingFilter{refresh: read, changed: make(chan struct{}, 1)}
 }
+
+// Changed receives a value after the filter learned a spelling. One value can stand for several.
+func (f *OutgoingFilter) Changed() <-chan struct{} { return f.changed }
 
 // Refresh registers every readable spelling and reports whether screening is available.
 func (f *OutgoingFilter) Refresh() error {
@@ -92,7 +97,13 @@ func (f *OutgoingFilter) addSecrets(values []string) {
 			f.secrets = make(map[string]struct{})
 		}
 		for _, form := range []string{value, strings.Map(displayCharacter, value)} {
-			f.secrets[form] = struct{}{}
+			if _, known := f.secrets[form]; !known {
+				f.secrets[form] = struct{}{}
+				select {
+				case f.changed <- struct{}{}:
+				default:
+				}
+			}
 			if markerJoins(form) {
 				if f.joinable == nil {
 					f.joinable = make(map[string]struct{})

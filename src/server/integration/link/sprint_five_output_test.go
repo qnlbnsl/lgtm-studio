@@ -1769,10 +1769,11 @@ func (f *sprintFiveOutputFixture) waitThread(t *testing.T, agentID, description 
 	t.Helper()
 	var items []*webv1.ThreadItem
 	var ok bool
-	// A failed watch, a missing part and a changed letter look the same from outside, so a timeout says which it was.
+	// A failed watch and an incomplete thread look the same from outside, so a timeout says which it was. The texts
+	// stay out of the log, because other tests plant secrets in them.
 	defer func() {
 		if t.Failed() {
-			t.Logf("The last thread watch succeeded: %t, with %d items and the answer %+q.", ok, len(items), sprintFiveJoinedText(sprintFiveAgentItems(items, 0)))
+			t.Logf("The last thread watch succeeded: %t, with %d items.", ok, len(items))
 		}
 	}()
 	waitFor(t, 45*time.Second, description, func() bool {
@@ -2115,8 +2116,19 @@ func testSprintFiveOutputAppliedAckLost(t *testing.T) {
 	if os.WriteFile(filepath.Join(marks, "release-second"), nil, 0o600) != nil {
 		t.Fatal("Could not release the second answer piece.")
 	}
+	var shown string
+	defer func() {
+		if t.Failed() && shown != first+second {
+			same := 0
+			for same < min(len(shown), len(first+second)) && shown[same] == (first + second)[same] {
+				same++
+			}
+			t.Logf("The thread showed %d bytes, want %d. The first difference is at byte %d.", len(shown), len(first+second), same)
+		}
+	}()
 	items = f.waitThread(t, lead, "the whole answer after the restart", func(items []*webv1.ThreadItem) bool {
-		return sprintFiveJoinedText(sprintFiveAgentItems(items, 0)) == first+second
+		shown = sprintFiveJoinedText(sprintFiveAgentItems(items, 0))
+		return shown == first+second
 	})
 	f.waitAgent(t, lead, "the lead to be idle after its turn", sprintFiveIdle)
 	answer := sprintFiveAgentItems(items, 0)

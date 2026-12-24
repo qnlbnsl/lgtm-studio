@@ -520,7 +520,8 @@ func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) 
 		Keepers: true,
 		// The keepers mask every value that the link's filter masks: the sign-in values that its
 		// source reads, the machine key and each connection token, also one that rotated (issue 1866).
-		Secrets: filter.Secrets,
+		Secrets:        filter.Secrets,
+		SecretsChanged: filter.Changed(),
 		// An agent's refusals reach the runner's log (issue 1819).
 		Logger: linkOptions.Logger,
 		// A keeper writes its log to a file of the state folder, not to this process's standard

@@ -111,6 +111,8 @@ type Options struct {
 	Keepers bool
 	// Secrets returns the filter's secrets in every form, for the keepers' own filter.
 	Secrets func() []string
+	// SecretsChanged receives a value when the filter learned a secret. The keepers then get it at once.
+	SecretsChanged <-chan struct{}
 	// KeeperClientWait is how long a keeper waits without any runner before it ends its agent.
 	// Zero means one hour.
 	KeeperClientWait time.Duration
