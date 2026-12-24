@@ -19,6 +19,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
@@ -662,6 +663,15 @@ func (f *signInFixture) idle(t *testing.T, agentID, what string) {
 	t.Helper()
 	f.log.wait(t, signInWait, what, agentID, func(agent *webv1.Agent) bool {
 		return sprintFiveIdle(agent) && agent.ActiveTurn == nil
+	})
+}
+
+// idleAgain waits until an agent that was started again is idle. The watch can still show the agent as it
+// was idle before that start, so the start must be a later one than since.
+func (f *signInFixture) idleAgain(t *testing.T, agentID, what string, since *timestamppb.Timestamp) {
+	t.Helper()
+	f.log.wait(t, signInWait, what, agentID, func(agent *webv1.Agent) bool {
+		return sprintFiveIdle(agent) && agent.ActiveTurn == nil && agent.GetStartedAt().AsTime().After(since.AsTime())
 	})
 }
 

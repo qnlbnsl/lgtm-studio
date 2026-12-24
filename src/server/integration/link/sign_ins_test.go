@@ -230,12 +230,14 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 	working := studio.createLead(t, studio.addRepository(t), "working lead goal", nil)
 	workingStart, _ := studio.latestStart(t, working, 0)
 	studio.waitMarker(t, workingStart, "turn-began")
+	workingSince := f.log.wait(t, signInWait, "the working lead's first turn", working, lifecycleWorking).GetStartedAt()
 	f.mu.Lock()
 	f.plan = nil
 	f.mu.Unlock()
 	idleLead := studio.createLead(t, studio.addRepository(t), "idle lead goal", nil)
 	idleStart, _ := studio.latestStart(t, idleLead, 0)
 	f.idle(t, idleLead, "the third lead's first turn")
+	idleSince := f.log.latest(idleLead).GetStartedAt()
 
 	// The vendor refuses the old token from now on. The first lead's resume fails as signed out.
 	f.stop(t, refusedLead)
@@ -269,7 +271,7 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 	if seen := studio.seen(t, idleRenewed); seen.TokenSHA256 != signInDigest(signInTokenB) || !seen.Accepted {
 		t.Fatal("The idle lead's new start did not receive the new token.")
 	}
-	f.idle(t, idleLead, "the renewed idle lead")
+	f.idleAgain(t, idleLead, "the renewed idle lead", idleSince)
 	f.send(t, idleLead, "message after the renewal")
 	waitFor(t, signInWait, "the renewed idle lead's answer", func() bool {
 		return hasText(f.thread(t, idleLead), "answer: message after the renewal")
@@ -286,7 +288,7 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 	})
 	workingRenewed, _ := studio.latestStart(t, working, before)
 	f.waitNote(t, working, "the renewal note of the working lead", webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_RENEWED)
-	f.idle(t, working, "the renewed working lead")
+	f.idleAgain(t, working, "the renewed working lead", workingSince)
 	f.send(t, working, "next turn of the working lead")
 	waitFor(t, signInWait, "the working lead's next answer", func() bool {
 		return hasText(f.thread(t, working), "answer: next turn of the working lead")
