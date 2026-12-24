@@ -6840,7 +6840,7 @@ func (x *GitDiffStatReply) GetDeleted() uint64 {
 }
 
 // HttpExchange passes one request to a running preview. The request body follows as CallBytes.
-// Sprint G.
+// WebSocket calls exchange bytes in both directions after the upgrade.
 type HttpExchange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the preview.
@@ -6856,7 +6856,9 @@ type HttpExchange struct {
 	// Only on a managed preview. The response body carries the capture or comparison.
 	Capture *UiPageScript `protobuf:"bytes,6,opt,name=capture,proto3" json:"capture,omitempty"`
 	// Compare paired renders in the request body without navigating.
-	CompareUi     bool `protobuf:"varint,7,opt,name=compare_ui,json=compareUi,proto3" json:"compare_ui,omitempty"`
+	CompareUi bool `protobuf:"varint,7,opt,name=compare_ui,json=compareUi,proto3" json:"compare_ui,omitempty"`
+	// A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
+	Websocket     bool `protobuf:"varint,120,opt,name=websocket,proto3" json:"websocket,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6936,6 +6938,13 @@ func (x *HttpExchange) GetCapture() *UiPageScript {
 func (x *HttpExchange) GetCompareUi() bool {
 	if x != nil {
 		return x.CompareUi
+	}
+	return false
+}
+
+func (x *HttpExchange) GetWebsocket() bool {
+	if x != nil {
+		return x.Websocket
 	}
 	return false
 }
@@ -9201,7 +9210,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x10GitDiffStatReply\x12\x14\n" +
 	"\x05files\x18\x01 \x01(\rR\x05files\x12\x14\n" +
 	"\x05added\x18\x02 \x01(\x04R\x05added\x12\x18\n" +
-	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\xb7\x02\n" +
+	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\xd5\x02\n" +
 	"\fHttpExchange\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x16\n" +
@@ -9211,7 +9220,8 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x10development_site\x18\x05 \x01(\v2$.lgtm.link.v1.BrowserDevelopmentSiteR\x0fdevelopmentSite\x124\n" +
 	"\acapture\x18\x06 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\acapture\x12\x1d\n" +
 	"\n" +
-	"compare_ui\x18\a \x01(\bR\tcompareUi\"t\n" +
+	"compare_ui\x18\a \x01(\bR\tcompareUi\x12\x1c\n" +
+	"\twebsocket\x18x \x01(\bR\twebsocket\"t\n" +
 	"\x16BrowserDevelopmentSite\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +

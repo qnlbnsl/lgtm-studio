@@ -1058,7 +1058,7 @@ message GitDiffStatReply {
 }
 
 // HttpExchange passes one request to a running preview. The request body follows as CallBytes.
-// Sprint G.
+// WebSocket calls exchange bytes in both directions after the upgrade.
 message HttpExchange {
   // The identifier of the preview.
   string preview_id = 1;
@@ -1074,6 +1074,8 @@ message HttpExchange {
   UiPageScript capture = 6;
   // Compare paired renders in the request body without navigating.
   bool compare_ui = 7;
+  // A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
+  bool websocket = 120;
 }
 
 // The runner checks that the listening process and accepted connection both

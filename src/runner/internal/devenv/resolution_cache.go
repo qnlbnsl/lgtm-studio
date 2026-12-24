@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 const resolutionCacheLimit = 128
@@ -88,7 +88,7 @@ func (k resolutionKey) recall(checkout checkoutStamp) (Selection, bool) {
 		}
 	}
 	if len(entry.programs) > 0 {
-		trusted := harness.ToolCheck(k.home)
+		trusted := toolpath.ToolCheck(k.home)
 		for _, program := range entry.programs {
 			if !trusted(program) {
 				return Selection{}, false

@@ -58,6 +58,7 @@ message lgtm.link.v1.MachineState
   4 agent_limit uint32 optional
   5 runs_agents bool
   6 runs_tests bool
+  120 runs_previews bool
   7 test_slots uint32
 enum lgtm.link.v1.CommandOutcome
   0 COMMAND_OUTCOME_UNSPECIFIED

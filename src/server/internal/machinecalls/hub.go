@@ -517,6 +517,7 @@ func (w waiter) download(result Result, limit int) (Result, error) {
 // takes a long call over only through a new call that its caller makes on it, such as
 // AttachTerminal. Stage 2, part 9, sprint C.
 type Long struct {
+	socket   bool
 	terminal bool
 	h        *Hub
 	c        *conn
@@ -586,12 +587,13 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 	l := &Long{
 		h: h, c: c, id: id, call: open, pieces: make(chan Piece, creditWindow+1),
 		finished: make(chan struct{}), closed: make(chan struct{}), credit: creditWindow, credited: make(chan struct{}, 1),
+		socket:   call.GetHttpExchange().GetWebsocket(),
 		terminal: call.GetOpenTerminal() != nil || call.GetAttachTerminal() != nil,
 	}
 	reply, err := l.awaitReply(ctx, call)
 	if err != nil || reply.GetError() != nil {
 		l.forget()
-		if err != nil && ctx.Err() != nil && c.ctx.Err() == nil {
+		if err != nil && (ctx.Err() != nil || l.socket) && c.ctx.Err() == nil {
 			_ = c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: id,
 				Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "The page left the call."}}}})
 		}
@@ -838,10 +840,14 @@ func (l *Long) endError() error {
 // Done closes when the call ended.
 func (l *Long) Done() <-chan struct{} { return l.finished }
 
-// Close ends the call on the server and sends nothing to the machine: the machine keeps what the
-// call opened, such as a terminal, until another call ends it.
+// Close ends the call. A preview socket belongs to this call. Terminals outlive it.
 func (l *Long) Close() {
-	l.stop.Do(func() { close(l.closed) })
+	l.stop.Do(func() {
+		close(l.closed)
+		if l.socket {
+			_ = l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: l.id}}})
+		}
+	})
 }
 
 // SetDispatch installs a transaction-aware last check before a machine call reaches transport.

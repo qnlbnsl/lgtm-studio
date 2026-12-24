@@ -681,11 +681,8 @@ const (
 	detailResponseBroken = "The machine could not complete the call."
 )
 
-// exchange answers HttpExchange. The server sends the request's body as CallBytes and always ends
-// it with CallEnd, also when the body is empty. The runner then passes the request to the preview,
-// replies with the head of the response, sends its body as CallBytes, and ends the call with
-// CallEnd. A response body is passed as it is: the owner decided on 2026-12-02 that what a product
-// serves is not screened.
+// An ordinary exchange reads the request through CallEnd before replying.
+// A WebSocket upgrade starts both directions after the reply head.
 func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 	backend := s.opts.Previews
 	limit, detail := uint64(maxResponseBody), detailResponseTooLarge
@@ -697,10 +694,21 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
-	body, err := c.receiveInput(maxRequestBody)
+	var body []byte
+	var err error
+	if !request.Websocket {
+		body, err = c.receiveInput(maxRequestBody)
+	}
 	if err != nil {
 		s.inputFailed(c, err)
 		return
+	}
+	if request.GetCapture() != nil {
+		managed, ok := backend.(interface{ Managed(string) bool })
+		if !ok || !managed.Managed(request.PreviewId) {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
+			return
+		}
 	}
 	if request.GetCapture() != nil || request.GetCompareUi() {
 		backend = uiExchange{backend}
@@ -713,6 +721,15 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 	defer response.Close()
 	if err := c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_HttpExchange{HttpExchange: head}})); err != nil {
 		return
+	}
+	if request.Websocket {
+		socket, ok := response.(io.ReadWriteCloser)
+		if !ok || head.GetStatus() != 101 {
+			return
+		}
+		done := make(chan struct{})
+		go func() { defer close(done); defer socket.Close(); c.socketInput(socket) }()
+		defer func() { c.cancel(); socket.Close(); <-done }()
 	}
 	end := &linkv1.CallEnd{CallId: id}
 	block := make([]byte, responseBlock)

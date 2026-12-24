@@ -104,6 +104,7 @@ type callerRole uint8
 const (
 	agentCaller callerRole = iota + 1
 	testCaller
+	serviceCaller
 )
 
 // linkCaller authenticates a call beside the stream that is not unary: its token names the current
@@ -135,7 +136,7 @@ SELECT EXISTS (SELECT FROM link_machines m JOIN link_connections c USING (machin
 		if !current || machine.Approval != machines.ApprovalApproved || hub.connectionForToken(hash) != handle {
 			return errUnauthenticatedLink
 		}
-		if !(role == agentCaller && machine.RunsAgents || role == testCaller && machine.RunsTests) {
+		if !(role == agentCaller && machine.RunsAgents || role == testCaller && machine.RunsTests || role == serviceCaller && (machine.RunsAgents || machine.RunsPreviews)) {
 			return errLinkRole
 		}
 		return nil
@@ -159,7 +160,7 @@ var errServeStreamEnded = errors.New("The stream of this machine ended.")
 // GetStartInstructions: it presents the current Lgtm-Link-Token of an approved machine, and it ends
 // when the stream of that token ends.
 func (s *Service) Serve(ctx context.Context, stream *connect.BidiStream[linkv1.ServeRequest, linkv1.ServeResponse]) error {
-	handle, err := s.linkCaller(ctx, stream.RequestHeader().Values(linkTokenHeader), agentCaller)
+	handle, err := s.linkCaller(ctx, stream.RequestHeader().Values(linkTokenHeader), serviceCaller)
 	if err != nil {
 		return err
 	}

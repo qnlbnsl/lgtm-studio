@@ -146,3 +146,39 @@ func TestStatMapAndAnExchangeWithoutPreviews(t *testing.T) {
 		t.Fatalf("stat %v", stat)
 	}
 }
+
+// Even a sender that ignores the viewer-side limits cannot exceed the byte
+// budget. Only chunks written in order to the target earn more credit.
+func TestPreviewSocketCreditAndLimits(t *testing.T) {
+	t.Parallel()
+	block := make([]byte, ChunkBytes)
+	for _, test := range []struct {
+		name   string
+		chunks int
+		last   *linkv1.CallBytes
+	}{
+		{"offset gap", 1, &linkv1.CallBytes{Offset: ChunkBytes + 1, Data: block}},
+		{"oversized chunk", 0, &linkv1.CallBytes{Data: make([]byte, ChunkBytes+1)}},
+		{"total budget", maxRequestBody / ChunkBytes, &linkv1.CallBytes{Offset: maxRequestBody, Data: block[:1]}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stream := newFakeStream()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			c := &call{ctx: ctx, session: &session{stream: stream}, input: make(chan *linkv1.CallBytes, test.chunks+1)}
+			for i := range test.chunks {
+				c.input <- &linkv1.CallBytes{Offset: uint64(i * ChunkBytes), Data: block}
+			}
+			c.input <- test.last
+			c.socketInput(io.Discard)
+			if ctx.Err() != nil || len(stream.up) != test.chunks {
+				t.Fatalf("credited %d chunks, want %d, context %v", len(stream.up), test.chunks, ctx.Err())
+			}
+			for range test.chunks {
+				if credit := (<-stream.up).GetCredit(); credit.GetChunks() != 1 {
+					t.Fatal("invalid credit")
+				}
+			}
+		})
+	}
+}

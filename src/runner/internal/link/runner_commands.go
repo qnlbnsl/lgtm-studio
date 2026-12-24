@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	"google.golang.org/protobuf/proto"
@@ -102,6 +103,7 @@ const (
 // previewRunner is the runner of previews. A start can defer its outcome until the process starts.
 // Stops return at once and the preview reports its states through the emitter.
 type previewRunner interface {
+	Withdraw(agents, previews bool)
 	Admit(*linkv1.RunPreview, previews.Emit, func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome)
 	Stop(*linkv1.StopPreviewCommand, previews.Emit) linkv1.CommandOutcome
 }
@@ -295,9 +297,9 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 	case *linkv1.Command_RunPreview:
 		run := action.RunPreview
 		if action == nil || run == nil || !validCommandID(run.GetPreviewId()) ||
-			!commandString(run.GetCheckoutPath(), resolvedPathLimit) || !filepath.IsAbs(run.GetCheckoutPath()) ||
-			filepath.Clean(run.GetCheckoutPath()) != run.GetCheckoutPath() ||
-			!commandString(run.GetCommand(), previewCommandLimit) || run.GetPort() == 0 || run.GetPort() > previewPortMost {
+			!commandrole.RegisteredSite(run) && (run.UseRunningSite || !commandString(run.GetCheckoutPath(), resolvedPathLimit) || !filepath.IsAbs(run.GetCheckoutPath()) ||
+				filepath.Clean(run.GetCheckoutPath()) != run.GetCheckoutPath() ||
+				!commandString(run.GetCommand(), previewCommandLimit)) || run.GetPort() == 0 || run.GetPort() > previewPortMost {
 			return 0, ErrInvalidCommand
 		}
 		return runnerPreviewRun, nil

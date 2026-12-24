@@ -1,12 +1,13 @@
 // The testing runner on the website (stage 2, part 11, item s2-tests-web).
 //
-// A machine has two roles, "Agents" and "Tests". A machine with the role "Tests" runs the tests of the server's runs
+// A machine with the role "Tests" runs the tests of the server's runs
 // and reports its processor type, its tools and whether a cap of memory holds there. The website reads the runs of a
 // project through one watch for each project that a screen shows, and the bell's entries through one watch for the
 // session. The approved test definition, its proposals and the budgets are read on the repository's Tests view.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { CallOptions } from '@connectrpc/connect';
+import { PreviewService } from '@lgtm/api/preview';
 import type { Runner } from '@lgtm/api/runners';
 import {
   TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope, TestService,
@@ -32,7 +33,7 @@ export const testsOffered = (): boolean => offers(TestService.typeName);
 export interface TestTool { name: string; version: string | null }
 /** What the server says of a machine's roles, and of a runner's facts (rules 2, 7, 8 and 66). */
 export interface MachineRoles {
-  runsAgents: boolean; runsTests: boolean;
+  runsAgents: boolean; runsTests: boolean; runsPreviews: boolean;
   /** The owner's number of test slots. Zero means the number of processors. */
   testSlots: number;
   arch: string | null; tools: TestTool[];
@@ -41,15 +42,12 @@ export interface MachineRoles {
 }
 /** The roles of a runner record, kept on its machine under `roles`. */
 export const rolesOf = (c: Runner): MachineRoles => ({
-  runsAgents: c.runsAgents, runsTests: c.runsTests, testSlots: c.testSlots, arch: c.arch ?? null,
+  runsAgents: c.runsAgents, runsTests: c.runsTests, runsPreviews: c.runsPreviews, testSlots: c.testSlots, arch: c.arch ?? null,
   tools: c.testTools.map((x) => ({ name: x.harness, version: x.version ?? null })), memoryCap: c.testMemoryCap ?? null,
 });
-/**
- * The roles of a machine. A server without the TestService has no roles, and every machine there runs agents, so the
- * answer is undefined.
- */
+export const rolesOffered = (): boolean => testsOffered() || offers(PreviewService.typeName);
 export function machineRoles(m: Machine): MachineRoles | undefined {
-  if (!testsOffered()) return undefined;
+  if (!rolesOffered()) return undefined;
   return (m as Machine & { roles?: MachineRoles }).roles;
 }
 /** True unless the server says that the machine does not run agents (rule 5). */

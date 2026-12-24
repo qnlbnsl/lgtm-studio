@@ -50,6 +50,7 @@ func newUIFixture(t *testing.T) *uiFixture {
 		t.Fatal("Incomplete UI import fixture")
 	}
 	a := newRestAWithOptions(t, true, servertest.Options{EphemeralDisplayPorts: true})
+	restAChange(t, "enable previews", a.page.SetRunnerRoles, &web.SetRunnerRolesRequest{Id: a.id, RunsAgents: true, RunsPreviews: true})
 	f := &uiFixture{restAFixture: a, t: t}
 	scripts := &sprintNineFixture{sprintSevenFixture: a.sprintSevenFixture, starts: make(map[string]int)}
 	f.scripts = scripts

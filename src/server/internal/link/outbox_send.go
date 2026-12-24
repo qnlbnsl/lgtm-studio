@@ -204,7 +204,7 @@ FROM link_commands
 		command.Action = stored.GetAction()
 		// A role may have been removed since enqueue or claim. Check the stored
 		// payload under the machine lock, including retries after a reconnect.
-		allowed := commandrole.Allowed(command, machine.RunsAgents, machine.RunsTests)
+		allowed := commandrole.Allowed(command, machine.RunsAgents, machine.RunsTests, machine.RunsPreviews)
 		if command.GetRunAction() != nil {
 			// Older runners ignore the digest. Require explicit support on this stream.
 			session, _ := ctx.Value(commandSessionKey{}).(*commandSession)

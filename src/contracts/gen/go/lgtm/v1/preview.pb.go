@@ -246,9 +246,11 @@ type Preview struct {
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// The command the machine runs, such as "pnpm dev".
 	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
+	// A locally registered site requires an empty command.
+	UseRunningSite bool `protobuf:"varint,120,opt,name=use_running_site,json=useRunningSite,proto3" json:"use_running_site,omitempty"`
 	// The port the product answers on, on that machine.
 	Port uint32 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
-	// The machine that runs the command. It is a runner of the server.
+	// The machine that serves the preview. It is a runner of the server.
 	RunnerId   string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	RunnerName string `protobuf:"bytes,7,opt,name=runner_name,json=runnerName,proto3" json:"runner_name,omitempty"`
 	// The branch of the worktree the command runs in.
@@ -321,6 +323,13 @@ func (x *Preview) GetCommand() string {
 		return x.Command
 	}
 	return ""
+}
+
+func (x *Preview) GetUseRunningSite() bool {
+	if x != nil {
+		return x.UseRunningSite
+	}
+	return false
 }
 
 func (x *Preview) GetPort() uint32 {
@@ -990,11 +999,13 @@ type SavePreviewRequest struct {
 	ProjectId string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The name is not empty, and no other preview of the project has it.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	// The command is not empty. The machine runs it in the project's worktree.
+	// Required unless use_running_site is true. The machine runs it in the project's worktree.
 	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
+	// A locally registered site requires an empty command.
+	UseRunningSite bool `protobuf:"varint,120,opt,name=use_running_site,json=useRunningSite,proto3" json:"use_running_site,omitempty"`
 	// A port from 1 to 65535.
 	Port uint32 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
-	// The machine that runs the command. Empty keeps the machine, or takes the project's machine for a new preview.
+	// The machine that serves the preview. Empty keeps the machine, or takes the project's machine for a new preview.
 	RunnerId string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// Set in place of `project_id` to add a preview to a repository's main checkout.
 	RepositoryId  string `protobuf:"bytes,7,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
@@ -1058,6 +1069,13 @@ func (x *SavePreviewRequest) GetCommand() string {
 		return x.Command
 	}
 	return ""
+}
+
+func (x *SavePreviewRequest) GetUseRunningSite() bool {
+	if x != nil {
+		return x.UseRunningSite
+	}
+	return false
 }
 
 func (x *SavePreviewRequest) GetPort() uint32 {
@@ -1215,13 +1233,14 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x125\n" +
 	"\x06reason\x18\x02 \x01(\x0e2\x1d.lgtm.v1.PreviewFailureReasonR\x06reason\x12\x1a\n" +
 	"\bsentence\x18\x03 \x01(\tR\bsentence\x12\x1b\n" +
-	"\tsprint_id\x18\x04 \x01(\tR\bsprintId\"\xb9\x03\n" +
+	"\tsprint_id\x18\x04 \x01(\tR\bsprintId\"\xe3\x03\n" +
 	"\aPreview\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
-	"\acommand\x18\x04 \x01(\tR\acommand\x12\x12\n" +
+	"\acommand\x18\x04 \x01(\tR\acommand\x12(\n" +
+	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\x12\x12\n" +
 	"\x04port\x18\x05 \x01(\rR\x04port\x12\x1b\n" +
 	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12\x1f\n" +
 	"\vrunner_name\x18\a \x01(\tR\n" +
@@ -1264,13 +1283,14 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x05frame\x18\x01 \x01(\v2\x15.lgtm.v1.PreviewFrameR\x05frame\"'\n" +
 	"\x15ReleasePreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x18\n" +
-	"\x16ReleasePreviewResponse\"\xc7\x01\n" +
+	"\x16ReleasePreviewResponse\"\xf1\x01\n" +
 	"\x12SavePreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
-	"\acommand\x18\x04 \x01(\tR\acommand\x12\x12\n" +
+	"\acommand\x18\x04 \x01(\tR\acommand\x12(\n" +
+	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\x12\x12\n" +
 	"\x04port\x18\x05 \x01(\rR\x04port\x12\x1b\n" +
 	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12#\n" +
 	"\rrepository_id\x18\a \x01(\tR\frepositoryId\"A\n" +

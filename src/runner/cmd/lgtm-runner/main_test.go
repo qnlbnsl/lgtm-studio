@@ -56,7 +56,7 @@ func TestUnknownCommandPrintsUsage(t *testing.T) {
 		if code != 2 {
 			t.Errorf("args %v: return code %d, want 2", args, code)
 		}
-		for _, want := range []string{"join", "run", "version"} {
+		for _, want := range []string{"join", "run", "share-preview", "unshare-preview", "version"} {
 			if !strings.Contains(errOut.String(), want) {
 				t.Errorf("args %v: usage %q does not name %q", args, errOut.String(), want)
 			}

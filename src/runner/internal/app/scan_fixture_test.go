@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // privateScanRoot gives the stand-ins a private directory outside the shared
@@ -33,7 +33,7 @@ func privateScanRoot(t *testing.T) string {
 			t.Fatal("the harness scan fixture needs an account home outside the shared temporary directory")
 		}
 	}
-	if harness.AgentSearchPath(base, "") != base {
+	if toolpath.SearchPath(base, "") != base {
 		t.Fatal("the harness scan distrusts the account home or one of its ancestors")
 	}
 	root, err := os.MkdirTemp(base, ".lgtm-scan-test-")

@@ -8,6 +8,9 @@
 .ts-fact { white-space: nowrap; }
 .ts-slots { width: 5.5em; }
 .ts-machine { margin-top: var(--space-4); }
+.ts-machine-roles summary { cursor: pointer; font-weight: var(--weight-strong); }
+.ts-machine-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-2); border-bottom: 1px solid var(--color-line); }
+.ts-machine-row strong { overflow-wrap: anywhere; }
 
 /* ---- a run ------------------------------------------------------------------------------ */
 .ts-runs { min-height: 360px; }

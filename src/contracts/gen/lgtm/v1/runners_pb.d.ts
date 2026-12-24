@@ -175,6 +175,13 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
   runsTests: boolean;
 
   /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
+
+  /**
    * The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
    *
    * @generated from field: uint32 test_slots = 24;
@@ -625,6 +632,13 @@ export declare type ApproveRunnerInvitationRequest = Message<"lgtm.v1.ApproveRun
    * @generated from field: bool runs_tests = 4;
    */
   runsTests: boolean;
+
+  /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
 };
 
 /**
@@ -934,6 +948,13 @@ export declare type ApproveRunnerRequest = Message<"lgtm.v1.ApproveRunnerRequest
    * @generated from field: bool runs_tests = 4;
    */
   runsTests: boolean;
+
+  /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
 };
 
 /**
@@ -1174,6 +1195,13 @@ export declare type SetRunnerRolesRequest = Message<"lgtm.v1.SetRunnerRolesReque
    * @generated from field: bool runs_tests = 3;
    */
   runsTests: boolean;
+
+  /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
 
   /**
    * The number of test jobs at a time. 0 means the number of processors.
@@ -1574,8 +1602,8 @@ export declare const RunnerService: GenService<{
     output: typeof SetRunnerAgentLimitResponseSchema;
   },
   /**
-   * SetRunnerRoles sets whether a runner runs agents, tests or both, and its test slots. Neither
-   * role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+   * SetRunnerRoles sets the runner roles and test slots. An empty selection
+   * gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
    *
    * @generated from rpc lgtm.v1.RunnerService.SetRunnerRoles
    */

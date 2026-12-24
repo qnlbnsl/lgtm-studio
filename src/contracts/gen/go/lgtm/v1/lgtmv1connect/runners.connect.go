@@ -156,8 +156,8 @@ type RunnerServiceClient interface {
 	// SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
 	// requires Lgtm-Request-Key. Stage 2, part 9.
 	SetRunnerAgentLimit(context.Context, *connect.Request[v1.SetRunnerAgentLimitRequest]) (*connect.Response[v1.SetRunnerAgentLimitResponse], error)
-	// SetRunnerRoles sets whether a runner runs agents, tests or both, and its test slots. Neither
-	// role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+	// SetRunnerRoles sets the runner roles and test slots. An empty selection
+	// gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
 	SetRunnerRoles(context.Context, *connect.Request[v1.SetRunnerRolesRequest]) (*connect.Response[v1.SetRunnerRolesResponse], error)
 }
 
@@ -448,8 +448,8 @@ type RunnerServiceHandler interface {
 	// SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
 	// requires Lgtm-Request-Key. Stage 2, part 9.
 	SetRunnerAgentLimit(context.Context, *connect.Request[v1.SetRunnerAgentLimitRequest]) (*connect.Response[v1.SetRunnerAgentLimitResponse], error)
-	// SetRunnerRoles sets whether a runner runs agents, tests or both, and its test slots. Neither
-	// role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+	// SetRunnerRoles sets the runner roles and test slots. An empty selection
+	// gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
 	SetRunnerRoles(context.Context, *connect.Request[v1.SetRunnerRolesRequest]) (*connect.Response[v1.SetRunnerRolesResponse], error)
 }
 

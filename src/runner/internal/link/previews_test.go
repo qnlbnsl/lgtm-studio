@@ -20,6 +20,7 @@ type fakePreviewRunner struct {
 	stops []*linkv1.StopPreviewCommand
 }
 
+func (f *fakePreviewRunner) Withdraw(bool, bool) {}
 func (f *fakePreviewRunner) Admit(run *linkv1.RunPreview, emit previews.Emit, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome) {
 	f.runs = append(f.runs, run)
 	return nil, outcomeDone

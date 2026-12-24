@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
@@ -965,11 +966,28 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetModelPolicy(modelPolicy)
 	machineCalls.SetDispatch(func(ctx context.Context, machine, stream string, call *linkv1.MachineCall, send func() error) error {
 		if call.GetGenerateText() == nil && call.GetGenerationOutcome() == nil {
+			err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				m, err := registry.Get(ctx, tx, machine)
+				if err != nil {
+					return err
+				}
+				if m.Approval != machines.ApprovalApproved || !commandrole.CallAllowed(call, m.RunsAgents, m.RunsPreviews) {
+					return machinecalls.NotConnected()
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
 			return send()
 		}
 		return s.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			if _, err := registry.Lock(ctx, tx, machine); err != nil {
+			m, err := registry.Lock(ctx, tx, machine)
+			if err != nil {
 				return err
+			}
+			if !m.RunsAgents || m.Approval != machines.ApprovalApproved {
+				return modelpolicy.ErrAssignment
 			}
 			var current string
 			if err := tx.QueryRow(ctx, "SELECT stream_id FROM link_connections WHERE machine_id=$1", machine).Scan(&current); err != nil {
@@ -1058,7 +1076,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		runnerAccess = machines.NewRunnerAccess(cfg.DataFolder)
 	}
 	clients := machines.NewService(s, sessions, registry, tokens).
-		WithEnrollment(runnerAccess, installer.Digest()).
+		WithEnrollment(runnerAccess, installer.Digest()).WithPreviewStop(previewService.StopMachine).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	if st.local {
 		githubChecks := make(chan struct{}, 1)

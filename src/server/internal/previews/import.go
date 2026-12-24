@@ -67,8 +67,10 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 		}
 		if target.GetKind() != link.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 			blocked = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT
-		} else if err := s.requireConnected(ctx, tx, machine); errors.Is(err, errNotConnected) {
+		} else if err := s.requireConnected(ctx, tx, machine, true); errors.Is(err, errNotConnected) {
 			blocked = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED
+		} else if errors.Is(err, errPreviewRole) {
+			return refuse(err.Error())
 		} else if err != nil {
 			return nil, err
 		}

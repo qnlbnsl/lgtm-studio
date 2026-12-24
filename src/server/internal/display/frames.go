@@ -125,6 +125,8 @@ type Listener struct {
 // frame is one open frame on its own port.
 type frame struct {
 	id, key, owner string
+	origin         string
+	cancel         context.CancelFunc
 	kind           Kind
 	port           int
 	handler        http.Handler
@@ -210,7 +212,11 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	if plain && index < len(l.options.PlainPorts) {
 		published = l.options.PlainPorts[index]
 	}
+	f.origin = scheme + "://" + net.JoinHostPort(host, strconv.Itoa(published))
+	life, cancel := context.WithCancel(context.Background())
+	f.cancel = cancel
 	f.server = &http.Server{
+		BaseContext:       func(net.Listener) context.Context { return life },
 		Handler:           l.serveFrame(f),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -374,6 +380,7 @@ func (l *Listener) end(f *frame) bool {
 		return false
 	}
 	f.ended = true
+	f.cancel()
 	f.mu.Unlock()
 	_ = f.server.Close()
 	l.mu.Lock()

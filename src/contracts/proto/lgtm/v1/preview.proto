@@ -12,8 +12,8 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // A repository also has previews. They run in its main checkout, on the base branch. Such a
 // preview names its repository in `repository_id`, and its `project_id` is empty.
 //
-// A preview is one command that a machine runs in a worktree, and the port the product then
-// answers on. The server passes the product's pages on to the website, so the owner sees the
+// A preview shares a locally registered site or starts a product in a worktree.
+// The server passes the product's pages on to the website, so the owner sees the
 // product from any device that reaches the server.
 //
 // The product's pages are code that agents wrote. The server treats them as it treats a
@@ -24,9 +24,9 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 service PreviewService {
   // Sends the previews of one place, followed by individual changes.
   rpc WatchPreviews(WatchPreviewsRequest) returns (stream WatchPreviewsResponse);
-  // Asks the preview's machine to run its command.
+  // Asks the preview's machine to share its site or run its command.
   rpc StartPreview(StartPreviewRequest) returns (StartPreviewResponse);
-  // Asks the preview's machine to stop its command. Every open address of the preview ends.
+  // Asks the preview's machine to end sharing and stop any managed command. Every open address of the preview ends.
   rpc StopPreview(StopPreviewRequest) returns (StopPreviewResponse);
   // Gives one address at which the running product can be read, for one frame.
   rpc OpenPreview(OpenPreviewRequest) returns (OpenPreviewResponse);
@@ -83,9 +83,11 @@ message Preview {
   string name = 3;
   // The command the machine runs, such as "pnpm dev".
   string command = 4;
+  // A locally registered site requires an empty command.
+  bool use_running_site = 120;
   // The port the product answers on, on that machine.
   uint32 port = 5;
-  // The machine that runs the command. It is a runner of the server.
+  // The machine that serves the preview. It is a runner of the server.
   string runner_id = 6;
   string runner_name = 7;
   // The branch of the worktree the command runs in.
@@ -163,11 +165,13 @@ message SavePreviewRequest {
   string project_id = 2;
   // The name is not empty, and no other preview of the project has it.
   string name = 3;
-  // The command is not empty. The machine runs it in the project's worktree.
+  // Required unless use_running_site is true. The machine runs it in the project's worktree.
   string command = 4;
+  // A locally registered site requires an empty command.
+  bool use_running_site = 120;
   // A port from 1 to 65535.
   uint32 port = 5;
-  // The machine that runs the command. Empty keeps the machine, or takes the project's machine for a new preview.
+  // The machine that serves the preview. Empty keeps the machine, or takes the project's machine for a new preview.
   string runner_id = 6;
   // Set in place of `project_id` to add a preview to a repository's main checkout.
   string repository_id = 7;

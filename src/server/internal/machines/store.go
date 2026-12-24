@@ -34,7 +34,7 @@ var (
 	ErrNotWaiting  = store.NewDomainError("This machine does not wait for approval.")
 	ErrInvalidName = store.NewDomainError("A machine needs a name of 1 to 64 characters.")
 	// ErrNoRole refuses a machine without a role, stage 2, part 11.
-	ErrNoRole = store.NewDomainError("A machine runs agents, tests, or both.")
+	ErrNoRole = store.NewDomainError("A machine needs at least one role.")
 )
 
 // Machine is the stored record of one machine.
@@ -58,12 +58,13 @@ type Machine struct {
 	// of the event that carried it. Both are absent until the machine reported a probe.
 	Isolation   []byte
 	IsolationAt *time.Time
-	// RunsAgents and RunsTests are the roles of the machine, and at least one is on. TestSlots is
+	// At least one runner role is enabled. TestSlots is
 	// how many test items it runs at a time, where 0 means its number of processors. TestTools is
 	// the encoded link TestToolsFound of the last scan, absent until the machine reported one.
 	// Stage 2, part 11.
 	RunsAgents    bool
 	RunsTests     bool
+	RunsPreviews  bool
 	TestSlots     uint32
 	TestTools     []byte
 	TestMemoryCap *bool
@@ -105,7 +106,7 @@ func NewRegistry() *Registry { return &Registry{} }
 
 const machineColumns = `id, public_key, host_name, name, approval, state_revision, hosts_server,
 token_id, joined_at, approved_at, facts, harnesses, harnesses_scanned, last_seen_at, last_address,
-isolation, isolation_at, runs_agents, runs_tests, test_slots, test_tools, test_memory_cap, owner_agent_limit`
+isolation, isolation_at, runs_agents, runs_tests, runs_previews, test_slots, test_tools, test_memory_cap, owner_agent_limit`
 
 func scanMachine(row pgx.Row) (Machine, error) {
 	var m Machine
@@ -113,7 +114,7 @@ func scanMachine(row pgx.Row) (Machine, error) {
 	if err := row.Scan(&m.ID, &m.PublicKey, &m.HostName, &m.Name, &m.Approval, &m.StateRevision,
 		&m.HostsServer, &m.TokenID, &m.JoinedAt, &m.ApprovedAt, &m.Facts, &m.Harnesses,
 		&m.HarnessesScanned, &m.LastSeenAt, &m.LastAddress, &m.Isolation, &m.IsolationAt,
-		&m.RunsAgents, &m.RunsTests, &m.TestSlots, &m.TestTools, &m.TestMemoryCap, &ownerLimit); err != nil {
+		&m.RunsAgents, &m.RunsTests, &m.RunsPreviews, &m.TestSlots, &m.TestTools, &m.TestMemoryCap, &ownerLimit); err != nil {
 		return Machine{}, err
 	}
 	if ownerLimit != nil {
@@ -443,6 +444,7 @@ func Standing(machine Machine) *linkv1.MachineState {
 		// receives no work, so its standing carries none.
 		standing.RunsAgents = machine.RunsAgents
 		standing.RunsTests = machine.RunsTests
+		standing.RunsPreviews = machine.RunsPreviews
 		standing.TestSlots = machine.TestSlots
 		// The owner's agent limit, which the runner uses for new starts. Stage 2, part 9, sprint B.
 		standing.AgentLimit = machine.OwnerAgentLimit
@@ -478,15 +480,15 @@ func (r *Registry) ApplyTestTools(ctx context.Context, tx *store.Tx, id string, 
 
 // SetRoles sets the roles and the test slots of a machine, raises its revision when anything
 // changed, and reports whether anything changed. At least one role is on. Stage 2, part 11.
-func (r *Registry) SetRoles(ctx context.Context, tx *store.Tx, id string, runsAgents, runsTests bool, testSlots uint32) (bool, error) {
-	if !runsAgents && !runsTests {
+func (r *Registry) SetRoles(ctx context.Context, tx *store.Tx, id string, runsAgents, runsTests, runsPreviews bool, testSlots uint32) (bool, error) {
+	if !runsAgents && !runsTests && !runsPreviews {
 		return false, ErrNoRole
 	}
 	tag, err := tx.Exec(ctx, `
-UPDATE machines SET runs_agents = $2, runs_tests = $3, test_slots = $4,
+UPDATE machines SET runs_agents = $2, runs_tests = $3, runs_previews = $4, test_slots = $5,
     state_revision = state_revision + CASE WHEN approval = 'approved' THEN 1 ELSE 0 END
-WHERE id = $1 AND (runs_agents, runs_tests, test_slots) IS DISTINCT FROM ($2, $3, $4)`,
-		id, runsAgents, runsTests, int64(testSlots))
+WHERE id = $1 AND (runs_agents, runs_tests, runs_previews, test_slots) IS DISTINCT FROM ($2, $3, $4, $5)`,
+		id, runsAgents, runsTests, runsPreviews, int64(testSlots))
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}

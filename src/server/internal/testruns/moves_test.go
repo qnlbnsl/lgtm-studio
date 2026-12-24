@@ -169,7 +169,7 @@ func TestPartReassignmentFencesAllEarlierReports(t *testing.T) {
 				}
 			case "role withdrawn":
 				f.write(t, func(ctx context.Context, tx *store.Tx) error {
-					_, err := f.part.registry.SetRoles(ctx, tx, original, true, false, 0)
+					_, err := f.part.registry.SetRoles(ctx, tx, original, true, false, false, 0)
 					return err
 				})
 				result(job.GetJobId(), "pkg TestB", linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED)
@@ -351,7 +351,7 @@ WHERE run_id = $1 AND machine_id = $2 AND state = 'queued' AND offline_since IS 
 			switch reason {
 			case "role withdrawn before the next sweep":
 				f.write(t, func(ctx context.Context, tx *store.Tx) error {
-					_, err := f.part.registry.SetRoles(ctx, tx, runner, true, false, 0)
+					_, err := f.part.registry.SetRoles(ctx, tx, runner, true, false, false, 0)
 					return err
 				})
 			case "lost fit after reconnect":
