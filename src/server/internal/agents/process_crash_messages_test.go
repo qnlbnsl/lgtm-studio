@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
@@ -142,7 +143,7 @@ FROM thread_items WHERE agent_id=$1 AND number IN ($2,$4)`, worker.agent, item, 
 func crashMessageWorker(t *testing.T, f *survivalFixture) (reportLead, *v1.ModelObservedSelection) {
 	t.Helper()
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	const model = "gpt-6.1-sol"

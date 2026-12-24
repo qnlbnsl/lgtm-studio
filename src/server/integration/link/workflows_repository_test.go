@@ -140,6 +140,48 @@ func TestWorkflowDefinitionsOfARepository(t *testing.T) {
 	}
 }
 
+// One file that is too large is named, and the other files are read. A commit that goes back to an
+// earlier text is proposed again, also when the text between them was saved in the website and
+// committed.
+func TestWorkflowDefinitionsNameALargeFileAndProposeARevert(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.waitChoice(t)
+	f.writeDefinition(t, "agents/scribe/agent.yaml", scribeManifest)
+	f.writeDefinition(t, "agents/scribe/prompt.md", "The first text.")
+	f.writeDefinition(t, "workflows/giant.json", strings.Repeat(" ", 200_000))
+	f.commit(t, "Add a scribe")
+	got := f.readDefinitions(t)
+	if len(got.GetProposed()) != 1 || got.GetProposed()[0].GetRef().GetId() != "scribe" || len(got.GetProblems()) != 1 || !strings.Contains(got.GetProblems()[0], "giant.json") {
+		t.Fatalf("The commit with a large file proposes %v with the problems %q.", got.GetProposed(), got.GetProblems())
+	}
+	ref := &webv1.DefinitionRef{Kind: webv1.DefinitionKind_DEFINITION_KIND_AGENT, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, RepositoryId: f.repositoryID, Id: "scribe"}
+	f.decide(t, ref, 1, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	if _, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{BaseVersion: 1, Ref: ref,
+		Definition: &webv1.SaveDefinitionRequest_Profile{Profile: &webv1.AgentProfile{Id: "scribe", Name: "Scribe", Purpose: "Writes notes", Prompt: "The text of the website.",
+			Tools: []string{"return_result"}, Permissions: []string{"repository.read", "repository.write", "result.return"}}}})); err != nil {
+		t.Fatal(err)
+	}
+	// Nobody committed the save, so the commit still has the first text, which is no news.
+	if got := f.readDefinitions(t); len(got.GetProposed()) != 0 {
+		t.Fatalf("The commit before the save proposes %v.", got.GetProposed())
+	}
+	f.commit(t, "Save the scribe")
+	if got := f.readDefinitions(t); len(got.GetProposed()) != 0 {
+		t.Fatalf("The commit of the save proposes %v.", got.GetProposed())
+	}
+	workflowGit(t, f.checkout, "revert", "--no-edit", "HEAD")
+	revert := workflowGit(t, f.checkout, "rev-parse", "HEAD")
+	got = f.readDefinitions(t)
+	if len(got.GetProposed()) != 1 || got.GetProposed()[0].GetProposed().GetVersion() != 3 || got.GetProposed()[0].GetProposed().GetSourceCommit() != revert {
+		t.Fatalf("The revert proposes %v, want version 3 at %s.", got.GetProposed(), revert)
+	}
+	f.decide(t, ref, 3, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	if got := f.readDefinitions(t); len(got.GetProposed()) != 0 {
+		t.Fatalf("The approved revert is proposed again: %v", got.GetProposed())
+	}
+}
+
 // The main branch of a project's private folder is the project's own. After the writer's work was
 // merged into it and the runner started again, the next agent sees that work, and main stays.
 func TestWorkflowPrivateFolderKeepsMergedWork(t *testing.T) {

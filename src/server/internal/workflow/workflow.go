@@ -33,6 +33,9 @@ const (
 	// lead holds at most 32 kibibytes, so the steps leave room for the phase's name, its settings
 	// and its moves.
 	MaxStepsBytes = 24 << 10
+	// maxInstructionsBytes bounds the instructions of a step that the server runs. The start of its
+	// agent carries them whole after the profile's prompt, within roles.MaxInstructionsBytes.
+	maxInstructionsBytes = 11 << 10
 	// MaxIDBytes is the longest identifier of a phase, as MoveSprintRequest bounds it, and of a
 	// block.
 	MaxIDBytes = 64
@@ -395,8 +398,8 @@ func stepProblems(w *webv1.Workflow, scopes map[string]webv1.PhaseScope, blocks 
 		if !validLine(step.GetName(), maxNameBytes) {
 			add("The step %q has a name that is missing or not valid.", id)
 		}
-		if !validText(step.GetInstructions(), MaxStepsBytes) {
-			add("The instructions of the step %q are longer than %d bytes or not valid text.", id, MaxStepsBytes)
+		if !validText(step.GetInstructions(), maxInstructionsBytes) {
+			add("The instructions of the step %q are longer than %d bytes or not valid text.", id, maxInstructionsBytes)
 		}
 		if step.GetMaxAttempts() > maxStepAttempts {
 			add("The step %q has more than %d attempts.", id, maxStepAttempts)

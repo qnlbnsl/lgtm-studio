@@ -83,6 +83,8 @@ CREATE TABLE workflow_assignments (
     body BLOB NOT NULL,
     step_id TEXT NOT NULL DEFAULT '',
     attempt INT NOT NULL DEFAULT 0,
+    -- True when the profile or the place lets the agent work only at the read-only level.
+    read_only INT NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
     assigned_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX workflow_assignments_run ON workflow_assignments (run_id);
@@ -91,7 +93,10 @@ CREATE TABLE workflow_run_steps (
     run_id TEXT NOT NULL REFERENCES workflow_runs (id) ON DELETE CASCADE,
     step_id TEXT NOT NULL,
     attempt INT NOT NULL CHECK (attempt >= 1),
-    state TEXT NOT NULL CHECK (state IN ('queued', 'working', 'decision', 'done', 'blocked', 'failed')),
+    -- A void attempt was built on a result that was refused later. It counts for nothing.
+    state TEXT NOT NULL CHECK (state IN ('queued', 'working', 'decision', 'done', 'blocked', 'failed', 'void')),
+    -- The attempts of the earlier steps whose results this attempt uses, for example draft:2,plan:1.
+    inputs TEXT NOT NULL DEFAULT '',
     agent_id TEXT NOT NULL DEFAULT '',
     result TEXT NOT NULL DEFAULT '',
     started_at TEXT NOT NULL,

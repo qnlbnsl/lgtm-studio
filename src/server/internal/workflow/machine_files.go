@@ -167,6 +167,10 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 			problems = append(problems, place+": agent.yaml or prompt.md is missing.")
 			continue
 		}
+		if errors.Is(err, errTooLarge) {
+			problems = append(problems, place+": "+sentenceTooLarge)
+			continue
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -184,6 +188,10 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 		}
 		place := m.at("workflows/" + name)
 		body, err := m.readAt(ctx, commit, "workflows/"+name)
+		if errors.Is(err, errTooLarge) {
+			problems = append(problems, place+": "+sentenceTooLarge)
+			continue
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -199,6 +207,8 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 	}
 	return list, problems, nil
 }
+
+var errTooLarge = refuse(connect.CodeFailedPrecondition, sentenceTooLarge)
 
 // readAt returns a file at a commit, or fs.ErrNotExist. Without a commit it reads the checkout's file.
 func (m machineFiles) readAt(ctx context.Context, commit, name string) ([]byte, error) {
@@ -220,7 +230,7 @@ func (m machineFiles) readAt(ctx context.Context, commit, name string) ([]byte, 
 		return nil, refuse(connect.CodeInternal, sentenceMachineFailed)
 	}
 	if info.GetSize() > MaxFileBytes || len(result.Data) > MaxFileBytes {
-		return nil, refuse(connect.CodeFailedPrecondition, sentenceTooLarge)
+		return nil, errTooLarge
 	}
 	return append([]byte{}, result.Data...), nil
 }

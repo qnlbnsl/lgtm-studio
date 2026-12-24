@@ -91,7 +91,7 @@ export declare type AgentProfile = Message<"lgtm.v1.AgentProfile"> & {
   label: string;
 
   /**
-   * The instructions, at most 32,768 bytes. The server adds its own mandatory rules after them.
+   * The instructions, at most 28,672 bytes. The server adds its own mandatory rules after them.
    *
    * @generated from field: string prompt = 5;
    */
@@ -180,7 +180,8 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
   savedAt?: Timestamp | undefined;
 
   /**
-   * The commit that a repository's version was read at. Empty for a version saved in Studio.
+   * The commit that a repository's version was read at. Empty for a version saved in Studio until a
+   * commit that has it was read.
    *
    * @generated from field: string source_commit = 4;
    */
@@ -1072,6 +1073,14 @@ export declare type WorkflowRunStep = Message<"lgtm.v1.WorkflowRunStep"> & {
    * @generated from field: bool owner_decides = 7;
    */
   ownerDecides: boolean;
+
+  /**
+   * True exactly when RetryStep would accept this attempt now: the step stands still, because its start
+   * was refused or its agent ended without a result.
+   *
+   * @generated from field: bool can_start_again = 8;
+   */
+  canStartAgain: boolean;
 };
 
 /**
@@ -1134,6 +1143,67 @@ export declare type QueuedStart = Message<"lgtm.v1.QueuedStart"> & {
  * Use `create(QueuedStartSchema)` to create a new message.
  */
 export declare const QueuedStartSchema: GenMessage<QueuedStart>;
+
+/**
+ * GetRunProfileRequest names an agent of a run.
+ *
+ * @generated from message lgtm.v1.GetRunProfileRequest
+ */
+export declare type GetRunProfileRequest = Message<"lgtm.v1.GetRunProfileRequest"> & {
+  /**
+   * The run.
+   *
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * The identifier of the agent in the run's workflow.
+   *
+   * @generated from field: string agent = 2;
+   */
+  agent: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GetRunProfileRequest.
+ * Use `create(GetRunProfileRequestSchema)` to create a new message.
+ */
+export declare const GetRunProfileRequestSchema: GenMessage<GetRunProfileRequest>;
+
+/**
+ * GetRunProfileResponse is the profile that the run keeps.
+ *
+ * @generated from message lgtm.v1.GetRunProfileResponse
+ */
+export declare type GetRunProfileResponse = Message<"lgtm.v1.GetRunProfileResponse"> & {
+  /**
+   * The profile as the run uses it.
+   *
+   * @generated from field: lgtm.v1.AgentProfile profile = 1;
+   */
+  profile?: AgentProfile | undefined;
+
+  /**
+   * The definition that the run took the profile from.
+   *
+   * @generated from field: lgtm.v1.DefinitionRef ref = 2;
+   */
+  ref?: DefinitionRef | undefined;
+
+  /**
+   * The version that the run keeps. Zero for a shipped profile.
+   *
+   * @generated from field: uint32 version = 3;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message lgtm.v1.GetRunProfileResponse.
+ * Use `create(GetRunProfileResponseSchema)` to create a new message.
+ */
+export declare const GetRunProfileResponseSchema: GenMessage<GetRunProfileResponse>;
 
 /**
  * WatchWorkflowRunRequest selects a project.
@@ -1745,6 +1815,17 @@ export declare const WorkflowService: GenService<{
     methodKind: "unary";
     input: typeof ChooseWorkflowRequestSchema;
     output: typeof ChooseWorkflowResponseSchema;
+  },
+  /**
+   * GetRunProfile reads the profile that a run keeps for one of its agents, with the prompt that the
+   * agents of this run get. A later version, also of a shipped text, does not change it.
+   *
+   * @generated from rpc lgtm.v1.WorkflowService.GetRunProfile
+   */
+  getRunProfile: {
+    methodKind: "unary";
+    input: typeof GetRunProfileRequestSchema;
+    output: typeof GetRunProfileResponseSchema;
   },
   /**
    * WatchWorkflowRun sends a project's current run, and the run again after each change.

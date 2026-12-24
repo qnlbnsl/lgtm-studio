@@ -6,12 +6,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 )
 
 // MapConsentFunc reports whether the owner shared the saved Architecture map of a repository with
 // agents. The app wires the Architecture part in, so that this part reads none of its tables.
-type MapConsentFunc func(ctx context.Context, tx *store.Tx, repositoryID string) (bool, error)
+type MapConsentFunc func(ctx context.Context, q machines.Querier, repositoryID string) (bool, error)
 
 // SetMapConsent installs the reader of the consent for the map tools. Call it once, before the
 // service serves. Without it no start offers the map tools.
@@ -32,12 +32,12 @@ func (s *Service) SetMapConsent(read MapConsentFunc) {
 // The offer holds for the session that the start opens. A change of the consent reaches an agent
 // at its next start or resume, and each call is checked again by MapToolRepository and by the
 // Architecture part, so a running session whose consent was taken back has its calls refused.
-func (s *Service) MapToolsAtStart(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
+func (s *Service) MapToolsAtStart(ctx context.Context, q machines.Querier, projectID string) (bool, error) {
 	if s.mapConsent == nil || projectID == "" {
 		return false, nil
 	}
 	var repositoryID string
-	err := tx.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 SELECT p.repository_id FROM projects AS p
 WHERE p.id = $1 AND NOT p.archived AND NOT p.deleted
     AND coalesce(p.kind, '') <> 'repository' AND p.repository_id IS NOT NULL`, projectID).Scan(&repositoryID)
@@ -47,5 +47,5 @@ WHERE p.id = $1 AND NOT p.archived AND NOT p.deleted
 	if err != nil {
 		return false, err
 	}
-	return s.mapConsent(ctx, tx, repositoryID)
+	return s.mapConsent(ctx, q, repositoryID)
 }

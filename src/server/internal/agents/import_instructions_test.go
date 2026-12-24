@@ -404,7 +404,7 @@ INSERT INTO sprints VALUES
 func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 	t.Parallel()
 	f, lead := sqliteImportLead(t)
-	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {

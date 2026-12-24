@@ -91,7 +91,7 @@ func TestWorkflowRefusesForgedCalls(t *testing.T) {
 		"the browser tab without the permission": {"tools", noPermission, browser()},
 		"tests without the tool":                 {"permissions", noTool + "run_tests", tests()},
 		"tests without the permission":           {"tools", noPermission, tests()},
-		"an agent of another project":            {"permissions", "The workflow does not let the agent main stop", stop(ids["tools"])},
+		"an agent of another project":            {"permissions", "is not in this agent's run", stop(ids["tools"])},
 	} {
 		refusal := f.forge(t, ids[tc.agent], tc.request)
 		if refusal.GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED || !strings.Contains(refusal.GetSentence(), tc.want) {

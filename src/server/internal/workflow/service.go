@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -31,6 +32,30 @@ type Service struct {
 	// Replaced hears that a project got another workflow, in the write of the choice. The Board part
 	// sets it.
 	Replaced func(ctx context.Context, tx *store.Tx, projectID string) error
+	// Revoked stops the agents that work under a revoked version, in the write of the owner's decision.
+	// The Agents part sets it.
+	Revoked func(ctx context.Context, tx *store.Tx) error
+	// LockMachine locks a machine before a write that ends a waiting start on it. The Agents part sets it.
+	LockMachine func(ctx context.Context, tx *store.Tx, machineID string) error
+	// FirstCancelled ends the lead of a project whose first start waited and will not come. The write
+	// holds the lock of the machine. The Agents part sets it.
+	FirstCancelled func(ctx context.Context, tx *store.Tx, agentID, reason string) error
+	// SharesMap reports whether a project shares its architecture map with agents now. The app sets it.
+	SharesMap func(ctx context.Context, q Querier, projectID string) (bool, error)
+}
+
+func (s *Service) lockMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	if s.LockMachine == nil {
+		return nil
+	}
+	return s.LockMachine(ctx, tx, machineID)
+}
+
+func (s *Service) sharesMap(ctx context.Context, q Querier, projectID string) (bool, error) {
+	if s.SharesMap == nil {
+		return false, nil
+	}
+	return s.SharesMap(ctx, q, projectID)
 }
 
 // NewService returns the service of the Workflow part.
@@ -79,6 +104,8 @@ func ownRefusal(err error) error {
 	switch {
 	case errors.As(err, &public):
 		return public
+	case errors.As(err, &refusal) && refusal.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_STEP_NOT_CURRENT:
+		return refuse(connect.CodeAborted, refusal.Sentence)
 	case errors.As(err, &refusal):
 		return refuse(connect.CodeFailedPrecondition, refusal.Sentence)
 	}

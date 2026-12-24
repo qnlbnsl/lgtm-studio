@@ -623,6 +623,12 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
 		return err
 	}
+	if s.Workflows != nil {
+		// The run shows at its step that the agent ended.
+		if err := s.Workflows.AgentChanged(ctx, tx, agentID); err != nil {
+			return err
+		}
+	}
 	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: turn, State: state, FailureReason: reason})
 }
 

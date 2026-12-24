@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -21,58 +20,20 @@ const (
 	maxStepMessageBytes = 32 << 10
 )
 
-// attempt is the newest attempt of a step of a run.
-type attempt struct {
-	number        int
-	state         string
-	agent, result string
-	startedAt     time.Time
-}
-
-func readAttempts(ctx context.Context, q RowsQuerier, runID string) (map[string]attempt, error) {
-	rows, err := q.Query(ctx, `
-SELECT step_id, attempt, state, agent_id, result, started_at FROM workflow_run_steps WHERE run_id = $1 ORDER BY attempt`, runID)
+// ownStep checks that the caller's assignment holds, and that the run accepts the end of its attempt.
+func ownStep(ctx context.Context, tx *store.Tx, agentID string, decision bool) (*Assignment, run, *webv1.WorkflowStep, map[string]attempt, error) {
+	a, err := lockedAssignment(ctx, tx, agentID)
+	if err == nil {
+		err = a.Current()
+	}
 	if err != nil {
-		return nil, err
+		return nil, run{}, nil, nil, err
 	}
-	defer rows.Close()
-	attempts := map[string]attempt{}
-	for rows.Next() {
-		var id string
-		var a attempt
-		if err := rows.Scan(&id, &a.number, &a.state, &a.agent, &a.result, &a.startedAt); err != nil {
-			return nil, err
-		}
-		attempts[id] = a
+	if step := Step(a.run.workflow, a.StepID); step == nil || step.GetDecision() != decision {
+		return nil, run{}, nil, nil, notAssigned("This agent's assignment has no step that this tool ends.")
 	}
-	return attempts, rows.Err()
-}
-
-// ownStep locks the run of the caller's assignment and checks that the caller's attempt of its step
-// is the one that works now.
-func (s *Service) ownStep(ctx context.Context, tx *store.Tx, agentID string, decision bool) (*Assignment, *webv1.WorkflowStep, map[string]attempt, error) {
-	a, err := ReadAssignment(ctx, tx, agentID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if err := a.Current(); err != nil {
-		return nil, nil, nil, err
-	}
-	step := Step(a.run.workflow, a.StepID)
-	if step == nil || step.GetDecision() != decision {
-		return nil, nil, nil, notAssigned("This agent's assignment has no step that this tool ends.")
-	}
-	if err := lockRun(ctx, tx, a.RunID); err != nil {
-		return nil, nil, nil, err
-	}
-	attempts, err := readAttempts(ctx, tx, a.RunID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if now := attempts[a.StepID]; now.number != a.Attempt || now.state != "working" || now.agent != agentID {
-		return nil, nil, nil, errStepNotCurrent
-	}
-	return a, step, attempts, a.CheckStep(ctx, tx, a.StepID)
+	r, step, attempts, err := accept(ctx, tx, event{runID: a.RunID, stepID: a.StepID, attempt: a.Attempt, agentID: agentID, states: []string{"working"}})
+	return a, r, step, attempts, err
 }
 
 // ReturnResult accepts the result of the caller's step and starts what follows it. A second result,
@@ -80,21 +41,21 @@ func (s *Service) ownStep(ctx context.Context, tx *store.Tx, agentID string, dec
 func (s *Service) ReturnResult(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.ReturnResultRequest) (*linkv1.ReturnResultResult, error) {
 	text := strings.TrimSpace(req.GetResult())
 	if text == "" || len(text) > maxResultBytes || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
-		return nil, &Refusal{linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The result is missing, longer than 20,480 bytes, or not valid text."}
+		return nil, &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "The result is missing, longer than 20,480 bytes, or not valid text."}
 	}
-	a, step, _, err := s.ownStep(ctx, tx, agentID, false)
+	a, r, step, _, err := ownStep(ctx, tx, agentID, false)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.endAttempt(ctx, tx, a.RunID, step.GetId(), a.Attempt, "done", text); err != nil {
 		return nil, err
 	}
-	return &linkv1.ReturnResultResult{StepId: step.GetId()}, s.advance(ctx, tx, a.run)
+	return &linkv1.ReturnResultResult{StepId: step.GetId()}, s.advance(ctx, tx, r)
 }
 
 // DecideOwnStep is the decision of an agent whose place approves its step.
 func (s *Service) DecideOwnStep(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.DecideStepRequest) (*linkv1.DecideStepResult, error) {
-	a, step, attempts, err := s.ownStep(ctx, tx, agentID, true)
+	a, r, step, attempts, err := ownStep(ctx, tx, agentID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -103,9 +64,9 @@ func (s *Service) DecideOwnStep(ctx context.Context, tx *store.Tx, agentID strin
 	}
 	reason, ok := validReason(req.GetApproved(), req.GetReason())
 	if !ok {
-		return nil, &Refusal{linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The reason is missing or longer than 4,096 bytes."}
+		return nil, &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "The reason is missing or longer than 4,096 bytes."}
 	}
-	return &linkv1.DecideStepResult{StepId: step.GetId()}, s.decide(ctx, tx, a.run, step, attempts, req.GetApproved(), reason)
+	return &linkv1.DecideStepResult{StepId: step.GetId()}, s.decide(ctx, tx, r, step, attempts, req.GetApproved(), reason)
 }
 
 func validReason(approved bool, reason string) (string, bool) {
@@ -119,23 +80,9 @@ func (s *Service) decideAsOwner(ctx context.Context, tx *store.Tx, req *webv1.De
 	if !ok {
 		return refuse(connect.CodeInvalidArgument, "A refusal needs a reason of at most 4,096 bytes.")
 	}
-	r, found, err := readRun(ctx, tx, req.GetRunId())
+	r, step, attempts, err := accept(ctx, tx, event{runID: req.GetRunId(), stepID: req.GetStepId(), attempt: int(req.GetAttempt()), states: []string{"decision"}})
 	if err != nil {
 		return err
-	}
-	step := Step(r.workflow, req.GetStepId())
-	if !found || step == nil || step.GetAgent() != "" {
-		return refuse(connect.CodeNotFound, "The step was not found.")
-	}
-	if err := lockRun(ctx, tx, r.id); err != nil {
-		return err
-	}
-	attempts, err := readAttempts(ctx, tx, r.id)
-	if err != nil {
-		return err
-	}
-	if now := attempts[step.GetId()]; now.state != "decision" || now.number != int(req.GetAttempt()) {
-		return refuse(connect.CodeAborted, "The step was decided before.")
 	}
 	return s.decide(ctx, tx, r, step, attempts, req.GetApproved(), reason)
 }
@@ -146,9 +93,9 @@ func (s *Service) endAttempt(ctx context.Context, tx *store.Tx, runID, stepID st
 	return err
 }
 
-// decide ends a step that decides. A refusal ends every step between the refused ones and the
-// decision, so that they are done again with the reason. When a refused step has no attempt left,
-// the run stops.
+// decide ends a step that decides. After a refusal the refused steps are done again with the reason,
+// and every other attempt that builds on their results is void, also one that still waits, works or
+// asks for a decision. When a refused step has no attempt left, the run stops.
 func (s *Service) decide(ctx context.Context, tx *store.Tx, r run, step *webv1.WorkflowStep, attempts map[string]attempt, approved bool, reason string) error {
 	number := attempts[step.GetId()].number
 	if approved {
@@ -166,15 +113,26 @@ func (s *Service) decide(ctx context.Context, tx *store.Tx, r run, step *webv1.W
 			return s.endRun(ctx, tx, r, "stopped")
 		}
 	}
-	again := slices.Clone(step.GetAfter())
-	for _, other := range r.workflow.GetSteps() {
-		if other.GetId() != step.GetId() && slices.ContainsFunc(other.GetAfter(), func(id string) bool { return slices.Contains(again, id) }) {
-			again = append(again, other.GetId())
+	refused := step.GetAfter()
+	for _, id := range refused {
+		if err := s.endAttempt(ctx, tx, r.id, id, attempts[id].number, "failed", attempts[id].result); err != nil {
+			return err
 		}
 	}
-	for _, id := range again {
-		if attempts[id].state == "done" {
-			if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'failed' WHERE run_id = $1 AND step_id = $2 AND attempt = $3", r.id, id, attempts[id].number); err != nil {
+	stale := slices.Clone(refused)
+	for _, other := range r.workflow.GetSteps() {
+		if other.GetId() != step.GetId() && !slices.Contains(refused, other.GetId()) &&
+			slices.ContainsFunc(other.GetAfter(), func(id string) bool { return slices.Contains(stale, id) }) {
+			stale = append(stale, other.GetId())
+		}
+	}
+	for _, id := range stale[len(refused):] {
+		if now := attempts[id]; now.state != "" && now.state != "failed" && now.state != "void" {
+			if err := s.endAttempt(ctx, tx, r.id, id, now.number, "void", ""); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE workflow_queued_starts SET state = 'cancelled', ended_at = $3, reason = $4 WHERE run_id = $1 AND work = $2 AND state = 'waiting'",
+				r.id, stepWork(id, now.number), s.now(), "The step "+step.GetName()+" refused a result that this step builds on."); err != nil {
 				return err
 			}
 		}
@@ -190,39 +148,23 @@ func (s *Service) endRun(ctx context.Context, tx *store.Tx, r run, state string)
 	if _, err := tx.Exec(ctx, "UPDATE workflow_queued_starts SET state = 'cancelled', ended_at = $2, reason = 'The run ended.' WHERE run_id = $1 AND state = 'waiting'", r.id, at); err != nil {
 		return err
 	}
+	// What was not finished counts for nothing now. A blocked step keeps the reason for the owner.
+	if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'void', ended_at = $2 WHERE run_id = $1 AND state IN ('queued', 'working', 'decision')", r.id, at); err != nil {
+		return err
+	}
 	return record(tx, r.projectID)
 }
 
-// retryStep begins a step again whose start was refused, or whose agent ended without a result. The
-// new attempt is a new one, so a late result of the ended agent changes nothing.
+// retryStep begins a step again that stands still. The new attempt is a new one, so a late result of
+// the ended agent changes nothing.
 func (s *Service) retryStep(ctx context.Context, tx *store.Tx, req *webv1.RetryStepRequest) error {
-	r, found, err := readRun(ctx, tx, req.GetRunId())
-	if err != nil {
-		return err
-	}
-	step := Step(r.workflow, req.GetStepId())
-	if !found || step == nil {
-		return refuse(connect.CodeNotFound, "The step was not found.")
-	}
-	if err := lockRun(ctx, tx, r.id); err != nil {
-		return err
-	}
-	if r.state != "open" {
-		return refuse(connect.CodeFailedPrecondition, "The run has ended.")
-	}
-	attempts, err := readAttempts(ctx, tx, r.id)
+	r, step, attempts, err := accept(ctx, tx, event{runID: req.GetRunId(), stepID: req.GetStepId(), attempt: int(req.GetAttempt()), states: []string{"blocked", "working"}})
 	if err != nil {
 		return err
 	}
 	now := attempts[step.GetId()]
-	still := now.state == "blocked"
-	if now.state == "working" {
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1 AND state IN ('failed', 'stopped'))", now.agent).Scan(&still); err != nil {
-			return err
-		}
-	}
-	if !still || now.number != int(req.GetAttempt()) {
-		return refuse(connect.CodeAborted, "The step does not stand still.")
+	if err := r.beginsAgain(ctx, tx, step, now); err != nil {
+		return err
 	}
 	if err := s.endAttempt(ctx, tx, r.id, step.GetId(), now.number, "failed", "The owner began the step again."); err != nil {
 		return err
@@ -241,11 +183,8 @@ func (s *Service) advance(ctx context.Context, tx *store.Tx, r run) error {
 	for _, step := range r.workflow.GetSteps() {
 		now := attempts[step.GetId()]
 		finished = finished && now.state == "done"
-		ready := now.state == "" || now.state == "failed"
-		for _, id := range step.GetAfter() {
-			ready = ready && attempts[id].state == "done"
-		}
-		if !ready {
+		inputs, ready := inputsOf(step, attempts)
+		if !ready || now.state != "" && now.state != "failed" && now.state != "void" {
 			continue
 		}
 		next := now.number + 1
@@ -253,8 +192,8 @@ func (s *Service) advance(ctx context.Context, tx *store.Tx, r run) error {
 		if step.GetAgent() == "" {
 			state = "decision"
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) VALUES ($1, $2, $3, $4, $5)`,
-			r.id, step.GetId(), next, state, s.now()); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, inputs, started_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+			r.id, step.GetId(), next, state, inputs, s.now()); err != nil {
 			return err
 		}
 		if state == "decision" {
@@ -291,7 +230,7 @@ func stepMessage(ctx context.Context, q RowsQuerier, r run, step *webv1.Workflow
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString("Your step is " + step.GetName() + ".\n\n" + step.GetInstructions())
+	b.WriteString(strings.TrimSpace(stepHeading(step)))
 	for _, other := range r.workflow.GetSteps() {
 		if slices.Contains(other.GetAfter(), step.GetId()) && other.GetDecision() && attempts[other.GetId()].state == "failed" {
 			b.WriteString("\n\nThe step " + other.GetName() + " refused the last result: " + attempts[other.GetId()].result)
@@ -299,11 +238,27 @@ func stepMessage(ctx context.Context, q RowsQuerier, r run, step *webv1.Workflow
 	}
 	b.WriteString("\n\nThe goal of the project:\n" + goal)
 	for _, id := range step.GetAfter() {
-		b.WriteString("\n\nThe result of the step " + Step(r.workflow, id).GetName())
+		before := Step(r.workflow, id)
+		if !givesResult(r.workflow, before, step) {
+			b.WriteString("\n\nThe step " + before.GetName() + " is done. The workflow does not give its result to this agent.")
+			continue
+		}
+		b.WriteString("\n\nThe result of the step " + before.GetName())
 		if branches[id] != "" {
 			b.WriteString(", with its work on the branch " + branches[id])
 		}
 		b.WriteString(":\n" + attempts[id].result)
 	}
-	return cutText(b.String(), maxStepMessageBytes), nil
+	text := b.String()
+	if len(text) > maxStepMessageBytes {
+		const cut = "\n\n[Studio cut the end of this message, because it is longer than 32,768 bytes.]"
+		text = cutText(text, maxStepMessageBytes-len(cut)) + cut
+	}
+	return text, nil
+}
+
+// givesResult reports whether the agent of a step may read the result of an earlier one. Everybody may
+// read what the owner decided.
+func givesResult(w *webv1.Workflow, before, step *webv1.WorkflowStep) bool {
+	return before.GetAgent() == "" || readsResults(Place(w, step.GetAgent()), before.GetAgent())
 }

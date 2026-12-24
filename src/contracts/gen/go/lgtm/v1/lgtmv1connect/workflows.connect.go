@@ -57,6 +57,9 @@ const (
 	// WorkflowServiceChooseWorkflowProcedure is the fully-qualified name of the WorkflowService's
 	// ChooseWorkflow RPC.
 	WorkflowServiceChooseWorkflowProcedure = "/lgtm.v1.WorkflowService/ChooseWorkflow"
+	// WorkflowServiceGetRunProfileProcedure is the fully-qualified name of the WorkflowService's
+	// GetRunProfile RPC.
+	WorkflowServiceGetRunProfileProcedure = "/lgtm.v1.WorkflowService/GetRunProfile"
 	// WorkflowServiceWatchWorkflowRunProcedure is the fully-qualified name of the WorkflowService's
 	// WatchWorkflowRun RPC.
 	WorkflowServiceWatchWorkflowRunProcedure = "/lgtm.v1.WorkflowService/WatchWorkflowRun"
@@ -96,6 +99,9 @@ type WorkflowServiceClient interface {
 	// project. A project's choice ends its current run and starts another, and is refused while an
 	// agent of the project works.
 	ChooseWorkflow(context.Context, *connect.Request[v1.ChooseWorkflowRequest]) (*connect.Response[v1.ChooseWorkflowResponse], error)
+	// GetRunProfile reads the profile that a run keeps for one of its agents, with the prompt that the
+	// agents of this run get. A later version, also of a shipped text, does not change it.
+	GetRunProfile(context.Context, *connect.Request[v1.GetRunProfileRequest]) (*connect.Response[v1.GetRunProfileResponse], error)
 	// WatchWorkflowRun sends a project's current run, and the run again after each change.
 	WatchWorkflowRun(context.Context, *connect.Request[v1.WatchWorkflowRunRequest]) (*connect.ServerStreamForClient[v1.WatchWorkflowRunResponse], error)
 	// DecideStep is the owner's decision of a step that the workflow gives to the owner.
@@ -165,6 +171,12 @@ func NewWorkflowServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(workflowServiceMethods.ByName("ChooseWorkflow")),
 			connect.WithClientOptions(opts...),
 		),
+		getRunProfile: connect.NewClient[v1.GetRunProfileRequest, v1.GetRunProfileResponse](
+			httpClient,
+			baseURL+WorkflowServiceGetRunProfileProcedure,
+			connect.WithSchema(workflowServiceMethods.ByName("GetRunProfile")),
+			connect.WithClientOptions(opts...),
+		),
 		watchWorkflowRun: connect.NewClient[v1.WatchWorkflowRunRequest, v1.WatchWorkflowRunResponse](
 			httpClient,
 			baseURL+WorkflowServiceWatchWorkflowRunProcedure,
@@ -202,6 +214,7 @@ type workflowServiceClient struct {
 	readRepositoryDefinitions *connect.Client[v1.ReadRepositoryDefinitionsRequest, v1.ReadRepositoryDefinitionsResponse]
 	listAgentActions          *connect.Client[v1.ListAgentActionsRequest, v1.ListAgentActionsResponse]
 	chooseWorkflow            *connect.Client[v1.ChooseWorkflowRequest, v1.ChooseWorkflowResponse]
+	getRunProfile             *connect.Client[v1.GetRunProfileRequest, v1.GetRunProfileResponse]
 	watchWorkflowRun          *connect.Client[v1.WatchWorkflowRunRequest, v1.WatchWorkflowRunResponse]
 	decideStep                *connect.Client[v1.DecideStepRequest, v1.DecideStepResponse]
 	retryStep                 *connect.Client[v1.RetryStepRequest, v1.RetryStepResponse]
@@ -246,6 +259,11 @@ func (c *workflowServiceClient) ListAgentActions(ctx context.Context, req *conne
 // ChooseWorkflow calls lgtm.v1.WorkflowService.ChooseWorkflow.
 func (c *workflowServiceClient) ChooseWorkflow(ctx context.Context, req *connect.Request[v1.ChooseWorkflowRequest]) (*connect.Response[v1.ChooseWorkflowResponse], error) {
 	return c.chooseWorkflow.CallUnary(ctx, req)
+}
+
+// GetRunProfile calls lgtm.v1.WorkflowService.GetRunProfile.
+func (c *workflowServiceClient) GetRunProfile(ctx context.Context, req *connect.Request[v1.GetRunProfileRequest]) (*connect.Response[v1.GetRunProfileResponse], error) {
+	return c.getRunProfile.CallUnary(ctx, req)
 }
 
 // WatchWorkflowRun calls lgtm.v1.WorkflowService.WatchWorkflowRun.
@@ -293,6 +311,9 @@ type WorkflowServiceHandler interface {
 	// project. A project's choice ends its current run and starts another, and is refused while an
 	// agent of the project works.
 	ChooseWorkflow(context.Context, *connect.Request[v1.ChooseWorkflowRequest]) (*connect.Response[v1.ChooseWorkflowResponse], error)
+	// GetRunProfile reads the profile that a run keeps for one of its agents, with the prompt that the
+	// agents of this run get. A later version, also of a shipped text, does not change it.
+	GetRunProfile(context.Context, *connect.Request[v1.GetRunProfileRequest]) (*connect.Response[v1.GetRunProfileResponse], error)
 	// WatchWorkflowRun sends a project's current run, and the run again after each change.
 	WatchWorkflowRun(context.Context, *connect.Request[v1.WatchWorkflowRunRequest], *connect.ServerStream[v1.WatchWorkflowRunResponse]) error
 	// DecideStep is the owner's decision of a step that the workflow gives to the owner.
@@ -358,6 +379,12 @@ func NewWorkflowServiceHandler(svc WorkflowServiceHandler, opts ...connect.Handl
 		connect.WithSchema(workflowServiceMethods.ByName("ChooseWorkflow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workflowServiceGetRunProfileHandler := connect.NewUnaryHandler(
+		WorkflowServiceGetRunProfileProcedure,
+		svc.GetRunProfile,
+		connect.WithSchema(workflowServiceMethods.ByName("GetRunProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
 	workflowServiceWatchWorkflowRunHandler := connect.NewServerStreamHandler(
 		WorkflowServiceWatchWorkflowRunProcedure,
 		svc.WatchWorkflowRun,
@@ -400,6 +427,8 @@ func NewWorkflowServiceHandler(svc WorkflowServiceHandler, opts ...connect.Handl
 			workflowServiceListAgentActionsHandler.ServeHTTP(w, r)
 		case WorkflowServiceChooseWorkflowProcedure:
 			workflowServiceChooseWorkflowHandler.ServeHTTP(w, r)
+		case WorkflowServiceGetRunProfileProcedure:
+			workflowServiceGetRunProfileHandler.ServeHTTP(w, r)
 		case WorkflowServiceWatchWorkflowRunProcedure:
 			workflowServiceWatchWorkflowRunHandler.ServeHTTP(w, r)
 		case WorkflowServiceDecideStepProcedure:
@@ -447,6 +476,10 @@ func (UnimplementedWorkflowServiceHandler) ListAgentActions(context.Context, *co
 
 func (UnimplementedWorkflowServiceHandler) ChooseWorkflow(context.Context, *connect.Request[v1.ChooseWorkflowRequest]) (*connect.Response[v1.ChooseWorkflowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkflowService.ChooseWorkflow is not implemented"))
+}
+
+func (UnimplementedWorkflowServiceHandler) GetRunProfile(context.Context, *connect.Request[v1.GetRunProfileRequest]) (*connect.Response[v1.GetRunProfileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkflowService.GetRunProfile is not implemented"))
 }
 
 func (UnimplementedWorkflowServiceHandler) WatchWorkflowRun(context.Context, *connect.Request[v1.WatchWorkflowRunRequest], *connect.ServerStream[v1.WatchWorkflowRunResponse]) error {

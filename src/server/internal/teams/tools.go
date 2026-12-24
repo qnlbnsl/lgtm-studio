@@ -43,27 +43,35 @@ var (
 // with another request gets already_exists. A rule that the agent broke is a refusal in the reply,
 // which is stored as the call's receipt like any other reply.
 func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
-	// The current assignment of the caller decides every call, before a stored reply is returned and
-	// before any tool reads its caller. The end of a step ends the authority for it, so the retry of
-	// that one call gets its stored reply below.
+	// The current assignment of the caller decides every call before any tool reads its caller. A
+	// refused caller still gets the stored reply to a call that was answered before, which is one of
+	// the exceptions that Assignment.Acts lists.
 	refused := workflow.Authorize(ctx, tx, req)
-	ends := req.GetReturnResult() != nil || req.GetDecideStep() != nil
-	if refused != nil && !ends {
-		return workflowReply(refused)
+	var own *workflow.Refusal
+	if refused != nil && !errors.As(refused, &own) {
+		return nil, refused
 	}
 	// The dedicated Architecture agent reaches the Architecture tools and no other tool, and no
 	// other agent reaches them (decision of 2026-12-15).
-	if refusal, err := p.architectureRule(ctx, tx, machineID, req); refusal != nil || err != nil {
-		return refusal, err
+	if refused == nil {
+		if refusal, err := p.architectureRule(ctx, tx, machineID, req); refusal != nil || err != nil {
+			return refusal, err
+		}
 	}
 	// Keep logs and conversation text out of receipts. Check the caller on each read.
 	if req.GetCheckUiItem() != nil || req.GetReadImportExtras() != nil || req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
+		if refused != nil {
+			return workflowReply(refused)
+		}
 		return p.call(ctx, tx, machineID, req)
 	}
 	// A lookup and a source read of the Architecture agent change nothing, and their text may hold
 	// file names and source lines. They are answered on each call and leave no receipt. A plan
 	// and an answer are written once, so they keep the receipt below.
 	if tool := req.GetArchitecture(); tool != nil && tool.GetSubmitPlan() == nil && tool.GetAnswer() == nil {
+		if refused != nil {
+			return workflowReply(refused)
+		}
 		return p.call(ctx, tx, machineID, req)
 	}
 	hash, err := link.ToolRequestHash(req)

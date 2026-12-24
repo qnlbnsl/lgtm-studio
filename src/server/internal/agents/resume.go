@@ -84,13 +84,17 @@ func (s *Service) ResumeAgent(ctx context.Context, req *connect.Request[webv1.Re
 		ReceiptSafe: true, FingerprintVersion: version,
 		Fingerprints: map[int16][]byte{version: []byte(agentID + "\x00" + message)},
 	}
+	var refusal error
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		turn, err := s.resumeAgent(ctx, tx, agentID, message)
-		if err != nil {
+		if refusal = publicRefusal(err); err != nil {
 			return nil, err
 		}
 		return proto.Marshal(&webv1.ResumeAgentResponse{Turn: uint64(turn)})
 	})
+	if refusal != nil {
+		return nil, refusal
+	}
 	if err != nil {
 		return nil, resumeWriteError(err)
 	}

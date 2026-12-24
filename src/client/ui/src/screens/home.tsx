@@ -162,7 +162,7 @@ function RestoreServerProject({ p }: { p: Project }) {
 
 /** The phase of a project of the server, from its stage record, or a dash while it is not known. */
 function ServerPhase({ project }: { project: Project }) {
-  const name = projectPhaseName(project.id);
+  const name = project.byStep ? project.stage : projectPhaseName(project.id);
   return name ? <span>{name}</span> : <span class="muted">—</span>;
 }
 

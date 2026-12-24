@@ -542,6 +542,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	workflows := workflow.NewService(s)
 	agentService.Workflows = workflows
 	tools.SetWorkflows(workflows)
+	tools.SetFirstStart(projectService.LaunchFirst)
+	workflows.Revoked = agentService.StopRevoked
+	workflows.LockMachine = agentService.LockMachine
+	workflows.FirstCancelled = agentService.CancelFirstStart
+	workflows.SharesMap = func(ctx context.Context, q workflow.Querier, projectID string) (bool, error) {
+		return agentService.MapToolsAtStart(ctx, q, projectID)
+	}
 	work := board.New(s, registry, workflows)
 	notices.SetImportBoard(work)
 	agentService.ContinueImport = work.ContinueImport

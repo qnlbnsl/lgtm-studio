@@ -265,6 +265,29 @@ type repositoryDefinition struct {
 	kind, id string
 	profile  *webv1.AgentProfile
 	workflow *webv1.Workflow
+	// pending is true while the checkout still has the version that the owner saved in Studio, and no
+	// commit that Studio read has it.
+	pending bool
+}
+
+// unseenSaves returns the versions of a repository that were saved in Studio, are the newest ones of
+// their definitions, and were not seen in a commit yet.
+func unseenSaves(ctx context.Context, q RowsQuerier, repositoryID string) (map[definitionKey]stored, error) {
+	rows, err := q.Query(ctx, `SELECT `+definitionColumns+` FROM definitions d WHERE scope = 'repository' AND repository_id = $1 AND save_id <> '' AND source_commit = ''
+    AND NOT EXISTS (SELECT 1 FROM definitions n WHERE n.kind = d.kind AND n.scope = d.scope AND n.repository_id = d.repository_id AND n.id = d.id AND n.version > d.version)`, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := map[definitionKey]stored{}
+	for rows.Next() {
+		d, err := scanDefinition(rows)
+		if err != nil {
+			return nil, err
+		}
+		list[d.definitionKey] = d
+	}
+	return list, rows.Err()
 }
 
 // propose stores each definition of a repository that differs from its newest version as a proposed
@@ -285,14 +308,21 @@ func propose(ctx context.Context, tx *store.Tx, repositoryID, commit string, fil
 		next := uint32(1)
 		if len(versions) > 0 {
 			newest := versions[0]
+			if newest.saveID != "" && newest.commit == "" && bytes.Equal(newest.sum, sum[:]) {
+				// The save reached Git, so a commit with an earlier text after it is the owner's revert.
+				if _, err := tx.Exec(ctx, "UPDATE definitions SET source_commit = $6 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND version = $5",
+					k.kind, k.scope, k.repositoryID, k.id, int32(newest.version), commit); err != nil {
+					return nil, err
+				}
+			}
 			if bytes.Equal(newest.sum, sum[:]) && newest.state != stateRetired {
 				if newest.state == stateProposed {
 					proposed = append(proposed, newest)
 				}
 				continue
 			}
-			// A version that was saved in Studio is in the checkout and not yet in a commit.
-			if newest.saveID != "" && slices.ContainsFunc(versions[1:], func(v stored) bool { return bytes.Equal(v.sum, sum[:]) }) {
+			// The commit is from before the save, which is in the checkout and not yet in a commit.
+			if f.pending && slices.ContainsFunc(versions[1:], func(v stored) bool { return bytes.Equal(v.sum, sum[:]) }) {
 				continue
 			}
 			next = newest.version + 1

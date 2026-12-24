@@ -6198,6 +6198,7 @@
   "workflows.list.read_same": "No changes",
   "app.project_tree.no_repository": "No repository",
   "dialogs.real_new_project.workflow": "Workflow",
+  "workflows.profile.of_run": "as this run uses it",
   "workflows.run.title": "Workflow run",
   "workflows.run.number": "Run {number}",
   "workflows.run.open": "Open",

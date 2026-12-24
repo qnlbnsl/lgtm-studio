@@ -125,7 +125,7 @@ func (s *Service) equip(ctx context.Context, tx *store.Tx, start *linkv1.StartAg
 func workflowRefusal(err error) error {
 	var refusal *workflow.Refusal
 	if errors.As(err, &refusal) {
-		return refuseWorker(refusal.Kind, refusal.Sentence)
+		return &WorkerRefusal{Kind: refusal.Kind, Sentence: refusal.Sentence, Passes: refusal.Passes}
 	}
 	return err
 }
@@ -137,12 +137,13 @@ func (s *Service) composeWorkerStart(ctx context.Context, tx *store.Tx, role web
 		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", projectID).Scan(&importing); err != nil {
 			return roles.Instructions{}, nil, err
 		}
-		// The prompt of an explorer names its part. A test writer has the prompt of its profile.
+		// The scope of an explorer follows the prompt of its profile. A test writer has the prompt alone.
 		if importing && (part != "" || s.Workflows == nil) {
-			if _, err := s.equip(ctx, tx, start, sprintID); err != nil {
+			prompt, err := s.equip(ctx, tx, start, sprintID)
+			if err != nil {
 				return roles.Instructions{}, nil, err
 			}
-			return s.roles.ComposeImportWorker(ctx, tx, role, name, projectID, harness, start, part)
+			return s.roles.ComposeImportWorker(ctx, tx, role, name, projectID, harness, start, part, prompt)
 		}
 	}
 	return s.composeStart(ctx, tx, role, name, projectID, harness, start, sprintID)

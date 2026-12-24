@@ -26,23 +26,25 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
   const [editorKey, setEditorKey] = useState(0);
   const permitLeave = useRef(false), generation = useRef(0);
   const asked = route.query.get('version'), wanted = asked && /^\d+$/.test(asked) ? Number(asked) : undefined;
+  // The link of a run opens the text that this run uses, which no later version changes.
+  const run = route.query.get('run'), runAgent = route.query.get('agent') ?? '';
   const shown = opened?.versions.find((v) => v.version === opened.version);
   const proposed = shown?.state === wf.DefinitionState.PROPOSED;
-  const readOnly = place.scope === wf.DefinitionScope.SHIPPED || proposed;
+  const readOnly = place.scope === wf.DefinitionScope.SHIPPED || proposed || !!run;
   const dirty = !!opened && !!draft && !wf.sameProfile(opened.value, draft);
   const base = placePath(place);
   useEffect(() => {
     let active = true; const live = () => active && current(); setPending(true); setError('');
     void (async () => {
       try {
-        const read = await wf.readDefinition(place, wanted);
+        const read = run ? await wf.readRunProfile(run, runAgent) : await wf.readDefinition(place, wanted);
         const own = read.versions.find((v) => v.version === read.version)?.state === wf.DefinitionState.PROPOSED ? await wf.readDefinition(place).then((r) => r.value, () => null) : null;
         if (!live() || read.value.case !== 'profile') return;
         setOpened({ ...read, value: read.value.value }); setDraft(wf.copyProfile(read.value.value)); setApproved(own); setProblems([]); setEditorKey((n) => n + 1);
       } catch (e) { if (live()) setError(wf.failure(e)); } finally { if (live()) setPending(false); }
     })();
     return () => { active = false; };
-  }, [reads, wanted]);
+  }, [reads, wanted, run, runAgent]);
   useEffect(() => {
     if (!draft || readOnly) return;
     let active = true; const gen = ++generation.current; setChecking(true);
@@ -85,11 +87,11 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
   const reason = problems.length ? t('workflows.editor.fix_problems', { count: problems.length }) : checking ? t('workflows.editor.checking') : pending ? t('workflows.editor.saving') : !dirty ? t('workflows.editor.no_changes') : undefined;
   const text = (id: string, label: string, value: string, set: (d: wf.AgentProfile, v: string) => void) => <label class="field" for={id}><span>{label}</span>{readOnly ? <span>{value || '—'}</span> : <input id={id} class="input" value={value} onInput={(e) => { const v = e.currentTarget.value; edit((d) => set(d, v)); }} />}</label>;
   return <div class="wfb wfb-profile" aria-busy={pending}>
-    <header class="wfb-editor-header"><div class="wfb-editor-title"><h1>{draft?.name ?? place.id}</h1><span class="muted">{placeName(place, s)}{opened && opened.version > 0 && ' · ' + t('workflows.editor.version', { version: opened.version })}</span></div><span class="grow" />
+    <header class="wfb-editor-header"><div class="wfb-editor-title"><h1>{draft?.name ?? place.id}</h1><span class="muted">{placeName(place, s)}{opened && opened.version > 0 && ' · ' + t('workflows.editor.version', { version: opened.version })}{run && ' · ' + t('workflows.profile.of_run')}</span></div><span class="grow" />
       <div class="wfb-toolbar">{readOnly ? <span class="wfb-read-only muted"><Icon name="lock" size={14} />{t('workflows.editor.read_only')}</span> : <><span class="wfb-state" role="status">{checking ? '' : status || (dirty ? t('workflows.editor.unsaved') : '')}</span>
         {dirty && <button type="button" class="btn" disabled={pending} onClick={() => { setDraft(wf.copyProfile(opened!.value)); setEditorKey((n) => n + 1); }}>{t('workflows.editor.discard')}</button>}
         <span class="wfb-save-reason" title={reason}><button type="button" class="btn primary" disabled={!!reason} onClick={() => void save()}>{t('workflows.editor.save_version', { version: Math.max(0, ...(opened?.versions.map((v) => v.version) ?? [])) + 1 })}</button></span></>}
-        {opened && <button type="button" class="btn" onClick={() => setCopying(true)}>{t('workflows.list.copy')}</button>}</div></header>
+        {opened && !run && <button type="button" class="btn" onClick={() => setCopying(true)}>{t('workflows.list.copy')}</button>}</div></header>
     {error && <div class="wfb-error-banner" role="alert">{error}<button type="button" class="btn" onClick={() => setReads((n) => n + 1)}>{t('workflows.common.retry')}</button></div>}
     {proposed && draft && opened && <Proposal place={place} name={draft.name} version={shown!} before={approved} after={{ case: 'profile', value: draft }} done={changed} />}
     {draft && opened && <div class="wfb-pane">
@@ -101,7 +103,7 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
       <section class="wfb-section"><div class="wfb-section-head"><h2>{t('workflows.profile.tools')}</h2></div>
         {lacks.map((a) => <p class="wfb-warn" key={a.tool}><Icon name="triangle-alert" size={14} /> {t('workflows.profile.lacks', { tool: a.tool, permission: a.permission })}</p>)}
         <div class="wfb-actions-grid">{tools.map((a) => <label key={a.tool}><input type="checkbox" disabled={readOnly} checked={draft.tools.includes(a.tool)} onChange={(e) => { const on = e.currentTarget.checked; edit((d) => { d.tools = list(d.tools, a.tool, on); }); }} /><span><code>{a.tool}</code>{a.permission && <small class="muted">{a.permission}</small>}</span></label>)}</div></section>
-      <section class="wfb-section"><div class="wfb-section-head"><h2>{t('workflows.editor.history')}</h2></div><History place={place} name={draft.name} opened={opened} restore={restore} readOnly={readOnly} pending={pending} changed={changed} /></section>
+      {!run && <section class="wfb-section"><div class="wfb-section-head"><h2>{t('workflows.editor.history')}</h2></div><History place={place} name={draft.name} opened={opened} restore={restore} readOnly={readOnly} pending={pending} changed={changed} /></section>}
     </div>}
     {copying && opened && <CopyDialog s={s} kind={wf.DefinitionKind.AGENT} source={place} close={() => setCopying(false)} />}
   </div>;

@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	// MaxInstructionsBytes is the largest composed text, as link revision 4 bounds it.
-	MaxInstructionsBytes = 32 << 10
+	// MaxInstructionsBytes is the largest text of a role or a profile with its step. It leaves room for
+	// one full guardrail text and the blank line before it in MaxComposedBytes.
+	MaxInstructionsBytes = MaxComposedBytes - 12<<10 - 2
 	// maxNameBytes bounds the agent's name in the composed text. Names are chosen by the server.
 	maxNameBytes = 128
 )

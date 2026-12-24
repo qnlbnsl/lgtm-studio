@@ -18,15 +18,17 @@ import (
 func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	t.Helper()
 	prepare := func(t *testing.T, db *store.Store) {
-		workflowtest.Exec(t, db, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, import_request_id text, kind text)`)
-		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL)`)
+		workflowtest.Exec(t, db, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
+		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working')`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_listings (scope text NOT NULL)`)
+		workflowtest.Exec(t, db, `CREATE TABLE test_definitions (repository_id text NOT NULL, definition text)`)
+		workflowtest.Exec(t, db, `CREATE TABLE test_repository_presets (repository_id text NOT NULL, definition text)`)
 		if err := db.Migrate(t.Context(), workflow.Migrations()); err != nil {
 			t.Fatal(err)
 		}
 		workflowtest.RoleTexts(t, db)
-		workflowtest.Exec(t, db, "INSERT INTO projects VALUES ('project', 'repository', NULL, NULL)")
+		workflowtest.Exec(t, db, "INSERT INTO projects VALUES ('project', 'repository', false, NULL, NULL)")
 		run(t, db)
 	}
 	t.Run("PostgreSQL", func(t *testing.T) {
@@ -66,7 +68,7 @@ func TestRunUnderAStep(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		workflowtest.Exec(t, db, "INSERT INTO agents VALUES ('parent', true), ('one', true), ('two', true)")
+		workflowtest.Exec(t, db, "INSERT INTO agents (id, holds_folder) VALUES ('parent', true), ('one', true), ('two', true)")
 		write(func(ctx context.Context, tx *store.Tx) error {
 			if err := service.OpenRun(ctx, tx, "project", "small"); err != nil {
 				return err
@@ -87,7 +89,7 @@ FROM workflow_runs WHERE parent_run_id IS NULL`
 		}
 		workflowtest.Exec(t, db, "INSERT INTO workflow_run_limits (run_id, resource, place, amount) VALUES ('child', 'agent', '', 9)")
 		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments SELECT 'one', 'child', place, profile_id, profile_scope, profile_repository_id,
-profile_version, body, '', 0, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
+profile_version, body, '', 0, read_only, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
 
 		reserve := func(runID, agent string) (reason string) {
 			t.Helper()
@@ -106,7 +108,7 @@ profile_version, body, '', 0, assigned_at FROM workflow_assignments WHERE agent_
 			t.Fatalf("The child run went past the limit of its parent: %q", reason)
 		}
 		authorize := func(agent string) error {
-			return db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 				return workflow.Authorize(ctx, tx, &linkv1.CallToolRequest{AgentId: agent, Tool: &linkv1.CallToolRequest_ReturnResult{ReturnResult: &linkv1.ReturnResultRequest{}}})
 			})
 		}
@@ -141,6 +143,9 @@ func TestDiagnose(t *testing.T) {
 		{"permission of a tool", "run_tests", "", &webv1.AgentProfile{Tools: []string{"run_tests"}}, "lacks its permission tests.run"},
 		{"agent", "start_worker", "other", &webv1.AgentProfile{Tools: []string{"start_worker"}, Permissions: []string{"agents.start"}}, "does not let the agent main start the agent other"},
 		{"action", "run_action", "nightly", &webv1.AgentProfile{Tools: []string{"run_action"}, Permissions: []string{"actions.run"}}, "has no action nightly"},
+		{"suite", "run_tests", "nightly", &webv1.AgentProfile{Tools: []string{"run_tests"}, Permissions: []string{"tests.run"}}, "has no test suite nightly"},
+		{"unread actions", "run_action", "nightly", &webv1.AgentProfile{Tools: []string{"run_action"}, Permissions: []string{"actions.run"}}, "Studio has not read the repository's actions"},
+		{"map", "map_find", "", &webv1.AgentProfile{Tools: []string{"map_find"}, Permissions: []string{"map.read"}}, "does not share its architecture map"},
 		{"profile", "run_tests", "", nil, "does not exist or is not approved"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -150,8 +155,11 @@ func TestDiagnose(t *testing.T) {
 				p.Id, p.Name = "one", "One"
 				p.Tools, p.Permissions = append(p.Tools, "return_result"), append(p.Permissions, "result.return")
 			}
-			list := workflow.Diagnose(&webv1.Workflow{Agents: w.GetAgents(), Steps: []*webv1.WorkflowStep{step}}, map[string]*webv1.AgentProfile{"main": c.profile},
-				func(string, string) bool { return false })
+			offers := &workflow.Available{Actions: map[string]bool{}, Suites: map[string]bool{}}
+			if c.name == "unread actions" {
+				offers.Actions = nil
+			}
+			list := workflow.Diagnose(&webv1.Workflow{Agents: w.GetAgents(), Steps: []*webv1.WorkflowStep{step}}, map[string]*webv1.AgentProfile{"main": c.profile}, offers)
 			if len(list) != 1 || !strings.Contains(list[0].GetSentence(), c.want) || !strings.Contains(list[0].GetSentence(), "The step Do cannot begin") || list[0].GetResolver() == "" {
 				t.Fatalf("The diagnostics are %v, want %q.", list, c.want)
 			}

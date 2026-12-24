@@ -53,6 +53,10 @@ service WorkflowService {
   // agent of the project works.
   rpc ChooseWorkflow(ChooseWorkflowRequest) returns (ChooseWorkflowResponse);
 
+  // GetRunProfile reads the profile that a run keeps for one of its agents, with the prompt that the
+  // agents of this run get. A later version, also of a shipped text, does not change it.
+  rpc GetRunProfile(GetRunProfileRequest) returns (GetRunProfileResponse);
+
   // WatchWorkflowRun sends a project's current run, and the run again after each change.
   rpc WatchWorkflowRun(WatchWorkflowRunRequest) returns (stream WatchWorkflowRunResponse);
 
@@ -125,7 +129,7 @@ message AgentProfile {
   // A word for display and grouping, such as "Reviewer". Studio decides nothing by it. The place in a
   // workflow states the work, the folder and the authority.
   string label = 4;
-  // The instructions, at most 32,768 bytes. The server adds its own mandatory rules after them.
+  // The instructions, at most 28,672 bytes. The server adds its own mandatory rules after them.
   string prompt = 5;
   // The names of the Studio tools that the agent is given.
   repeated string tools = 6;
@@ -151,7 +155,8 @@ message DefinitionVersion {
   DefinitionState state = 2;
   // When the version was stored.
   google.protobuf.Timestamp saved_at = 3;
-  // The commit that a repository's version was read at. Empty for a version saved in Studio.
+  // The commit that a repository's version was read at. Empty for a version saved in Studio until a
+  // commit that has it was read.
   string source_commit = 4;
   // The SHA-256 of the version's content.
   bytes sha256 = 5;
@@ -457,6 +462,9 @@ message WorkflowRunStep {
   string result = 6;
   // True when the workflow gives the step's decision to the owner.
   bool owner_decides = 7;
+  // True exactly when RetryStep would accept this attempt now: the step stands still, because its start
+  // was refused or its agent ended without a result.
+  bool can_start_again = 8;
 }
 
 // QueuedStart is a start that waits for a place.
@@ -473,6 +481,24 @@ message QueuedStart {
   string reason = 5;
   // When the start was asked for.
   google.protobuf.Timestamp queued_at = 6;
+}
+
+// GetRunProfileRequest names an agent of a run.
+message GetRunProfileRequest {
+  // The run.
+  string run_id = 1;
+  // The identifier of the agent in the run's workflow.
+  string agent = 2;
+}
+
+// GetRunProfileResponse is the profile that the run keeps.
+message GetRunProfileResponse {
+  // The profile as the run uses it.
+  AgentProfile profile = 1;
+  // The definition that the run took the profile from.
+  DefinitionRef ref = 2;
+  // The version that the run keeps. Zero for a shipped profile.
+  uint32 version = 3;
 }
 
 // WatchWorkflowRunRequest selects a project.

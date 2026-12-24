@@ -33,7 +33,7 @@ func TestKeptCopyAndGetWorkflow(t *testing.T) {
 	// The projects table of the Projects part stands in with the two columns that are read.
 	const repo = "0193a6b2-7c41-7d2e-9f00-0123456789ab"
 	write("The projects table could not be made", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, import_request_id text, kind text);
+		_, err := tx.Exec(ctx, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 INSERT INTO projects VALUES ('project-1', '`+repo+`'), ('project-2', 'another-repository')`)
 		return err
 	})

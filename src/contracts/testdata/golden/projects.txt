@@ -99,6 +99,7 @@ message lgtm.v1.Project
   29 import_status lgtm.v1.ImportStatus
   100 without_repository bool
   101 workflow_id string
+  102 run lgtm.v1.ProjectRun
   reserved 21-21
 enum lgtm.v1.ImportStatus
   0 IMPORT_STATUS_UNSPECIFIED
@@ -405,3 +406,7 @@ message lgtm.v1.ImportScopeChoice
   1 kind string
   2 answered bool
   3 product_labels string repeated
+message lgtm.v1.ProjectRun
+  1 state lgtm.v1.WorkflowRunState
+  2 step_name string
+  3 step_state lgtm.v1.WorkflowStepState

@@ -129,7 +129,7 @@ func amounts(ctx context.Context, q RowsQuerier, query string, args ...any) (map
 const agentDone = `v.resource = 'agent' AND v.released_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM agents a JOIN workflow_assignments w ON w.agent_id = a.id
     WHERE a.id = v.holder AND a.holds_folder AND w.run_id = v.run_id AND NOT EXISTS (SELECT 1 FROM workflow_run_steps s
-        WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed')))`
+        WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed', 'void')))`
 
 // ReleaseAgents gives back the places of agents that ended or whose step is over. It reads the state
 // of the agents, so a stop during a restart of the server is not missed.
@@ -220,33 +220,38 @@ func (s *Service) Reserve(ctx context.Context, tx *store.Tx, runID, place, agent
 	if err != nil || reason != "" {
 		return reason, err
 	}
-	_, err = tx.Exec(ctx, `
+	return "", s.takePlace(ctx, tx, runID, place, agentID)
+}
+
+// takePlace stores that an agent holds a place of a run, without a look at the limit.
+func (s *Service) takePlace(ctx context.Context, tx *store.Tx, runID, place, agentID string) error {
+	_, err := tx.Exec(ctx, `
 INSERT INTO workflow_reservations (resource, holder, run_id, place, reserved_at) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (resource, holder) DO UPDATE SET run_id = EXCLUDED.run_id, place = EXCLUDED.place,
     reserved_at = CASE WHEN workflow_reservations.released_at IS NULL THEN workflow_reservations.reserved_at ELSE EXCLUDED.reserved_at END, released_at = NULL`,
 		resourceAgent, agentID, runID, place, s.now())
-	return "", err
+	if err != nil {
+		return err
+	}
+	return s.recordRun(ctx, tx, runID)
 }
 
 // KeepPlace takes the place of an agent that starts again. An agent whose run or step is over needs
 // none. When the run is full the start is refused with the reason.
 func (s *Service) KeepPlace(ctx context.Context, tx *store.Tx, agentID string) error {
-	a, err := ReadAssignment(ctx, tx, agentID)
-	if err != nil || a == nil || a.RunID == "" || a.run.state != "open" {
+	a, err := lockedAssignment(ctx, tx, agentID)
+	if err != nil || a == nil || a.RunID == "" || a.run.state != "open" || a.step.over {
 		return err
 	}
-	if a.StepID != "" {
-		attempts, err := readAttempts(ctx, tx, a.RunID)
-		if err != nil {
-			return err
-		}
-		if now := attempts[a.StepID]; now.number != a.Attempt || now.state == "done" || now.state == "failed" {
-			return nil
-		}
-	}
 	reason, err := s.Reserve(ctx, tx, a.RunID, a.PlaceID, agentID)
-	if err == nil && reason != "" {
-		err = &Refusal{linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, reason}
+	if err != nil {
+		return err
 	}
+	if reason != "" {
+		return &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, Sentence: reason}
+	}
+	// The first start of the agent was cancelled before it began, and the agent does the same attempt now.
+	_, err = tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'working', result = '' WHERE run_id = $1 AND step_id = $2 AND attempt = $3 AND agent_id = $4 AND state = 'blocked'",
+		a.RunID, a.StepID, a.Attempt, agentID)
 	return err
 }

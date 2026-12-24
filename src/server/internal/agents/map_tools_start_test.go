@@ -27,24 +27,32 @@ const mapStartMachine = "map-start-machine"
 
 // mapStartParts are the parts that the decision test migrates before the Architecture part.
 func mapStartParts() []store.Migrations {
-	return []store.Migrations{machines.Migrations(), projects.Migrations(), Migrations()}
+	return []store.Migrations{machines.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations()}
 }
 
 // workersParts are the parts that the workers fixture migrated.
 func workersParts() []store.Migrations {
-	return []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations()}
+	return []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations()}
 }
+
+// actionTables stand in for the tables of the parts that hold the chats, the actions and the tests of
+// a repository.
+const actionTables = `
+CREATE TABLE chats (id text PRIMARY KEY, repository_id text);
+CREATE TABLE action_listings (scope text NOT NULL);
+CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL);
+CREATE TABLE test_definitions (repository_id text NOT NULL, definition text);
+CREATE TABLE test_repository_presets (repository_id text NOT NULL, definition text)`
 
 // withWorkflows installs the Workflow part, as the app does, and gives every agent its assignment.
 func (f *workersFixture) withWorkflows(t *testing.T) {
 	t.Helper()
-	parts := append(workersParts(), architecture.Migrations(), workflow.Migrations(), roles.Migrations())
+	parts := append(workersParts(), architecture.Migrations(), roles.Migrations())
 	if err := f.db.Migrate(t.Context(), parts...); err != nil {
 		t.Fatalf("The tables of the Workflow part could not be migrated: %v", err)
 	}
 	workflowtest.Exec(t, f.db, `CREATE TABLE sprints (id text PRIMARY KEY, phase_id text);
-CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text);
-CREATE TABLE chats (id text PRIMARY KEY, repository_id text)`)
+CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text);`+actionTables)
 	f.service.Workflows = workflow.NewService(f.db)
 	workflowtest.Adopt(t, f.db)
 }

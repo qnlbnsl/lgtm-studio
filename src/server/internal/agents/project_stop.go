@@ -18,14 +18,8 @@ import (
 // has ended already. The removal of a repository stops the agents of the repository's own project
 // with it (issue 1537).
 func (s *Service) StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error {
-	// No waiting start follows the stop.
-	if s.Workflows != nil {
-		if err := s.Workflows.CancelWaiting(ctx, tx, projectID); err != nil {
-			return err
-		}
-	}
 	rows, err := tx.Query(ctx, `
-SELECT DISTINCT machine_id FROM agents WHERE project_id = $1 AND state NOT IN ('failed', 'stopped')`, projectID)
+SELECT machine_id FROM agents WHERE project_id = $1 AND state NOT IN ('failed', 'stopped') UNION SELECT machine_id FROM projects WHERE id = $1`, projectID)
 	if err != nil {
 		return err
 	}
@@ -34,6 +28,17 @@ SELECT DISTINCT machine_id FROM agents WHERE project_id = $1 AND state NOT IN ('
 		return err
 	}
 	slices.Sort(machineIDs)
+	for _, machineID := range machineIDs {
+		if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+			return err
+		}
+	}
+	// No waiting start follows the stop. The project's lead whose first start waits ends here too.
+	if s.Workflows != nil {
+		if err := s.Workflows.CancelWaiting(ctx, tx, projectID); err != nil {
+			return err
+		}
+	}
 	for _, machineID := range machineIDs {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if errors.Is(err, machines.ErrNoMachine) {

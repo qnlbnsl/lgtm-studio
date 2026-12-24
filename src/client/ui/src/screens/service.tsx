@@ -2379,7 +2379,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           {interactive ? lead?.permission : <span class="col" style="gap:4px">
             <select id="ps-lead-level" class="select" value={value} disabled={!lead || pending} onChange={(e) => { const mode = e.currentTarget.value; e.currentTarget.value = value; void change(mode); }}>
               {!value && <option value="" disabled />}
-              {permissionModesOf(menus?.levels).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+              {permissionModesOf(menus?.levels, record?.highestLevel).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
             </select>
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
           </span>}

@@ -342,8 +342,21 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 		}
 	}
 	if lead.startID == nil {
+		return s.stopFirstStart(ctx, tx, lead.agentID)
+	}
+	return s.requestStop(ctx, tx, machine, lead)
+}
+
+// stopFirstStart ends a project's lead whose first start still waits for a place.
+func (s *Service) stopFirstStart(ctx context.Context, tx *store.Tx, agentID string) error {
+	if s.Workflows == nil {
 		return errActionInternal
 	}
+	return s.Workflows.CancelFirst(ctx, tx, agentID)
+}
+
+// requestStop stores the owner's stop of a start and sends it when the machine is connected.
+func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	intent, err := readStopIntent(ctx, tx, machine.ID, lead.agentID, *lead.startID)
 	if err != nil {
 		return err

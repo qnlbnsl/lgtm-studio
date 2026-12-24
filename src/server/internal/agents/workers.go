@@ -46,6 +46,8 @@ const (
 type WorkerRefusal struct {
 	Kind     linkv1.ToolRefusalKind
 	Sentence string
+	// Passes is true for a shortage that ends by itself, as workflow.Refusal says it.
+	Passes bool
 }
 
 func (r *WorkerRefusal) Error() string { return r.Sentence }
@@ -79,9 +81,7 @@ var (
 	errWorkerLeadWorktree    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
 	errWorkerFallbacks       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The fallback harnesses must be at most 8 "+
 		"supported harnesses without repeats and without the named harness, and cannot come with a model or an effort.")
-	errWorkerNoCheckout = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The workflow gives this agent no checkout, so it takes no branch and no lead's checkout.")
-	errWorkerTeamLead   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead starts a team lead, "+
-		"so a project has at most two levels below its project lead.")
+	errWorkerNoCheckout   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The workflow gives this agent no checkout, so it takes no branch and no lead's checkout.")
 	errWorkerTeamCheckout = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A team lead works in a worktree of its own, "+
 		"not in the lead's checkout.")
 	errWorkerUsageLimit = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT, "Every permitted harness, model "+
@@ -574,6 +574,16 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	// lead's worktree.
 	leadInWorktree := onLeadMachine && lead.branch != nil && !private
 	folderTarget := foldertarget.Attached(folderID, roots)
+	if leadInWorktree && lead.worktree == nil && request.Step != "" && !request.InLeadCheckout {
+		// The lead ended and its worktree is gone. The step goes on from the branch of the work before
+		// it, or from the project's merge target.
+		leadInWorktree = false
+		if request.StartPoint == "" {
+			if err := tx.QueryRow(ctx, "SELECT coalesce(merge_target, '') FROM projects WHERE id = $1", lead.projectID).Scan(&request.StartPoint); err != nil {
+				return StartedWorker{}, err
+			}
+		}
+	}
 	if leadInWorktree {
 		if lead.worktree == nil {
 			return StartedWorker{}, errWorkerLeadWorktree
@@ -606,7 +616,14 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.Branch == nil &&
 		(request.InLeadCheckout || request.Review != nil && request.Review.StartPoint != "" && len(request.Review.StartPoint) <= maxStartPointBytes) &&
 		permission == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && request.UserModelGrantID == "" {
-		reused, e := s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait == "")
+		same, e := caller.SamePlace(ctx, tx, request.PreviousReviewer, request.Agent)
+		if e != nil {
+			return StartedWorker{}, e
+		}
+		var reused StartedWorker
+		if same {
+			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait == "")
+		}
 		if e != nil {
 			return StartedWorker{}, e
 		}
@@ -1742,7 +1759,7 @@ func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerS
 		request.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM
 		request.ComplexityReason = "The workflow names no complexity for its steps."
 	} else {
-		place, err = caller.StartPlace(ctx, tx, request.Agent, request.Role)
+		place, err = caller.StartPlace(ctx, tx, request.Agent, request.Role, request.TaskID != "")
 	}
 	if err != nil {
 		return nil, nil, workflowRefusal(err)

@@ -26,13 +26,13 @@ func Revoked(ctx context.Context, q Querier, agentID string) (bool, error) {
 	return revoked, err
 }
 
-// RevokedAgents returns the agents that still work under a revoked version and were not told to
-// stop with their checkout kept.
+// RevokedAgents returns every agent under a revoked version that still works or holds its folder, and
+// whose stop does not keep the checkout yet.
 // The stop of an agent is stored, so a machine that is away gets it when it connects.
 func RevokedAgents(ctx context.Context, q RowsQuerier) ([]string, error) {
 	rows, err := q.Query(ctx, "SELECT DISTINCT a.id FROM "+under+` AND d.state = 'revoked' AND NOT EXISTS (
-    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.owner_requested_by IS NOT NULL AND i.keep_checkout)
-ORDER BY a.id LIMIT 100`)
+    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.keep_checkout)
+ORDER BY a.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -103,10 +103,10 @@ ORDER BY r.id`, k.kind, k.scope, k.repositoryID, k.id, int32(version))
 			}
 		}
 		for _, step := range r.workflow.GetSteps() {
-			if step.GetAgent() == "" || !affected(step.GetAgent()) {
+			if k.kind != "workflow" && !affected(step.GetAgent()) {
 				continue
 			}
-			if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'blocked', result = $3 WHERE run_id = $1 AND step_id = $2 AND state = 'working'", id, step.GetId(), reason); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'blocked', result = $3 WHERE run_id = $1 AND step_id = $2 AND state IN ('working', 'decision')", id, step.GetId(), reason); err != nil {
 				return err
 			}
 		}
@@ -174,14 +174,9 @@ func grantDiagnostics(ctx context.Context, q Querier, w *webv1.Workflow, project
 }
 
 // revokedDiagnostics names what a run can no longer do because the owner revoked a version it keeps.
-func revokedDiagnostics(ctx context.Context, q Querier, r run, agents map[string]*webv1.WorkflowRunAgent) ([]*webv1.WorkflowDiagnostic, error) {
+func revokedDiagnostics(r run, agents map[string]*webv1.WorkflowRunAgent) []*webv1.WorkflowDiagnostic {
 	var list []*webv1.WorkflowDiagnostic
-	var gone bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM definitions WHERE kind = 'workflow' AND scope = $1 AND repository_id = $2 AND id = $3
-    AND version = $4 AND state = 'revoked')`, r.scope, r.repoID, r.workflowID, int32(r.version)).Scan(&gone); err != nil {
-		return nil, err
-	}
-	if gone {
+	if r.revoked {
 		list = append(list, &webv1.WorkflowDiagnostic{Action: "workflow", Target: r.workflowID, Resolver: resolverOwner,
 			Sentence: revokedSentence("workflow", r.version, r.workflow.GetName())})
 	}
@@ -191,5 +186,5 @@ func revokedDiagnostics(ctx context.Context, q Querier, r run, agents map[string
 				Resolver: resolverOwner, Sentence: revokedSentence("agent", a.GetProfileVersion(), a.GetProfileName())})
 		}
 	}
-	return list, nil
+	return list
 }

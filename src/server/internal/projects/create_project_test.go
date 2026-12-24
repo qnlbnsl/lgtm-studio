@@ -119,7 +119,7 @@ type createProjectAgentsDouble struct {
 	mapAsks    []string
 }
 
-func (d *createProjectAgentsDouble) MapToolsAtStart(_ context.Context, _ *store.Tx, projectID string) (bool, error) {
+func (d *createProjectAgentsDouble) MapToolsAtStart(_ context.Context, _ machines.Querier, projectID string) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.mapAsks = append(d.mapAsks, projectID)
@@ -1244,6 +1244,13 @@ func (d *createStagesDouble) FirstStartQueued(ctx context.Context, tx *store.Tx,
 	}
 	d.calls = append(d.calls, "queued")
 	return nil
+}
+
+func (d *createStagesDouble) CancelWaiting(context.Context, *store.Tx, string) error { return nil }
+
+func (d *createStagesDouble) FirstStartWaits(ctx context.Context, tx *store.Tx, projectID, agentID, machineID string, start []byte, reason string) error {
+	d.calls = append(d.calls, "waits")
+	return d.workflows.EnqueueFirst(ctx, tx, projectID, agentID, machineID, start, reason)
 }
 
 // firstPhaseFixture is a machine with a folder and a service whose Board's part is the double.

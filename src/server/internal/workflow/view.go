@@ -2,8 +2,10 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"slices"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -22,8 +24,48 @@ var stepStates = map[string]webv1.WorkflowStepState{
 	"failed": webv1.WorkflowStepState_WORKFLOW_STEP_STATE_FAILED,
 }
 
+// shown is the state of an attempt as a person sees it. A step whose agent ended without a result
+// stands still, and an attempt that counts for nothing waits for its next one.
+func (a attempt) shown() (state webv1.WorkflowStepState, agent, result string) {
+	switch {
+	case a.deserted():
+		return webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED, a.agent, "The agent " + a.agentState + " before it returned a result."
+	case a.state == "void":
+		return webv1.WorkflowStepState_WORKFLOW_STEP_STATE_WAITING, "", ""
+	}
+	return stepStates[a.state], a.agent, a.result
+}
+
+// ProjectRun returns the state of a project's newest run for the list of projects: the run's own
+// state, and the step that says most about it. A workflow with phases has none, because the project's
+// phase says it.
+func ProjectRun(ctx context.Context, q RowsQuerier, projectID string) (*webv1.ProjectRun, error) {
+	r, found, err := newestRun(ctx, q, projectID)
+	if err != nil || !found || len(r.workflow.GetSteps()) == 0 {
+		return nil, err
+	}
+	list := &webv1.ProjectRun{State: runStates[r.state]}
+	if r.state != "open" {
+		return list, nil
+	}
+	attempts, err := readAttempts(ctx, q, r.id)
+	if err != nil {
+		return nil, err
+	}
+	order := []webv1.WorkflowStepState{webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED, webv1.WorkflowStepState_WORKFLOW_STEP_STATE_DECISION,
+		webv1.WorkflowStepState_WORKFLOW_STEP_STATE_WORKING, webv1.WorkflowStepState_WORKFLOW_STEP_STATE_QUEUED}
+	best := len(order)
+	for _, step := range r.workflow.GetSteps() {
+		state, _, _ := attempts[step.GetId()].shown()
+		if i := slices.Index(order, state); i >= 0 && i < best {
+			best, list.StepName, list.StepState = i, step.GetName(), state
+		}
+	}
+	return list, nil
+}
+
 // runView returns the newest run of a project as the website shows it.
-func runView(ctx context.Context, tx *store.ReadTx, projectID string) (*webv1.WorkflowRun, bool, error) {
+func (s *Service) runView(ctx context.Context, tx *store.ReadTx, projectID string) (*webv1.WorkflowRun, bool, error) {
 	r, found, err := newestRun(ctx, tx, projectID)
 	if err != nil || !found {
 		return nil, false, err
@@ -88,8 +130,15 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 	}
 	for _, step := range r.workflow.GetSteps() {
 		now := attempts[step.GetId()]
-		view.Steps = append(view.Steps, &webv1.WorkflowRunStep{Id: step.GetId(), Name: step.GetName(), State: stepStates[now.state],
-			Attempt: uint32(now.number), AgentId: now.agent, Result: now.result, OwnerDecides: step.GetAgent() == ""})
+		state, agent, result := now.shown()
+		var refusal *Refusal
+		var public *connect.Error
+		again := r.beginsAgain(ctx, tx, step, now)
+		if again != nil && !errors.As(again, &refusal) && !errors.As(again, &public) {
+			return nil, false, again
+		}
+		view.Steps = append(view.Steps, &webv1.WorkflowRunStep{Id: step.GetId(), Name: step.GetName(), State: state,
+			Attempt: uint32(now.number), AgentId: agent, Result: result, OwnerDecides: step.GetAgent() == "", CanStartAgain: again == nil})
 	}
 	waiting, err := Waiting(ctx, tx, r.id)
 	if err != nil {
@@ -100,11 +149,11 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 			Reason: w.Reason, QueuedAt: timestamppb.New(w.At)})
 	}
 	if r.state == "open" {
-		targets, err := actionTargets(ctx, tx, projectID)
+		sharesMap, err := s.sharesMap(ctx, tx, projectID)
 		if err != nil {
 			return nil, false, err
 		}
-		revoked, err := revokedDiagnostics(ctx, tx, r, agents)
+		project, err := available(ctx, tx, projectID, sharesMap)
 		if err != nil {
 			return nil, false, err
 		}
@@ -112,7 +161,7 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 		if err != nil {
 			return nil, false, err
 		}
-		view.Diagnostics = slices.Concat(revoked, Diagnose(r.workflow, profiles, targets), grants)
+		view.Diagnostics = slices.Concat(revokedDiagnostics(r, agents), Diagnose(r.workflow, profiles, project), grants)
 	}
 	return view, true, nil
 }

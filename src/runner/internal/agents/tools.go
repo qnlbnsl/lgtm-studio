@@ -773,12 +773,12 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"Model policy requires an owner exception for the author's vendor.", map[string]any{
 			"agent": str("The agent of your workflow to start, by its identifier. Use it when your workflow has more than one agent of a role."),
 			"role": map[string]any{"type": "string", "enum": []string{"explorer", "builder", "test_writer", "reviewer", "team_lead"},
-				"description": "The worker's role. Give it or agent. Your workflow decides which agents you can start. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
-					"the workers of its sprints."},
+				"description": "The worker's role. Give it or agent. Your workflow decides which agents you can start. In a workflow with sprints, a team lead needs " +
+					"sprint_id and runs the workers of its sprints."},
 			"team_name": str("For a team lead, a short name for the work, such as Design system. Omit on other roles."),
 			"discovery_part": map[string]any{"type": "string", "enum": []string{"products", "dependencies", "interface", "tests"},
 				"description": "Required for role explorer during import Define. Use read_only, in_lead_checkout, read_only_boundary and read_only_scouting. Omit on other roles."},
-			"sprint_id": str("The sprint of a team lead. Absent for another role."),
+			"sprint_id": str("The sprint of a team lead, in a workflow with sprints. Absent for another role."),
 			"task": map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message. " +
 				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
 			"task_id": str("A task of the board that the worker holds from its start. Its first message is the task's brief. " +

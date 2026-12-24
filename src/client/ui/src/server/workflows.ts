@@ -103,6 +103,13 @@ export async function readDefinition(ref: Ref, version?: number): Promise<Opened
   return { value: reply.definition, version: reply.version?.version ?? 0, versions: reply.versions };
 }
 
+/** The profile that a run keeps for one of its agents, with the prompt that its agents get. */
+export async function readRunProfile(runId: string, agent: string): Promise<Opened<Definition>> {
+  const reply = await read((scope, options) => scope.clients.workflows.getRunProfile({ runId, agent }, options));
+  if (!reply.profile) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Internal);
+  return { value: { case: 'profile', value: reply.profile }, version: reply.version, versions: [] };
+}
+
 /** The rules that a draft breaks, and the actions that a step's profile lacks. */
 export const checkDefinition = (ref: Ref, definition: Definition): Promise<CheckDefinitionResponse> =>
   read((scope, options) => scope.clients.workflows.checkDefinition({ ref, definition }, options));

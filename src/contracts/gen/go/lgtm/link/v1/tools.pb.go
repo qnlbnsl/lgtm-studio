@@ -229,7 +229,8 @@ const (
 	WorkerRole_WORKER_ROLE_TEST_WRITER WorkerRole = 2
 	// The worker reviews.
 	WorkerRole_WORKER_ROLE_REVIEWER WorkerRole = 3
-	// The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+	// The worker leads a team, with workers of its own. The workflow decides who starts it, and in a
+	// workflow with sprints it leads one sprint.
 	WorkerRole_WORKER_ROLE_TEAM_LEAD WorkerRole = 4
 	// A read-only worker that investigates a discovery assignment and reports findings.
 	WorkerRole_WORKER_ROLE_EXPLORER WorkerRole = 5

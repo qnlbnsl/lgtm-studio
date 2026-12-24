@@ -26,6 +26,12 @@ type QueuedStart struct {
 	At      time.Time
 }
 
+// firstWork is the work of the project's lead, whose first start waits. Its request is a StartAgent.
+const firstWork = "first"
+
+// First reports whether the start is the first one of a project.
+func (q QueuedStart) First() bool { return q.Work == firstWork }
+
 func stepWork(stepID string, attempt int) string {
 	return "step:" + stepID + ":" + strconv.Itoa(attempt)
 }
@@ -64,6 +70,26 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, 'waiting', $8, $9)`, id, q.RunID, q.MachineI
 	return id, q.Reason, s.recordRun(ctx, tx, q.RunID)
 }
 
+// EnqueueFirst stores the first start of a project, whose lead has the first place of the run already.
+// The start is a marshaled StartAgent.
+func (s *Service) EnqueueFirst(ctx context.Context, tx *store.Tx, projectID, leadID, machineID string, start []byte, reason string) error {
+	a, err := lockedAssignment(ctx, tx, leadID)
+	if err != nil {
+		return err
+	}
+	if err := a.Current(); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'queued' WHERE run_id = $1 AND agent_id = $2 AND state = 'working'", a.RunID, leadID); err != nil {
+		return err
+	}
+	if err := s.release(ctx, tx); err != nil {
+		return err
+	}
+	_, _, err = s.Enqueue(ctx, tx, QueuedStart{RunID: a.RunID, MachineID: machineID, LeadID: leadID, Place: a.PlaceID, Work: firstWork, Request: start, Reason: reason})
+	return err
+}
+
 func (s *Service) recordRun(ctx context.Context, tx *store.Tx, runID string) error {
 	var projectID string
 	if err := tx.QueryRow(ctx, "SELECT project_id FROM workflow_runs WHERE id = $1", runID).Scan(&projectID); err != nil {
@@ -72,11 +98,12 @@ func (s *Service) recordRun(ctx context.Context, tx *store.Tx, runID string) err
 	return record(tx, projectID)
 }
 
-// Waiting returns the starts that wait, oldest first.
+// Waiting returns every start of a run that waits, oldest first. An empty run returns those of all
+// runs without their requests, which StillWaiting reads for the one start that is tried.
 func Waiting(ctx context.Context, q RowsQuerier, runID string) ([]QueuedStart, error) {
 	rows, err := q.Query(ctx, `
-SELECT id, run_id, machine_id, lead_agent_id, place, work, request, reason, queued_at FROM workflow_queued_starts
-WHERE state = 'waiting' AND ($1 = '' OR run_id = $1) ORDER BY queued_at, id LIMIT 500`, runID)
+SELECT id, run_id, machine_id, lead_agent_id, place, work, CASE WHEN $1 = '' THEN NULL ELSE request END, reason, queued_at FROM workflow_queued_starts
+WHERE state = 'waiting' AND ($1 = '' OR run_id = $1) ORDER BY queued_at, id`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -92,13 +119,14 @@ WHERE state = 'waiting' AND ($1 = '' OR run_id = $1) ORDER BY queued_at, id LIMI
 	return list, rows.Err()
 }
 
-// StillWaiting locks a waiting start for the write that starts it, and reports whether it waits.
-func StillWaiting(ctx context.Context, tx *store.Tx, w QueuedStart) (bool, error) {
+// StillWaiting locks a waiting start for the write that starts it, reads its request, and reports
+// whether it waits.
+func StillWaiting(ctx context.Context, tx *store.Tx, w *QueuedStart) (bool, error) {
 	if err := lockRun(ctx, tx, w.RunID); err != nil {
 		return false, err
 	}
 	var state string
-	err := tx.QueryRow(ctx, "SELECT state FROM workflow_queued_starts WHERE id = $1 FOR UPDATE", w.ID).Scan(&state)
+	err := tx.QueryRow(ctx, "SELECT state, request, reason FROM workflow_queued_starts WHERE id = $1 FOR UPDATE", w.ID).Scan(&state, &w.Request, &w.Reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -123,11 +151,27 @@ func (s *Service) EndWaiting(ctx context.Context, tx *store.Tx, w QueuedStart, s
 		w.ID, state, reason, agentID, s.now()); err != nil {
 		return err
 	}
-	if step, attempt, ok := w.StepOf(); ok {
-		stepState := "working"
-		if state != "started" {
-			stepState = "blocked"
+	stepState := "working"
+	if state != "started" {
+		stepState = "blocked"
+	}
+	if w.First() {
+		// The project's lead is the agent of the first step from the beginning.
+		if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = $3, result = $4 WHERE run_id = $1 AND agent_id = $2 AND state = 'queued'",
+			w.RunID, w.LeadID, stepState, reason); err != nil {
+			return err
 		}
+		if state == "started" {
+			if err := s.takePlace(ctx, tx, w.RunID, w.Place, w.LeadID); err != nil {
+				return err
+			}
+		} else if s.FirstCancelled != nil {
+			if err := s.FirstCancelled(ctx, tx, w.LeadID, reason); err != nil {
+				return err
+			}
+		}
+	}
+	if step, attempt, ok := w.StepOf(); ok {
 		if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = $4, agent_id = $5, result = $6 WHERE run_id = $1 AND step_id = $2 AND attempt = $3 AND state IN ('queued', 'blocked')",
 			w.RunID, step, attempt, stepState, agentID, reason); err != nil {
 			return err
@@ -157,12 +201,10 @@ func PrepareStep(ctx context.Context, q RowsQuerier, w QueuedStart) (StepStart, 
 	if !found || step == nil {
 		return StepStart{}, notAssigned("The step is not in the run's workflow.")
 	}
-	var kept string
-	err = q.QueryRow(ctx, "SELECT profile_id FROM workflow_run_agents WHERE run_id = $1 AND place = $2", w.RunID, w.Place).Scan(&kept)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return StepStart{}, notAssigned(diagnose(r.workflow, work{id: id, name: step.GetName(), place: w.Place}, nil, nil)[0].GetSentence())
-	}
-	if err != nil {
+	var refusal *Refusal
+	if err := r.placeStarts(ctx, q, w.Place); errors.As(err, &refusal) {
+		return StepStart{}, notAssigned("The step " + step.GetName() + " cannot begin. " + refusal.Sentence)
+	} else if err != nil {
 		return StepStart{}, err
 	}
 	start := StepStart{Name: step.GetName()}
@@ -187,7 +229,8 @@ func PrepareStep(ctx context.Context, q RowsQuerier, w QueuedStart) (StepStart, 
 	return start, nil
 }
 
-// stepBranch returns the branch that the agent of a step starts from.
+// stepBranch returns the branch that the agent of a step starts from: its own earlier one, or that of a
+// step whose result the workflow gives it.
 func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (string, error) {
 	branches, err := stepBranches(ctx, q, r.id)
 	if err != nil || branches[step.GetId()] != "" {
@@ -197,7 +240,7 @@ func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowS
 	for before, seen := step.GetAfter(), map[string]bool{}; len(before) > 0; {
 		var earlier []string
 		for _, id := range before {
-			if branches[id] != "" {
+			if branches[id] != "" && givesResult(r.workflow, Step(r.workflow, id), step) {
 				return branches[id], nil
 			}
 			if !seen[id] {
@@ -229,35 +272,78 @@ WHERE s.run_id = $1 AND a.branch IS NOT NULL ORDER BY s.attempt`, runID)
 	return list, rows.Err()
 }
 
-// Finished returns the idle agents of steps whose work in a run is over: their step ended, or their
-// run ended. The server stops them, so their places on the machine are free. The project's lead stays,
-// because its checkout serves the later steps and the owner can talk to it.
+// Finished returns the idle agents of steps whose work in a run is over. The server stops them, so
+// their places on the machine are free. The project's lead stays until the run ended, because its
+// checkout serves the later steps. An agent that the owner started again after the end stays for the
+// owner.
 func Finished(ctx context.Context, q RowsQuerier) ([]string, error) {
 	rows, err := q.Query(ctx, `
 SELECT a.id FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id JOIN workflow_runs r ON r.id = w.run_id
     JOIN projects p ON p.id = r.project_id
-WHERE a.state = 'idle' AND w.step_id <> '' AND p.lead_agent_id <> a.id AND (r.state <> 'open' OR EXISTS (
-    SELECT 1 FROM workflow_run_steps s WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed')))
-ORDER BY a.id LIMIT 100`)
+WHERE a.state = 'idle' AND w.step_id <> '' AND (r.state <> 'open' AND a.created_at <= r.ended_at OR p.lead_agent_id <> a.id AND EXISTS (
+    SELECT 1 FROM workflow_run_steps s WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed', 'void')))
+ORDER BY a.id`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// CancelWaiting ends every waiting start of a project whose agents are stopped. The steps among them
-// are blocked, and the owner can begin them again.
+// CancelWaiting ends every waiting start of a project that the owner stops or archives. The steps among
+// them are blocked. The caller holds the locks of the project's machines.
 func (s *Service) CancelWaiting(ctx context.Context, tx *store.Tx, projectID string) error {
-	r, found, err := newestRun(ctx, tx, projectID)
-	if err != nil || !found {
+	return s.cancelWhere(ctx, tx, "run_id IN (SELECT id FROM workflow_runs WHERE project_id = $1)", projectID, "The owner stopped the project.")
+}
+
+// CancelFirst ends the waiting first start of a project whose lead the owner stops. The caller holds
+// the lock of the machine.
+func (s *Service) CancelFirst(ctx context.Context, tx *store.Tx, leadID string) error {
+	return s.cancelWhere(ctx, tx, "lead_agent_id = $1 AND work = '"+firstWork+"'", leadID, "The owner stopped the agent before it began.")
+}
+
+// MachineRemoved ends every start that waits for a machine that is removed, and records that its agents
+// end, which their runs show.
+func (s *Service) MachineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
+	if err := s.cancelWhere(ctx, tx, "machine_id = $1", machineID, "The machine was removed."); err != nil {
 		return err
 	}
-	waiting, err := Waiting(ctx, tx, r.id)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT r.project_id FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id JOIN workflow_runs r ON r.id = w.run_id
+WHERE a.machine_id = $1 AND r.state = 'open' ORDER BY r.project_id`, machineID)
+	if err != nil {
+		return err
+	}
+	projects, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range projects {
+		if err := record(tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) cancelWhere(ctx context.Context, tx *store.Tx, where, value, reason string) error {
+	rows, err := tx.Query(ctx, "SELECT id, run_id, machine_id, lead_agent_id, place, work FROM workflow_queued_starts WHERE state = 'waiting' AND "+where+" ORDER BY run_id, id", value)
+	if err != nil {
+		return err
+	}
+	waiting, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (QueuedStart, error) {
+		var w QueuedStart
+		err := row.Scan(&w.ID, &w.RunID, &w.MachineID, &w.LeadID, &w.Place, &w.Work)
+		return w, err
+	})
 	if err != nil {
 		return err
 	}
 	for _, w := range waiting {
-		if err := s.EndWaiting(ctx, tx, w, "cancelled", "The project was stopped.", ""); err != nil {
+		if still, err := StillWaiting(ctx, tx, &w); err != nil {
+			return err
+		} else if !still {
+			continue
+		}
+		if err := s.EndWaiting(ctx, tx, w, "cancelled", reason, ""); err != nil {
 			return err
 		}
 	}
@@ -273,6 +359,12 @@ func (s *Service) StartedNow(ctx context.Context, tx *store.Tx, runID, startWork
 
 // words names the work of a waiting start for a person.
 func (q QueuedStart) words(w *webv1.Workflow) string {
+	if q.First() {
+		if steps := w.GetSteps(); len(steps) > 0 {
+			return steps[0].GetName()
+		}
+		return "The first agent of the project"
+	}
 	if id, _, ok := q.StepOf(); ok {
 		return Step(w, id).GetName()
 	}

@@ -8,6 +8,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { WorkflowRunState, WorkflowStepState } from "./workflows_pb.js";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { RunMode } from "./harness_settings_pb.js";
 import type { ModelResolution, ModelWorkArea, ScopedModelOverrides } from "./model_defaults_pb.js";
@@ -841,6 +842,14 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: string workflow_id = 101;
    */
   workflowId: string;
+
+  /**
+   * Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
+   * where the project is.
+   *
+   * @generated from field: lgtm.v1.ProjectRun run = 102;
+   */
+  run?: ProjectRun | undefined;
 };
 
 /**
@@ -848,6 +857,40 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
  * Use `create(ProjectSchema)` to create a new message.
  */
 export declare const ProjectSchema: GenMessage<Project>;
+
+/**
+ * ProjectRun says where a project is whose workflow has steps and no phases.
+ *
+ * @generated from message lgtm.v1.ProjectRun
+ */
+export declare type ProjectRun = Message<"lgtm.v1.ProjectRun"> & {
+  /**
+   * The state of the run.
+   *
+   * @generated from field: lgtm.v1.WorkflowRunState state = 1;
+   */
+  state: WorkflowRunState;
+
+  /**
+   * The name of the step that the run is at. Empty after the run ended.
+   *
+   * @generated from field: string step_name = 2;
+   */
+  stepName: string;
+
+  /**
+   * The state of that step.
+   *
+   * @generated from field: lgtm.v1.WorkflowStepState step_state = 3;
+   */
+  stepState: WorkflowStepState;
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectRun.
+ * Use `create(ProjectRunSchema)` to create a new message.
+ */
+export declare const ProjectRunSchema: GenMessage<ProjectRun>;
 
 /**
  * ImportDiscoveryPart records an assignment. A report does not verify a deliverable.

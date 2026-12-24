@@ -972,7 +972,7 @@ message WorkflowStep {
   string name = 2;
   // The place whose agent does the step. Empty for a step that the owner decides.
   string agent = 3;
-  // What the agent does in this step, at most 24 kibibytes.
+  // What the agent does in this step, at most 11 kibibytes.
   string instructions = 4;
   // The actions that the step cannot do without.
   repeated WorkflowRequirement requires = 5;

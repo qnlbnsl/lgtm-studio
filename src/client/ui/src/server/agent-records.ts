@@ -2,7 +2,8 @@ import { modelOptions } from '../model-options';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentState, type Agent, type ContextUse, type HarnessChoice } from '@lgtm/api/agents';
 import type { Runner, WatchRunnersResponse } from '@lgtm/api/runners';
-import { ProjectKind, type Project } from '@lgtm/api/projects';
+import { ProjectKind, type Project, type ProjectRun } from '@lgtm/api/projects';
+import { WorkflowRunState, WorkflowStepState } from '@lgtm/api/workflows';
 import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
 import { t } from '../texts';
@@ -148,6 +149,19 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
   };
 }
 
+/** Where a project is whose workflow has steps and no phases: its step, or how its run ended. */
+const runStage = (run: ProjectRun): string => run.state === WorkflowRunState.FINISHED ? t('workflows.run.finished')
+  : run.state === WorkflowRunState.STOPPED ? t('workflows.run.stopped') : run.stepName;
+/** The word of a run that no working agent shows: it ended, or its step stands still or waits for something. */
+const runWord = (run: ProjectRun): DisplayProject['runWord'] => {
+  if (run.state === WorkflowRunState.FINISHED) return { word: t('workflows.run.finished'), tone: 'ok' };
+  if (run.state === WorkflowRunState.STOPPED) return { word: t('workflows.run.stopped'), tone: 'warn' };
+  if (run.stepState === WorkflowStepState.DECISION) return { word: t('workflows.run.decision'), tone: 'warn' };
+  if (run.stepState === WorkflowStepState.BLOCKED) return { word: t('workflows.run.blocked'), tone: 'warn' };
+  if (run.stepState === WorkflowStepState.QUEUED) return { word: t('workflows.run.queued'), tone: null };
+  return undefined;
+};
+
 /** Replaces the display records of active and archived projects and their agents together. */
 export function projectAgentRecords(s: State): void {
   const records = currentRecords();
@@ -207,7 +221,8 @@ export function projectAgentRecords(s: State): void {
       ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
         importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, localImportBase: project.localImportBase,
         importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras }),
-      goal: project.goal, branch: project.branch ?? '', stage: 'Define',
+      goal: project.goal, branch: project.branch ?? '', stage: project.run ? runStage(project.run) : 'Define',
+      ...(project.run && { byStep: true, runWord: runWord(project.run) }),
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
       ...(removedRepositoryName && { removedRepositoryName }),

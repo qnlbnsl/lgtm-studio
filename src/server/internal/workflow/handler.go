@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
@@ -529,6 +530,13 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 	if next != stateRevoked {
 		return nil
 	}
+	// The agents are told to stop in this write, so no stop that would remove a checkout is delivered
+	// after the owner's decision. It locks their machines, which comes before the locks of the runs.
+	if s.Revoked != nil {
+		if err := s.Revoked(ctx, tx); err != nil {
+			return err
+		}
+	}
 	return s.revokeRuns(ctx, tx, k, version, name)
 }
 
@@ -571,6 +579,9 @@ func (w *Workflows) readRepository(ctx context.Context, files machineFiles, repo
 		return nil, err
 	}
 	response.Problems = invalid
+	if err := w.markPending(ctx, files, repositoryID, list); err != nil {
+		return nil, err
+	}
 	err = w.service.write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		response.Proposed = nil
 		proposed, err := propose(ctx, tx, repositoryID, commit, list, w.service.now())
@@ -582,6 +593,45 @@ func (w *Workflows) readRepository(ctx context.Context, files machineFiles, repo
 		return err
 	})
 	return response, err
+}
+
+// markPending marks the definitions whose newest version was saved in Studio and is still only in the
+// checkout. It compares the checkout's own files with that version.
+func (w *Workflows) markPending(ctx context.Context, files machineFiles, repositoryID string, list []repositoryDefinition) error {
+	var saves map[definitionKey]stored
+	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		saves, err = unseenSaves(ctx, tx, repositoryID)
+		return err
+	}); err != nil {
+		return err
+	}
+	for i, f := range list {
+		k := definitionKey{f.kind, "repository", repositoryID, f.id}
+		save, ok := saves[k]
+		if !ok {
+			continue
+		}
+		var profile *webv1.AgentProfile
+		if f.kind == "agent" {
+			profile = &webv1.AgentProfile{Id: f.id}
+		}
+		named, err := repositoryFiles(k, profile, nil)
+		if err != nil {
+			return err
+		}
+		found := make([][]byte, len(named))
+		for n, file := range named {
+			if found[n], err = files.readAt(ctx, "", file.name); err != nil {
+				break
+			}
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errTooLarge) {
+			return err
+		}
+		list[i].pending = err == nil && save.sameAs(k, found)
+	}
+	return nil
 }
 
 // ListAgentActions lists the tools and permissions that a profile can name.
@@ -701,21 +751,56 @@ func (w *Workflows) RetryStep(ctx context.Context, req *connect.Request[webv1.Re
 func (w *Workflows) CancelQueuedStart(ctx context.Context, req *connect.Request[webv1.CancelQueuedStartRequest]) (*connect.Response[webv1.CancelQueuedStartResponse], error) {
 	s := w.service
 	_, err := s.once(ctx, req, req.Msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		list, err := Waiting(ctx, tx, "")
-		if err != nil {
+		q := QueuedStart{ID: req.Msg.GetId()}
+		err := tx.QueryRow(ctx, "SELECT run_id, machine_id, lead_agent_id, place, work FROM workflow_queued_starts WHERE id = $1", q.ID).
+			Scan(&q.RunID, &q.MachineID, &q.LeadID, &q.Place, &q.Work)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
-		for _, q := range list {
-			if q.ID == req.Msg.GetId() {
-				return nil, s.EndWaiting(ctx, tx, q, "cancelled", "The owner cancelled the start.", "")
+		waits := err == nil
+		if waits {
+			// The start that the queue tries at this moment holds the machine first, too.
+			if err := s.lockMachine(ctx, tx, q.MachineID); err != nil {
+				return nil, err
+			}
+			if waits, err = StillWaiting(ctx, tx, &q); err != nil {
+				return nil, err
 			}
 		}
-		return nil, refuse(connect.CodeNotFound, "The start does not wait.")
+		if !waits {
+			return nil, refuse(connect.CodeNotFound, "The start does not wait.")
+		}
+		return nil, s.EndWaiting(ctx, tx, q, "cancelled", "The owner cancelled the start.", "")
 	})
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&webv1.CancelQueuedStartResponse{}), nil
+}
+
+// GetRunProfile reads the profile that a run keeps for one of its agents.
+func (w *Workflows) GetRunProfile(ctx context.Context, req *connect.Request[webv1.GetRunProfileRequest]) (*connect.Response[webv1.GetRunProfileResponse], error) {
+	response := &webv1.GetRunProfileResponse{}
+	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var id, scope, repositoryID string
+		var version int32
+		var body []byte
+		err := tx.QueryRow(ctx, `
+SELECT profile_id, profile_scope, profile_repository_id, profile_version, body FROM workflow_run_agents WHERE run_id = $1 AND place = $2`,
+			req.Msg.GetRunId(), req.Msg.GetAgent()).Scan(&id, &scope, &repositoryID, &version, &body)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return refuse(connect.CodeNotFound, "The run has no agent with that identifier.")
+		}
+		if err != nil {
+			return err
+		}
+		response.Ref, response.Version = refOf("agent", scope, repositoryID, id), uint32(version)
+		response.Profile, err = parseProfile(body)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(response), nil
 }
 
 var errSignIn = refuse(connect.CodeUnauthenticated, "Sign in again.")
@@ -741,7 +826,7 @@ func (w *Workflows) WatchWorkflowRun(ctx context.Context, req *connect.Request[w
 		defer context.AfterFunc(w.shutdown, cancel)()
 	}
 	load := func(ctx context.Context, tx *store.ReadTx, _ string) (*webv1.WorkflowRun, bool, error) {
-		return runView(ctx, tx, projectID)
+		return w.service.runView(ctx, tx, projectID)
 	}
 	source := watch.Source[*webv1.WorkflowRun]{
 		Topic: topicRuns, Scope: projectID, Load: load,

@@ -414,6 +414,14 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: lgtm.v1.AgentHandoff handoff = 49;
    */
   handoff?: AgentHandoff | undefined;
+
+  /**
+   * The highest permission level that the agent's profile and its place in the workflow allow. The
+   * server refuses a higher one. Unspecified when they set no limit.
+   *
+   * @generated from field: lgtm.v1.PermissionLevel highest_level = 100;
+   */
+  highestLevel: PermissionLevel;
 };
 
 /**

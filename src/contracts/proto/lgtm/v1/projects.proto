@@ -10,6 +10,7 @@ import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
 import "lgtm/v1/model_defaults.proto";
+import "lgtm/v1/workflows.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -617,6 +618,19 @@ message Project {
   bool without_repository = 100;
   // The identifier of the workflow of the project's newest run.
   string workflow_id = 101;
+  // Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
+  // where the project is.
+  ProjectRun run = 102;
+}
+
+// ProjectRun says where a project is whose workflow has steps and no phases.
+message ProjectRun {
+  // The state of the run.
+  WorkflowRunState state = 1;
+  // The name of the step that the run is at. Empty after the run ended.
+  string step_name = 2;
+  // The state of that step.
+  WorkflowStepState step_state = 3;
 }
 
 // The lifecycle of an import project.

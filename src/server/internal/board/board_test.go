@@ -358,7 +358,7 @@ func TestPlanAndClaim(t *testing.T) {
 		return rows.Err()
 	})
 	// The test starts the run of the second project itself. Planning reads the project's phase, so each project has a stage from then on.
-	if want := []string{"every_project_stage/", "project_stages/p1", "project_stages/p2",
+	if want := []string{"every_project_stage/", "project_stages/p1", "project_stages/p2", "projects/",
 		"repository_sprints/r1", "repository_sprints/r2", "sprints/p1", "sprints/p2", "tasks/p1", "workflow_runs/p2"}; !slices.Equal(feed, want) {
 		t.Errorf("The feed holds %v, want %v.", feed, want)
 	}

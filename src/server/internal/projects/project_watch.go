@@ -13,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const projectSelect = `
@@ -75,6 +76,9 @@ func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, erro
 		if err := attachModelRevision(ctx, tx, p); err != nil {
 			return nil, err
 		}
+		if p.Run, err = workflow.ProjectRun(ctx, tx, p.Id); err != nil {
+			return nil, err
+		}
 	}
 	// Stage 1, part 5: each project carries its merge.
 	return projects, attachProjectMerges(ctx, tx, projects)
@@ -90,6 +94,9 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 	}
 	if err == nil {
 		err = attachDiscovery(ctx, tx, project)
+	}
+	if err == nil {
+		project.Run, err = workflow.ProjectRun(ctx, tx, id)
 	}
 	if err == nil {
 		err = withProjectMerge(ctx, tx, project)

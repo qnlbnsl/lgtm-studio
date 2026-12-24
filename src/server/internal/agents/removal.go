@@ -12,6 +12,11 @@ import (
 
 // RemoveMachine clears the machine's live work while preserving its leads and threads.
 func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	if s.Workflows != nil {
+		if err := s.Workflows.MachineRemoved(ctx, tx, machineID); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, `
 SELECT id, active_turn, terminal_id FROM agents a WHERE machine_id = $1 AND (
     active_turn IS NOT NULL OR terminal_id IS NOT NULL OR handoff_mode IS NOT NULL

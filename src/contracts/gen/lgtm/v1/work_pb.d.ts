@@ -2655,7 +2655,7 @@ export declare type WorkflowStep = Message<"lgtm.v1.WorkflowStep"> & {
   agent: string;
 
   /**
-   * What the agent does in this step, at most 24 kibibytes.
+   * What the agent does in this step, at most 11 kibibytes.
    *
    * @generated from field: string instructions = 4;
    */

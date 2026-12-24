@@ -5845,7 +5845,7 @@ type WorkflowStep struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// The place whose agent does the step. Empty for a step that the owner decides.
 	Agent string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
-	// What the agent does in this step, at most 24 kibibytes.
+	// What the agent does in this step, at most 11 kibibytes.
 	Instructions string `protobuf:"bytes,4,opt,name=instructions,proto3" json:"instructions,omitempty"`
 	// The actions that the step cannot do without.
 	Requires []*WorkflowRequirement `protobuf:"bytes,5,rep,name=requires,proto3" json:"requires,omitempty"`

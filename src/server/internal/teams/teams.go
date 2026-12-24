@@ -54,6 +54,7 @@ type Part struct {
 	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest, reported bool) (string, error)
 	workers           Workers
 	workflows         *workflow.Service
+	firstStart        FirstStartFunc
 }
 
 // New makes the Teams part over the Agents part.

@@ -98,8 +98,9 @@ func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentR
 }
 
 // ComposeImportWorker keeps the worker's actual role for permissions, files
-// and resume, but supplies the specific import duties instead of a build loop.
-func (l *Library) ComposeImportWorker(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, part string) (Instructions, StartPlan, error) {
+// and resume, but supplies the specific import duties instead of a build loop. They follow the prompt
+// that the run pinned for the worker.
+func (l *Library) ComposeImportWorker(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, part, kept string) (Instructions, StartPlan, error) {
 	var body string
 	switch role {
 	// Keep pre-upgrade discovery workers read-only on resume.
@@ -110,6 +111,9 @@ func (l *Library) ComposeImportWorker(ctx context.Context, q Querier, role webv1
 		}
 		body = "You are a read-only import explorer for " + part + ". " + task +
 			" " + ImportExplorerText
+		if kept != "" && kept != ImportExplorerText {
+			body = kept + "\n\n" + body
+		}
 	case webv1.AgentRole_AGENT_ROLE_TEST_WRITER:
 		body = ImportCheckerText
 	default:

@@ -7851,7 +7851,8 @@ export enum WorkerRole {
   REVIEWER = 3,
 
   /**
-   * The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+   * The worker leads a team, with workers of its own. The workflow decides who starts it, and in a
+   * workflow with sprints it leads one sprint.
    *
    * @generated from enum value: WORKER_ROLE_TEAM_LEAD = 4;
    */

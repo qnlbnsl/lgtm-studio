@@ -49,19 +49,13 @@ func setField(m protoreflect.Message, oneof protoreflect.Name) string {
 	return string(field.Name())
 }
 
-// permit is the one rule for what an agent may use: its assignment holds now, and its profile names
-// the tool and has the tool's permission. It returns the first of the tools that the profile gives.
+// permit is the one rule for what an agent may use: its assignment and its attempt hold now, and its
+// profile names the tool and has the tool's permission. It returns the first of the tools that the
+// profile gives. Acts lists the exceptions.
 func (a *Assignment) permit(tools ...string) (string, error) {
-	records := len(tools) > 0
-	for _, tool := range tools {
-		permission, _ := agentactions.Of(tool)
-		records = records && permission == agentactions.SessionRecord
-	}
-	if err := a.Current(); err != nil {
-		// An agent can still leave its handoff and its report after its run ended.
-		if a == nil || a.revoked != "" || !records {
-			return "", err
-		}
+	closing := len(tools) == 1 && slices.Contains(closingTools, tools[0])
+	if err := a.Acts(); err != nil && !(closing && a.ended()) {
+		return "", err
 	}
 	for _, tool := range tools {
 		if allows(a.Profile, tool) {
@@ -80,11 +74,12 @@ func (a *Assignment) permit(tools ...string) (string, error) {
 }
 
 // Authorize checks one tool call against the caller's current assignment: the run is open, neither
-// the workflow nor the profile is revoked, the profile has the tool and its permission, and the
-// place of the workflow allows what the call does to another agent, a phase or a step. The caller's
-// name and role are not read.
-func Authorize(ctx context.Context, tx RowsQuerier, req *linkv1.CallToolRequest) error {
-	a, err := ReadAssignment(ctx, tx, req.GetAgentId())
+// the workflow nor the profile is revoked, the caller's attempt is the one that works now, the profile
+// has the tool and its permission, and the place of the workflow allows what the call does to another
+// agent, a phase or a step. It holds the lock of the run until the end of the write. The caller's name
+// and role are not read.
+func Authorize(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) error {
+	a, err := lockedAssignment(ctx, tx, req.GetAgentId())
 	if err != nil {
 		return err
 	}
@@ -92,7 +87,7 @@ func Authorize(ctx context.Context, tx RowsQuerier, req *linkv1.CallToolRequest)
 	if err != nil {
 		return err
 	}
-	other := func(agentID string, allowed []string, verb string) error {
+	other := func(agentID string, allowed func(place string) error) error {
 		b, err := ReadAssignment(ctx, tx, agentID)
 		if err != nil {
 			return err
@@ -100,17 +95,25 @@ func Authorize(ctx context.Context, tx RowsQuerier, req *linkv1.CallToolRequest)
 		if b == nil {
 			return notAssigned("The agent that the call names has no current assignment in a workflow.")
 		}
-		if b.RunID == a.RunID && slices.Contains(allowed, b.PlaceID) {
-			return nil
+		if b.RunID != a.RunID {
+			return notAssigned("The agent that the call names is not in this agent's run.")
 		}
-		return notAssigned("The workflow does not let the agent " + a.PlaceID + " " + verb + " the agent " + b.PlaceID + ".")
+		return allowed(b.PlaceID)
+	}
+	starts := func(verb string) func(string) error {
+		return func(place string) error {
+			if a.Starts(place) {
+				return nil
+			}
+			return notAssigned("The workflow does not let the agent " + a.PlaceID + " " + verb + " the agent " + place + ".")
+		}
 	}
 	switch tool {
 	case "stop_worker":
-		return other(req.GetStopWorker().GetWorkerId(), a.place.GetStarts(), "stop")
+		return other(req.GetStopWorker().GetWorkerId(), starts("stop"))
 	case "repair_checkout":
 		if worker := req.GetRepairCheckout().GetWorkerId(); worker != "" && worker != a.AgentID {
-			return other(worker, a.place.GetStarts(), "repair the checkout of")
+			return other(worker, starts("repair the checkout of"))
 		}
 	case "answer_worker":
 		var worker string
@@ -121,11 +124,16 @@ func Authorize(ctx context.Context, tx RowsQuerier, req *linkv1.CallToolRequest)
 		if err != nil {
 			return err
 		}
-		return other(worker, a.place.GetStarts(), "answer")
+		return other(worker, starts("answer"))
 	case "read_worker":
-		return other(req.GetReadWorker().GetWorkerId(), a.place.GetResultsFrom(), "read the result of")
+		return other(req.GetReadWorker().GetWorkerId(), func(place string) error {
+			if readsResults(a.place, place) {
+				return nil
+			}
+			return notAssigned("The workflow does not let the agent " + a.PlaceID + " read the result of the agent " + place + ".")
+		})
 	case "assign_task":
-		return other(req.GetAssignTask().GetWorkerId(), a.place.GetDelegatesTo(), "give a task to")
+		return other(req.GetAssignTask().GetWorkerId(), a.delegates)
 	case "move_sprint":
 		return a.approvesPhase(ctx, tx, "SELECT phase_id FROM sprints WHERE id = $1", req.GetMoveSprint().GetSprintId())
 	case "move_project":

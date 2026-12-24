@@ -370,9 +370,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// The dedicated Architecture agent reaches its own tools and no other, and no other start
 	// reaches them (decision of 2026-12-15). The server checks the same at its route.
-	// A start with the map tools sends only their three lookups (2026-12-18).
+	// A start with map tools sends only the lookups of the tools that it offers, because a profile can
+	// have one of the three (2026-12-24).
 	architecture := scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
-	mapLookup := !architecture && slices.Contains(scope.names(), mapFindTool) && mapToolLookup(call.GetArchitecture())
+	mapTool := mapToolOf(call.GetArchitecture())
+	mapLookup := !architecture && mapTool != "" && slices.Contains(scope.names(), mapTool)
 	if architecture != (call.GetArchitecture() != nil) && !mapLookup {
 		return nil, errToolsRefused
 	}

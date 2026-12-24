@@ -157,6 +157,23 @@ INSERT INTO opening_stages (start_id, agent_id, turn, phase_id) VALUES ($1, $2, 
 	return recordStage(tx, projectID)
 }
 
+// CancelWaiting ends every start of a project that waits for a place, because the owner archives it.
+func (b *Board) CancelWaiting(ctx context.Context, tx *store.Tx, projectID string) error {
+	return b.workflows.CancelWaiting(ctx, tx, projectID)
+}
+
+// FirstStartWaits runs in the write that creates a project on a full machine. Its lead keeps the first
+// place of the run, and the start waits in the run's queue.
+func (b *Board) FirstStartWaits(ctx context.Context, tx *store.Tx, projectID, agentID, machineID string, start []byte, reason string) error {
+	if err := b.workflows.EnqueueFirst(ctx, tx, projectID, agentID, machineID, start, reason); err != nil {
+		return err
+	}
+	if _, found, err := readStage(ctx, tx, projectID); err != nil || !found {
+		return err
+	}
+	return recordStage(tx, projectID)
+}
+
 // stageOrLateEntry returns a project's stage. A project has its stage from the write that created
 // it, unless its workflow then had no phase of the project. This is the one case of a late entry:
 // when such a project's workflow has a project phase now, because its file changed, the project

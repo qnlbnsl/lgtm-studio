@@ -67,10 +67,11 @@ export const PERMISSION_MODES = ['Read only', 'Ask before every change', 'Edit f
 /**
  * The names of the levels that a harness's description offers, in the order of PERMISSION_MODES. The client's profile of
  * the harness is their one source, which the description carries (issue 272). Without a description every level shows,
- * and the server or the client refuses a level that the harness does not offer.
+ * and the server or the client refuses a level that the harness does not offer. `highest` is the level that the profile
+ * of a running agent and its place in the workflow allow, and 0 or nothing when they set none.
  */
-export function permissionModesOf(levels: readonly number[] | undefined): string[] {
-  return levels?.length ? PERMISSION_MODES.filter((_, index) => levels.includes(index + 1)) : PERMISSION_MODES;
+export function permissionModesOf(levels: readonly number[] | undefined, highest?: number): string[] {
+  return PERMISSION_MODES.filter((_, index) => (!levels?.length || levels.includes(index + 1)) && (!highest || index < highest));
 }
 
 /**
@@ -287,6 +288,7 @@ export function projectStatus(s: State, p: Project): Status {
   const decisions = pendingProposals(s, p).length + importRetries(s, p).length;
   if (decisions) return { word: tx('chats.waiting'), tone: 'warn', n: decisions + n };
   if (n) return { word: tx('data.project_status.open_requests', { count: n }), tone: 'warn', n };
+  if (p.runWord) return p.runWord;
   const working = agentsOfProject(s, p.id).some((a) => a.state === 'working');
   if (!working) return { word: tx('data.project_status.idle'), tone: null };
   return { word: ({ Design: tx('data.project_status.designing'), Plan: tx('data.project_status.planning'), Build: tx('data.project_status.building'), Review: tx('data.project_status.reviewing'), 'Hand over': tx('data.project_status.handing_over') } as Record<string, string>)[p.stage] || tx('data.project_status.working'), tone: 'ok' };

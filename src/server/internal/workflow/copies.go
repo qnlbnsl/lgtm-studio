@@ -34,6 +34,7 @@ var ErrNoCopy = errors.New("The sprint's copy of its workflow was not found.")
 // Querier reads one row. Both a write and a read transaction of the store are one.
 type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
 // Keep stores the effective workflow as a copy that sprints keep, in the write that plans the

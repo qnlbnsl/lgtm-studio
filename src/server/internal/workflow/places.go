@@ -48,12 +48,32 @@ type StartedPlace struct {
 	Profile *webv1.AgentProfile
 }
 
+// startedPlace joins a place with the profile of its agents. A profile that may not read the
+// repository gets no checkout: its agent works in an empty folder of its own.
 func startedPlace(w *webv1.Workflow, id string, profile *webv1.AgentProfile) *StartedPlace {
 	place := Place(w, id)
-	return &StartedPlace{ID: id, Kind: kindOfWorker(place), Folder: place.GetFolder(), Area: place.GetWorkArea(), Profile: profile}
+	p := &StartedPlace{ID: id, Kind: kindOfWorker(place), Folder: place.GetFolder(), Area: place.GetWorkArea(), Profile: profile}
+	if p.Folder == webv1.AgentFolder_AGENT_FOLDER_OWN && !p.reads() {
+		p.Folder = webv1.AgentFolder_AGENT_FOLDER_NONE
+	}
+	return p
 }
 
-// ReadOnly returns why the agents of a place start only at the read-only level, or an empty text.
+func (p *StartedPlace) reads() bool {
+	return slices.Contains(p.Profile.GetPermissions(), agentactions.RepositoryRead)
+}
+
+// unreadable returns why no agent starts at a place that shares its lead's checkout, or an empty text.
+func (p *StartedPlace) unreadable() string {
+	if p.Profile == nil || p.reads() || p.Folder != webv1.AgentFolder_AGENT_FOLDER_LEAD && p.Folder != webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY {
+		return ""
+	}
+	return "The workflow gives the agent " + p.ID + " its lead's checkout, and the profile " + p.Profile.GetName() + " lacks the permission " +
+		agentactions.RepositoryRead + ". The owner can add the permission to the profile, or give the agent another folder in the workflow."
+}
+
+// ReadOnly returns why the agents of a place work only at the read-only level, or an empty text. It is
+// the one ceiling of a level: for a start, a resume and every later change, also one by the owner.
 func (p *StartedPlace) ReadOnly() string {
 	switch {
 	case p == nil:
@@ -61,7 +81,7 @@ func (p *StartedPlace) ReadOnly() string {
 	case p.Folder == webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY:
 		return "The workflow gives the agent " + p.ID + " its lead's checkout at the read-only level."
 	case !slices.Contains(p.Profile.GetPermissions(), agentactions.RepositoryWrite):
-		return "The profile " + p.Profile.GetName() + " lacks the permission " + agentactions.RepositoryWrite + ", so its agents start only at the read-only level."
+		return "The profile " + p.Profile.GetName() + " lacks the permission " + agentactions.RepositoryWrite + ", so its agents work only at the read-only level. The owner can add the permission to the profile."
 	}
 	return ""
 }

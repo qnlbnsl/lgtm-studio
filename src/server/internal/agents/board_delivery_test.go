@@ -14,7 +14,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -260,7 +259,7 @@ func TestPersonalBoardDispatch(t *testing.T) {
 func TestSQLiteImportProjectActions(t *testing.T) {
 	t.Parallel()
 	f := newArchitectureChatFixture(t)
-	if err := f.db.Migrate(t.Context(), append(workersParts(), chats.Migrations(), board.Migrations(), workflow.Migrations())...); err != nil {
+	if err := f.db.Migrate(t.Context(), append(workersParts(), chats.Migrations(), board.Migrations())...); err != nil {
 		t.Fatal(err)
 	}
 	lead := f.seedCountLead(t, f.machine, "stopped", false)

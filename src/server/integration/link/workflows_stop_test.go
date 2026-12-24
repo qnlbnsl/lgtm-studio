@@ -109,9 +109,10 @@ func TestStopOfARevocationKeepsTheCheckout(t *testing.T) {
 			case "stop":
 				f.loseTheStop(t, stop)
 				revoke()
-				waitFor(t, sprintSixWait, "the decision to keep the checkout", func() bool {
-					return scalar[bool](t, f.db, "SELECT coalesce(bool_or(keep_checkout), false) FROM agent_stop_intents")
-				})
+				// The machine can come back at once: the decision itself replaced the stop.
+				if !scalar[bool](t, f.db, "SELECT coalesce(bool_or(keep_checkout), false) FROM agent_stop_intents") {
+					t.Fatal("The revocation returned while a stop could still remove the checkout.")
+				}
 				f.reopen(t)
 				want = "timed_out done"
 			case "revoke":

@@ -57,7 +57,7 @@ func TestMapToolsSendOnlyTheirLookups(t *testing.T) {
 			t.Fatalf("%s was refused: %s", test.tool, refusal)
 		}
 		lookup := request.GetArchitecture().GetLookup()
-		if lookup.GetKind() != test.kind || !test.check(lookup) || !mapToolLookup(request.GetArchitecture()) {
+		if lookup.GetKind() != test.kind || !test.check(lookup) || mapToolOf(request.GetArchitecture()) != test.tool {
 			t.Errorf("%s sent %v", test.tool, request)
 		}
 	}
@@ -69,7 +69,7 @@ func TestMapToolsSendOnlyTheirLookups(t *testing.T) {
 	}
 	for _, kind := range []linkv1.ArchitectureLookupKind{linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_OVERVIEW,
 		linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FILES} {
-		if mapToolLookup(&linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Lookup{Lookup: &linkv1.ArchitectureLookup{Kind: kind}}}) {
+		if mapToolOf(&linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Lookup{Lookup: &linkv1.ArchitectureLookup{Kind: kind}}}) != "" {
 			t.Errorf("the lookup %s counts as a map lookup", kind)
 		}
 	}

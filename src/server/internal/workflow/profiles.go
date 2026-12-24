@@ -15,11 +15,10 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 // maxPromptBytes leaves room for the line that names the agent, which the server adds.
-const maxPromptBytes = roles.MaxInstructionsBytes - 512
+const maxPromptBytes = 28 << 10
 
 const maxPurposeBytes = 512
 
