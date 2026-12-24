@@ -42,6 +42,20 @@ func TestMainCheckoutWritesOnlyItsLgtmFolder(t *testing.T) {
 	if err := main.DeleteEntry(&linkv1.DeleteEntry{Path: file}); err != nil {
 		t.Fatalf("delete %s: %v", file, err)
 	}
+	// Without a checksum the write makes the file with its text, and never replaces one.
+	fresh := &linkv1.WriteFile{Path: file, Size: uint64(len(body))}
+	if _, err := main.WriteFile(fresh, body); err != nil {
+		t.Fatalf("make %s: %v", file, err)
+	}
+	if _, err := main.WriteFile(fresh, []byte("{\"version\": 2}\n")); err == nil {
+		t.Fatal("a write without a checksum replaced a file")
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.main, file)); string(got) != string(body) {
+		t.Fatalf("the new file holds %q", got)
+	}
+	if err := main.DeleteEntry(&linkv1.DeleteEntry{Path: file}); err != nil {
+		t.Fatalf("delete %s: %v", file, err)
+	}
 	for _, folder := range []string{".lgtm/versions", ".lgtm/workflows"} {
 		if err := main.DeleteEntry(&linkv1.DeleteEntry{Path: folder, ExpectedEntries: 0}); err != nil {
 			t.Fatalf("delete the folder %s: %v", folder, err)
@@ -50,6 +64,9 @@ func TestMainCheckoutWritesOnlyItsLgtmFolder(t *testing.T) {
 
 	// Writes outside .lgtm are refused as before.
 	sum := sha256.Sum256([]byte("one\ntwo\nthree\n"))
+	if _, err := main.WriteFile(&linkv1.WriteFile{Path: "notes.md", Size: 2}, []byte("x\n")); kindOf(err) != readOnlyKind {
+		t.Errorf("new file notes.md: %v, want READ_ONLY", err)
+	}
 	if _, err := main.WriteFile(&linkv1.WriteFile{Path: "README.md", BaseSha256: sum[:], Size: 2}, []byte("x\n")); kindOf(err) != readOnlyKind {
 		t.Errorf("save of README.md: %v, want READ_ONLY", err)
 	}

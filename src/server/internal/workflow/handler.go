@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -75,17 +78,22 @@ FROM workflow_run_agents a JOIN workflow_runs r ON r.id = a.run_id WHERE r.state
 			return err
 		}
 		for _, p := range shippedProfiles() {
+			_, version, err := shippedInForce(ctx, tx, p)
+			if err != nil {
+				return err
+			}
 			response.Entries = append(response.Entries, &webv1.DefinitionEntry{Ref: refOf("agent", "shipped", "", p.GetId()), Name: p.GetName(),
-				Purpose: p.GetPurpose(), Current: shippedVersion(), Runs: runs[definitionKey{"agent", "shipped", "", p.GetId()}]})
+				Purpose: p.GetPurpose(), Current: version, Runs: runs[definitionKey{"agent", "shipped", "", p.GetId()}]})
 		}
 		for _, e := range shippedWorkflows() {
 			if e.Workflow.GetId() == repositoryAgent {
 				continue
 			}
+			version := shippedVersion(e.SHA256[:])
 			response.Entries = append(response.Entries, &webv1.DefinitionEntry{Ref: proto.CloneOf(e.Ref), Name: e.Workflow.GetName(),
-				Current: shippedVersion(), Runs: runs[definitionKey{"workflow", "shipped", "", e.Workflow.GetId()}]})
+				Current: version, Runs: runs[definitionKey{"workflow", "shipped", "", e.Workflow.GetId()}]})
 		}
-		together, err := readTogether(ctx, tx, req.Msg.GetRepositoryId())
+		read, err := readCommits(ctx, tx, req.Msg.GetRepositoryId())
 		if err != nil {
 			return err
 		}
@@ -98,7 +106,7 @@ ORDER BY kind, scope, repository_id, id, version DESC`, req.Msg.GetRepositoryId(
 		defer kept.Close()
 		var last *webv1.DefinitionEntry
 		var key definitionKey
-		waiting := map[*webv1.DefinitionVersion]stored{}
+		waiting := map[*webv1.DefinitionEntry]stored{}
 		for kept.Next() {
 			d, err := scanDefinition(kept)
 			if err != nil {
@@ -112,7 +120,7 @@ ORDER BY kind, scope, repository_id, id, version DESC`, req.Msg.GetRepositoryId(
 			switch {
 			case d.state == stateProposed && last.Proposed == nil && last.Current == nil:
 				last.Proposed = d.wire()
-				waiting[last.Proposed] = d
+				waiting[last] = d
 			case d.state == stateApproved && last.Current == nil:
 				last.Current = d.wire()
 			}
@@ -120,8 +128,8 @@ ORDER BY kind, scope, repository_id, id, version DESC`, req.Msg.GetRepositoryId(
 		if err := kept.Err(); err != nil {
 			return err
 		}
-		for wire, d := range waiting {
-			if wire.Replaces, err = replacements(ctx, tx, d, together); err != nil {
+		for entry, d := range waiting {
+			if entry.Proposed, err = read.proposedWire(ctx, tx, d); err != nil {
 				return err
 			}
 		}
@@ -147,8 +155,19 @@ ORDER BY kind, scope, repository_id, id, version DESC`, req.Msg.GetRepositoryId(
 	return connect.NewResponse(response), nil
 }
 
-func shippedVersion() *webv1.DefinitionVersion {
-	return &webv1.DefinitionVersion{State: webv1.DefinitionState_DEFINITION_STATE_APPROVED}
+// shippedInForce returns a shipped profile as runs get it, with the owner's text of its role.
+func shippedInForce(ctx context.Context, q RowsQuerier, p *webv1.AgentProfile) (*webv1.AgentProfile, *webv1.DefinitionVersion, error) {
+	p, err := withOwnerText(ctx, q, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	body, err := marshalProfile(p)
+	sum := sha256.Sum256(body)
+	return p, shippedVersion(sum[:]), err
+}
+
+func shippedVersion(sum []byte) *webv1.DefinitionVersion {
+	return &webv1.DefinitionVersion{Sha256: sum, State: webv1.DefinitionState_DEFINITION_STATE_APPROVED}
 }
 
 // GetDefinition reads one definition at its current version, at its proposed one when it has no
@@ -158,21 +177,21 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 	if err != nil {
 		return nil, err
 	}
-	response := &webv1.GetDefinitionResponse{Version: shippedVersion()}
+	response := &webv1.GetDefinitionResponse{Version: shippedVersion(nil)}
 	if req.Msg.GetDraft() {
 		if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 			versions, err := readVersions(ctx, tx, k)
 			if err != nil {
 				return err
 			}
-			base, err := draftBase(ctx, tx, k, versions)
+			base, body, sum, err := draftBase(ctx, tx, k, versions)
 			if err != nil {
 				return err
 			}
-			sum := sha256.Sum256(base.body)
-			response.Base, response.Version.Version, response.Version.Sha256 = base.ref(), base.version, sum[:]
-			response.Definition = &webv1.GetDefinitionResponse_Profile{Profile: base.profile}
-			return nil
+			profile, err := parseProfile(body)
+			response.Base, response.BaseSha256, response.Version.Version, response.Version.Sha256 = base, sum, base.GetVersion(), sum
+			response.Definition = &webv1.GetDefinitionResponse_Profile{Profile: profile}
+			return err
 		}); err != nil {
 			return nil, err
 		}
@@ -184,6 +203,14 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 			if p == nil {
 				return nil, refuse(connect.CodeNotFound, sentenceNotFound)
 			}
+			if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				var err error
+				p, response.Version, err = shippedInForce(ctx, tx, p)
+				return err
+			}); err != nil {
+				return nil, err
+			}
+			response.Base, response.BaseSha256 = &webv1.DefinitionVersionRef{Ref: req.Msg.GetRef()}, response.Version.GetSha256()
 			response.Definition = &webv1.GetDefinitionResponse_Profile{Profile: proto.CloneOf(p)}
 			return connect.NewResponse(response), nil
 		}
@@ -191,12 +218,14 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 		if !ok {
 			return nil, refuse(connect.CodeNotFound, sentenceNotFound)
 		}
+		response.Version.Sha256 = e.SHA256[:]
+		response.Base, response.BaseSha256 = &webv1.DefinitionVersionRef{Ref: req.Msg.GetRef()}, e.SHA256[:]
 		response.Definition = &webv1.GetDefinitionResponse_Workflow{Workflow: proto.CloneOf(e.Workflow)}
 		return connect.NewResponse(response), nil
 	}
 	var versions []stored
 	var working map[string]int
-	var replaces []*webv1.DefinitionReplacement
+	var waiting *webv1.DefinitionVersion
 	var active []byte
 	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
@@ -206,15 +235,18 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 		if versions, err = readVersions(ctx, tx, k); err != nil {
 			return err
 		}
+		if response.Base, _, response.BaseSha256, err = saveBase(ctx, tx, k, versions); err != nil {
+			return err
+		}
 		d := edited(versions)
 		if d == nil || d.state != stateProposed {
 			return nil
 		}
-		together, err := readTogether(ctx, tx, k.repositoryID)
+		read, err := readCommits(ctx, tx, k.repositoryID)
 		if err != nil {
 			return err
 		}
-		if replaces, err = replacements(ctx, tx, *d, together); err != nil {
+		if waiting, err = read.proposedWire(ctx, tx, *d); err != nil {
 			return err
 		}
 		_, active, _, err = inForce(ctx, tx, k)
@@ -223,11 +255,10 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 		return nil, err
 	}
 	wireOf := func(d stored) *webv1.DefinitionVersion {
-		wire := d.wire()
-		if d.state == stateProposed {
-			wire.Replaces = replaces
+		if waiting != nil && d.version == waiting.GetVersion() {
+			return proto.CloneOf(waiting)
 		}
-		return wire
+		return d.wire()
 	}
 	var chosen *stored
 	for i, d := range versions {
@@ -257,21 +288,12 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 				return nil, refuse(connect.CodeInternal, err.Error())
 			}
 		}
-		if chosen.state == stateProposed {
-			files, err := chosen.exactFiles()
+		if chosen.state == stateProposed && active != nil {
+			p, err := parseProfile(active)
 			if err != nil {
 				return nil, refuse(connect.CodeInternal, err.Error())
 			}
-			if response.Files, err = fileEdits(files, current(versions)); err != nil {
-				return nil, refuse(connect.CodeInternal, err.Error())
-			}
-			if active != nil {
-				p, err := parseProfile(active)
-				if err != nil {
-					return nil, refuse(connect.CodeInternal, err.Error())
-				}
-				response.Active = &webv1.GetDefinitionResponse_ActiveProfile{ActiveProfile: p}
-			}
+			response.Active = &webv1.GetDefinitionResponse_ActiveProfile{ActiveProfile: p}
 		}
 	} else {
 		parsed, err := Parse(chosen.body)
@@ -284,6 +306,20 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 				return nil, refuse(connect.CodeInternal, err.Error())
 			}
 			response.Active = &webv1.GetDefinitionResponse_ActiveWorkflow{ActiveWorkflow: parsed}
+		}
+	}
+	if chosen.state == stateProposed {
+		files, err := chosen.exactFiles()
+		if err != nil {
+			return nil, refuse(connect.CodeInternal, err.Error())
+		}
+		if chosen.waits() {
+			response.Files, response.FilesSha256, response.FilesProblem, err = w.preview(ctx, k, versions, files)
+		} else {
+			response.Files, err = fileEdits(files, current(versions))
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	return connect.NewResponse(response), nil
@@ -316,7 +352,7 @@ func problems(k definitionKey, profile *webv1.AgentProfile, wf *webv1.Workflow) 
 }
 
 // CheckDefinition returns the problems of an unsaved definition, and for a workflow the steps that
-// the profiles cannot do. A proposed profile of the repository counts before the current one, because
+// the profiles cannot do. For a repository it also returns what a save writes. A proposed profile of the repository counts before the current one, because
 // the workflow takes effect no earlier than that profile when both change.
 func (w *Workflows) CheckDefinition(ctx context.Context, req *connect.Request[webv1.CheckDefinitionRequest]) (*connect.Response[webv1.CheckDefinitionResponse], error) {
 	k, err := keyOf(req.Msg.GetRef())
@@ -324,23 +360,23 @@ func (w *Workflows) CheckDefinition(ctx context.Context, req *connect.Request[we
 		return nil, err
 	}
 	response := &webv1.CheckDefinitionResponse{Problems: problems(k, req.Msg.GetProfile(), req.Msg.GetWorkflow())}
-	if p := req.Msg.GetProfile(); p != nil && k.scope == "repository" && len(response.Problems) == 0 {
+	if k.scope == "repository" && len(response.Problems) == 0 {
+		body, _, _, err := content(req.Msg.GetProfile(), req.Msg.GetWorkflow())
+		if err != nil {
+			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
+		}
+		var versions []stored
 		if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-			body, err := marshalProfile(p)
-			if err != nil {
-				return err
-			}
-			versions, err := readVersions(ctx, tx, k)
-			if err != nil {
-				return err
-			}
-			files, err := filesOver(k, body, versions)
-			if err != nil {
-				return err
-			}
-			response.Files, err = fileEdits(files, current(versions))
+			versions, err = readVersions(ctx, tx, k)
 			return err
 		}); err != nil {
+			return nil, err
+		}
+		files, err := filesOver(k, body, versions)
+		if err != nil {
+			return nil, err
+		}
+		if response.Files, response.FilesSha256, response.FilesProblem, err = w.preview(ctx, k, versions, files); err != nil {
 			return nil, err
 		}
 	}
@@ -403,6 +439,7 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 	w.saves.Lock()
 	defer w.saves.Unlock()
 	var versions []stored
+	var from *webv1.DefinitionVersionRef
 	caused := req.Msg.GetCause() != nil
 	check := func(ctx context.Context, tx RowsQuerier) (done uint32, next uint32, err error) {
 		if versions, err = readVersions(ctx, tx, k); err != nil {
@@ -417,10 +454,14 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 				return d.version, 0, nil
 			}
 		}
-		if !caused && baseNumber(edited(versions)) != req.Msg.GetBaseVersion() {
-			return 0, 0, refuse(connect.CodeAborted, sentenceChanged)
+		if caused {
+			return 0, next, nil
 		}
-		return 0, next, nil
+		var sum []byte
+		if from, _, sum, err = saveBase(ctx, tx, k, versions); err != nil {
+			return 0, 0, err
+		}
+		return 0, next, checkBase(req.Msg, from, sum)
 	}
 	var done uint32
 	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -438,7 +479,7 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 			return nil, err
 		}
 		if !caused {
-			if err := w.writeFiles(ctx, k, versions, files); err != nil {
+			if err := w.writeFiles(ctx, k, versions, files, req.Msg.GetFilesSha256()); err != nil {
 				return nil, err
 			}
 		}
@@ -455,10 +496,6 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 		if caused {
 			return w.service.saveChange(ctx, tx, k, req.Msg, d, versions)
 		}
-		from, err := baseOf(ctx, tx, k, edited(versions))
-		if err != nil {
-			return err
-		}
 		d.origin = &webv1.DefinitionOrigin{Base: from}
 		if k.scope == "repository" {
 			d.state = stateProposed
@@ -473,61 +510,134 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 	return connect.NewResponse(&webv1.SaveDefinitionResponse{Version: saved}), nil
 }
 
-// writeFiles writes the files of a version into the repository's main checkout. It replaces only the
-// exact files of a known version. A file that the version does not change against the current one
-// stays as it is, and a changed file that a person or an agent edited there refuses the write.
-func (w *Workflows) writeFiles(ctx context.Context, k definitionKey, versions []stored, next []repositoryFile) error {
-	files, err := w.filesOf(ctx, k.repositoryID)
-	if err != nil {
-		return err
-	}
+// fileEdit is one file that a write replaces, with the content that it has in the checkout. Without a
+// file there, the content before is nil.
+type fileEdit struct {
+	repositoryFile
+	before []byte
+}
+
+// planWrite compares the files of a version with the repository's main checkout and returns the edits
+// that a write makes. The preview and the write both use it. An edit replaces only the exact files of a
+// known version, and it brings back a file that is missing. A file that the version does not change
+// against the current one stays when somebody edited it there, and a changed file with such an edit
+// refuses the write. An empty file is an edit like any other. The checksum covers the exact
+// content of every file in the checkout and of every edit.
+func planWrite(ctx context.Context, files machineFiles, versions []stored, next []repositoryFile) ([]fileEdit, []byte, error) {
 	var exact [][]repositoryFile
 	for _, d := range known(versions) {
 		list, err := d.exactFiles()
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		exact = append(exact, list)
 	}
-	type edit struct {
-		repositoryFile
-		before []byte
-	}
-	var edits []edit
+	var edits []fileEdit
+	hash := sha256.New()
 	for i, file := range next {
 		found, err := files.readAt(ctx, "", file.Name)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+			return nil, nil, err
 		}
+		if err == nil {
+			addToSum(hash, []byte("found"))
+			addToSum(hash, found)
+		}
+		addToSum(hash, []byte(file.Name))
 		switch {
 		case err == nil && bytes.Equal(found, file.Body):
-		// A save that stopped in between leaves an empty file.
-		case len(found) == 0 || slices.ContainsFunc(exact, func(list []repositoryFile) bool { return bytes.Equal(list[i].Body, found) }):
-			edits = append(edits, edit{file, found})
+			continue
+		case err != nil || slices.ContainsFunc(exact, func(list []repositoryFile) bool { return bytes.Equal(list[i].Body, found) }):
+			edits = append(edits, fileEdit{file, found})
+			addToSum(hash, file.Body)
 		case current(versions) != nil && bytes.Equal(exact[len(exact)-1][i].Body, file.Body):
 		default:
-			return refuse(connect.CodeAborted, sentenceFileChanged)
+			return nil, nil, refuse(connect.CodeAborted, sentenceFileChanged)
 		}
 	}
-	for _, e := range edits {
-		if err := files.write(ctx, e.Name, e.Body, e.before); err != nil {
-			return err
-		}
-	}
-	return nil
+	return edits, hash.Sum(nil), nil
 }
 
-func baseNumber(base *stored) uint32 {
-	if base == nil {
-		return 0
+// preview returns the edits that a write makes now, for a person to read, and their checksum. When the
+// checkout refuses the write or cannot be read, it returns the reason and the edits over the current
+// version.
+func (w *Workflows) preview(ctx context.Context, k definitionKey, versions []stored, next []repositoryFile) (list []*webv1.DefinitionFile, sum []byte, problem string, err error) {
+	var edits []fileEdit
+	files, err := w.filesOf(ctx, k.repositoryID)
+	if err == nil {
+		edits, sum, err = planWrite(ctx, files, versions, next)
 	}
-	return base.version
+	var public *connect.Error
+	if errors.As(err, &public) {
+		list, err = fileEdits(next, current(versions))
+		return list, nil, public.Message(), err
+	}
+	if err != nil {
+		return nil, nil, "", err
+	}
+	for _, e := range edits {
+		file := &webv1.DefinitionFile{Path: RepositoryFolder + "/" + e.Name, Content: string(e.Body)}
+		if e.before != nil {
+			file.Before = proto.String(string(e.before))
+		}
+		list = append(list, file)
+	}
+	return list, sum, "", err
+}
+
+// writeFiles writes the files of a version into the repository's main checkout, when they are what the
+// preview with the given checksum showed. Otherwise it writes nothing. The files are written one after
+// the other, each over its content in the preview. When somebody changes one of them meanwhile, that
+// file keeps the change, and the refusal names the files that are written already.
+func (w *Workflows) writeFiles(ctx context.Context, k definitionKey, versions []stored, next []repositoryFile, shown []byte) error {
+	files, err := w.filesOf(ctx, k.repositoryID)
+	if err != nil {
+		return err
+	}
+	edits, sum, err := planWrite(ctx, files, versions, next)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(sum, shown) {
+		return refuse(connect.CodeAborted, sentenceCheckoutChanged)
+	}
+	var written []string
+	for _, e := range edits {
+		if err := files.write(ctx, e.Name, e.Body, e.before); err != nil {
+			if len(written) == 0 {
+				return err
+			}
+			return refuse(connect.CodeAborted, "Studio wrote "+strings.Join(written, ", ")+" and not "+files.at(e.Name)+", which changed or could not be written. No version was saved or changed.")
+		}
+		written = append(written, files.at(e.Name))
+	}
+	return nil
 }
 
 // repositoryFile is one file under the repository's folder of definitions. A version keeps it as JSON.
 type repositoryFile struct {
 	Name string `json:"name"`
 	Body []byte `json:"body"`
+}
+
+// filesSum is the checksum of the exact files of a version.
+func (d stored) filesSum() ([]byte, error) {
+	files, err := d.exactFiles()
+	if err != nil {
+		return nil, err
+	}
+	hash := sha256.New()
+	for _, f := range files {
+		addToSum(hash, []byte(f.Name))
+		addToSum(hash, f.Body)
+	}
+	return hash.Sum(nil), nil
+}
+
+// addToSum adds a part with its length, so that two lists of parts never give the same bytes.
+func addToSum(hash io.Writer, part []byte) {
+	fmt.Fprintf(hash, "%d:", len(part))
+	hash.Write(part)
 }
 
 // exactFiles returns the files of a version as a commit or a save has them.
@@ -658,10 +768,12 @@ func (w *Workflows) DecideDefinition(ctx context.Context, req *connect.Request[w
 	w.saves.Lock()
 	defer w.saves.Unlock()
 	_, err = w.service.once(ctx, req, req.Msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		if req.Msg.GetDecision() == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE {
-			return nil, approve(ctx, tx, k, req.Msg.GetVersion(), req.Msg.GetReplaces())
+		switch decision := req.Msg.GetDecision(); decision {
+		case webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE, webv1.DefinitionDecision_DEFINITION_DECISION_REJECT:
+			return nil, decideProposed(ctx, tx, k, req.Msg.GetVersion(), decision, req.Msg.GetReplaces())
+		default:
+			return nil, w.service.decideDefinition(ctx, tx, k, req.Msg.GetVersion(), decision)
 		}
-		return nil, w.service.decideDefinition(ctx, tx, k, req.Msg.GetVersion(), req.Msg.GetDecision())
 	})
 	if err != nil {
 		return nil, err
@@ -669,11 +781,13 @@ func (w *Workflows) DecideDefinition(ctx context.Context, req *connect.Request[w
 	return connect.NewResponse(&webv1.DecideDefinitionResponse{}), nil
 }
 
-// approve makes a proposed version the current one, as a commit of its repository has it. The versions
-// that changed with it in that commit become current in the same write. The owner's request names all
-// of them and the versions in force that they replace, so nothing takes effect that was not compared
-// with what is in force now, and no run starts with half of a change.
-func approve(ctx context.Context, tx *store.Tx, k definitionKey, version uint32, shown []*webv1.DefinitionReplacement) error {
+// decideProposed approves or rejects a proposed version. An approval makes it the current one, as a
+// commit of its repository has it. The versions that changed with it in that commit become current in
+// the same write, so no run starts with half of a change. The owner's request names every one of them
+// with its commit and its exact files, and the version in force that it replaces, so nothing is decided
+// that the owner did not see.
+func decideProposed(ctx context.Context, tx *store.Tx, k definitionKey, version uint32, decision webv1.DefinitionDecision, shown []*webv1.DefinitionReplacement) error {
+	approves := decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE
 	versions, err := readVersions(ctx, tx, k)
 	if err != nil {
 		return err
@@ -684,34 +798,41 @@ func approve(ctx context.Context, tx *store.Tx, k definitionKey, version uint32,
 		return refuse(connect.CodeNotFound, sentenceNotFound)
 	case versions[i].state != stateProposed:
 		return refuse(connect.CodeFailedPrecondition, sentenceNotProposed)
-	case versions[i].waits():
+	case approves && versions[i].waits():
 		return refuse(connect.CodeFailedPrecondition, sentenceNotCommitted)
 	}
-	together, err := readTogether(ctx, tx, k.repositoryID)
+	read, err := readCommits(ctx, tx, k.repositoryID)
 	if err != nil {
 		return err
 	}
-	others := together(versions[i])
-	if slices.ContainsFunc(others, func(d stored) bool { return d.state != stateProposed }) {
-		return refuse(connect.CodeFailedPrecondition, sentenceHalfOfChange)
-	}
-	now, err := replacements(ctx, tx, versions[i], together)
+	all, err := read.changeOf(ctx, tx, versions[i])
 	if err != nil {
 		return err
 	}
-	if !slices.EqualFunc(now, shown, func(a, b *webv1.DefinitionReplacement) bool { return proto.Equal(a, b) }) {
+	if approves && len(all.blockers) > 0 {
+		return refuse(connect.CodeFailedPrecondition, blockedSentence(all.blockers))
+	}
+	now := &webv1.DefinitionVersion{}
+	if err := all.show(ctx, tx, now); err != nil {
+		return err
+	}
+	if !slices.EqualFunc(now.GetReplaces(), shown, func(a, b *webv1.DefinitionReplacement) bool { return proto.Equal(a, b) }) {
 		return refuse(connect.CodeAborted, sentenceChanged)
 	}
-	for _, d := range append(others, versions[i]) {
-		if _, err := tx.Exec(ctx, `UPDATE definitions SET state = 'approved' WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND version = $5`,
-			d.kind, d.scope, d.repositoryID, d.id, int32(d.version)); err != nil {
+	decided, state := all.versions, stateApproved
+	if !approves {
+		decided, state = decided[:1], stateRejected
+	}
+	for _, d := range decided {
+		if _, err := tx.Exec(ctx, `UPDATE definitions SET state = $6 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND version = $5`,
+			d.kind, d.scope, d.repositoryID, d.id, int32(d.version), state); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// decideDefinition rejects, revokes or retires a version.
+// decideDefinition revokes or retires a version.
 func (s *Service) decideDefinition(ctx context.Context, tx *store.Tx, k definitionKey, version uint32, decision webv1.DefinitionDecision) error {
 	versions, err := readVersions(ctx, tx, k)
 	if err != nil {
@@ -746,12 +867,8 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 			return refuse(connect.CodeFailedPrecondition, sentenceNotRetirable)
 		}
 		next = stateRetired
-	case decision != webv1.DefinitionDecision_DEFINITION_DECISION_REJECT:
-		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
-	case state != stateProposed:
-		return refuse(connect.CodeFailedPrecondition, sentenceNotProposed)
 	default:
-		next = stateRejected
+		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE definitions SET state = $6 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND version = $5`,
 		k.kind, k.scope, k.repositoryID, k.id, int32(version), next); err != nil {
@@ -806,11 +923,11 @@ func (w *Workflows) readRepository(ctx context.Context, files machineFiles, repo
 		// A repository without a commit has no definitions.
 		return response, nil
 	}
-	list, invalid, err := files.definitions(ctx, commit)
+	list, problems, err := files.definitions(ctx, commit)
 	if err != nil {
 		return nil, err
 	}
-	response.Problems = invalid
+	response.Problems = problems
 	if err := w.markPending(ctx, files, repositoryID, list); err != nil {
 		return nil, err
 	}
@@ -820,14 +937,13 @@ func (w *Workflows) readRepository(ctx context.Context, files machineFiles, repo
 		if err != nil {
 			return err
 		}
-		together, err := readTogether(ctx, tx, repositoryID)
+		read, err := readCommits(ctx, tx, repositoryID)
 		if err != nil {
 			return err
 		}
 		for _, d := range proposed {
 			entry := entryOf(d)
-			entry.Proposed = d.wire()
-			if entry.Proposed.Replaces, err = replacements(ctx, tx, d, together); err != nil {
+			if entry.Proposed, err = read.proposedWire(ctx, tx, d); err != nil {
 				return err
 			}
 			response.Proposed = append(response.Proposed, entry)

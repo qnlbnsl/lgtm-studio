@@ -32,12 +32,50 @@ func globalRef(kind webv1.DefinitionKind, id string) *webv1.DefinitionRef {
 	return &webv1.DefinitionRef{Kind: kind, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_GLOBAL, Id: id}
 }
 
+// save saves a definition over the version that the page read, 0 for the version in force of a wider
+// scope or for none, as an editor does: it checks the draft and sends what it showed.
+func (f *workflowsFixture) save(t *testing.T, ref *webv1.DefinitionRef, base uint32, p *webv1.AgentProfile, w *webv1.Workflow) (uint32, error) {
+	t.Helper()
+	m, check := &webv1.SaveDefinitionRequest{Ref: ref}, &webv1.CheckDefinitionRequest{Ref: ref}
+	if p != nil {
+		m.Definition, check.Definition = &webv1.SaveDefinitionRequest_Profile{Profile: p}, &webv1.CheckDefinitionRequest_Profile{Profile: p}
+	} else {
+		m.Definition, check.Definition = &webv1.SaveDefinitionRequest_Workflow{Workflow: w}, &webv1.CheckDefinitionRequest_Workflow{Workflow: w}
+	}
+	if base > 0 {
+		reply, err := f.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Version: &base}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Base, m.BaseSha256 = &webv1.DefinitionVersionRef{Ref: ref, Version: base}, reply.Msg.GetVersion().GetSha256()
+	} else {
+		list, err := f.flows.ListDefinitions(t.Context(), connect.NewRequest(&webv1.ListDefinitionsRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range list.Msg.GetEntries() {
+			if e.GetRef().GetKind() == ref.GetKind() && e.GetRef().GetId() == ref.GetId() && e.GetRef().GetScope() < ref.GetScope() && e.GetCurrent() != nil &&
+				(m.Base == nil || e.GetRef().GetScope() == webv1.DefinitionScope_DEFINITION_SCOPE_GLOBAL) {
+				m.Base, m.BaseSha256 = &webv1.DefinitionVersionRef{Ref: e.GetRef(), Version: e.GetCurrent().GetVersion()}, e.GetCurrent().GetSha256()
+			}
+		}
+	}
+	shown, err := f.flows.CheckDefinition(t.Context(), connect.NewRequest(check))
+	if err != nil {
+		return 0, err
+	}
+	m.FilesSha256 = shown.Msg.GetFilesSha256()
+	reply, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(m))
+	if err != nil {
+		return 0, err
+	}
+	return reply.Msg.GetVersion(), nil
+}
+
 // saveProfile stores a new version of a global profile, as the profile editor does.
 func (f *workflowsFixture) saveProfile(t *testing.T, base uint32, p *webv1.AgentProfile) {
 	t.Helper()
-	if _, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{BaseVersion: base,
-		Ref:        globalRef(webv1.DefinitionKind_DEFINITION_KIND_AGENT, p.GetId()),
-		Definition: &webv1.SaveDefinitionRequest_Profile{Profile: p}})); err != nil {
+	if _, err := f.save(t, globalRef(webv1.DefinitionKind_DEFINITION_KIND_AGENT, p.GetId()), base, p, nil); err != nil {
 		t.Fatalf("The profile %s was refused: %v", p.GetId(), err)
 	}
 }
@@ -46,18 +84,16 @@ func (f *workflowsFixture) saveProfile(t *testing.T, base uint32, p *webv1.Agent
 func (f *workflowsFixture) saveWorkflow(t *testing.T, base uint32, w *webv1.Workflow) {
 	t.Helper()
 	w.Version = 1
-	if _, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{BaseVersion: base,
-		Ref:        globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, w.GetId()),
-		Definition: &webv1.SaveDefinitionRequest_Workflow{Workflow: w}})); err != nil {
+	if _, err := f.save(t, globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, w.GetId()), base, nil, w); err != nil {
 		t.Fatalf("The workflow %s was refused: %v", w.GetId(), err)
 	}
 }
 
-// decide sends the owner's decision. An approval names what the page of the version shows.
+// decide sends the owner's decision. An approval and a rejection name what the page of the version shows.
 func (f *workflowsFixture) decide(t *testing.T, ref *webv1.DefinitionRef, version uint32, decision webv1.DefinitionDecision) {
 	t.Helper()
 	request := &webv1.DecideDefinitionRequest{Ref: ref, Version: version, Decision: decision}
-	if decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE {
+	if decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE || decision == webv1.DefinitionDecision_DEFINITION_DECISION_REJECT {
 		shown, err := f.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Version: &version}))
 		if err != nil {
 			t.Fatal(err)

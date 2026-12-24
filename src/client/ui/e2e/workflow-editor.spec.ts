@@ -83,6 +83,7 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Repository loop');
   await dialog.getByRole('combobox', { name: 'For', exact: true }).selectOption(repository.id);
+  await expect(dialog.getByRole('region', { name: 'Files that change', exact: true }).locator('code').first()).toHaveText('.lgtm/workflows/repository-loop.json');
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page).toHaveURL(/workflows\/flow\/repo:wf-repo\/repository-loop/);
   expect(saves(site.server)[0]!.body).toMatchObject({ ref: { scope: DefinitionScope.REPOSITORY, repositoryId: repository.id, id: 'repository-loop' }, baseVersion: 0 });
@@ -118,6 +119,8 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   await page.getByRole('button', { name: 'Workflow details', exact: true }).click();
   await page.getByRole('switch', { name: 'Agent review', exact: true }).click();
   await page.getByRole('switch', { name: 'Owner approves mockups before planning', exact: true }).click();
+  await page.getByRole('button', { name: '1 file changes', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Files that change', exact: true })).toContainText('.lgtm/workflows/repository-loop.json');
   await expect(visibleSave()).toBeEnabled();
   await visibleSave().click();
   await expect(status(page)).toHaveText('Saved as version 2');

@@ -176,6 +176,9 @@ message DefinitionVersion {
   // of the same commit that go with it, because a workflow and the profiles that it names take effect
   // together. Empty for a version that is not proposed.
   repeated DefinitionReplacement replaces = 100;
+  // What keeps this proposed version from its approval: the profiles that its workflow names, or the
+  // workflows that name its profile, which its commit has in a version that is not in force.
+  repeated DefinitionBlocker blockers = 101;
   // Why the version was saved. Absent for a version that the owner edited or that a file brought.
   DefinitionCause cause = 140;
 }
@@ -197,6 +200,25 @@ message DefinitionReplacement {
   DefinitionVersionRef active = 2;
   // The SHA-256 of the content in force, because the owner's text of a shipped role has no version.
   bytes active_sha256 = 3;
+  // The commit that has the proposed version. Empty while no commit that was read has it.
+  string source_commit = 4;
+  // The SHA-256 of the exact files of the proposed version, because another commit can have the same
+  // content in another form.
+  bytes files_sha256 = 5;
+  // The versions in force that an approved workflow goes on to use, for the profiles that it names and
+  // that its commit has no file of.
+  repeated DefinitionVersionRef uses = 6;
+}
+
+// DefinitionBlocker is a definition of the commit that belongs to a proposed version and that is not in
+// force. The proposed version cannot be approved while its commit has this definition.
+message DefinitionBlocker {
+  // The version that the commit has. Zero for files that are not valid.
+  DefinitionVersionRef version = 1;
+  // The state of the version. Unspecified for files that are not valid.
+  DefinitionState state = 2;
+  // Why the files are not valid.
+  string problem = 3;
 }
 
 // AppliedSuggestion is a suggestion of the session reports that a version carries into a profile.
@@ -303,16 +325,28 @@ message GetDefinitionResponse {
     // A workflow.
     Workflow workflow = 2;
   }
-  // The version that was read.
+  // The version that was read. The checksum of a shipped definition is the one of its content in
+  // force, with the owner's text of a shipped role.
   DefinitionVersion version = 3;
   // Every kept version, newest first.
   repeated DefinitionVersion versions = 4;
   // Where the version comes from. Absent for a version without a cause.
   DefinitionOrigin origin = 140;
-  // The definition that a draft starts from. Absent without draft.
-  DefinitionRef base = 141;
-  // The edit of the repository's files that a proposed version makes. Empty for another version.
+  // The version that the next save of this definition starts from: its proposed version, or else its
+  // current one, or else the one in force of a wider scope. Absent when nothing has the identifier. It
+  // is another version than the one that was read when that one is older or was rejected.
+  DefinitionVersionRef base = 141;
+  // The SHA-256 of the content of base.
+  bytes base_sha256 = 104;
+  // The edit of the repository's files that a proposed version makes: what WriteDefinitionFiles would
+  // write now while no commit has the version, and otherwise the edit that the commit made over the
+  // version before it. Empty for another version.
   repeated DefinitionFile files = 142;
+  // What WriteDefinitionFiles must send, so that it writes only what files shows. Empty when a commit
+  // has the version, or when the checkout refuses the write.
+  bytes files_sha256 = 102;
+  // Why the checkout refuses the write now. The files are then the edit over the version before it.
+  string files_problem = 103;
   // The content that a proposed version replaces, as version.replaces names it. Absent for another
   // version, and when no version is in force.
   oneof active {
@@ -342,8 +376,15 @@ message CheckDefinitionResponse {
   repeated string problems = 1;
   // The steps that a profile cannot do. They do not stop a save. Each one blocks its own step.
   repeated WorkflowDiagnostic diagnostics = 2;
-  // The edit of the repository's files that the profile makes. Empty outside a repository.
+  // Every file that a save writes now into the repository's main checkout, with the content that it
+  // replaces there. Empty outside a repository.
   repeated DefinitionFile files = 140;
+  // What SaveDefinition must send, so that it writes only what files shows. It covers the exact content
+  // of every file of the definition in the checkout, also of those that stay. Empty outside a
+  // repository, and when the checkout refuses the write.
+  bytes files_sha256 = 100;
+  // Why the checkout refuses the write now. The files are then the edit over the current version.
+  string files_problem = 101;
 }
 
 // WorkflowDiagnostic says why one step cannot be done by the agent that the workflow names for it.
@@ -370,9 +411,6 @@ message WorkflowDiagnostic {
 message SaveDefinitionRequest {
   // The definition. Its scope is global or repository.
   DefinitionRef ref = 1;
-  // The version that the page edited, or 0 for a definition that has none: the proposed version when
-  // there is one, or else the current one. Another version refuses the save.
-  uint32 base_version = 2;
   // The content.
   oneof definition {
     // An agent profile.
@@ -380,14 +418,16 @@ message SaveDefinitionRequest {
     // A workflow.
     Workflow workflow = 4;
   }
-  // The version that the change started from, as a draft of GetDefinition gave it. It can belong to a
-  // wider scope. Required with a cause, where it takes the place of base_version. Another version
-  // refuses the save.
+  // The version that the change started from: the definition's proposed version when there is one, or
+  // else its current one, or else the one in force of a wider scope. Absent when nothing has the
+  // identifier. Another version refuses the save.
   DefinitionVersionRef base = 100;
+  // The files_sha256 of the check that showed what this save writes. Required for a repository's
+  // definition without a cause. When the checkout changed since, the save is refused and writes nothing.
+  bytes files_sha256 = 101;
   // Why a profile changes. Absent for an edit of the owner.
   DefinitionCause cause = 140;
-  // The SHA-256 of the content that the change started from, as a draft of GetDefinition gave it.
-  // Required with a cause. Another content refuses the save.
+  // The SHA-256 of the content of base. Another content refuses the save.
   bytes base_sha256 = 141;
 }
 
@@ -403,6 +443,9 @@ message WriteDefinitionFilesRequest {
   DefinitionRef ref = 1;
   // The proposed version.
   uint32 version = 2;
+  // The files_sha256 of GetDefinition, which showed what is written. When the checkout changed since,
+  // nothing is written.
+  bytes files_sha256 = 100;
 }
 
 // WriteDefinitionFilesResponse is empty.
@@ -492,8 +535,9 @@ message DecideDefinitionRequest {
   uint32 version = 2;
   // The decision.
   DefinitionDecision decision = 3;
-  // What the owner approves, as DefinitionVersion.replaces showed it. Required for an approval.
-  // Another list refuses it, because a version or what it replaces changed since.
+  // What the owner decides about, as DefinitionVersion.replaces showed it. Required for an approval and
+  // for a rejection. Another list refuses it, because a version, its commit, its files or what it
+  // replaces changed since.
   repeated DefinitionReplacement replaces = 100;
 }
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"slices"
 	"time"
 
@@ -55,63 +54,39 @@ func edited(versions []stored) *stored {
 	return &versions[i]
 }
 
-// baseOf names the version that the next version of a definition starts from: the given one, or for
-// the first version of a profile the current one of the next scope.
-func baseOf(ctx context.Context, q RowsQuerier, k definitionKey, from *stored) (*webv1.DefinitionVersionRef, error) {
-	if from != nil {
-		return from.versionRef(), nil
-	}
-	if k.kind != "agent" {
-		return nil, nil
-	}
-	p, found, err := findProfile(ctx, q, "", k.id)
-	if err != nil || !found {
-		return nil, err
-	}
-	return &webv1.DefinitionVersionRef{Ref: p.ref(), Version: p.version}, nil
-}
-
-// draftBase returns the profile that the next change starts from. A change of a repository that waits
+// draftBase is saveBase for a change of a profile with a cause. A change of a repository that waits
 // for its commit is part of the next change. Another proposed version is refused, because the owner
 // has not read it.
-func draftBase(ctx context.Context, q RowsQuerier, k definitionKey, versions []stored) (pinnedProfile, error) {
+func draftBase(ctx context.Context, q RowsQuerier, k definitionKey, versions []stored) (ref *webv1.DefinitionVersionRef, body, sum []byte, err error) {
 	if k.kind != "agent" {
-		return pinnedProfile{}, refuse(connect.CodeInvalidArgument, sentenceNotAProfile)
+		return nil, nil, nil, refuse(connect.CodeInvalidArgument, sentenceNotAProfile)
 	}
 	if slices.Contains([]string{ProfileGlobalChat, ProfileStarterChat, ProfileArchitecture}, k.id) {
-		return pinnedProfile{}, refuse(connect.CodeFailedPrecondition, sentencePromptUnused)
+		return nil, nil, nil, refuse(connect.CodeFailedPrecondition, sentencePromptUnused)
 	}
-	for _, d := range versions {
-		if d.state == stateProposed && !d.waits() {
-			return pinnedProfile{}, refuse(connect.CodeFailedPrecondition, sentenceDecideFirst)
-		}
-		if d.state == stateApproved || d.waits() {
-			p, err := parseProfile(d.body)
-			return pinnedProfile{profile: p, scope: d.scope, repo: d.repositoryID, version: d.version, body: d.body}, err
-		}
+	if d := edited(versions); d != nil && d.state == stateProposed && !d.waits() {
+		return nil, nil, nil, refuse(connect.CodeFailedPrecondition, sentenceDecideFirst)
 	}
-	p, found, err := findProfile(ctx, q, "", k.id)
-	if err == nil && !found {
+	ref, body, sum, err = saveBase(ctx, q, k, versions)
+	if err == nil && ref == nil {
 		err = refuse(connect.CodeNotFound, sentenceNotFound)
 	}
-	return p, err
+	return ref, body, sum, err
 }
 
 // saveChange stores the next version of a profile for a cause. A global profile gets an approved
 // version. A repository's profile gets a proposed one, which takes effect when the owner approves it
 // as a commit of the repository has it.
 func (s *Service) saveChange(ctx context.Context, tx *store.Tx, k definitionKey, req *webv1.SaveDefinitionRequest, next stored, versions []stored) error {
-	base, err := draftBase(ctx, tx, k, versions)
+	baseRef, before, sum, err := draftBase(ctx, tx, k, versions)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(base.body)
-	baseRef := &webv1.DefinitionVersionRef{Ref: base.ref(), Version: base.version}
-	if !proto.Equal(req.GetBase(), baseRef) || !bytes.Equal(sum[:], req.GetBaseSha256()) {
-		return refuse(connect.CodeAborted, sentenceChanged)
+	if err := checkBase(req, baseRef, sum); err != nil {
+		return err
 	}
 	cause := proto.CloneOf(req.GetCause())
-	same := bytes.Equal(next.sum, sum[:])
+	same := bytes.Equal(next.sum, sum)
 	switch c := cause.GetCause().(type) {
 	case *webv1.DefinitionCause_Suggestion:
 		if same {
@@ -148,7 +123,7 @@ func (s *Service) saveChange(ctx context.Context, tx *store.Tx, k definitionKey,
 	default:
 		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
 	}
-	next.origin, next.before = &webv1.DefinitionOrigin{Cause: cause, Base: baseRef}, base.body
+	next.origin, next.before = &webv1.DefinitionOrigin{Cause: cause, Base: baseRef}, before
 	if k.scope == "repository" {
 		next.state = stateProposed
 		if err := refuseProposed(ctx, tx, k); err != nil {
@@ -189,7 +164,8 @@ func fileEdits(files []repositoryFile, before *stored) ([]*webv1.DefinitionFile,
 	return edits, nil
 }
 
-// WriteDefinitionFiles writes the files of a waiting version into the repository's main checkout.
+// WriteDefinitionFiles writes the files of a waiting version into the repository's main checkout, when
+// they are the ones that the page showed.
 func (w *Workflows) WriteDefinitionFiles(ctx context.Context, req *connect.Request[webv1.WriteDefinitionFilesRequest]) (*connect.Response[webv1.WriteDefinitionFilesResponse], error) {
 	k, err := keyOf(req.Msg.GetRef())
 	if err != nil {
@@ -211,7 +187,7 @@ func (w *Workflows) WriteDefinitionFiles(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, err
 	}
-	if err := w.writeFiles(ctx, k, versions, files); err != nil {
+	if err := w.writeFiles(ctx, k, versions, files, req.Msg.GetFilesSha256()); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&webv1.WriteDefinitionFilesResponse{}), nil

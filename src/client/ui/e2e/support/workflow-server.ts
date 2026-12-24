@@ -89,13 +89,15 @@ function fixture() {
     settings: { revision: 7n, removeAgentCredits: false, publicAddress: '', githubAs: GithubAs.UNSPECIFIED, stall: { ...stall } } as Record<string, unknown> & { revision: bigint },
     // The overrides by their place: 'service', or the identifier of a repository.
     overrides: new Map<string, Kept[]>(),
+    // The files of the main checkout that a save or a person changed.
+    checkout: new Map<string, string | undefined>(),
     choices: new Map<string, string>(), proposals: new Map() as NonNullable<DefinitionStore['proposals']>,
     diagnostics: [] as Partial<WorkflowDiagnostic>[], run: undefined as Partial<WorkflowRun> | undefined, projectRun: undefined as Partial<NonNullable<Project['run']>> | undefined, stage: true,
     clock: Date.parse('2026-12-02T09:00:00Z'),
   };
   const settingsFeed = feed<object>();
   const view = () => ({ settings: state.settings, effectivePublicAddress: 'https://127.0.0.1:8443' });
-  const definitions = definitionRoutes({ shipped: () => state.templates ?? create(WorkflowSchema, shipped), places: state.overrides, repositories: [repository], choices: state.choices, proposals: state.proposals, written: new Set(),
+  const definitions = definitionRoutes({ shipped: () => state.templates ?? create(WorkflowSchema, shipped), places: state.overrides, repositories: [repository], choices: state.choices, proposals: state.proposals, written: new Set(), checkout: state.checkout,
     now: () => state.clock += 60_000, diagnostics: () => state.diagnostics, run: () => state.run, called: record });
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({

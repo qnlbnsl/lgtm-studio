@@ -67,7 +67,7 @@ func (f *workflowsFixture) change(t *testing.T, ref *webv1.DefinitionRef, draft 
 	profile := proto.CloneOf(draft.GetProfile())
 	profile.Prompt = prompt
 	m := &webv1.SaveDefinitionRequest{Ref: ref, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: profile}, Cause: cause,
-		Base: &webv1.DefinitionVersionRef{Ref: draft.GetBase(), Version: draft.GetVersion().GetVersion()}, BaseSha256: draft.GetVersion().GetSha256()}
+		Base: draft.GetBase(), BaseSha256: draft.GetBaseSha256()}
 	reply, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(m))
 	if err != nil {
 		return 0, err
@@ -198,8 +198,11 @@ func TestWorkflowSuggestionReachesTheNextRun(t *testing.T) {
 				if err := os.WriteFile(path, []byte("An edit by hand."), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				files := &webv1.WriteDefinitionFilesRequest{Ref: ref, Version: version}
-				if _, err := f.flows.WriteDefinitionFiles(t.Context(), partThreeBKeyed(files)); connect.CodeOf(err) != connect.CodeAborted {
+				write := func(shown *webv1.GetDefinitionResponse) error {
+					_, err := f.flows.WriteDefinitionFiles(t.Context(), partThreeBKeyed(&webv1.WriteDefinitionFilesRequest{Ref: ref, Version: version, FilesSha256: shown.GetFilesSha256()}))
+					return err
+				}
+				if err := write(reply.Msg); connect.CodeOf(err) != connect.CodeAborted {
 					t.Fatalf("Writing over an edit gave %v.", err)
 				}
 				workflowGit(t, f.checkout, "checkout", "--", ".lgtm")
@@ -209,7 +212,13 @@ func TestWorkflowSuggestionReachesTheNextRun(t *testing.T) {
 				if err := os.WriteFile(manifest, []byte(comment), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := f.flows.WriteDefinitionFiles(t.Context(), partThreeBKeyed(files)); err != nil || fileText(path) != want || fileText(manifest) != comment {
+				if err := write(reply.Msg); connect.CodeOf(err) != connect.CodeAborted || fileText(path) != before {
+					t.Fatalf("Writing after a file of the page changed gave %v and %q.", err, fileText(path))
+				}
+				if reply, err = f.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Version: &version})); err != nil {
+					t.Fatal(err)
+				}
+				if err := write(reply.Msg); err != nil || fileText(path) != want || fileText(manifest) != comment {
 					t.Fatalf("The files have %q and %q after %v.", fileText(path), fileText(manifest), err)
 				}
 				commit := f.commit(t, "Take the suggestion")

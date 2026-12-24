@@ -397,8 +397,9 @@ func isSVG(name string, content []byte) bool {
 }
 
 // WriteFile replaces an existing text file with text, when its content is still the one whose
-// SHA-256 the page opened. The text is UTF-8 of at most 1 MiB. The runner writes a temporary file
-// in the same folder with the file's mode, flushes it to disk, and renames it over the file.
+// SHA-256 the page opened. Without a checksum it makes the file, when nothing is at the path.
+// The text is UTF-8 of at most 1 MiB. The runner writes a temporary file in the same folder with
+// the file's mode, flushes it to disk, and renames it over the file.
 // A save of the design editor replaces an existing file with any bytes of at most 64 MiB, also in
 // the main checkout, where a repository's design file lives (stage 2, part 9, sprint H).
 func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.WriteFileReply, error) {
@@ -422,10 +423,10 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 		}
 	}
 	name := request.GetPath()
-	if design && len(request.BaseSha256) == 0 {
+	if len(request.BaseSha256) == 0 {
 		// An import can recreate a missing drawing at its registered path. Link the
-		// flushed temporary file without replacing a concurrent editor save.
-		if path.Ext(name) != ".fig" || len(text) == 0 {
+		// flushed temporary file without replacing a concurrent save.
+		if design && (path.Ext(name) != ".fig" || len(text) == 0) {
 			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadPath)
 		}
 		if err := c.saveFile(name, text, 0644, true); err != nil {

@@ -137,10 +137,14 @@ func (m machineFiles) names(ctx context.Context, commit, folder string, kind lin
 const maxRepositoryDefinitions = 128
 
 // definitions reads every profile and workflow of the repository together at one commit. A file that
-// is not valid is left out, with its reason.
+// is not valid is in the list with its reason and without content.
 func (m machineFiles) definitions(ctx context.Context, commit string) ([]repositoryDefinition, []string, error) {
 	var list []repositoryDefinition
 	var problems []string
+	invalid := func(kind, id, problem string) {
+		problems = append(problems, problem)
+		list = append(list, repositoryDefinition{kind: kind, id: id, problem: problem})
+	}
 	folders, err := m.names(ctx, commit, "agents", linkv1.EntryKind_ENTRY_KIND_FOLDER)
 	if err != nil {
 		return nil, nil, err
@@ -164,11 +168,11 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 			prompt, err = m.readAt(ctx, commit, "agents/"+id+"/prompt.md")
 		}
 		if errors.Is(err, fs.ErrNotExist) {
-			problems = append(problems, place+": agent.yaml or prompt.md is missing.")
+			invalid("agent", id, place+": agent.yaml or prompt.md is missing.")
 			continue
 		}
 		if errors.Is(err, errTooLarge) {
-			problems = append(problems, place+": "+sentenceTooLarge)
+			invalid("agent", id, place+": "+sentenceTooLarge)
 			continue
 		}
 		if err != nil {
@@ -176,7 +180,7 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 		}
 		profile, err := ParseProfileFiles(id, manifest, prompt)
 		if err != nil {
-			problems = append(problems, place+": "+err.Error())
+			invalid("agent", id, place+": "+err.Error())
 			continue
 		}
 		list = append(list, repositoryDefinition{kind: "agent", id: id, profile: profile,
@@ -190,7 +194,7 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 		place := m.at("workflows/" + name)
 		body, err := m.readAt(ctx, commit, "workflows/"+name)
 		if errors.Is(err, errTooLarge) {
-			problems = append(problems, place+": "+sentenceTooLarge)
+			invalid("workflow", id, place+": "+sentenceTooLarge)
 			continue
 		}
 		if err != nil {
@@ -201,7 +205,7 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 			err = errors.New("The workflow's identifier is not the file's name.")
 		}
 		if err != nil {
-			problems = append(problems, place+": "+err.Error())
+			invalid("workflow", id, place+": "+err.Error())
 			continue
 		}
 		list = append(list, repositoryDefinition{kind: "workflow", id: id, workflow: w, files: []repositoryFile{{"workflows/" + name, body}}})
@@ -236,8 +240,8 @@ func (m machineFiles) readAt(ctx context.Context, commit, name string) ([]byte, 
 	return append([]byte{}, result.Data...), nil
 }
 
-// write makes the folders of the file, creates the file when it is missing, and replaces its
-// content. The machine writes a file only over the content before, which is nil for a missing file.
+// write makes the folders of the file and writes its content. The machine writes a file only over the
+// content before, which is nil for a missing file.
 func (m machineFiles) write(ctx context.Context, name string, body, before []byte) error {
 	folders := []string{RepositoryFolder}
 	for i, r := range name {
@@ -253,16 +257,11 @@ func (m machineFiles) write(ctx context.Context, name string, body, before []byt
 			return publicError(err)
 		}
 	}
-	if before == nil {
-		_, err := m.call(ctx, true, nil, 0, func(msg *linkv1.MachineCall) {
-			msg.Kind = &linkv1.MachineCall_CreateEntry{CreateEntry: &linkv1.CreateEntry{Path: m.at(name), Kind: linkv1.EntryKind_ENTRY_KIND_FILE}}
-		})
-		if err != nil {
-			return publicError(err)
-		}
+	var base []byte
+	if before != nil {
+		sum := sha256.Sum256(before)
+		base = sum[:]
 	}
-	sum := sha256.Sum256(before)
-	base := sum[:]
 	written, err := m.call(ctx, true, body, 0, func(msg *linkv1.MachineCall) {
 		msg.Kind = &linkv1.MachineCall_WriteFile{WriteFile: &linkv1.WriteFile{Path: m.at(name), BaseSha256: base, Size: uint64(len(body))}}
 	})

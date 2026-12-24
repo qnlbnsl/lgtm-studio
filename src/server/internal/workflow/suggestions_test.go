@@ -73,15 +73,40 @@ func (f *suggestionsFixture) draft(ref *webv1.DefinitionRef) *webv1.GetDefinitio
 	return reply.Msg
 }
 
+// base names a version of a definition as the page read it. Version 0 is the version in force of a
+// wider scope, and without one the base is absent.
+func (f *suggestionsFixture) base(ref *webv1.DefinitionRef, version uint32) (*webv1.DefinitionVersionRef, []byte) {
+	f.t.Helper()
+	if version > 0 {
+		reply, err := f.page.GetDefinition(f.t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Version: &version}))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		return &webv1.DefinitionVersionRef{Ref: ref, Version: version}, reply.Msg.GetVersion().GetSha256()
+	}
+	list, err := f.page.ListDefinitions(f.t.Context(), connect.NewRequest(&webv1.ListDefinitionsRequest{}))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var found *webv1.DefinitionEntry
+	for _, e := range list.Msg.GetEntries() {
+		if e.GetRef().GetKind() == ref.GetKind() && e.GetRef().GetId() == ref.GetId() && e.GetCurrent() != nil && e.GetRef().GetScope() < ref.GetScope() &&
+			(found == nil || e.GetRef().GetScope() == webv1.DefinitionScope_DEFINITION_SCOPE_GLOBAL) {
+			found = e
+		}
+	}
+	if found == nil {
+		return nil, nil
+	}
+	return &webv1.DefinitionVersionRef{Ref: found.GetRef(), Version: found.GetCurrent().GetVersion()}, found.GetCurrent().GetSha256()
+}
+
 // request makes the save that a page sends for a draft with the prompt.
 func (f *suggestionsFixture) request(ref *webv1.DefinitionRef, draft *webv1.GetDefinitionResponse, cause *webv1.DefinitionCause, prompt string) *connect.Request[webv1.SaveDefinitionRequest] {
 	p := proto.CloneOf(draft.GetProfile())
 	p.Prompt = prompt
 	m := &webv1.SaveDefinitionRequest{Ref: ref, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: p}, Cause: cause,
-		Base: &webv1.DefinitionVersionRef{Ref: draft.GetBase(), Version: draft.GetVersion().GetVersion()}, BaseSha256: draft.GetVersion().GetSha256()}
-	if cause == nil {
-		m.BaseVersion = draft.GetVersion().GetVersion()
-	}
+		Base: draft.GetBase(), BaseSha256: draft.GetBaseSha256()}
 	f.keys++
 	req := connect.NewRequest(m)
 	req.Header().Set("Lgtm-Request-Key", fmt.Sprint("key-", f.keys))
@@ -186,7 +211,7 @@ func TestSuggestionBecomesAVersion(t *testing.T) {
 		builder := globalAgent("builder")
 		f.project("before", "repository")
 		first := f.agent("before-1", "before", "builder")
-		if draft := f.draft(builder); draft.GetProfile().GetPrompt() != "The owner's builder." || draft.GetBase().GetScope() != webv1.DefinitionScope_DEFINITION_SCOPE_SHIPPED ||
+		if draft := f.draft(builder); draft.GetProfile().GetPrompt() != "The owner's builder." || draft.GetBase().GetRef().GetScope() != webv1.DefinitionScope_DEFINITION_SCOPE_SHIPPED ||
 			draft.GetVersion().GetVersion() != 0 || len(draft.GetVersion().GetSha256()) != 32 {
 			t.Fatalf("The draft does not start from the owner's version of the shipped profile: %v", draft)
 		}
@@ -326,7 +351,7 @@ func TestStaleSuggestionIsRefused(t *testing.T) {
 		// A repository's first version starts from the global one, and is refused when that one changes.
 		own := agentRef(webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, "repository", "reviewer")
 		draft = f.draft(own)
-		if draft.GetBase().GetScope() != webv1.DefinitionScope_DEFINITION_SCOPE_GLOBAL || draft.GetVersion().GetVersion() != 1 {
+		if draft.GetBase().GetRef().GetScope() != webv1.DefinitionScope_DEFINITION_SCOPE_GLOBAL || draft.GetVersion().GetVersion() != 1 {
 			t.Fatalf("The draft of the repository starts from %v.", draft)
 		}
 		f.save(reviewer, suggestion("two"), add("Two."))

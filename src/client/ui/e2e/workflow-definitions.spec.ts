@@ -3,6 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import { WorkflowSchema, type Workflow } from '@lgtm/api/work';
 import { AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowStepState, type AgentProfile } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
+import type { Kept } from './support/studio/workflows';
 import { repository, workflowTest as test } from './support/workflow-server';
 
 const exact = { exact: true };
@@ -149,6 +150,115 @@ test('A first version of a repository is compared with the global one, and a cha
   await expect(proposal.locator('.af-line.del')).toContainText(['Reads one page']);
   await proposal.getByRole('button', { name: 'Approve version 1', ...exact }).click();
   await expect(proposal).toHaveCount(0);
+});
+
+test('An approval of a commit that the page did not show is refused, and the page shows the new commit', async ({ page, site }) => {
+  const other = 'c'.repeat(40), kept = [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') },
+    { version: 2, savedAt: Date.now(), profile: profile('Write ten pages.'), state: DefinitionState.PROPOSED, sourceCommit: commit, form: '' }];
+  site.server.state.overrides.set(`1/${repository.id}/writer`, kept);
+  await page.goto(`${site.origin}/#/workflows/agent/repo:${repository.id}/writer`);
+  const proposal = page.locator('.wfb-proposal');
+  await expect(proposal.locator('code').first()).toHaveText(commit.slice(0, 9));
+  // Another reading moves the same version to a commit with the same content and other bytes.
+  kept[1]!.sourceCommit = other; kept[1]!.form = '# A comment';
+  await proposal.getByRole('button', { name: 'Approve version 2', ...exact }).click();
+  await expect(page.getByText('The definition changed since you opened it. Open it again.')).toBeVisible();
+  await expect(proposal.locator('code').first()).toHaveText(other.slice(0, 9));
+  expect(kept[1]!.state).toBe(DefinitionState.PROPOSED);
+  kept[1]!.sourceCommit = commit;
+  await proposal.getByRole('button', { name: 'Reject', ...exact }).click();
+  await expect(proposal.locator('code').first()).toHaveText(commit.slice(0, 9));
+  expect(kept[1]!.state).toBe(DefinitionState.PROPOSED);
+  await proposal.getByRole('button', { name: 'Approve version 2', ...exact }).click();
+  await expect(proposal).toHaveCount(0);
+  expect(kept[1]!.state).toBe(DefinitionState.APPROVED);
+});
+
+test('A save names every file that it writes, and a checkout that changed since asks for another look', async ({ page, site }) => {
+  const manifest = '.lgtm/agents/writer/agent.yaml', prompt = '.lgtm/agents/writer/prompt.md';
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') }]);
+  await page.goto(`${site.origin}/#/workflows/agent/repo:${repository.id}/writer`);
+  const editor = page.getByRole('textbox', { name: 'Contents of prompt.md', ...exact });
+  await editor.fill('Write ten pages.');
+  const writes = page.getByRole('region', { name: 'Files that change', ...exact });
+  await expect(writes.locator('summary code')).toHaveText([prompt]);
+  // Another program deletes the manifest, which the page showed as unchanged.
+  site.server.state.checkout.set(`${repository.id}:${manifest}`, undefined);
+  const save = page.getByRole('button', { name: 'Save as version 2', ...exact });
+  await save.click();
+  await expect(page.getByRole('alert')).toContainText('Studio wrote nothing.');
+  expect(site.server.state.checkout.has(`${repository.id}:${prompt}`)).toBe(false);
+  await expect(writes.locator('summary code')).toHaveText([manifest, prompt]);
+  await expect(writes.locator('.af-line.add').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(editor).toHaveText('Write ten pages.');
+  await save.click();
+  await expect(page.locator('.wfb-proposal')).toContainText('Version 2 waits for you');
+  expect(site.server.state.checkout.get(`${repository.id}:${prompt}`)).toBe('Write ten pages.');
+  await expect(writes).toHaveCount(0);
+});
+
+test('No decision discards unsaved text, neither above the comparison nor in the history', async ({ page, site }) => {
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') },
+    { version: 2, savedAt: Date.now(), profile: profile('Write ten pages.'), state: DefinitionState.PROPOSED, sourceCommit: commit }]);
+  await page.goto(`${site.origin}/#/workflows/agent/repo:${repository.id}/writer`);
+  const purpose = page.getByRole('textbox', { name: 'Purpose', ...exact }), before = await purpose.inputValue();
+  const decisions = page.getByRole('button', { name: /^(Approve version|Reject|Retire|Revoke)/ });
+  await expect(decisions).toHaveCount(6);
+  for (const button of await decisions.all()) await expect(button).toBeEnabled();
+  await purpose.fill('An unsaved sentence');
+  for (const button of await decisions.all()) await expect(button).toBeDisabled();
+  // Another version opens only after a question.
+  await page.getByRole('row').filter({ hasText: 'Version 1' }).getByRole('button', { name: 'Open in editor', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', ...exact }).click();
+  await expect(purpose).toHaveValue('An unsaved sentence');
+  // Text that is typed while a decision is on its way stays.
+  await purpose.fill(before);
+  const held = Promise.withResolvers<void>();
+  await page.route('**/DecideDefinition', async (route) => { await held.promise; await route.fallback(); });
+  await page.getByRole('row').filter({ hasText: 'Version 2' }).getByRole('button', { name: 'Approve version 2', ...exact }).click();
+  await purpose.fill('A later sentence');
+  held.resolve();
+  await expect(page.locator('.wfb-proposal')).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'Version 2' })).toContainText('Active');
+  await expect(purpose).toHaveValue('A later sentence');
+});
+
+test('A workflow that is only half of its commit names the other half and cannot be approved', async ({ page, site }) => {
+  const flow = create(WorkflowSchema, { version: 1, id: 'pages', name: 'Pages', agents: [{ id: 'main', profile: 'writer' }], steps: [{ id: 'do', name: 'Do', agent: 'main', instructions: 'Write.' }] });
+  const writer = { kind: 1, scope: 3, repositoryId: repository.id, id: 'writer' };
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') }]);
+  const one: Kept = { version: 1, savedAt: Date.now(), workflow: flow, state: DefinitionState.PROPOSED, sourceCommit: commit, blockers: [{ version: { ref: writer, version: 2 }, state: DefinitionState.REJECTED }] };
+  site.server.state.overrides.set(`2/${repository.id}/pages`, [one]);
+  await page.goto(`${site.origin}/#/workflows`);
+  const waiting = page.getByRole('region', { name: 'Waiting for you', ...exact });
+  await expect(waiting).toContainText('Blocked by writer v2 Rejected');
+  await expect(waiting.getByRole('button', { name: 'Approve version 1', ...exact })).toBeDisabled();
+  await waiting.getByRole('link', { name: 'Pages', ...exact }).click();
+  const proposal = page.locator('.wfb-proposal');
+  await expect(proposal.getByRole('link', { name: 'writer v2' })).toHaveAttribute('href', `#/workflows/agent/repo:${repository.id}/writer?version=2`);
+  await expect(proposal.getByRole('button', { name: 'Approve version 1', ...exact })).toBeDisabled();
+  one.blockers = [{ version: { ref: writer, version: 0 }, problem: '.lgtm/agents/writer: The field "unknown" is not known.' }];
+  await page.reload();
+  await expect(proposal).toContainText('The field "unknown" is not known.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // The next commit has no file of the profile, so the workflow goes on with the active version.
+  one.blockers = []; one.uses = [{ ref: writer, version: 1 }];
+  await page.reload();
+  await expect(proposal).toContainText('Goes on with writer v1');
+  await proposal.getByRole('button', { name: 'Approve version 1', ...exact }).click();
+  await expect(proposal).toHaveCount(0);
+});
+
+test('A rejected first version opens again and is saved as a new proposal', async ({ page, site }) => {
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.'), state: DefinitionState.PROPOSED, sourceCommit: commit }]);
+  await page.goto(`${site.origin}/#/workflows/agent/repo:${repository.id}/writer`);
+  const proposal = page.locator('.wfb-proposal');
+  await proposal.getByRole('button', { name: 'Reject', ...exact }).click();
+  await expect(proposal).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Purpose', ...exact }).fill('Writes better pages');
+  await page.getByRole('button', { name: 'Save as version 2', ...exact }).click();
+  await expect(proposal).toContainText('Version 2 waits for you');
 });
 
 test('A return to an earlier version shows its difference and is saved as a new version', async ({ page, site }) => {

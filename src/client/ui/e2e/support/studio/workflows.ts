@@ -88,7 +88,11 @@ function problemsOf(w: Workflow | undefined): string[] {
   return problems;
 }
 
-export interface Kept { version: number; savedAt: number; workflow?: Workflow; profile?: AgentProfile; state?: DefinitionState; sourceCommit?: string; runningAgents?: number; cause?: DefinitionCause; before?: AgentProfile; received?: Partial<SuggestedChangeReceiver>[] }
+export interface Kept { version: number; savedAt: number; workflow?: Workflow; profile?: AgentProfile; state?: DefinitionState; sourceCommit?: string; runningAgents?: number; cause?: DefinitionCause; before?: AgentProfile; received?: Partial<SuggestedChangeReceiver>[];
+  /** What a commit has beside the content, such as a comment: another form is another file. */
+  form?: string; uses?: { ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>; version: number }[];
+  blockers?: { version: { ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>; version: number }; state?: DefinitionState; problem?: string }[] }
+type Content = Pick<Kept, 'profile' | 'workflow'>;
 /** The owner's version of the build loop. A repository's own is kept under the repository's identifier. */
 export const SERVICE = 'service';
 
@@ -169,6 +173,8 @@ export interface DefinitionStore {
   diagnostics?: (w: Workflow) => Partial<WorkflowDiagnostic>[]; proposals?: Map<string, { kept: Kept; ref: Pick<DefinitionRef, 'kind' | 'id'> }>; run?: () => Partial<WorkflowRun> | undefined;
   /** The definitions of which the files are written and wait for a commit. */
   written?: Set<string>;
+  /** The files of the main checkouts that are not the ones of the active versions, by repository and path. Undefined for a missing file. */
+  checkout?: Map<string, string | undefined>;
   called?: (method: string, ctx: HandlerContext, body: Record<string, unknown>) => void;
 }
 
@@ -178,7 +184,8 @@ export function definitionRoutes(store: DefinitionStore) {
   const invalid = () => new ConnectError('The request is not valid.', Code.InvalidArgument);
   const missing = () => new ConnectError('The definition or this version of it was not found.', Code.NotFound);
   const latest = (key: string) => [...places.get(key) ?? []].reverse().find((k) => (k.state ?? DefinitionState.APPROVED) === DefinitionState.APPROVED);
-  const mark = (p: AgentProfile) => new TextEncoder().encode(p.prompt.slice(-32));
+  const digest = (value: unknown) => { let h = 0; for (const c of JSON.stringify(value) ?? '') h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return new TextEncoder().encode(String(h >>> 0)); };
+  const mark = (k: { profile?: AgentProfile | undefined; workflow?: Workflow | undefined }) => digest(k.profile ? toJson(AgentProfileSchema, k.profile) : toJson(WorkflowSchema, k.workflow!));
   const waits = (k: Kept) => k.state === DefinitionState.PROPOSED && !k.sourceCommit;
   // The profile that a change with a cause starts from, as the server finds it.
   const draftOf = (ref: DefinitionRef) => {
@@ -190,20 +197,41 @@ export function definitionRoutes(store: DefinitionStore) {
     if (!shipped) throw missing();
     return { ref: { ...global, scope: DefinitionScope.SHIPPED }, version: 0, profile: create(AgentProfileSchema, shipped) };
   };
-  const filesOf = (ref: DefinitionRef, profile: AgentProfile) => {
-    if (ref.scope !== DefinitionScope.REPOSITORY) return [];
-    const before = latest(definitionKey(ref))?.profile;
-    const texts = (p: AgentProfile) => ({ 'agent.yaml': [`name: ${p.name}`, `purpose: ${p.purpose}`, 'permissions:', ...p.permissions.map((x) => `  - ${x}`)].join('\n'), 'prompt.md': p.prompt });
-    const old = before && texts(before), now = texts(profile);
-    return (['agent.yaml', 'prompt.md'] as const).flatMap((name) => old?.[name] === now[name] ? [] : [{ path: `.lgtm/agents/${ref.id}/${name}`, content: now[name], ...(old && { before: old[name] }) }]);
+  const textsOf = (ref: Pick<DefinitionRef, 'id'>, { profile: p, workflow }: Content): Record<string, string> => p ? {
+    [`.lgtm/agents/${ref.id}/agent.yaml`]: [`name: ${p.name}`, `purpose: ${p.purpose}`, 'permissions:', ...p.permissions.map((x) => `  - ${x}`)].join('\n'),
+    [`.lgtm/agents/${ref.id}/prompt.md`]: p.prompt,
+  } : { [`.lgtm/workflows/${ref.id}.json`]: JSON.stringify(toJson(WorkflowSchema, workflow!), null, 2) };
+  // The checkout has the files of the active version, except where a write or a person changed them.
+  const checkout = store.checkout ??= new Map();
+  const at = (ref: Pick<DefinitionRef, 'id' | 'repositoryId'>, path: string) => `${ref.repositoryId}:${path}`;
+  const filesOf = (ref: DefinitionRef, next: Content) => {
+    if (ref.scope !== DefinitionScope.REPOSITORY) return {};
+    const active = latest(definitionKey(ref)), old: Record<string, string> = active ? textsOf(ref, active) : {}, now = textsOf(ref, next);
+    const found = Object.fromEntries(Object.keys(now).map((path) => [path, checkout.has(at(ref, path)) ? checkout.get(at(ref, path)) : old[path]]));
+    return { files: Object.entries(now).flatMap(([path, content]) => found[path] === content ? [] : [{ path, content, ...(found[path] !== undefined && { before: found[path] }) }]), filesSha256: digest([found, now]) };
   };
-  const wire = (k: Kept) => ({ version: k.version, state: k.state ?? DefinitionState.APPROVED, savedAt: timestampFromMs(k.savedAt), sourceCommit: k.sourceCommit ?? '', runningAgents: k.runningAgents ?? 0, ...(k.cause && { cause: k.cause }), ...(k.profile && { sha256: mark(k.profile) }) });
+  const write = (ref: DefinitionRef, next: Content, shown: Uint8Array) => {
+    if (ref.scope !== DefinitionScope.REPOSITORY) return;
+    if (String(filesOf(ref, next).filesSha256) !== String(shown)) throw new ConnectError("The repository's files changed since the page read them. Studio wrote nothing.", Code.Aborted);
+    for (const [path, content] of Object.entries(textsOf(ref, next))) checkout.set(at(ref, path), content);
+  };
+  const wire = (k: Kept) => ({ version: k.version, state: k.state ?? DefinitionState.APPROVED, savedAt: timestampFromMs(k.savedAt), sourceCommit: k.sourceCommit ?? '', runningAgents: k.runningAgents ?? 0, ...(k.cause && { cause: k.cause }), sha256: mark(k) });
   // The version that new runs of a repository use: its own, the global one or the shipped one.
-  const inForce = (ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>) => {
+  const inForce = (ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>, shipped = false) => {
     const global = { ...ref, scope: DefinitionScope.GLOBAL, repositoryId: '' };
-    for (const at of [ref, global]) { const kept = latest(definitionKey(at)); if (kept) return { ref: at, version: kept.version, profile: kept.profile, workflow: kept.workflow }; }
+    if (!shipped) for (const at of [ref, global]) { const kept = latest(definitionKey(at)); if (kept) return { ref: at, version: kept.version, profile: kept.profile, workflow: kept.workflow }; }
     const profile = ref.kind === DefinitionKind.AGENT ? sampleProfiles.find((p) => p.id === ref.id) : undefined;
+    if (ref.kind === DefinitionKind.WORKFLOW && ref.id === 'build-loop') return { ref: { ...global, scope: DefinitionScope.SHIPPED }, version: 0, profile: undefined, workflow: create(WorkflowSchema, store.shipped()) };
     return profile ? { ref: { ...global, scope: DefinitionScope.SHIPPED }, version: 0, profile: create(AgentProfileSchema, profile), workflow: undefined } : undefined;
+  };
+  // The version that the next save starts from.
+  const baseOf = (ref: DefinitionRef) => {
+    const key = definitionKey(ref), mine = (places.get(key) ?? []).find((k) => k.state === DefinitionState.PROPOSED) ?? latest(key), from = mine ? { ref: refOf(key), ...mine } : inForce(ref);
+    return from && { base: { ref: from.ref, version: from.version }, baseSha256: mark(from) };
+  };
+  const sameBase = (ref: DefinitionRef, req: { base?: { ref?: { scope: number } | undefined; version: number } | undefined; baseSha256: Uint8Array }) => {
+    const now = baseOf(ref);
+    return now?.base.ref.scope === req.base?.ref?.scope && now?.base.version === req.base?.version && String(now?.baseSha256 ?? '') === String(req.baseSha256);
   };
   // A proposed version names what its approval puts in force, with the workflows and profiles of the same commit.
   const wireAt = (key: string, k: Kept) => {
@@ -213,7 +241,8 @@ export function definitionRoutes(store: DefinitionStore) {
       const ref = refOf(other);
       return other !== key && ref.repositoryId === mine.repositoryId && o.state === DefinitionState.PROPOSED && o.sourceCommit === k.sourceCommit && (names(k, ref.id) || names(o, mine.id));
     }).map((o) => ({ ref: refOf(other), version: o.version }))) : [];
-    return { ...wire(k), replaces: [{ ref: mine, version: k.version }, ...others].map((version) => { const now = inForce(version.ref); return { version, ...(now && { active: { ref: now.ref, version: now.version } }) }; }) };
+    return { ...wire(k), replaces: [{ ref: mine, version: k.version }, ...others].map((version) => { const now = inForce(version.ref); const kept = places.get(definitionKey(version.ref))!.find((o) => o.version === version.version)!;
+      return { version, ...(now && { active: { ref: now.ref, version: now.version }, activeSha256: mark(now) }), sourceCommit: kept.sourceCommit ?? '', filesSha256: digest([textsOf(version.ref, kept), kept.form ?? '']), uses: kept.uses ?? [] }; }), blockers: k.blockers ?? [] };
   };
   const refOf = (key: string): Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'> => {
     const [kind, repositoryId, id] = key === SERVICE ? [2, '', 'build-loop'] : key.includes('/') ? key.split('/') as [string, string, string] : [2, key, 'build-loop'];
@@ -236,7 +265,7 @@ export function definitionRoutes(store: DefinitionStore) {
     router.service(WorkflowService, {
       listDefinitions(_req, ctx) {
         call('listDefinitions', ctx, {});
-        const shippedEntry = (kind: DefinitionKind, id: string, name: string, purpose = '') => ({ ref: { kind, scope: DefinitionScope.SHIPPED, id }, name, purpose, runs: 0 });
+        const shippedEntry = (kind: DefinitionKind, id: string, name: string, purpose = '') => ({ ref: { kind, scope: DefinitionScope.SHIPPED, id }, name, purpose, runs: 0, current: { state: DefinitionState.APPROVED, sha256: mark(inForce({ kind, scope: DefinitionScope.SHIPPED, repositoryId: '', id }, true)!) } });
         return {
           entries: [shippedEntry(DefinitionKind.WORKFLOW, 'build-loop', store.shipped().name), ...sampleProfiles.map((p) => shippedEntry(DefinitionKind.AGENT, p.id, p.name, p.purpose)),
             ...[...places].flatMap(([key, kept]) => {
@@ -249,29 +278,29 @@ export function definitionRoutes(store: DefinitionStore) {
       getDefinition(req, ctx) {
         needSession(ctx);
         if (!req.ref) throw invalid();
-        if (req.draft) { const from = draftOf(req.ref); return { definition: { case: 'profile' as const, value: from.profile }, version: { version: from.version, sha256: mark(from.profile) }, base: from.ref }; }
+        if (req.draft) { const from = draftOf(req.ref); return { definition: { case: 'profile' as const, value: from.profile }, version: { version: from.version, sha256: mark(from) }, base: { ref: from.ref, version: from.version }, baseSha256: mark(from) }; }
         if (req.ref.scope === DefinitionScope.SHIPPED) {
           const p = sampleProfiles.find((x) => x.id === req.ref!.id);
-          if (req.ref.kind === DefinitionKind.AGENT) { if (!p) throw missing(); return { definition: { case: 'profile' as const, value: p }, version: {}, versions: [] }; }
-          return { definition: { case: 'workflow' as const, value: clone(WorkflowSchema, create(WorkflowSchema, store.shipped())) }, version: {}, versions: [] };
+          if (req.ref.kind === DefinitionKind.AGENT) { if (!p) throw missing(); return { definition: { case: 'profile' as const, value: p }, version: {}, versions: [], base: { ref: req.ref }, baseSha256: mark({ profile: create(AgentProfileSchema, p) }) }; }
+          return { definition: { case: 'workflow' as const, value: clone(WorkflowSchema, create(WorkflowSchema, store.shipped())) }, version: {}, versions: [], base: { ref: req.ref }, baseSha256: mark({ workflow: create(WorkflowSchema, store.shipped()) }) };
         }
         const key = own(req.ref), kept = places.get(key) ?? [];
         const one = req.version === undefined ? latest(key) ?? kept.at(-1) : kept.find((k) => k.version === req.version);
         if (!one) throw missing();
         return { definition: one.profile ? { case: 'profile' as const, value: one.profile } : { case: 'workflow' as const, value: one.workflow! }, version: wireAt(key, one), versions: [...kept].reverse().map((k) => wireAt(key, k)),
-          ...(one.cause && { origin: { cause: one.cause, before: one.before! } }), files: one.profile && one.state === DefinitionState.PROPOSED ? filesOf(req.ref, one.profile) : [], ...(one.state === DefinitionState.PROPOSED && activeOf(req.ref)) };
+          ...(one.cause && { origin: { cause: one.cause, before: one.before! } }), ...baseOf(req.ref), ...(one.state === DefinitionState.PROPOSED && (waits(one) ? filesOf(req.ref, one) : { files: filesOf(req.ref, one).files })), ...(one.state === DefinitionState.PROPOSED && activeOf(req.ref)) };
       },
       checkDefinition(req, ctx) {
         call('checkDefinition', ctx, { ref: req.ref, [req.definition.case ?? '']: req.definition.value });
-        if (req.definition.case === 'profile') return { problems: req.definition.value.prompt.trim() ? [] : ['The profile has no instructions.'], files: filesOf(req.ref!, req.definition.value) };
-        return { problems: problemsOf(req.definition.value), diagnostics: req.definition.value ? store.diagnostics?.(req.definition.value) ?? [] : [] };
+        if (req.definition.case === 'profile') return { problems: req.definition.value.prompt.trim() ? [] : ['The profile has no instructions.'], ...filesOf(req.ref!, { profile: req.definition.value }) };
+        return { problems: problemsOf(req.definition.value), diagnostics: req.definition.value ? store.diagnostics?.(req.definition.value) ?? [] : [], ...(req.definition.value && filesOf(req.ref!, { workflow: req.definition.value })) };
       },
       saveDefinition(req, ctx) {
-        call('saveDefinition', ctx, { ref: req.ref, baseVersion: req.base?.version ?? req.baseVersion, [req.definition.case ?? '']: req.definition.value, ...(req.cause && { cause: req.cause.cause }) });
+        call('saveDefinition', ctx, { ref: req.ref, baseVersion: req.base?.version ?? 0, [req.definition.case ?? '']: req.definition.value, ...(req.cause && { cause: req.cause.cause }) });
         const key = own(req.ref);
         if (req.cause && req.definition.case === 'profile') {
           const from = draftOf(req.ref!), kept = places.get(key) ?? [], inRepository = req.ref!.scope === DefinitionScope.REPOSITORY;
-          if (from.ref.scope !== req.base?.ref?.scope || from.version !== req.base.version || String(mark(from.profile)) !== String(req.baseSha256)) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
+          if (from.ref.scope !== req.base?.ref?.scope || from.version !== req.base.version || String(mark(from)) !== String(req.baseSha256)) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
           const version = Math.max(0, ...kept.map((k) => k.version)) + 1;
           if (inRepository) for (const k of kept) if (k.state === DefinitionState.PROPOSED) k.state = DefinitionState.REJECTED;
           places.set(key, [...kept, { version, savedAt: store.now?.() ?? Date.now(), profile: req.definition.value, cause: req.cause, before: from.profile, ...(inRepository && { state: DefinitionState.PROPOSED }) }]);
@@ -280,9 +309,10 @@ export function definitionRoutes(store: DefinitionStore) {
         if (req.definition.case === 'workflow' && problemsOf(req.definition.value).length) throw invalid();
         // A repository's save replaces its proposal, or else starts from the active version. It writes the files, and it is only proposed.
         const inRepository = req.ref!.scope === DefinitionScope.REPOSITORY, proposal = (places.get(key) ?? []).find((k) => k.state === DefinitionState.PROPOSED);
-        if (((proposal ?? latest(key))?.version ?? 0) !== req.baseVersion) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
+        if (!sameBase(req.ref!, req)) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
         const kept = places.get(key) ?? [], version = Math.max(0, ...kept.map((k) => k.version)) + 1;
         const value = req.definition.case === 'profile' ? { profile: req.definition.value } : { workflow: clone(WorkflowSchema, req.definition.value!) };
+        write(req.ref!, value, req.filesSha256);
         if (inRepository) { if (proposal) proposal.state = DefinitionState.REJECTED; store.written?.add(key); }
         places.set(key, [...kept, { version, savedAt: store.now?.() ?? Date.now(), ...value, ...(inRepository && { state: DefinitionState.PROPOSED }) }]);
         return { version };
@@ -293,11 +323,13 @@ export function definitionRoutes(store: DefinitionStore) {
         const kept = places.get(own(req.ref));
         if (!kept) throw missing();
         if (req.decision === DefinitionDecision.APPROVE && kept.some((k) => k.version === req.version && waits(k))) throw new ConnectError('The version is not in a commit yet.', Code.FailedPrecondition);
-        if (req.decision === DefinitionDecision.APPROVE) {
+        if (req.decision === DefinitionDecision.APPROVE || req.decision === DefinitionDecision.REJECT) {
           const key = own(req.ref), one = kept.find((k) => k.version === req.version);
-          const line = (r: { version?: { ref?: { id: string } | undefined; version: number } | undefined; active?: { ref?: { id: string; scope: number } | undefined; version: number } | undefined }) => [r.version?.ref?.id, r.version?.version, r.active?.ref?.scope, r.active?.version].join('/');
+          const line = (r: { version?: { ref?: { id: string } | undefined; version: number } | undefined; active?: { ref?: { id: string; scope: number } | undefined; version: number } | undefined; activeSha256?: Uint8Array; sourceCommit?: string; filesSha256?: Uint8Array; uses?: { ref?: { id: string; scope: number } | undefined; version: number }[] }) => [r.activeSha256, r.sourceCommit, r.filesSha256, ...(r.uses ?? []).flatMap((u) => [u.ref?.id, u.ref?.scope, u.version]), r.version?.ref?.id, r.version?.version, r.active?.ref?.scope, r.active?.version].join('/');
           const now = one && one.state === DefinitionState.PROPOSED ? (wireAt(key, one) as { replaces?: Parameters<typeof line>[0][] }).replaces ?? [] : [];
           if (now.map(line).join() !== req.replaces.map(line).join()) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
+          if (req.decision === DefinitionDecision.REJECT) { one!.state = DefinitionState.REJECTED; return {}; }
+          if (one!.blockers?.length) throw new ConnectError('The version cannot take effect without the rest of its commit.', Code.FailedPrecondition);
           for (const r of now) places.get(definitionKey(r.version!.ref as DefinitionRef))!.find((k) => k.version === r.version!.version)!.state = DefinitionState.APPROVED;
           return {};
         }
@@ -319,7 +351,9 @@ export function definitionRoutes(store: DefinitionStore) {
       },
       writeDefinitionFiles(req, ctx) {
         call('writeDefinitionFiles', ctx, { ref: req.ref, version: req.version });
-        if (!places.get(own(req.ref))?.some((k) => k.version === req.version && waits(k))) throw new ConnectError('The version does not wait for a commit.', Code.FailedPrecondition);
+        const one = places.get(own(req.ref))?.find((k) => k.version === req.version && waits(k));
+        if (!one) throw new ConnectError('The version does not wait for a commit.', Code.FailedPrecondition);
+        write(req.ref!, one, req.filesSha256);
         store.written?.add(definitionKey(req.ref!));
         return {};
       },

@@ -6199,10 +6199,17 @@
     "one": "Approve {count} version",
     "other": "Approve {count} versions"
   },
+  "workflows.decision.blocked": "Blocked by",
+  "workflows.decision.uses": "Goes on with",
   "workflows.decision.not_committed": "Not in a commit",
   "workflows.decision.write": "Write files",
   "workflows.decision.written": "The files are in the main checkout",
   "workflows.change.base": "Based on {place}",
+  "workflows.change.writes": "Files that change",
+  "workflows.change.count": {
+    "one": "{count} file changes",
+    "other": "{count} files change"
+  },
   "workflows.change.propose": "Propose files",
   "workflows.history.suggestion": "Suggestion: {text}",
   "workflows.history.withdraws": "Takes back version {version}",

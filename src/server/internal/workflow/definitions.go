@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -305,6 +306,8 @@ type repositoryDefinition struct {
 	// pending is true while the checkout still has the version that the owner saved in Studio, and no
 	// commit that Studio read has it.
 	pending bool
+	// problem says why the files are not valid. The definition then has no content.
+	problem string
 }
 
 // unseenSaves returns the versions of a repository that were saved in Studio, are the newest ones of
@@ -331,13 +334,30 @@ func unseenSaves(ctx context.Context, q RowsQuerier, repositoryID string) (map[d
 // version. A file that is the same as an approved, rejected or revoked newest version proposes
 // nothing. A version that waits for its commit keeps waiting while the commit has the current version,
 // and another content replaces it. A proposed version of an earlier commit ends when this commit does
-// not have it. A definition whose file is gone keeps its other versions: the owner retires it.
+// not have it. A definition whose file is gone keeps its other versions: the owner retires it. It also
+// keeps what the commit has, so that an approval can look at the whole commit.
 func propose(ctx context.Context, tx *store.Tx, repositoryID, commit string, files []repositoryDefinition, at time.Time) ([]stored, error) {
 	var proposed []stored
+	if _, err := tx.Exec(ctx, "DELETE FROM definition_commits WHERE repository_id = $1", repositoryID); err != nil {
+		return nil, err
+	}
+	has := func(f repositoryDefinition, sum []byte) error {
+		_, err := tx.Exec(ctx, "INSERT INTO definition_commits (repository_id, kind, id, sha256, problem) VALUES ($1, $2, $3, $4, $5)", repositoryID, f.kind, f.id, sum, f.problem)
+		return err
+	}
 	for _, f := range files {
+		if f.problem != "" {
+			if err := has(f, nil); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		k := definitionKey{f.kind, "repository", repositoryID, f.id}
 		body, name, sum, err := content(f.profile, f.workflow)
 		if err != nil {
+			return nil, err
+		}
+		if err := has(f, sum[:]); err != nil {
 			return nil, err
 		}
 		versions, err := readVersions(ctx, tx, k)
@@ -382,7 +402,7 @@ func propose(ctx context.Context, tx *store.Tx, repositoryID, commit string, fil
 				return nil, err
 			}
 		}
-		base, err := baseOf(ctx, tx, k, current(versions))
+		base, _, _, err := inForce(ctx, tx, k)
 		if err != nil {
 			return nil, err
 		}
@@ -399,70 +419,177 @@ WHERE scope = 'repository' AND repository_id = $1 AND state = 'proposed' AND sou
 	return proposed, err
 }
 
-// readTogether reads the versions that commits brought to a repository and that no newer version
-// replaced in force, for every repository without one. The returned function gives the other versions
-// that are approved with one of them: those of the same commit that a workflow and the profiles that
-// it names join. A version that the owner rejected, or that a later save replaced, is among them,
-// because the commit holds only half of its change without it.
-func readTogether(ctx context.Context, q RowsQuerier, repositoryID string) (func(stored) []stored, error) {
-	rows, err := q.Query(ctx, `SELECT `+definitionColumns+` FROM definitions d
-WHERE scope = 'repository' AND ($1 = '' OR repository_id = $1) AND source_commit <> '' AND state IN ('proposed', 'rejected')
-    AND NOT EXISTS (SELECT 1 FROM definitions n WHERE n.kind = d.kind AND n.scope = d.scope AND n.repository_id = d.repository_id AND n.id = d.id AND n.version > d.version AND n.state = 'approved')
-ORDER BY kind, repository_id, id, version DESC`, repositoryID)
+// commitFile is a definition as the commit that Studio read last from its repository has it: the
+// checksum of its content, or why its files are not valid.
+type commitFile struct {
+	definitionKey
+	sum     []byte
+	problem string
+}
+
+// commits holds what the last read commits have, and the versions of them that wait for the owner.
+type commits struct {
+	files    []commitFile
+	proposed map[definitionKey]stored
+}
+
+// readCommits reads the last commit of a repository, or of every repository without one.
+func readCommits(ctx context.Context, q RowsQuerier, repositoryID string) (commits, error) {
+	c := commits{proposed: map[definitionKey]stored{}}
+	rows, err := q.Query(ctx, `SELECT `+definitionColumns+` FROM definitions
+WHERE scope = 'repository' AND ($1 = '' OR repository_id = $1) AND source_commit <> '' AND state = 'proposed'`, repositoryID)
 	if err != nil {
-		return nil, err
+		return c, err
 	}
 	defer rows.Close()
-	type place struct {
-		definitionKey
-		commit string
-	}
-	found := map[place]stored{}
-	joined := map[place][]place{}
 	for rows.Next() {
 		d, err := scanDefinition(rows)
 		if err != nil {
-			return nil, err
+			return c, err
 		}
-		at := place{d.definitionKey, d.commit}
-		if _, ok := found[at]; ok {
-			continue
-		}
-		found[at] = d
-		if d.kind != "workflow" {
-			continue
-		}
-		w, err := Parse(d.body)
-		if err != nil {
-			return nil, err
-		}
-		for _, agent := range w.GetAgents() {
-			named := place{definitionKey{"agent", d.scope, d.repositoryID, agent.GetProfile()}, d.commit}
-			joined[at] = append(joined[at], named)
-			joined[named] = append(joined[named], at)
-		}
+		c.proposed[d.definitionKey] = d
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return c, err
 	}
-	return func(d stored) []stored {
-		start := place{d.definitionKey, d.commit}
-		if d.state != stateProposed || found[start].version != d.version {
-			return nil
+	files, err := q.Query(ctx, `SELECT repository_id, kind, id, sha256, problem FROM definition_commits
+WHERE $1 = '' OR repository_id = $1 ORDER BY repository_id, kind, id`, repositoryID)
+	if err != nil {
+		return c, err
+	}
+	defer files.Close()
+	for files.Next() {
+		f := commitFile{definitionKey: definitionKey{scope: "repository"}}
+		if err := files.Scan(&f.repositoryID, &f.kind, &f.id, &f.sum, &f.problem); err != nil {
+			return c, err
 		}
-		var list []stored
-		seen := map[place]bool{start: true}
-		for next := []place{start}; len(next) > 0; next = next[1:] {
-			for _, at := range joined[next[0]] {
-				if other, ok := found[at]; ok && !seen[at] {
-					seen[at] = true
-					next, list = append(next, at), append(list, other)
+		c.files = append(c.files, f)
+	}
+	return c, files.Err()
+}
+
+// change is a proposed version with everything that its commit changes together with it.
+type change struct {
+	// versions are the versions that one approval puts in force: the version itself, and then the
+	// workflows and the profiles that they name, which wait in the same commit.
+	versions []stored
+	// uses holds, for each of the versions, the profiles in force that the commit has no file of.
+	uses [][]*webv1.DefinitionVersionRef
+	// blockers are the other halves of the change that are not in force and do not wait.
+	blockers []*webv1.DefinitionBlocker
+}
+
+// changeOf finds what a proposed version changes together with others. A workflow goes with every
+// profile that it names, and a profile with every workflow that names it. When the commit has one of
+// them in a version that is neither in force nor waiting, a run would mix the commit with older
+// content, so that definition blocks the approval, whichever commit brought it.
+func (c commits) changeOf(ctx context.Context, q RowsQuerier, d stored) (change, error) {
+	all := change{versions: []stored{d}}
+	seen := map[definitionKey]bool{d.definitionKey: true}
+	block := func(f commitFile) error {
+		b := &webv1.DefinitionBlocker{Version: &webv1.DefinitionVersionRef{Ref: refOf(f.kind, f.scope, f.repositoryID, f.id)}, Problem: f.problem}
+		if f.problem == "" {
+			v, err := versionWith(ctx, q, f.definitionKey, f.sum)
+			if err != nil {
+				return err
+			}
+			b.Version.Version, b.State = v.version, stateNames[v.state]
+		}
+		all.blockers = append(all.blockers, b)
+		return nil
+	}
+	for i := 0; i < len(all.versions); i++ {
+		v := all.versions[i]
+		all.uses = append(all.uses, nil)
+		if v.waits() || v.state != stateProposed {
+			continue
+		}
+		if v.kind == "workflow" {
+			w, err := Parse(v.body)
+			if err != nil {
+				return all, err
+			}
+			for _, agent := range w.GetAgents() {
+				k := definitionKey{"agent", v.scope, v.repositoryID, agent.GetProfile()}
+				if seen[k] {
+					continue
+				}
+				seen[k] = true
+				if p, ok := c.proposed[k]; ok {
+					all.versions = append(all.versions, p)
+					continue
+				}
+				ref, _, sum, err := inForce(ctx, q, k)
+				if err != nil {
+					return all, err
+				}
+				f := slices.IndexFunc(c.files, func(f commitFile) bool { return f.definitionKey == k })
+				if f < 0 && ref != nil {
+					all.uses[i] = append(all.uses[i], ref)
+				}
+				if f >= 0 && (c.files[f].problem != "" || !bytes.Equal(c.files[f].sum, sum)) {
+					if err := block(c.files[f]); err != nil {
+						return all, err
+					}
+				}
+			}
+			continue
+		}
+		for _, f := range c.files {
+			if f.kind != "workflow" || f.repositoryID != v.repositoryID || seen[f.definitionKey] {
+				continue
+			}
+			if w, ok := c.proposed[f.definitionKey]; ok {
+				named, err := namesProfile(w.body, v.id)
+				if err != nil {
+					return all, err
+				}
+				if named {
+					seen[f.definitionKey] = true
+					all.versions = append(all.versions, w)
+				}
+				continue
+			}
+			// A workflow that no run can start mixes nothing, and neither does one that never names the profile.
+			ref, body, sum, err := inForce(ctx, q, f.definitionKey)
+			if err != nil {
+				return all, err
+			}
+			if ref == nil || f.problem != "" || bytes.Equal(f.sum, sum) {
+				continue
+			}
+			w, err := versionWith(ctx, q, f.definitionKey, f.sum)
+			if err != nil {
+				return all, err
+			}
+			before, err := namesProfile(body, v.id)
+			if err != nil {
+				return all, err
+			}
+			after, err := namesProfile(w.body, v.id)
+			if err != nil {
+				return all, err
+			}
+			if before && after {
+				seen[f.definitionKey] = true
+				if err := block(f); err != nil {
+					return all, err
 				}
 			}
 		}
-		slices.SortFunc(list, func(a, b stored) int { return cmp.Or(-cmp.Compare(a.kind, b.kind), cmp.Compare(a.id, b.id)) })
-		return list
-	}, nil
+	}
+	return all, nil
+}
+
+// versionWith returns the newest version of a definition that has the content.
+func versionWith(ctx context.Context, q RowsQuerier, k definitionKey, sum []byte) (stored, error) {
+	return scanDefinition(q.QueryRow(ctx, `SELECT `+definitionColumns+` FROM definitions
+WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND sha256 = $5 ORDER BY version DESC LIMIT 1`, k.kind, k.scope, k.repositoryID, k.id, sum))
+}
+
+func namesProfile(body []byte, id string) (bool, error) {
+	w, err := Parse(body)
+	return slices.ContainsFunc(w.GetAgents(), func(a *webv1.WorkflowAgent) bool { return a.GetProfile() == id }), err
 }
 
 // inForce returns the version of a definition that the runs of its repository use now, its content and
@@ -483,21 +610,70 @@ func inForce(ctx context.Context, q RowsQuerier, k definitionKey) (ref *webv1.De
 	return &webv1.DefinitionVersionRef{Ref: p.ref(), Version: p.version}, p.body, hash[:], nil
 }
 
-// replacements says what the approval of a proposed version puts in force: the version itself, and
-// then the ones that go with it.
-func replacements(ctx context.Context, q RowsQuerier, d stored, together func(stored) []stored) ([]*webv1.DefinitionReplacement, error) {
-	var list []*webv1.DefinitionReplacement
-	for _, v := range append([]stored{d}, together(d)...) {
-		if v.state != stateProposed {
-			continue
-		}
+// saveBase returns the version that the next save of a definition replaces or extends, its content and
+// the content's checksum: the edited version, or without one the version in force of a wider scope.
+// Without any, the reference is nil.
+func saveBase(ctx context.Context, q RowsQuerier, k definitionKey, versions []stored) (ref *webv1.DefinitionVersionRef, body, sum []byte, err error) {
+	if d := edited(versions); d != nil {
+		return d.versionRef(), d.body, d.sum, nil
+	}
+	return inForce(ctx, q, k)
+}
+
+// checkBase refuses a save that started from another version than the one that saveBase returns.
+func checkBase(req *webv1.SaveDefinitionRequest, ref *webv1.DefinitionVersionRef, sum []byte) error {
+	if !proto.Equal(req.GetBase(), ref) || !bytes.Equal(req.GetBaseSha256(), sum) {
+		return refuse(connect.CodeAborted, sentenceChanged)
+	}
+	return nil
+}
+
+// show writes into a proposed version what its approval puts in force and what keeps it from it.
+func (c change) show(ctx context.Context, q RowsQuerier, wire *webv1.DefinitionVersion) error {
+	wire.Blockers = c.blockers
+	for i, v := range c.versions {
 		active, _, sum, err := inForce(ctx, q, v.definitionKey)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		list = append(list, &webv1.DefinitionReplacement{Version: v.versionRef(), Active: active, ActiveSha256: sum})
+		files, err := v.filesSum()
+		if err != nil {
+			return err
+		}
+		wire.Replaces = append(wire.Replaces, &webv1.DefinitionReplacement{Version: v.versionRef(), Active: active, ActiveSha256: sum, SourceCommit: v.commit, FilesSha256: files, Uses: c.uses[i]})
 	}
-	return list, nil
+	return nil
+}
+
+// proposedWire returns a proposed version with its whole change.
+func (c commits) proposedWire(ctx context.Context, q RowsQuerier, d stored) (*webv1.DefinitionVersion, error) {
+	wire := d.wire()
+	all, err := c.changeOf(ctx, q, d)
+	if err != nil {
+		return nil, err
+	}
+	return wire, all.show(ctx, q, wire)
+}
+
+// blockedSentence names what keeps a version from its approval.
+func blockedSentence(blockers []*webv1.DefinitionBlocker) string {
+	kinds := map[webv1.DefinitionKind]string{webv1.DefinitionKind_DEFINITION_KIND_AGENT: "agent", webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW: "workflow"}
+	list := []string{"The version cannot take effect without the rest of its commit."}
+	for _, b := range blockers {
+		if b.GetProblem() != "" {
+			list = append(list, b.GetProblem())
+			continue
+		}
+		state := ""
+		for name, s := range stateNames {
+			if s == b.GetState() {
+				state = name
+			}
+		}
+		ref := b.GetVersion().GetRef()
+		list = append(list, fmt.Sprintf("The commit has version %d of the %s %q, which is %s.", b.GetVersion().GetVersion(), kinds[ref.GetKind()], ref.GetId(), state))
+	}
+	return strings.Join(list, " ")
 }
 
 func (d stored) versionRef() *webv1.DefinitionVersionRef {
@@ -520,8 +696,8 @@ const (
 	sentenceNotFound        = "The definition or this version of it was not found."
 	sentenceFileChanged     = "The file in the repository's checkout has changes that Studio does not know. Commit them and read the repository's definitions, or undo them."
 	sentenceChanged         = "The definition changed since you opened it. Open it again."
+	sentenceCheckoutChanged = "The repository's files changed since the page read them. Studio wrote nothing."
 	sentenceShippedReadOnly = "A shipped definition cannot be changed. Save a global one with the same identifier."
-	sentenceHalfOfChange    = "A workflow and an agent changed together in this commit, and one of the two changes does not wait any more. Commit the files as you want them, and read the repository's definitions."
 	sentenceNotProposed     = "The version does not wait for a decision."
 	sentenceNotApproved     = "Only an approved version can be revoked."
 	sentenceNotRetirable    = "Only an approved version can be retired."
