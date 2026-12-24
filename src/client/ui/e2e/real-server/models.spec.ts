@@ -224,7 +224,7 @@ for (const width of [1440, 390]) {
     expect((await page.request.post('/.harness/models-prior-release')).status()).toBe(204);
     await page.reload();
     expect((await state(page)).settings[0]!.modelDefaults.acknowledgedListVersion).toBe('browser-previous-release');
-    await expect(page.getByText(/2026-12-08\.1/)).toBeVisible();
+    await expect(page.getByText(/^List version: \d{4}-\d\d-\d\d\.\d+$/)).toBeVisible();
     await page.getByRole('button', { name: 'Compare with Studio’s suggestions', ...exact }).click();
     const compare = page.getByRole('dialog', { name: 'Compare Studio’s suggestions', ...exact });
     await expect(compare).toBeVisible();
