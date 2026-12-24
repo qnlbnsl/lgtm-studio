@@ -823,6 +823,7 @@ message lgtm.link.v1.RunAction
   10 repository string
   11 folder_target lgtm.link.v1.FolderTarget
   12 workflow_sha256 string
+  130 studio_setup_object string
 message lgtm.link.v1.CancelActionRun
   1 run_id string
 message lgtm.link.v1.RunActionRequest
@@ -1139,6 +1140,8 @@ message lgtm.link.v1.RepositoryScan
   1 setup_only bool
   2 import_snapshot bool
 message lgtm.link.v1.CommitSetup
+  130 action_triggers lgtm.v1.StudioActionTrigger repeated
+  131 trigger_branch string
   1 head string
   2 summary string
   3 identity lgtm.link.v1.GitIdentity

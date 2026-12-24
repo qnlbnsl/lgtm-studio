@@ -1,0 +1,99 @@
+package linktest
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+func TestStudioTriggerRestoreAndMerge(t *testing.T) {
+	restFRequireRunner(t)
+	f := newRestFFixture(t, true)
+	const file = ".github/workflows/studio.yml"
+	const body = `name: Studio
+on:
+  pull_request:
+  repository_dispatch:
+    types: ["studio:merge_finished"]
+jobs:
+  check:
+    if: github.event.action == 'studio:merge_finished'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "local ${{ github.event_name }} ${{ github.event.action }}"
+`
+	source := s1RepoWriteCommit(t, f.checkout, file, body)
+	if err := os.MkdirAll(filepath.Join(f.checkout, ".lgtm"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s1RepoWriteCommit(t, f.checkout, ".lgtm/studio.json", fmt.Sprintf(`{"version":1,"source":"%s","summary":"Fixture","actionTriggers":[{"event":"studio:task_completed","workflow":".github/workflows/old.yml"}]}`, source))
+	scan := func() *web.RepositorySetupResponse {
+		return restARPC(t, "scan the setup", f.files.RepositorySetup, &web.RepositorySetupRequest{Checkout: f.main})
+	}
+	update := func(action string, allow bool, items ...*web.StudioActionTrigger) {
+		inv := scan().Inventory
+		_, err := f.files.RepositorySetup(t.Context(), s1RepoKeyed(&web.RepositorySetupRequest{Checkout: f.main, Head: inv.Head, ExpectedBranch: &inv.Branch, Action: action, ActionTriggers: items}))
+		if (err == nil) != allow {
+			t.Fatalf("%s on %s: %v", action, inv.Branch, err)
+		}
+	}
+	update("restore", true)
+	got := scan()
+	if !got.MainCheckout || len(got.ApprovedTriggers) != 0 || len(got.Inventory.ActionTriggers) != 1 {
+		t.Fatal(got)
+	}
+	update("approve_trigger", false, got.Inventory.ActionTriggers[0])
+	mapping := &web.StudioActionTrigger{Event: "studio:merge_finished", Workflow: file}
+	update("save_triggers", true, mapping)
+	update("approve_trigger", false, mapping)
+	f.approveWorkflow(t, "", f.repositoryID, file)
+	sprintSevenGit(t, f.checkout, "switch", "-c", "feature")
+	update("approve_trigger", false, mapping)
+	sprintSevenGit(t, f.checkout, "switch", got.Inventory.Branch)
+	update("approve_trigger", true, mapping)
+	if got := scan(); len(got.ApprovedTriggers) != 1 || got.ApprovedTriggers[0].Revision != got.Inventory.Head {
+		t.Fatal(got)
+	}
+	update("withdraw_trigger", true, mapping)
+	if len(scan().ApprovedTriggers) != 0 {
+		t.Fatal("withdrawal left the mapping enabled")
+	}
+	update("approve_trigger", true, mapping)
+	sprintSevenGit(t, f.checkout, "branch", "-f", "work", "HEAD")
+	f.setPlan(func(_ int, id string, start *link.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		if start.GetToolSet() == link.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
+			config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "merge_project", Result: "merge", ArgumentsFile: "merge-args"}), sevenText("merged")}}
+		}
+		return config
+	})
+	_, _, start := f.project(t, "Merge the project.", web.ProjectKind_PROJECT_KIND_REPOSITORY, nil)
+	target := "work"
+	project, lead, _ := f.project(t, "Finish the work.", web.ProjectKind_PROJECT_KIND_UNSPECIFIED, &target)
+	s1RepoWriteCommit(t, f.worktree(t, lead), "new.txt", "done")
+	runs := f.watchRuns(t, &web.WatchActionRunsRequest{RepositoryId: f.repositoryID})
+	f.writeArguments(t, start, "merge-args", map[string]any{"project_id": project})
+	f.work.succeeded(t, start, "merge")
+	run := runs.wait(t, "a Studio dispatch", func(r *web.ActionRun) bool { return r.Path == file })
+	if end := runs.ended(t, run.Id); end.State != web.RunState_RUN_STATE_PASSED || end.Commit != sprintSevenGit(t, f.checkout, "rev-parse", "work") {
+		t.Fatal(end)
+	}
+	if log := f.stepLog(t, run.Id, 0, 0); !strings.Contains(log, "local repository_dispatch studio:merge_finished") {
+		t.Fatal(log)
+	}
+	if len(runs.watch.all()) != 1 {
+		t.Fatal("duplicate dispatch")
+	}
+	update("save_triggers", true)
+	if got := scan(); len(got.Inventory.ActionTriggers)+len(got.ApprovedTriggers) != 0 {
+		t.Fatal(got)
+	}
+	if data, err := os.ReadFile(filepath.Join(f.checkout, file)); err != nil || string(data) != body {
+		t.Fatal("workflow changed", err)
+	}
+}

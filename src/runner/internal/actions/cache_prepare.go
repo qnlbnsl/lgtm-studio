@@ -48,6 +48,11 @@ func (c *run) prefillActionCache(workflow *Workflow, dest string) bool {
 		enqueue(actionUses(mapValue(jobs.Content[i], "steps")))
 	}
 
+	fetch := r.fetchAction
+	// Studio events may reuse cached actions, but never contact GitHub.
+	if c.request.GetEventName() == "repository_dispatch" {
+		fetch = func(context.Context, string, actionRef) error { return os.ErrNotExist }
+	}
 	cache := actionCache{root: filepath.Join(r.opts.StateDir, actionCacheFolder), limit: actionCacheLimit}
 	aliases := make(map[string]bool)
 	for i := 0; i < len(pending) && ctx.Err() == nil; i++ {
@@ -69,7 +74,7 @@ func (c *run) prefillActionCache(workflow *Workflow, dest string) bool {
 			continue
 		}
 		aliases[alias] = false
-		if err := cache.copy(ctx, ref, c.scratch, path, r.fetchAction); err != nil {
+		if err := cache.copy(ctx, ref, c.scratch, path, fetch); err != nil {
 			r.logger.Debug("action_cache_prefill_failed", "action", uses, "message", err.Error())
 		}
 		if !fileExists(path) {

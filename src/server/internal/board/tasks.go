@@ -1531,6 +1531,11 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		}
 	}
 	if req.GetOutcome() == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
+		if b.OnTaskCompleted != nil {
+			if err := b.OnTaskCompleted(ctx, tx, task.ID, req.GetCommit()); err != nil {
+				return nil, err
+			}
+		}
 		if err := recordTaskProperties(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}

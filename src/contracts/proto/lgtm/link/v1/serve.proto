@@ -1309,6 +1309,9 @@ message RepositoryScan {
 
 // CommitSetup is limited to the versioned Studio document.
 message CommitSetup {
+  repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+  // A trigger-only edit requires this clean main branch and preserves the rest of the setup.
+  string trigger_branch = 131;
   string head = 1;
   string summary = 2;
   GitIdentity identity = 3;

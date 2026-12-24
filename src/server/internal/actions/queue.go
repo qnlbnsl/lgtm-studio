@@ -105,12 +105,12 @@ func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string) err
 		return err
 	}
 	var r runRecord
-	var folderID, eventName, repositoryName, remote, digest string
+	var folderID, eventName, repositoryName, remote, digest, subscription string
 	var payload []byte
 	var attempt int16
 	err := tx.QueryRow(ctx, `
 SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch,
-    r.event_name, r.event_payload, r.attempt, r.workflow_sha256,
+    r.event_name, r.event_payload, r.attempt, r.workflow_sha256, r.subscription_id,
     coalesce((SELECT f.id FROM repository_folders f WHERE f.repository_id = r.repository_id AND f.machine_id = r.machine_id
         ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), ''),
     coalesce((SELECT name FROM repositories WHERE id = r.repository_id), ''),
@@ -122,7 +122,7 @@ WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
       AND older.state <= 2 AND (older.created_at, older.id) < (r.created_at, r.id)))
 ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch,
-		&eventName, &payload, &attempt, &digest, &folderID, &repositoryName, &remote)
+		&eventName, &payload, &attempt, &digest, &subscription, &folderID, &repositoryName, &remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -137,6 +137,16 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 	if err != nil {
 		return err
 	}
+	var setupObject string
+	if ok && subscription != "" {
+		err := tx.QueryRow(ctx, "SELECT setup_object FROM studio_action_triggers WHERE id=$1", subscription).Scan(&setupObject)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if setupObject == "" {
+			return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, "The Studio trigger was withdrawn.", nil)
+		}
+	}
 	if !ok {
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, errApproval.Error(), nil)
 	}
@@ -146,7 +156,7 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 		return err
 	}
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
-		RunId: r.id, WorkflowSha256: digest, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
+		RunId: r.id, WorkflowSha256: digest, StudioSetupObject: setupObject, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
 		EventName: eventName, EventPayload: payload, FolderId: folderID, Attempt: uint32(attempt),
 		Repository: runRepository(repositoryName, remote), FolderTarget: target,
 	}}}, commandLife)
@@ -588,13 +598,15 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, projectID, where.branch).Scan(&last)
 
 // triggers are the events of an action file that LGTM Studio follows.
 type triggers struct {
-	push, pullRequest *branchFilter
-	pullRequestTypes  []string
-	workflowRuns      []string
-	workflowRunTypes  []string
-	workflowRunFilter *branchFilter
-	schedules         []cronSpec
-	dispatch          bool
+	push, pullRequest  *branchFilter
+	pullRequestTypes   []string
+	workflowRuns       []string
+	workflowRunTypes   []string
+	workflowRunFilter  *branchFilter
+	schedules          []cronSpec
+	dispatch           bool
+	repositoryDispatch bool
+	repositoryTypes    []string
 }
 
 // parseTriggers reads the lines under `on:` of an action file: an event name, a list of names, or
@@ -645,9 +657,28 @@ func (tr *triggers) add(event string, filters *yaml.Node) {
 				}
 			}
 		}
+	case "repository_dispatch":
+		tr.repositoryDispatch = true
+		tr.repositoryTypes = triggerItems(triggerField(filters, "types"))
 	case "workflow_dispatch":
 		tr.dispatch = true
 	}
+}
+
+// A declaration alone supplies no dispatch type. Unsupported listeners on
+// a mixed workflow do not prevent a separate, supported manual run.
+func manualAvailable(options workflowOptions, lines []string) bool {
+	tr := parseTriggers(lines)
+	hasManual := tr.dispatch || tr.push != nil || tr.pullRequest != nil || len(tr.schedules) > 0
+	if options.ManualEvent == "repository_dispatch" || tr.repositoryDispatch && !hasManual {
+		return false
+	}
+	for _, key := range options.Unsupported {
+		if !strings.HasPrefix(key, "on.") || !hasManual {
+			return false
+		}
+	}
+	return true
 }
 
 // triggerField returns a field directly under an event.

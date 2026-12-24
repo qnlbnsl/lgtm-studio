@@ -156,6 +156,13 @@ export declare const ListActionsResponseSchema: GenMessage<ListActionsResponse>;
  */
 export declare type ActionFile = Message<"lgtm.v1.ActionFile"> & {
   /**
+   * A mixed file may support a manual run even when some triggers are unsupported.
+   *
+   * @generated from field: bool manual_unavailable = 130;
+   */
+  manualUnavailable: boolean;
+
+  /**
    * The file relative to the checkout's root.
    *
    * @generated from field: string path = 1;

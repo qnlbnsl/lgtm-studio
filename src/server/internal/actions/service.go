@@ -301,7 +301,7 @@ func (p *Part) head(ctx context.Context, where target) (string, error) {
 
 // publicFile copies an action file of the link into the website's.
 func publicFile(file *linkv1.ActionFile) *lgtmv1.ActionFile {
-	out := &lgtmv1.ActionFile{Path: file.GetPath(), Name: file.GetName(), TriggerLines: file.GetTriggerLines(),
+	out := &lgtmv1.ActionFile{ManualUnavailable: !manualAvailable(fileOptions(file), file.GetTriggerLines()), Path: file.GetPath(), Name: file.GetName(), TriggerLines: file.GetTriggerLines(),
 		Unsupported: file.GetUnsupported(), WorkflowSha256: file.GetWorkflowSha256()}
 	for _, input := range file.GetDispatchInputs() {
 		out.DispatchInputs = append(out.DispatchInputs, &lgtmv1.DispatchInput{
@@ -507,7 +507,7 @@ FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND NOT p.d
 	if err != nil {
 		return nil, err
 	}
-	if len(file.options.Unsupported) != 0 {
+	if len(file.options.Unsupported) != 0 && !manualAvailable(file.options, file.triggerLines) {
 		return nil, &notRunHere{unsupported: file.options.Unsupported}
 	}
 	inputs, err := dispatchValues(req.GetInputs(), file.options)

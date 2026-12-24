@@ -77,6 +77,11 @@ func (r *Reviews) RecordImportRound(ctx context.Context, tx *store.Tx, in board.
 	if err != nil {
 		return "", err
 	}
+	if r.work != nil && r.work.OnTaskCompleted != nil {
+		if err := r.work.OnTaskCompleted(ctx, tx, task, ""); err != nil {
+			return "", err
+		}
+	}
 	for _, f := range in.Findings {
 		f.Statement = "E" + strconv.Itoa(in.Statement)
 	}
@@ -126,6 +131,11 @@ func (r *Reviews) RecordImportRound(ctx context.Context, tx *store.Tx, in board.
 	}
 	if err := setState(ctx, tx, &s, state); err != nil {
 		return "", err
+	}
+	if r.OnReviewFinished != nil {
+		if err := r.OnReviewFinished(ctx, tx, s.ProjectID, s.ID, round); err != nil {
+			return "", err
+		}
 	}
 	if r.roundClosed != nil {
 		if err := r.roundClosed(ctx, tx, s.ID); err != nil {

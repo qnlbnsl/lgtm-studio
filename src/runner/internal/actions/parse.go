@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -254,6 +255,14 @@ func Parse(relative string, data []byte) *Workflow {
 		file.TriggerLines = triggerLines(data, key, on)
 		w.Event = firstEvent(on)
 		file.ManualEvent = w.Event
+		if !slices.Contains(runEvents, w.Event) || w.Event == "repository_dispatch" {
+			for _, event := range runEvents {
+				if declaresEvent(on, event) {
+					file.ManualEvent = event
+					break
+				}
+			}
+		}
 		if declaresEvent(on, "workflow_dispatch") {
 			file.ManualEvent = "workflow_dispatch"
 			inputs := mapValue(mapValue(on, "workflow_dispatch"), "inputs")
@@ -698,18 +707,12 @@ func scalarValue(node *yaml.Node) string {
 }
 
 // runEvents are the triggers that a run on the machine has a local context for.
-var runEvents = []string{"push", "pull_request", "schedule", "workflow_dispatch"}
+var runEvents = []string{"push", "pull_request", "schedule", "workflow_dispatch", "repository_dispatch"}
 
-// unsupportedTriggers returns each trigger of a file that names none of runEvents, such as a file
-// that only listens to workflow_run. A file with one trigger that runs here returns none.
+// Report each incompatible event, even on a mixed workflow.
 func unsupportedTriggers(on *yaml.Node) []string {
 	if on == nil {
 		return nil
-	}
-	for _, event := range runEvents {
-		if declaresEvent(on, event) {
-			return nil
-		}
 	}
 	var out []string
 	switch on.Kind {
@@ -726,7 +729,7 @@ func unsupportedTriggers(on *yaml.Node) []string {
 	}
 	kept := out[:0]
 	for _, event := range out {
-		if event != "" {
+		if event != "" && !slices.Contains(runEvents, event) {
 			kept = append(kept, event)
 		}
 	}

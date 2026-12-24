@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -671,8 +672,19 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if workflow.root == nil || len(workflow.Jobs) == 0 {
 		return errored(reasonNotWorkflow)
 	}
-	if events := unsupportedTriggers(mapValue(workflow.root.Content[0], "on")); len(events) > 0 {
-		return errored("The action requires the unsupported trigger " + events[0] + ".")
+
+	if c.request.GetEventName() == "repository_dispatch" {
+		// The task commit may be on a feature branch. Only the reviewed
+		// main branch can supply the trigger, even after a queued delivery.
+		blob, err := r.gitIn(r.ctx, c.main, "--no-replace-objects", "rev-parse", "--verify", "refs/heads/"+c.branch+":.lgtm/studio.json")
+		if err != nil || !ValidCommit(c.request.GetStudioSetupObject()) || strings.TrimSpace(string(blob)) != c.request.GetStudioSetupObject() {
+			return errored("The Studio trigger setup changed. Review the main branch in Actions.")
+		}
+	} else {
+		on := mapValue(workflow.root.Content[0], "on")
+		if events := unsupportedTriggers(on); len(events) > 0 && !slices.Contains(runEvents, workflow.File.GetManualEvent()) {
+			return errored("The action requires the unsupported trigger " + events[0] + ".")
+		}
 	}
 	event, payload, eventArgs, err := c.event(workflow)
 	if err != nil {
@@ -701,7 +713,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	none := filepath.Join(c.scratch, "none")
 	secrets := filepath.Join(c.scratch, "secrets")
 	token := ""
-	if r.opts.Token != nil && c.request.GetFolderId() != "" {
+	if event != "repository_dispatch" && r.opts.Token != nil && c.request.GetFolderId() != "" {
 		ctx, cancel := context.WithTimeout(r.ctx, 15*time.Second)
 		if found, err := r.opts.Token(ctx, c.request.GetFolderId()); err == nil && !strings.ContainsAny(found, "\n\r\x00") {
 			token = found
@@ -739,7 +751,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 		"--artifact-server-path", artifacts, "--artifact-server-addr", artifactAddress, "--artifact-server-port", port,
 		"--no-cache-server", "--concurrent-jobs", "1",
 		"--secret-file", secrets, "--env-file", none, "--var-file", none, "--input-file", none}
-	if usePrefilledCache {
+	if usePrefilledCache || event == "repository_dispatch" {
 		args = append(args, "--action-offline-mode")
 	}
 	args = append(args, eventArgs...)

@@ -16,7 +16,8 @@ const actionRun = "0190a000-0000-7000-8000-0000000000c3"
 func TestActionCommandsKeepTheirFields(t *testing.T) {
 	t.Parallel()
 	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "/work/trees/lead", Commit: strings.Repeat("a", 40),
-		File: ".github/workflows/ci.yml", WorkflowSha256: strings.Repeat("b", 64), Branch: "lgtm/shop"}
+		File: ".github/workflows/ci.yml", WorkflowSha256: strings.Repeat("b", 64), Branch: "lgtm/shop",
+		EventName: "repository_dispatch", StudioSetupObject: strings.Repeat("c", 40)}
 	kind, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: run}})
 	if err != nil || kind != string(CommandRunAction) || !proto.Equal(clean.GetRunAction(), run) {
 		t.Fatalf("RunAction gave %q, %v, %v.", kind, clean, err)
@@ -27,6 +28,9 @@ func TestActionCommandsKeepTheirFields(t *testing.T) {
 	}
 	for name, bad := range map[string]func(*linkv1.RunAction){
 		"missing approval": func(r *linkv1.RunAction) { r.WorkflowSha256 = "" },
+		"missing setup":    func(r *linkv1.RunAction) { r.StudioSetupObject = "" },
+		"invalid setup":    func(r *linkv1.RunAction) { r.StudioSetupObject = "abc" },
+		"setup on push":    func(r *linkv1.RunAction) { r.EventName = "push" },
 		"short commit":     func(r *linkv1.RunAction) { r.Commit = "abc" },
 		"relative path":    func(r *linkv1.RunAction) { r.CheckoutPath = "trees/lead" },
 		"absolute file":    func(r *linkv1.RunAction) { r.File = "/etc/ci.yml" },

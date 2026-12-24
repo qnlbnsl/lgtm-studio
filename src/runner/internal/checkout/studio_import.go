@@ -17,6 +17,7 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 	"google.golang.org/protobuf/proto"
 )
@@ -26,6 +27,8 @@ const importBranch = "lgtm-studio-import"
 
 // Portable data, never a command, an account, a server address or a machine ID.
 type setupDocument struct {
+	ActionTriggers []*web.StudioActionTrigger `json:"actionTriggers,omitempty"`
+
 	Objects  map[string]string `json:"objects,omitempty"`
 	Deferred []string          `json:"deferred,omitempty"`
 	Index    json.RawMessage   `json:"assets,omitempty"`
@@ -37,7 +40,7 @@ type setupDocument struct {
 }
 
 func validSetup(d setupDocument) bool {
-	if len(d.Deferred) > 6 || len(d.Index) > 384<<10 {
+	if !studioevents.Valid(d.ActionTriggers) || len(d.Deferred) > 6 || len(d.Index) > 384<<10 {
 		return false
 	}
 	for _, part := range d.Deferred {
@@ -87,14 +90,14 @@ func (c *Checkout) ImportTestDefinition(ctx context.Context, head string) *strin
 // Do not read local credentials, arbitrary JSON, or an untracked replacement.
 // View only a bounded document from the selected commit.
 func (c *Checkout) readSetup(ctx context.Context, inv *web.RepositoryInventory) {
-	inv.SetupRead = c.readCommittedSetup(ctx, inv)
+	inv.SetupRead = c.readCommittedSetup(ctx, inv, new(setupDocument))
 	// Older servers only understand Invalid. Never offer a new import on a
 	// failed or unsupported read during a rolling upgrade.
 	inv.Invalid = inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID &&
 		inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING
 }
 
-func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryInventory) web.RepositorySetupRead {
+func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryInventory, doc *setupDocument) web.RepositorySetupRead {
 	const (
 		unreadable = web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE
 		invalid    = web.RepositorySetupRead_REPOSITORY_SETUP_READ_INVALID
@@ -150,6 +153,8 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 	if decoder.Decode(&d) != nil || !validSetup(d) {
 		return invalid
 	}
+	*doc = d
+	inv.ActionTriggers, inv.SetupObject = d.ActionTriggers, tree
 	inv.Summary, inv.Source, inv.Design, inv.Screens = d.Summary, d.Source, d.Design, d.Screens
 	if !c.verifyMemory(ctx, inv, d) {
 		return invalid
@@ -161,13 +166,14 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 	if req.LocalTargetBranch != "" || req.LocalImportCommit != "" {
 		return c.advanceLocalImport(ctx, req)
 	}
-	d := setupDocument{Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
+	edit := req.TriggerBranch != ""
+	d := setupDocument{ActionTriggers: req.ActionTriggers, Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
 	// A manual setup targets the main checkout. An automatic one must
 	// name a worktree branch. Apply the same no-symlink rule to both.
 	guard := *c
 	guard.ReadOnly = true
 	automatic := req.ImportBranch != ""
-	if automatic == c.ReadOnly || !validSetup(d) || guard.writableAt(setupPath) != nil {
+	if automatic == c.ReadOnly || edit && automatic || !edit && !validSetup(d) || guard.writableAt(setupPath) != nil {
 		return nil, readOnly()
 	}
 	release, ok := c.BeginGitRemote()
@@ -175,19 +181,41 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		return nil, gitFailed()
 	}
 	defer release()
-	if automatic {
+	if automatic || edit {
+		branch := req.ImportBranch
+		if edit {
+			branch = req.TriggerBranch
+		}
 		status, err := c.Status(ctx, &link.GitStatus{})
 		if err != nil {
 			return nil, err
 		}
-		if status.GetBranch() != req.ImportBranch || status.Truncated || len(status.Changes) != 0 {
+		if status.GetBranch() != branch || status.Truncated || len(status.Changes) != 0 {
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The import branch changed. Scan again.")
 		}
 	}
 	if head, ok := c.resolveCommit(ctx, "HEAD"); !ok || head != req.Head {
 		return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The checkout changed. Scan again.")
 	}
-	for _, file := range append(slices.Clone(d.Screens), d.Design) {
+	if automatic && req.PreviousSetupSource != "" && len(d.ActionTriggers) == 0 {
+		prior := &web.RepositoryInventory{Head: req.Head}
+		c.readSetup(ctx, prior)
+		if prior.Invalid || prior.Source != req.PreviousSetupSource {
+			return nil, readOnly()
+		}
+		d.ActionTriggers = prior.ActionTriggers
+	}
+	if edit {
+		prior := &web.RepositoryInventory{Head: req.Head}
+		if c.readCommittedSetup(ctx, prior, &d) != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID {
+			return nil, readOnly()
+		}
+		d.ActionTriggers = req.ActionTriggers
+		if !validSetup(d) {
+			return nil, readOnly()
+		}
+	}
+	for _, file := range append(slices.Clone(req.Screens), req.Design) {
 		if file == "" {
 			continue
 		}
@@ -231,10 +259,10 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		}
 	}
 	// An import may upgrade its own committed basic document only in a clean worktree.
-	if automatic && importdestination.IsLocalBranch(req.ImportBranch) {
+	if edit || automatic && importdestination.IsLocalBranch(req.ImportBranch) {
 		prior := &web.RepositoryInventory{Head: req.Head}
 		c.readSetup(ctx, prior)
-		if req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource && prior.Summary != "" && !prior.Invalid {
+		if (edit || req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource) && prior.Summary != "" && !prior.Invalid {
 			// Git status can miss an assume-unchanged entry. Check the actual
 			// file against the selected commit before replacing it atomically.
 			info, err := c.root.Lstat(setupPath)
@@ -318,6 +346,7 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 		inv.Upstream = &web.GitUpstream{Remote: u.Remote, Ref: u.Ref}
 	}
 	c.readSetup(ctx, inv)
+	c.studioWorkflows(ctx, inv)
 	inv.IsolatedSetup = true
 	inv.TargetedImport = true
 	remotes, remoteErr := c.gitRead(ctx, "remote")

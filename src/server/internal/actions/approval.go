@@ -59,6 +59,9 @@ func (p *Part) SetActionApproval(ctx context.Context, req *connect.Request[webv1
 				if file.options.WorkflowSHA256 != digest {
 					return nil, errChanged
 				}
+				if _, err = tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE repository_id=$1 AND path=$2 AND workflow_sha256<>$3", where.repositoryID, path, digest); err != nil {
+					return nil, err
+				}
 				_, err = tx.Exec(ctx, `INSERT INTO action_approvals (repository_id, path, workflow_sha256)
                     VALUES ($1, $2, $3) ON CONFLICT (repository_id, path) DO UPDATE
                     SET workflow_sha256 = EXCLUDED.workflow_sha256`, where.repositoryID, path, digest)
@@ -128,6 +131,7 @@ func CheckCommandWorkflow(ctx context.Context, tx *store.Tx, machineID string, c
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM action_runs r JOIN action_approvals a
         ON a.repository_id = r.repository_id AND a.path = r.path AND a.workflow_sha256 = r.workflow_sha256
         WHERE r.id = $1 AND r.machine_id = $2 AND r.path = $3 AND r.workflow_sha256 = $4
+        AND (r.subscription_id='' OR EXISTS(SELECT 1 FROM studio_action_triggers WHERE id=r.subscription_id))
         AND r.commit = $5 AND r.sent AND NOT r.cancel_sent AND r.state <= 2 FOR UPDATE)`,
 		command.GetRunId(), machineID, command.GetFile(), command.GetWorkflowSha256(), command.GetCommit()).Scan(&ok)
 	return ok, err

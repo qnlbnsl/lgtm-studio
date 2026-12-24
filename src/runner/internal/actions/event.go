@@ -5,11 +5,14 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 )
 
 const artifactAddress = "127.0.0.1"
@@ -33,7 +36,7 @@ func (c *run) event(workflow *Workflow) (string, []byte, []string, error) {
 	}
 	// Only these events have a local execution context.
 	switch event {
-	case "push", "pull_request", "schedule", "workflow_dispatch":
+	case "push", "pull_request", "schedule", "workflow_dispatch", "repository_dispatch":
 	default:
 		return "", nil, nil, errors.New("unsupported action event")
 	}
@@ -54,6 +57,13 @@ func (c *run) event(workflow *Workflow) (string, []byte, []string, error) {
 	}
 	var args []string
 	switch event {
+	case "repository_dispatch":
+		action, _ := payload["action"].(string)
+		if c.request.GetEventName() != event || !studioevents.Known(action) {
+			return "", nil, nil, errors.New("missing or unknown Studio event")
+		}
+		payload = map[string]any{"action": action, "ref": ref}
+		prepareStudioDispatch(workflow.root.Content[0])
 	case "push":
 		payload["after"], payload["deleted"] = c.commit, false
 		if _, ok := payload["before"]; !ok {
@@ -163,4 +173,54 @@ func validDispatchInput(spec *yaml.Node, value any) bool {
 		_, ok := value.(string)
 		return ok
 	}
+}
+
+// The file has already passed the digest check. Only act's private copy
+// gets the extra event. Leave job and step conditions for act to evaluate.
+func prepareStudioDispatch(root *yaml.Node) {
+	setValue(root, "on", scalar("repository_dispatch"))
+	jobs := mapValue(root, "jobs")
+	if jobs == nil {
+		return
+	}
+	for i := 1; i < len(jobs.Content); i += 2 {
+		job := jobs.Content[i]
+		inherited := missingStudioInput(mapValue(root, "env")) || missingStudioInput(mapValue(job, "env"))
+		steps := mapValue(job, "steps")
+		if steps == nil {
+			continue
+		}
+		for _, step := range steps.Content {
+			if step.Kind != yaml.MappingNode {
+				continue
+			}
+			for _, key := range []string{"run", "with", "env", "working-directory"} {
+				if inherited || missingStudioInput(mapValue(step, key)) {
+					for _, k := range []string{"uses", "with", "env", "working-directory", "shell"} {
+						removeKey(step, k)
+					}
+					setValue(step, "run", scalar("echo 'Missing action input. Studio dispatch has no pull request, client payload or workflow inputs.' >&2\nexit 1"))
+					break
+				}
+			}
+		}
+	}
+}
+
+var indexKey = regexp.MustCompile(`\[\s*'([a-zA-Z_]+)'\s*\]`)
+var absentInput = regexp.MustCompile(`(?is)\$\{\{[^}]*\b(github\s*\.\s*(event\s*\.\s*(pull_request|number|inputs|client_payload)|head_ref|base_ref)|inputs\s*[.\[])`)
+
+func missingStudioInput(node *yaml.Node) bool {
+	if node == nil {
+		return false
+	}
+	if node.Kind == yaml.ScalarNode {
+		return absentInput.MatchString(indexKey.ReplaceAllString(node.Value, ".$1"))
+	}
+	for _, child := range node.Content {
+		if missingStudioInput(child) {
+			return true
+		}
+	}
+	return false
 }

@@ -544,6 +544,11 @@ UPDATE project_merges SET state = 'merged', approved = false, merge_commit = $2,
 WHERE project_id = $1`, id, commit, raw, localSync); err != nil {
 		return err
 	}
+	if s.OnMergeFinished != nil {
+		if err := s.OnMergeFinished(ctx, tx, id, commit); err != nil {
+			return err
+		}
+	}
 	if s.mergeTests != nil {
 		if err := s.mergeTests.RecordBaseMerge(ctx, tx, id, done); err != nil {
 			return err

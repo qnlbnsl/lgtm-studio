@@ -93,6 +93,9 @@ func actionContext(run newRun, options workflowOptions) workflowContext {
 	ref := "refs/heads/" + run.where.branch
 	payload := map[string]any{"ref": ref}
 	inputs := make(map[string]any)
+	if eventName == "repository_dispatch" {
+		payload["action"] = run.studioEvent
+	}
 	if eventName == "workflow_dispatch" {
 		if json.Unmarshal(options.DispatchDefaults, &inputs) != nil || inputs == nil {
 			inputs = make(map[string]any)
@@ -290,6 +293,9 @@ func refuseInputs(format string, args ...any) error {
 // options and a missing required input without a default are refused. A file that is not started by
 // hand as workflow_dispatch takes no inputs.
 func dispatchValues(given map[string]*structpb.Value, options workflowOptions) (map[string]any, error) {
+	if options.ManualEvent == "repository_dispatch" {
+		return nil, refuseInputs("A local repository dispatch requires an approved Studio event.")
+	}
 	if options.ManualEvent != "workflow_dispatch" {
 		if len(given) != 0 {
 			return nil, refuseInputs("The action takes no inputs, because it does not start with workflow_dispatch.")
@@ -427,9 +433,9 @@ FROM action_runs r WHERE r.id = $1`, run.id).Scan(&name, &attempt, &superseded);
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt, retry_of, workflow_sha256)
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt, retry_of, workflow_sha256,subscription_id)
 SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id, workflow_sha256
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id, workflow_sha256,subscription_id
 FROM action_runs WHERE id = $1`, run.id, id); err != nil {
 		return err
 	}

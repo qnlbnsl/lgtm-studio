@@ -899,7 +899,27 @@ enum RepositorySetupRead {
 }
 
 // A bounded, data-only view of the selected checkout.
+// Only this pair travels in the portable setup. Approval belongs to the installation.
+message StudioActionTrigger {
+  string event = 1;
+  string workflow = 2;
+}
+
+message StudioTriggerApproval {
+  StudioActionTrigger trigger = 1;
+  string revision = 2;
+}
+
+message StudioWorkflow {
+  string path = 1;
+  // Present for mapped workflows whose committed bytes could be read.
+  string workflow_sha256 = 2;
+}
+
 message RepositoryInventory {
+  repeated StudioActionTrigger action_triggers = 130;
+  repeated StudioWorkflow studio_workflows = 131;
+  string setup_object = 132;
   string head = 1;
   string branch = 2;
   GitUpstream upstream = 3;
@@ -954,6 +974,8 @@ message ImportLeadChoice {
 
 // Empty action scans. All changes including start_import require an owner request key.
 message RepositorySetupRequest {
+  // The reviewed list for import or save_triggers, or one pair to approve or withdraw.
+  repeated StudioActionTrigger action_triggers = 130;
   CheckoutRef checkout = 1;
   string action = 2;
   string head = 3;
@@ -979,6 +1001,8 @@ message RepositorySetupRequest {
 
 // The state follows a repository across reconnects.
 message RepositorySetupResponse {
+  repeated StudioTriggerApproval approved_triggers = 130;
+  bool main_checkout = 131;
   RepositoryInventory inventory = 1;
   string state = 2;
   string summary = 3;

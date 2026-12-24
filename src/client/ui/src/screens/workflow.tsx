@@ -19,6 +19,8 @@ import * as checkouts from '../server/checkouts';
 import { captureSession, projectRecord, reason } from '../server/sync';
 import { failure as settingsFailure, projectSettings, setProjectSettings, type ProjectSettings } from '../server/settings';
 import { duration as testDuration, testsOffered, useRunTimes } from '../server/tests';
+import { StudioTriggers } from './studio-triggers';
+import { useInventory } from './repository-import';
 import { ServerActions } from './tests';
 import { CodeEditor } from '../editor';
 import { WorkLabel } from '../work-label';
@@ -133,6 +135,8 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   const { runs, ready } = actions.useActionRuns(scope, place);
   const [revision, refresh] = useState(0);
   const { files, error } = useActionFiles(place, revision);
+  const [triggers, showTriggers] = useState(false);
+  const scan = useInventory(triggers ? folderId ?? '' : '', true, String(revision));
   const [starting, setStarting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [withdrawing, setWithdrawing] = useState<actions.ActionFile>();
@@ -163,7 +167,7 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
     to: href(base + '/actions?' + new URLSearchParams(chosen ? { action: chosen, run: original.id } : { run: original.id })),
     name: original.name || name(original.path),
   };
-  const canRun = (f: actions.ActionFile) => f.approved && !!f.workflowSha256 && f.unsupported.length === 0;
+  const canRun = (f: actions.ActionFile) => f.approved && !!f.workflowSha256 && !f.manualUnavailable;
   const runnable = (files ?? []).filter(canRun);
   const tab = path && (route.query.get('tab') ?? (rid ? 'runs' : file && !file.approved ? 'file' : runsOf(path).length ? 'runs' : 'file'));
   const start = async (f: actions.ActionFile, values?: DispatchValues) => {
@@ -250,6 +254,9 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
       <span class="muted num">{tx('action_runs.approval.approved_count', { approved: approved.length, total })}</span>
     </div>}
     <ul class="ac-top">
+      {folderId && <li><button type="button" onClick={() => showTriggers(true)}>
+        <Icon name="play" size={14} /><span class="what"><b>{tx('triggers.title')}</b></span>
+      </button></li>}
       <li><button type="button" aria-current={!path && !testsView ? 'true' : undefined} onClick={() => show({ view: 'runs' })}>
         <Icon name="history" size={14} /><span class="what"><b>{tx('action_runs.all_runs')}</b></span><span class="muted num">{runs.length}</span>
       </button></li>
@@ -304,6 +311,11 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   return <div class="ac-c" data-main>
     {list}
     {pane}
+    {triggers && folderId && <Dialog title={tx('triggers.title')} onClose={() => showTriggers(false)}>
+      {scan.loading && <p role="status">{tx('triggers.reading')}</p>}
+      {scan.error && <p role="alert">{scan.error}</p>}
+      {scan.data && <StudioTriggers data={scan.data} folder={folderId} disabled={false} refresh={() => refresh(n => n + 1)} />}
+    </Dialog>}
     {dispatch && <DispatchDialog file={dispatch} pending={starting}
       close={() => { if (!starting) setDispatch(undefined); }}
       start={(values) => void start(dispatch, values)} />}

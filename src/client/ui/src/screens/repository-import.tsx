@@ -1,3 +1,4 @@
+import { StudioTriggers, type Mapping } from './studio-triggers';
 import { go, href } from '../lib';
 import { repositoryEntry } from './repository-entry';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -62,6 +63,7 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
   const inv = data?.inventory;
   const [busy, pending] = useState('');
   const [message, report] = useState('');
+  const [actionTriggers, stage] = useState<Mapping[]>([]);
   const [parts, changeParts] = useState<string[]>([]);
   const [summary, edit] = useState(data?.summary || '');
   const [design, choose] = useState(inv?.design || '');
@@ -100,7 +102,8 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
           mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
           ...(action === 'start_import' && inv.targetedImport && inv.summary && { importParts: parts }),
           expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
-          ...(action === 'commit' && { summary, design, screens }) }, options);
+          ...(action === 'commit' && { summary, design, screens, actionTriggers }),
+          ...(action === 'start_import' && !inv.summary && { actionTriggers }) }, options);
         if (result.activeImportProjectId && scope.isCurrent()) {
           refresh();
           go('/p/' + result.activeImportProjectId + '/center');
@@ -121,6 +124,8 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
     <p>{inv.files} source files · {inv.components.length} components · {inv.designs.length} {inv.designs.length === 1 ? 'design' : 'designs'} · {inv.mockups.length} possible screens</p>
     {!!inv.settings.length && <p>{inv.settings.join(' · ')}</p>}
     {machine && running && <p>{machine} stays online until the import finishes.</p>}
+    {inv.summary ? <StudioTriggers data={data} disabled={disabled || committed} folder={folder} refresh={refresh} />
+      : <StudioTriggers data={data} disabled={disabled} stage={stage} />}
     {ready ? <p style="white-space:pre-wrap">{data.summary}</p>
       : committed ? <>
         <p>Commit {data.commit.slice(0, 8)} contains the reviewed .lgtm/studio.json. Other machines can restore it once they pull the commit.</p>
@@ -140,7 +145,6 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
           </select></label>}
           {!!inv.mockups.length && <details><summary>Sample screens ({screens.length})</summary>{inv.mockups.map(name =>
             <label><input type="checkbox" checked={screens.includes(name)} onChange={e => select(e.currentTarget.checked ? [...screens, name] : screens.filter(x => x !== name))} /> {name}</label>)}</details>}
-          <p>Only this summary, the selected paths and the source revision go into .lgtm/studio.json.</p>
           {button('Commit setup', 'commit', !summary.trim() || !inv.head)}
         </>}
     {inv.repositoryGuide && <details><summary>Repository guide</summary>

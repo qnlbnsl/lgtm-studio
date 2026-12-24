@@ -2288,10 +2288,91 @@ export declare const ImportPartEstimateSchema: GenMessage<ImportPartEstimate>;
 
 /**
  * A bounded, data-only view of the selected checkout.
+ * Only this pair travels in the portable setup. Approval belongs to the installation.
  *
+ * @generated from message lgtm.v1.StudioActionTrigger
+ */
+export declare type StudioActionTrigger = Message<"lgtm.v1.StudioActionTrigger"> & {
+  /**
+   * @generated from field: string event = 1;
+   */
+  event: string;
+
+  /**
+   * @generated from field: string workflow = 2;
+   */
+  workflow: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StudioActionTrigger.
+ * Use `create(StudioActionTriggerSchema)` to create a new message.
+ */
+export declare const StudioActionTriggerSchema: GenMessage<StudioActionTrigger>;
+
+/**
+ * @generated from message lgtm.v1.StudioTriggerApproval
+ */
+export declare type StudioTriggerApproval = Message<"lgtm.v1.StudioTriggerApproval"> & {
+  /**
+   * @generated from field: lgtm.v1.StudioActionTrigger trigger = 1;
+   */
+  trigger?: StudioActionTrigger | undefined;
+
+  /**
+   * @generated from field: string revision = 2;
+   */
+  revision: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StudioTriggerApproval.
+ * Use `create(StudioTriggerApprovalSchema)` to create a new message.
+ */
+export declare const StudioTriggerApprovalSchema: GenMessage<StudioTriggerApproval>;
+
+/**
+ * @generated from message lgtm.v1.StudioWorkflow
+ */
+export declare type StudioWorkflow = Message<"lgtm.v1.StudioWorkflow"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Present for mapped workflows whose committed bytes could be read.
+   *
+   * @generated from field: string workflow_sha256 = 2;
+   */
+  workflowSha256: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StudioWorkflow.
+ * Use `create(StudioWorkflowSchema)` to create a new message.
+ */
+export declare const StudioWorkflowSchema: GenMessage<StudioWorkflow>;
+
+/**
  * @generated from message lgtm.v1.RepositoryInventory
  */
 export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+   */
+  actionTriggers: StudioActionTrigger[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.StudioWorkflow studio_workflows = 131;
+   */
+  studioWorkflows: StudioWorkflow[];
+
+  /**
+   * @generated from field: string setup_object = 132;
+   */
+  setupObject: string;
+
   /**
    * @generated from field: string head = 1;
    */
@@ -2506,6 +2587,13 @@ export declare const ImportLeadChoiceSchema: GenMessage<ImportLeadChoice>;
  */
 export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupRequest"> & {
   /**
+   * The reviewed list for import or save_triggers, or one pair to approve or withdraw.
+   *
+   * @generated from field: repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+   */
+  actionTriggers: StudioActionTrigger[];
+
+  /**
    * @generated from field: lgtm.v1.CheckoutRef checkout = 1;
    */
   checkout?: CheckoutRef | undefined;
@@ -2595,6 +2683,16 @@ export declare const RepositorySetupRequestSchema: GenMessage<RepositorySetupReq
  * @generated from message lgtm.v1.RepositorySetupResponse
  */
 export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupResponse"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.StudioTriggerApproval approved_triggers = 130;
+   */
+  approvedTriggers: StudioTriggerApproval[];
+
+  /**
+   * @generated from field: bool main_checkout = 131;
+   */
+  mainCheckout: boolean;
+
   /**
    * @generated from field: lgtm.v1.RepositoryInventory inventory = 1;
    */

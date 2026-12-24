@@ -662,6 +662,11 @@ WHERE project_id = $1`, id, commit, localMerged); err != nil {
 		return err
 	}
 	if commit != nil {
+		if s.OnMergeFinished != nil {
+			if err := s.OnMergeFinished(ctx, tx, id, *commit); err != nil {
+				return err
+			}
+		}
 		if err := recordMergeCommit(ctx, tx, id, *commit); err != nil {
 			return err
 		}

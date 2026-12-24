@@ -106,6 +106,13 @@ export declare type RunAction = Message<"lgtm.link.v1.RunAction"> & {
    * @generated from field: string workflow_sha256 = 12;
    */
   workflowSha256: string;
+
+  /**
+   * Studio dispatches also require this setup blob on the approved branch.
+   *
+   * @generated from field: string studio_setup_object = 130;
+   */
+  studioSetupObject: string;
 };
 
 /**
