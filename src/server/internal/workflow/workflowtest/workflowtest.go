@@ -64,6 +64,17 @@ func Exec(t testing.TB, db *store.Store, query string, args ...any) {
 // agent is the lead of a project.
 func Caller(t testing.TB, db *store.Store, agentID string) {
 	t.Helper()
+	assign(t, db, agentID, "lead")
+}
+
+// Worker is Caller for the agent that a call names. Without a record it is a builder.
+func Worker(t testing.TB, db *store.Store, agentID string) {
+	t.Helper()
+	assign(t, db, agentID, "builder")
+}
+
+func assign(t testing.TB, db *store.Store, agentID, fallback string) {
+	t.Helper()
 	var assigned bool
 	if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		return tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM workflow_assignments WHERE agent_id = $1)", agentID).Scan(&assigned)
@@ -82,7 +93,7 @@ func Caller(t testing.TB, db *store.Store, agentID string) {
 		}
 		return value
 	}
-	role := read("lead", "SELECT coalesce(role, 'lead') FROM agents WHERE id = $1", agentID)
+	role := read(fallback, "SELECT coalesce(role, 'lead') FROM agents WHERE id = $1", agentID)
 	if read("false", "SELECT CASE WHEN architecture_chat THEN 'true' ELSE 'false' END FROM agents WHERE id = $1", agentID) == "true" {
 		role = "architecture"
 	}
