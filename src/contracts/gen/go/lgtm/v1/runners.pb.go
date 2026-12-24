@@ -2028,6 +2028,8 @@ func (*RevokeRunnerTokenResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{24}
 }
 
+// If all role switches are false or omitted, approval keeps the stored roles.
+// A newly joined runner defaults to Agents only.
 type ApproveRunnerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

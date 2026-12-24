@@ -34,7 +34,7 @@ const (
 	// KindPage is a page of an agent, such as a mockup. It ends a fixed time
 	// after it opens. A page that is open keeps working, because it needs no further request.
 	KindPage Kind = iota + 1
-	// KindPreview is a running product. An open socket or a renewal keeps it alive.
+	// KindPreview is a running product. Visible viewers renew it even with an open socket.
 	KindPreview
 )
 
@@ -136,6 +136,7 @@ type frame struct {
 	origin, address string
 	cancel          context.CancelFunc
 	kind            Kind
+	internal        bool
 	port            int
 	handler         http.Handler
 	server          *http.Server
@@ -226,7 +227,7 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		return Frame{}, err
 	}
 	f := &frame{
-		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind,
+		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind, internal: spec.Internal,
 		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))
@@ -526,7 +527,8 @@ func (f *frame) expired(now time.Time) bool {
 }
 
 func (f *frame) expiredLocked(now time.Time) bool {
-	return f.sockets == 0 && !now.Before(f.deadline)
+	// Only an internal review browser lacks the Studio renewal loop.
+	return (!f.internal || f.sockets == 0) && !now.Before(f.deadline)
 }
 
 // touch moves a preview frame's end after a request.

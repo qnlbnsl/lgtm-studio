@@ -186,4 +186,9 @@ func TestPreviewOnlyViteReload(t *testing.T) {
 	if _, err = f.previews.StartPreview(t.Context(), s1RepoKeyed(&web.StartPreviewRequest{Id: preview.Id})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("restart without Preview: %v", err)
 	}
+	restAChange(t, "restore preview", f.page.SetRunnerRoles, &web.SetRunnerRolesRequest{Id: id, RunsPreviews: true})
+	start()
+	watch.state(t, 15*time.Second, preview.Id, web.PreviewState_PREVIEW_STATE_RUNNING)
+	_, ws = open()
+	ws.Close()
 }

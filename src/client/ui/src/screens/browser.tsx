@@ -177,7 +177,7 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
           {SIZES.map((x) => <button key={x.id} type="button" aria-pressed={size.id === x.id} data-tip={x.w ? `${x.w} × ${x.h}` : undefined} onClick={() => show(cur.id, x.id)}>{x.label}</button>)}
         </div>
         <button type="button" class="icon-btn" aria-label={t('browser.browser_page.reload')} data-tip={t('browser.browser_page.reload')} onClick={() => setTurn(turn + 1)}><Icon name="refresh-cw" size={14} /></button>
-        {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={frame.url} target="_blank" rel="noopener noreferrer" aria-label={t('browser.browser_page.open_in_a_new_tab')} data-tip={t('browser.browser_page.open_in_a_new_tab')} data-tip-side="left">
+        {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={href(`${placePath(project)}/design/previews?show=${encodeURIComponent(cur.id)}`)} target="_blank" rel="noopener noreferrer" aria-label={t('browser.browser_page.open_in_a_new_tab')} data-tip={t('browser.browser_page.open_in_a_new_tab')} data-tip-side="left">
           <Icon name="external-link" size={14} />
         </a>}
         <button type="button" class="btn sm" onClick={stop}><Icon name="square" size={12} />{t('browser.browser_page.stop')}</button>

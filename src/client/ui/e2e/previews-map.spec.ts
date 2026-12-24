@@ -425,9 +425,18 @@ designTest('Previews starts a preview, shows it in a frame with its scripts, rel
   await page.getByRole('button', { name: 'Reload', ...exact }).click();
   await expect(frame).not.toHaveAttribute('src', first!);
   await expect.poll(() => site.server.callsOf('releasePreview').length).toBeGreaterThanOrEqual(1);
-  // The new tab opens the frame's address.
-  const second = await frame.getAttribute('src');
-  await expect(page.getByRole('link', { name: 'Open in a new tab', ...exact })).toHaveAttribute('href', second!);
+  // Each tab owns its renewal, even while the original tab is hidden.
+  const tabLink = page.getByRole('link', { name: 'Open in a new tab', ...exact });
+  await expect(tabLink).toHaveAttribute('href', /design\/previews\?show=pv-web/);
+  const popup = page.waitForEvent('popup');
+  await tabLink.click();
+  const other = await popup;
+  await expect(other.frameLocator('iframe.bw-frame').getByText('The script ran.', exact)).toBeVisible();
+  const count = site.server.callsOf('openPreview').length;
+  await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => site.server.callsOf('openPreview').length).toBeGreaterThan(count);
+  expect(site.server.callsOf('openPreview').at(-1)?.body.frameId).toBeTruthy();
+  await other.close();
   // Stop sends the request with a key.
   await page.getByRole('button', { name: 'Stop', ...exact }).click();
   await expect(page.getByText('Website is not running', exact)).toBeVisible();

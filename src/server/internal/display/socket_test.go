@@ -63,8 +63,11 @@ func TestPreviewSocketSurvivesIdleSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	for _, interval := range []time.Duration{6, 6, 15} {
+	for _, interval := range []time.Duration{6, 6, 6} {
 		c.add(interval * time.Minute)
+		if _, ok := l.RenewPreview(t.Context(), f.ID, ""); !ok {
+			t.Fatal("visible socket could not renew")
+		}
 		l.sweep()
 		if _, ok := l.Owner(f.ID); !ok {
 			t.Fatal("socket lost its frame during idle sweep")
@@ -74,5 +77,11 @@ func TestPreviewSocketSurvivesIdleSweep(t *testing.T) {
 		if websocket.Message.Send(ws, "edit") != nil || websocket.Message.Receive(ws, &got) != nil || got != "edit" {
 			t.Fatal("later edit was lost")
 		}
+	}
+	// A hidden viewer stops renewing even when the product keeps a socket open.
+	c.add(11 * time.Minute)
+	l.sweep()
+	if _, ok := l.Owner(f.ID); ok {
+		t.Fatal("a background socket held the display port")
 	}
 }
