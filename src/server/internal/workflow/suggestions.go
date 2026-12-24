@@ -423,21 +423,21 @@ func occurrences(text, phrase string) int {
 
 // addedText returns the text by which later instructions are known to have a suggestion: the
 // suggestion itself, or the part that the owner wrote instead of it. It is empty when the change only
-// took words out. Every argument is plain text.
+// took characters out. Every argument is plain text.
 func addedText(before, after, suggestion string) string {
 	if occurrences(after, suggestion) > occurrences(before, suggestion) {
 		return suggestion
 	}
-	old, words := strings.Fields(before), strings.Fields(after)
-	kept := 0
-	for _, word := range old {
-		if kept < len(words) && words[kept] == word {
-			kept++
+	left := []rune(after)
+	for _, r := range before {
+		if len(left) > 0 && left[0] == r {
+			left = left[1:]
 		}
 	}
-	if kept == len(words) {
+	if len(left) == 0 {
 		return ""
 	}
+	old, words := strings.Fields(before), strings.Fields(after)
 	start, end := 0, 0
 	for start < min(len(old), len(words)) && old[start] == words[start] {
 		start++

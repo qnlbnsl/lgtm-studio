@@ -513,6 +513,8 @@ func TestSuggestionThatTakesTextOut(t *testing.T) {
 	for what, after := range map[string]string{
 		"one sentence":        "Build well.\n\n- Be brief and polite.\n- Ask first.\n\nKeep the tests.",
 		"some words":          "Build well.\n\n- Be brief.\n- Ask first.\n\nKeep the tests. Never push.",
+		"a word before a dot": "Build well.\n\n- Be brief and polite.\n- Ask.\n\nKeep the tests. Never push.",
+		"only a full stop":    "Build well.\n\n- Be brief and polite.\n- Ask first\n\nKeep the tests. Never push.",
 		"two separate places": "Build well.\n\n- Ask first.\n\nKeep the tests.",
 		"everything":          "Go.",
 	} {
