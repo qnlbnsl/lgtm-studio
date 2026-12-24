@@ -34,9 +34,8 @@ import (
 type sandboxLaunch struct {
 	// GlobalChat uses only the verified runtime and this chat's managed sign-in.
 	GlobalChat bool `json:",omitempty"`
-	// ArchitectureTools lets a global chat reach the tool server of its start. Only the start of the
-	// dedicated Architecture agent sets it (decision of 2026-12-15). Every other global chat has no
-	// tool server and no tool socket.
+	// ArchitectureTools mounts the isolated tool socket for Architecture or
+	// starter chats. The ticket grants only the tools of the specific start.
 	ArchitectureTools bool `json:",omitempty"`
 	// ExternalCodex is the fixed checkout policy of a verified Seatbelt launch.
 	ExternalCodex  string `json:",omitempty"`
@@ -614,10 +613,8 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	return true
 }
 
-// validGlobalChatTools checks the tools of a global chat's launch for the guard. A global chat has
-// no tool server and no tool socket. The one exception is the dedicated Architecture agent: its
-// tool server is the runner program in the role tools, on the socket that its sandbox shows, and
-// its harness is one of the two that a global chat may use.
+// A global chat with a tool grant uses the runner program on the sandbox
+// socket and one of the two harnesses that support global chat.
 func validGlobalChatTools(launch adapterLaunch) bool {
 	box, tools := launch.Sandbox, launch.Tools
 	if !box.ArchitectureTools {

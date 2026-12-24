@@ -1069,7 +1069,7 @@ var boardTools = map[string]bool{
 var projectTools = map[string]bool{
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "restore_project": true, "delete_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
-	"propose_promotion": true, "set_read_up": true,
+	"propose_starter": true, "propose_promotion": true, "set_read_up": true,
 }
 
 // testTools are the two tools of test runs (stage 2, part 11), which a lead, a worker and the agent
@@ -1734,6 +1734,9 @@ func projectToolDefinitions(str func(string) map[string]any,
 		{"remove_plan_goal", object("Remove a line of your repository's plan.", map[string]any{
 			"goal_id": str("The identifier of the line."),
 		}, "goal_id")},
+		{"propose_starter", object("Propose the complete starter file list for the owner to review, including .gitignore. This writes no files. Maximum 24 files and 32768 bytes total.", map[string]any{
+			"files": map[string]any{"type": "array", "description": "All paths and their contents, including .gitignore.", "minItems": 1, "maxItems": 24, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"path": str("A relative path such as src/main.py"), "text": str("The complete text of this file")}, "required": []string{"path", "text"}}},
+		}, "files")},
 		{"propose_promotion", object("Only in a repository chat, ask the owner to turn this conversation into a project. "+
 			"The owner can edit the goal, accept it or decline it. The project starts only after approval.", map[string]any{
 			"goal": text(32768, "The complete proposed goal from this conversation, in at most 32,768 bytes."),

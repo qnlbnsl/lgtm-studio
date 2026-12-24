@@ -30,6 +30,7 @@ const (
 const (
 	ProfileProjectChat    = "project-chat"
 	ProfileRepositoryChat = "repository-chat"
+	ProfileStarterChat    = "starter-chat"
 	ProfileGlobalChat     = "global-chat"
 	ProfileArchitecture   = "architecture"
 )
@@ -146,13 +147,14 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 				of, _ := agentactions.Of(tool)
 				return of == agentactions.AgentsStart || of == agentactions.BoardPlan || of == agentactions.ProjectDefine
 			}), "propose_promotion")},
+		{Id: ProfileStarterChat, Name: "Repository starter", Purpose: "Proposes a complete starter file list for review", Label: "Builder", Prompt: roles.GlobalChatText, Tools: []string{"propose_starter"}},
 		{Id: ProfileGlobalChat, Name: "Global chat", Purpose: "Talks with the owner about anything", Label: "Builder", Prompt: roles.GlobalChatText},
 		{Id: ProfileArchitecture, Name: "Architecture agent", Purpose: "Writes and explains the architecture map", Label: "Builder", Prompt: roles.GlobalChatText, Tools: permissionTools(agentactions.MapPlan)},
 	}
 	for _, p := range list {
 		p.Permissions = append([]string{agentactions.RepositoryRead}, agentactions.Needs(p.Tools)...)
 		switch p.Id {
-		case "import-explorer", ProfileGlobalChat, ProfileArchitecture:
+		case "import-explorer", ProfileStarterChat, ProfileGlobalChat, ProfileArchitecture:
 		default:
 			if !slices.Contains(p.Permissions, agentactions.RepositoryWrite) {
 				p.Permissions = append(p.Permissions, agentactions.RepositoryWrite)

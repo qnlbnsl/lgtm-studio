@@ -464,3 +464,76 @@ func TestSQLiteWorkspaceRestart(t *testing.T) {
 		requireSignedIn(t, owner, f.cfg, false)
 	})
 }
+
+func TestSQLiteRepositoryCreation(t *testing.T) {
+	t.Parallel()
+	owner := appClient(t)
+	f := sqliteServices(t, filepath.Join(t.TempDir(), "creation.sqlite"), owner, fixturePassword)
+	signIn(t, owner, f.cfg)
+	machine := f.join(t)
+	const root = "/work/repos"
+	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Fixture", Cores: 2, RepositoryRoot: proto.String(root)})
+	for _, name := range []string{"empty", "starter"} {
+		setup := &webv1.RepositoryCreation{}
+		if name == "starter" {
+			setup.Files = map[string]string{".gitignore": "bin/", "README.md": "Hello"}
+		}
+		request := &webv1.CreateRepositoryRequest{RunnerId: machine.ID, Name: name, Setup: setup}
+		key := "sqlite-create-" + name
+		send := func() (*connect.Response[webv1.CreateRepositoryResponse], error) {
+			return f.web.CreateRepository(t.Context(), projectRequest(request, key))
+		}
+		call := beginProjectRPC(t, send)
+		command := peer.receive(t).GetCommand()
+		makeRepo := command.GetMakeRepository()
+		if makeRepo.GetSeed() == nil || makeRepo.ExpectedRoot != root || makeRepo.Name != name || makeRepo.Seed.Probe {
+			t.Fatal("The SQLite service lost the reviewed setup.")
+		}
+		facts := &linkv1.FolderFacts{ResolvedPath: root + "/" + name, Name: name, MainBranch: "main",
+			CheckedOutBranch: proto.String("main"), Clean: true}
+		if len(setup.Files) > 0 {
+			facts.FirstCommit = proto.String(strings.Repeat("a", 40))
+			facts.CurrentCommit = facts.FirstCommit
+			facts.RootCommits = []string{*facts.FirstCommit}
+		}
+		report := func(cmd *linkv1.Command, probe bool) {
+			t.Helper()
+			if cmd.GetMakeRepository().GetOperationId() != makeRepo.OperationId || cmd.GetMakeRepository().GetSeed().GetProbe() != probe {
+				t.Fatal("The retained operation issued the wrong command.")
+			}
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_RepositoryMade{RepositoryMade: &linkv1.RepositoryMade{
+				OperationId: makeRepo.OperationId, CommandId: cmd.Id, Result: &linkv1.RepositoryMade_Facts{Facts: facts},
+			}}})
+			peer.result(t, cmd, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+		}
+		if name == "starter" {
+			// A cancellation can race with the final rename. Status can inspect
+			// the resulting folder, but only an explicit retry may register it.
+			peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED, peer.mark)
+			if connect.CodeOf(call.Wait(t).err) != connect.CodeDeadlineExceeded {
+				t.Fatal("An interrupted operation must remain unresolved.")
+			}
+			request.StatusOnly = true
+			call = beginProjectRPC(t, send)
+			report(peer.receive(t).GetCommand(), true)
+			partial := call.Wait(t)
+			if partial.err != nil || !partial.reply.Msg.FolderCreated || partial.reply.Msg.Repository != nil {
+				t.Fatalf("The status check failed to report just the folder. %v", partial.err)
+			}
+			request.StatusOnly = false
+			call = beginProjectRPC(t, send)
+			report(peer.receive(t).GetCommand(), true)
+			command = peer.receive(t).GetCommand()
+		}
+		report(command, false)
+		got := call.Wait(t)
+		if got.err != nil || !got.reply.Msg.FolderCreated || got.reply.Msg.GetRepository().GetId() == "" {
+			t.Fatalf("The SQLite service did not save %s. %v", name, got.err)
+		}
+		request.StatusOnly = true
+		status, err := f.web.CreateRepository(t.Context(), projectRequest(request, key))
+		if err != nil || !proto.Equal(status.Msg, got.reply.Msg) {
+			t.Fatalf("The retained result changed. %v", err)
+		}
+	}
+}

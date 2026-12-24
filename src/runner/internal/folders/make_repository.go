@@ -16,7 +16,11 @@ import (
 
 // RepositoryOptions supplies screening, initialization, the final clock check and optional checkpoints.
 type RepositoryOptions struct {
+	StateDir          string
 	SafeKey           func(string) bool
+	AfterStage        func(context.Context) error
+	Credentials       func(context.Context) (*linkv1.GetPushTokenResponse, error)
+	Report            *linkv1.RepositoryMade
 	InitGit           func(context.Context, *os.File) error
 	CanPublish        func() bool
 	BeforeRootRecheck func(context.Context) error
@@ -47,7 +51,7 @@ const (
 	repositoryInitRefusal = linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_INITIALIZATION_FAILED
 )
 
-// MakeRepository creates an unborn repository and reports it after verifying publication.
+// MakeRepository checks or creates a repository and reports it after verifying publication.
 // The caller's context ends the whole creation. The optional preparation bound ends only the
 // work before publication, so a creation that published is still verified and reported.
 func MakeRepository(ctx context.Context, configured string, command *linkv1.MakeRepository, opts RepositoryOptions) (
@@ -69,7 +73,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 		return nil, refusal, err
 	}
 	name := command.GetName()
-	if !validRepositoryName(name) || opts.SafeKey == nil || !opts.SafeKey(name) {
+	if !validRepositoryName(name) || opts.SafeKey == nil || !opts.SafeKey(name) || !validSeed(command, opts.SafeKey) {
 		return nil, repositoryPathRefusal, nil
 	}
 	configured, expected := repositoryRootFor(configured, command.GetExpectedRoot(), command.GetUseWorkspace())
@@ -83,16 +87,73 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	defer root.Close()
 
 	path := filepath.Join(canonical, name)
-	if canonical != expected || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
+	if !allowedCreationParent(ctx, canonical, opts.StateDir) || canonical != expected || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
 		return nil, repositoryPathRefusal, nil
 	}
 	rootFD := int(root.Fd())
+	seed := command.Seed
+	var snapshot seedSnapshot
+	defer func() {
+		if snapshot.path != "" {
+			_ = os.RemoveAll(snapshot.path)
+		}
+	}()
+	branch := "main"
+	result := &linkv1.FolderFacts{ResolvedPath: path, Name: name, MainBranch: branch, CheckedOutBranch: &branch, Clean: true}
+	report := func(commit string) (*linkv1.FolderFacts, linkv1.RepositoryRefusal, error) {
+		if seed.GetOrigin() != "" {
+			result.Remote = &seed.Origin
+		}
+		result.Clean = len(seed.GetFiles()) == 0 || commit != ""
+		if commit != "" {
+			result.FirstCommit = &commit
+			result.CurrentCommit = &commit
+			result.RootCommits = []string{commit}
+			if seed.Publish && !seed.Probe && !snapshot.publish(published, seed, opts) {
+				if opts.Report == nil {
+					return nil, noRepositoryRefusal, errRepositoryUnknown
+				}
+				opts.Report.PublicationFailed = true
+			}
+		}
+		return result, noRepositoryRefusal, nil
+	}
+	var note string
+	if seed != nil && !seed.Probe && seed.PublicationCommit == "" && opts.StateDir != "" {
+		if !validCloneNoteName(command.OperationId) {
+			return nil, repositoryPathRefusal, nil
+		}
+		note = filepath.Join(opts.StateDir, "repository-stages", command.OperationId)
+		if err := recoverSeedStage(rootFD, note); err != nil {
+			return unpublished(repositoryInitRefusal, nil)
+		}
+	}
 	var entry folderStat
 	switch err := statAt(rootFD, name, &entry, noFollow); {
 	case err == nil:
+		if seed != nil {
+			if commit, ok := verifySeed(ctx, root, command); ok {
+				if seed.Publish && !seed.Probe && (opts.InitGit == nil || opts.CanPublish == nil || snapshot.prepare(ctx, seed, opts) != nil || commit != snapshot.commit || !opts.CanPublish()) {
+					return unpublished(noRepositoryRefusal, errRepositoryUnknown)
+				}
+				return report(commit)
+			}
+		}
 		return nil, repositoryNameRefusal, nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, repositoryReadRefusal, nil
+	}
+	if seed.GetPublicationCommit() != "" {
+		return nil, repositoryPathRefusal, nil
+	}
+	if seed.GetProbe() {
+		if accessDirectory(root, true) != nil {
+			return nil, repositoryReadRefusal, nil
+		}
+		if opts.Report != nil {
+			opts.Report.Available = true
+		}
+		return result, noRepositoryRefusal, nil
 	}
 	if opts.InitGit == nil {
 		return nil, repositoryInitRefusal, nil
@@ -108,11 +169,40 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	defer func() {
 		if retire && !retireRepositoryStage(rootFD, stagingName, stage) {
 			refusal, err = noRepositoryRefusal, errRepositoryUnknown
+		} else if note != "" {
+			_ = os.Remove(note)
 		}
 	}()
-
-	if opts.InitGit(ctx, stage) != nil {
+	if note != "" && rememberSeedStage(note, stagingName, stage) != nil {
 		return unpublished(repositoryInitRefusal, nil)
+	}
+
+	if opts.AfterStage != nil && opts.AfterStage(ctx) != nil {
+		return unpublished(noRepositoryRefusal, errRepositoryUnknown)
+	}
+	if seedTree(ctx, stage, seed.GetFiles(), false, true) != nil {
+		return unpublished(repositoryInitRefusal, nil)
+	}
+	if seed.GetOrigin() != "" || len(seed.GetFiles()) > 0 {
+		if snapshot.prepare(ctx, seed, opts) != nil || copySeedMetadata(ctx, snapshot.path, stage, ".git") != nil {
+			return unpublished(repositoryInitRefusal, nil)
+		}
+	} else if opts.InitGit(ctx, stage) != nil {
+		return unpublished(repositoryInitRefusal, nil)
+	}
+	if seed != nil {
+		meta, err := seedDirectory(ctx, stage, ".git")
+		if err != nil {
+			return unpublished(repositoryInitRefusal, nil)
+		}
+		note, err := seedNote(ctx, stage, meta, command.OperationId)
+		if err == nil {
+			err = writeSeedFile(meta, "studio-creation", note+" "+snapshot.commit)
+		}
+		meta.Close()
+		if err != nil {
+			return unpublished(repositoryInitRefusal, nil)
+		}
 	}
 	if opts.BeforeRootRecheck != nil && opts.BeforeRootRecheck(ctx) != nil {
 		return unpublished(noRepositoryRefusal, errRepositoryUnknown)
@@ -124,7 +214,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	if rootErr != nil {
 		return nil, repositoryReadRefusal, nil
 	}
-	if !matches || !repositoryEntryMatches(rootFD, stagingName, stage) {
+	if !matches || !allowedCreationParent(ctx, canonical, opts.StateDir) || !repositoryEntryMatches(rootFD, stagingName, stage) {
 		return nil, repositoryPathRefusal, nil
 	}
 	canPublish := opts.CanPublish != nil && opts.CanPublish()
@@ -165,14 +255,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 		return nil, noRepositoryRefusal, errRepositoryUnknown
 	}
 
-	branch := "main"
-	return &linkv1.FolderFacts{
-		ResolvedPath:     path,
-		Name:             name,
-		MainBranch:       branch,
-		CheckedOutBranch: &branch,
-		Clean:            true,
-	}, noRepositoryRefusal, nil
+	return report(snapshot.commit)
 }
 
 // reservedRepositoryFolders are the folders that the runner keeps in its repositories folder: the

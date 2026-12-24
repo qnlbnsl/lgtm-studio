@@ -231,6 +231,9 @@ func (s *Service) StageChatPromotion(ctx context.Context, machine string, plan *
 	if refusal := answer.Reply.GetError(); refusal != nil {
 		plan.Refused = true
 		if refusal.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY {
+			if refusal.Detail == uncommittedBaseMessage {
+				return store.NewDomainError(uncommittedBaseMessage)
+			}
 			return errChatConflict
 		}
 		return errChatStage

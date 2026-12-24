@@ -130,7 +130,9 @@ func (ChatState) EnumDescriptor() ([]byte, []int) {
 
 // A global chat has no parent. Every other chat has exactly its scope's parent.
 type Chat struct {
-	state        protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The latest complete proposal for the creation preview.
+	StarterFiles map[string]string      `protobuf:"bytes,170,rep,name=starter_files,json=starterFiles,proto3" json:"starter_files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Scope        ChatScope              `protobuf:"varint,2,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
 	RepositoryId string                 `protobuf:"bytes,3,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
@@ -184,6 +186,13 @@ func (x *Chat) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Chat.ProtoReflect.Descriptor instead.
 func (*Chat) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_chats_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *Chat) GetStarterFiles() map[string]string {
+	if x != nil {
+		return x.StarterFiles
+	}
+	return nil
 }
 
 func (x *Chat) GetId() string {
@@ -477,10 +486,12 @@ func (x *ListChatsResponse) GetSupportsSkills() bool {
 }
 
 type CreateChatRequest struct {
-	state        protoimpl.MessageState `protogen:"open.v1"`
-	Scope        ChatScope              `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
-	RepositoryId string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	ProjectId    string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Offer the proposal tool in this read-only Studio conversation.
+	Starter      bool      `protobuf:"varint,170,opt,name=starter,proto3" json:"starter,omitempty"`
+	Scope        ChatScope `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
+	RepositoryId string    `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	ProjectId    string    `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The complete first message. A missing title is derived from this text.
 	Text  string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
@@ -530,6 +541,13 @@ func (x *CreateChatRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CreateChatRequest.ProtoReflect.Descriptor instead.
 func (*CreateChatRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_chats_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CreateChatRequest) GetStarter() bool {
+	if x != nil {
+		return x.Starter
+	}
+	return false
 }
 
 func (x *CreateChatRequest) GetScope() ChatScope {
@@ -1161,8 +1179,9 @@ var File_lgtm_v1_chats_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\n" +
-	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc8\x04\n" +
-	"\x04Chat\x12\x0e\n" +
+	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd0\x05\n" +
+	"\x04Chat\x12E\n" +
+	"\rstarter_files\x18\xaa\x01 \x03(\v2\x1f.lgtm.v1.Chat.StarterFilesEntryR\fstarterFiles\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x03 \x01(\tR\frepositoryId\x12\x1d\n" +
@@ -1183,7 +1202,10 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\fskills_level\x18\r \x01(\tR\vskillsLevel\x12\x1f\n" +
 	"\vpull_review\x18\x0e \x01(\tR\n" +
 	"pullReview\x12<\n" +
-	"\x1aarchitecture_repository_id\x18\x14 \x01(\tR\x18architectureRepositoryId\"3\n" +
+	"\x1aarchitecture_repository_id\x18\x14 \x01(\tR\x18architectureRepositoryId\x1a?\n" +
+	"\x11StarterFilesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"3\n" +
 	"\rChatPromotion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04goal\x18\x02 \x01(\tR\x04goal\"\xf8\x01\n" +
@@ -1196,8 +1218,9 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\x18include_repository_chats\x18\x05 \x01(\bR\x16includeRepositoryChats\"a\n" +
 	"\x11ListChatsResponse\x12#\n" +
 	"\x05chats\x18\x01 \x03(\v2\r.lgtm.v1.ChatR\x05chats\x12'\n" +
-	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xa7\x03\n" +
-	"\x11CreateChatRequest\x12(\n" +
+	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xc2\x03\n" +
+	"\x11CreateChatRequest\x12\x19\n" +
+	"\astarter\x18\xaa\x01 \x01(\bR\astarter\x12(\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
 	"\n" +
@@ -1278,7 +1301,7 @@ func file_lgtm_v1_chats_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_chats_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_lgtm_v1_chats_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_lgtm_v1_chats_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_lgtm_v1_chats_proto_goTypes = []any{
 	(ChatScope)(0),                   // 0: lgtm.v1.ChatScope
 	(ChatState)(0),                   // 1: lgtm.v1.ChatState
@@ -1298,39 +1321,41 @@ var file_lgtm_v1_chats_proto_goTypes = []any{
 	(*ProposePromotionResponse)(nil), // 15: lgtm.v1.ProposePromotionResponse
 	(*AnswerPromotionRequest)(nil),   // 16: lgtm.v1.AnswerPromotionRequest
 	(*AnswerPromotionResponse)(nil),  // 17: lgtm.v1.AnswerPromotionResponse
-	(*timestamppb.Timestamp)(nil),    // 18: google.protobuf.Timestamp
+	nil,                              // 18: lgtm.v1.Chat.StarterFilesEntry
+	(*timestamppb.Timestamp)(nil),    // 19: google.protobuf.Timestamp
 }
 var file_lgtm_v1_chats_proto_depIdxs = []int32{
-	0,  // 0: lgtm.v1.Chat.scope:type_name -> lgtm.v1.ChatScope
-	1,  // 1: lgtm.v1.Chat.state:type_name -> lgtm.v1.ChatState
-	18, // 2: lgtm.v1.Chat.created_at:type_name -> google.protobuf.Timestamp
-	18, // 3: lgtm.v1.Chat.updated_at:type_name -> google.protobuf.Timestamp
-	3,  // 4: lgtm.v1.Chat.promotion:type_name -> lgtm.v1.ChatPromotion
-	0,  // 5: lgtm.v1.ListChatsRequest.scope:type_name -> lgtm.v1.ChatScope
-	2,  // 6: lgtm.v1.ListChatsResponse.chats:type_name -> lgtm.v1.Chat
-	0,  // 7: lgtm.v1.CreateChatRequest.scope:type_name -> lgtm.v1.ChatScope
-	2,  // 8: lgtm.v1.CreateChatResponse.chat:type_name -> lgtm.v1.Chat
-	2,  // 9: lgtm.v1.RenameChatResponse.chat:type_name -> lgtm.v1.Chat
-	3,  // 10: lgtm.v1.ProposePromotionResponse.promotion:type_name -> lgtm.v1.ChatPromotion
-	4,  // 11: lgtm.v1.ChatService.ListChats:input_type -> lgtm.v1.ListChatsRequest
-	6,  // 12: lgtm.v1.ChatService.CreateChat:input_type -> lgtm.v1.CreateChatRequest
-	8,  // 13: lgtm.v1.ChatService.RenameChat:input_type -> lgtm.v1.RenameChatRequest
-	10, // 14: lgtm.v1.ChatService.GetReadUp:input_type -> lgtm.v1.GetReadUpRequest
-	12, // 15: lgtm.v1.ChatService.SetReadUp:input_type -> lgtm.v1.SetReadUpRequest
-	14, // 16: lgtm.v1.ChatService.ProposePromotion:input_type -> lgtm.v1.ProposePromotionRequest
-	16, // 17: lgtm.v1.ChatService.AnswerPromotion:input_type -> lgtm.v1.AnswerPromotionRequest
-	5,  // 18: lgtm.v1.ChatService.ListChats:output_type -> lgtm.v1.ListChatsResponse
-	7,  // 19: lgtm.v1.ChatService.CreateChat:output_type -> lgtm.v1.CreateChatResponse
-	9,  // 20: lgtm.v1.ChatService.RenameChat:output_type -> lgtm.v1.RenameChatResponse
-	11, // 21: lgtm.v1.ChatService.GetReadUp:output_type -> lgtm.v1.GetReadUpResponse
-	13, // 22: lgtm.v1.ChatService.SetReadUp:output_type -> lgtm.v1.SetReadUpResponse
-	15, // 23: lgtm.v1.ChatService.ProposePromotion:output_type -> lgtm.v1.ProposePromotionResponse
-	17, // 24: lgtm.v1.ChatService.AnswerPromotion:output_type -> lgtm.v1.AnswerPromotionResponse
-	18, // [18:25] is the sub-list for method output_type
-	11, // [11:18] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	18, // 0: lgtm.v1.Chat.starter_files:type_name -> lgtm.v1.Chat.StarterFilesEntry
+	0,  // 1: lgtm.v1.Chat.scope:type_name -> lgtm.v1.ChatScope
+	1,  // 2: lgtm.v1.Chat.state:type_name -> lgtm.v1.ChatState
+	19, // 3: lgtm.v1.Chat.created_at:type_name -> google.protobuf.Timestamp
+	19, // 4: lgtm.v1.Chat.updated_at:type_name -> google.protobuf.Timestamp
+	3,  // 5: lgtm.v1.Chat.promotion:type_name -> lgtm.v1.ChatPromotion
+	0,  // 6: lgtm.v1.ListChatsRequest.scope:type_name -> lgtm.v1.ChatScope
+	2,  // 7: lgtm.v1.ListChatsResponse.chats:type_name -> lgtm.v1.Chat
+	0,  // 8: lgtm.v1.CreateChatRequest.scope:type_name -> lgtm.v1.ChatScope
+	2,  // 9: lgtm.v1.CreateChatResponse.chat:type_name -> lgtm.v1.Chat
+	2,  // 10: lgtm.v1.RenameChatResponse.chat:type_name -> lgtm.v1.Chat
+	3,  // 11: lgtm.v1.ProposePromotionResponse.promotion:type_name -> lgtm.v1.ChatPromotion
+	4,  // 12: lgtm.v1.ChatService.ListChats:input_type -> lgtm.v1.ListChatsRequest
+	6,  // 13: lgtm.v1.ChatService.CreateChat:input_type -> lgtm.v1.CreateChatRequest
+	8,  // 14: lgtm.v1.ChatService.RenameChat:input_type -> lgtm.v1.RenameChatRequest
+	10, // 15: lgtm.v1.ChatService.GetReadUp:input_type -> lgtm.v1.GetReadUpRequest
+	12, // 16: lgtm.v1.ChatService.SetReadUp:input_type -> lgtm.v1.SetReadUpRequest
+	14, // 17: lgtm.v1.ChatService.ProposePromotion:input_type -> lgtm.v1.ProposePromotionRequest
+	16, // 18: lgtm.v1.ChatService.AnswerPromotion:input_type -> lgtm.v1.AnswerPromotionRequest
+	5,  // 19: lgtm.v1.ChatService.ListChats:output_type -> lgtm.v1.ListChatsResponse
+	7,  // 20: lgtm.v1.ChatService.CreateChat:output_type -> lgtm.v1.CreateChatResponse
+	9,  // 21: lgtm.v1.ChatService.RenameChat:output_type -> lgtm.v1.RenameChatResponse
+	11, // 22: lgtm.v1.ChatService.GetReadUp:output_type -> lgtm.v1.GetReadUpResponse
+	13, // 23: lgtm.v1.ChatService.SetReadUp:output_type -> lgtm.v1.SetReadUpResponse
+	15, // 24: lgtm.v1.ChatService.ProposePromotion:output_type -> lgtm.v1.ProposePromotionResponse
+	17, // 25: lgtm.v1.ChatService.AnswerPromotion:output_type -> lgtm.v1.AnswerPromotionResponse
+	19, // [19:26] is the sub-list for method output_type
+	12, // [12:19] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_chats_proto_init() }
@@ -1344,7 +1369,7 @@ func file_lgtm_v1_chats_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_chats_proto_rawDesc), len(file_lgtm_v1_chats_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   16,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

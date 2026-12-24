@@ -600,6 +600,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// Each machine that runs agents makes its own SSH signing key, which the server registers on
 	// the person's GitHub account while the sign-in exists.
+	projectService.CreationHost = connectionService
 	connectionService.SetSigningCommands(connections.SigningCommands{
 		Online: func(ctx context.Context, tx *store.Tx) ([]string, error) {
 			return signingMachines(ctx, tx, state)
@@ -900,6 +901,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.WorkerStatus = machineCalls.Call
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
+		if id := request.GetCreationOperationId(); id != "" {
+			return projectService.CreationToken(ctx, tx, machineID, id)
+		}
 		if id := request.GetGitRemoteOperationId(); id != "" {
 			projectID, commandID, err := checkouts.RemoteCredentialsScope(ctx, tx, machineID, request.GetFolderId(), id)
 			if err != nil {

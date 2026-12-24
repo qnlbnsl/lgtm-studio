@@ -2,12 +2,14 @@ package teams
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -110,4 +112,29 @@ func chatToolError(err error) error {
 		}
 	}
 	return err
+}
+
+// Only the active read-only creation chat may replace its own proposal.
+// A proposal is data for the owner. No checkout or file command is involved.
+func proposeStarter(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	files := map[string]string{}
+	for _, file := range req.GetProposeStarter().GetFiles() {
+		files[file.GetPath()] = file.GetText()
+	}
+	invalid := &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "A starter chat needs distinct safe file paths, including .gitignore, and at most 32,768 bytes."}
+	if len(files) == 0 || len(files) != len(req.GetProposeStarter().GetFiles()) || !projectfolder.ValidStarter(files) {
+		return nil, invalid
+	}
+	data, err := json.Marshal(files)
+	if err != nil {
+		return nil, err
+	}
+	row, err := tx.Exec(ctx, `UPDATE chats SET starter_files=$1, updated_at=clock_timestamp() WHERE agent_id=$2 AND scope='global' AND starter_files IS NOT NULL AND EXISTS (SELECT 1 FROM agents WHERE id=$2 AND machine_id=$3 AND start_id=$4 AND state='working' AND role='global_chat' AND NOT architecture_chat)`, string(data), req.AgentId, machine, req.StartId)
+	if err != nil {
+		return nil, err
+	}
+	if row.RowsAffected() != 1 {
+		return nil, invalid
+	}
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ProposeStarter{ProposeStarter: &linkv1.ProposeStarterResult{Proposed: true}}}, nil
 }
