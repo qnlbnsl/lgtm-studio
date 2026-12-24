@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,6 +129,12 @@ func TestBoardTools(t *testing.T) {
 	t.Parallel()
 	workers := &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 3, Item: 3}}
 	f := newBoardToolsFixture(t, workers)
+	// Only a call that changed the board is work of its caller.
+	var worked []string
+	f.part.Worked = func(_ context.Context, _ *store.Tx, agentID string, _ int64) error {
+		worked = append(worked, agentID)
+		return nil
+	}
 	calls := 0
 	next := func() string {
 		calls++
@@ -227,6 +234,10 @@ func TestBoardTools(t *testing.T) {
 	read = mustCall(testWorker, &linkv1.ReadTaskRequest{TaskId: added[1].GetTaskId()}).GetReadTask()
 	if read.GetTask().GetState() != linkv1.TaskState_TASK_STATE_CLAIMED || read.GetTask().GetHolderAgentId() != testWorker {
 		t.Fatalf("read_task returned %v, want task 1.2 claimed by the worker.", read.GetTask())
+	}
+	// The lead planned, added and assigned, and the worker finished its task.
+	if want := []string{testLead, testLead, testWorker, testLead}; !slices.Equal(worked, want) {
+		t.Fatalf("The work of %v was recorded, want %v.", worked, want)
 	}
 }
 

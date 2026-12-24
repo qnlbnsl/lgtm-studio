@@ -943,7 +943,7 @@ func changesBoard(req *linkv1.CallToolRequest) bool {
 		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
 		*linkv1.CallToolRequest_SetPlanGoal, *linkv1.CallToolRequest_RemovePlanGoal,
 		*linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_RecordUiInventory,
-		*linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow:
+		*linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow:
 		return true
 	}
 	return false
