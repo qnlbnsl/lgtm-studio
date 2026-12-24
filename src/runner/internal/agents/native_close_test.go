@@ -182,3 +182,61 @@ func newNativeCloseFixture(t *testing.T, options ...func(*Options)) (*runnerFixt
 	waitRow(t, f, "WORKING", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING))
 	return f, started
 }
+
+// TestLaterStopKeepsTheCheckout sends an ordinary stop, and one that keeps the checkout while the
+// first one still ends the start. The checkout stays, because its removal has not begun.
+func TestLaterStopKeepsTheCheckout(t *testing.T) {
+	t.Parallel()
+	build := buildACPFixture(t)
+	for _, keep := range []bool{false, true} {
+		workspace := filepath.Join(claimTestRoot(t), "workspace")
+		f := newRunnerFixture(t, build, 2, func(opts *Options) { opts.Workspace = workspace })
+		lead := f.repo(t, "lead")
+		f.git(t, lead, "commit", "--quiet", "--allow-empty", "-m", "The lead's commit.")
+		first, branch := f.git(t, lead, "rev-parse", "HEAD"), "lgtm/builder-1-aaaaaa"
+		f.script(t, "start-1", acpAutoScript().turn(runnerGoal).wait("stay"), false)
+		before, latch := f.gate("before-guard-spawn", "worker-1", "start-1", 0), f.gate("stop-latched", "worker-1", "start-1", 0)
+		cmd := runnerStartCommand("worker-1", "start-1", lead, &first)
+		cmd.GetStartAgent().WorktreeBranch = &branch
+		start := f.admit(t, cmd, nil)
+		f.waitGate(t, before)
+		stop := f.stop(t, "worker-1", "start-1")
+		f.waitGate(t, latch)
+		if keep {
+			f.admit(t, &linkv1.Command{Id: "stop-2", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+				AgentId: "worker-1", StartId: "start-1", KeepCheckout: true,
+			}}}, nil)
+			for !f.runner.keepsCheckout("start-1") {
+				time.Sleep(time.Millisecond)
+			}
+		}
+		latch.open()
+		before.open()
+		start.require(t, runnerFail)
+		stop.require(t, runnerDone)
+		if f.ended(t, "worker-1", "start-1", runnerRun, runnerStop).GetWorktreeRemoved() == keep {
+			t.Fatalf("With a later stop that keeps the checkout %t, the worktree was removed: %t.", keep, !keep)
+		}
+		requireFolder(t, filepath.Join(workspace, worktreesFolder, "worker-1"), keep)
+	}
+}
+
+// TestStopOfAStartIsAnEnd reports a start that failed under a stop as ended. The report of a failed
+// start has no reason for a stop, and the link refuses it and stops the whole runner.
+func TestStopOfAStartIsAnEnd(t *testing.T) {
+	t.Parallel()
+	f := newRunnerFixture(t, buildACPFixture(t), 2)
+	r := f.runner
+	r.mu.Lock()
+	l := newLead(runnerAgent, runnerStart, runnerRun)
+	r.leads[l.id] = l
+	l.endReason = reasonStopped
+	job := r.startReleaseLocked(l, releaseEvidence{Reason: reasonStopped, BeforeStart: true})
+	r.mu.Unlock()
+	if err := waitRelease(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	if job.event.GetAgentEnded().GetReason() != reasonStopped {
+		t.Fatalf("The stopped start was reported as %v.", job.event)
+	}
+}
