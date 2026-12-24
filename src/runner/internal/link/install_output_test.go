@@ -41,7 +41,7 @@ func TestInstallOutputPassesTheFilter(t *testing.T) {
 	}
 	for name, invalid := range map[string]*linkv1.Event{
 		"empty":   piece("codex", nil),
-		"unknown": piece("opencode", []byte("Installed.\n")),
+		"unknown": piece("unknown", []byte("Installed.\n")),
 	} {
 		if _, err := filter.filterReport(proto.CloneOf(invalid)); err == nil {
 			t.Fatalf("the filter took the %s piece", name)

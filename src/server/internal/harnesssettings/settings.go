@@ -15,7 +15,7 @@ import (
 
 const settingsTopic = "harness_settings"
 
-var harnesses = []string{"claude", "codex", "antigravity", "cursor"}
+var harnesses = []string{"claude", "codex", "antigravity", "cursor", "opencode"}
 
 var errMigratedModels = store.NewDomainError("Use Models settings to change model preferences.")
 

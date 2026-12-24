@@ -13,6 +13,20 @@ import (
 	"time"
 )
 
+func TestBubblewrapLoopbackOnly(t *testing.T) {
+	l := newLayout(t)
+	plan, err := NewPlan(l.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	plan.LoopbackOnly = true
+	cmd, err := BubblewrapCommand("/usr/bin/bwrap", plan, []string{"/adapter"})
+	if err != nil || !slices.Contains(cmd.Args, "--unshare-net") || slices.Contains(cmd.Args, "--share-net") {
+		t.Fatal("the local harness would have host networking")
+	}
+}
+
 func TestBubblewrapCommandLine(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)

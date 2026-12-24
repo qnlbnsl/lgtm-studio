@@ -18,6 +18,14 @@ type coordinatedSignIns struct {
 	runner *Runner
 }
 
+func (f coordinatedSignIns) LocalModelKey(ctx context.Context, base string) (string, error) {
+	keys, ok := f.source.(localKeySource)
+	if !ok {
+		return "", localUnavailable
+	}
+	return keys.LocalModelKey(ctx, base)
+}
+
 func (f coordinatedSignIns) GetSignIn(ctx context.Context, id string) (*linkv1.GetSignInResponse, error) {
 	saved, err := f.source.GetSignIn(ctx, id)
 	if err != nil || saved.GetRenewalId() == "" {

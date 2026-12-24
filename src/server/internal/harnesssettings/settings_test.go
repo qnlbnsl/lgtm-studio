@@ -19,7 +19,7 @@ func TestCheckSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.GetHarnesses()) != 4 || got.GetLeadModelId() != "named" {
+	if len(got.GetHarnesses()) != 5 || got.GetLeadModelId() != "named" {
 		t.Fatalf("The defaults are incomplete: %v.", got)
 	}
 	for _, row := range got.GetHarnesses() {

@@ -2743,8 +2743,10 @@ type DescribeHarness struct {
 	RegistryId string `protobuf:"bytes,4,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
 	// The verified revision for which the server needs a runtime description.
 	AccountRevision uint64 `protobuf:"varint,5,opt,name=account_revision,json=accountRevision,proto3" json:"account_revision,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Only an explicit OpenCode installation can change the runner's local model server.
+	LocalModelUrl string `protobuf:"bytes,160,opt,name=local_model_url,json=localModelUrl,proto3" json:"local_model_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DescribeHarness) Reset() {
@@ -2810,6 +2812,13 @@ func (x *DescribeHarness) GetAccountRevision() uint64 {
 		return x.AccountRevision
 	}
 	return 0
+}
+
+func (x *DescribeHarness) GetLocalModelUrl() string {
+	if x != nil {
+		return x.LocalModelUrl
+	}
+	return ""
 }
 
 // HarnessDescribed carries the description or a fixed failure for the named command.
@@ -2964,6 +2973,8 @@ func (*HarnessDescribed_RegistryAccount) isHarnessDescribed_Result() {}
 // whose identifier sets fast=true.
 type HarnessDescription struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// The reason that the local model server cannot be used, without its address or its answer.
+	LocalModelFailure v1.LocalModelFailure `protobuf:"varint,160,opt,name=local_model_failure,json=localModelFailure,proto3,enum=lgtm.v1.LocalModelFailure" json:"local_model_failure,omitempty"`
 	// The masked adapter version, at most 128 bytes.
 	AdapterVersion string `protobuf:"bytes,1,opt,name=adapter_version,json=adapterVersion,proto3" json:"adapter_version,omitempty"`
 	// Whether the adapter reports an active sign-in.
@@ -3023,6 +3034,13 @@ func (x *HarnessDescription) ProtoReflect() protoreflect.Message {
 // Deprecated: Use HarnessDescription.ProtoReflect.Descriptor instead.
 func (*HarnessDescription) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *HarnessDescription) GetLocalModelFailure() v1.LocalModelFailure {
+	if x != nil {
+		return x.LocalModelFailure
+	}
+	return v1.LocalModelFailure(0)
 }
 
 func (x *HarnessDescription) GetAdapterVersion() string {
@@ -4741,7 +4759,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12!\n" +
 	"\fwriter_fence\x18\x04 \x01(\x04R\vwriterFence\x128\n" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x1e.lgtm.link.v1.IdleCloseOutcomeR\aoutcome\x12\x14\n" +
-	"\x05cause\x18\x06 \x01(\tR\x05cause\"\xc3\x01\n" +
+	"\x05cause\x18\x06 \x01(\tR\x05cause\"\xec\x01\n" +
 	"\x0fDescribeHarness\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12!\n" +
 	"\n" +
@@ -4749,7 +4767,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\ainstall\x18\x03 \x01(\bR\ainstall\x12\x1f\n" +
 	"\vregistry_id\x18\x04 \x01(\tR\n" +
 	"registryId\x12)\n" +
-	"\x10account_revision\x18\x05 \x01(\x04R\x0faccountRevisionB\r\n" +
+	"\x10account_revision\x18\x05 \x01(\x04R\x0faccountRevision\x12'\n" +
+	"\x0flocal_model_url\x18\xa0\x01 \x01(\tR\rlocalModelUrlB\r\n" +
 	"\v_sign_in_id\"\xda\x02\n" +
 	"\x10HarnessDescribed\x12\x1d\n" +
 	"\n" +
@@ -4759,8 +4778,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\afailure\x18\x04 \x01(\x0e2'.lgtm.link.v1.HarnessDescriptionFailureH\x00R\afailure\x12O\n" +
 	"\x10registry_account\x18\x06 \x01(\v2\".lgtm.link.v1.RegistryAccountCheckH\x00R\x0fregistryAccount\x12'\n" +
 	"\x0fadapter_refusal\x18\x05 \x01(\tR\x0eadapterRefusalB\b\n" +
-	"\x06result\"\x82\x04\n" +
-	"\x12HarnessDescription\x12'\n" +
+	"\x06result\"\xcf\x04\n" +
+	"\x12HarnessDescription\x12K\n" +
+	"\x13local_model_failure\x18\xa0\x01 \x01(\x0e2\x1a.lgtm.v1.LocalModelFailureR\x11localModelFailure\x12'\n" +
 	"\x0fadapter_version\x18\x01 \x01(\tR\x0eadapterVersion\x12\x1b\n" +
 	"\tsigned_in\x18\x02 \x01(\bR\bsignedIn\x121\n" +
 	"\x05modes\x18\x03 \x03(\v2\x1b.lgtm.link.v1.HarnessOptionR\x05modes\x12O\n" +
@@ -5087,11 +5107,12 @@ var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(*FolderTarget)(nil),              // 47: lgtm.link.v1.FolderTarget
 	(*v1.ModelLaunchPolicy)(nil),      // 48: lgtm.v1.ModelLaunchPolicy
 	(*v1.ModelObservedSelection)(nil), // 49: lgtm.v1.ModelObservedSelection
-	(*AccountUsageObserved)(nil),      // 50: lgtm.link.v1.AccountUsageObserved
-	(v1.ModelEffort)(0),               // 51: lgtm.v1.ModelEffort
-	(v1.ModelLaunchTier)(0),           // 52: lgtm.v1.ModelLaunchTier
-	(*TurnModelUsage)(nil),            // 53: lgtm.link.v1.TurnModelUsage
-	(v1.RegistryCheckFailure)(0),      // 54: lgtm.v1.RegistryCheckFailure
+	(v1.LocalModelFailure)(0),         // 50: lgtm.v1.LocalModelFailure
+	(*AccountUsageObserved)(nil),      // 51: lgtm.link.v1.AccountUsageObserved
+	(v1.ModelEffort)(0),               // 52: lgtm.v1.ModelEffort
+	(v1.ModelLaunchTier)(0),           // 53: lgtm.v1.ModelLaunchTier
+	(*TurnModelUsage)(nil),            // 54: lgtm.link.v1.TurnModelUsage
+	(v1.RegistryCheckFailure)(0),      // 55: lgtm.v1.RegistryCheckFailure
 }
 var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	15, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
@@ -5112,40 +5133,41 @@ var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	31, // 15: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
 	6,  // 16: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
 	44, // 17: lgtm.link.v1.HarnessDescribed.registry_account:type_name -> lgtm.link.v1.RegistryAccountCheck
-	32, // 18: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
-	32, // 19: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
-	33, // 20: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
-	50, // 21: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
-	12, // 22: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
-	32, // 23: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
-	51, // 24: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
-	52, // 25: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
-	51, // 26: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
-	35, // 27: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
-	49, // 28: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	11, // 29: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	49, // 30: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	8,  // 31: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	38, // 32: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	39, // 33: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	41, // 34: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	40, // 35: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	49, // 36: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	13, // 37: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
-	7,  // 38: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
-	9,  // 39: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
-	10, // 40: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	53, // 41: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	49, // 42: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	11, // 43: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	49, // 44: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	54, // 45: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
-	47, // 46: lgtm.link.v1.CheckoutRecovery.repository_target:type_name -> lgtm.link.v1.FolderTarget
-	47, // [47:47] is the sub-list for method output_type
-	47, // [47:47] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	50, // 18: lgtm.link.v1.HarnessDescription.local_model_failure:type_name -> lgtm.v1.LocalModelFailure
+	32, // 19: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
+	32, // 20: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
+	33, // 21: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
+	51, // 22: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
+	12, // 23: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
+	32, // 24: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
+	52, // 25: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
+	53, // 26: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
+	52, // 27: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
+	35, // 28: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
+	49, // 29: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	11, // 30: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
+	49, // 31: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	8,  // 32: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
+	38, // 33: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	39, // 34: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	41, // 35: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	40, // 36: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	49, // 37: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	13, // 38: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
+	7,  // 39: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
+	9,  // 40: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
+	10, // 41: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
+	54, // 42: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	49, // 43: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	11, // 44: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
+	49, // 45: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	55, // 46: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
+	47, // 47: lgtm.link.v1.CheckoutRecovery.repository_target:type_name -> lgtm.link.v1.FolderTarget
+	48, // [48:48] is the sub-list for method output_type
+	48, // [48:48] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }

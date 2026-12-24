@@ -72,6 +72,17 @@ func SettleInstall(ctx context.Context, tx *store.Tx, result link.Settlement) er
 		}
 	}
 	id := result.Command.GetId()
+	if description.Harness == "opencode" && state == webv1.HarnessInstallState_HARNESS_INSTALL_STATE_INSTALLED {
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT result FROM harness_choices WHERE machine_id=$1 AND harness='opencode' AND describe_command_id=$2`, result.MachineID, id).Scan(&raw)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		var choice webv1.HarnessChoice
+		if proto.Unmarshal(raw, &choice) != nil || !choice.GetDescription().GetSignedIn() {
+			state = webv1.HarnessInstallState_HARNESS_INSTALL_STATE_FAILED
+		}
+	}
 	tag, err := tx.Exec(ctx, "UPDATE harness_installs SET state = $2 WHERE id = $1 AND state = 1", id, int16(state))
 	if err != nil || tag.RowsAffected() == 0 {
 		return err

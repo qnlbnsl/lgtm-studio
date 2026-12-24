@@ -94,7 +94,9 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				accounts.Close()
 				return inv, err
 			}
-			as = append(as, a)
+			if d.harness != "opencode" {
+				as = append(as, a)
+			}
 		}
 		err = accounts.Err()
 		accounts.Close()
@@ -106,10 +108,12 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			if err = q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins WHERE harness=$1)`, d.harness).Scan(&held); err != nil {
 				return inv, err
 			}
-			if !held {
+			if !held || d.harness == "opencode" {
 				digest := sha256.Sum256(d.data)
 				revision := binary.BigEndian.Uint64(digest[:8]) & 0x7fffffffffffffff
-				if revision == 0 {
+				// OpenCode has no machine login. Its model identifier binds the
+				// endpoint. Adding a model does not change existing credentials.
+				if revision == 0 || d.harness == "opencode" {
 					revision = 1
 				}
 				as = append(as, account{id: "local:" + d.machine + ":" + d.harness, revision: revision})

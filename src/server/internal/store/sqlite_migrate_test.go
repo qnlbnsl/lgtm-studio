@@ -174,6 +174,10 @@ VALUES ('1', 'First Repo', 'main', false), ('2', 'First Repo', 'main', false), (
 DELETE FROM repositories WHERE id = '1';
 INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('4', 'First Repo', 'main', false);`)
 	sqliteSchemaCheck(t, db, "FA,SS,FB", "SELECT group_concat(letters, ',' ORDER BY id) FROM repositories")
+	sqliteSchemaExec(t, db, `
+INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
+VALUES ('local', 'runner', 'describe_harness', X'', 'now', 'later');
+INSERT INTO harness_installs (id, machine_id, harness) VALUES ('local', 'runner', 'opencode');`)
 	const machine = "00000000-0000-7000-8000-000000000000"
 	sqliteSchemaExec(t, db, `INSERT INTO machines (id, public_key, host_name, name, approval, state_revision, token_id)
 VALUES (?, zeroblob(32), 'fixture', 'Test runner', 'approved', 1, 'token')`, machine)

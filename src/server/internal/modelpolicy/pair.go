@@ -22,6 +22,11 @@ func (s *Service) resolveTaskPair(ctx context.Context, tx *store.Tx, r ResolveRe
 		return md.Result{}, "", err
 	}
 	// A counterpart is reserved from the same placement inventory. Its eventual start rechecks its own actual target.
+	prior, e := s.TaskResolution(ctx, tx, r.PairedTaskID)
+	if e != nil {
+		return md.Result{}, "", e
+	}
+	KeepLocal(&otherReq, prior)
 	otherReq.RunMode = req.RunMode
 	build, test := req, otherReq
 	buildID, testID := r.TaskID, r.PairedTaskID

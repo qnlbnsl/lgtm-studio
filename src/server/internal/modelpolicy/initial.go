@@ -43,6 +43,9 @@ func (s *Service) InitializeProject(ctx context.Context, tx *store.Tx, project, 
 			return invalid
 		}
 		e := "medium"
+		if harness == "opencode" {
+			e = "fixed"
+		}
 		if effortID != nil {
 			e = *effortID
 		}

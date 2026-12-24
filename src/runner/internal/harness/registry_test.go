@@ -8,7 +8,7 @@ import (
 func TestDefinitionsOrderAndPrograms(t *testing.T) {
 	t.Parallel()
 	defs := Definitions()
-	wantNames := []Name{"claude", "codex", "antigravity", "cursor"}
+	wantNames := []Name{"claude", "codex", "antigravity", "cursor", "opencode"}
 	if len(defs) != len(wantNames) {
 		t.Fatalf("got %d definitions, want %d", len(defs), len(wantNames))
 	}
@@ -23,7 +23,7 @@ func TestDefinitionsOrderAndPrograms(t *testing.T) {
 	if Claude != "claude" || Codex != "codex" || Antigravity != "antigravity" || Cursor != "cursor" {
 		t.Error("the Name constants have the wrong values")
 	}
-	programs := map[Name][]string{
+	programs := map[Name][]string{"opencode": {"opencode"},
 		"claude":      {"claude"},
 		"codex":       {"codex"},
 		"antigravity": {"agy"},
@@ -50,6 +50,7 @@ func TestVersionPatterns(t *testing.T) {
 		line string
 		want string // the first group, or empty when the line must not match
 	}{
+		{OpenCode, "1.19.6", "1.19.6"},
 		{Claude, "2.1.325 (Claude Code)", "2.1.325"},
 		{Claude, "2.1.325", ""},
 		{Claude, "2.1.325 (Claude Code) token=sk-planted", ""},

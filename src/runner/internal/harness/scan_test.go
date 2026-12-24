@@ -65,10 +65,11 @@ func TestScanFindsFakePrograms(t *testing.T) {
 	claude := writeFake(t, dir, "claude", "echo '2.1.325 (Claude Code)'")
 	codex := writeFake(t, dir, "codex", "echo 'codex-cli 0.98.0'")
 	agy := writeFake(t, dir, "agy", "echo 1.5.23")
+	opencode := writeFake(t, dir, "opencode", "echo 1.19.6")
 	cursor := writeFake(t, dir, "cursor-agent", "echo 2026.11.20-abc1234")
 
 	got := Scan(context.Background(), ScanOptions{SearchPath: []string{dir}, Home: t.TempDir()})
-	if len(got) != 4 {
+	if len(got) != 5 {
 		t.Fatalf("got %d results: %+v", len(got), got)
 	}
 	want := []struct {
@@ -80,6 +81,7 @@ func TestScanFindsFakePrograms(t *testing.T) {
 		{Codex, "0.98.0", codex},
 		{Antigravity, "1.5.23", agy},
 		{Cursor, "2026.11.20-abc1234", cursor},
+		{OpenCode, "1.19.6", opencode},
 	}
 	for i, w := range want {
 		f := got[i]
@@ -95,7 +97,7 @@ func TestScanEmptySearchPathFindsNothing(t *testing.T) {
 	writeFake(t, dir, "claude", "echo '2.1.325 (Claude Code)'")
 	t.Setenv("PATH", dir)
 	got := Scan(context.Background(), ScanOptions{Home: t.TempDir()})
-	if len(got) != 4 {
+	if len(got) != 5 {
 		t.Fatalf("got %d results", len(got))
 	}
 	for _, f := range got {

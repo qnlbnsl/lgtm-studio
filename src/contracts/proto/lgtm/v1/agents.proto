@@ -791,6 +791,7 @@ message HarnessChoice {
 
 // HarnessDescription lists the choices reported by a harness adapter.
 message HarnessDescription {
+  LocalModelFailure local_model_failure = 160;
   // The adapter version for display.
   string adapter_version = 1;
   // Whether the harness is signed in and can be selected.

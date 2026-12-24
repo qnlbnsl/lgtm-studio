@@ -17,6 +17,7 @@ export function realLeadChoiceOptions(scope: SessionScope, machineId: string, si
     choiceSignedIn(choice) && !registrySignIn(scope, choice.signInId)).map((choice) => [choice.harness, choice]));
   const accounts = verifiedAccountChoices(scope, machineId);
   for (const harness of LEAD_HARNESSES) {
+    if (harness === 'opencode') continue;
     const candidates = accounts.filter((account) => account.harness === harness);
     const account = signInId !== undefined ? candidates.find((row) => row.account === signInId)
       : candidates.find((row) => row.preferred)
@@ -45,7 +46,7 @@ export function resolveRealLeadChoice(
 
   const description = result.value;
   const model = description.models.find((option) => option.id === modelId);
-  if (modelId !== undefined && !model) return undefined;
+  if ((modelId !== undefined || harness === 'opencode') && !model) return undefined;
   const efforts = model?.efforts ?? description.defaultModelEfforts;
   if (effortId !== undefined && !efforts.some((option) => option.id === effortId)) return undefined;
 

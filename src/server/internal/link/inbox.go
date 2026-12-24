@@ -790,7 +790,7 @@ func validProjectChatChanges(paths []string) bool {
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
-	return (report.GetHarness() == "claude" || report.GetHarness() == "codex" || report.GetHarness() == "antigravity") &&
+	return agentHarness(report.GetHarness()) &&
 		len(report.GetOutput()) > 0 && len(report.GetOutput()) <= harnessInstallPieceLimit
 }
 
@@ -960,7 +960,7 @@ func validHarnesses(report *linkv1.HarnessesFound) bool {
 	}
 	for _, harness := range report.Harnesses {
 		switch harness.GetName() {
-		case "claude", "codex", "antigravity", "cursor":
+		case "claude", "codex", "antigravity", "cursor", "opencode":
 		default:
 			return false
 		}

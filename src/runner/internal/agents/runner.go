@@ -188,6 +188,7 @@ type Runner struct {
 	dir         string
 	adapter     func(context.Context, bool) (adapterLaunch, error)
 	codex       func(context.Context, bool) (adapterLaunch, error)
+	openCode    func(context.Context, bool) (adapterLaunch, error)
 	cursor      func(context.Context, bool) (adapterLaunch, error)
 	antigravity func(context.Context, bool) (adapterLaunch, error)
 	ctx         context.Context
@@ -328,10 +329,11 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
 	}
-	var adapter, codex, cursor, antigravity func(context.Context, bool) (adapterLaunch, error)
+	var adapter, codex, cursor, openCode, antigravity func(context.Context, bool) (adapterLaunch, error)
 	if opts.Launch == nil && opts.AdapterCacheDir != "" {
 		adapter = newAdapterResolver(ctx, filepath.Clean(opts.AdapterCacheDir))
 		codex = newCodexResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), codexHarness))
+		openCode = newOpenCodeResolver(ctx, filepath.Join(opts.AdapterCacheDir, openCodeHarness))
 		cursor = newCursorResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), cursorHarness))
 		antigravity = newAntigravityResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), antigravityHarness))
 	}
@@ -368,7 +370,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	r := &Runner{
-		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, antigravity: antigravity, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
+		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, openCode: openCode, antigravity: antigravity, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
 	}
 	if opts.SignIns != nil && opts.keeperCheckout == nil {
 		r.opts.SignIns = coordinatedSignIns{source: opts.SignIns, runner: r}
@@ -549,6 +551,9 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	defer r.mu.Unlock()
 	if r.closing {
 		return nil, errRunnerStopping
+	}
+	if err := r.rememberLocal(request); err != nil {
+		return nil, err
 	}
 	if l := r.leads[id]; l != nil && l.kept && l.keeper != nil && l.agent == request.GetAgentId() {
 		// The link hands an earlier process's StartAgent to the runner again when this process
@@ -1080,6 +1085,33 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 				return nil, sessionChoices{}, acpSetupFailed
 			}
 		}
+	}
+	if request.Harness == openCodeHarness {
+		box := launch.Sandbox
+		if box == nil || launch.SignIn == nil || request.SignInId != nil || launch.Registry || launch.Harness != openCodeHarness {
+			return nil, sessionChoices{}, errIsolationUnavailable
+		}
+		dir := r.dir
+		if r.opts.toolsSocket != "" {
+			dir = filepath.Dir(r.opts.toolsSocket)
+		}
+		launch.LocalContext = request.GetLaunchPolicy().GetContextWindow()
+		if launch.SignIn.LocalCredential == nil {
+			return nil, sessionChoices{}, localUnavailable
+		}
+		credential := *launch.SignIn.LocalCredential
+		launch.SignIn.LocalCredential = nil
+		setup.localDenials = &localDenials{}
+		path, closeRelay, e := prepareOpenCode(ctx, box.StateFolder, dir, request.GetModelId(), &launch.LocalContext, credential, setup.localDenials)
+		if e != nil {
+			return nil, sessionChoices{}, e
+		}
+		r.mu.Lock()
+		l.relayDone = closeRelay
+		r.mu.Unlock()
+		box.RelaySocket = path
+		box.RunnerProgram = r.opts.HelperExecutable
+		launch.LocalModel = request.GetModelId()
 	}
 	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.

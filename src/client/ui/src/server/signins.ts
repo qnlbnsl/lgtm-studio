@@ -26,7 +26,7 @@ export type { PlatformFields, SignIn, SignInAttempt, SignInMachine };
 export const signInsOffered = (): boolean => offers(SignInService.typeName);
 
 /** The harnesses whose sign-ins the server holds, in website order. */
-export const SIGN_IN_HARNESSES = HARNESS_ORDER;
+export const SIGN_IN_HARNESSES = HARNESS_ORDER.filter(id => id !== 'opencode');
 
 /**
  * Codex shows an address and a one-time code. The other harnesses run their sign-in program in the terminal.

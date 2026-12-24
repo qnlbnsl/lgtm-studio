@@ -855,13 +855,16 @@ func (x *ModelChoice) GetEffortId() string {
 
 // InstallHarnessRequest names a machine and a harness to install.
 type InstallHarnessRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	LocalModelKey string                 `protobuf:"bytes,161,opt,name=local_model_key,json=localModelKey,proto3" json:"local_model_key,omitempty"`
 	// The machine.
 	RunnerId string `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The harness slug.
 	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	// Verify or install the current Studio bundle for a harness the machine already has.
-	Update        bool `protobuf:"varint,3,opt,name=update,proto3" json:"update,omitempty"`
+	Update bool `protobuf:"varint,3,opt,name=update,proto3" json:"update,omitempty"`
+	// Only an explicit OpenCode installation can change the runner's local model server.
+	LocalModelUrl string `protobuf:"bytes,160,opt,name=local_model_url,json=localModelUrl,proto3" json:"local_model_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -896,6 +899,13 @@ func (*InstallHarnessRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{10}
 }
 
+func (x *InstallHarnessRequest) GetLocalModelKey() string {
+	if x != nil {
+		return x.LocalModelKey
+	}
+	return ""
+}
+
 func (x *InstallHarnessRequest) GetRunnerId() string {
 	if x != nil {
 		return x.RunnerId
@@ -915,6 +925,13 @@ func (x *InstallHarnessRequest) GetUpdate() bool {
 		return x.Update
 	}
 	return false
+}
+
+func (x *InstallHarnessRequest) GetLocalModelUrl() string {
+	if x != nil {
+		return x.LocalModelUrl
+	}
+	return ""
 }
 
 // InstallHarnessResponse identifies the queued installation.
@@ -1251,11 +1268,13 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"proposedBy\"E\n" +
 	"\vModelChoice\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\x12\x1b\n" +
-	"\teffort_id\x18\x02 \x01(\tR\beffortId\"f\n" +
-	"\x15InstallHarnessRequest\x12\x1b\n" +
+	"\teffort_id\x18\x02 \x01(\tR\beffortId\"\xb8\x01\n" +
+	"\x15InstallHarnessRequest\x12'\n" +
+	"\x0flocal_model_key\x18\xa1\x01 \x01(\tR\rlocalModelKey\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\x12\x16\n" +
-	"\x06update\x18\x03 \x01(\bR\x06update\"7\n" +
+	"\x06update\x18\x03 \x01(\bR\x06update\x12'\n" +
+	"\x0flocal_model_url\x18\xa0\x01 \x01(\tR\rlocalModelUrl\"7\n" +
 	"\x16InstallHarnessResponse\x12\x1d\n" +
 	"\n" +
 	"install_id\x18\x01 \x01(\tR\tinstallId\"<\n" +

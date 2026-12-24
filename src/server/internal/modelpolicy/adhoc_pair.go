@@ -47,6 +47,7 @@ func (s *Service) resolveAdHocPair(ctx context.Context, tx *store.Tx, r ResolveR
 	if err != nil {
 		return md.Result{}, "", err
 	}
+	build.LocalChoice = nil
 	build.ExactChoice = &md.Rung{ID: b.RungId, Harness: b.Selection.Harness, ModelID: b.Selection.ModelId, Canonical: b.Selection.CanonicalModel, Effort: b.Selection.EffortId, Tier: "standard"}
 	build.GrantID = b.Id
 	build.UseConfiguredRunModes = false

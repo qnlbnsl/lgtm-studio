@@ -71,6 +71,7 @@ message lgtm.link.v1.DescribeHarness
   3 install bool
   4 registry_id string
   5 account_revision uint64
+  160 local_model_url string
 message lgtm.link.v1.HarnessDescribed
   1 command_id string
   2 harness string
@@ -83,6 +84,7 @@ message lgtm.link.v1.RegistryAccountCheck
   2 works bool
   3 failure lgtm.v1.RegistryCheckFailure
 message lgtm.link.v1.HarnessDescription
+  160 local_model_failure lgtm.v1.LocalModelFailure
   1 adapter_version string
   2 signed_in bool
   3 modes lgtm.link.v1.HarnessOption repeated

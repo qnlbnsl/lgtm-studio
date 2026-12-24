@@ -42,7 +42,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { FolderTarget, GitIdentity } from "./serve_pb.js";
-import type { ModelEffort, ModelLaunchPolicy, ModelLaunchTier, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
+import type { LocalModelFailure, ModelEffort, ModelLaunchPolicy, ModelLaunchTier, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 import type { AccountUsageObserved, TurnModelUsage } from "./usage_pb.js";
 import type { RegistryCheckFailure } from "../../v1/signins_pb.js";
 
@@ -1240,6 +1240,13 @@ export declare type DescribeHarness = Message<"lgtm.link.v1.DescribeHarness"> & 
    * @generated from field: uint64 account_revision = 5;
    */
   accountRevision: bigint;
+
+  /**
+   * Only an explicit OpenCode installation can change the runner's local model server.
+   *
+   * @generated from field: string local_model_url = 160;
+   */
+  localModelUrl: string;
 };
 
 /**
@@ -1337,6 +1344,13 @@ export declare const HarnessDescribedSchema: GenMessage<HarnessDescribed>;
  * @generated from message lgtm.link.v1.HarnessDescription
  */
 export declare type HarnessDescription = Message<"lgtm.link.v1.HarnessDescription"> & {
+  /**
+   * The reason that the local model server cannot be used, without its address or its answer.
+   *
+   * @generated from field: lgtm.v1.LocalModelFailure local_model_failure = 160;
+   */
+  localModelFailure: LocalModelFailure;
+
   /**
    * The masked adapter version, at most 128 bytes.
    *

@@ -78,6 +78,7 @@ const DECISIONS = [
   { file: 'server/work-records.ts', decision: 'keep', why: 'procedure names stored with a replay', match: /^(MoveSprint|RankSprint|AddTask|SetPostAnswered|PurgePost|AgreeEndResult|ReopenEndResult|MoveProject|DeleteTeam|DecideStatement|ApproveReviewRound)$/ },
   { file: 'screens/harness-catalog.tsx', within: 'SUPPORTED', decision: 'keep', why: 'literal launch commands from the harness registry', match: /^(agy acp --disable-telemetry --sandbox|cursor-agent acp|opencode acp|copilot --acp|kiro-cli acp --agent-engine=v3|grok agent stdio)$/ },
   { file: 'screens/harness-catalog.tsx', within: 'SUPPORTED', decision: 'keep', why: 'licence identifiers in the harness registry', match: /^(Proprietary|Apache-2\.0)$/ },
+  { file: 'harnesses.tsx', within: 'pinFacts', decision: 'keep', why: 'product name and licence identifiers of the pinned programs', match: /^(OpenCode|MIT \/ Unlicense)$/ },
   { file: 'answer-feedback.tsx', decision: 'keep', why: 'prefixes parsed from server replies', match: /^The owner (accepted your recommendation for|answered) "$/ },
   { file: 'brands.ts', decision: 'keep', why: 'vector path for a brand icon', match: /^M12 \.297c/ },
   { file: 'font-preferences.ts', decision: 'keep', why: 'font family names and the font fallback stack', match: /^(?:'JetBrains Mono', ui-monospace,|MesloLGS NF$|Fira Code$|Menlo$)/ },

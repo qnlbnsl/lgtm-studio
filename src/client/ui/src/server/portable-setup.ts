@@ -12,7 +12,7 @@ export interface SetupFile {
   };
 }
 
-const builtins = new Set(['claude', 'codex', 'cursor', 'antigravity']);
+const builtins = new Set(['claude', 'codex', 'cursor', 'antigravity', 'opencode']);
 const invalid = () => new Error(t('setup.invalid_file'));
 
 function project(setup: SetupFile | PortableSetup): SetupFile {

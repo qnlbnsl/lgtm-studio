@@ -216,6 +216,7 @@ message lgtm.v1.HarnessChoice
   7 interactive_support lgtm.v1.InteractiveSupport
   8 adapter_refusal string
 message lgtm.v1.HarnessDescription
+  160 local_model_failure lgtm.v1.LocalModelFailure
   1 adapter_version string
   2 signed_in bool
   3 modes lgtm.v1.HarnessOption repeated

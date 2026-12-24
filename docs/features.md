@@ -1939,7 +1939,7 @@ The engine validates the selection before allocating a project, and a retried cr
 
 State: Idea. Requested by the owner on 2026-11-18. The owner will build it through LGTM Studio.
 
-LGTM Studio supports four harnesses today: Claude Code, Codex, Gemini and Cursor.
+LGTM Studio supports Claude Code, Codex, Antigravity CLI, Cursor and [OpenCode for local models](opencode.md).
 The owner wants a survey of the major harnesses first.
 The owner then wants a simple way for a person to declare a custom harness.
 The engine already stores a settings row for each harness, and issues 1399 and 1457 describe gaps for custom rows.

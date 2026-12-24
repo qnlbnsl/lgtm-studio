@@ -271,7 +271,7 @@ function RealNewProject({ s, d }: DialogProps) {
     const pick = f.lead;
     if (!scope || f.submitted || pick.harness !== undefined || pick.modelId !== undefined || pick.effortId !== undefined || !defaults?.leadHarness) return pick;
     const option = realLeadChoiceOptions(scope, f.runnerId).find((choice) => choice.harness === defaults.leadHarness);
-    if (option?.result.case !== 'description') return pick;
+    if (option?.result.case !== 'description') return defaults.leadHarness === 'opencode' ? { ...pick, harness: 'opencode' } : pick;
     const description = option.result.value;
     const model = description.models.find((item) => item.id === defaults.leadModelId);
     const effort = (model?.efforts ?? (defaults.leadModelId === undefined ? description.defaultModelEfforts : []))
@@ -624,7 +624,7 @@ function RealNewProject({ s, d }: DialogProps) {
             { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { pickLead({ harness: c.harness }, true); } }
           ))} />
           <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
-            { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
+            ...(harness === 'opencode' ? [] : [{ label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) }]),
             ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
           ]} />
           <Menu class="pick" label={tx('dialogs.real_new_project.effort')} disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, tx('dialogs.lead_setup.effort')))} items={[
@@ -652,9 +652,9 @@ function RealNewProject({ s, d }: DialogProps) {
         {interactiveOffered && <option value={String(RunMode.INTERACTIVE)}>{tx('interactive.mode_interactive')}</option>}
       </select>, runModeReason)}
       {runModeReason && <span id="np-run-mode-support" hidden>{runModeReason}</span>}
-      <LeadSignInMenu lead={leadSignIn} trigger={(label) => trigger(label, 'key-round')} onPick={(id) => {
+      {harness !== 'opencode' && <LeadSignInMenu lead={leadSignIn} trigger={(label) => trigger(label, 'key-round')} onPick={(id) => {
         if (id !== leadSignIn.id) pickLead({ harness, signInId: id }, true);
-      }} />
+      }} />}
     </div>
     {(recoveryNote || why || (!hasRepo && r && m)) && <div class="np-notes">
       {recoveryNote}

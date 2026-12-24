@@ -201,17 +201,17 @@ func TestCursorRoleBlockOnlyPrecedesTheFirstPrompt(t *testing.T) {
 	t.Parallel()
 	s := &acpSession{harness: "cursor", setup: acpSessionSetup{Instructions: "Use the test fixture."}}
 	original := []map[string]string{{"type": "text", "text": "Check the output."}}
-	blocks := s.cursorPromptBlocks(original)
+	blocks := s.rolePromptBlocks(original)
 	if len(blocks) != 2 || blocks[0]["text"] != "[Role instructions] Use the test fixture." ||
 		blocks[1]["text"] != "Check the output." {
 		t.Fatalf("First prompt = %v.", blocks)
 	}
-	s.cursorRoleSent = true
-	if blocks := s.cursorPromptBlocks(original); len(blocks) != 1 || blocks[0]["text"] != "Check the output." {
+	s.promptRoleSent = true
+	if blocks := s.rolePromptBlocks(original); len(blocks) != 1 || blocks[0]["text"] != "Check the output." {
 		t.Fatalf("Later prompt = %v.", blocks)
 	}
-	s.cursorRoleSent, s.setup.ResumeID = false, "saved-session"
-	if blocks := s.cursorPromptBlocks(original); len(blocks) != 1 {
+	s.promptRoleSent, s.setup.ResumeID = false, "saved-session"
+	if blocks := s.rolePromptBlocks(original); len(blocks) != 1 {
 		t.Fatalf("Resumed prompt = %v.", blocks)
 	}
 }

@@ -227,6 +227,7 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 	r.Request.ExactChoice = nil
 	r.Request.ReviewException = nil
 	if c := g.Selection; c != nil {
+		r.Request.LocalChoice = nil
 		r.Request.ExactChoice = &md.Rung{ID: g.Id, Harness: c.Harness, ModelID: c.ModelId, Canonical: c.CanonicalModel, Effort: c.EffortId, Tier: "standard"}
 	}
 	if g.AllowSameVendorReview {

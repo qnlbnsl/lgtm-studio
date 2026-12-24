@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,7 +59,7 @@ type sandboxLaunch struct {
 	RunnerProgram string `json:",omitempty"`
 	// ToolSocket is the socket of the start's tool server, or empty without tools.
 	ToolSocket string `json:",omitempty"`
-	// RelaySocket is the usage relay's socket for this Codex launch.
+	// RelaySocket is the socket of the Codex usage relay or the OpenCode model relay.
 	RelaySocket string `json:",omitempty"`
 	// HookSocket is the keeper's socket of the hooks of an interactive start (native_gate.go).
 	HookSocket string `json:",omitempty"`
@@ -449,6 +450,9 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	if globalChat {
 		return launch, nil
 	}
+	if launch.Harness == openCodeHarness {
+		box.RelaySocket = launch.LocalSocket
+	}
 	box.RunnerProgram = i.opts.RunnerProgram
 	box.GitFolder = trustedGitFolder(agentFolder, i.opts.StateFolder, i.opts.Home)
 	// The sandbox shows this file as ~/.gitconfig. A start without it shows no Git settings.
@@ -705,7 +709,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	}
 	// Sprint B: the private network checks its pasta again, and the start fails rather than share
 	// the machine's network that the probe did not choose.
-	if box.Pasta != "" {
+	if launch.Harness == openCodeHarness {
+		plan.LoopbackOnly = true
+	} else if box.Pasta != "" {
 		var err error
 		if box.PastaSHA256 != ([32]byte{}) {
 			err = plan.UsePinnedPrivateNetwork(box.Pasta, box.PastaSHA256)
@@ -724,7 +730,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	// installation paths and fixed tool settings after filtering.
 	env = box.Development.Apply(env)
 	argv := append([]string{launch.Program}, launch.Args...)
-	if launch.Registry {
+	if launch.Harness == openCodeHarness {
+		argv = []string{box.RunnerProgram, OpenCodeRole, launch.Program, box.RelaySocket, launch.LocalModel, strconv.Itoa(int(launch.LocalContext)), box.AttachmentsFolder}
+	} else if launch.Registry {
 		argv, err = registryArgv(launch, argv)
 		if err != nil {
 			plan.Close()

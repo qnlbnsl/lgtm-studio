@@ -257,6 +257,7 @@ message lgtm.link.v1.SignInFinished
   3 error_message string
   4 refusal_rule string
 message lgtm.link.v1.GetSignInRequest
+  160 local_model_url string
   2 renewal_id string
   1 sign_in_id string
 message lgtm.link.v1.GetSignInResponse

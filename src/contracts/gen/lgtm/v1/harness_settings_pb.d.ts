@@ -358,6 +358,11 @@ export declare const ModelChoiceSchema: GenMessage<ModelChoice>;
  */
 export declare type InstallHarnessRequest = Message<"lgtm.v1.InstallHarnessRequest"> & {
   /**
+   * @generated from field: string local_model_key = 161;
+   */
+  localModelKey: string;
+
+  /**
    * The machine.
    *
    * @generated from field: string runner_id = 1;
@@ -377,6 +382,13 @@ export declare type InstallHarnessRequest = Message<"lgtm.v1.InstallHarnessReque
    * @generated from field: bool update = 3;
    */
   update: boolean;
+
+  /**
+   * Only an explicit OpenCode installation can change the runner's local model server.
+   *
+   * @generated from field: string local_model_url = 160;
+   */
+  localModelUrl: string;
 };
 
 /**

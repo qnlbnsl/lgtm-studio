@@ -82,6 +82,8 @@ type AgentLifecycle interface {
 }
 
 // ErrLeadChoiceUnavailable reports that the requested harness choice is unavailable.
+var ErrLocalModel = store.NewDomainError("Check the OpenCode server and approve this model for coordination in Team models.")
+
 var ErrLeadChoiceUnavailable = store.NewDomainError("The selected agent choice is not available on this machine.")
 
 // ErrLeadSignInUnavailable reports that the sign-in that New project names belongs to another
@@ -436,7 +438,7 @@ func withRepositoryGuide(prompt, guide string) string {
 
 func projectHarness(harness string) bool {
 	switch harness {
-	case "claude", "codex", "antigravity", "cursor":
+	case "claude", "codex", "antigravity", "cursor", "opencode":
 		return true
 	}
 	return false
@@ -851,6 +853,9 @@ func isIsolationUnavailable(err error) bool {
 }
 
 func createProjectError(err error) error {
+	if errors.Is(err, ErrLocalModel) {
+		return connect.NewError(connect.CodeFailedPrecondition, ErrLocalModel)
+	}
 	if errors.Is(err, ErrLeadChoiceUnavailable) {
 		return connect.NewError(connect.CodeFailedPrecondition, ErrLeadChoiceUnavailable)
 	}

@@ -630,6 +630,8 @@ message DescribeHarness {
   string registry_id = 4;
   // The verified revision for which the server needs a runtime description.
   uint64 account_revision = 5;
+  // Only an explicit OpenCode installation can change the runner's local model server.
+  string local_model_url = 160;
 }
 
 // HarnessDescribed carries the description or a fixed failure for the named command.
@@ -671,6 +673,8 @@ message HarnessDescribed {
 // The efforts may be empty for a harness that has none. A Cursor description never lists a model
 // whose identifier sets fast=true.
 message HarnessDescription {
+  // The reason that the local model server cannot be used, without its address or its answer.
+  lgtm.v1.LocalModelFailure local_model_failure = 160;
   // The masked adapter version, at most 128 bytes.
   string adapter_version = 1;
   // Whether the adapter reports an active sign-in.

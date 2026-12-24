@@ -746,12 +746,12 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     await expect(cursor).toContainText('Ready');
     await expect(cursor.getByRole('button')).toHaveText(['Add account']);
 
-    // The server installs Antigravity CLI. The other agents of the registry and a custom ACP agent are coming soon.
+    // The server installs Antigravity CLI and OpenCode. The other agents of the registry and a custom ACP agent are coming soon.
     const more = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-available]');
     await expect(more.locator('b')).toHaveText(['Amp', 'Antigravity CLI', 'GitHub Copilot', 'Grok Build', 'Kiro CLI', 'OpenCode', 'Pi']);
     await expect(page.getByRole('button', { name: 'Add Antigravity CLI', ...exact })).toBeEnabled();
     await expect(more.filter({ hasText: 'Antigravity CLI' })).not.toContainText('Coming soon');
-    for (const name of ['OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']) {
+    for (const name of ['GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']) {
       const card = more.filter({ has: page.getByText(name, exact) });
       await expect(card.getByRole('button', { name: `Add ${name}, coming soon`, ...exact })).toBeDisabled();
       await expect(card).toContainText('Coming soon');
@@ -773,6 +773,15 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     await page.mouse.wheel(0, -2000);
     await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeInViewport();
     await page.setViewportSize(viewport);
+
+    await page.getByRole('button', { name: 'Add OpenCode', ...exact }).click();
+    const local = page.getByRole('dialog', { name: 'Install OpenCode', ...exact });
+    await expect(local).toContainText('1.19.6');
+    const configure = local.getByRole('button', { name: 'Configure and test', ...exact });
+    await expect(configure).toBeDisabled();
+    await local.getByLabel('Local model base URL', { exact: false }).fill(server.origin + '/v1');
+    await expect(configure).toBeEnabled();
+    await local.getByRole('button', { name: 'Cancel', ...exact }).click();
 
     // A later scan without Cursor offers its verified install on this machine.
     clients.attempts.at(-1)!.send({ change: { case: 'saved', value: {

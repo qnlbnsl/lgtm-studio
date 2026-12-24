@@ -1,3 +1,4 @@
+import { LocalModelFailure } from '@lgtm/api/model_defaults';
 import { modelOptions } from './model-options';
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
@@ -30,7 +31,7 @@ import { SUPPORTED } from './screens/harness-catalog';
 export const LEAD_HARNESSES = HARNESS_ORDER;
 
 /** The harnesses whose pinned downloads the runner can install. */
-const INSTALLABLE_HARNESSES: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
+const INSTALLABLE_HARNESSES: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor', 'opencode'];
 
 export const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
 
@@ -47,6 +48,16 @@ function choiceOf(list: readonly HarnessChoice[], runnerId: string, harness: str
 /** The state of one harness on one machine, as a word and a tone. */
 function signInState(machine: Machine, harness: string, choice: HarnessChoice | undefined, accounts: readonly SignIn[]):
   { word: string; tone: 'success' | 'warn' | 'error' | null; fromAccount?: boolean } {
+  if (harness === 'opencode' && choice?.result.case === 'description') {
+    if (machine.status !== 'online') return { word: t('signins.state.not_checked'), tone: null };
+    const description = choice.result.value;
+    if (description.signedIn && description.models.length) return { word: t('harnesses.local.ready'), tone: 'success' };
+    const failure = description.localModelFailure;
+    const word = failure === LocalModelFailure.AUTHORIZATION ? t('harnesses.local.refused')
+      : failure === LocalModelFailure.MODELS_PATH ? t('harnesses.local.path')
+      : failure === LocalModelFailure.EMPTY ? t('harnesses.local.empty') : t('harnesses.local.unavailable');
+    return { word, tone: 'warn' };
+  }
   if (workingOn(accounts, harness, machine.id)) return { word: t('harnesses.state.signed_in'), tone: 'success', fromAccount: true };
   const problem = registryProblemOn(accounts, harness, machine.id, choice?.signInId);
   if (problem) return { ...accountStateWord(problem, machine.id), fromAccount: true };
@@ -208,7 +219,7 @@ function MachineHarness({ machine, harness, choice, install, accounts }: { machi
   return <div class="svc-seg" role="group" aria-label={machine.name}>
     <h3 class="svc-seg-title">{machine.name}</h3>
     <dl class="dl">
-      <dt>{t('harnesses.machine.sign_in')}</dt>
+      <dt>{t(harness === 'opencode' ? 'harnesses.local.status' : 'harnesses.machine.sign_in')}</dt>
       <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>
         {state.word}{!missing && !state.fromAccount && choice?.adapterRefusal && <> · {choice.adapterRefusal}</>}
         {!missing && !state.fromAccount && machineOnlySignIn(choice) && signInsOffered() && <div>
@@ -236,10 +247,10 @@ function MachineHarness({ machine, harness, choice, install, accounts }: { machi
         <dt>{t('harnesses.machine.models')}</dt>
         <dd>
           <ul class="svc-lines">
-            <li>
+            {harness !== 'opencode' && <li>
               <b>{t('dialogs.real_new_project.harness_default')}</b>
               <span class="muted" title={joined(description.defaultModelEfforts)}>{joined(description.defaultModelEfforts)}</span>
-            </li>
+            </li>}
             {modelOptions(description.models).map((model) => <li key={model.id}>
               <b>{model.label || model.id}</b>
               <span class="muted" title={joined(model.efforts)}>{joined(model.efforts)}</span>
@@ -329,12 +340,12 @@ export function RealHarnesses({ s }: { s: State }) {
           return <section key={harness} id={'harness-' + harness} class="svc-harness svc-card" aria-label={harnessName(harness)}>
             <div class="section-head svc-card-head">
               <h2>{harnessName(harness)}</h2>
-              <span class={cx('badge outline', !signedIn && 'warn')}>{t('harnesses.card.signed_in_on', { count: signedIn })}</span>
+              <span class={cx('badge outline', !signedIn && 'warn')}>{t(harness === 'opencode' ? 'harnesses.local.count' : 'harnesses.card.signed_in_on', { count: signedIn })}</span>
               <span class="grow" />
               {updatable.length > 0 && <button type="button" class="btn sm" onClick={() => act.openDialog({
                 type: 'real-harness-install', harness, update: true, machine: updatable.length === 1 ? updatable[0]?.id : undefined,
-              })}><Icon name="refresh-cw" size={13} />{t('harness_settings.update')}</button>}
-              {entry ? <button type="button" class="btn sm" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness, registryId:entry.id, registryName:entry.name, another:true})}>{t('service.harnesses.add_account')}</button>
+              })}><Icon name="refresh-cw" size={13} />{t(harness === 'opencode' ? 'harnesses.local.configure' : 'harness_settings.update')}</button>}
+              {harness === 'opencode' ? null : entry ? <button type="button" class="btn sm" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness, registryId:entry.id, registryName:entry.name, another:true})}>{t('service.harnesses.add_account')}</button>
                 : catalogue.loading || catalogue.error ? <AddSignInButton harness={harness} />
                 : installable.length > 0 && signInsOffered() && (harness === 'claude' || harness === 'codex')
                 ? <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'real-harness-install', harness, forAccount: true })}>
@@ -345,7 +356,7 @@ export function RealHarnesses({ s }: { s: State }) {
             {offered && <HarnessDefaults listed={ids} choices={list} settings={settings} harness={harness} {...saving} />}
             {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} install={installable.includes(m)} accounts={signIns} />)}
             {machines.length === 0 && <div class="svc-seg"><p class="muted">{t('harnesses.card.on_no_machine')}</p></div>}
-            <SignInsSeg s={s} harness={harness} />
+            {harness !== 'opencode' && <SignInsSeg s={s} harness={harness} />}
           </section>;
         })}
       </div>
@@ -367,6 +378,9 @@ function canUpdate(machine: Machine, harness: string): boolean {
 function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const harness: string = d.harness;
   const update = d.update === true;
+  const local = harness === 'opencode';
+  const [address, setAddress] = useState('');
+  const [key, setKey] = useState('');
   const eligible = update ? canUpdate : canInstall;
   const progress = t(update ? 'harness_settings.updating' : 'service.add_subscription.installing');
   const [scope] = useState(server.captureSession);
@@ -384,7 +398,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const current = () => scope?.isCurrent() && store.state.dialog === d;
   useEffect(() => () => readController.current?.abort(), []);
   useEffect(() => {
-    if (!update && stage === 'requested' && !installId && installed) setStage('import');
+    if (!local && !update && stage === 'requested' && !installId && installed) setStage('import');
   }, [stage, installId, installed, update]);
   useEffect(() => {
     if (!scope || !installId) return;
@@ -397,7 +411,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
       if (state === HarnessInstallState.FAILED) {
         setStage('recipe');
         setInstallId('');
-        setError(t(update ? 'harness_settings.update_failed' : 'harness_settings.install_failed'));
+        setError(t(local ? 'harnesses.local.unavailable' : update ? 'harness_settings.update_failed' : 'harness_settings.install_failed'));
       }
     }).catch((failure) => {
       if (!controller.signal.aborted && current()) setError(server.reason(failure));
@@ -415,7 +429,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     setError('');
     setOutput('');
     try {
-      const receipt = await installHarness(scope, machine.id, harness, update);
+      const receipt = await installHarness(scope, machine.id, harness, update, address.trim(), key);
       if (current()) {
         setInstallId(receipt.installId);
         setStage('requested');
@@ -472,9 +486,9 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     </div>
   </Dialog>;
 
-  const updated = update && stage === 'import';
+  const updated = (update || local) && stage === 'import';
   const importing = !update && stage === 'import';
-  const importOffered = agentFilesOffered();
+  const importOffered = !local && agentFilesOffered();
   const importLabel = t('harness_settings.import_from', { machine: machine?.name ?? '' });
   return <Dialog title={title} onClose={close} foot={<>
     {updated ? <button type="button" class="btn primary" onClick={close}>{t('service.add_subscription.done')}</button>
@@ -485,13 +499,13 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
         : <button type="button" class="btn primary" onClick={() => void read()} disabled={pending || !!preview}>{importLabel}</button>)}
     </> : <>
       <button type="button" class="btn" onClick={close} disabled={pending}>{t('service.add_subscription.cancel')}</button>
-      {stage === 'recipe' && <button type="button" class="btn primary" onClick={() => void install()} disabled={pending || !machine || !eligible(machine, harness)}>
-        {pending ? progress : t(update ? 'harness_settings.update' : 'service.add_subscription.install')}
+      {stage === 'recipe' && <button type="button" class="btn primary" onClick={() => void install()} disabled={pending || !machine || !eligible(machine, harness) || (local && !address.trim())}>
+        {pending ? progress : t(local ? 'harnesses.local.configure' : update ? 'harness_settings.update' : 'service.add_subscription.install')}
       </button>}
     </>}
   </>}>
     {machine ? <>
-      {updated ? <p class="success-text" role="status">{t('harness_settings.updated', { machine: machine.name })}</p>
+      {updated ? <p class="success-text" role="status">{t(update ? 'harness_settings.updated' : 'harness_settings.installed_on', { machine: machine.name })}</p>
       : importing ? <>
         <p class="success-text" role="status">{t('harness_settings.installed_on', { machine: machine.name })}</p>
         {importOffered && <h3>{importLabel}</h3>}
@@ -504,9 +518,16 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
         </> : <p role="status">{t('harness_settings.no_settings_file')}</p>)}
       </> : <>
         <p>{machine.name}</p>
-        {update && <>
+        {update && !local && <>
           <p>{t('harness_settings.update_version', { version: machine.harnesses?.[harness] ?? '—' })}</p>
           <p>{t('harness_settings.update_info')}</p>
+        </>}
+        {local && stage === 'recipe' && <>
+          <p>{t('harnesses.local.platform')}</p>
+          <label for="local-model-base">{t('harnesses.local.address')}</label>
+          <input id="local-model-base" class="input" type="url" value={address} onInput={e => setAddress(e.currentTarget.value)} />
+          <label for="local-model-key">{t('harnesses.local.key')}</label>
+          <input id="local-model-key" class="input" type="password" autoComplete="new-password" maxLength={4096} value={key} onInput={e => setKey(e.currentTarget.value)} />
         </>}
         <InstallRecipe harness={harness} os={record?.os} arch={record?.arch} />
         {(pending || stage === 'requested') && <p role="status">{progress}</p>}
@@ -524,6 +545,8 @@ const claudeRelease = 'https://github.com/agentclientprotocol/claude-agent-acp/r
 const codexRelease = 'https://github.com/openai/codex/releases';
 const ripgrepRelease = 'https://github.com/BurntSushi/ripgrep/releases';
 const pinFacts = {
+  localSearch: ['ripgrep', '1.18.0', 'https://www.npmjs.com/package/@vscode/ripgrep-linux-x64', 'MIT / Unlicense', 'https://registry.npmjs.org/@vscode/ripgrep-linux-x64/-/'],
+  opencode: ['OpenCode', '1.19.6', 'https://opencode.ai', 'MIT', 'https://registry.npmjs.org/opencode-linux-x64/-/'],
   claudeBundle: [t('harnesses.pin_facts.claude_code_2_1_355_claude'), '0.119.2', claudeRelease + '/tag/v0.119.2', t('harnesses.pin_facts.apache_2_0_anthropic_terms'), claudeRelease + '/download/v0.119.2/'],
   codexAdapter: [t('harnesses.codex_adapter.codex_acp_adapter'), '2.12.1', 'https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/2.12.1', t('harnesses.codex_adapter.apache_2_0'), 'https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/'],
   codexProgram: [t('harnesses.pin_display.codex'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', t('harnesses.pin_facts.apache-2_0'), codexRelease + '/download/rust-v0.172.0/'],
@@ -535,6 +558,7 @@ const pinFacts = {
 } as const;
 
 const installPins: readonly (readonly [string, string, keyof typeof pinFacts, string, string, string?])[] = [
+  ['opencode', 'linux-amd64', 'opencode', 'opencode-linux-x64-1.19.6.tgz', '378f7ba827c63e61390e35b9b26336c56b202bfe71a531cd10b488da771321ff'],
   ['cursor', 'linux-amd64', 'cursor', 'agent-cli-package.tar.gz', '1c862771d9ca8e9a41c6837f72f442d829a3883b97432100b4615ea4495ee0a0', 'linux/x64/'],
   ['cursor', 'linux-arm64', 'cursor', 'agent-cli-package.tar.gz', '5b1ec6f3b3653ff71e69e4ad835bbee44dac839ec229e6160c97687bbb38e2ff', 'linux/arm64/'],
   ['cursor', 'darwin-arm64', 'cursor', 'agent-cli-package.tar.gz', '6b96bc56d27652673462397e17c977db6560405646c226335e1c2a4d3694cfb9', 'darwin/arm64/'],
@@ -556,6 +580,7 @@ const installPins: readonly (readonly [string, string, keyof typeof pinFacts, st
   ['codex', 'darwin-arm64', 'codexHost', 'codex-code-mode-host-aarch64-apple-darwin.tar.gz', 'eab24f88e6e20c881d8c11b7f70ee220fd19a94c586ec6bcead12a20e02cb6e4'],
   ['codex', 'linux-amd64', 'bwrap', 'bwrap-x86_64-unknown-linux-musl.tar.gz', 'e3968d3fdca4d9e078c118a52b2d0d76c7b55a03fc012cc210c544e9e60561d8'],
   ['codex', 'linux-arm64', 'bwrap', 'bwrap-aarch64-unknown-linux-musl.tar.gz', '930aa531c655619af55ba6ea0323bb739ffeb33a2fafd509c5b9a1706718b305'],
+  ['opencode', 'linux-amd64', 'localSearch', 'ripgrep-linux-x64-1.18.0.tgz', '8cc06e25e29f9c258ee9a09eecd7707c1ea2e99d9e76151e53dbe39f8d6b4a09'],
   ['codex', 'linux-amd64', 'ripgrep', 'ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz', '33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c'],
   ['codex', 'linux-arm64', 'ripgrep', 'ripgrep-15.2.0-aarch64-unknown-linux-gnu.tar.gz', 'a740b91c82eaf9914cfedd353572f2791cbe0162c84101ee0951058f4dcbc90d'],
   ['codex', 'darwin-arm64', 'ripgrep', 'ripgrep-15.2.0-aarch64-apple-darwin.tar.gz', '3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4'],

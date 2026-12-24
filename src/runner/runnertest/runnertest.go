@@ -64,7 +64,9 @@ func Run(ctx context.Context, opts Options) int {
 	if !filepath.IsAbs(opts.StateDir) {
 		return 1
 	}
-	if opts.Runner == nil {
+	if opts.Runner != nil && opts.Runner.Archive != nil {
+		ctx = agents.WithAdapterCacheHooks(ctx, opts.Runner.Archive, nil)
+	} else if opts.Runner == nil {
 		ctx = agents.WithAdapterCacheHooks(ctx, func(ctx context.Context, address string) (io.ReadCloser, error) {
 			return refuseAdapterArchive(ctx, address)
 		}, nil)

@@ -878,8 +878,8 @@ func TestRunCommandReportsAndReconnects(t *testing.T) {
 	for _, harness := range initial.harnesses.GetHarnesses() {
 		names = append(names, harness.GetName())
 	}
-	if strings.Join(names, ",") != "claude,codex,antigravity,cursor" {
-		t.Error("run did not report all four harnesses in registry order")
+	if strings.Join(names, ",") != "claude,codex,antigravity,cursor,opencode" {
+		t.Error("run did not report every harness in registry order")
 	}
 	if initial.load.GetCpuPercent() > 100 || initial.load.GetMemoryPercent() > 100 {
 		t.Error("run reported load above the permitted percent range")

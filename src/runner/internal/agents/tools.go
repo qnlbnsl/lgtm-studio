@@ -1099,6 +1099,10 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	if profile == nil || s.setup.Tools == nil || request.allow == "" {
 		return false
 	}
+	if s.harness == openCodeHarness {
+		tool, ok := strings.CutPrefix(request.title, toolsServerName+"_")
+		return request.kind == "other" && request.titleWhole && ok && slices.Contains(s.setup.toolNames, tool)
+	}
 	if s.harness == antigravityHarness {
 		return s.antigravityAllowsTool(request.name)
 	}

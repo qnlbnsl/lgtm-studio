@@ -79,6 +79,9 @@ type Request struct {
 	AdditionalReviewerVendors []string
 	// ExactChoice is accepted only after the caller validates current scoped grant authority.
 	// It receives all hard checks and never falls through to a different choice.
+	// LocalChoice rechecks the saved local assignment independently of the
+	// order for new work. It conveys no grant or review exception.
+	LocalChoice *Rung `json:",omitempty"`
 	ExactChoice *Rung
 	GrantID     string
 }
@@ -460,7 +463,12 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		saved  bool
 	}
 	var levels []level
-	if req.ExactChoice != nil {
+	if req.LocalChoice != nil {
+		if req.LocalChoice.Harness != "opencode" || req.ExactChoice != nil {
+			return result, errors.New("invalid local continuation")
+		}
+		levels = append(levels, level{ladder: Ladder{Rungs: []Rung{*cloneRung(req.LocalChoice)}}, source: Source{Kind: "project", ID: req.ProjectID, WorkOverride: &req.Key}})
+	} else if req.ExactChoice != nil {
 		if err := rungShape(Ladder{Rungs: []Rung{*req.ExactChoice}}); err != nil {
 			return result, err
 		}
@@ -486,7 +494,10 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		slot.Ladder = Ladder{}
 		levels = append(levels, level{ladder: seed, source: Source{Kind: "shipped", ID: l.ListVersion, Group: &slot}})
 	}
+	// A local choice is a privacy boundary, including on retry. Stop here
+	// even if a broader scope or the shipped order has eligible hosted models.
 	anyRungs := false
+	localOnly := false
 	for _, level := range levels {
 		var rejected []Rejection
 		indexes := map[string]int{}
@@ -507,6 +518,10 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		}
 		invalidShape := rungShape(level.ladder) != nil
 		for i, r := range level.ladder.Rungs {
+			if localOnly {
+				break
+			}
+			localOnly = r.Harness == "opencode"
 			anyRungs = true
 			if invalidShape {
 				record(r, i+1, Placement{}, "unapproved_policy")
@@ -551,6 +566,9 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 			}
 		}
 		result.Rejections = rejected
+		if localOnly {
+			break
+		}
 		if level.saved {
 			result.Fallbacks = append(result.Fallbacks, Fallback{Source: level.source, Rejections: rejected})
 		}
