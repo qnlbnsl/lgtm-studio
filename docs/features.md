@@ -2450,7 +2450,9 @@ Studio writes these files into the main checkout only when the owner selects **W
 The change takes effect when the owner has committed the files, read them, and approved the version of that commit.
 
 A run keeps the profiles with which it began, for its later agents and for every resume.
-A repository agent keeps its profile for as long as its repository is in Studio, so a change reaches only the agent of a repository that is added later.
+The run of a repository agent lasts for as long as its repository is in Studio.
+A new conversation of the repository agent therefore takes the newest version of its profile, and so does each agent that it starts from then on.
+A repository agent that is resumed keeps the version of its conversation.
 Withdraw and the return to an earlier version are new versions too.
 The Approved list names every suggestion that a profile got, its state, and the runs and chats that received it.
 A run counts when an agent opened its session with instructions that have the text of the suggestion, and it counts once.
@@ -2463,7 +2465,7 @@ A suggestion and a withdrawal change the instructions and nothing else, and othe
 A tool or a permission changes by an ordinary edit.
 The version keeps the suggestion, the identifiers of its reports, the version it is based on and the profile before the change.
 It stays in force when a report is deleted or when recording is switched off, because it is the owner's own text.
-The profiles of the global chat, of the chat that proposes starter files and of the Architecture agent take no suggestion, because no start of theirs carries the text.
+Each new global chat, each chat that proposes starter files and each Architecture agent gets the prompt of its profile too, and keeps it for as long as it lasts.
 
 The built-in review runs locally.
 The owner can also choose a model review machine in Settings under Session reports.

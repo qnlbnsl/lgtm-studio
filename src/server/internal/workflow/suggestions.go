@@ -28,17 +28,17 @@ import (
 const receiversShown = 20
 
 const (
-	sentenceNotAProfile  = "Only an agent profile takes a suggestion."
-	sentencePromptUnused = "No start of this agent carries the prompt of its profile."
-	sentenceNoChange     = "The profile has no change."
-	sentencePromptOnly   = "A suggestion or its withdrawal changes only the instructions of an agent."
-	sentenceNotCarried   = "The profile does not have this change any more."
-	sentenceStillThere   = "The text of the suggestion is still in the instructions."
-	sentenceStillGone    = "The text that the suggestion took out is still not in the instructions."
-	sentenceNotEarlier   = "The content is not the one of the earlier version."
-	sentenceDecideFirst  = "A proposed version of this profile waits for your decision. Decide it first."
-	sentenceNotCommitted = "The version is not in a commit yet. Commit its files, and read the repository's definitions."
-	sentenceNotWaiting   = "The version does not wait for a commit."
+	sentenceNotAProfile      = "Only an agent profile takes a suggestion."
+	sentenceOwnsNoRepository = "This agent belongs to no repository."
+	sentenceNoChange         = "The profile has no change."
+	sentencePromptOnly       = "A suggestion or its withdrawal changes only the instructions of an agent."
+	sentenceNotCarried       = "The profile does not have this change any more."
+	sentenceStillThere       = "The text of the suggestion is still in the instructions."
+	sentenceStillGone        = "The text that the suggestion took out is still not in the instructions."
+	sentenceNotEarlier       = "The content is not the one of the earlier version."
+	sentenceDecideFirst      = "A proposed version of this profile waits for your decision. Decide it first."
+	sentenceNotCommitted     = "The version is not in a commit yet. Commit its files, and read the repository's definitions."
+	sentenceNotWaiting       = "The version does not wait for a commit."
 )
 
 // waits reports whether a version is a change in Studio that no commit of its repository has yet.
@@ -76,8 +76,9 @@ func draftBase(ctx context.Context, q RowsQuerier, k definitionKey, versions []s
 	if k.kind != "agent" {
 		return pinnedProfile{}, refuse(connect.CodeInvalidArgument, sentenceNotAProfile)
 	}
-	if slices.Contains([]string{ProfileGlobalChat, ProfileStarterChat, ProfileArchitecture}, k.id) {
-		return pinnedProfile{}, refuse(connect.CodeFailedPrecondition, sentencePromptUnused)
+	if k.scope == "repository" && (k.id == ProfileGlobalChat || k.id == ProfileStarterChat) {
+		// These chats belong to no repository, so a repository's version would reach nobody.
+		return pinnedProfile{}, refuse(connect.CodeInvalidArgument, sentenceOwnsNoRepository)
 	}
 	for _, d := range versions {
 		if d.state == stateProposed && !d.waits() {
@@ -652,7 +653,14 @@ func (l lineage) changesOf(ctx context.Context, q RowsQuerier, versions []lineag
 			if state == webv1.SuggestedChangeState_SUGGESTED_CHANGE_STATE_ACTIVE || c.State == webv1.SuggestedChangeState_SUGGESTED_CHANGE_STATE_ENDED {
 				c.State = state
 			}
-			c.Receivers = append(c.Receivers, received[v.key]...)
+			// A run that took a newer version with the change still counts once.
+			for _, r := range received[v.key] {
+				if !slices.ContainsFunc(c.Receivers, func(o *webv1.SuggestedChangeReceiver) bool {
+					return o.ProjectId == r.ProjectId && o.RunNumber == r.RunNumber && o.AgentId == r.AgentId
+				}) {
+					c.Receivers = append(c.Receivers, r)
+				}
+			}
 		}
 	}
 	for _, c := range changes {
@@ -668,8 +676,8 @@ func (l lineage) changesOf(ctx context.Context, q RowsQuerier, versions []lineag
 func readReceivers(ctx context.Context, q RowsQuerier) (map[versionKey][]*webv1.SuggestedChangeReceiver, error) {
 	rows, err := q.Query(ctx, `
 SELECT p.profile_scope, p.profile_repository_id, p.profile_id, p.profile_version, p.received_at, r.project_id, r.number, '', coalesce(j.name, '')
-FROM workflow_run_agents p JOIN workflow_runs r ON r.id = p.run_id LEFT JOIN projects j ON j.id = r.project_id
-WHERE p.received_at IS NOT NULL AND p.profile_version > 0
+FROM workflow_run_receipts p JOIN workflow_runs r ON r.id = p.run_id LEFT JOIN projects j ON j.id = r.project_id
+WHERE p.profile_version > 0
 UNION ALL
 SELECT w.profile_scope, w.profile_repository_id, w.profile_id, w.profile_version, w.received_at, '', 0, w.agent_id, coalesce(a.name, '')
 FROM workflow_assignments w LEFT JOIN agents a ON a.id = w.agent_id
@@ -689,12 +697,7 @@ ORDER BY 5`)
 			return nil, err
 		}
 		k.version, r.ProfileVersion, r.RunNumber, r.ReceivedAt = uint32(version), uint32(version), uint32(number), timestamppb.New(at)
-		// Two places of one run can use the same profile. The run counts once.
-		if !slices.ContainsFunc(list[k], func(o *webv1.SuggestedChangeReceiver) bool {
-			return r.ProjectId != "" && o.ProjectId == r.ProjectId && o.RunNumber == r.RunNumber
-		}) {
-			list[k] = append(list[k], r)
-		}
+		list[k] = append(list[k], r)
 	}
 	return list, rows.Err()
 }
@@ -703,8 +706,10 @@ ORDER BY 5`)
 // the first session of a run's place, or of a conversation, counts.
 func (s *Service) Received(ctx context.Context, tx *store.Tx, agentID string) error {
 	at := s.now()
-	if _, err := tx.Exec(ctx, `UPDATE workflow_run_agents SET received_at = $2 WHERE received_at IS NULL AND EXISTS (
-    SELECT 1 FROM workflow_assignments w WHERE w.agent_id = $1 AND w.run_id = workflow_run_agents.run_id AND w.place = workflow_run_agents.place)`, agentID, at); err != nil {
+	if _, err := tx.Exec(ctx, `
+INSERT INTO workflow_run_receipts (run_id, profile_id, profile_scope, profile_repository_id, profile_version, received_at)
+SELECT run_id, profile_id, profile_scope, profile_repository_id, profile_version, $2 FROM workflow_assignments WHERE agent_id = $1 AND run_id IS NOT NULL
+ON CONFLICT DO NOTHING`, agentID, at); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, "UPDATE workflow_assignments SET received_at = $2 WHERE agent_id = $1 AND run_id IS NULL AND received_at IS NULL", agentID, at)

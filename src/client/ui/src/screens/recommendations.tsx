@@ -108,10 +108,10 @@ function Discussion({ s, item, implement, close }: {
 const agentPlace = (id: string, repositoryId: string): wf.Ref => ({ kind: wf.DefinitionKind.AGENT, id, repositoryId,
   scope: repositoryId ? wf.DefinitionScope.REPOSITORY : wf.DefinitionScope.GLOBAL });
 const samePlace = (a: wf.Ref, b: wf.Ref) => placePath(a) === placePath(b);
+// These chats belong to no repository.
+const withoutRepository = ['global-chat', 'starter-chat'];
 // As many receivers as the server puts in one reply.
 const receiversPerPage = 20;
-// No start carries the prompt of these profiles, so a change of them reaches nobody.
-const promptUnused = ['global-chat', 'starter-chat', 'architecture'];
 
 /** The approval of a suggestion as the next version of one profile, for every project or for one repository. */
 function ApplyForm({ s, item, entries, busy, approveOnly, applied, close }: {
@@ -119,7 +119,7 @@ function ApplyForm({ s, item, entries, busy, approveOnly, applied, close }: {
 }) {
   const [repositoryId, scopeTo] = useState(s.repos.some(r => r.id === item.repositoryId) ? item.repositoryId : '');
   const [agent, choose] = useState('');
-  const agents = [...new Map(entries.filter(e => e.ref!.kind === wf.DefinitionKind.AGENT && !promptUnused.includes(e.ref!.id) &&
+  const agents = [...new Map(entries.filter(e => e.ref!.kind === wf.DefinitionKind.AGENT && !(repositoryId && withoutRepository.includes(e.ref!.id)) &&
     (e.current || e.ref!.scope === wf.DefinitionScope.SHIPPED) && (!e.ref!.repositoryId || e.ref!.repositoryId === repositoryId))
     .sort((a, b) => a.ref!.scope - b.ref!.scope).map(e => [e.ref!.id, e.name || e.ref!.id])).entries()];
   const known = agents.some(([id]) => id === agent);

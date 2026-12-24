@@ -28,7 +28,7 @@ func ValidGlobalChatStart(s *linkv1.StartAgent) bool {
 		s.ResolvedPath == "" && s.FirstCommit == nil && s.FolderTarget == nil && s.SharedClaimAgentId == nil &&
 		s.WorktreeBranch == nil && s.WorktreeStartPoint == nil && !s.KeepCheckout && s.PromotionSourceAgentId == "" &&
 		s.GitIdentity == nil && !s.RemoveCredits && !s.RestoreSessionBackup &&
-		len(s.InstructionsSha256) == 0 && len(s.FilesSha256) == 0 &&
+		(len(s.InstructionsSha256) == 0 || len(s.InstructionsSha256) == sha256.Size) && len(s.FilesSha256) == 0 &&
 		len(s.ApprovedRepositoryFiles) == 0 && len(s.ReadOnlyFolders) == 0
 }
 

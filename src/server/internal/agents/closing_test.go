@@ -1154,7 +1154,7 @@ func TestOnlyAnOpenedSessionReceivesItsProfile(t *testing.T) {
 	request := WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"}
 	received := func(want int) string {
 		t.Helper()
-		const of = " FROM workflow_run_agents WHERE place='builder' AND received_at IS NOT NULL"
+		const of = " FROM workflow_run_receipts WHERE profile_id='builder'"
 		if n := storetest.Scalar[int](t, f.observer, "SELECT count(*)"+of); n != want {
 			t.Fatalf("%d runs received the builder's profile, want %d.", n, want)
 		}

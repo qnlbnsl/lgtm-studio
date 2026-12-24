@@ -266,18 +266,21 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	if lead.holdsFolder {
 		return 0, errResumeCleaningUp
 	}
-	if s.Workflows != nil {
-		// Another workflow can have given the agent a place that permits less, or more, than its last one.
+	// Another workflow or profile can have given the agent a place that permits less, or more, than its last one.
+	fitLevel := func() error {
+		if s.Workflows == nil {
+			return nil
+		}
 		fits, err := workflow.FitLevel(ctx, tx, agentID, lead.permission)
-		if err != nil {
-			return 0, workflowRefusal(err)
+		if err != nil || fits == lead.permission {
+			return workflowRefusal(err)
 		}
-		if fits != lead.permission {
-			if _, err := tx.Exec(ctx, "UPDATE agents SET permission_level = $2 WHERE id = $1", agentID, int32(fits)); err != nil {
-				return 0, err
-			}
-			lead.permission = fits
-		}
+		lead.permission = fits
+		_, err = tx.Exec(ctx, "UPDATE agents SET permission_level = $2 WHERE id = $1", agentID, int32(fits))
+		return err
+	}
+	if err := fitLevel(); err != nil {
+		return 0, err
 	}
 
 	var importReport string
@@ -422,6 +425,14 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 	if mode == modeInteractive && harnesssettings.Support(lead.harness, machine.Harnesses) != webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE {
 		return 0, harnesssettings.ErrInteractiveUnavailable
+	}
+	if s.Workflows != nil && !handoff && lead.resumeOpensNewSession() {
+		if err := s.Workflows.RenewProfiles(ctx, tx, agentID); err != nil {
+			return 0, workflowRefusal(err)
+		}
+		if err := fitLevel(); err != nil {
+			return 0, err
+		}
 	}
 	// A resume starts only at a level that the harness offers, for the owner's Resume and the
 	// automatic one alike, so no start is created for a level that the runner would refuse
@@ -815,10 +826,12 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 			return 0, err
 		}
 	}
-	if !start.GlobalChat {
+	if !start.GlobalChat || len(start.InstructionsSha256) != 0 {
 		if err := s.saveStartSetup(ctx, tx, instructions, plan, machineID, agentID, startID); err != nil {
 			return 0, err
 		}
+	}
+	if !start.GlobalChat {
 		if err := folder.reserve(ctx, tx, agentID, startID); err != nil {
 			return 0, err
 		}

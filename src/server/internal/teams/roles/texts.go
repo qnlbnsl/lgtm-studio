@@ -275,7 +275,7 @@ func (l *Library) ComposeProjectChat(ctx context.Context, q Querier, project str
 	if kept == "" {
 		kept = ProjectChatText
 	}
-	i := Instructions{Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Text: kept, SHA256: sha256.Sum256([]byte(kept))}
+	i := PromptOnly(webv1.AgentRole_AGENT_ROLE_BUILDER, kept)
 	start.InstructionsSha256 = i.Hash()
 	if l.setup == nil {
 		return i, nil, nil

@@ -26,7 +26,7 @@ import (
 // in the caller's transaction and read no web session.
 type ArchitectureRuntime interface {
 	// StartArchitectureChat starts the dedicated agent for a chat and returns the agent.
-	StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest) (string, error)
+	StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID, repositoryID string, req *webv1.CreateChatRequest) (string, error)
 	// SendArchitectureMessage adds a message as the person would. It reports false when the agent
 	// can no longer take one.
 	SendArchitectureMessage(ctx context.Context, tx *store.Tx, agentID, text string) (bool, error)
@@ -96,7 +96,7 @@ ORDER BY c.id`, repositoryID)
 	if err != nil {
 		return none, err
 	}
-	agentID, err := c.runtime.StartArchitectureChat(ctx, tx, id, request)
+	agentID, err := c.runtime.StartArchitectureChat(ctx, tx, id, repositoryID, request)
 	if err != nil {
 		return none, err
 	}

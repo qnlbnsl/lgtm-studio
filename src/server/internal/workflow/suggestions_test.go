@@ -111,8 +111,12 @@ func take(text string) func(string) string {
 
 func (f *suggestionsFixture) write(run func(context.Context, *store.Tx) error) {
 	f.t.Helper()
-	if err := f.db.Write(f.t.Context(), run); err != nil {
-		f.t.Fatal(err)
+	var inner error
+	if err := f.db.Write(f.t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		inner = run(ctx, tx)
+		return inner
+	}); err != nil {
+		f.t.Fatal(err, inner)
 	}
 }
 
@@ -338,14 +342,16 @@ func TestStaleSuggestionIsRefused(t *testing.T) {
 		if _, err := f.page.SaveDefinition(t.Context(), f.request(own, draft, suggestion("late"), "Late.")); connect.CodeOf(err) != connect.CodeAborted {
 			t.Fatalf("A save over a changed global base gave %v.", err)
 		}
-		// An empty change and an agent whose start carries no prompt are refused.
+		// An empty change is refused, and so is a repository's version of a chat without a repository.
 		draft = f.draft(reviewer)
 		if _, err := f.page.SaveDefinition(t.Context(), f.request(reviewer, draft, suggestion("none"), draft.GetProfile().GetPrompt())); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("A suggestion without a change gave %v.", err)
 		}
-		for _, id := range []string{workflow.ProfileGlobalChat, workflow.ProfileStarterChat, workflow.ProfileArchitecture} {
-			if _, err := f.page.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: globalAgent(id), Draft: true})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-				t.Fatalf("The draft of %s, whose prompt no start carries, gave %v.", id, err)
+		for _, id := range []string{workflow.ProfileGlobalChat, workflow.ProfileStarterChat} {
+			f.draft(globalAgent(id))
+			ref := agentRef(webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, "repository", id)
+			if _, err := f.page.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Draft: true})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Fatalf("The draft of %s for a repository gave %v.", id, err)
 			}
 		}
 	})
@@ -702,5 +708,76 @@ SELECT kind, scope, repository_id, id, $1, name, body, sha256, state, $2, before
 		if c := f.change(scribe, "0"); c.GetState() != ended {
 			t.Fatalf("The oldest change is %v after its withdrawal.", c)
 		}
+	})
+}
+
+// A repository's own agent has one run for as long as the repository exists. Its next conversation takes
+// the newest versions, and so do the agents that it starts from then on. The change names the run once,
+// and only after a session opened with it. The agent of a project keeps its version.
+func TestRepositoryAgentTakesTheNewestVersion(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newSuggestionsFixture(t, db)
+		workflowtest.Exec(t, db, "INSERT INTO projects (id, repository_id, name, kind) VALUES ('own', 'repository', 'Own', 'repository')")
+		f.write(func(ctx context.Context, tx *store.Tx) error { return f.service.OpenRun(ctx, tx, "own", "") })
+		f.project("work", "repository")
+		lead, builder := globalAgent("repository-agent"), globalAgent("builder")
+		f.agent("own-lead", "own", "lead")
+		f.agent("old-helper", "own", "builder")
+		f.agent("project-lead", "work", "lead")
+		f.received("own-lead")
+		told := func(agent string) string {
+			t.Helper()
+			var prompt string
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				a, err := workflow.ReadAssignment(ctx, tx, agent)
+				if err == nil {
+					prompt = a.Profile.GetPrompt()
+				}
+				return err
+			})
+			return prompt
+		}
+		renew := func(agent string) {
+			t.Helper()
+			f.write(func(ctx context.Context, tx *store.Tx) error { return f.service.RenewProfiles(ctx, tx, agent) })
+		}
+		f.save(lead, suggestion("one"), add("Rule one."))
+		f.save(globalAgent("lead"), suggestion("project"), add("Rule one."))
+		f.save(builder, suggestion("helper"), add("Rule one."))
+		if strings.Contains(told("own-lead"), "Rule one.") {
+			t.Fatal("The change reached the conversation that runs.")
+		}
+		for _, agent := range []string{"own-lead", "old-helper", "project-lead"} {
+			renew(agent)
+		}
+		for agent, want := range map[string]bool{"own-lead": true, "old-helper": false, "project-lead": false} {
+			if got := strings.Contains(told(agent), "Rule one."); got != want {
+				t.Errorf("The next conversation of %s has the change: %t, want %t.", agent, got, want)
+			}
+		}
+		if text := f.agent("new-helper", "own", "builder"); !strings.HasSuffix(text, "Rule one.") {
+			t.Errorf("An agent that starts after the new conversation got %q.", text)
+		}
+		is := func(ref *webv1.DefinitionRef, id string, version uint32) {
+			t.Helper()
+			c := f.change(ref, id)
+			if c.GetReceived() != min(version, 1) || version > 0 && (c.GetReceivers()[0].GetProjectId() != "own" || c.GetReceivers()[0].GetProfileVersion() != version) {
+				t.Fatalf("The change %s was received by %v, want version %d of one run.", id, c.GetReceivers(), version)
+			}
+		}
+		is(lead, "one", 0)
+		f.received("old-helper")
+		is(builder, "helper", 0)
+		f.received("own-lead")
+		f.received("new-helper")
+		is(lead, "one", 1)
+		is(builder, "helper", 1)
+		f.save(lead, suggestion("two"), add("Rule two."))
+		renew("own-lead")
+		is(lead, "one", 1)
+		f.received("own-lead")
+		is(lead, "one", 2)
+		is(lead, "two", 2)
 	})
 }
