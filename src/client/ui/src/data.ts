@@ -142,7 +142,7 @@ export function emptyState(): State {
     conn: { status: 'reconnecting', lastHeard: Date.now() },
     server: { status: 'ready', address: '', label: '', synced: true, fixed: true }, joining: [],
     machines: [], subscriptions: [], repos: [], projects: [], teams: [], agents: [], epics: [], sprints: [], tasks: [], requests: [],
-    threads: {}, channels: [], posts: [], notifications: [], ui: {}, gitUi: {}, boardRevision: 0,
+    threads: {}, channels: [], posts: [], notifications: [], ui: {}, gitUi: {},
     usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },
   };
 }

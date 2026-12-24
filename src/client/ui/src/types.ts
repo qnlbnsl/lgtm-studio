@@ -322,7 +322,6 @@ export interface State {
   gitUi: GitUi;
   notifications: Notification[];
   usage: UsageState;
-  boardRevision?: number;
  
 }
 

@@ -747,7 +747,6 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   // Closing the filter of the command center lasts until the owner leaves the project.
   useEffect(() => () => resetFilter(), [project.id]);
-  useEffect(() => { }, [project.id, s.boardRevision]);
   const importing = isImportProject(project);
   const home = homeTab(s, project);
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
@@ -992,8 +991,6 @@ function App() {
   }, [route.parts[0]]);
   // A server with no repository opens its first run after the sign-in, until the run is finished or skipped.
   useEffect(() => { if (s.session.status === 'in' && s.server.synced && top !== 'setup' && top !== 'harnesses' && serverFirstRunOpens(s)) go('/setup'); });
-  // The live website opens Home once the engine says this browser is signed in.
-  useEffect(() => { }, [s.session.status, s.session.firstRun, route.path]);
   // Every screen that reads a team names it, so a server's teams stay open for every project.
   useWorkspaceTeams(s);
   useEveryStage(s);

@@ -77,7 +77,6 @@ const DECISIONS = [
   { file: 'agent-files.tsx', within: 'skillTemplate', decision: 'keep', why: 'initial contents of a new skill file' },
   { file: 'dialogs.tsx', within: 'signIn', decision: 'keep', why: 'the command and prompt of the simulated terminal', match: /^(codex login|claude \/login|`you@)/ },
   { file: 'harnesses.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^(?:'unzip |'tar -xf |'curl --fail |'echo ")/ },
-  { file: 'screens/harness-catalog.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^`(?:npm install |curl --fail |echo "|unzip |tar --extract )/ },
   { file: 'server/runner-installer.ts', within: 'installCommand', decision: 'keep', why: 'shell commands and flags for the client installer' },
   { file: 'signins.tsx', decision: 'keep', why: 'shell commands that start a harness sign-in', match: /^(?:claude setup-token|codex login --device-auth|agy acp --login --disable-telemetry|agent login)$/ },
   { file: 'screens/auth.tsx', text: "harness + '\\n' + id", decision: 'keep', why: 'a compound identifier for a model choice' },
