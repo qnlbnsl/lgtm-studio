@@ -373,13 +373,13 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       </div>}
       <span class="spacer" />
       {workflowsOffered() && rail('/workflows', 'workflow', tx('workflows.list.title'))}
-      {rail('/machines', 'server', 'Machines')}
-      {usageLinked && rail('/usage', 'gauge', 'Usage')}
+      {rail('/machines', 'server', tx('app.sidebar.machines'))}
+      {usageLinked && rail('/usage', 'gauge', tx('app.sidebar.usage'))}
       <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>
       {(serverTerminals(s)) && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
     </div>
     <div class="side-top">
-      {nav('/home', 'house', 'Home', n > 0 && <span class="count warn">{n}</span>)}
+      {nav('/home', 'house', tx('app.sidebar.home'), n > 0 && <span class="count warn">{n}</span>)}
       <button type="button" class="nav-item" onClick={() => act.openDialog({ type: 'switcher' })}>
         <Icon name="search" size={15} />
         <span class="truncate">{tx('app.sidebar.find_project_or_agent')}</span>
@@ -403,16 +403,13 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} activity={activity} /></nav>
     </div>
     <div class="side-foot">
-      {nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
-        {s.machines.filter((m) => m.status === 'online').length}
-        {' of '}
-        {s.machines.length}
-        {' online'}
+      {nav('/machines', 'server', tx('app.sidebar.machines'), <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
+        {tx('app.sidebar.online_of_machines_online', { online: s.machines.filter((m) => m.status === 'online').length, machines: s.machines.length })}
       </span>)}
       {addonsOffered() && <a class="nav-item" href={href('/settings?section=addons')} aria-current={route.parts[0] === 'settings' && route.query.get('section') === 'addons' ? 'page' : undefined}>
         <Icon name="package" size={15} /><span class="truncate">{tx('addons.page.title')}</span>
       </a>}
-      {usageLinked && nav('/usage', 'gauge', 'Usage')}
+      {usageLinked && nav('/usage', 'gauge', tx('app.sidebar.usage'))}
       {workflowsOffered() && nav('/workflows', 'workflow', tx('workflows.list.title'))}
       <Slot name="sidebar.account" s={s} route={route} />
       <div class="row" style="height:var(--row);padding:0 2px 0 8px;margin-top:4px;gap:8px">
@@ -478,8 +475,8 @@ function Bell({ s }: { s: State }) {
     const age = ago(failedAt, now);
     return {
       id: `failed:${JSON.stringify([m.id, id])}`,
-      label: scan ? `Scan harnesses on ${m.name} again` : `Restart ${m.name} again`,
-      hint: age === 'now' ? 'Did not finish just now.' : `Did not finish ${age} ago.`,
+      label: scan ? tx('app.bell.scan_harnesses_on_name_again', { name: m.name }) : tx('app.bell.restart_name_again', { name: m.name }),
+      hint: age === 'now' ? tx('app.bell.did_not_finish_just_now') : tx('app.bell.did_not_finish_age_ago', { age }),
       onSelect: () => {
         const current = store.state.machines.find((machine) => machine.id === m.id);
         if (!current?.failedRequests?.some((request) => request.id === id && request.kind === kind)) return;
@@ -535,7 +532,7 @@ function Bell({ s }: { s: State }) {
       { id: 'open-requests', heading: waits.length ? tx('app.bell.open_requests_longest_wait_first') : tx('app.bell.no_open_requests') },
       ...shownWaits,
       { sep: true },
-      { id: 'home', label: requestWaits.length > 6 ? `View all ${requestWaits.length}` : tx('app.bell.open_home'), icon: 'house', onSelect: () => go('/home') },
+      { id: 'home', label: requestWaits.length > 6 ? tx('app.bell.view_all_request_waits', { request_waits: requestWaits.length }) : tx('app.bell.open_home'), icon: 'house', onSelect: () => go('/home') },
     ]} />;
 }
 function Live({ s }: { s: State }) {

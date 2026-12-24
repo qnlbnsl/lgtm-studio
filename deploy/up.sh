@@ -99,6 +99,60 @@ reconcile_website_mapping() {
     start_effective_website "$effective" "$original"
 }
 
+# Read only network metadata from the resolved model. Never print the model,
+# which also contains settings such as the website password.
+check_stack_routes() {
+    python3 - 3<&0 <<'PYTHON'
+import ipaddress
+import json
+import os
+import subprocess
+import sys
+
+def read(*command):
+    return subprocess.check_output(command, stderr=subprocess.DEVNULL, text=True, timeout=10)
+
+try:
+    model = json.load(os.fdopen(3))
+    networks = model["networks"]
+    names = ("edge", "review", "app", "data", "vault", "display", "outbound")
+    subnets = {networks[key]["name"]: ipaddress.IPv4Network(networks[key]["ipam"]["config"][0]["subnet"])
+               for key in names}
+    pool = next(iter(subnets.values())).supernet(new_prefix=24)
+    first, second = pool.network_address.packed[:2]
+    if not (first == 10 or first == 172 and 16 <= second <= 31 or (first, second) == (192, 168)):
+        sys.exit("LGTM_STACK_NETWORK_PREFIX must give the first three octets of a private network.")
+    if len(set(subnets.values())) != len(names) or any(net.prefixlen != 28 or not net.subnet_of(pool) for net in subnets.values()):
+        sys.exit("The stack networks must be distinct small subnets of one private range.")
+    routes = json.loads(read("ip", "-j", "-4", "route", "show", "table", "all"))
+    conflicts = []
+    for route in routes:
+        dst = route.get("dst", "default")
+        if dst == "default":
+            continue
+        network = ipaddress.IPv4Network(dst)
+        if network.prefixlen and network.overlaps(pool):
+            conflicts.append((network, route))
+    if not conflicts:
+        sys.exit(0)
+    bridges = {}
+    # A Compose restart sees its own connected, local and broadcast routes.
+    for line in read("docker", "network", "ls", "--no-trunc", "--filter",
+                     "label=com.docker.compose.project=" + model["name"],
+                     "--format", "{{.ID}} {{.Name}}").splitlines():
+        identifier, name = line.split()
+        if name in subnets:
+            bridges["br-" + identifier[:12]] = subnets[name]
+    for network, route in conflicts:
+        own = bridges.get(route.get("dev"))
+        if own and route.get("protocol") == "kernel" and network.subnet_of(own):
+            continue
+        sys.exit("The stack network range overlaps a host route. Change LGTM_STACK_NETWORK_PREFIX in the stack settings before starting Studio.")
+except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
+    sys.exit("Studio could not check the stack network range. Check LGTM_STACK_NETWORK_PREFIX, Docker and the ip command.")
+PYTHON
+}
+
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return
 fi
@@ -263,6 +317,8 @@ if [[ $web_ports_equal == true ]]; then
     printf '%s\n' 'LGTM_WEB_PORT and LGTM_WEB_HTTPS_PORT name the same port.' >&2
     exit 1
 fi
+
+compose config --format json 2>/dev/null | check_stack_routes || exit 1
 
 mkdir -p -m 0700 -- "$state"
 LGTM_STACK_STATE_DIR=$(cd -- "$state" && pwd -P)

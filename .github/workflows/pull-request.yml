@@ -37,6 +37,7 @@ jobs:
       - name: Check private details and the interface catalog
         run: |
           node scripts/check-private.mjs
+          node --test scripts/texts-extract.test.mjs
           node scripts/texts-extract.mjs --verify
       - name: Lint, regenerate and test the contracts
         run: pnpm --filter @lgtm/api check

@@ -48,9 +48,13 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 		if session != nil {
 			writeContext = session.writeContext
 		}
-		return transport.Send(writeContext, func() error {
+		err := transport.Send(writeContext, func() error {
 			return stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Command{Command: command}})
 		})
+		if err == nil {
+			s.streaming.options.Diagnostics.Command(machineID, command)
+		}
+		return err
 	}
 	replayComplete := handle.admissionMark >= handle.replayThrough
 	checkIdentity, tryCommand := true, true
@@ -173,7 +177,7 @@ func (s *Service) dispatchClassified(ctx context.Context, machineID, streamID st
 			return 0, false, err
 		}
 		if result.Applied {
-			link.options.Diagnostics.Applied(machineID, result.Mark)
+			link.options.Diagnostics.Applied(machineID, kind.Event)
 			link.options.Logger.Info("link_event_applied", "machine_id", machineID, "sequence", result.Mark)
 			if hook := link.options.Seams.BeforeEventAck; hook != nil {
 				hook(ctx, machineID, result.Mark)
@@ -220,6 +224,7 @@ func (s *streamingService) checkFrame(ctx context.Context, machineID, streamID s
 				return false, err
 			}
 		}
+		s.options.Diagnostics.Result(machineID, result)
 		outcome := result.GetOutcome()
 		return result.GetLastEventNumber() <= math.MaxInt64 &&
 			outcome >= linkv1.CommandOutcome_COMMAND_OUTCOME_DONE &&

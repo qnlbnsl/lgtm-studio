@@ -524,13 +524,13 @@ const claudeRelease = 'https://github.com/agentclientprotocol/claude-agent-acp/r
 const codexRelease = 'https://github.com/openai/codex/releases';
 const ripgrepRelease = 'https://github.com/BurntSushi/ripgrep/releases';
 const pinFacts = {
-  claudeBundle: [t('harnesses.pin_facts.claude_code_2_1_355_claude'), '0.119.2', claudeRelease + '/tag/v0.119.2', 'Apache-2.0 · Anthropic terms', claudeRelease + '/download/v0.119.2/'],
+  claudeBundle: [t('harnesses.pin_facts.claude_code_2_1_355_claude'), '0.119.2', claudeRelease + '/tag/v0.119.2', t('harnesses.pin_facts.apache_2_0_anthropic_terms'), claudeRelease + '/download/v0.119.2/'],
   codexAdapter: [t('harnesses.codex_adapter.codex_acp_adapter'), '2.12.1', 'https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/2.12.1', t('harnesses.codex_adapter.apache_2_0'), 'https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/'],
-  codexProgram: [t('harnesses.pin_display.codex'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
-  codexHost: [t('harnesses.pin_facts.codex_tool_host'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
-  bwrap: ['bubblewrap', '0.172.0 (Codex release)', 'https://github.com/containers/bubblewrap', 'LGPL-2.0-or-later', codexRelease + '/download/rust-v0.172.0/'],
+  codexProgram: [t('harnesses.pin_display.codex'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', t('harnesses.pin_facts.apache-2_0'), codexRelease + '/download/rust-v0.172.0/'],
+  codexHost: [t('harnesses.pin_facts.codex_tool_host'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', t('harnesses.pin_facts.apache-2_0'), codexRelease + '/download/rust-v0.172.0/'],
+  bwrap: ['bubblewrap', t('harnesses.pin_facts.0_172_0'), 'https://github.com/containers/bubblewrap', 'LGPL-2.0-or-later', codexRelease + '/download/rust-v0.172.0/'],
   node: [t('harnesses.pin_display.node_js'), '26.13.1', 'https://nodejs.org/dist/v26.13.1/', 'MIT', 'https://nodejs.org/dist/v26.13.1/'],
-  ripgrep: ['ripgrep', '15.2.0', ripgrepRelease + '/tag/15.2.0', 'MIT / Unlicense', ripgrepRelease + '/download/15.2.0/'],
+  ripgrep: ['ripgrep', '15.2.0', ripgrepRelease + '/tag/15.2.0', t('harnesses.pin_facts.mit'), ripgrepRelease + '/download/15.2.0/'],
   cursor: [t('harnesses.cursor.name'), '2026.12.02-5c6ebdc', 'https://cursor.com/docs/cli/installation', t('harnesses.cursor.cursor_terms'), 'https://downloads.cursor.com/lab/2026.12.02-5c6ebdc/'],
 } as const;
 

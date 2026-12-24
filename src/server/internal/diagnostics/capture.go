@@ -3,12 +3,17 @@ package diagnostics
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
+	"log/slog"
 	"runtime"
+	"sort"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/diagnosticlog"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
@@ -21,23 +26,44 @@ const (
 )
 
 type history struct {
-	rows [capacity]*web.DiagnosticRecord
-	next int
+	rows    [capacity]*web.DiagnosticRecord
+	next    int
+	dropped uint64
 }
 
-func (h *history) append(event web.DiagnosticEvent, runner string, routines uint32, number uint64) {
+func (h *history) append(event web.DiagnosticEvent, runner string, routines uint32, number uint64) *web.DiagnosticRecord {
+	if h.rows[h.next] != nil {
+		h.dropped++
+	}
 	h.rows[h.next] = &web.DiagnosticRecord{
 		UnixMillis: time.Now().UnixMilli(), Event: event, RunnerId: runner,
 		Goroutines: routines, EventNumber: number,
 	}
+	row := h.rows[h.next]
 	h.next = (h.next + 1) % capacity
+	return row
 }
 
 type capture struct {
-	owner          auth.Verifier
-	permit         watch.Permit
-	expiry         *time.Timer
+	owner    auth.Verifier
+	permit   watch.Permit
+	expiry   *time.Timer
+	byRunner map[string]*bucket
+}
+
+type bucket struct {
 	server, runner history
+	trace          diagnosticlog.Trace
+}
+
+func (c *capture) bucket(id string) *bucket {
+	if c.byRunner == nil {
+		c.byRunner = make(map[string]*bucket)
+	}
+	if c.byRunner[id] == nil {
+		c.byRunner[id] = new(bucket)
+	}
+	return c.byRunner[id]
 }
 
 type Service struct {
@@ -98,9 +124,12 @@ func (s *Service) SetDiagnostics(ctx context.Context, req *connect.Request[web.S
 	if !req.Msg.Enabled {
 		s.stop()
 	} else if s.active == nil {
-		s.generation++
+		// A runner may survive a server restart.
+		var nonce [8]byte
+		rand.Read(nonce[:])
+		s.generation = binary.BigEndian.Uint64(nonce[:]) | 1
 		c := &capture{owner: owner, permit: permit}
-		c.server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_CAPTURE_STARTED, "", uint32(runtime.NumGoroutine()), 0)
+		c.bucket("").server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_CAPTURE_STARTED, "", uint32(runtime.NumGoroutine()), 0)
 		s.active = c
 		c.expiry = time.AfterFunc(lifetime, func() {
 			s.mu.Lock()
@@ -133,18 +162,32 @@ func (s *Service) QueryDiagnostics(ctx context.Context, req *connect.Request[web
 	if c.owner != owner {
 		return nil, denied()
 	}
-	h := &c.server
-	if component == web.DiagnosticComponent_DIAGNOSTIC_COMPONENT_RUNNER {
-		h = &c.runner
-	}
 	now := time.Now()
 	cutoff := now.Add(-window).UnixMilli()
-	for i := 1; i <= capacity; i++ {
-		row := h.rows[(capacity+h.next-i)%capacity]
-		if row != nil && row.UnixMillis >= cutoff && row.UnixMillis <= now.UnixMilli() {
+	for key, b := range c.byRunner {
+		if req.Msg.RunnerId != "" && key != "" && key != req.Msg.RunnerId {
+			continue
+		}
+		h := &b.server
+		if component == web.DiagnosticComponent_DIAGNOSTIC_COMPONENT_RUNNER {
+			h = &b.runner
+		}
+		result.Dropped += h.dropped
+		for i := 1; i <= capacity; i++ {
+			row := h.rows[(capacity+h.next-i)%capacity]
+			if row == nil || row.UnixMillis < cutoff || row.UnixMillis > now.UnixMilli() {
+				continue
+			}
+			if req.Msg.AgentId != "" && row.Log.GetAgentId() != req.Msg.AgentId {
+				continue
+			}
+			if req.Msg.RunnerId != "" && row.RunnerId != req.Msg.RunnerId {
+				continue
+			}
 			result.Records = append(result.Records, row)
 		}
 	}
+	sort.SliceStable(result.Records, func(i, j int) bool { return result.Records[i].UnixMillis > result.Records[j].UnixMillis })
 	return connect.NewResponse(result), nil
 }
 
@@ -160,24 +203,80 @@ func (s *Service) Heartbeat(id string, sample *linkv1.RunnerDiagnostic) uint64 {
 	if c == nil {
 		return 0
 	}
-	c.server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_HEARTBEAT_RECEIVED, id, uint32(runtime.NumGoroutine()), 0)
+	b := c.bucket(id)
+	b.server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_HEARTBEAT_RECEIVED, id, uint32(runtime.NumGoroutine()), 0)
 	if sample != nil && sample.Generation == s.generation && sample.Goroutines > 0 {
 		event := web.DiagnosticEvent_DIAGNOSTIC_EVENT_RUNNER_SAMPLE
 		if sample.ReplayHeld {
 			event = web.DiagnosticEvent_DIAGNOSTIC_EVENT_REPLAY_HELD
 		}
-		c.runner.append(event, id, sample.Goroutines, sample.LastSentEvent)
+		b.runner.dropped += uint64(sample.Dropped)
+		for i, entry := range sample.Logs {
+			if i == 64 {
+				b.runner.dropped += uint64(len(sample.Logs) - i)
+				break
+			}
+			if row := diagnosticlog.Screen(entry); row != nil {
+				b.runner.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_LOG, id, 0, 0).Log = row
+			}
+		}
+		b.runner.append(event, id, sample.Goroutines, sample.LastSentEvent)
 	}
 	return s.generation
 }
 
-func (s *Service) Applied(id string, number uint64) {
+func (s *Service) Handler() slog.Handler {
+	return diagnosticlog.Handler{Record: func(id string, row *web.DiagnosticLog) {
+		s.record(id, 0, func(*diagnosticlog.Trace) *web.DiagnosticLog { return row })
+	}}
+}
+
+func (s *Service) record(id string, number uint64, makeRow func(*diagnosticlog.Trace) *web.DiagnosticLog) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c := s.current(); c != nil {
-		c.server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_REPORT_APPLIED, id, uint32(runtime.NumGoroutine()), number)
+	c := s.current()
+	if c == nil {
+		return
 	}
+	b := c.bucket(id)
+	row := makeRow(&b.trace)
+	if row != nil {
+		b.server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_LOG, id, 0, number).Log = row
+	} else if number != 0 {
+		b.server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_REPORT_APPLIED, id, uint32(runtime.NumGoroutine()), number)
+	}
+}
+
+func (s *Service) Applied(id string, event *linkv1.Event) {
+	s.record(id, event.GetNumber(), func(t *diagnosticlog.Trace) *web.DiagnosticLog { return t.Report(event) })
+}
+
+func (s *Service) Command(id string, cmd *linkv1.Command) {
+	s.record(id, 0, func(t *diagnosticlog.Trace) *web.DiagnosticLog { return t.Command("command_sent", cmd) })
+}
+
+func (s *Service) Result(id string, result *linkv1.CommandResult) {
+	s.record(id, 0, func(t *diagnosticlog.Trace) *web.DiagnosticLog { return t.Result(result) })
+}
+
+// Unauthenticated peers cannot allocate a history by claiming a new identity.
+func (s *Service) Closed(id string, admitted bool, code string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.current()
+	if c == nil {
+		return
+	}
+	key, name := id, "link_disconnected"
+	if !admitted {
+		key, name = "", "link_refused"
+	}
+	row := diagnosticlog.Screen(&web.DiagnosticLog{Name: name, Code: code, Level: "warn"})
+	c.bucket(key).server.append(web.DiagnosticEvent_DIAGNOSTIC_EVENT_LOG, diagnosticlog.ID(id), 0, 0).Log = row
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
@@ -134,7 +135,8 @@ const unsafeStoreExitStatus = 78
 func Run(ctx context.Context, opts Options) (status int) {
 	opts = withDefaults(opts)
 	filter := link.NewCheckedOutgoingFilter(runnerSignInSource(opts))
-	logger := newOutgoingLogger(opts.Stderr, filter)
+	capture := new(diagnostics.Buffer)
+	logger := newOutgoingLogger(opts.Stderr, filter, capture.Handler())
 	folder, err := openState(opts)
 	if err != nil {
 		logger.Error("runner_start_failed", "message", err.Error())
@@ -191,7 +193,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	if err := folders.RemoveCutMerges(ctx, settings.RepositoriesFolder); err != nil {
 		logger.Warn("merge_cleanup_failed", "message", "Could not remove the temporary worktree of a merge that was cut off.")
 	}
-	linkOptions := link.RunOptions{
+	linkOptions := link.RunOptions{Diagnostics: capture,
 		Server: server, Credential: credential, Folder: folder, Settings: settings,
 		ScanOptions: scanOptions(opts.Getenv, paths.Dir), Version: opts.Version, Logger: logger,
 		Filter:                  filter,

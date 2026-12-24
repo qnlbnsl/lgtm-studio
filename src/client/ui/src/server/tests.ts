@@ -59,7 +59,7 @@ export const slotsOf = (m: Machine, roles: MachineRoles): number => roles.testSl
 
 // ---- words ---------------------------------------------------------------------------------------
 /** The name of an operating system of a leg. */
-export const osWord = (os: string): string => os === 'macos' ? 'macOS' : os === 'linux' ? 'Linux' : os;
+export const osWord = (os: string): string => os === 'macos' ? 'macOS' : os === 'linux' ? t('server.tests.os_word.linux') : os;
 
 const RUN_WORD: Record<number, string> = {
   [TestRunState.QUEUED]: t('tests.state.waiting_for_a_machine'), [TestRunState.RUNNING]: t('tests.state.running'),

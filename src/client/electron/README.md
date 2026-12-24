@@ -327,6 +327,9 @@ Open **Settings → Diagnostics** in Personal or Connect.
 Both use the [server's capture and query controls](../../../deploy/README.md#read-server-and-runner-diagnostics).
 Connect shows the diagnostics of the selected server.
 The desktop requires no collector, separate credentials or additional port.
+For ordinary logs in Personal, start the desktop in a terminal.
+It writes screened server, runner and local check events to standard error even when capture is off.
+Closing the terminal leaves no desktop log file.
 
 ## Browser permissions for a lead
 

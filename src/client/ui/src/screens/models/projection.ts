@@ -31,7 +31,7 @@ export function matrixGroups(view: ResolvedModelDefaults, leadAreas: boolean): M
     }
     const slot = view.suggestedUpdates.find((s) => s.group === G.LEADS);
     return { group, name, rows: [...rows.values()], allLeads: group === G.LEADS && slot && groupKeys[0]
-      ? { id: `group/${slotId(slot)}`, label: 'All leads', key: groupKeys[0], slot } : undefined,
+      ? { id: `group/${slotId(slot)}`, label: t('models.projection.matrix_groups.all_leads'), key: groupKeys[0], slot } : undefined,
       rule: group === G.TEST_WRITERS ? t('models.projection.matrix_groups.never_the_same_model_as_the') : group === G.REVIEWERS ? t('models.projection.matrix_groups.another_vendor_than_the_builder') : '' };
   });
 }

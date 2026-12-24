@@ -54,6 +54,16 @@ export declare type QueryDiagnosticsRequest = Message<"lgtm.v1.QueryDiagnosticsR
    * @generated from field: uint32 last_seconds = 2;
    */
   lastSeconds: number;
+
+  /**
+   * @generated from field: string runner_id = 170;
+   */
+  runnerId: string;
+
+  /**
+   * @generated from field: string agent_id = 171;
+   */
+  agentId: string;
 };
 
 /**
@@ -75,6 +85,13 @@ export declare type QueryDiagnosticsResponse = Message<"lgtm.v1.QueryDiagnostics
    * @generated from field: repeated lgtm.v1.DiagnosticRecord records = 2;
    */
   records: DiagnosticRecord[];
+
+  /**
+   * Records lost to capacity since capture began for the selected runners.
+   *
+   * @generated from field: uint64 dropped = 170;
+   */
+  dropped: bigint;
 };
 
 /**
@@ -113,6 +130,11 @@ export declare type DiagnosticRecord = Message<"lgtm.v1.DiagnosticRecord"> & {
    * @generated from field: uint64 event_number = 5;
    */
   eventNumber: bigint;
+
+  /**
+   * @generated from field: lgtm.v1.DiagnosticLog log = 170;
+   */
+  log?: DiagnosticLog | undefined;
 };
 
 /**
@@ -120,6 +142,110 @@ export declare type DiagnosticRecord = Message<"lgtm.v1.DiagnosticRecord"> & {
  * Use `create(DiagnosticRecordSchema)` to create a new message.
  */
 export declare const DiagnosticRecordSchema: GenMessage<DiagnosticRecord>;
+
+/**
+ * A screened service event. Never include output, paths or error text.
+ *
+ * @generated from message lgtm.v1.DiagnosticLog
+ */
+export declare type DiagnosticLog = Message<"lgtm.v1.DiagnosticLog"> & {
+  /**
+   * A fixed event name.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * A fixed outcome or refusal code.
+   *
+   * @generated from field: string code = 2;
+   */
+  code: string;
+
+  /**
+   * The agent, when known.
+   *
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * The command that started this agent.
+   *
+   * @generated from field: string start_id = 4;
+   */
+  startId: string;
+
+  /**
+   * The command being handled.
+   *
+   * @generated from field: string command_id = 5;
+   */
+  commandId: string;
+
+  /**
+   * The command attempt.
+   *
+   * @generated from field: uint32 attempt = 6;
+   */
+  attempt: number;
+
+  /**
+   * The message item or turn.
+   *
+   * @generated from field: uint64 item = 7;
+   */
+  item: bigint;
+
+  /**
+   * The source severity.
+   *
+   * @generated from field: string level = 8;
+   */
+  level: string;
+
+  /**
+   * The number of occurrences.
+   *
+   * @generated from field: optional int64 count = 9;
+   */
+  count?: bigint | undefined;
+
+  /**
+   * The numeric response status.
+   *
+   * @generated from field: optional int64 status = 10;
+   */
+  status?: bigint | undefined;
+
+  /**
+   * The operation duration in milliseconds.
+   *
+   * @generated from field: optional int64 duration_ms = 11;
+   */
+  durationMs?: bigint | undefined;
+
+  /**
+   * The elapsed time in milliseconds.
+   *
+   * @generated from field: optional int64 elapsed_ms = 12;
+   */
+  elapsedMs?: bigint | undefined;
+
+  /**
+   * The process exit code.
+   *
+   * @generated from field: optional int64 exit_code = 13;
+   */
+  exitCode?: bigint | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.DiagnosticLog.
+ * Use `create(DiagnosticLogSchema)` to create a new message.
+ */
+export declare const DiagnosticLogSchema: GenMessage<DiagnosticLog>;
 
 /**
  * @generated from enum lgtm.v1.DiagnosticComponent
@@ -179,6 +305,11 @@ export enum DiagnosticEvent {
    * @generated from enum value: DIAGNOSTIC_EVENT_REPLAY_HELD = 5;
    */
   REPLAY_HELD = 5,
+
+  /**
+   * @generated from enum value: DIAGNOSTIC_EVENT_LOG = 6;
+   */
+  LOG = 6,
 }
 
 /**

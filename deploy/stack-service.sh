@@ -85,6 +85,9 @@ write_settings() {
     temp=$(mktemp -- "$settings.XXXXXX") || fail 'A temporary settings file could not be created.'
     cat >"$temp" <<EOF
 # The settings of the everyday stack $name. Keep this file private.
+# The first three octets of a private network reserved for this stack.
+LGTM_STACK_NETWORK_PREFIX=10.253.247
+
 # The password of the website's sign-in. The server refuses to start while it is empty.
 LGTM_WEB_PASSWORD=
 

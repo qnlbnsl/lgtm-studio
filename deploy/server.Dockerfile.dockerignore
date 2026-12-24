@@ -15,6 +15,7 @@ src/server/integration/**
 !src/contracts/runnerupdate/**
 !src/contracts/agentcapacity/**
 !src/contracts/commandrole/**
+!src/contracts/diagnosticlog/**
 !src/contracts/browsercommand/**
 !src/contracts/managedfiles/**
 !src/contracts/importdestination/**

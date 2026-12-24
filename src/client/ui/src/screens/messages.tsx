@@ -504,11 +504,11 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
 // Agents: the roster by situation
 // ====================================================================================
 const LANES: { id: string; name: string; tone: string | null; none: string }[] = [
-  { id: 'needs', name: tx('messages.agent_lanes.waiting_for_input'), tone: 'warn', none: 'No waiting agents' },
-  { id: 'blocked', name: tx('messages.agent_lanes.blocked'), tone: 'error', none: 'No blocked agents' },
-  { id: 'working', name: tx('messages.agent_lanes.working'), tone: 'ok', none: 'No working agents' },
-  { id: 'done', name: tx('messages.agent_lanes.done'), tone: null, none: 'No finished agents' },
-  { id: 'idle', name: tx('messages.agent_lanes.idle'), tone: null, none: 'No idle agents' },
+  { id: 'needs', name: tx('messages.agent_lanes.waiting_for_input'), tone: 'warn', none: tx('messages.lanes.no_waiting_agents') },
+  { id: 'blocked', name: tx('messages.agent_lanes.blocked'), tone: 'error', none: tx('messages.lanes.no_blocked_agents') },
+  { id: 'working', name: tx('messages.agent_lanes.working'), tone: 'ok', none: tx('messages.lanes.no_working_agents') },
+  { id: 'done', name: tx('messages.agent_lanes.done'), tone: null, none: tx('messages.lanes.no_finished_agents') },
+  { id: 'idle', name: tx('messages.agent_lanes.idle'), tone: null, none: tx('messages.lanes.no_idle_agents') },
 ];
 export interface Situation { lane: string; why: string; tone?: string; req?: Request; stalled?: boolean; quiet?: number }
 const unavailable = '—';

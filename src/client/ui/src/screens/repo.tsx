@@ -340,8 +340,8 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
       {field(id + '-harness', t('repositories.page.harness'), <select id={id + '-harness'} class="select" value={(separateDefault ? pick.harness : harness) ?? ''} disabled={!options.length}
         onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value || undefined, permissionLevel: pick.permissionLevel })); }}>
         {!harness && <option value="" disabled>{t('auth.first_run.no_harness_signed_in')}</option>}
-        {unavailable && <option value={harness} disabled>{HARNESSES[harness]?.name ?? harness} (unavailable)</option>}
-        {initial && separateDefault && <option value="">{HARNESSES[initial.harness]?.name ?? initial.harness} (automatic)</option>}
+        {unavailable && <option value={harness} disabled>{t('repo.start_repository_agent.harness_unavailable', { harness: HARNESSES[harness]?.name ?? harness })}</option>}
+        {initial && separateDefault && <option value="">{t('repo.start_repository_agent.harness_automatic', { harness: HARNESSES[initial.harness]?.name ?? initial.harness })}</option>}
         {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
       </select>)}
       {chat && <LeadRunModeField id={id + '-run-mode'} support={report?.interactiveSupport} value={runMode}

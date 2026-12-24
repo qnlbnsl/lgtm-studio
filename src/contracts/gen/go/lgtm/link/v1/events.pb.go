@@ -61,6 +61,7 @@
 package linkv1
 
 import (
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -1478,7 +1479,7 @@ func (x *Heartbeat) GetDiagnostic() *RunnerDiagnostic {
 	return nil
 }
 
-// Only these counters and flags may cross the link. No process output,
+// Only counters, flags and screened service events may cross the link. No process output,
 // environment, error text or other free-form data is admitted.
 type RunnerDiagnostic struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1489,7 +1490,11 @@ type RunnerDiagnostic struct {
 	// Last event handed to the sender.
 	LastSentEvent uint64 `protobuf:"varint,3,opt,name=last_sent_event,json=lastSentEvent,proto3" json:"last_sent_event,omitempty"`
 	// Credential screening has paused event replay.
-	ReplayHeld    bool `protobuf:"varint,4,opt,name=replay_held,json=replayHeld,proto3" json:"replay_held,omitempty"`
+	ReplayHeld bool `protobuf:"varint,4,opt,name=replay_held,json=replayHeld,proto3" json:"replay_held,omitempty"`
+	// Up to 64 screened events since the previous sample, in order.
+	Logs []*v1.DiagnosticLog `protobuf:"bytes,170,rep,name=logs,proto3" json:"logs,omitempty"`
+	// Records lost at the source since the previous sample.
+	Dropped       uint32 `protobuf:"varint,171,opt,name=dropped,proto3" json:"dropped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1552,6 +1557,20 @@ func (x *RunnerDiagnostic) GetReplayHeld() bool {
 	return false
 }
 
+func (x *RunnerDiagnostic) GetLogs() []*v1.DiagnosticLog {
+	if x != nil {
+		return x.Logs
+	}
+	return nil
+}
+
+func (x *RunnerDiagnostic) GetDropped() uint32 {
+	if x != nil {
+		return x.Dropped
+	}
+	return 0
+}
+
 // HeartbeatAck answers each heartbeat of the current stream, so that traffic moves both ways
 // and a web server in front of the server does not cut the stream.
 // A machine that hears nothing from the server for 30 seconds ends the stream and dials again.
@@ -1604,7 +1623,7 @@ var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xc8\x15\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\x1a\x19lgtm/v1/diagnostics.proto\"\xc8\x15\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -1707,7 +1726,7 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"diagnostic\x18\xaa\x01 \x01(\v2\x1e.lgtm.link.v1.RunnerDiagnosticR\n" +
 	"diagnosticB\x0e\n" +
 	"\f_cpu_percentB\x11\n" +
-	"\x0f_memory_percent\"\x9b\x01\n" +
+	"\x0f_memory_percent\"\xe3\x01\n" +
 	"\x10RunnerDiagnostic\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
@@ -1717,7 +1736,9 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"goroutines\x12&\n" +
 	"\x0flast_sent_event\x18\x03 \x01(\x04R\rlastSentEvent\x12\x1f\n" +
 	"\vreplay_held\x18\x04 \x01(\bR\n" +
-	"replayHeld\"D\n" +
+	"replayHeld\x12+\n" +
+	"\x04logs\x18\xaa\x01 \x03(\v2\x16.lgtm.v1.DiagnosticLogR\x04logs\x12\x19\n" +
+	"\adropped\x18\xab\x01 \x01(\rR\adropped\"D\n" +
 	"\fHeartbeatAck\x124\n" +
 	"\x15diagnostic_generation\x18\xaa\x01 \x01(\x04R\x14diagnosticGeneration*k\n" +
 	"\rIsolationKind\x12\x1e\n" +
@@ -1793,6 +1814,7 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*FolderScanned)(nil),         // 45: lgtm.link.v1.FolderScanned
 	(*ChildrenListed)(nil),        // 46: lgtm.link.v1.ChildrenListed
 	(*SigningKeyMade)(nil),        // 47: lgtm.link.v1.SigningKeyMade
+	(*v1.DiagnosticLog)(nil),      // 48: lgtm.v1.DiagnosticLog
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	13, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
@@ -1840,11 +1862,12 @@ var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	1,  // 42: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
 	9,  // 43: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
 	11, // 44: lgtm.link.v1.Heartbeat.diagnostic:type_name -> lgtm.link.v1.RunnerDiagnostic
-	45, // [45:45] is the sub-list for method output_type
-	45, // [45:45] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	48, // 45: lgtm.link.v1.RunnerDiagnostic.logs:type_name -> lgtm.v1.DiagnosticLog
+	46, // [46:46] is the sub-list for method output_type
+	46, // [46:46] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }

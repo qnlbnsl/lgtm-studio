@@ -42,6 +42,7 @@ type RunOptions struct {
 	ScanOptions harness.ScanOptions
 	Version     string
 	Logger      *slog.Logger
+	Diagnostics *diagnostics.Buffer
 	// Filter shares known secrets with the process that owns this link.
 	Filter *OutgoingFilter
 
@@ -1128,6 +1129,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		return (l.approved() || retained) && haveEvents && handedThrough-ackedThrough < maxUnackedEvents
 	}
 	sendEvent := func(event *linkv1.Event) {
+		l.run.opts.Diagnostics.Event(event)
 		folderRefusalForServer(event, s.welcome.GetMissingFolderRefusal())
 		modelRefusalForServer(event, s.welcome.GetModelAttemptRefusals())
 		timingMu.Lock()
@@ -1275,6 +1277,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 					unlock()
 					return false, errInvalidFrame
 				}
+				l.run.opts.Diagnostics.Result(result)
 				send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_CommandResult{CommandResult: result}}
 				unlock()
 				l.results[0] = nil
@@ -1285,6 +1288,9 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 				beat := l.run.reports.heartbeat(l.approved())
 				beat.Diagnostic = l.diagnostic.Sample(l.approved(), l.replay.ceiling, warned)
 				unlock := filter.lockSecrets()
+				if filter.refreshErr == nil {
+					l.run.opts.Diagnostics.Attach(beat.Diagnostic, filter.containsSecret)
+				}
 				nextBeat = nextBeat.Add((time.Since(nextBeat)/reportInterval + 1) * reportInterval)
 				send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: beat}}
 				unlock()
@@ -1320,7 +1326,12 @@ func (l *liveSession) receive(frame *linkv1.OpenResponse) (bool, error) {
 	switch msg := frame.GetKind().(type) {
 	case *linkv1.OpenResponse_HeartbeatAck:
 		if msg.HeartbeatAck != nil {
-			l.diagnostic = diagnostics.Request(msg.HeartbeatAck.DiagnosticGeneration)
+			generation := msg.HeartbeatAck.DiagnosticGeneration
+			if !l.approved() {
+				generation = 0
+			}
+			l.diagnostic = diagnostics.Request(generation)
+			l.run.opts.Diagnostics.Request(generation)
 			return false, nil
 		}
 	case *linkv1.OpenResponse_EventAck:
@@ -1334,6 +1345,9 @@ func (l *liveSession) receive(frame *linkv1.OpenResponse) (bool, error) {
 			return false, nil
 		}
 	case *linkv1.OpenResponse_Command:
+		if l.approved() {
+			l.run.opts.Diagnostics.Command(msg.Command)
+		}
 		restart, err := l.run.commands.handle(l.run.ctx, msg.Command)
 		return restart, commandError(err)
 	case nil:

@@ -110,6 +110,13 @@ func TestDiagnosticsSettingsBrowser(t *testing.T) {
   await expect(pane.getByText('Runner sample', exact).first()).toBeVisible({ timeout: 30000 });
   await check(pane.getByText('Capture started', exact)).toHaveCount(0);
   assert.ok(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const runner = (await pane.locator('li code').first().textContent()).split(' ').at(-1);
+  await pane.getByLabel('Runner ID').fill(runner);
+  await check(pane.getByText('Runner sample', exact).first()).toBeVisible();
+  await pane.getByLabel('Agent ID').fill(runner);
+  await check(pane.getByText('No records in this time range.', exact)).toBeVisible();
+  await pane.getByLabel('Agent ID').fill('');
+  await check(pane.getByText('Runner sample', exact).first()).toBeVisible();
   await toggle.uncheck();
   await check(toggle).toBeEnabled();
   await check(pane.locator('li')).toHaveCount(0);
@@ -117,4 +124,43 @@ func TestDiagnosticsSettingsBrowser(t *testing.T) {
   await check(toggle).toBeEnabled();
   await check(toggle).not.toBeChecked();
  `+closeSettingsBrowserScript)
+}
+
+// Wait for the runner's subscription before causing the failure. Both reads
+// use the same authenticated procedure and filters as Settings.
+func watchDiagnosticFailure(t *testing.T, f *accountUsageFixture) func(string, string, string, uint64) {
+	t.Helper()
+	client := lgtmv1connect.NewDiagnosticsServiceClient(f.server.HTTPClient, f.server.URL)
+	if _, err := client.SetDiagnostics(t.Context(), connect.NewRequest(&web.SetDiagnosticsRequest{Enabled: true})); err != nil {
+		t.Fatal(err)
+	}
+	const runner = web.DiagnosticComponent_DIAGNOSTIC_COMPONENT_RUNNER
+	read := func(component web.DiagnosticComponent, agent string) []*web.DiagnosticRecord {
+		r, err := client.QueryDiagnostics(t.Context(), connect.NewRequest(&web.QueryDiagnosticsRequest{Component: component, LastSeconds: 300, RunnerId: f.id, AgentId: agent}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range r.Msg.Records {
+			if row.RunnerId != f.id || agent != "" && row.Log.GetAgentId() != agent {
+				t.Fatal("diagnostic filter leaked a different identity")
+			}
+		}
+		return r.Msg.Records
+	}
+	waitFor(t, 30*time.Second, "runner capture", func() bool { return len(read(runner, "")) > 0 })
+	return func(agent, name, code string, item uint64) {
+		t.Helper()
+		start, _ := f.startAgentOf(t, agent)
+		for _, component := range []web.DiagnosticComponent{web.DiagnosticComponent_DIAGNOSTIC_COMPONENT_SERVER, runner} {
+			waitFor(t, 25*time.Second, component.String()+" "+name+" "+code, func() bool {
+				for _, row := range read(component, agent) {
+					log := row.Log
+					if log.GetName() == name && log.Code == code && log.StartId == start && log.Item == item && log.CommandId != "" && (item != 0 || log.CommandId == start) {
+						return true
+					}
+				}
+				return false
+			})
+		}
+	}
 }

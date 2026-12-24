@@ -64,6 +64,7 @@ import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/signins.proto";
 import "lgtm/link/v1/tests.proto";
 import "lgtm/link/v1/usage.proto";
+import "lgtm/v1/diagnostics.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -296,7 +297,7 @@ message Heartbeat {
   RunnerDiagnostic diagnostic = 170;
 }
 
-// Only these counters and flags may cross the link. No process output,
+// Only counters, flags and screened service events may cross the link. No process output,
 // environment, error text or other free-form data is admitted.
 message RunnerDiagnostic {
   // Echo the generation requested on this stream.
@@ -307,6 +308,10 @@ message RunnerDiagnostic {
   uint64 last_sent_event = 3;
   // Credential screening has paused event replay.
   bool replay_held = 4;
+  // Up to 64 screened events since the previous sample, in order.
+  repeated lgtm.v1.DiagnosticLog logs = 170;
+  // Records lost at the source since the previous sample.
+  uint32 dropped = 171;
 }
 
 // HeartbeatAck answers each heartbeat of the current stream, so that traffic moves both ways

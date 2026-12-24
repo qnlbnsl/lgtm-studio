@@ -2,6 +2,8 @@ package diagnostics
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +67,45 @@ func TestFilterRequired(t *testing.T) {
 	} {
 		if _, err := s.QueryDiagnostics(t.Context(), connect.NewRequest(req)); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatal("invalid filter accepted")
+		}
+	}
+}
+
+func TestRunnerRetentionAndScreening(t *testing.T) {
+	owner := auth.Verifier{1}
+	s := New(t.Context(), nil, func(context.Context) (auth.Verifier, bool) { return owner, true })
+	s.generation = 3
+	s.active = &capture{owner: owner, permit: permit{}, expiry: time.NewTimer(time.Hour)}
+	const quiet = "12345678-1234-1234-1234-123456789abc"
+	entry := &web.DiagnosticLog{Name: "link_disconnected", Code: "/private", AgentId: "private", Level: "private"}
+	entry.ProtoReflect().SetUnknown([]byte("\x52\x07private"))
+	s.Heartbeat(quiet, &linkv1.RunnerDiagnostic{Generation: 3, Goroutines: 2, Logs: []*web.DiagnosticLog{entry, {Name: "private output"}}})
+	s.Closed(quiet, true, "peer_closed")
+	slog.New(s.Handler()).With("machine_id", quiet).Error("link_error", "code", "event_gap", "cause", "private")
+	for range capacity + 9 {
+		s.Heartbeat("busy", &linkv1.RunnerDiagnostic{Generation: 3, Goroutines: 3})
+	}
+	for _, component := range []web.DiagnosticComponent{web.DiagnosticComponent_DIAGNOSTIC_COMPONENT_SERVER, web.DiagnosticComponent_DIAGNOSTIC_COMPONENT_RUNNER} {
+		read := func(runner string) *web.QueryDiagnosticsResponse {
+			reply, err := s.QueryDiagnostics(t.Context(), connect.NewRequest(&web.QueryDiagnosticsRequest{Component: component, LastSeconds: 60, RunnerId: runner}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply.Msg
+		}
+		if r := read("busy"); len(r.Records) != capacity || r.Dropped != 9 {
+			t.Fatal("incorrect busy runner retention")
+		}
+		r := read(quiet)
+		if r.Dropped != 0 || strings.Contains(r.String(), "private") {
+			t.Fatal("lost or unscreened quiet records")
+		}
+		if component == web.DiagnosticComponent_DIAGNOSTIC_COMPONENT_SERVER {
+			if len(r.Records) != 3 || r.Records[0].Log.GetCode() != "event_gap" || r.Records[1].Log.GetCode() != "peer_closed" {
+				t.Fatal("missing server failures")
+			}
+		} else if len(r.Records) != 2 || len(r.Records[1].Log.ProtoReflect().GetUnknown()) != 0 {
+			t.Fatal("runner supplied unknown data")
 		}
 	}
 }

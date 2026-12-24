@@ -114,7 +114,9 @@ if (op === 'join') {
   if (process.argv[4] !== '-' || fs.readFileSync(0,'utf8').trim() !== 'lgtm1_private_fixture') process.exit(4);
   fs.writeFileSync(env.LGTM_RUNNER_STATE_DIR + '/identity.json', JSON.stringify({machineId:'local',address:process.argv[3]}),{mode:0o600});
 } else if (op === 'run') {
-  console.error(JSON.stringify({msg:'runner_starting'}));
+  console.error(JSON.stringify({msg:'runner_starting',path:'private_fixture'}));
+  console.log(JSON.stringify({msg:'link_refused',level:'WARN',code:'unknown_machine',attempt:2,error:'private_fixture'}));
+  console.error('private_fixture');
   process.stdin.resume().on('end', () => setTimeout(() => {record('runner stopped'); process.exit(0);}, 50));
 } else if (op !== 'end-agents') process.exit(8);
 `;
@@ -176,6 +178,18 @@ async function fixture(t, role = 'single') {
   const log = async () => (await readFile(join(settings.data || settings.runnerDir, 'events'), 'utf8')).trim().split('\n');
   return { settings, safeStorage, cookies, removed, auth, start, log, secrets };
 }
+
+test('Personal writes screened records from both children to the launching console', async t => {
+  const lines = [];
+  t.mock.method(console, 'error', line => lines.push(line));
+  const f = await fixture(t);
+  await (await f.start()).stop();
+  assert.doesNotMatch(lines.join(' '), /private_fixture/);
+  const rows = lines.map(line => JSON.parse(line));
+  assert.ok(rows.some(r => r.component === 'server' && r.msg === 'link_signing_key_loaded'));
+  assert.ok(rows.some(r => r.component === 'runner' && r.msg === 'runner_starting'));
+  assert.ok(rows.some(r => r.component === 'runner' && r.level === 'warn' && r.code === 'unknown_machine' && r.attempt === 2));
+});
 
 test('native launch signs in, approves once and waits for runner shutdown before stopping the server', async t => {
   const f = await fixture(t);
@@ -287,7 +301,7 @@ require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {
 fs.writeFileSync('events', 'received EOF');
 if (${linger}) {
   setTimeout(() => {}, 3000);
-  fs.writeSync(2, 'still running\\n');
+  fs.writeSync(2, '{"msg":"still_running"}\\n');
 }
 `);
   return f;
@@ -303,9 +317,10 @@ test('shutdown finishes when the runner exits even if a descendant holds its out
 test('shutdown reports a forced stop even if a descendant holds the runner pipes', { timeout: 2000 }, async t => {
   const f = await runnerWithInheritedPipes(t, true);
   const waiting = Promise.withResolvers();
-  const launched = await f.start({ expectStopFailure: true, diagnostic: (_, line) => {
-    if (line === 'still running') waiting.resolve();
-  } });
+  t.mock.method(console, 'error', line => {
+    if (line.includes('still_running')) waiting.resolve();
+  });
+  const launched = await f.start({ expectStopFailure: true });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const stopped = assert.rejects(launched.stop(), /clean shutdown/);
   await waiting.promise;
@@ -417,7 +432,9 @@ if (action === 'status') {
   fs.writeFileSync('guest',JSON.stringify({state:'ready', enrolled:true, address:args[0],machineId:'00000000-0000-7000-8000-000000000007'}));
 } else if (action === 'run') {
   if (process.env.LGTM_STOP_ON_STDIN_EOF !== 'true') process.exit(4);
-  console.error(JSON.stringify({msg:'runner_starting'}));
+  console.error(JSON.stringify({msg:'runner_starting',path:'private_fixture'}));
+  console.log(JSON.stringify({msg:'link_refused',level:'WARN',code:'unknown_machine',attempt:2,error:'private_fixture'}));
+  console.error('private_fixture');
   process.stdin.resume().on('end',()=>{record('worker stopped');process.exit(0);});
 } else if (action !== 'end-agents') process.exit(5);
 `;

@@ -6341,6 +6341,8 @@ It does not block the move.
 Found on 2026-12-23. Fixed on 2026-12-24.
 The website now reads its screen texts from the catalog.
 The extractor records why literal protocol values, keyboard keys, drawing instructions and shell commands stay in the code.
+The extractor now visits every element of an array after a literal identifier.
+A regression test checks that a later label still triggers a conversion.
 The verification command reports no pending conversions, unexplained strings or edge whitespace.
 The pull request workflow checks the catalog on changes into `dev`.
 See `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/pull-request.yml`.

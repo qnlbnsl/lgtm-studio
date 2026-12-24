@@ -67,6 +67,7 @@ import type { SignInCode, SignInFinished, SignInOutput } from "./signins_pb.js";
 import type { ActionRunEnded, ActionRunStarted, ActionStepChanged } from "./actions_pb.js";
 import type { PreviewObserved } from "./previews_pb.js";
 import type { TestPartEnded, TestResults, TestsListed, TestSourcePacked, TestToolsFound } from "./tests_pb.js";
+import type { DiagnosticLog } from "../../v1/diagnostics_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/events.proto.
@@ -746,7 +747,7 @@ export declare type Heartbeat = Message<"lgtm.link.v1.Heartbeat"> & {
 export declare const HeartbeatSchema: GenMessage<Heartbeat>;
 
 /**
- * Only these counters and flags may cross the link. No process output,
+ * Only counters, flags and screened service events may cross the link. No process output,
  * environment, error text or other free-form data is admitted.
  *
  * @generated from message lgtm.link.v1.RunnerDiagnostic
@@ -779,6 +780,20 @@ export declare type RunnerDiagnostic = Message<"lgtm.link.v1.RunnerDiagnostic"> 
    * @generated from field: bool replay_held = 4;
    */
   replayHeld: boolean;
+
+  /**
+   * Up to 64 screened events since the previous sample, in order.
+   *
+   * @generated from field: repeated lgtm.v1.DiagnosticLog logs = 170;
+   */
+  logs: DiagnosticLog[];
+
+  /**
+   * Records lost at the source since the previous sample.
+   *
+   * @generated from field: uint32 dropped = 171;
+   */
+  dropped: number;
 };
 
 /**

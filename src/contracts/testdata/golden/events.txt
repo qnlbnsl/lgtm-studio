@@ -68,3 +68,5 @@ message lgtm.link.v1.RunnerDiagnostic
   2 goroutines uint32
   3 last_sent_event uint64
   4 replay_held bool
+  170 logs lgtm.v1.DiagnosticLog repeated
+  171 dropped uint32

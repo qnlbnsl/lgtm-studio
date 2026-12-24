@@ -110,15 +110,16 @@ SH
 launcher_flags_write_the_selected_stack_env() (
     local launcher=$work/launcher-deploy/up.sh
     mkdir -p "$work/launcher-settings" "$work/launcher-deploy" || return 1
-    cp -- "$root/deploy/"{up.sh,web-address.sh} "$work/launcher-deploy/" || return 1
+    cp -- "$root/deploy/"{up.sh,web-address.sh,compose.yaml} "$work/launcher-deploy/" || return 1
     export LGTM_STACK_STATE_DIR=$work/launcher-state COMPOSE_ENV_FILES=$work/launcher-settings/stack.env
+    export TEST_COMPOSE=$(command -v docker)
     export PATH=$work/launcher-bin:$PATH
     mkdir -p "$work/launcher-bin"
     cat >"$work/launcher-bin/docker" <<'SH'
 #!/usr/bin/env bash
 case " $* " in
     *' config --quiet '*) exit 0 ;;
-    *' config --format json '*) printf '{}\n' ;;
+    *' config --format json '*) exec "$TEST_COMPOSE" "$@" ;;
     *) exit 1 ;;
 esac
 SH

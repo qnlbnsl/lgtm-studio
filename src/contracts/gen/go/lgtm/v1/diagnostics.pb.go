@@ -82,6 +82,7 @@ const (
 	DiagnosticEvent_DIAGNOSTIC_EVENT_REPORT_APPLIED     DiagnosticEvent = 3
 	DiagnosticEvent_DIAGNOSTIC_EVENT_RUNNER_SAMPLE      DiagnosticEvent = 4
 	DiagnosticEvent_DIAGNOSTIC_EVENT_REPLAY_HELD        DiagnosticEvent = 5
+	DiagnosticEvent_DIAGNOSTIC_EVENT_LOG                DiagnosticEvent = 6
 )
 
 // Enum value maps for DiagnosticEvent.
@@ -93,6 +94,7 @@ var (
 		3: "DIAGNOSTIC_EVENT_REPORT_APPLIED",
 		4: "DIAGNOSTIC_EVENT_RUNNER_SAMPLE",
 		5: "DIAGNOSTIC_EVENT_REPLAY_HELD",
+		6: "DIAGNOSTIC_EVENT_LOG",
 	}
 	DiagnosticEvent_value = map[string]int32{
 		"DIAGNOSTIC_EVENT_UNSPECIFIED":        0,
@@ -101,6 +103,7 @@ var (
 		"DIAGNOSTIC_EVENT_REPORT_APPLIED":     3,
 		"DIAGNOSTIC_EVENT_RUNNER_SAMPLE":      4,
 		"DIAGNOSTIC_EVENT_REPLAY_HELD":        5,
+		"DIAGNOSTIC_EVENT_LOG":                6,
 	}
 )
 
@@ -215,6 +218,8 @@ type QueryDiagnosticsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Component     DiagnosticComponent    `protobuf:"varint,1,opt,name=component,proto3,enum=lgtm.v1.DiagnosticComponent" json:"component,omitempty"`
 	LastSeconds   uint32                 `protobuf:"varint,2,opt,name=last_seconds,json=lastSeconds,proto3" json:"last_seconds,omitempty"`
+	RunnerId      string                 `protobuf:"bytes,170,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	AgentId       string                 `protobuf:"bytes,171,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -263,10 +268,26 @@ func (x *QueryDiagnosticsRequest) GetLastSeconds() uint32 {
 	return 0
 }
 
+func (x *QueryDiagnosticsRequest) GetRunnerId() string {
+	if x != nil {
+		return x.RunnerId
+	}
+	return ""
+}
+
+func (x *QueryDiagnosticsRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
 type QueryDiagnosticsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Records       []*DiagnosticRecord    `protobuf:"bytes,2,rep,name=records,proto3" json:"records,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Records []*DiagnosticRecord    `protobuf:"bytes,2,rep,name=records,proto3" json:"records,omitempty"`
+	// Records lost to capacity since capture began for the selected runners.
+	Dropped       uint64 `protobuf:"varint,170,opt,name=dropped,proto3" json:"dropped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -315,14 +336,22 @@ func (x *QueryDiagnosticsResponse) GetRecords() []*DiagnosticRecord {
 	return nil
 }
 
+func (x *QueryDiagnosticsResponse) GetDropped() uint64 {
+	if x != nil {
+		return x.Dropped
+	}
+	return 0
+}
+
 type DiagnosticRecord struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	UnixMillis int64                  `protobuf:"varint,1,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
 	Event      DiagnosticEvent        `protobuf:"varint,2,opt,name=event,proto3,enum=lgtm.v1.DiagnosticEvent" json:"event,omitempty"`
 	// The server supplies the authenticated machine identity for link events.
-	RunnerId      string `protobuf:"bytes,3,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
-	Goroutines    uint32 `protobuf:"varint,4,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
-	EventNumber   uint64 `protobuf:"varint,5,opt,name=event_number,json=eventNumber,proto3" json:"event_number,omitempty"`
+	RunnerId      string         `protobuf:"bytes,3,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	Goroutines    uint32         `protobuf:"varint,4,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
+	EventNumber   uint64         `protobuf:"varint,5,opt,name=event_number,json=eventNumber,proto3" json:"event_number,omitempty"`
+	Log           *DiagnosticLog `protobuf:"bytes,170,opt,name=log,proto3" json:"log,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -392,6 +421,167 @@ func (x *DiagnosticRecord) GetEventNumber() uint64 {
 	return 0
 }
 
+func (x *DiagnosticRecord) GetLog() *DiagnosticLog {
+	if x != nil {
+		return x.Log
+	}
+	return nil
+}
+
+// A screened service event. Never include output, paths or error text.
+type DiagnosticLog struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A fixed event name.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// A fixed outcome or refusal code.
+	Code string `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
+	// The agent, when known.
+	AgentId string `protobuf:"bytes,3,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The command that started this agent.
+	StartId string `protobuf:"bytes,4,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	// The command being handled.
+	CommandId string `protobuf:"bytes,5,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	// The command attempt.
+	Attempt uint32 `protobuf:"varint,6,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// The message item or turn.
+	Item uint64 `protobuf:"varint,7,opt,name=item,proto3" json:"item,omitempty"`
+	// The source severity.
+	Level string `protobuf:"bytes,8,opt,name=level,proto3" json:"level,omitempty"`
+	// The number of occurrences.
+	Count *int64 `protobuf:"varint,9,opt,name=count,proto3,oneof" json:"count,omitempty"`
+	// The numeric response status.
+	Status *int64 `protobuf:"varint,10,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// The operation duration in milliseconds.
+	DurationMs *int64 `protobuf:"varint,11,opt,name=duration_ms,json=durationMs,proto3,oneof" json:"duration_ms,omitempty"`
+	// The elapsed time in milliseconds.
+	ElapsedMs *int64 `protobuf:"varint,12,opt,name=elapsed_ms,json=elapsedMs,proto3,oneof" json:"elapsed_ms,omitempty"`
+	// The process exit code.
+	ExitCode      *int64 `protobuf:"varint,13,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagnosticLog) Reset() {
+	*x = DiagnosticLog{}
+	mi := &file_lgtm_v1_diagnostics_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagnosticLog) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagnosticLog) ProtoMessage() {}
+
+func (x *DiagnosticLog) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_diagnostics_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagnosticLog.ProtoReflect.Descriptor instead.
+func (*DiagnosticLog) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_diagnostics_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DiagnosticLog) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DiagnosticLog) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *DiagnosticLog) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *DiagnosticLog) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+func (x *DiagnosticLog) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *DiagnosticLog) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+func (x *DiagnosticLog) GetItem() uint64 {
+	if x != nil {
+		return x.Item
+	}
+	return 0
+}
+
+func (x *DiagnosticLog) GetLevel() string {
+	if x != nil {
+		return x.Level
+	}
+	return ""
+}
+
+func (x *DiagnosticLog) GetCount() int64 {
+	if x != nil && x.Count != nil {
+		return *x.Count
+	}
+	return 0
+}
+
+func (x *DiagnosticLog) GetStatus() int64 {
+	if x != nil && x.Status != nil {
+		return *x.Status
+	}
+	return 0
+}
+
+func (x *DiagnosticLog) GetDurationMs() int64 {
+	if x != nil && x.DurationMs != nil {
+		return *x.DurationMs
+	}
+	return 0
+}
+
+func (x *DiagnosticLog) GetElapsedMs() int64 {
+	if x != nil && x.ElapsedMs != nil {
+		return *x.ElapsedMs
+	}
+	return 0
+}
+
+func (x *DiagnosticLog) GetExitCode() int64 {
+	if x != nil && x.ExitCode != nil {
+		return *x.ExitCode
+	}
+	return 0
+}
+
 var File_lgtm_v1_diagnostics_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_diagnostics_proto_rawDesc = "" +
@@ -399,13 +589,16 @@ const file_lgtm_v1_diagnostics_proto_rawDesc = "" +
 	"\x19lgtm/v1/diagnostics.proto\x12\algtm.v1\"1\n" +
 	"\x15SetDiagnosticsRequest\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\"\x18\n" +
-	"\x16SetDiagnosticsResponse\"x\n" +
+	"\x16SetDiagnosticsResponse\"\xb2\x01\n" +
 	"\x17QueryDiagnosticsRequest\x12:\n" +
 	"\tcomponent\x18\x01 \x01(\x0e2\x1c.lgtm.v1.DiagnosticComponentR\tcomponent\x12!\n" +
-	"\flast_seconds\x18\x02 \x01(\rR\vlastSeconds\"i\n" +
+	"\flast_seconds\x18\x02 \x01(\rR\vlastSeconds\x12\x1c\n" +
+	"\trunner_id\x18\xaa\x01 \x01(\tR\brunnerId\x12\x1a\n" +
+	"\bagent_id\x18\xab\x01 \x01(\tR\aagentId\"\x84\x01\n" +
 	"\x18QueryDiagnosticsResponse\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x123\n" +
-	"\arecords\x18\x02 \x03(\v2\x19.lgtm.v1.DiagnosticRecordR\arecords\"\xc3\x01\n" +
+	"\arecords\x18\x02 \x03(\v2\x19.lgtm.v1.DiagnosticRecordR\arecords\x12\x19\n" +
+	"\adropped\x18\xaa\x01 \x01(\x04R\adropped\"\xee\x01\n" +
 	"\x10DiagnosticRecord\x12\x1f\n" +
 	"\vunix_millis\x18\x01 \x01(\x03R\n" +
 	"unixMillis\x12.\n" +
@@ -414,18 +607,44 @@ const file_lgtm_v1_diagnostics_proto_rawDesc = "" +
 	"\n" +
 	"goroutines\x18\x04 \x01(\rR\n" +
 	"goroutines\x12!\n" +
-	"\fevent_number\x18\x05 \x01(\x04R\veventNumber*}\n" +
+	"\fevent_number\x18\x05 \x01(\x04R\veventNumber\x12)\n" +
+	"\x03log\x18\xaa\x01 \x01(\v2\x16.lgtm.v1.DiagnosticLogR\x03log\"\xb6\x03\n" +
+	"\rDiagnosticLog\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04code\x18\x02 \x01(\tR\x04code\x12\x19\n" +
+	"\bagent_id\x18\x03 \x01(\tR\aagentId\x12\x19\n" +
+	"\bstart_id\x18\x04 \x01(\tR\astartId\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x05 \x01(\tR\tcommandId\x12\x18\n" +
+	"\aattempt\x18\x06 \x01(\rR\aattempt\x12\x12\n" +
+	"\x04item\x18\a \x01(\x04R\x04item\x12\x14\n" +
+	"\x05level\x18\b \x01(\tR\x05level\x12\x19\n" +
+	"\x05count\x18\t \x01(\x03H\x00R\x05count\x88\x01\x01\x12\x1b\n" +
+	"\x06status\x18\n" +
+	" \x01(\x03H\x01R\x06status\x88\x01\x01\x12$\n" +
+	"\vduration_ms\x18\v \x01(\x03H\x02R\n" +
+	"durationMs\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"elapsed_ms\x18\f \x01(\x03H\x03R\telapsedMs\x88\x01\x01\x12 \n" +
+	"\texit_code\x18\r \x01(\x03H\x04R\bexitCode\x88\x01\x01B\b\n" +
+	"\x06_countB\t\n" +
+	"\a_statusB\x0e\n" +
+	"\f_duration_msB\r\n" +
+	"\v_elapsed_msB\f\n" +
+	"\n" +
+	"_exit_code*}\n" +
 	"\x13DiagnosticComponent\x12$\n" +
 	" DIAGNOSTIC_COMPONENT_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bDIAGNOSTIC_COMPONENT_SERVER\x10\x01\x12\x1f\n" +
-	"\x1bDIAGNOSTIC_COMPONENT_RUNNER\x10\x02*\xed\x01\n" +
+	"\x1bDIAGNOSTIC_COMPONENT_RUNNER\x10\x02*\x87\x02\n" +
 	"\x0fDiagnosticEvent\x12 \n" +
 	"\x1cDIAGNOSTIC_EVENT_UNSPECIFIED\x10\x00\x12$\n" +
 	" DIAGNOSTIC_EVENT_CAPTURE_STARTED\x10\x01\x12'\n" +
 	"#DIAGNOSTIC_EVENT_HEARTBEAT_RECEIVED\x10\x02\x12#\n" +
 	"\x1fDIAGNOSTIC_EVENT_REPORT_APPLIED\x10\x03\x12\"\n" +
 	"\x1eDIAGNOSTIC_EVENT_RUNNER_SAMPLE\x10\x04\x12 \n" +
-	"\x1cDIAGNOSTIC_EVENT_REPLAY_HELD\x10\x052\xc0\x01\n" +
+	"\x1cDIAGNOSTIC_EVENT_REPLAY_HELD\x10\x05\x12\x18\n" +
+	"\x14DIAGNOSTIC_EVENT_LOG\x10\x062\xc0\x01\n" +
 	"\x12DiagnosticsService\x12Q\n" +
 	"\x0eSetDiagnostics\x12\x1e.lgtm.v1.SetDiagnosticsRequest\x1a\x1f.lgtm.v1.SetDiagnosticsResponse\x12W\n" +
 	"\x10QueryDiagnostics\x12 .lgtm.v1.QueryDiagnosticsRequest\x1a!.lgtm.v1.QueryDiagnosticsResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
@@ -443,7 +662,7 @@ func file_lgtm_v1_diagnostics_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_diagnostics_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_lgtm_v1_diagnostics_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_lgtm_v1_diagnostics_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_lgtm_v1_diagnostics_proto_goTypes = []any{
 	(DiagnosticComponent)(0),         // 0: lgtm.v1.DiagnosticComponent
 	(DiagnosticEvent)(0),             // 1: lgtm.v1.DiagnosticEvent
@@ -452,20 +671,22 @@ var file_lgtm_v1_diagnostics_proto_goTypes = []any{
 	(*QueryDiagnosticsRequest)(nil),  // 4: lgtm.v1.QueryDiagnosticsRequest
 	(*QueryDiagnosticsResponse)(nil), // 5: lgtm.v1.QueryDiagnosticsResponse
 	(*DiagnosticRecord)(nil),         // 6: lgtm.v1.DiagnosticRecord
+	(*DiagnosticLog)(nil),            // 7: lgtm.v1.DiagnosticLog
 }
 var file_lgtm_v1_diagnostics_proto_depIdxs = []int32{
 	0, // 0: lgtm.v1.QueryDiagnosticsRequest.component:type_name -> lgtm.v1.DiagnosticComponent
 	6, // 1: lgtm.v1.QueryDiagnosticsResponse.records:type_name -> lgtm.v1.DiagnosticRecord
 	1, // 2: lgtm.v1.DiagnosticRecord.event:type_name -> lgtm.v1.DiagnosticEvent
-	2, // 3: lgtm.v1.DiagnosticsService.SetDiagnostics:input_type -> lgtm.v1.SetDiagnosticsRequest
-	4, // 4: lgtm.v1.DiagnosticsService.QueryDiagnostics:input_type -> lgtm.v1.QueryDiagnosticsRequest
-	3, // 5: lgtm.v1.DiagnosticsService.SetDiagnostics:output_type -> lgtm.v1.SetDiagnosticsResponse
-	5, // 6: lgtm.v1.DiagnosticsService.QueryDiagnostics:output_type -> lgtm.v1.QueryDiagnosticsResponse
-	5, // [5:7] is the sub-list for method output_type
-	3, // [3:5] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	7, // 3: lgtm.v1.DiagnosticRecord.log:type_name -> lgtm.v1.DiagnosticLog
+	2, // 4: lgtm.v1.DiagnosticsService.SetDiagnostics:input_type -> lgtm.v1.SetDiagnosticsRequest
+	4, // 5: lgtm.v1.DiagnosticsService.QueryDiagnostics:input_type -> lgtm.v1.QueryDiagnosticsRequest
+	3, // 6: lgtm.v1.DiagnosticsService.SetDiagnostics:output_type -> lgtm.v1.SetDiagnosticsResponse
+	5, // 7: lgtm.v1.DiagnosticsService.QueryDiagnostics:output_type -> lgtm.v1.QueryDiagnosticsResponse
+	6, // [6:8] is the sub-list for method output_type
+	4, // [4:6] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_diagnostics_proto_init() }
@@ -473,13 +694,14 @@ func file_lgtm_v1_diagnostics_proto_init() {
 	if File_lgtm_v1_diagnostics_proto != nil {
 		return
 	}
+	file_lgtm_v1_diagnostics_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_diagnostics_proto_rawDesc), len(file_lgtm_v1_diagnostics_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

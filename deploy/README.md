@@ -80,7 +80,7 @@ Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
 12.16.1 on the runner's search path. The test pools use GNU command-line
 tools and a C compiler for the race detector. The server and paired checks
 use Docker to run the disposable database. The deployment script checks use
-the Docker Compose command and `jq`.
+the Docker Compose command, `jq`, Python 3 and the `ip` command.
 
 Browser checks need Chromium's system libraries, a writable browser cache,
 `ip` and permission to create a network namespace. The paired checks need
@@ -230,7 +230,7 @@ Follow [Remove the runner or join again](#remove-the-runner-or-join-again) for e
 ## What the host needs
 
 Use Linux with Docker Engine 28 or newer, Docker Compose 5.5 or newer, and the
-`flock` command. The full stack launcher uses `jq` to check the resolved web
+`flock`, `python3` and `ip` commands. The full stack launcher uses `jq` to check the resolved web
 ports. Older Docker Engine releases can expose a published loopback port to
 other hosts on the same local network.
 
@@ -244,6 +244,22 @@ the shell, give it the absolute path of that file. The launcher selects its own
 Compose profiles. To select another settings file, set `COMPOSE_ENV_FILES` in
 the shell to one regular file. Keep `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, and
 `COMPOSE_PROFILES` out of the settings file.
+
+### A private network range for each stack
+
+On 2026-12-24, Studio assigned the seven Docker bridges separate /28 subnets within one private /24 range.
+The `LGTM_STACK_NETWORK_PREFIX` setting gives the first three octets of that range.
+The default is `10.253.247`.
+Use a different private range for each stack on the same computer.
+Before startup, `deploy/up.sh` checks the range against the host's routes, including routes through a virtual private network.
+The default route and the stack's own connected bridge routes are allowed.
+If another route overlaps, choose an unused prefix in the settings file.
+An existing stack needs its Docker networks recreated when the prefix changes.
+Use the same Compose project and settings for shutdown and startup.
+Keep the database volume when taking the stack down.
+Personal mode does not use these networks.
+
+### Website ports
 
 The stack serves Hypertext Transfer Protocol (HTTP) and Hypertext Transfer
 Protocol Secure (HTTPS) on separate loopback ports.
@@ -812,24 +828,31 @@ value for both commands.
 On 2026-12-24, Studio replaced the temporary log collector with an opt-in activity history.
 Capture starts off in every deployment mode.
 Ordinary operational logs continue independently.
+In Personal mode, launching the desktop from a terminal shows screened service events and local check failures on standard error.
 
 Open **Settings → Diagnostics** and turn on **Capture diagnostics for 30 minutes**.
 Only the signed-in session that enabled capture can read or stop it.
-Choose **Server** for heartbeats and accepted reports.
+Choose **Server** for sent commands, accepted reports, refusals and disconnections.
 Choose **Runner** for the last event sent, the number of goroutines and pauses caused by credential screening.
-The time filter uses the server clock.
+Both components show command outcomes, refused starts, message delivery, warnings and errors.
+Filter by the runner or agent identifier to follow one failure.
+A withheld message has the code `withheld` and its thread item number.
+The time filter uses the server's receipt time.
 The viewer refreshes every five seconds during capture.
 An approved runner answers on its next heartbeat after receiving a request, so the first sample can take twenty seconds.
 
 Personal mode uses the local server.
 Connect and the browser use the selected server and its approved runners.
 No deployment needs a separate listener or an additional credential.
-The runner sends only numbers and a flag through the authenticated link.
+The runner sends only screened event names, levels, codes, identifiers, counters and the replay flag through the authenticated link.
+The runner can send up to 64 records on each heartbeat.
+A disconnected runner can report its own warning if it reconnects within thirty seconds of the last request.
 The server adds the runner identifier from that connection.
 The history excludes free-form output, prompts, arguments and credentials.
 Agents have no access to the owner's diagnostic history.
 
-The server keeps the latest 512 records per component in memory.
+The server keeps the latest 512 records per component for each runner in memory.
+The viewer counts records lost to the limits since capture began.
 Turning off capture clears both histories and stops new sample requests.
 The server rejects late samples from earlier captures.
 Capture also ends when the session expires or signs out, when the server stops, or after thirty minutes.
