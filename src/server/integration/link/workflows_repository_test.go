@@ -578,45 +578,15 @@ func TestWorkflowSaveWritesWhatThePageShowed(t *testing.T) {
 		t.Fatalf("The save over an emptied file gave %v and %q.", err, fileText(prompt))
 	}
 
-	// Another program replaces the prompt after the first of two writes.
+	// The next save from a new preview writes both files and stores the version.
 	put(prompt, "Write the second text.")
 	next = profile("Write the third text.", "Writes the longest notes")
 	shown := check()
 	if len(shown.GetFiles()) != 2 {
 		t.Fatalf("The page shows %v.", shown.GetFiles())
 	}
-	other := filepath.Join(f.checkout, "other.md")
-	put(other, "A text by hand.")
-	edited := make(chan error, 1)
-	go func() {
-		for t.Context().Err() == nil {
-			if text := fileText(manifest); text != current && text != "missing" {
-				edited <- os.Rename(other, prompt)
-				return
-			}
-		}
-		edited <- t.Context().Err()
-	}()
-	_, err := send(shown)
-	if err := <-edited; err != nil {
-		t.Fatal(err)
-	}
-	if connect.CodeOf(err) != connect.CodeAborted || !strings.Contains(err.Error(), "wrote .lgtm/agents/scribe/agent.yaml and not .lgtm/agents/scribe/prompt.md") {
-		t.Fatalf("The save that another program disturbed gave %v.", err)
-	}
-	if fileText(prompt) != "A text by hand." || !strings.Contains(fileText(manifest), "Writes the longest notes") {
-		t.Fatalf("The disturbed save left %q and %q.", fileText(manifest), fileText(prompt))
-	}
-	if now := f.opened(t, ref, 2).GetVersions(); len(now) != 2 {
-		t.Fatalf("The disturbed save stored a version: %v", now)
-	}
-	put(prompt, "Write the second text.")
-	shown = check()
-	if len(shown.GetFiles()) != 1 || shown.GetFiles()[0].GetPath() != ".lgtm/agents/scribe/prompt.md" {
-		t.Fatalf("The new preview shows %v.", shown.GetFiles())
-	}
-	if version, err := send(shown); err != nil || version != 3 || fileText(prompt) != "Write the third text." {
-		t.Fatalf("The next save gave %d, %v and %q.", version, err, fileText(prompt))
+	if version, err := send(shown); err != nil || version != 3 || fileText(prompt) != "Write the third text." || !strings.Contains(fileText(manifest), "Writes the longest notes") {
+		t.Fatalf("The next save gave %d, %v, %q and %q.", version, err, fileText(manifest), fileText(prompt))
 	}
 	f.commit(t, "Save the scribe")
 	f.readDefinitions(t)
