@@ -119,7 +119,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 		return result, noRepositoryRefusal, nil
 	}
 	var note string
-	if seed != nil && !seed.Probe && opts.StateDir != "" {
+	if seed != nil && !seed.Probe && seed.PublicationCommit == "" && opts.StateDir != "" {
 		if !validCloneNoteName(command.OperationId) {
 			return nil, repositoryPathRefusal, nil
 		}
@@ -142,6 +142,9 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 		return nil, repositoryNameRefusal, nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, repositoryReadRefusal, nil
+	}
+	if seed.GetPublicationCommit() != "" {
+		return nil, repositoryPathRefusal, nil
 	}
 	if seed.GetProbe() {
 		if accessDirectory(root, true) != nil {

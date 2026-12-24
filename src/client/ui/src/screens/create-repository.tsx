@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ChatScope, type Chat } from '@lgtm/api/chats';
-import type { CreateRepositoryResponse } from '@lgtm/api/projects';
+import { CreateRepositoryResponseSchema, type CreateRepositoryResponse } from '@lgtm/api/projects';
 import { closeDialog } from '../actions';
 import { FolderPickerDialog } from '../folder-picker';
 import { go, href } from '../lib';
@@ -23,7 +23,7 @@ type Draft = {
   runnerId: string; name: string; parentFolder: string; starter: boolean;
   goal: string; template: string; files?: Files; host: string; account: string; owner: string;
   public: boolean; createRemote: boolean; publish: boolean; key?: string; previousKey?: string;
-  refusal?: string; chatId?: string;
+  refusal?: string; unavailable?: string; createdRemotes?: string[]; chatId?: string;
 };
 
 function starters({ name, goal, template }: Draft): Files {
@@ -101,7 +101,7 @@ function CreateRepository({ s }: { s: State }) {
   };
   const edit = (patch: Partial<Draft>) => {
     check(''); fail(''); show(undefined); cancel(false);
-    const next = { ...draft, previousKey: draft.key ?? draft.previousKey, key: undefined, refusal: undefined, ...patch };
+    const next = { ...draft, previousKey: draft.key ?? draft.previousKey, key: undefined, refusal: undefined, unavailable: undefined, ...patch };
     if (patch.files || patch.goal !== undefined) next.publish = false;
     if (draft.files && (patch.name !== undefined || patch.goal !== undefined)) {
       const original = starters(draft);
@@ -138,7 +138,7 @@ function CreateRepository({ s }: { s: State }) {
     const intent = repositoryIntent({ runnerId: draft.runnerId, name: draft.name, statusOnly, checkOnly,
       setup: { previousKey: draft.previousKey, parentFolder: draft.parentFolder, files, host: draft.host, owner: draft.owner, account: draft.account,
         public: draft.public, createRemote: draft.createRemote, publish: draft.starter && draft.publish } });
-    if (action === 'create') save({ ...draft, key, refusal: undefined });
+    if (action === 'create') save({ ...draft, key, refusal: undefined, unavailable: undefined });
     busy(action); fail(''); if (!statusOnly) cancel(false);
     const isCurrent = () => current.current === controller && scope.isCurrent() && !controller.signal.aborted;
     try {
@@ -150,6 +150,11 @@ function CreateRepository({ s }: { s: State }) {
         const root = prefix === '/' || /^[A-Za-z]:[\\/]$/.test(prefix);
         save({ ...draft, parentFolder: root ? prefix : prefix.slice(0, -1) });
         check(reply.destination);
+        return;
+      }
+      if (statusOnly && !reply.pending && !reply.folderCreated && !reply.remoteCreated && !reply.repository) {
+        cancel(false); check(''); show(undefined);
+        save({ ...draft, key, refusal: draft.unavailable || t('creation.none') });
         return;
       }
       show(reply);
@@ -164,7 +169,15 @@ function CreateRepository({ s }: { s: State }) {
         const message = e.code === Code.ResourceExhausted ? t('creation.too_large') : reason(e);
         cancel(false); check('');
         if (checkOnly) fail(message);
-        else save({ ...draft, key, refusal: message });
+        else {
+          const remote = e.findDetails(CreateRepositoryResponseSchema)[0]?.remoteCreated;
+          const createdRemotes = remote ? [...new Set([...(draft.createdRemotes ?? []), remote])] : draft.createdRemotes;
+          save({ ...draft, key, refusal: message, createdRemotes });
+        }
+      } else if (e instanceof ConnectError && e.code === Code.Unavailable) {
+        const message = /^(The machine |GitHub|The server )/.test(e.rawMessage) ? reason(e) : t('server.sync.reason.the_server_did_not_answer');
+        if (action === 'create') save({ ...draft, key, unavailable: message, refusal: undefined });
+        else fail(message);
       } else if (checkOnly) fail(t('server.sync.reason.the_server_did_not_answer'));
     } finally { if (isCurrent()) busy(''); }
   }
@@ -208,7 +221,7 @@ function CreateRepository({ s }: { s: State }) {
       {result?.published && <p>{t('creation.published')}</p>}
       {result?.publicationFailed && <p role="alert">{t('creation.publication_failed')}</p>}
       {saved && <p role="status">{t('creation.registered')}</p>}
-      {error && <p role="alert">{error}</p>}
+      {(error || !saved && draft.unavailable) && <p role="alert">{error || draft.unavailable}</p>}
       {pending ? <p role="status">{t('creation.checking')}</p> : !saved && <>
         {(!result && draft.key || result?.pending) ? <p>{t('creation.pending')}</p> :
           !result?.folderCreated && !result?.remoteCreated && <p>{t('creation.none')}</p>}
@@ -231,6 +244,7 @@ function CreateRepository({ s }: { s: State }) {
     </button>
   </>}>
     <fieldset disabled={!!pending} class="col" style="border:0;padding:0;margin:0;min-width:0;gap:var(--space-3);overflow-wrap:anywhere">
+      {draft.createdRemotes?.map(remote => <p key={remote} role="status">{t('creation.remote_created')} · {remote}</p>)}
       <div class="row wrap">
         {[false, true].map(starter => <label class="row" key={String(starter)}><input type="radio" name="choice" checked={draft.starter === starter}
           onChange={() => edit({ starter, publish: false })} />{starter ? t('creation.starter') : t('creation.clean')}</label>)}

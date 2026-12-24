@@ -47,6 +47,7 @@ message lgtm.link.v1.RepositorySeed
   3 origin string
   4 publish bool
   5 commit_time int64
+  170 publication_commit string
 message lgtm.link.v1.RepositoryMade
   1 operation_id string
   2 command_id string

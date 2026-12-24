@@ -3,6 +3,7 @@ package folders
 import (
 	"context"
 	"os"
+	"path/filepath"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -11,6 +12,12 @@ import (
 // nothing into the folder: the server recognizes an attached folder by the reported path, first
 // commit and remote (issue 2033).
 func Inspect(ctx context.Context, path, home string) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
+	// The preflight for a first project inspects the resolved repository path.
+	unlock, err := LockWorktreeRepository(ctx, filepath.Join(path, ".git"))
+	if err != nil {
+		return nil, folderNotReadable
+	}
+	defer unlock()
 	checkout, facts, refusal := readCheckout(ctx, path, home)
 	if refusal != folderOK {
 		return nil, refusal

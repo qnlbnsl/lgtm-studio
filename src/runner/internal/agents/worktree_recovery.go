@@ -64,7 +64,7 @@ func recoverCheckout(ctx context.Context, workspace string, g *linkv1.CheckoutRe
 	if err != nil || !filepath.IsAbs(common) {
 		return false, errRepairIdentity
 	}
-	unlock, err := lockWorktreeRepository(ctx, common)
+	unlock, err := folders.LockWorktreeRepository(ctx, common)
 	if err != nil {
 		return false, errRepairIdentity
 	}

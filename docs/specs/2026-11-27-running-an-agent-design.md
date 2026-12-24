@@ -566,6 +566,9 @@ The runner publishes the new directory with a rename that refuses to replace ano
 
 The decision of 2026-12-24 keeps a clean start empty until the first work project starts.
 The runner then creates one empty commit on the unborn branch.
+The project form, an accepted chat proposal, a repository agent and a workflow share this step.
+The runner checks the folder and creates the commit under one lock, so concurrent starts share the commit.
+An import requires an existing commit.
 If a commit already exists, the runner uses it.
 If there are files and no commit, the owner must commit or move the files before starting the project.
 A boilerplate start allows a discussion with the Studio agent.
@@ -586,6 +589,9 @@ The server clears its temporary description after it stores the numeric identifi
 A different remote with the requested name stops the operation.
 A failed push leaves the local repository registered.
 The owner can retry the push or keep the local repository.
+The runner verifies the original folder receipt before retrying publication.
+It rebuilds the reviewed commit in a private directory, so later edits stay local.
+A failed retry leaves the saved result available.
 
 Canceling stops the browser request and checks the original operation.
 Work already dispatched can finish.
@@ -593,8 +599,11 @@ The status shows the confirmed folder, remote, publication and Studio record.
 A retry uses the same request key and checks the local directory and the remote before continuing.
 A completed request returns the saved record.
 A refusal leaves the setup editable.
+An empty status after an outage restores the fields and reviewed files.
+The setup names any remote that was created before a local refusal.
 An edited draft uses a new request key.
-Only the remote identified by the refused operation can be reused at the same destination.
+A new operation can take the remote identifier only if the earlier operation has no folder or saved repository.
+The server transfers the identifier in the same transaction that starts the new operation.
 
 ### How the runner keeps order for one agent
 

@@ -882,9 +882,11 @@ type RepositorySeed struct {
 	// Explicit authorization to publish the reviewed files.
 	Publish bool `protobuf:"varint,4,opt,name=publish,proto3" json:"publish,omitempty"`
 	// Seconds since the Unix epoch, fixed across retries.
-	CommitTime    int64 `protobuf:"varint,5,opt,name=commit_time,json=commitTime,proto3" json:"commit_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CommitTime int64 `protobuf:"varint,5,opt,name=commit_time,json=commitTime,proto3" json:"commit_time,omitempty"`
+	// Retry only publication of this saved commit. Never create or modify a checkout.
+	PublicationCommit string `protobuf:"bytes,170,opt,name=publication_commit,json=publicationCommit,proto3" json:"publication_commit,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RepositorySeed) Reset() {
@@ -950,6 +952,13 @@ func (x *RepositorySeed) GetCommitTime() int64 {
 		return x.CommitTime
 	}
 	return 0
+}
+
+func (x *RepositorySeed) GetPublicationCommit() string {
+	if x != nil {
+		return x.PublicationCommit
+	}
+	return ""
 }
 
 // RepositoryMade reports the result of a specific creation command. Under the machine lock,
@@ -3110,14 +3119,15 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
 	"\rexpected_root\x18\x03 \x01(\tR\fexpectedRoot\x12#\n" +
 	"\ruse_workspace\x18\x04 \x01(\bR\fuseWorkspace\x121\n" +
-	"\x04seed\x18\xaa\x01 \x01(\v2\x1c.lgtm.link.v1.RepositorySeedR\x04seed\"\xf2\x01\n" +
+	"\x04seed\x18\xaa\x01 \x01(\v2\x1c.lgtm.link.v1.RepositorySeedR\x04seed\"\xa2\x02\n" +
 	"\x0eRepositorySeed\x12\x14\n" +
 	"\x05probe\x18\x01 \x01(\bR\x05probe\x12=\n" +
 	"\x05files\x18\x02 \x03(\v2'.lgtm.link.v1.RepositorySeed.FilesEntryR\x05files\x12\x16\n" +
 	"\x06origin\x18\x03 \x01(\tR\x06origin\x12\x18\n" +
 	"\apublish\x18\x04 \x01(\bR\apublish\x12\x1f\n" +
 	"\vcommit_time\x18\x05 \x01(\x03R\n" +
-	"commitTime\x1a8\n" +
+	"commitTime\x12.\n" +
+	"\x12publication_commit\x18\xaa\x01 \x01(\tR\x11publicationCommit\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

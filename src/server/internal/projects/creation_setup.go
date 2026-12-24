@@ -18,7 +18,7 @@ import (
 
 type CreationHost interface {
 	ClearCreationMarker(context.Context, *webv1.RepositoryCreation, string, string, int64)
-	EnsureRepository(context.Context, *webv1.RepositoryCreation, string, string, int64, bool) (int64, error)
+	EnsureRepository(context.Context, *webv1.RepositoryCreation, string, string, int64, func() error) (int64, error)
 	CreationToken(context.Context, *store.Tx, *webv1.RepositoryCreation, string, int64) (*linkv1.GetPushTokenResponse, error)
 }
 
@@ -78,11 +78,18 @@ func (s *Service) repeatCreation(ctx context.Context, id string, req *webv1.Crea
 			return err
 		}
 		var current, root, state string
-		var stamp int64
+		var stamp, owner int64
 		var workspace bool
-		err = tx.QueryRow(ctx, "SELECT command_id,expected_root,creation_time,creation_workspace,state FROM folder_operations WHERE id=$1 AND machine_id=$2 FOR UPDATE", id, req.RunnerId).Scan(&current, &root, &stamp, &workspace, &state)
-		if err != nil || current != previous.command || state != previous.state {
+		err = tx.QueryRow(ctx, "SELECT command_id,expected_root,creation_time,creation_workspace,state,creation_remote FROM folder_operations WHERE id=$1 AND machine_id=$2 FOR UPDATE", id, req.RunnerId).Scan(&current, &root, &stamp, &workspace, &state, &owner)
+		if err != nil {
 			return err
+		}
+		if owner != previous.remote {
+			return store.ErrRequestKeyConflict
+		}
+		if current != previous.command || state != previous.state {
+			// Another caller already advanced this operation. Wait for its result.
+			return nil
 		}
 		if m.Approval != machines.ApprovalApproved || !m.RunsAgents {
 			return errFolderMachineUnavailable
@@ -95,12 +102,23 @@ func (s *Service) repeatCreation(ctx context.Context, id string, req *webv1.Crea
 			return errFolderMachineUnavailable
 		}
 		command := &linkv1.MakeRepository{OperationId: id, Name: req.Name, ExpectedRoot: root, UseWorkspace: workspace, Seed: creationSeed(req.Setup, req.Name, stamp, probe)}
+		if previous.saved != nil {
+			var saved webv1.CreateRepositoryResponse
+			if probe || proto.Unmarshal(previous.saved, &saved) != nil || !saved.PublicationFailed || saved.Repository.GetFirstCommit() == "" {
+				return errInvalidFolderReply
+			}
+			command.Seed.PublicationCommit = saved.Repository.GetFirstCommit()
+		}
 		next, err := s.commands.EnqueueCommand(ctx, tx, req.RunnerId, &linkv1.Command{Action: &linkv1.Command_MakeRepository{MakeRepository: command}}, folderCommandTTL)
 		if err != nil {
 			return err
 		}
+		// A lost creation report may hide a folder. A refused follow-up
+		// probe cannot establish that the remote is free to transfer.
 		_, err = tx.Exec(ctx, `UPDATE folder_operations SET command_id=$2,state='open',failure=NULL,reply=NULL,
-   creation_probe=$3,creation_remote=$4,retention_started_at=NULL,deferred_outcome=NULL WHERE id=$1`, id, next, probe, remote)
+   creation_has_folder=creation_has_folder OR (state='unknown' AND NOT creation_probe),
+   creation_probe=$3,creation_remote=$4,creation_host_state=CASE WHEN creation_host_state='absent' THEN '' ELSE creation_host_state END,
+   retention_started_at=NULL,deferred_outcome=NULL WHERE id=$1`, id, next, probe, remote)
 		return err
 	})
 }
@@ -108,9 +126,32 @@ func (s *Service) repeatCreation(ctx context.Context, id string, req *webv1.Crea
 func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.CreateRepositoryRequest, result folderResult, out *webv1.CreateRepositoryResponse) error {
 	setup := req.Setup
 	slug := setup.Owner + "/" + req.Name
+	if result.hostState == "transferred" {
+		return folderOperationError(store.ErrRequestKeyConflict)
+	}
 	// Only a replay has an observed command. A new hosted operation already
 	// starts with a read-only command, so it does not need a second probe.
 	replay := result.command != ""
+	// Publication has a separate outcome. Even a lost command, timeout or
+	// refusal must leave the durable local result available to the caller.
+	if result.saved != nil {
+		if proto.Unmarshal(result.saved, out) != nil {
+			return errInvalidFolderReply
+		}
+		if !out.PublicationFailed || req.StatusOnly || req.CheckOnly || s.CreationHost == nil {
+			return nil
+		}
+		if result.state != "open" {
+			if err := s.repeatCreation(ctx, id, req, result, result.remote, false); err != nil {
+				return nil
+			}
+		}
+		latest, err := s.waitFolderOperation(ctx, id)
+		if err != nil || latest.saved == nil {
+			return nil
+		}
+		return proto.Unmarshal(latest.saved, out)
+	}
 	if result.state == "open" {
 		var err error
 		result, err = s.waitFolderOperation(ctx, id)
@@ -124,21 +165,8 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 		}
 		return nil
 	}
-	if err := readReply(); err != nil {
+	if err := readReply(); err != nil || out.Repository != nil {
 		return err
-	}
-	if out.Repository != nil {
-		if !out.PublicationFailed || req.StatusOnly || !replay {
-			return nil
-		}
-		// A missing permission or a replaced remote cannot invalidate the
-		// saved local result. Keep the original receipt for a later retry.
-		if s.CreationHost == nil {
-			return nil
-		}
-		if _, err := s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, result.remote, true); err != nil {
-			return nil
-		}
 	}
 
 	// An unknown result can hide a published folder. A status request may
@@ -168,10 +196,10 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 	}
 	if req.StatusOnly {
 		if result.state == "failed" {
-			return storedFolderFailure(result.failure)
+			return creationFailure(result, slug)
 		}
-		if setup.CreateRemote && result.remote == 0 && s.CreationHost != nil {
-			found, err := s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, 0, true)
+		if setup.CreateRemote && result.remote == 0 && result.hostState != "absent" && s.CreationHost != nil {
+			found, err := s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, 0, nil)
 			if err != nil {
 				return err
 			}
@@ -185,16 +213,33 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 		return nil
 	}
 	if result.state != "succeeded" {
-		return storedFolderFailure(result.failure)
+		return creationFailure(result, slug)
 	}
 	remote := result.remote
 	if setup.CreateRemote {
 		if s.CreationHost == nil {
 			return projectError(connect.CodeUnavailable, "GitHub is unavailable.")
 		}
+		var beforePost func() error
+		if req.CheckOnly && setup.PreviousKey != "" {
+			if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				var err error
+				remote, err = previousRemote(ctx, tx, req, false)
+				return err
+			}); err != nil {
+				return folderOperationError(err)
+			}
+		} else if !req.CheckOnly {
+			beforePost = func() error { return s.creationHostState(ctx, id, result.command, "posting") }
+		}
 		var err error
-		remote, err = s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, remote, req.CheckOnly)
+		remote, err = s.CreationHost.EnsureRepository(ctx, setup, req.Name, id, remote, beforePost)
 		if err != nil {
+			if !req.CheckOnly && connect.CodeOf(err) == connect.CodeUnavailable && result.remote == 0 {
+				if saveErr := s.creationHostState(ctx, id, result.command, "absent"); saveErr != nil {
+					return folderOperationError(saveErr)
+				}
+			}
 			return err
 		}
 	}
@@ -213,9 +258,33 @@ func (s *Service) continueCreation(ctx context.Context, id string, req *webv1.Cr
 		return folderOperationError(err)
 	}
 	if result.state != "succeeded" {
-		return storedFolderFailure(result.failure)
+		return creationFailure(result, slug)
 	}
 	return readReply()
+}
+
+// The setup stays editable after a refusal. Report any remote that remains
+// even if the next draft selects a different name or host.
+func creationFailure(result folderResult, slug string) error {
+	err := storedFolderFailure(result.failure)
+	var refusal *connect.Error
+	if result.remote > 0 && errors.As(err, &refusal) {
+		if detail, e := connect.NewErrorDetail(&webv1.CreateRepositoryResponse{RemoteCreated: slug}); e == nil {
+			refusal.AddDetail(detail)
+		}
+	}
+	return err
+}
+
+// Once a POST might have left the server, an unavailable response or an
+// empty lookup cannot prove absence. Never downgrade that state on replay.
+func (s *Service) creationHostState(ctx context.Context, id, command, state string) error {
+	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var updated string
+		err := tx.QueryRow(ctx, `UPDATE folder_operations SET creation_host_state=CASE WHEN creation_host_state='posting' THEN creation_host_state ELSE $3 END
+ WHERE id=$1 AND command_id=$2 RETURNING id`, id, command, state).Scan(&updated)
+		return err
+	})
 }
 
 // CreationToken ties the user's separate publication approval to the current

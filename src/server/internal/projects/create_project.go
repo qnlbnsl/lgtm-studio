@@ -224,6 +224,8 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 	return connect.NewResponse(&response), nil
 }
 
+const uncommittedBaseMessage = "The repository has files but no commit. Commit the files or move them out before starting a project."
+
 func (s *Service) inspectProjectBase(ctx context.Context, machine, path string) error {
 	id, idErr := store.NewID()
 	if idErr != nil {
@@ -240,7 +242,7 @@ func (s *Service) inspectProjectBase(ctx context.Context, machine, path string) 
 		return createProjectError(errProjectFolderUnusable)
 	}
 	if facts.GetFirstCommit() == "" && !facts.GetClean() {
-		return projectError(connect.CodeFailedPrecondition, "The repository has files but no commit. Commit the files or move them out before starting a project.")
+		return projectError(connect.CodeFailedPrecondition, uncommittedBaseMessage)
 	}
 	return nil
 }

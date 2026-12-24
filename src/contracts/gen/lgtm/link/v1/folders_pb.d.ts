@@ -331,6 +331,13 @@ export declare type RepositorySeed = Message<"lgtm.link.v1.RepositorySeed"> & {
    * @generated from field: int64 commit_time = 5;
    */
   commitTime: bigint;
+
+  /**
+   * Retry only publication of this saved commit. Never create or modify a checkout.
+   *
+   * @generated from field: string publication_commit = 170;
+   */
+  publicationCommit: string;
 };
 
 /**

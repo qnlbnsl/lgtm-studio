@@ -173,6 +173,8 @@ message RepositorySeed {
   bool publish = 4;
   // Seconds since the Unix epoch, fixed across retries.
   int64 commit_time = 5;
+  // Retry only publication of this saved commit. Never create or modify a checkout.
+  string publication_commit = 170;
 }
 
 // RepositoryMade reports the result of a specific creation command. Under the machine lock,

@@ -70,7 +70,7 @@ func remoteConflict(slug string) error {
 // EnsureRepository compares the immutable GitHub ID on every resume. Before the
 // first reply is durable, the server-generated operation in the description
 // distinguishes a lost POST response from a pre-existing repository.
-func (s *Service) EnsureRepository(ctx context.Context, setup *webv1.RepositoryCreation, name, operation string, known int64, readOnly bool) (int64, error) {
+func (s *Service) EnsureRepository(ctx context.Context, setup *webv1.RepositoryCreation, name, operation string, known int64, beforePost func() error) (int64, error) {
 	var credential pushCredential
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var err error
@@ -88,7 +88,7 @@ func (s *Service) EnsureRepository(ctx context.Context, setup *webv1.RepositoryC
 		if known != 0 {
 			return 0, remoteConflict(slug)
 		}
-		if readOnly {
+		if beforePost == nil {
 			return 0, nil
 		}
 		if !setup.CreateRemote {
@@ -101,6 +101,9 @@ func (s *Service) EnsureRepository(ctx context.Context, setup *webv1.RepositoryC
 		path := "/user/repos"
 		if !strings.EqualFold(user.Login, setup.Owner) {
 			path = "/orgs/" + setup.Owner + "/repos"
+		}
+		if err := beforePost(); err != nil {
+			return 0, err
 		}
 		err = s.github.post(ctx, credential.token, path, map[string]any{"name": name, "private": !setup.Public, "auto_init": false, "description": marker}, &repo)
 		if hasGitHubStatus(err, http.StatusConflict, http.StatusUnprocessableEntity) {

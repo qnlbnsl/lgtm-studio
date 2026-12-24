@@ -23,6 +23,9 @@ func validSeed(cmd *linkv1.MakeRepository, safe func(string) bool) bool {
 	if seed == nil {
 		return true
 	}
+	if seed.PublicationCommit != "" && (!seed.Publish || seed.Probe) {
+		return false
+	}
 	if !projectfolder.ValidStarter(seed.Files) || seed.Publish && (len(seed.Files) == 0 || seed.Origin == "" || seed.CommitTime <= 0) {
 		return false
 	}
@@ -86,7 +89,7 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 		return "", false
 	}
 	defer dir.Close()
-	if seedTree(ctx, dir, cmd.Seed.Files, true, true) != nil {
+	if cmd.Seed.PublicationCommit == "" && seedTree(ctx, dir, cmd.Seed.Files, true, true) != nil {
 		return "", false
 	}
 	meta, err := seedDirectory(ctx, dir, ".git")
@@ -97,6 +100,15 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 	note, err := seedNote(ctx, dir, meta, cmd.OperationId)
 	if err != nil {
 		return "", false
+	}
+	// Publication of a saved result uses only its receipt and the rebuilt
+	// snapshot. The owner may have edited files or advanced the branch.
+	got, err := seedText(ctx, meta, "studio-creation")
+	if err != nil || !repositoryEntryMatches(int(root.Fd()), cmd.Name, dir) {
+		return "", false
+	}
+	if pinned := cmd.Seed.PublicationCommit; pinned != "" {
+		return pinned, got == note+" "+pinned
 	}
 	head, err := seedText(ctx, meta, "HEAD")
 	if err != nil || head != "ref: refs/heads/main\n" {
@@ -121,8 +133,7 @@ func verifySeed(ctx context.Context, root *os.File, cmd *linkv1.MakeRepository) 
 		return "", false
 	}
 	commit = strings.TrimSpace(commit)
-	got, err := seedText(ctx, meta, "studio-creation")
-	return commit, err == nil && got == note+" "+commit && repositoryEntryMatches(int(root.Fd()), cmd.Name, dir)
+	return commit, got == note+" "+commit
 }
 
 // Reviewed starts prepare Git metadata in a private scratch repository. Even

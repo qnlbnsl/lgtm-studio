@@ -1,8 +1,8 @@
-import { create, toJson, type MessageInitShape } from '@bufbuild/protobuf';
+import { create, toBinary, toJson, type MessageInitShape } from '@bufbuild/protobuf';
 import { ConnectionService } from '@lgtm/api/connections';
 import { RunnerSchema, RunnerState, type Runner, type WatchRunnersResponseSchema } from '@lgtm/api/runners';
 import {
-  AddRepositoryResponseSchema, InspectFolderResponseSchema, ProjectService, RepositoryFolderSchema,
+  AddRepositoryResponseSchema, CreateRepositoryResponseSchema, InspectFolderResponseSchema, ProjectService, RepositoryFolderSchema,
   RepositorySchema, type Repository, type WatchRepositoriesResponseSchema,
 } from '@lgtm/api/projects';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -538,4 +538,74 @@ entryTest('A definite refusal keeps the setup editable and a failed push leaves 
   expect(keys[1]).toBe(keys[2]);
   await form.getByRole('button', { name: 'Keep local' }).click();
   await expect(form).toHaveCount(0);
+});
+
+entryTest('An unavailable machine keeps the setup editable after an empty status', async ({ page, rig }) => {
+  await visit(page, rig, '/home', fleet);
+  const form = await openCreation(page);
+  let key = '';
+  let pending = true;
+  await page.route(rig.origin + creationURL, route => {
+    const body = route.request().postDataJSON();
+    const destination = '/checked/demo';
+    if (body.checkOnly) return route.fulfill({ json: { destination } });
+    if (body.statusOnly) {
+      expect(route.request().headers()['lgtm-request-key']).toBe(key);
+      return route.fulfill({ json: { destination, pending } });
+    }
+    key = route.request().headers()['lgtm-request-key']!;
+    return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'The machine is not connected.' } });
+  });
+  await form.getByLabel('Start with boilerplate').check();
+  await form.getByLabel('Repository name').fill('demo');
+  await form.getByLabel('What are you building?').fill('A calculator');
+  await form.getByText('README.md', exact).click();
+  await form.getByLabel('README.md', exact).fill('My edited file');
+  await form.getByRole('button', { name: 'Check destination' }).click();
+  await form.getByRole('button', { name: 'Create repository', ...exact }).click();
+  const status = form.getByRole('button', { name: 'Check status' });
+  await status.click();
+  await expect(form.getByText('The result is still unknown.')).toBeVisible();
+  pending = false;
+  await status.click();
+  await expect(form.getByLabel('Repository name')).toHaveValue('demo');
+  await expect(form.getByRole('alert')).toContainText('The machine is not connected.');
+  await expect(form.getByLabel('What are you building?')).toHaveValue('A calculator');
+  await expect(form.getByLabel('Parent folder')).toHaveValue('/checked');
+  await form.getByText('README.md', exact).click();
+  await expect(form.getByLabel('README.md', exact)).toHaveValue('My edited file');
+  await expect(machineChoice(form, 'Machine')).toBeEnabled();
+});
+
+entryTest('A changed name leaves the earlier GitHub destination visible', async ({ page, rig }) => {
+  await visit(page, rig, '/home', fleet);
+  const form = await openCreation(page);
+  await page.route(rig.origin + '/' + ConnectionService.typeName + '/' + ConnectionService.method.listGitHubAccounts.name,
+    route => route.fulfill({ json: { accounts: [{ login: 'Octo' }] } }));
+  const detail = create(CreateRepositoryResponseSchema, { remoteCreated: 'Octo/demo' });
+  const value = Buffer.from(toBinary(CreateRepositoryResponseSchema, detail)).toString('base64');
+  let unavailable = true;
+  await page.route(rig.origin + creationURL, route => {
+    const body = route.request().postDataJSON();
+    if (body.checkOnly || body.statusOnly) return route.fulfill({ json: { destination: '/checked/demo' } });
+    if (unavailable) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'GitHub is unavailable.' } });
+    return route.fulfill({ status: 409, json: { code: 'already_exists', message: 'That repository name already exists on the machine.',
+      details: [{ type: detail.$typeName, value }] } });
+  });
+  await form.getByLabel('Repository name').fill('demo');
+  await form.getByRole('combobox', { name: 'Host', ...exact }).selectOption('github.com');
+  await page.clock.runFor(80);
+  await form.getByRole('combobox', { name: 'GitHub account' }).selectOption('Octo');
+  await form.getByLabel('Owner or organization').fill('Octo');
+  await form.getByLabel('Create the remote repository').check();
+  await form.getByRole('button', { name: 'Check destination' }).click();
+  await form.getByRole('button', { name: 'Create repository', ...exact }).click();
+  await form.getByRole('button', { name: 'Check status' }).click();
+  await expect(form.getByRole('alert')).toContainText('GitHub is unavailable.');
+  await expect(form.getByLabel('Create the remote repository')).toBeChecked();
+  unavailable = false;
+  await form.getByRole('button', { name: 'Retry' }).click();
+  await expect(form.getByRole('alert')).toContainText('already exists');
+  await form.getByLabel('Repository name').fill('renamed');
+  await expect(form.getByText('Remote created · Octo/demo')).toBeVisible();
 });

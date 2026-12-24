@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
 // projectsFolder is the folder of the runner's workspace that holds the private folders of projects
@@ -56,7 +57,7 @@ func projectPath(ctx context.Context, workspace, name string, create bool) (stri
 		return "", errProjectFolderNotRead
 	}
 	path := filepath.Join(parent, project)
-	unlock, err := lockWorktreeRepository(ctx, path)
+	unlock, err := folders.LockWorktreeRepository(ctx, path)
 	if err != nil {
 		return "", err
 	}

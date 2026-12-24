@@ -3,6 +3,7 @@ package linktest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -56,6 +57,8 @@ func (g *creationGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reply := json.NewEncoder(w)
 	switch r.URL.Path {
+	case "/repos/Team/unavailable":
+		w.WriteHeader(503)
 	case "/user":
 		_ = reply.Encode(map[string]any{"login": "Octo", "id": 1})
 	case "/user/repos", "/orgs/Team/repos", "/orgs/Slow/repos":
@@ -131,7 +134,10 @@ func createReviewed(ctx context.Context, f *itemSevenFixture, key, name string, 
 }
 
 func TestReviewedCreation(t *testing.T) {
-	requirePostgres(t)
+	t.Run("sqlite", func(t *testing.T) { reviewedCreation(t, true) })
+	t.Run("postgres", func(t *testing.T) { requirePostgres(t); reviewedCreation(t, false) })
+}
+func reviewedCreation(t *testing.T, desktop bool) {
 	root := t.TempDir()
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -144,7 +150,7 @@ func TestReviewedCreation(t *testing.T) {
 		backend: &cgi.Handler{Path: git, Args: []string{"http-backend"}, Root: "/", Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}}}
 	api := httptest.NewServer(host)
 	defer api.Close()
-	f := newItemSevenFixture(t, itemSevenOptions{server: func(opts *servertest.Options) { opts.GitHubAPI = api.URL }})
+	f := newItemSevenFixture(t, itemSevenOptions{server: func(opts *servertest.Options) { opts.GitHubAPI = api.URL; opts.Local = desktop }})
 	files := map[string]string{"main.py": "print('hello')\n", ".gitignore": "__pycache__/\n"}
 	clean := &webv1.RepositoryCreation{ParentFolder: f.outside}
 	starter := &webv1.RepositoryCreation{Files: files}
@@ -157,6 +163,10 @@ func TestReviewedCreation(t *testing.T) {
 		return res
 	}
 	local := create(newPairedID(), "empty", clean)
+	filesAPI := lgtmv1connect.NewFileServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	if _, err := filesAPI.RepositorySetup(t.Context(), keyed(&webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: local.Folder.Id}}, Action: "start_import"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatal("import without a pinned commit", err)
+	}
 	if local.Folder.ResolvedPath != filepath.Join(f.outside, "empty") || checkItemSevenUnbornMain(local.Folder.ResolvedPath) != nil || len(f.agentsSeen.all()) != 0 {
 		t.Fatal("clean start used the wrong folder, wrote files or started an agent")
 	}
@@ -212,6 +222,18 @@ func TestReviewedCreation(t *testing.T) {
 	hosted := &webv1.RepositoryCreation{Files: files, Host: "github.com", Account: "Octo", Owner: "Team", CreateRemote: true}
 	if _, err := createReviewed(t.Context(), f, newPairedID(), "taken", hosted, false, false); connect.CodeOf(err) != connect.CodeAlreadyExists || !strings.Contains(err.Error(), "Team/taken") {
 		t.Fatal("unnamed collision", err)
+	}
+	unavailable := newPairedID()
+	if _, err := createReviewed(t.Context(), f, unavailable, "unavailable", hosted, false, false); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatal("expected an unavailable host", err)
+	}
+	statusAfterFailure, err := createReviewed(t.Context(), f, unavailable, "unavailable", hosted, false, true)
+	if err != nil || statusAfterFailure.Pending || statusAfterFailure.RemoteCreated != "" || statusAfterFailure.FolderCreated {
+		t.Error("preflight failure left an ambiguous result", err)
+	}
+	absent, err := createReviewed(t.Context(), f, newPairedID(), "absent", hosted, false, true)
+	if err != nil || absent.Pending || absent.RemoteCreated != "" || absent.FolderCreated {
+		t.Error("absent hosted request had an uncertain status", err)
 	}
 	key := newPairedID()
 	if _, err := createReviewed(t.Context(), f, key, "lost", hosted, false, false); err == nil {
@@ -289,6 +311,15 @@ func TestReviewedCreation(t *testing.T) {
 	hold.open()
 	if got := finishItemSeven(t, call); connect.CodeOf(got.err) != connect.CodeAlreadyExists {
 		t.Fatal(got.err)
+	} else {
+		var refusal *connect.Error
+		if !errors.As(got.err, &refusal) || len(refusal.Details()) != 1 {
+			t.Fatal("missing remote after refusal")
+		}
+		detail, err := refusal.Details()[0].Value()
+		if err != nil || detail.(*webv1.CreateRepositoryResponse).RemoteCreated != "Team/redirect" {
+			t.Fatal("wrong remote after refusal", err)
+		}
 	}
 	restart()
 	before, _ := host.counts()
@@ -301,6 +332,13 @@ func TestReviewedCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 	create(newPairedID(), "redirect", hosted)
+	if err := os.Remove(filepath.Join(f.root, "redirect")); err != nil {
+		t.Fatal(err)
+	}
+	oldPlan := &webv1.RepositoryCreation{Files: files, Host: "github.com", Account: "Octo", Owner: "Team", CreateRemote: true}
+	if _, err := createReviewed(t.Context(), f, prior, "redirect", oldPlan, false, false); connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Fatal("the previous key reclaimed a remote", err)
+	}
 	if after, _ := host.counts(); after != before {
 		t.Fatal("a changed draft made another remote")
 	}
@@ -317,9 +355,11 @@ func TestReviewedCreation(t *testing.T) {
 	if retry.Repository.Id != refused.Repository.Id || !retry.PublicationFailed {
 		t.Fatal("a failed publication lost the local record")
 	}
-	var records int
-	if err := f.db.QueryRow(t.Context(), "SELECT count(*) FROM repository_folders WHERE resolved_path=$1", refused.Destination).Scan(&records); err != nil || records != 1 {
-		t.Fatal("wrong local record count", err, records)
+	if !desktop {
+		var records int
+		if err := f.db.QueryRow(t.Context(), "SELECT count(*) FROM repository_folders WHERE resolved_path=$1", refused.Destination).Scan(&records); err != nil || records != 1 {
+			t.Fatal("wrong local record count", err, records)
+		}
 	}
 	if !refused.PublicationFailed || refused.Published || !refused.FolderCreated {
 		t.Fatal("missing publication refusal", err)
@@ -334,7 +374,38 @@ func TestReviewedCreation(t *testing.T) {
 	host.mu.Lock()
 	host.repos["Team/denied"]["permissions"] = map[string]bool{"push": true}
 	host.mu.Unlock()
+	// A failed retry cannot release the remote or erase the durable local result.
+	if err := os.Rename(refused.Destination, refused.Destination+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []bool{false, true} {
+		saved, err := createReviewed(t.Context(), f, deniedKey, "denied", hosted, false, status)
+		if err != nil || saved.GetRepository().GetId() != refused.Repository.Id || !saved.GetPublicationFailed() {
+			t.Errorf("lost saved result (status %v): %v", status, err)
+		}
+	}
+	if _, err := os.Stat(refused.Destination); !os.IsNotExist(err) {
+		t.Fatal("retry recreated a missing folder")
+	}
+	hosted.PreviousKey, hosted.ParentFolder = deniedKey, f.outside
+	if _, err := createReviewed(t.Context(), f, newPairedID(), "denied", hosted, false, false); connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Fatal("transferred a saved remote", err)
+	}
+	hosted.PreviousKey, hosted.ParentFolder = "", ""
+	if err := os.Rename(refused.Destination+".moved", refused.Destination); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(refused.Destination, "notes.txt")
+	if err := os.WriteFile(notes, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	restored := create(deniedKey, "denied", hosted)
+	if data, err := os.ReadFile(notes); err != nil || string(data) != "mine" {
+		t.Fatal("publication changed a local file")
+	}
+	if sprintSevenGit(t, deniedRemote, "ls-tree", "--name-only", "main") != ".gitignore\nmain.py" {
+		t.Fatal("published unreviewed files")
+	}
 	if !restored.Published || restored.Repository.Id != refused.Repository.Id || sprintSevenGit(t, deniedRemote, "rev-parse", "refs/heads/main") != sprintSevenGit(t, refused.Destination, "rev-parse", "HEAD") {
 		t.Fatal("publication did not recover the saved commit")
 	}
@@ -475,5 +546,122 @@ func TestReviewedStarterProposal(t *testing.T) {
 				t.Fatalf("missing structured proposal: %v", err)
 			}
 		})
+	}
+}
+
+func TestReviewedChatPromotion(t *testing.T) {
+	for _, local := range []bool{true, false} {
+		for _, kind := range []string{"clean", "starter", "uncommitted"} {
+			t.Run(map[bool]string{true: "sqlite", false: "postgres"}[local]+"-"+kind, func(t *testing.T) {
+				if !local {
+					requirePostgres(t)
+				}
+				f := startSignInFixture(t, local)
+				f.bubblewrap = isolationBubblewrap(t)
+				m := f.addMachine(t, "Desktop", false)
+				m.waitChoice(t, false)
+				f.setAccepted(t, signInTokenA)
+				m.writeDescription(t)
+				account := f.addSignIn(t, "Personal", signInTokenA)
+				f.waitState(t, account, m.id, works)
+				m.waitChoiceWithSignIn(t, true, account)
+				f.server.KeepModelDefaults(t, newPairedID())
+				setup := &webv1.RepositoryCreation{}
+				if kind == "starter" {
+					setup.Files = map[string]string{".gitignore": "bin/", "a.txt": "a"}
+				}
+				made, err := f.projects.CreateRepository(t.Context(), keyed(&webv1.CreateRepositoryRequest{RunnerId: m.id, Name: "fresh", Setup: setup}))
+				if err != nil {
+					t.Fatal("create", err)
+				}
+				repo := made.Msg.Repository.Id
+				parent, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
+					RunnerId: m.id, RepositoryId: repo, Goal: "Read this checkout.", Harness: "claude", SignInId: &account, Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
+				}))
+				if err != nil {
+					t.Fatal("repository agent", err)
+				}
+				f.idle(t, parent.Msg.LeadAgentId, "repository agent")
+				api := lgtmv1connect.NewChatServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+				created, err := api.CreateChat(t.Context(), keyed(&webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_REPOSITORY, RepositoryId: repo, Text: "What first?"}))
+				if err != nil {
+					t.Fatal("chat", err)
+				}
+				chat := created.Msg.Chat
+				f.idle(t, chat.AgentId, "repository chat")
+				proposal, err := api.ProposePromotion(t.Context(), keyed(&webv1.ProposePromotionRequest{ChatId: chat.Id, Goal: "Build it."}))
+				if err != nil {
+					t.Fatal("propose", err)
+				}
+				path := made.Msg.Folder.ResolvedPath
+				if kind == "uncommitted" {
+					if err := os.WriteFile(filepath.Join(path, "mine"), []byte("kept"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				res, err := api.AnswerPromotion(t.Context(), keyed(&webv1.AnswerPromotionRequest{ChatId: chat.Id, PromotionId: proposal.Msg.Promotion.Id, Accept: true}))
+
+				if kind == "uncommitted" {
+					data, readErr := os.ReadFile(filepath.Join(path, "mine"))
+					if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "Commit the files") || sprintSevenGit(t, path, "rev-list", "--all", "--count") != "0" || readErr != nil || string(data) != "kept" {
+						t.Fatalf("expected safe refusal, got %v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.idle(t, res.Msg.AgentId, "promoted lead")
+				if sprintSevenGit(t, path, "rev-list", "--count", "main") != "1" {
+					t.Fatal("expected one base commit")
+				}
+			})
+		}
+	}
+}
+
+func TestReviewedRepositoryTool(t *testing.T) {
+	requirePostgres(t)
+	f := newS1RepoFixture(t, lifecycleOptions{})
+	made, err := f.projects.CreateRepository(t.Context(), s1RepoKeyed(&webv1.CreateRepositoryRequest{RunnerId: f.id, Name: "tool", Setup: &webv1.RepositoryCreation{ParentFolder: t.TempDir()}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.checkout, f.repositoryID = made.Msg.Folder.ResolvedPath, made.Msg.Repository.Id
+	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
+		if again || openingGoal(start) != "Start one" {
+			return nil
+		}
+		return [][]sprintNineAction{{nineCall(sprintSevenCall{Tool: "start_project", Result: "start-one", Arguments: map[string]any{"goal": "By tool", "work_area": "backend"}}), nineText("Started")}}
+	})
+	_, _, startID := f.repositoryAgent(t, "Start one")
+	record := f.record(t, startID, "start-one")
+	if !record.succeeded() {
+		t.Fatal(record.Error)
+	}
+	waitFor(t, sprintSixWait, "tool lead", func() bool {
+		return itemSevenCount(t, f.db, "SELECT count(*) FROM agents a JOIN projects p ON p.lead_agent_id=a.id WHERE p.goal='By tool' AND a.state IN ('idle','failed')") == 1
+	})
+
+	if itemSevenCount(t, f.db, "SELECT count(*) FROM agents a JOIN projects p ON p.lead_agent_id=a.id WHERE p.goal='By tool' AND a.state='idle'") != 1 || sprintSevenGit(t, f.checkout, "rev-list", "--count", "main") != "1" {
+		t.Fatal("expected a running lead on one base commit")
+	}
+}
+
+func TestReviewedWorkflowStart(t *testing.T) {
+	requirePostgres(t)
+	f := newWorkflowsFixture(t)
+	made, err := f.projects.CreateRepository(t.Context(), partThreeBKeyed(&webv1.CreateRepositoryRequest{RunnerId: f.id, Name: "workflow", Setup: &webv1.RepositoryCreation{ParentFolder: t.TempDir()}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.repositoryID = made.Msg.Repository.Id
+	f.saveProfile(t, 0, starterProfile("starter", "Work."))
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "one", Name: "One", Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}})
+	f.stepTurns(map[string][]sprintSevenAction{"Do": {returnResult("result", "Done."), sevenText("the end")}})
+	project := f.create(t, "one", "The first project", true)
+	f.waitRun(t, project.GetProjectId(), "the end of the run", func(run *webv1.WorkflowRun) bool { return run.GetState() == runFinished })
+	if sprintSevenGit(t, made.Msg.Destination, "rev-list", "--count", "main") != "1" {
+		t.Fatal("workflow did not start from a single commit")
 	}
 }

@@ -33,7 +33,8 @@ import (
 // Version 41 stores the import status, report and last checked commit.
 // Version 42 marks the hidden repository of a project without one.
 // Version 43 keeps the reviewed creation across retries.
-const expectedProjectsVersion = 43
+// Version 44 preserves the saved result through publication attempts.
+const expectedProjectsVersion = 44
 
 func TestProjectMigration(t *testing.T) {
 	t.Parallel()

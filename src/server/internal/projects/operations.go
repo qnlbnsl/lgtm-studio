@@ -42,11 +42,13 @@ type folderRequest struct {
 }
 
 type folderResult struct {
-	state   string
-	reply   []byte
-	failure string
-	command string
-	remote  int64
+	state     string
+	reply     []byte
+	failure   string
+	command   string
+	remote    int64
+	saved     []byte
+	hostState string
 }
 
 // InspectFolder starts or replays an inspection of a folder on a machine.
@@ -116,7 +118,6 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 	)
 	if err != nil {
 		if errors.Is(err, errCreationAbsent) {
-			response.(*webv1.CreateRepositoryResponse).Pending = request.creation.Setup.CreateRemote
 			return nil
 		}
 		if errors.Is(err, errRepositoryRootUnusable) {
@@ -257,23 +258,10 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 		// A changed draft may carry the remote left by its failed predecessor.
 		// The runner must still find a free folder. Never take over another
 		// operation’s local files or a remote identified only by its name.
-		if setup.CreateRemote && setup.PreviousKey != "" {
-			var prior []byte
-			var previous string
-			err = tx.QueryRow(ctx, `SELECT id, creation_plan, creation_remote FROM folder_operations
-                WHERE request_key=$1 AND kind='create' AND state='failed' AND requested_name=$2
-                AND creation_remote>0 FOR UPDATE`, setup.PreviousKey, request.requestedName).Scan(&previous, &prior, &remote)
-			if err != nil && err != pgx.ErrNoRows {
+		if !request.creation.CheckOnly {
+			remote, err = previousRemote(ctx, tx, request.creation, true)
+			if err != nil {
 				return nil, err
-			}
-			var old webv1.RepositoryCreation
-			if remote != 0 && (proto.Unmarshal(prior, &old) != nil || !old.CreateRemote || old.Host != setup.Host || !strings.EqualFold(old.Owner, setup.Owner) || old.Public != setup.Public) {
-				remote = 0
-			}
-			if remote != 0 && !request.creation.CheckOnly {
-				if _, err = tx.Exec(ctx, "UPDATE folder_operations SET creation_remote=0 WHERE id=$1", previous); err != nil {
-					return nil, err
-				}
 			}
 		}
 		stamp = time.Now().Unix()
@@ -299,12 +287,41 @@ VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9, $10, $11, $12,$13)`,
 	return []byte(id), nil
 }
 
+// A check can inspect a predecessor's remote but never owns its identifier.
+// A real successor claims it in the transaction that records the new operation.
+func previousRemote(ctx context.Context, tx *store.Tx, req *webv1.CreateRepositoryRequest, claim bool) (int64, error) {
+	setup := req.Setup
+	if !setup.CreateRemote || setup.PreviousKey == "" {
+		return 0, nil
+	}
+	var previous string
+	var prior []byte
+	var remote int64
+	err := tx.QueryRow(ctx, `SELECT id,creation_plan,creation_remote FROM folder_operations
+ WHERE request_key=$1 AND kind='create' AND state='failed' AND requested_name=$2
+ AND creation_remote>0 AND creation_saved IS NULL AND NOT creation_has_folder FOR UPDATE`, setup.PreviousKey, req.Name).Scan(&previous, &prior, &remote)
+	if err == pgx.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var old webv1.RepositoryCreation
+	if proto.Unmarshal(prior, &old) != nil || !old.CreateRemote || old.Host != setup.Host || !strings.EqualFold(old.Owner, setup.Owner) || old.Public != setup.Public {
+		return 0, nil
+	}
+	if claim {
+		_, err = tx.Exec(ctx, "UPDATE folder_operations SET creation_remote=0,creation_host_state='transferred' WHERE id=$1", previous)
+	}
+	return remote, err
+}
+
 func readFolderResult(ctx context.Context, q machines.Querier, id string) (folderResult, error) {
 	var result folderResult
 	// Scanning BYTEA into a byte slice copies the reply while the read transaction is open.
 	err := q.QueryRow(ctx, `
-SELECT state, reply, COALESCE(failure, ''), command_id, creation_remote FROM folder_operations WHERE id = $1`, id).
-		Scan(&result.state, &result.reply, &result.failure, &result.command, &result.remote)
+SELECT state, reply, COALESCE(failure, ''), command_id, creation_remote, creation_saved,creation_host_state FROM folder_operations WHERE id = $1`, id).
+		Scan(&result.state, &result.reply, &result.failure, &result.command, &result.remote, &result.saved, &result.hostState)
 	return result, err
 }
 
