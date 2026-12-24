@@ -18,7 +18,14 @@ func KindOf(w *webv1.Workflow, id string) webv1.AgentRole {
 		return webv1.AgentRole_AGENT_ROLE_UNSPECIFIED
 	case place == w.GetAgents()[0]:
 		return webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
-	case len(place.GetStarts()) > 0:
+	}
+	return kindOfWorker(place)
+}
+
+// kindOfWorker is KindOf for an agent beside the project's lead. A later step, or another attempt, of
+// the first place starts such an agent.
+func kindOfWorker(place *webv1.WorkflowAgent) webv1.AgentRole {
+	if len(place.GetStarts()) > 0 {
 		return webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
 	}
 	switch place.GetWork() {
@@ -43,7 +50,7 @@ type StartedPlace struct {
 
 func startedPlace(w *webv1.Workflow, id string, profile *webv1.AgentProfile) *StartedPlace {
 	place := Place(w, id)
-	return &StartedPlace{ID: id, Kind: KindOf(w, id), Folder: place.GetFolder(), Area: place.GetWorkArea(), Profile: profile}
+	return &StartedPlace{ID: id, Kind: kindOfWorker(place), Folder: place.GetFolder(), Area: place.GetWorkArea(), Profile: profile}
 }
 
 // ReadOnly returns why the agents of a place start only at the read-only level, or an empty text.

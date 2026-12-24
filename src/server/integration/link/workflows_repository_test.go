@@ -181,6 +181,7 @@ func TestWorkflowPrivateFolderKeepsMergedWork(t *testing.T) {
 		t.Fatalf("The main branch moved from %s to %s.", main, got)
 	}
 }
+
 // An import reads the profiles and the workflows at the commit that it takes. They wait for the owner,
 // a file that is not valid is named, and the import writes nothing into the checkout.
 func TestWorkflowDefinitionsAtAnImport(t *testing.T) {

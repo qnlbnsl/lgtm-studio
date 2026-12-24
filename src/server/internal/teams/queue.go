@@ -209,8 +209,7 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 		if !refused {
 			return "", err
 		}
-		var own *workflow.Refusal
-		if isStep && !errors.As(err, &own) {
+		if isStep && !refusedByWorkflow(err) {
 			// A shortage of accounts or models can pass, and nobody else asks for a step again.
 			return sentence, p.workflows.KeepWaiting(ctx, tx, w, sentence)
 		}
@@ -245,6 +244,14 @@ func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.S
 	}
 	reply, err := p.run(ctx, tx, w.MachineID, req)
 	return reply.GetStartWorker().GetWorkerId(), reply.GetStartWorker().GetName(), err
+}
+
+// refusedByWorkflow reports whether the run itself refuses a start, which another try does not change.
+func refusedByWorkflow(err error) bool {
+	var own *workflow.Refusal
+	var worker *agents.WorkerRefusal
+	return errors.As(err, &own) || errors.As(err, &worker) && (worker.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED ||
+		worker.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
 }
 
 // refusalSentence returns the sentence of a refusal of a rule, and false for a fault.
