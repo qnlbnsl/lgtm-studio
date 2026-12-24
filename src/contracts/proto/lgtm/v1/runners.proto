@@ -77,8 +77,8 @@ service RunnerService {
   // SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
   // requires Lgtm-Request-Key. Stage 2, part 9.
   rpc SetRunnerAgentLimit(SetRunnerAgentLimitRequest) returns (SetRunnerAgentLimitResponse);
-  // SetRunnerRoles sets whether a runner runs agents, tests or both, and its test slots. Neither
-  // role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+  // SetRunnerRoles sets the runner roles and test slots. An empty selection
+  // gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
   rpc SetRunnerRoles(SetRunnerRolesRequest) returns (SetRunnerRolesResponse);
 }
 
@@ -135,6 +135,8 @@ message Runner {
   bool runs_agents = 22;
   // True when the runner runs tests. Stage 2, part 11.
   bool runs_tests = 23;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
   // The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
   uint32 test_slots = 24;
   // The processor architecture, such as amd64 or arm64. Absent when unknown. Stage 2, part 11.
@@ -310,6 +312,8 @@ message ApproveRunnerInvitationRequest {
   // At least one role is on.
   bool runs_agents = 3;
   bool runs_tests = 4;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
 }
 
 message ApproveRunnerInvitationResponse {
@@ -393,6 +397,8 @@ message ApproveRunnerRequest {
   bool runs_agents = 3;
   // True when the runner runs tests. Stage 2, part 11.
   bool runs_tests = 4;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
 }
 
 message ApproveRunnerResponse {
@@ -451,6 +457,8 @@ message SetRunnerRolesRequest {
   bool runs_agents = 2;
   // True when the runner runs tests.
   bool runs_tests = 3;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
   // The number of test jobs at a time. 0 means the number of processors.
   uint32 test_slots = 4;
 }

@@ -193,6 +193,7 @@ These facts were read in the code at `1d6ac963`.
 | 2026-12-02 | The owner decided that Files is a small editor: it creates, renames and deletes files and folders, and a later part may replace its editor with a full one built on Monaco. |
 | 2026-12-02 | The owner decided that labels on files, from the idea of 2026-11-29, are part of Files. Sprint J builds them after part 12. |
 | 2026-12-02 | The owner decided against WebSocket upgrades through a preview, against pictures of mockups taken on the server, because drawn frames show exactly what runs, and against a screening of pictures for registered secrets (issue 857). |
+| 2026-12-24 | Preview frames can now pass WebSocket upgrades for hot reload. The earlier decision on those upgrades is superseded. |
 | 2026-12-02 | The owner kept for later more of GitHub's Actions tab than the mock shows, after a comparison of what is missing that does not make the view a copy of GitHub's (issue 1615). The owner also kept for later the secrets of a run other than `GITHUB_TOKEN`, which will be kept in OpenBao when they are built. |
 
 ## What the owner observes when this part is done
@@ -484,18 +485,18 @@ These facts were read in the code at `1d6ac963`.
 - **The key is the frame's only pass.** The first request that carries the key sets a cookie of that port, and later requests must carry the cookie. Any other request gets 404.
 - **A frame never carries the owner's session.** The display listener removes the website's session cookie from every request, and refuses a response that sets a cookie of that name.
 - **A map frame and a mockup frame** end 10 minutes after they open. A page that is open keeps working. They are sandboxed with `allow-scripts allow-popups`, and their Content Security Policy blocks background requests, peer connections and form submissions.
-- **A preview frame** ends 10 minutes after its last request, when the preview stops, or when the page releases it. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
+- **A preview frame** ends when the preview stops or the page releases it. An open socket keeps the frame alive. The visible Previews screen renews its frame every two minutes through `OpenPreview` with the frame identifier. A frame without a socket expires after ten minutes without a request or renewal. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
 
 ### Previews
 
-- **The previews of a project** are kept on the server, by `PreviewService`. A name is 1 to 64 bytes and unique in the project. A command is 1 to 1,024 bytes. A port is 1 to 65,535. The machine is online and approved.
-- **A preview runs in the project lead's worktree,** or in the main checkout for a repository.
-- **Start is a command.** The client runs the command with `/bin/sh -c`, in its own process group, with the agents' environment and `PORT`. It keeps the last 64 KiB of output in memory for the error.
-- **A preview is running** when a connection to `127.0.0.1` on its port succeeds within 120 seconds. Otherwise, or when the process ends, it has failed, with the last 2 KiB of its output as the error.
-- **Stop** sends the process group a termination signal, and a kill after 10 seconds.
-- **A client restart stops its previews.** After the restart, the client reports each one as stopped.
-- **The server passes Hypertext Transfer Protocol (HTTP) requests on.** A request of a preview frame goes to the machine as `HttpExchange`, and the client sends it to `127.0.0.1` on the preview's port. A request body holds at most 8 MiB and a response at most 64 MiB. Headers that name a hop are removed.
-- **A WebSocket upgrade is refused** with 501, by the owner's decision of 2026-12-02.
+- **The server stores the previews of a project.** Each name is unique in that project and takes 1 to 64 bytes. A port ranges from 1 to 65,535.
+- **Preview is an independent role in all four deployment modes.** As of 2026-12-24, the runner can share an existing website without agent permissions, credentials or a harness. The runner account registers one Linux listening socket for the preview. The site can listen on loopback or all interfaces using Internet Protocol version 4 or 6. The runner always connects over loopback. A new listener on that port needs a new registration.
+- **A managed launch also requires Agents.** The runner starts a command of 1 to 1,024 bytes in a checked worktree or repository checkout. It supplies the port and a base environment without the agent settings.
+- **Stop ends the share.** The runner ends a managed process group. An independently started site keeps running. Removing Preview ends the machine's shares and closes its frames.
+- **The server relays Hypertext Transfer Protocol (HTTP) requests.** A request body holds at most 8 mebibytes. A response holds at most 64 mebibytes. The runner resolves the preview identifier to the local endpoint. The server strips Studio cookies.
+- **Hot reload uses the frame's WebSocket connection.** The upgrade requires the frame cookie and its exact origin. The same byte limits apply in each direction over the socket's lifetime. The relay limits queued chunks with credits. Release, expiry and loss of authority close the connection.
+- **Socket limits leave room for other calls.** Each frame can hold four sockets. A machine can hold sixteen across all frames. Only the new upgrade gets a refusal when either limit is reached.
+- **A viewer’s session bounds the lifetime of its frames.** As of 2026-12-24, signing out or reaching the session expiry closes the pages and sockets of that session in every deployment mode. Changing the password closes the frames of every invalidated session.
 
 ### The architecture map
 
@@ -1005,7 +1006,7 @@ The browser parts run in the loopback namespace of the browser suite.
 | F5 | The evidence of a merge | A merge that waits for the owner shows the full run on its head, the newest review's verdict and grade, and the size of the change. |
 | G1 | Previews are kept | The owner adds a preview with a name, a command, a port and a machine, changes its command, and removes another. A duplicate name is refused. |
 | G2 | A preview runs and shows | Start runs the stand-in product. The preview goes from starting to running. The frame shows the product's page and its scripts and styles by absolute paths, reloads, and opens in a new tab. Stop ends the process group. A product that exits shows failed with its output. A client restart reports it stopped. |
-| G3 | A frame stays apart | A request to a display port without the key or its cookie gets 404. The website's session cookie never reaches the product. A response that sets a cookie of that name is refused. A WebSocket upgrade gets 501. |
+| G3 | A frame stays apart | A request to a display port without the key or its cookie gets 404. The website's session cookie never reaches the product. A response that sets a cookie of that name is refused. A WebSocket upgrade without an origin gets 501. |
 | G4 | The map | "Draw" sends the lead the message, and the map shows "being built". The stand-in writes `floorplan/index.html` and `graph.json` and ends its turn. The map shows with its build time and counts, in a frame. A symbolic link in place of the page is refused. |
 | H1 | Mockups are recorded | The stand-in designer commits two screens and records them. The Design view shows both with revision 1 and their thumbnails. A second record changes one file, and that screen shows changed, revision 2, and an unseen change. A record with a missing path is refused. |
 | H2 | Mockups are read and compared | A screen opens at phone and desktop size with its states. Compare shows revision 1 beside revision 2. Marking the change seen clears it. Components and data fields list with their uses and matches. |
@@ -1034,7 +1035,7 @@ The browser parts run in the loopback namespace of the browser suite.
 ### Additions for the owner's yes
 
 These are not in the work items.
-On 2026-12-02 the owner answered this list. Creating, renaming and deleting files became rules of Files (sprint A), and labels on files became sprint J. WebSocket upgrades through a preview and pictures of mockups taken on the server are not built.
+On 2026-12-02 the owner answered this list. Creating, renaming and deleting files became rules of Files (sprint A), and labels on files became sprint J. The server does not take pictures of mockups.
 
 - Later, by the owner's answer of 2026-12-02: more of GitHub's Actions tab than the mock shows, such as pages of runs, stop and rerun, turning an action off, and a run summary (issue 1615). It waits for a comparison of what is missing that does not make the view a copy of GitHub's.
 - Later, by the owner's answer of 2026-12-02: secrets of a run other than `GITHUB_TOKEN`, which will be kept in OpenBao, and jobs that need containers or services.
@@ -1073,7 +1074,7 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 26. **Logs stay on the machine for 7 days.** Detail.
 27. **A frame gets a port of its own.** Detail.
 28. **Previews run a command.** Mock: the preview's command, port and machine in `screens/browser.tsx`.
-29. **WebSocket upgrades are not passed** to a preview. Owner, 2026-12-02.
+29. **WebSocket upgrades pass through authorized preview frames.** Revised on 2026-12-24.
 30. **The map is built by an agent** with Floorplan. Mock: "An agent is reading the code" of `screens/map.tsx`.
 31. **Mockups and the design file are described by agents** through tools. Detail.
 32. **Thumbnails are frames drawn small.** Mock: the small `Frame` of `screens/mocks.tsx`. Owner, 2026-12-02: no pictures are taken on the server.

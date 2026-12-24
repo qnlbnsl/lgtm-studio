@@ -61,7 +61,7 @@ func TestComputerRequests(t *testing.T) {
 		return r.Msg.Invitations
 	}
 	approve := func(id string) (string, error) {
-		r, e := c.ApproveRunnerInvitation(ctx, connect.NewRequest(&web.ApproveRunnerInvitationRequest{Id: id, Name: "desk", RunsTests: true}))
+		r, e := c.ApproveRunnerInvitation(ctx, connect.NewRequest(&web.ApproveRunnerInvitationRequest{Id: id, Name: "desk", RunsPreviews: true}))
 		if e != nil {
 			return "", e
 		}
@@ -78,7 +78,7 @@ func TestComputerRequests(t *testing.T) {
 	if a == "" || len(list()) != 1 || get(true).GetInvitation().GetId() != a {
 		t.Fatal("request not stable")
 	}
-	keyedRequest := connect.NewRequest(&web.ApproveRunnerInvitationRequest{Id: a, Name: "desk", RunsTests: true})
+	keyedRequest := connect.NewRequest(&web.ApproveRunnerInvitationRequest{Id: a, Name: "desk", RunsPreviews: true})
 	keyedRequest.Header().Set("Lgtm-Request-Key", "computer-request")
 	if _, e := c.ApproveRunnerInvitation(ctx, keyedRequest); connect.CodeOf(e) != connect.CodeInvalidArgument {
 		t.Fatal("request-key refusal", connect.CodeOf(e))
@@ -112,7 +112,7 @@ func TestComputerRequests(t *testing.T) {
 	}
 	id := joinWithToken(t, newClient(t, new(diagnostics)), address, tok)
 	rows, ok := runnerSnapshot(ctx, c)
-	if !ok || len(rows) != 1 || rows[0].Id != id || rows[0].RunsAgents || !rows[0].RunsTests || rows[0].Name != "desk" {
+	if !ok || len(rows) != 1 || rows[0].Id != id || rows[0].RunsAgents || rows[0].RunsTests || !rows[0].RunsPreviews || rows[0].Name != "desk" {
 		t.Fatal("roles or machine mismatch")
 	}
 	if len(list()) != 0 || get(false).RunnerId != id {

@@ -192,6 +192,10 @@ func (h *commandHandler) applyState(state *linkv1.MachineState) {
 	case state.GetRevision() > h.state.GetRevision():
 		h.state = proto.CloneOf(state)
 		h.storeRoles()
+		if h.runner.previews != nil {
+			approved := state.GetApproval() == linkv1.Approval_APPROVAL_APPROVED
+			h.runner.previews.Withdraw(approved && state.GetRunsAgents(), approved && state.GetRunsPreviews())
+		}
 		if h.tests != nil && (!state.GetRunsTests() || state.GetApproval() != linkv1.Approval_APPROVAL_APPROVED) {
 			// A new standing can arrive before the server's stop command,
 			// including in the welcome after reconnecting.
@@ -324,8 +328,8 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	// Preserve completed receipts, but check the current standing before any
 	// new work, including handing an inherited command back to its keeper.
 	if decision == DecisionRun || decision == DecisionAdopted {
-		agents, tests, _ := h.machineRoles()
-		if !commandrole.Allowed(msg, agents, tests) {
+		agents, tests, previews, _ := h.machineRoles()
+		if !commandrole.Allowed(msg, agents, tests, previews) {
 			unlock()
 			return false, h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}
@@ -640,17 +644,18 @@ func (h *commandHandler) reply(ctx context.Context, attempt commandAttempt, resu
 
 // Bits of commandHandler.roles: the roles of the standing and, above them, its test slots.
 const (
-	roleAgentsBit = 1 << 0
-	roleTestsBit  = 1 << 1
-	roleSlotShift = 2
+	roleAgentsBit   = 1 << 0
+	roleTestsBit    = 1 << 1
+	rolePreviewsBit = 1 << 2
+	roleSlotShift   = 3
 )
 
 // storeRoles keeps the roles of the applied standing for readers beside the owner. A standing
-// that names neither role is the standing of a machine for agents: at least one role is on
+// that names no role is the standing of a machine for agents: at least one role is on
 // (stage 2, part 11, rule 2), and a server that sets no role gives a machine for agents.
 func (h *commandHandler) storeRoles() {
 	agents, tests := h.state.GetRunsAgents(), h.state.GetRunsTests()
-	if !agents && !tests {
+	if !agents && !tests && !h.state.GetRunsPreviews() {
 		agents = true
 	}
 	bits := uint64(h.state.GetTestSlots()) << roleSlotShift
@@ -660,17 +665,20 @@ func (h *commandHandler) storeRoles() {
 	if tests {
 		bits |= roleTestsBit
 	}
+	if h.state.GetRunsPreviews() {
+		bits |= rolePreviewsBit
+	}
 	h.roles.Store(bits)
 }
 
-// machineRoles returns whether the machine runs agents and tests, and its test slots, of which 0
+// machineRoles returns whether the machine runs agents, tests and previews, and its test slots, of which 0
 // means the number of processors. A machine without a standing runs agents.
-func (h *commandHandler) machineRoles() (agents, tests bool, slots uint32) {
+func (h *commandHandler) machineRoles() (agents, tests, previews bool, slots uint32) {
 	bits := h.roles.Load()
 	if bits == 0 {
-		return true, false, 0
+		return true, false, false, 0
 	}
-	return bits&roleAgentsBit != 0, bits&roleTestsBit != 0, uint32(bits >> roleSlotShift)
+	return bits&roleAgentsBit != 0, bits&roleTestsBit != 0, bits&rolePreviewsBit != 0, uint32(bits >> roleSlotShift)
 }
 
 // Limits of the test commands, from link revision 4 as amended on 2026-12-02.
@@ -803,7 +811,7 @@ func (h *commandHandler) runTestCommand(msg *linkv1.Command) linkv1.CommandOutco
 		h.tests.Stop(stop.GetJobId())
 		return outcomeDone
 	}
-	_, tests, slots := h.machineRoles()
+	_, tests, _, slots := h.machineRoles()
 	if !tests {
 		return outcomeUnsupported
 	}

@@ -86,7 +86,10 @@ func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadT
 			}
 			var err error
 			rec, err = readRecord(ctx, tx, id, false)
-			return err
+			if err != nil {
+				return err
+			}
+			return checkRoles(ctx, tx, rec.machineID, rec.command != "")
 		})
 		if err != nil || rec.state != stateRunning || s.machines == nil {
 			plain(w, http.StatusBadGateway, errNotRunning.Error())
@@ -95,6 +98,14 @@ func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadT
 		target := r.URL.RequestURI()
 		if len(target) > maxTargetBytes {
 			plain(w, http.StatusRequestURITooLong, sentenceTargetTooLong)
+			return
+		}
+		if r.Header.Get("Upgrade") != "" {
+			if allow != nil {
+				plain(w, http.StatusForbidden, sentenceBadAnswer)
+				return
+			}
+			s.socket(w, r, rec, target)
 			return
 		}
 		header := r.Header.Clone()

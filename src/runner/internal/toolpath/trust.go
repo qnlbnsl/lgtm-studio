@@ -1,4 +1,4 @@
-package harness
+package toolpath
 
 import (
 	"os"
@@ -90,8 +90,8 @@ func servicePolicy(goos, home string, book accountBook) trustPolicy {
 	return policy
 }
 
-// trustedSystemFolders returns the system folders that pass rootPolicy.
-func trustedSystemFolders() []string {
+// SystemFolders returns the system folders that pass rootPolicy.
+func SystemFolders() []string {
 	var dirs []string
 	for _, dir := range systemFolders {
 		if walkTrusted(dir, rootPolicy) {

@@ -10,12 +10,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
@@ -114,6 +116,14 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			return app.Run(ctx, opts)
 		}
 	case 2:
+		if args[0] == "unshare-preview" {
+			dir, err := config.StateDir(os.Getenv)
+			if err != nil || previews.UnregisterSite(dir, args[1]) != nil {
+				fmt.Fprintln(stderr, "Could not withdraw the local preview registration.")
+				return 1
+			}
+			return 0
+		}
 		if args[0] == terminal.ViewRole {
 			return agents.ViewToolsMain(ctx, args[1], stdin, stdout)
 		}
@@ -134,6 +144,24 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			return agents.HookMain(ctx, args[1], os.Getenv(agents.NativeHookSocketVariable), os.Getenv(agents.NativeHookTokenVariable), stdin, stdout, stderr)
 		}
 	case 3:
+		if args[0] == "share-preview" {
+			dir, err := config.StateDir(os.Getenv)
+			port, parseErr := strconv.ParseUint(args[2], 10, 16)
+			if err != nil {
+				fmt.Fprintln(stderr, "The runner state directory is unavailable.")
+				return 1
+			}
+			if parseErr != nil || port == 0 {
+				fmt.Fprintln(stderr, "The port must be between 1 and 65535.")
+				return 1
+			}
+			if err := previews.RegisterSite(dir, args[1], uint32(port)); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			fmt.Fprintln(stdout, "Registered this listener for the preview.")
+			return 0
+		}
 		if args[0] == "join" {
 			token := args[2]
 			if token == "-" {
@@ -157,7 +185,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			}
 		}
 	}
-	fmt.Fprintln(stderr, "Usage: lgtm-runner {join|run|version}")
+	fmt.Fprintln(stderr, "Usage: lgtm-runner {join|run|share-preview|unshare-preview|version}")
 	return 2
 }
 

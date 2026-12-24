@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // writeFake writes an executable script named name into dir and returns its path.
@@ -181,7 +183,7 @@ echo '2.1.325 (Claude Code)'`)
 		}
 		vars[k] = strings.Trim(v, `'"`)
 	}
-	if want := strings.Join(append([]string{dir}, trustedSystemFolders()...), ":"); vars["PATH"] != want {
+	if want := strings.Join(append([]string{dir}, toolpath.SystemFolders()...), ":"); vars["PATH"] != want {
 		t.Errorf("PATH is %q, want %q", vars["PATH"], want)
 	}
 	if vars["HOME"] != home {

@@ -708,6 +708,7 @@ message lgtm.link.v1.HttpExchange
   5 development_site lgtm.link.v1.BrowserDevelopmentSite
   6 capture lgtm.link.v1.UiPageScript
   7 compare_ui bool
+  120 websocket bool
 message lgtm.link.v1.BrowserDevelopmentSite
   1 agent_id string
   2 start_id string
@@ -903,6 +904,7 @@ message lgtm.link.v1.RunPreview
   4 port uint32
   5 folder_target lgtm.link.v1.FolderTarget
   6 prepare_packages bool
+  120 use_running_site bool
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved

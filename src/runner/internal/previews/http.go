@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/http/httpguts"
@@ -55,8 +56,9 @@ var hopHeaders = []string{
 // An endpoint and its connection pool belong to one run. A restarted
 // preview must discover its own protocol and certificate, even on the same port.
 type endpoint struct {
-	origin    string
-	transport *http.Transport
+	stopped, exited <-chan struct{}
+	origin          string
+	transport       *http.Transport
 }
 
 // A plain web server may close or ignore an unexpected ClientHello without
@@ -77,23 +79,42 @@ func (c *probeConn) Read(b []byte) (int, error) {
 // probe sends only a fixed, credential-free HEAD to loopback. It never
 // replays a caller's request or tries HTTP after a TLS response.
 func probe(ctx context.Context, port uint32) *endpoint {
+	return probeSite(ctx, net.IPv4(127, 0, 0, 1).String(), port, nil)
+}
+
+func probeSite(ctx context.Context, host string, port uint32, allowed func() bool) *endpoint {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	address := net.JoinHostPort("127.0.0.1", strconv.FormatUint(uint64(port), 10))
+	address := net.JoinHostPort(host, strconv.FormatUint(uint64(port), 10))
 	tr := &http.Transport{
-		Proxy:                 nil,
-		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		DisableCompression:    true,
-		ResponseHeaderTimeout: answerLimit,
-		TLSHandshakeTimeout:   5 * time.Second,
-		MaxIdleConnsPerHost:   8,
-		IdleConnTimeout:       30 * time.Second,
+		Proxy:                  nil,
+		MaxResponseHeaderBytes: maxHeadBytes,
+		DialContext:            (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DisableCompression:     true,
+		ResponseHeaderTimeout:  answerLimit,
+		TLSHandshakeTimeout:    5 * time.Second,
+		MaxIdleConnsPerHost:    8,
+		IdleConnTimeout:        30 * time.Second,
+	}
+	if allowed != nil {
+		dial := tr.DialContext
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if !allowed() {
+				return nil, errors.New("preview registration ended")
+			}
+			conn, err := dial(ctx, network, addr)
+			if err == nil && !allowed() {
+				conn.Close()
+				return nil, errors.New("preview listener changed")
+			}
+			return conn, err
+		}
 	}
 	scheme := "http"
 	// Local development servers generate their own certificates. Discover
 	// the leaf over this fixed loopback socket without sending any app data,
 	// then require this exact certificate on every connection for the run.
-	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	raw, err := tr.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return nil
 	}
@@ -142,9 +163,9 @@ func probe(ctx context.Context, port uint32) *endpoint {
 	return ep
 }
 
-// Exchange passes one request to a preview that runs, on 127.0.0.1 at the preview's port, and
+// Exchange passes one request to a preview that runs, on loopback at the preview's port, and
 // returns the head of the response and its body. The caller closes the body. Headers that name a
-// hop are removed both ways, and a WebSocket upgrade is refused.
+// hop are removed both ways, and only an explicit WebSocket exchange can switch protocols.
 func (r *Runner) Exchange(ctx context.Context, request *linkv1.HttpExchange, body []byte) (*linkv1.HttpResponseHead, io.ReadCloser, *linkv1.CallError) {
 	ep, ok := r.endpoint(request.GetPreviewId())
 	if !ok {
@@ -158,11 +179,50 @@ func (r *Runner) Exchange(ctx context.Context, request *linkv1.HttpExchange, bod
 	if err != nil {
 		return nil, nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailNoResponse)
 	}
+	if request.Websocket && (response.StatusCode != http.StatusSwitchingProtocols || !strings.EqualFold(response.Header.Get("Upgrade"), "websocket")) || !request.Websocket && response.StatusCode == http.StatusSwitchingProtocols {
+		response.Body.Close()
+		return nil, nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailNoResponse)
+	}
 	if response.ContentLength > MaxResponseBody {
 		_ = response.Body.Close()
 		return nil, nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, detailTooLarge)
 	}
+	if request.Websocket {
+		socket, ok := response.Body.(io.ReadWriteCloser)
+		if !ok {
+			response.Body.Close()
+			return nil, nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailNoResponse)
+		}
+		// The transport no longer owns an upgraded connection. Close it on
+		// local withdrawal even if the server's end frame has not arrived.
+		closed := make(chan struct{})
+		site := &siteSocket{ReadWriter: socket, close: sync.OnceValue(func() error {
+			close(closed)
+			return socket.Close()
+		})}
+		go func() {
+			select {
+			case <-closed:
+				return
+			case <-ctx.Done():
+			case <-ep.stopped:
+			case <-ep.exited:
+			case <-r.ctx.Done():
+			}
+			site.Close()
+		}()
+		return responseHead(response), site, nil
+	}
 	return responseHead(response), response.Body, nil
+}
+
+type siteSocket struct {
+	io.ReadWriter
+	close func() error
+}
+
+func (s *siteSocket) Close() error {
+	return s.close()
 }
 
 // ErrorTooLarge is the refusal of a response whose body passed 64 MiB after its head was sent.
@@ -196,6 +256,14 @@ func buildRequest(ctx context.Context, request *linkv1.HttpExchange, body []byte
 		return nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported)
 	}
 	removeHopHeaders(header)
+	if request.Websocket {
+		if method != "GET" || len(body) != 0 || request.GetDevelopmentSite() != nil || request.Capture != nil || request.CompareUi || header.Get("Sec-WebSocket-Version") != "13" || header.Get("Sec-WebSocket-Key") == "" {
+			return nil, bad
+		}
+		header.Set("Connection", "Upgrade")
+		header.Set("Upgrade", "websocket")
+		header.Set("Origin", origin)
+	}
 	outgoing, err := http.NewRequestWithContext(ctx, method, origin+target, bytes.NewReader(body))
 	if err != nil {
 		return nil, bad

@@ -148,7 +148,7 @@ export async function startSingleNode(here, data, signal, onExit, runnerEnv = pr
     const cookie = login.cookies?.map(value => value.split(';')[0]).join('; ');
     if (!cookie || !identity.machineId) throw new Error('Studio could not authorize its local runner.');
     await ask(ca, '/lgtm.v1.RunnerService/ApproveRunner', {
-      id: identity.machineId, name: 'This computer', runsAgents: true, runsTests: true,
+      id: identity.machineId, name: 'This computer', runsAgents: true, runsTests: true, runsPreviews: true,
     }, cookie, 'desktop-local-' + identity.machineId);
     await unlink(approval);
   }

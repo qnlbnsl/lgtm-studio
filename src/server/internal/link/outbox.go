@@ -168,7 +168,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 				State: &linkv1.MachineState{
 					Approval: state.GetApproval(), Name: name, Revision: state.GetRevision(),
 					// The roles and test slots of stage 2, part 11.
-					RunsAgents: state.GetRunsAgents(), RunsTests: state.GetRunsTests(), TestSlots: state.GetTestSlots(),
+					RunsAgents: state.GetRunsAgents(), RunsTests: state.GetRunsTests(), RunsPreviews: state.GetRunsPreviews(), TestSlots: state.GetTestSlots(),
 					// The owner's agent limit of stage 2, part 9, sprint B.
 					AgentLimit: state.AgentLimit,
 				},

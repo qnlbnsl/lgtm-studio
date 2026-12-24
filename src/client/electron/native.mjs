@@ -222,7 +222,7 @@ async function enroll(settings, client, server, request, signal, worker, registe
     const response = await request('/lgtm.v1.RunnerService/ApproveRunner', {
       method: 'POST', signal, headers: { 'content-type': 'application/json', 'connect-protocol-version': '1',
         'Lgtm-Request-Key': 'desktop-local-' + saved.machineId },
-      body: JSON.stringify({ id: saved.machineId, name: 'This computer', runsAgents: true, runsTests: true }),
+      body: JSON.stringify({ id: saved.machineId, name: 'This computer', runsAgents: true, runsTests: true, runsPreviews: true }),
     });
     if (!response.ok) throw new Error('Studio could not approve its local runner. Reopen Studio to retry.');
     await response.json();

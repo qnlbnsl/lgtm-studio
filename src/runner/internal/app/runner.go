@@ -34,6 +34,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testrun"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolsets"
 )
 
@@ -364,15 +365,14 @@ func sweepActionLogs(ctx context.Context, root string, logger *slog.Logger) {
 	}
 }
 
-// newPreviewRunner makes the agent supervisor of the machine's previews. A preview runs with the agents'
-// environment, in a checkout that the runner knows.
+// Managed launches receive the runner's base environment without agent settings.
 func newPreviewRunner(opts Options, stateDir string, settings config.Settings, isolation *agents.Isolation, logger *slog.Logger) (*previews.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return previews.New(previews.Options{
 		SandboxProgram: isolation.JobSandboxProgram,
 		Scripted:       opts.Runner != nil && opts.Runner.Bubblewrap == "",
 		StateDir:       stateDir,
-		Env:            runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
+		Env:            runnerEnvironment(opts.Getenv, nil),
 		Check: func(ctx context.Context, path string) (string, error) {
 			opened, err := locator.Open(ctx, path)
 			if err != nil {
@@ -599,7 +599,7 @@ func newIsolation(ctx context.Context, opts Options, stateDir, helper string) *a
 	home := opts.Getenv("HOME")
 	searchPath := opts.Getenv("PATH")
 	if searchPath != "" {
-		searchPath = harness.AgentSearchPath(searchPath, home)
+		searchPath = toolpath.SearchPath(searchPath, home)
 	}
 	options := agents.IsolationOptions{StateFolder: stateDir, Home: home, RunnerProgram: helper, SearchPath: searchPath,
 		DisableToolInstall: toolsets.Disabled(opts.Getenv(toolsets.DisableVariable))}
@@ -640,7 +640,7 @@ func runnerEnvironment(getenv func(string) string, owner []string) []string {
 		value := getenv(name)
 		if name == "PATH" && value != "" {
 			// An agent finds its tools only in the folders that the harness scan trusts (issue 1841).
-			value = harness.AgentSearchPath(value, getenv("HOME"))
+			value = toolpath.SearchPath(value, getenv("HOME"))
 		}
 		if value != "" && !listed[name] {
 			env = append(env, name+"="+value)

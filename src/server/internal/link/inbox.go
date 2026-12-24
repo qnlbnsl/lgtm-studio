@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	"github.com/jackc/pgx/v5"
@@ -427,13 +428,13 @@ func previewCommandAction(command *linkv1.Command) (string, *linkv1.Command, boo
 	switch action := command.GetAction().(type) {
 	case *linkv1.Command_RunPreview:
 		run := action.RunPreview
-		if run == nil || !runUUID.MatchString(run.GetPreviewId()) || !validResolvedPath(run.GetCheckoutPath()) ||
-			!validRequiredReportText(run.GetCommand(), PreviewCommandLimit) ||
+		if run == nil || !runUUID.MatchString(run.GetPreviewId()) ||
+			!commandrole.RegisteredSite(run) && (run.UseRunningSite || !validResolvedPath(run.GetCheckoutPath()) || !validRequiredReportText(run.GetCommand(), PreviewCommandLimit)) ||
 			run.GetPort() < 1 || run.GetPort() > 65535 {
 			return "", nil, false
 		}
 		return string(CommandRunPreview), &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			PreparePackages: run.PreparePackages, PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
+			UseRunningSite: run.UseRunningSite, PreparePackages: run.PreparePackages, PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
 			FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
 		}}}, true
 	case *linkv1.Command_StopPreview:

@@ -67,7 +67,7 @@ import { StallWatchSchema } from '@lgtm/api/settings';
 import * as wf from '../server/workflows';
 import { MachineSignInCount, accountStateWord } from '../signins';
 import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, usableOn, useSignIns } from '../server/signins';
-import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
+import { ApprovalRoles, DEFAULT_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
 import { runsAgents } from '../server/tests';
 import { agentFilesOffered } from '../agent-files';
 
@@ -450,7 +450,7 @@ export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { join
 
 function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
   const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
-  const [roles, setRoles] = useState(BOTH_ROLES);
+  const [roles, setRoles] = useState(DEFAULT_ROLES);
   const name = (typed ?? offeredName(j.host)).trim();
   const taken = s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase());
   const facts = [j.address, j.os, j.cores ? tx('service.pair_machine.cores', { cores: j.cores }) : '', j.ram ? tx('service.pair_machine.memory', { ram: j.ram }) : ''].filter(Boolean).join(' · ');

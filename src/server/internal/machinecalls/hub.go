@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -82,6 +83,7 @@ type conn struct {
 
 // openCall is a call that waits for the machine's frames.
 type openCall struct {
+	socket bool
 	// inbox holds the machine's frames of the call. A machine that keeps to its credit never fills it.
 	inbox chan *linkv1.ServeRequest
 	// broken closes when the machine sent a frame that breaks the rules of the stream.
@@ -517,6 +519,7 @@ func (w waiter) download(result Result, limit int) (Result, error) {
 // takes a long call over only through a new call that its caller makes on it, such as
 // AttachTerminal. Stage 2, part 9, sprint C.
 type Long struct {
+	socket   bool
 	terminal bool
 	h        *Hub
 	c        *conn
@@ -555,6 +558,19 @@ type Piece struct {
 	EndError *linkv1.CallError
 }
 
+// ErrSocketLimit refuses only the new upgrade. Existing calls keep their slots.
+var ErrSocketLimit = errors.New("The machine has reached its preview socket limit.")
+
+func (c *conn) socketCount() int {
+	count := 0
+	for _, call := range c.calls {
+		if call.socket {
+			count++
+		}
+	}
+	return count
+}
+
 // Open sends a call that stays open after its reply. A reply with the error arm ends the call and
 // is returned with a nil Long, so that the caller maps its kind. The machine's bytes before the
 // reply break the rules of the stream.
@@ -571,12 +587,15 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 		call.CallId = id
 	}
 	id := call.GetCallId()
-	open := &openCall{inbox: make(chan *linkv1.ServeRequest, inboxFrames), broken: make(chan struct{})}
+	open := &openCall{socket: call.GetHttpExchange().GetWebsocket(), inbox: make(chan *linkv1.ServeRequest, inboxFrames), broken: make(chan struct{})}
 	c.mu.Lock()
 	switch {
 	case c.calls[id] != nil:
 		c.mu.Unlock()
 		return nil, nil, connect.NewError(connect.CodeAborted, errors.New(sentenceInProgress))
+	case open.socket && c.socketCount() >= min(commandrole.MaxPreviewSockets, h.limits.MaxOpen/2):
+		c.mu.Unlock()
+		return nil, nil, ErrSocketLimit
 	case len(c.calls) >= h.limits.MaxOpen:
 		c.mu.Unlock()
 		return nil, nil, busy()
@@ -586,12 +605,13 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 	l := &Long{
 		h: h, c: c, id: id, call: open, pieces: make(chan Piece, creditWindow+1),
 		finished: make(chan struct{}), closed: make(chan struct{}), credit: creditWindow, credited: make(chan struct{}, 1),
+		socket:   open.socket,
 		terminal: call.GetOpenTerminal() != nil || call.GetAttachTerminal() != nil,
 	}
 	reply, err := l.awaitReply(ctx, call)
 	if err != nil || reply.GetError() != nil {
 		l.forget()
-		if err != nil && ctx.Err() != nil && c.ctx.Err() == nil {
+		if err != nil && (ctx.Err() != nil || l.socket) && c.ctx.Err() == nil {
 			_ = c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: id,
 				Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "The page left the call."}}}})
 		}
@@ -838,10 +858,14 @@ func (l *Long) endError() error {
 // Done closes when the call ended.
 func (l *Long) Done() <-chan struct{} { return l.finished }
 
-// Close ends the call on the server and sends nothing to the machine: the machine keeps what the
-// call opened, such as a terminal, until another call ends it.
+// Close ends the call. A preview socket belongs to this call. Terminals outlive it.
 func (l *Long) Close() {
-	l.stop.Do(func() { close(l.closed) })
+	l.stop.Do(func() {
+		close(l.closed)
+		if l.socket {
+			_ = l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: l.id}}})
+		}
+	})
 }
 
 // SetDispatch installs a transaction-aware last check before a machine call reaches transport.

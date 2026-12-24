@@ -156,7 +156,7 @@ func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
 
 // G3: a request to a display port without the key or its cookie gets 404. The website's session
 // cookie never reaches the product. A response that sets a cookie of that name is refused. A
-// WebSocket upgrade gets 501.
+// WebSocket upgrade without an origin gets 501.
 //
 // The check builds the runner, the stand-in and the stand-in product, and waits for the product's
 // delayed start, which can pass 20 seconds on a loaded host.
@@ -227,6 +227,11 @@ func TestStageTwoRestG3FrameStaysApart(t *testing.T) {
 		strings.Contains(string(logged), "lgtm_frame_") {
 		t.Errorf("The product's log of cookies holds a cookie of the website or of a frame: %q.", logged)
 	}
+	processes := restGReadProcesses(t, record)
+	restAChange(t, "withdraw Preview", f.page.SetRunnerRoles, &webv1.SetRunnerRolesRequest{Id: f.id, RunsAgents: true})
+	waitFor(t, 20*time.Second, "the managed product and its child to end after role withdrawal", func() bool {
+		return restGGone(processes.PID) && restGGone(processes.Child)
+	})
 }
 
 // restGCookieName is the name of the frame's own cookie, which carries the frame's port.

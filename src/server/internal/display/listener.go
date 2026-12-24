@@ -6,9 +6,10 @@ import (
 	"time"
 )
 
-// sentenceNoUpgrade is the answer to a WebSocket upgrade, which no frame passes on, by the owner's
-// decision of 2026-12-02.
-const sentenceNoUpgrade = "A frame does not pass WebSocket connections."
+// Only a preview can upgrade, from its own origin after establishing the frame cookie.
+const maxFrameSockets = 4
+
+const sentenceNoUpgrade = "This frame refused the WebSocket connection."
 
 // serveFrame answers the requests of one frame's port. The first request carries the key in the
 // address and receives the frame's cookie; every later request carries the cookie. A frame whose
@@ -56,14 +57,34 @@ func (l *Listener) serveFrame(f *frame) http.Handler {
 
 // pass hands an authorized request to the frame's handler, without the website's cookies.
 func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now time.Time, own *http.Cookie) {
-	f.touch(now, l.options.PreviewIdle)
 	stripCookies(r)
 	if upgrade(r) {
+		if f.kind == KindPreview && own == nil && !f.keyInPath && len(r.Header.Values("Origin")) == 1 && strings.EqualFold(r.Header.Get("Origin"), f.origin) && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			f.mu.Lock()
+			if f.sockets >= maxFrameSockets {
+				f.mu.Unlock()
+				http.Error(w, "This frame has reached its preview socket limit.", http.StatusTooManyRequests)
+				return
+			}
+			// An upgraded connection stays in the handler until it closes. Keep
+			// the frame alive even while the viewer waits for the next edit.
+			f.sockets++
+			f.mu.Unlock()
+			defer func() {
+				f.mu.Lock()
+				f.sockets--
+				f.deadline = l.options.Now().Add(l.options.PreviewIdle)
+				f.mu.Unlock()
+			}()
+			f.handler.ServeHTTP(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotImplemented)
 		_, _ = w.Write([]byte(sentenceNoUpgrade + "\n"))
 		return
 	}
+	f.touch(now, l.options.PreviewIdle)
 	f.handler.ServeHTTP(&guard{w: w, own: own}, r)
 }
 

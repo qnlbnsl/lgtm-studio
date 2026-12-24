@@ -18,7 +18,7 @@ import { accountStateWord, useSignIns, workingAnywhere } from '../signins';
 import { harnessId, useRegistry } from '../server/registry';
 import { SignInAttemptState, SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
 import { attemptOpen, registryIssue, registryProblemOn, type SignIn } from '../server/signins';
-import { BOTH_ROLES } from './tests';
+import { DEFAULT_ROLES } from './tests';
 import { WaitingMachines, offeredName } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
 import type { JoiningRunner, Machine, State } from '../types';
@@ -315,7 +315,7 @@ function useHostApproval(s: State, personal: boolean): { host: JoiningRunner | u
       setErrors((e) => ({ ...e, [host.id]: t('service.pair_machine.a_machine_already_has_that_name') }));
       return;
     }
-    approveRunner(scope, host.id, name, BOTH_ROLES).catch((e: unknown) => {
+    approveRunner(scope, host.id, name, DEFAULT_ROLES).catch((e: unknown) => {
       if (scope.isCurrent()) setErrors((all) => ({ ...all, [host.id]: reason(e) }));
     });
   }, [host?.id]);

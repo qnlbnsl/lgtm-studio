@@ -1,7 +1,6 @@
-package harness
+package toolpath
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -74,16 +73,11 @@ func TestScanAcceptsFolderOfPrivateGroup(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "versions", "1.0")
 			gid := groupWritable(t, dir)
 			withAccounts(t, c.book(gid))
-			claude := writeFake(t, dir, "claude", `: > "$0.ran"
-`+standinVersion)
-			got := Scan(context.Background(), ScanOptions{SearchPath: []string{dir}, Home: t.TempDir()})
-			f := find(t, got, Claude)
-			if c.trusted && (!f.Installed || f.Version != "2.1.325") {
-				t.Errorf("claude is %+v, want installed from the folder of the private group", f)
+			tool := writeFake(t, dir, "tool", "true")
+			if ToolCheck(t.TempDir())(tool) != c.trusted {
+				t.Fatalf("trust mismatch for %s", c.name)
 			}
-			if !c.trusted && (f.Installed || f.Problem != ProblemUntrusted || exists(claude+".ran")) {
-				t.Errorf("claude is %+v, want not run and %q", f, ProblemUntrusted)
-			}
+
 		})
 	}
 }
@@ -211,30 +205,6 @@ func TestPlatformGroupRules(t *testing.T) {
 	}
 }
 
-func TestScanAcceptsNvmCheckout(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	nvm := filepath.Join(home, ".nvm")
-	if err := os.MkdirAll(filepath.Join(nvm, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	bin := filepath.Join(nvm, "versions", "node", "v22.0.0", "bin")
-	claude := writeFake(t, bin, "claude", standinVersion)
-	got := Scan(context.Background(), ScanOptions{SearchPath: []string{bin}, Home: home})
-	if f := find(t, got, Claude); !f.Installed || f.Version != "2.1.325" || f.Path != claude {
-		t.Errorf("claude is %+v, want installed from nvm's checkout", f)
-	}
-
-	// The exemption covers the prefix and below, not a checkout above it.
-	if err := os.Mkdir(filepath.Join(home, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	got = Scan(context.Background(), ScanOptions{SearchPath: []string{bin}, Home: home})
-	if f := find(t, got, Claude); f.Installed || f.Problem != ProblemUntrusted {
-		t.Errorf("claude is %+v, want %q in a home that is a checkout", f, ProblemUntrusted)
-	}
-}
-
 func TestGitExemptPrefixOnly(t *testing.T) {
 	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -267,4 +237,15 @@ func TestGitExemptPrefixOnly(t *testing.T) {
 	if walkTrusted(writeFake(t, filepath.Join(longer, "bin"), "codex", "true"), policy) {
 		t.Error("a checkout whose name begins with the prefix's text is trusted")
 	}
+}
+func writeFake(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

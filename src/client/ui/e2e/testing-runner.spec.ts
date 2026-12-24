@@ -186,19 +186,28 @@ const sendBell = async (rig: Rig, frame: MessageInitShape<typeof WatchTestBellRe
 testingTest('a machine joins for tests only, and a runner shows its processor type, slots, tools and the missing memory cap', async ({ page, rig }) => {
   await enter(page, rig, '/machines', [lead], [desk, runner, joiner]);
 
-  // The approval has both switches on. Neither role on cannot be approved, and the chosen roles reach the server.
+  // Approval requires at least one role.
   const waiting = page.getByRole('listitem').filter({ hasText: 'build-box.example' });
   const agentsSwitch = waiting.getByRole('switch', { name: 'Agents', ...exact });
   const testsSwitch = waiting.getByRole('switch', { name: 'Tests', ...exact });
   await expect(agentsSwitch).toHaveAttribute('aria-checked', 'true');
   await expect(testsSwitch).toHaveAttribute('aria-checked', 'true');
+  const previewSwitch = waiting.getByRole('switch', { name: 'Preview', ...exact });
+  await expect(previewSwitch).toHaveAttribute('aria-checked', 'true');
   await agentsSwitch.click();
+  await expect(previewSwitch).toHaveAttribute('aria-checked', 'false');
   await testsSwitch.click();
   await expect(waiting.getByRole('button', { name: 'Approve as Build-box', ...exact })).toBeDisabled();
+  await previewSwitch.click();
+  await expect(waiting.getByRole('button', { name: 'Approve as Build-box', ...exact })).toBeEnabled();
+  await previewSwitch.click();
+  await agentsSwitch.click();
+  await expect(previewSwitch).toHaveAttribute('aria-checked', 'false');
+  await agentsSwitch.click();
   await testsSwitch.click();
   await waiting.getByRole('button', { name: 'Approve as Build-box', ...exact }).click();
   const approval = await recorded(rig.calls.approve, 0, 'ApproveRunner reached the server.');
-  expect(approval).toMatchObject({ id: joiner.id, name: 'Build-box', runsAgents: false, runsTests: true });
+  expect(approval).toMatchObject({ id: joiner.id, name: 'Build-box', runsAgents: false, runsTests: true, runsPreviews: false });
 
   // A runner's row says what it is. A machine for agents only says nothing of tests.
   const runnerRow = page.getByRole('row').filter({ hasText: 'Test runner' }).first();
@@ -227,6 +236,9 @@ testingTest('a machine joins for tests only, and a runner shows its processor ty
   expect(await recorded(rig.calls.roles, 0, 'The slots reached the server.')).toMatchObject({ id: runner.id, runsAgents: false, runsTests: true, testSlots: 4 });
   await details.getByRole('switch', { name: 'Agents', ...exact }).click();
   expect(await recorded(rig.calls.roles, 1, 'The role reached the server.')).toMatchObject({ id: runner.id, runsAgents: true, runsTests: true, testSlots: 6 });
+
+  await details.getByRole('switch', { name: 'Preview', ...exact }).click();
+  expect(await recorded(rig.calls.roles, 2, 'The preview role reached the server.')).toMatchObject({ id: runner.id, runsPreviews: true, runsTests: true });
 
   // A machine for agents offers a repository and has no slots of tests.
   await page.getByRole('button', { name: 'Show details for Desk machine', ...exact }).click();
@@ -301,6 +313,15 @@ testingTest('the repository\'s Tests view shows the approved definition, decides
   const view = page.locator('[data-main]').filter({ hasText: 'Test definition' });
   await expect(view.getByRole('region', { name: 'Test definition', ...exact })).toContainText('"race":true');
   await expect(view.getByRole('region', { name: 'Test definition', ...exact })).toContainText('From the file');
+
+  await view.getByText('Machine roles', exact).click();
+  const machine = view.getByRole('group', { name: 'Test runner', ...exact });
+  await expect(machine.getByRole('switch', { name: 'Tests', ...exact })).toBeDisabled();
+  await machine.getByRole('switch', { name: 'Preview', ...exact }).click();
+  expect(await recorded(rig.calls.roles, 0, 'The Tests screen saved the roles.')).toMatchObject({
+    id: runner.id, runsAgents: false, runsTests: true, runsPreviews: true, testSlots: 6,
+  });
+  await view.getByText('Machine roles', exact).click();
 
   const pending = view.getByRole('region', { name: 'Waiting for a machine', ...exact });
   await expect(pending.getByRole('listitem')).toHaveText(['gomacOSNo machine has macOS, cargo']);

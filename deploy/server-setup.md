@@ -119,6 +119,48 @@ To install a runner on the server host itself, keep the stack on loopback and se
 
 A runner needs no database password or vault key.
 
+## Choose what a runner may do
+
+As of 2026-12-24, the Machines and Tests screens offer Agents, Tests and Preview.
+At least one role must stay on.
+The invitation and approval forms start with all three roles selected.
+Preview follows Agents until you change Preview yourself.
+Switching off Agents leaves only Tests selected by default.
+The upgrade enables Preview on existing agent runners and their open invitations.
+Personal setup enables all three roles on its own computer.
+The same permission checks apply in all four [deployment modes](../docs/modes.md).
+
+Preview alone can share an existing local website.
+A command in a checkout requires both Agents and Preview.
+A Test runner needs no agent harness.
+Removing Preview closes the frames and stops the commands that Studio started.
+
+## Share a running website
+
+1. Start the site on the Linux runner under the runner account.
+   The site can listen on loopback or on all interfaces, using Internet Protocol version 4 or 6.
+   The runner always connects over loopback.
+2. In the project's Settings, open Previews.
+   Select the machine and “Already running”.
+   Enter the name and port, then add the preview.
+3. Open the preview and run the displayed `lgtm-runner share-preview <preview-id> <port>` command on that machine.
+   Use the same state directory as the running runner.
+4. Choose “Share site”.
+   Anyone with access to the frame can interact with the application.
+
+The registration covers one listening socket.
+If multiple local listeners share the port, registration fails.
+Signing out, changing the password or reaching the session expiry closes that session’s display ports and sockets.
+A site restart needs a fresh registration.
+Stopping the share leaves the application running.
+Run `lgtm-runner unshare-preview <preview-id>` on the runner to withdraw the registration.
+The runner checks the registration every second.
+Other operating systems refuse local registration because the runner cannot verify the socket owner there.
+
+Keep the display ports available to the viewer.
+A proxy in front of those ports must preserve the frame origin and pass WebSocket upgrades for hot reload.
+The runner's application port stays private.
+
 ## Back up and upgrade
 
 Finish outstanding work and pause runners first.

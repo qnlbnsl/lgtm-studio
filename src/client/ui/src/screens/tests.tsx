@@ -27,18 +27,20 @@ function RoleSwitch({ on, label, onChange, disabled }: { on: boolean; label: str
   </span>;
 }
 
-/** The two roles of a machine in its approval (rule 2). Both are on at first, and at least one stays on to approve. */
+/** Approval requires at least one role. */
 export function ApprovalRoles({ value, onChange }: { value: RunnerRoles; onChange: (roles: RunnerRoles) => void }) {
-  if (!tests.testsOffered()) return null;
+  const [previewChosen, setPreviewChosen] = useState(false);
+  if (!tests.rolesOffered()) return null;
   return <span class="ts-roles" role="group" aria-label={tx('tests.roles.roles')}>
-    <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents })} />
+    <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents, runsPreviews: previewChosen ? value.runsPreviews : runsAgents })} />
     <RoleSwitch on={value.runsTests} label={tx('tests.roles.tests')} onChange={(runsTests) => onChange({ ...value, runsTests })} />
+    <RoleSwitch on={value.runsPreviews} label={tx('tests.roles.preview')} onChange={(runsPreviews) => { setPreviewChosen(true); onChange({ ...value, runsPreviews }); }} />
   </span>;
 }
-/** The roles of a new approval: both on. */
-export const BOTH_ROLES: RunnerRoles = { runsAgents: true, runsTests: true };
+/** Preview follows Agents until the owner chooses it independently. */
+export const DEFAULT_ROLES: RunnerRoles = { runsAgents: true, runsTests: true, runsPreviews: true };
 /** True when an approval may be sent with these roles. */
-export const rolesChosen = (roles: RunnerRoles): boolean => !tests.testsOffered() || roles.runsAgents || roles.runsTests;
+export const rolesChosen = (roles: RunnerRoles): boolean => !tests.rolesOffered() || roles.runsAgents || roles.runsTests || roles.runsPreviews;
 
 /** The facts of a runner under its name on the Machines page, with "No memory cap" when no cap holds there (rule 66). */
 export function RunnerFacts({ m }: { m: Machine }) {
@@ -63,7 +65,7 @@ export function RunnerTools({ m }: { m: Machine }) {
 }
 
 /** The roles, the slots, the processor type and the tools of a machine, in its details. */
-export function MachineRolesDetail({ m }: { m: Machine }) {
+export function MachineRolesDetail({ m, compact = false }: { m: Machine; compact?: boolean }) {
   const roles = tests.machineRoles(m);
   const [busy, setBusy] = useState(false);
   if (!roles) return null;
@@ -73,16 +75,20 @@ export function MachineRolesDetail({ m }: { m: Machine }) {
     setBusy(true);
     void setRunnerRoles(scope, m.id, next, slots).then(() => setBusy(false), (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
   };
-  const current: RunnerRoles = { runsAgents: roles.runsAgents, runsTests: roles.runsTests };
+  const current: RunnerRoles = { runsAgents: roles.runsAgents, runsTests: roles.runsTests, runsPreviews: roles.runsPreviews };
   // The last role on cannot be turned off: the server refuses a machine without a role.
   const flip = (key: keyof RunnerRoles) => (on: boolean) => save({ ...current, [key]: on }, roles.testSlots);
+  const only = Object.values(current).filter(Boolean).length === 1;
   const most = m.cores || 4096;
+  const switches = <div class="ts-roles">
+    <RoleSwitch on={roles.runsAgents} label={tx('tests.roles.agents')} disabled={busy || roles.runsAgents && only} onChange={flip('runsAgents')} />
+    <RoleSwitch on={roles.runsTests} label={tx('tests.roles.tests')} disabled={busy || roles.runsTests && only} onChange={flip('runsTests')} />
+    <RoleSwitch on={roles.runsPreviews} label={tx('tests.roles.preview')} disabled={busy || roles.runsPreviews && only} onChange={flip('runsPreviews')} />
+  </div>;
+  if (compact) return <div class="ts-machine-row" role="group" aria-label={m.name}><strong>{m.name}</strong>{switches}</div>;
   return <div class="ts-machine">
     <h3>{tx('tests.roles.roles')}</h3>
-    <div class="ts-roles">
-      <RoleSwitch on={roles.runsAgents} label={tx('tests.roles.agents')} disabled={busy || roles.runsAgents && !roles.runsTests} onChange={flip('runsAgents')} />
-      <RoleSwitch on={roles.runsTests} label={tx('tests.roles.tests')} disabled={busy || roles.runsTests && !roles.runsAgents} onChange={flip('runsTests')} />
-    </div>
+    {switches}
     {roles.runsTests && <>
       <dl class="dl" style="margin-top:6px">
         <dt><label for={'slots-' + m.id}>{tx('tests.machine.test_slots')}</label></dt>
@@ -367,6 +373,7 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
       if (run) { const q = new URLSearchParams(route.query); q.set('run', run.id); swap(`/r/${repo.id}/tests?${q}`); }
     }, (e) => { if (scope.isCurrent()) { setStarting(false); said(e); } });
   };
+  const machines = s.machines.filter((m) => m.status !== 'pairing' && tests.machineRoles(m));
   return <div class="wf ts-scroll" data-main>
     <div class="wf-body wf-wide ts-view">
       <div>
@@ -382,6 +389,10 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
         <span class="grow" />
         <button type="button" class="btn" disabled={starting || !settings || !!(settings.proposals.length && !settings.definition)} onClick={() => runAll()}><Icon name="play" size={13} />{tx('tests.view.run_all_tests')}</button>
       </div>
+      {machines.length > 0 && <details class="ts-machine-roles">
+        <summary>{tx('tests.roles.machines')}</summary>
+        {machines.map((m) => <MachineRolesDetail key={m.id} m={m} compact />)}
+      </details>}
       {settings?.fullRun === 'before_merge' && merges.map((p) =>
         <button key={p.id} type="button" class="btn sm" onClick={() => runAll(p.id)}
           disabled={starting || runs.some((run) => run.projectId === p.id && !run.agentId && tests.runOpen(run))}>

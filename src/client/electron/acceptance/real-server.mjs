@@ -205,7 +205,7 @@ const steps = {
     await until(async () => (await machines().catch(() => [])).length === 1, 'the computer joins');
     const [machine] = await machines();
     await online(machine.name);
-    assert.deepEqual([machine.runsAgents, machine.runsTests], [true, true]);
+    assert.deepEqual([machine.runsAgents, machine.runsTests, machine.runsPreviews], [true, true, true]);
     assert.equal((await desktop('computer')).runnerId, machine.id);
     assert.equal(Object.keys(saved().runners).length, 1);
     await until(() => run(`return !document.body.innerText.includes('Canceled') && !document.body.innerText.includes('Request again')`), 'the request leaves the page');

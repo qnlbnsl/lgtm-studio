@@ -1,6 +1,6 @@
 //go:build !windows
 
-package harness
+package toolpath
 
 import (
 	"errors"

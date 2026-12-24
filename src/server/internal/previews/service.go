@@ -90,7 +90,7 @@ func (s *Service) Register(parts Parts) error {
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportPreviewObserved: s.applyObserved,
 		},
-		MachineRemoved: s.machineRemoved,
+		MachineRemoved: s.StopMachine,
 	})
 }
 
@@ -110,7 +110,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errNotConnected):
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
+	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -150,13 +150,26 @@ func (s *Service) write(ctx context.Context, header http.Header, procedure strin
 }
 
 // requireConnected locks the machine and refuses one that is not approved and connected.
-func (s *Service) requireConnected(ctx context.Context, tx *store.Tx, machineID string) error {
+func (s *Service) requireConnected(ctx context.Context, tx *store.Tx, machineID string, launch bool) error {
 	held, err := s.options.Held(ctx, tx, machineID)
 	if err != nil {
 		return err
 	}
 	if !held {
 		return errNotConnected
+	}
+	return checkRoles(ctx, tx, machineID, launch)
+}
+
+var errPreviewRole = store.NewDomainError("Sharing requires Preview. A command also requires Agents.")
+
+func checkRoles(ctx context.Context, q querier, machine string, launch bool) error {
+	var agents, previews bool
+	if err := q.QueryRow(ctx, "SELECT runs_agents, runs_previews FROM machines WHERE id=$1", machine).Scan(&agents, &previews); err != nil {
+		return err
+	}
+	if !previews || launch && !agents {
+		return errPreviewRole
 	}
 	return nil
 }
@@ -189,7 +202,7 @@ func (s *Service) SavePreview(ctx context.Context, req *connect.Request[lgtmv1.S
 	if !validText(msg.GetName(), maxNameBytes) {
 		return nil, publicError(errName)
 	}
-	if !validText(msg.GetCommand(), maxCommandBytes) {
+	if msg.UseRunningSite && msg.Command != "" || !msg.UseRunningSite && !validText(msg.GetCommand(), maxCommandBytes) {
 		return nil, publicError(errCommand)
 	}
 	if msg.GetPort() < 1 || msg.GetPort() > 65535 {
@@ -255,7 +268,7 @@ func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePrevie
 				return record{}, err
 			}
 		}
-		if err := s.requireConnected(ctx, tx, next.machineID); err != nil {
+		if err := s.requireConnected(ctx, tx, next.machineID, next.command != ""); err != nil {
 			return record{}, err
 		}
 		if next.id, err = store.NewID(); err != nil {
@@ -277,8 +290,8 @@ func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePrevie
 	if err != nil {
 		return record{}, err
 	}
-	if next.machineID != current.machineID {
-		if err := s.requireConnected(ctx, tx, next.machineID); err != nil {
+	if next.machineID != current.machineID || next.command != current.command {
+		if err := s.requireConnected(ctx, tx, next.machineID, next.command != ""); err != nil {
 			return record{}, err
 		}
 	}
@@ -314,7 +327,7 @@ func (s *Service) RemovePreview(ctx context.Context, req *connect.Request[lgtmv1
 	return connect.NewResponse(&lgtmv1.RemovePreviewResponse{}), nil
 }
 
-// StartPreview asks the preview's machine to run its command in the preview's checkout.
+// StartPreview shares a locally registered site or starts a command in a checked checkout.
 func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.StartPreviewRequest]) (*connect.Response[lgtmv1.StartPreviewResponse], error) {
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStartPreviewProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
@@ -326,11 +339,14 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				// A preview that starts or runs is left as it is.
 				return []byte{}, nil
 			}
-			path, policy, err := s.restartCheckout(ctx, tx, r)
-			if err != nil {
+			if err := s.requireConnected(ctx, tx, r.machineID, r.command != ""); err != nil {
 				return nil, err
 			}
-			if err := s.requireConnected(ctx, tx, r.machineID); err != nil {
+			if r.command == "" {
+				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, false)
+			}
+			path, policy, err := s.restartCheckout(ctx, tx, r)
+			if err != nil {
 				return nil, err
 			}
 			// The preview names its folder, which the machine checks before the command starts
@@ -373,7 +389,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, prepare bool) error {
 	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
+			UseRunningSite: r.command == "", PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
 		}},
 	}, commandLife); err != nil {
 		return err
@@ -381,8 +397,7 @@ func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, pa
 	return setState(ctx, tx, r, stateStarting, "", 0, true)
 }
 
-// StopPreview asks the preview's machine to stop its command. An active preview stays active
-// until the machine reports that the process ended, even if the stop command expires.
+// StopPreview asks the machine to stop sharing. The machine reports when the share ends.
 func (s *Service) StopPreview(ctx context.Context, req *connect.Request[lgtmv1.StopPreviewRequest]) (*connect.Response[lgtmv1.StopPreviewResponse], error) {
 	id := req.Msg.GetId()
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStopPreviewProcedure, req.Msg,
@@ -412,7 +427,10 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
 		r, err = readRecord(ctx, tx, id, false)
-		return err
+		if err != nil {
+			return err
+		}
+		return checkRoles(ctx, tx, r.machineID, r.command != "")
 	})
 	if err != nil {
 		return nil, publicError(err)
@@ -423,9 +441,18 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 	if s.options.Display == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
 	}
-	frame, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, Owner: id, Handler: s.proxy(id)})
-	if err != nil {
-		return nil, publicError(err)
+	var frame display.Frame
+	if req.Msg.FrameId != "" {
+		var ok bool
+		frame, ok = s.options.Display.RenewPreview(ctx, req.Msg.FrameId, id)
+		if !ok {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("The preview frame has ended."))
+		}
+	} else {
+		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, Owner: id, Handler: s.proxy(id)})
+		if err != nil {
+			return nil, publicError(err)
+		}
 	}
 	return connect.NewResponse(&lgtmv1.OpenPreviewResponse{Frame: &lgtmv1.PreviewFrame{
 		Id: frame.ID, Url: frame.URL, ExpiresAt: timestamppb.New(frame.ExpiresAt),
@@ -433,14 +460,12 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 }
 
 // ReleasePreview ends one frame of a preview. A frame that already ended is not an error.
-func (s *Service) ReleasePreview(_ context.Context, req *connect.Request[lgtmv1.ReleasePreviewRequest]) (*connect.Response[lgtmv1.ReleasePreviewResponse], error) {
+func (s *Service) ReleasePreview(ctx context.Context, req *connect.Request[lgtmv1.ReleasePreviewRequest]) (*connect.Response[lgtmv1.ReleasePreviewResponse], error) {
 	if !validIdentifier(req.Msg.GetId()) {
 		return nil, publicError(errInvalid)
 	}
 	if s.options.Display != nil {
-		if _, ok := s.options.Display.Owner(req.Msg.GetId()); ok {
-			s.options.Display.Release(req.Msg.GetId())
-		}
+		s.options.Display.ReleasePreview(ctx, req.Msg.GetId())
 	}
 	return connect.NewResponse(&lgtmv1.ReleasePreviewResponse{}), nil
 }
@@ -599,13 +624,13 @@ func (s *Service) applyObserved(ctx context.Context, tx *store.Tx, machineID str
 	}
 	if !active(state) && s.options.Display != nil {
 		// Closing a frame's port is local and quick, and it waits for no write.
-		go s.endFrames(r.id)
+		tx.AfterCommit(func() { s.endFrames(r.id) })
 	}
 	return setState(ctx, tx, r, state, failure, report.FailureReason, false)
 }
 
-// machineRemoved shows every preview of a removed machine stopped.
-func (s *Service) machineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
+// StopMachine retires the grants of a removed machine or withdrawn Preview role.
+func (s *Service) StopMachine(ctx context.Context, tx *store.Tx, machineID string) error {
 	rows, err := tx.Query(ctx, `
 UPDATE previews SET state = 'stopped', error = '' WHERE machine_id = $1 AND state IN ('starting', 'running')
 RETURNING id, coalesce(project_id, ''), coalesce(repository_id, '')`, machineID)
@@ -632,7 +657,7 @@ RETURNING id, coalesce(project_id, ''), coalesce(repository_id, '')`, machineID)
 		if err := saved(tx, r); err != nil {
 			return err
 		}
-		go s.endFrames(r.id)
+		tx.AfterCommit(func() { s.endFrames(r.id) })
 	}
 	return nil
 }

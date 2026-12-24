@@ -8,13 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // Problem says why a harness is not installed. It stays on the machine.
@@ -90,18 +90,18 @@ func DefaultScanOptions(getenv func(string) string) ScanOptions {
 // its tools in its own folder, the trusted folders on the runner's search path, and the
 // trusted system folders. A harness found only in an untrusted folder is reported with ProblemUntrusted.
 func Scan(ctx context.Context, opts ScanOptions) []Found {
-	return scan(ctx, opts, servicePolicy(runtime.GOOS, opts.Home, loadAccounts()), trustedSystemFolders())
+	return scan(ctx, opts, toolpath.ToolCheck(opts.Home), toolpath.SystemFolders())
 }
 
-func scan(ctx context.Context, opts ScanOptions, policy trustPolicy, system []string) []Found {
-	dirs := cleanSearchPath(opts.SearchPath)
+func scan(ctx context.Context, opts ScanOptions, policy func(string) bool, system []string) []Found {
+	dirs := toolpath.Clean(opts.SearchPath)
 	var tools []string
 	for _, dir := range dirs {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() && walkTrusted(dir, policy) {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() && policy(dir) {
 			tools = append(tools, dir)
 		}
 	}
-	probe := versionProbe{home: opts.Home, tools: cleanSearchPath(append(tools, system...)), policy: policy}
+	probe := versionProbe{home: opts.Home, tools: toolpath.Clean(append(tools, system...)), policy: policy}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
@@ -157,27 +157,11 @@ func scanWithRetries(ctx context.Context, def Definition, dirs []string, probe v
 	}
 }
 
-func cleanSearchPath(paths []string) []string {
-	var dirs []string
-	seen := make(map[string]bool, len(paths))
-	for _, dir := range paths {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		dir = filepath.Clean(dir)
-		if !seen[dir] {
-			seen[dir] = true
-			dirs = append(dirs, dir)
-		}
-	}
-	return dirs
-}
-
 // versionProbe holds what every version probe of one scan shares.
 type versionProbe struct {
 	home   string
 	tools  []string
-	policy trustPolicy
+	policy func(string) bool
 }
 
 // env returns the environment of a probe of a harness in dir: its own folder first,
@@ -217,7 +201,7 @@ func scanHarness(ctx context.Context, def Definition, dirs []string, probe versi
 			if _, err := os.Lstat(path); err != nil {
 				continue
 			}
-			if !walkTrusted(path, probe.policy) {
+			if !probe.policy(path) {
 				if result.Problem == ProblemNotFound {
 					result.Problem, cause = ProblemUntrusted, causeUntrusted
 					result.Path = path

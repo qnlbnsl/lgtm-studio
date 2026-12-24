@@ -3145,7 +3145,7 @@ export declare const GitDiffStatReplySchema: GenMessage<GitDiffStatReply>;
 
 /**
  * HttpExchange passes one request to a running preview. The request body follows as CallBytes.
- * Sprint G.
+ * WebSocket calls exchange bytes in both directions after the upgrade.
  *
  * @generated from message lgtm.link.v1.HttpExchange
  */
@@ -3198,6 +3198,13 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
    * @generated from field: bool compare_ui = 7;
    */
   compareUi: boolean;
+
+  /**
+   * A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
+   *
+   * @generated from field: bool websocket = 120;
+   */
+  websocket: boolean;
 };
 
 /**
