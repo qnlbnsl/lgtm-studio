@@ -227,12 +227,32 @@ func Diagnose(w *webv1.Workflow, profiles map[string]*webv1.AgentProfile, projec
 		list = append(list, diagnose(w, part, profiles[part.place], project)...)
 	}
 	for _, place := range w.GetAgents() {
-		if reason := startedPlace(w, place.GetId(), profiles[place.GetId()]).unreadable(); reason != "" {
+		p := startedPlace(w, place.GetId(), profiles[place.GetId()])
+		reason := p.unreadable()
+		if reason == "" && p.sharesCheckout() {
+			reason = withoutLeadCheckout(w, p, profiles)
+		}
+		if reason != "" {
 			list = append(list, &webv1.WorkflowDiagnostic{Agent: place.GetId(), ProfileId: place.GetProfile(), Action: agentactions.RepositoryRead,
 				Target: "the lead's checkout", Resolver: resolverOwner, Sentence: reason})
 		}
 	}
 	return list
+}
+
+// withoutLeadCheckout returns why an agent that shares its lead's checkout cannot start, or an empty
+// text: a lead of it works in a private folder. The project's own lead is in the project's folder.
+func withoutLeadCheckout(w *webv1.Workflow, p *StartedPlace, profiles map[string]*webv1.AgentProfile) string {
+	for i, lead := range w.GetAgents() {
+		profile := profiles[lead.GetId()]
+		if i == 0 || profile == nil || !slices.Contains(lead.GetStarts(), p.ID) || startedPlace(w, lead.GetId(), profile).Folder != webv1.AgentFolder_AGENT_FOLDER_NONE {
+			continue
+		}
+		return "The workflow gives the agent " + p.ID + " its lead's checkout, and its lead " + lead.GetId() +
+			" works in a private folder without the repository. The owner can give one of the two another folder in the workflow, and the lead's profile needs " +
+			agentactions.RepositoryRead + " for a checkout."
+	}
+	return ""
 }
 
 // available reads what a project offers now. The architecture map comes from the caller, because
@@ -343,8 +363,14 @@ func CheckLevel(ctx context.Context, q Querier, projectID string, level webv1.Pe
 		return err
 	}
 	for _, part := range works(r.workflow) {
-		if slices.ContainsFunc(part.requires, func(r *webv1.WorkflowRequirement) bool { return r.GetAction() == agentactions.RepositoryWrite }) {
-			return notAssigned("The step " + part.name + " cannot begin: it needs " + agentactions.RepositoryWrite +
+		for _, needed := range part.requires {
+			what := needed.GetAction()
+			if permission, tool := agentactions.Of(what); tool && permission == agentactions.RepositoryWrite {
+				what += " with the permission " + permission
+			} else if what != agentactions.RepositoryWrite {
+				continue
+			}
+			return notAssigned("The step " + part.name + " cannot begin: it needs " + what +
 				", and the level of the project is read-only. The owner can choose a higher level, or another workflow.")
 		}
 	}

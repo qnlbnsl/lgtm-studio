@@ -344,6 +344,12 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 	return connect.NewResponse(response), nil
 }
 
+// ownsNoRepository reports a repository's version of a chat that belongs to no repository. It would
+// reach nobody.
+func (k definitionKey) ownsNoRepository() bool {
+	return k.kind == "agent" && k.scope == "repository" && (k.id == ProfileGlobalChat || k.id == ProfileStarterChat)
+}
+
 // problems checks an unsaved definition. A workflow must be able to become a workflow file.
 func problems(k definitionKey, profile *webv1.AgentProfile, wf *webv1.Workflow) []string {
 	var list []string
@@ -364,7 +370,10 @@ func problems(k definitionKey, profile *webv1.AgentProfile, wf *webv1.Workflow) 
 	if id != k.id {
 		list = append(list, "The content's identifier is not the definition's identifier.")
 	}
-	if id == repositoryAgent {
+	if k.ownsNoRepository() {
+		list = append(list, sentenceOwnsNoRepository)
+	}
+	if k.kind == "workflow" && id == repositoryAgent {
 		list = append(list, "The identifier "+repositoryAgent+" belongs to Studio.")
 	}
 	return list

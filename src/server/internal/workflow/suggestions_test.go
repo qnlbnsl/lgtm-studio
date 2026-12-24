@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -141,8 +142,12 @@ func take(text string) func(string) string {
 
 func (f *suggestionsFixture) write(run func(context.Context, *store.Tx) error) {
 	f.t.Helper()
-	if err := f.db.Write(f.t.Context(), run); err != nil {
-		f.t.Fatal(err)
+	var inner error
+	if err := f.db.Write(f.t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		inner = run(ctx, tx)
+		return inner
+	}); err != nil {
+		f.t.Fatal(err, inner)
 	}
 }
 
@@ -183,6 +188,16 @@ func (f *suggestionsFixture) changes(repository string) []*webv1.SuggestedChange
 		f.t.Fatal(err)
 	}
 	return reply.Msg.GetChanges()
+}
+
+// prompt returns the instructions of one version.
+func (f *suggestionsFixture) prompt(ref *webv1.DefinitionRef, version uint32) string {
+	f.t.Helper()
+	reply, err := f.page.GetDefinition(f.t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Version: &version}))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return reply.Msg.GetProfile().GetPrompt()
 }
 
 // change returns the change of the suggestion in the profile.
@@ -362,14 +377,16 @@ func TestStaleSuggestionIsRefused(t *testing.T) {
 		if _, err := f.page.SaveDefinition(t.Context(), f.request(own, draft, suggestion("late"), "Late.")); connect.CodeOf(err) != connect.CodeAborted {
 			t.Fatalf("A save over a changed global base gave %v.", err)
 		}
-		// An empty change and an agent whose start carries no prompt are refused.
+		// An empty change is refused, and so is a repository's version of a chat without a repository.
 		draft = f.draft(reviewer)
 		if _, err := f.page.SaveDefinition(t.Context(), f.request(reviewer, draft, suggestion("none"), draft.GetProfile().GetPrompt())); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("A suggestion without a change gave %v.", err)
 		}
-		for _, id := range []string{workflow.ProfileGlobalChat, workflow.ProfileStarterChat, workflow.ProfileArchitecture} {
-			if _, err := f.page.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: globalAgent(id), Draft: true})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-				t.Fatalf("The draft of %s, whose prompt no start carries, gave %v.", id, err)
+		for _, id := range []string{workflow.ProfileGlobalChat, workflow.ProfileStarterChat} {
+			f.draft(globalAgent(id))
+			ref := agentRef(webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, "repository", id)
+			if _, err := f.page.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Draft: true})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Fatalf("The draft of %s for a repository gave %v.", id, err)
 			}
 		}
 	})
@@ -427,6 +444,284 @@ func TestSuggestionForARepositoryIsProposed(t *testing.T) {
 	})
 }
 
+// The withdrawal of a suggestion takes its text out, whatever it changes besides. The server refuses one
+// that leaves the text in force, and the change stays active.
+func TestWithdrawalTakesTheTextOut(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newSuggestionsFixture(t, db)
+		workflowtest.Exec(t, db, "INSERT INTO role_texts (role, text) VALUES ($1, 'The owner''s builder.  ')", int32(webv1.AgentRole_AGENT_ROLE_BUILDER))
+		builder := globalAgent("builder")
+		// A second suggestion has the same text.
+		f.save(builder, suggestion("one"), add("Text one"))
+		f.save(builder, &webv1.DefinitionCause{Cause: &webv1.DefinitionCause_Suggestion{Suggestion: &webv1.AppliedSuggestion{Id: "again", Text: "Text one"}}}, add("Text one"))
+		f.save(builder, suggestion("two"), add("The owner's words for two."))
+		refused := func(what string, version uint32, prompt string, code connect.Code) {
+			t.Helper()
+			draft := f.draft(builder)
+			if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, draft, withdrawal(builder, version), prompt)); connect.CodeOf(err) != code {
+				t.Fatalf("A withdrawal with %s gave %v.", what, err)
+			}
+		}
+		full := f.draft(builder).GetProfile().GetPrompt()
+		if full != "The owner's builder.  \n\nText one\n\nText one\n\nThe owner's words for two." {
+			t.Fatalf("The instructions are %q.", full)
+		}
+		refused("the same text", 3, full, connect.CodeFailedPrecondition)
+		refused("another edit that keeps the text", 3, "New. "+full, connect.CodeFailedPrecondition)
+		refused("both copies", 1, "New. "+full, connect.CodeFailedPrecondition)
+		if c := f.change(builder, "two"); c.GetState() != active {
+			t.Fatalf("The refused withdrawal left the change %v.", c.GetState())
+		}
+		// One copy goes and the other change keeps its own.
+		f.save(builder, withdrawal(builder, 1), take("Text one"))
+		if one, again := f.change(builder, "one"), f.change(builder, "again"); one.GetState() != ended || again.GetState() != active {
+			t.Fatalf("After the withdrawal of one copy the changes are %v and %v.", one, again)
+		}
+		// The owner takes the text out in another way.
+		f.save(builder, withdrawal(builder, 3), func(string) string { return "Rewritten.\n\nText one" })
+		if two, again := f.change(builder, "two"), f.change(builder, "again"); two.GetState() != ended || again.GetState() != active {
+			t.Fatalf("After the edited withdrawal the changes are %v and %v.", two, again)
+		}
+	})
+}
+
+// A suggestion and its withdrawal change the instructions and nothing else, and white space alone is no
+// change of them. A refused save leaves no version and approves nothing. A revert restores all of a version.
+func TestSuggestionChangesOnlyTheInstructions(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newSuggestionsFixture(t, db)
+		builder := globalAgent("builder")
+		f.save(builder, suggestion("one"), add("Rule one."))
+		draft := f.draft(builder)
+		full := draft.GetProfile().GetPrompt()
+		refused := func(what string, cause *webv1.DefinitionCause, prompt string, change func(*webv1.AgentProfile), code connect.Code) {
+			t.Helper()
+			request := f.request(builder, draft, cause, prompt)
+			change(request.Msg.GetProfile())
+			if _, err := f.page.SaveDefinition(t.Context(), request); connect.CodeOf(err) != code {
+				t.Errorf("%s gave %v.", what, err)
+			}
+			if now := f.draft(builder); now.GetVersion().GetVersion() != 1 || len(f.approved) != 1 {
+				t.Fatalf("%s left version %d and approved %q.", what, now.GetVersion().GetVersion(), f.approved)
+			}
+		}
+		nothing := func(*webv1.AgentProfile) {}
+		tool := func(p *webv1.AgentProfile) { p.Tools = append(p.Tools, "propose_starter") }
+		permission := func(p *webv1.AgentProfile) { p.Permissions = append(p.Permissions, "map.plan") }
+		name := func(p *webv1.AgentProfile) { p.Name = "Another" }
+		without := strings.Replace(full, "\n\nRule one.", "", 1)
+		for what, change := range map[string]func(*webv1.AgentProfile){"a tool": tool, "a permission": permission, "a name": name} {
+			refused("A suggestion with only "+what, suggestion("two"), full, change, connect.CodeInvalidArgument)
+			refused("A suggestion with a text and "+what, suggestion("two"), full+"\n\nText two", change, connect.CodeInvalidArgument)
+			refused("A withdrawal with only "+what, withdrawal(builder, 1), full, change, connect.CodeInvalidArgument)
+			refused("A withdrawal with the text and "+what, withdrawal(builder, 1), without, change, connect.CodeInvalidArgument)
+		}
+		spaces := strings.ReplaceAll(full, " ", "\n  ") + "\n\n"
+		refused("A suggestion with white space", suggestion("two"), spaces, nothing, connect.CodeInvalidArgument)
+		refused("A withdrawal with white space", withdrawal(builder, 1), spaces, nothing, connect.CodeFailedPrecondition)
+
+		// The owner's ordinary edit changes the tools and the white space, and the change stays. The revert takes both back.
+		request := f.request(builder, draft, nil, spaces)
+		tool(request.Msg.GetProfile())
+		if _, err := f.page.SaveDefinition(t.Context(), request); err != nil {
+			t.Fatal(err)
+		}
+		if c := f.change(builder, "one"); c.GetState() != active {
+			t.Fatalf("Other white space left the change %v.", c.GetState())
+		}
+		edited := f.draft(builder)
+		back := f.request(builder, edited, &webv1.DefinitionCause{Cause: &webv1.DefinitionCause_RevertsTo{RevertsTo: 1}}, full)
+		back.Msg.GetProfile().Tools = draft.GetProfile().GetTools()
+		if reply, err := f.page.SaveDefinition(t.Context(), back); err != nil || reply.Msg.GetVersion() != 3 {
+			t.Fatalf("The revert gave %v, %v.", reply, err)
+		}
+	})
+}
+
+// A suggestion can only take text out. It holds while that text is absent, its receivers are the runs
+// that did not have the text, and its withdrawal brings the text back. The text of the suggestion can be
+// what the instructions then say, which changes none of this.
+func TestSuggestionThatTakesTextOut(t *testing.T) {
+	t.Parallel()
+	const before = "Build well.\n\n- Be brief and polite.\n- Ask first.\n\nKeep the tests. Never push."
+	texts := map[string]string{"some words": "Be brief.", "a word before a dot": "Ask.", "everything": "Go."}
+	for what, after := range map[string]string{
+		"one sentence":        "Build well.\n\n- Be brief and polite.\n- Ask first.\n\nKeep the tests.",
+		"some words":          "Build well.\n\n- Be brief.\n- Ask first.\n\nKeep the tests. Never push.",
+		"a word before a dot": "Build well.\n\n- Be brief and polite.\n- Ask.\n\nKeep the tests. Never push.",
+		"only a full stop":    "Build well.\n\n- Be brief and polite.\n- Ask first\n\nKeep the tests. Never push.",
+		"two separate places": "Build well.\n\n- Ask first.\n\nKeep the tests.",
+		"everything":          "Go.",
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			onBothDatabases(t, func(t *testing.T, db *store.Store) {
+				f := newSuggestionsFixture(t, db)
+				first := before
+				if what == "everything" {
+					first = before + " Go."
+				}
+				workflowtest.Exec(t, db, "INSERT INTO role_texts (role, text) VALUES ($1, $2)", int32(webv1.AgentRole_AGENT_ROLE_BUILDER), first)
+				builder := globalAgent("builder")
+				edit := func(prompt string) {
+					t.Helper()
+					if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, f.draft(builder), nil, prompt)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				open := func(id string) {
+					f.project(id, "repository")
+					f.agent(id+"-1", id, "builder")
+					f.received(id + "-1")
+				}
+				is := func(when string, state webv1.SuggestedChangeState, received uint32) {
+					t.Helper()
+					if c := f.change(builder, "one"); c.GetState() != state || c.GetReceived() != received {
+						t.Fatalf("%s the change is %v with %d runs, want %v with %d.", when, c.GetState(), c.GetReceived(), state, received)
+					}
+				}
+				refused := func(when, prompt string) {
+					t.Helper()
+					if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, f.draft(builder), withdrawal(builder, 1), prompt)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+						t.Fatalf("%s the withdrawal gave %v.", when, err)
+					}
+				}
+				open("older")
+				cause := suggestion("one")
+				cause.GetSuggestion().Text = cmp.Or(texts[what], cause.GetSuggestion().Text)
+				f.save(builder, cause, func(string) string { return after })
+				open("first")
+				is("After the save", active, 1)
+				refused("With another text", after+"\n\nMine.")
+				refused("Without a change", after)
+				if text := texts[what]; text != "" {
+					refused("Without the suggested words", strings.Replace(after, text, "", 1)+"\n\nMine.")
+				}
+
+				// An ordinary edit keeps the change while the text is absent, and ends it with the text.
+				edit(after + "\n\nMine.")
+				open("second")
+				is("After another edit", active, 2)
+				edit(first)
+				open("whole")
+				is("With the text again", ended, 2)
+				refused("After the end", first+"\n\nMine.")
+				edit(after)
+				open("third")
+				is("Without the text again", active, 3)
+				f.save(builder, withdrawal(builder, 1), func(string) string { return "Mine.\n\n" + strings.ReplaceAll(first, "\n\n", "\n") })
+				open("late")
+				is("After the withdrawal", ended, 3)
+			})
+		})
+	}
+}
+
+// Each of two suggestions that did the same to a text is withdrawn on its own, in both orders.
+func TestSameSuggestionTwice(t *testing.T) {
+	t.Parallel()
+	const twice, once, none = "Build.\n\nRule.\n\nRule.", "Build.\n\nRule.", "Build."
+	for _, texts := range [][3]string{{none, once, twice}, {twice, once, none}} {
+		for _, first := range []uint32{1, 2} {
+			t.Run(fmt.Sprintf("%d words, %d first", len(strings.Fields(texts[0])), first), func(t *testing.T) {
+				t.Parallel()
+				onBothDatabases(t, func(t *testing.T, db *store.Store) {
+					f := newSuggestionsFixture(t, db)
+					workflowtest.Exec(t, db, "INSERT INTO role_texts (role, text) VALUES ($1, $2)", int32(webv1.AgentRole_AGENT_ROLE_BUILDER), texts[0])
+					builder := globalAgent("builder")
+					same := func(id string) *webv1.DefinitionCause {
+						return &webv1.DefinitionCause{Cause: &webv1.DefinitionCause_Suggestion{Suggestion: &webv1.AppliedSuggestion{Id: id, Text: "Rule."}}}
+					}
+					f.save(builder, same("1"), func(string) string { return texts[1] })
+					f.save(builder, same("2"), func(string) string { return texts[2] })
+					other := 3 - first
+					for i, version := range []uint32{first, other} {
+						if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, f.draft(builder), withdrawal(builder, version), texts[2-i]+" Mine.")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+							t.Fatalf("Withdrawal %d with the change still there gave %v.", i+1, err)
+						}
+						f.save(builder, withdrawal(builder, version), func(string) string { return texts[1-i] })
+						if i == 0 {
+							if gone, stays := f.change(builder, fmt.Sprint(first)), f.change(builder, fmt.Sprint(other)); gone.GetState() != ended || stays.GetState() != active {
+								t.Fatalf("After the first withdrawal the changes are %v and %v.", gone.GetState(), stays.GetState())
+							}
+						}
+					}
+					if c := f.change(builder, fmt.Sprint(other)); c.GetState() != ended {
+						t.Fatalf("After both withdrawals the second change is %v.", c.GetState())
+					}
+				})
+			})
+		}
+	}
+}
+
+// Only a run whose instructions had the text received a change, and each of those runs can be read, also
+// after the withdrawal.
+func TestEveryReceiverHadTheText(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newSuggestionsFixture(t, db)
+		builder := globalAgent("builder")
+		open := func(id string) {
+			f.project(id, "repository")
+			f.agent(id+"-1", id, "builder")
+			f.received(id + "-1")
+		}
+		reached := func(what string, want int) {
+			t.Helper()
+			c := f.change(builder, "one")
+			seen := map[string]bool{}
+			for offset := 0; offset < want+20; offset += 20 {
+				reply, err := f.page.ListSuggestedChanges(t.Context(), connect.NewRequest(&webv1.ListSuggestedChangesRequest{Ref: c.GetRef(), Change: c.GetChange(), ReceiverOffset: uint32(offset)}))
+				if err != nil || len(reply.Msg.GetChanges()) != 1 || len(reply.Msg.GetChanges()[0].GetReceivers()) > 20 || reply.Msg.GetChanges()[0].GetReceived() != uint32(want) {
+					t.Fatalf("%s: the page from %d is %v, %v.", what, offset, reply, err)
+				}
+				for _, r := range reply.Msg.GetChanges()[0].GetReceivers() {
+					seen[r.GetProjectId()] = true
+				}
+			}
+			if len(seen) != want || c.GetReceived() != uint32(want) || seen["replaced"] {
+				t.Fatalf("%s: %d runs are reached of %d: %v", what, len(seen), want, seen)
+			}
+		}
+		f.save(builder, suggestion("one"), add("Rule one."))
+		f.save(builder, suggestion("two"), add("Rule two."))
+		for i := range 45 {
+			open(fmt.Sprintf("run-%02d", i))
+		}
+		reached("after 45 runs", 45)
+
+		// The owner replaces the whole text with an ordinary edit.
+		draft := f.draft(builder)
+		if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, draft, nil, "Another builder.")); err != nil {
+			t.Fatal(err)
+		}
+		open("replaced")
+		if c := f.change(builder, "one"); c.GetState() != ended {
+			t.Fatalf("The change is %v although the instructions lost it.", c.GetState())
+		}
+		reached("after the text was replaced", 45)
+		draft = f.draft(builder)
+		if _, err := f.page.SaveDefinition(t.Context(), f.request(builder, draft, withdrawal(builder, 1), "Third.")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("The withdrawal of a change that is gone gave %v.", err)
+		}
+
+		// The owner brings the earlier version back, runs get it again, and then it is withdrawn.
+		f.save(builder, &webv1.DefinitionCause{Cause: &webv1.DefinitionCause_RevertsTo{RevertsTo: 2}}, func(string) string {
+			return f.prompt(builder, 2)
+		})
+		open("again")
+		f.save(builder, withdrawal(builder, 1), take("Rule one."))
+		open("late")
+		reached("after the withdrawal", 46)
+		if two := f.change(builder, "two"); two.GetState() != active || two.GetReceived() != 47 {
+			t.Fatalf("The other change is %v with %d runs.", two.GetState(), two.GetReceived())
+		}
+	})
+}
+
 // Every active change stays on the page, however many there are.
 func TestEverySuggestedChangeIsListed(t *testing.T) {
 	t.Parallel()
@@ -457,5 +752,76 @@ SELECT kind, scope, repository_id, id, $1, name, body, sha256, state, $2, before
 		if c := f.change(scribe, "0"); c.GetState() != ended {
 			t.Fatalf("The oldest change is %v after its withdrawal.", c)
 		}
+	})
+}
+
+// A repository's own agent has one run for as long as the repository exists. Its next conversation takes
+// the newest versions, and so do the agents that it starts from then on. The change names the run once,
+// and only after a session opened with it. The agent of a project keeps its version.
+func TestRepositoryAgentTakesTheNewestVersion(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newSuggestionsFixture(t, db)
+		workflowtest.Exec(t, db, "INSERT INTO projects (id, repository_id, name, kind) VALUES ('own', 'repository', 'Own', 'repository')")
+		f.write(func(ctx context.Context, tx *store.Tx) error { return f.service.OpenRun(ctx, tx, "own", "") })
+		f.project("work", "repository")
+		lead, builder := globalAgent("repository-agent"), globalAgent("builder")
+		f.agent("own-lead", "own", "lead")
+		f.agent("old-helper", "own", "builder")
+		f.agent("project-lead", "work", "lead")
+		f.received("own-lead")
+		told := func(agent string) string {
+			t.Helper()
+			var prompt string
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				a, err := workflow.ReadAssignment(ctx, tx, agent)
+				if err == nil {
+					prompt = a.Profile.GetPrompt()
+				}
+				return err
+			})
+			return prompt
+		}
+		renew := func(agent string) {
+			t.Helper()
+			f.write(func(ctx context.Context, tx *store.Tx) error { return f.service.RenewProfiles(ctx, tx, agent) })
+		}
+		f.save(lead, suggestion("one"), add("Rule one."))
+		f.save(globalAgent("lead"), suggestion("project"), add("Rule one."))
+		f.save(builder, suggestion("helper"), add("Rule one."))
+		if strings.Contains(told("own-lead"), "Rule one.") {
+			t.Fatal("The change reached the conversation that runs.")
+		}
+		for _, agent := range []string{"own-lead", "old-helper", "project-lead"} {
+			renew(agent)
+		}
+		for agent, want := range map[string]bool{"own-lead": true, "old-helper": false, "project-lead": false} {
+			if got := strings.Contains(told(agent), "Rule one."); got != want {
+				t.Errorf("The next conversation of %s has the change: %t, want %t.", agent, got, want)
+			}
+		}
+		if text := f.agent("new-helper", "own", "builder"); !strings.HasSuffix(text, "Rule one.") {
+			t.Errorf("An agent that starts after the new conversation got %q.", text)
+		}
+		is := func(ref *webv1.DefinitionRef, id string, version uint32) {
+			t.Helper()
+			c := f.change(ref, id)
+			if c.GetReceived() != min(version, 1) || version > 0 && (c.GetReceivers()[0].GetProjectId() != "own" || c.GetReceivers()[0].GetProfileVersion() != version) {
+				t.Fatalf("The change %s was received by %v, want version %d of one run.", id, c.GetReceivers(), version)
+			}
+		}
+		is(lead, "one", 0)
+		f.received("old-helper")
+		is(builder, "helper", 0)
+		f.received("own-lead")
+		f.received("new-helper")
+		is(lead, "one", 1)
+		is(builder, "helper", 1)
+		f.save(lead, suggestion("two"), add("Rule two."))
+		renew("own-lead")
+		is(lead, "one", 1)
+		f.received("own-lead")
+		is(lead, "one", 2)
+		is(lead, "two", 2)
 	})
 }

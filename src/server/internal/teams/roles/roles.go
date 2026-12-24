@@ -37,6 +37,11 @@ type Instructions struct {
 	SHA256 [sha256.Size]byte
 }
 
+// PromptOnly returns instructions that hold the prompt of a profile and nothing else.
+func PromptOnly(role webv1.AgentRole, prompt string) Instructions {
+	return Instructions{Role: role, Text: prompt, SHA256: sha256.Sum256([]byte(prompt))}
+}
+
 // Hash returns a copy of the SHA-256 for StartAgent.instructions_sha256.
 func (i Instructions) Hash() []byte {
 	return append([]byte(nil), i.SHA256[:]...)

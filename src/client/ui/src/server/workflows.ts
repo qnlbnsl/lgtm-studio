@@ -163,6 +163,10 @@ export async function writeDefinitionFiles(ref: Ref, version: number, { filesSha
 export const listSuggestedChanges = (repositoryId: string): Promise<SuggestedChange[]> =>
   read((scope, options) => scope.clients.workflows.listSuggestedChanges({ repositoryId }, options)).then((r) => r.changes);
 
+/** One change of the list, with its receivers from the offset. */
+export const readSuggestedChange = (one: SuggestedChange, receiverOffset: number): Promise<SuggestedChange | undefined> =>
+  read((scope, options) => scope.clients.workflows.listSuggestedChanges({ ref: one.ref, change: one.change, receiverOffset }, options)).then((r) => r.changes[0]);
+
 /** What a decision is about. An approval and a rejection name what the page showed of the version. */
 export type Decided = Pick<DefinitionVersion, 'version' | 'runningAgents'> & Partial<Pick<DefinitionVersion, 'replaces'>>;
 

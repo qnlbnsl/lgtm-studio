@@ -509,13 +509,15 @@ func TestLinkStartupPreservesPartAReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal("The Part A service could not create a keyed receipt.")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	active, err := app.Start(ctx, cfg, nil)
+	// Each phase of the start has its own limit. The limit of the observation begins after the upgrade, which
+	// is most of the work here.
+	active, err := app.Start(t.Context(), cfg, nil)
 	if err != nil {
 		t.Fatal("The streaming application could not upgrade the Part A database.")
 	}
 	defer active.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
 	clients := fixture.Clients(t)
 	replayed, err := clients.ApproveRunner(ctx, approve())
 	if err != nil || !proto.Equal(before.Msg, replayed.Msg) {

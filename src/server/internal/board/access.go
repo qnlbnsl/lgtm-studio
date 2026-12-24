@@ -10,10 +10,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// SetEffectiveLevel installs the reader of the level that judges an agent's requests now. Call it
-// once, before the server serves. Without it, the harness alone refuses an edit.
-func (b *Board) SetEffectiveLevel(read func(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error)) {
-	b.effectiveLevel = read
+// levelReader reads a permission level of an agent.
+type levelReader func(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error)
+
+// SetLevels installs the readers of the level that judges an agent's requests now, and of the highest
+// level that its session can have. Call it once, before the server serves. Without them, the harness
+// alone refuses an edit.
+func (b *Board) SetLevels(effective, highest levelReader) {
+	b.effectiveLevel, b.highestLevel = effective, highest
 }
 
 // CheckTaskAccess refuses a task for a worker of a level that cannot do what the task requires. It
@@ -28,9 +32,16 @@ func CheckTaskAccess(ctx context.Context, tx *store.Tx, taskID string, level web
 }
 
 func (t taskRow) access(level webv1.PermissionLevel) error {
+	if t.ReadOnlyBoundary {
+		if level == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			return nil
+		}
+		return invalid("Task " + t.label() + " only reads, and the worker's permission level lets it change files. " +
+			"The lead starts a worker for the task with start_worker.")
+	}
 	edits := t.Kind == linkv1.TaskKind_TASK_KIND_BUILD || t.Kind == linkv1.TaskKind_TASK_KIND_TESTS ||
 		t.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && len(t.Files) > 0
-	if !edits || t.ReadOnlyBoundary || level != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+	if !edits || level != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 		return nil
 	}
 	target := "files of the project"
@@ -49,7 +60,12 @@ func (b *Board) checkAccess(ctx context.Context, tx *store.Tx, task taskRow, wor
 	if b.effectiveLevel == nil {
 		return nil
 	}
-	level, err := b.effectiveLevel(ctx, tx, workerID)
+	read := b.effectiveLevel
+	if task.ReadOnlyBoundary {
+		// A raise that waits, or a lowering that the session does not have yet, still lets it write.
+		read = b.highestLevel
+	}
+	level, err := read(ctx, tx, workerID)
 	if err != nil {
 		return err
 	}

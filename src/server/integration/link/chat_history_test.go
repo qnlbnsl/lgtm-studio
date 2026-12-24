@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,7 +61,36 @@ func TestGlobalChatHistory(t *testing.T) {
 			}
 			const questionA = "How does Studio remember my preferences?"
 			const questionB = "Which runners can run a test?"
-			first, second := open(questionA), open(questionB)
+			// Each chat is told the prompt of its profile, and keeps it when the owner saves another.
+			flows := lgtmv1connect.NewWorkflowServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+			profile := &webv1.DefinitionRef{Kind: webv1.DefinitionKind_DEFINITION_KIND_AGENT, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_GLOBAL, Id: "global-chat"}
+			shipped, err := flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: profile, Draft: true}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			const ownPrompt = "Answer every question in one line."
+			told := func(chat *webv1.Chat, after int, prompt string) {
+				t.Helper()
+				id, start := m.latestStart(t, chat.GetAgentId(), after)
+				want, err := json.Marshal(prompt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				opening := string(sprintSevenOpening(t, readSprintSixJournal(t, m.chatJournal(id, start))).Params)
+				if !strings.Contains(opening, string(want)) || strings.Contains(opening, ownPrompt) != (prompt == ownPrompt) {
+					t.Fatalf("The harness was not told %q: %s", prompt, opening)
+				}
+			}
+			first := open(questionA)
+			told(first, 0, shipped.Msg.GetProfile().GetPrompt())
+			mine := shipped.Msg.GetProfile()
+			firstPrompt := mine.GetPrompt()
+			mine.Prompt = ownPrompt
+			if _, err := flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{Ref: profile, Base: shipped.Msg.GetBase(), BaseSha256: shipped.Msg.GetBaseSha256(), Definition: &webv1.SaveDefinitionRequest_Profile{Profile: mine}})); err != nil {
+				t.Fatal(err)
+			}
+			second := open(questionB)
+			told(second, 0, ownPrompt)
 			if first.AgentId == second.AgentId {
 				t.Fatal("Two global chats share an agent.")
 			}
@@ -86,6 +116,10 @@ func TestGlobalChatHistory(t *testing.T) {
 			if !hasText(a, questionA) || !hasText(b, questionB) || hasText(a, questionB) || hasText(b, questionA) {
 				t.Fatal("The server lost or mixed messages between global chats.")
 			}
+			count := m.startCount()
+			f.resume(t, first.AgentId)
+			f.idle(t, first.AgentId, "the chat to open its session again")
+			told(first, count, firstPrompt)
 		})
 	}
 }

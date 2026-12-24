@@ -30,6 +30,8 @@ They also describe how to check that an agent can finish the work it receives.
 
 ## Stabilize Studio after importing its repository
 
+- **[Candidate installation](candidate.md)** (agreed, 2026-12-22). Studio can test a changed checkout in a separate installation while keeping the task.
+
 On 2026-12-18, the owner chose to use Studio to review its own backlog after import.
 Check the [open issues](issues.md) against the development branch.
 Link duplicates and record evidence for verified fixes in the [closed register](issues-closed.md).
@@ -2454,13 +2456,22 @@ Every other change of a repository's profile or workflow follows the same rule, 
 Such a save writes its files at once, because the owner asked for it there.
 
 A run keeps the profiles with which it began, for its later agents and for every resume.
-A repository agent keeps its profile for as long as its repository is in Studio, so a change reaches only the agent of a repository that is added later.
+The run of a repository agent lasts for as long as its repository is in Studio.
+A new conversation of the repository agent therefore takes the newest version of its profile, and so does each agent that it starts from then on.
+A repository agent that is resumed keeps the version of its conversation.
 Withdraw and the return to an earlier version are new versions too.
 The Approved list names every suggestion that a profile got, its state, and the runs and chats that received it.
-A run counts when an agent opened its session with the changed profile, and it counts once.
+A run counts when an agent opened its session with instructions that have the text of the suggestion, and it counts once.
+Every one of these runs and chats can be read, also after a withdrawal.
+An ordinary edit that takes the text out ends the change, and later runs do not count for it.
+A withdrawal is refused while the text is still in the instructions.
+The owner can also carry out a suggestion by only taking text out.
+Such a change counts as present while that text is absent, and its withdrawal brings the text back.
+A suggestion and a withdrawal change the instructions and nothing else, and other white space is no change.
+A tool or a permission changes by an ordinary edit.
 The version keeps the suggestion, the identifiers of its reports, the version it is based on and the profile before the change.
 It stays in force when a report is deleted or when recording is switched off, because it is the owner's own text.
-The profiles of the global chat, of the chat that proposes starter files and of the Architecture agent take no suggestion, because no start of theirs carries the text.
+Each new global chat, each chat that proposes starter files and each Architecture agent gets the prompt of its profile too, and keeps it for as long as it lasts.
 
 The built-in review runs locally.
 The owner can also choose a model review machine in Settings under Session reports.

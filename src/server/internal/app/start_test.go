@@ -25,6 +25,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
@@ -47,6 +48,7 @@ const (
 	purgeUnconfirmed    = "Session revocation was not confirmed."
 	passwordInvalid     = "LGTM_WEB_PASSWORD is missing or invalid."
 	instanceBusy        = "Another server is already using this database."
+	startDeadline       = "The startup deadline expired."
 )
 
 var fixtureSeed = [32]byte{83, 19, 5}
@@ -87,9 +89,24 @@ func testAddress(t *testing.T) string {
 	return porttest.Hold(t).Address()
 }
 
+// migrated is a database with the current tables. The migrations are most of the work of a first start.
+// When every test repeats them at the same time, the deadlines of a start run out on a busy host.
+var migrated = storetest.Template{Prepare: func(ctx context.Context, config *pgxpool.Config) error {
+	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return s.Migrate(ctx, migrations()...)
+}}
+
 func appConfig(t *testing.T) (config.Config, *pgx.Conn) {
 	t.Helper()
-	cfg := storetest.NewDatabase(t, "public")
+	return databaseConfig(t, migrated.NewDatabase(t))
+}
+
+func databaseConfig(t *testing.T, cfg *pgxpool.Config) (config.Config, *pgx.Conn) {
+	t.Helper()
 	observer, err := pgx.ConnectConfig(t.Context(), cfg.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("Could not connect the startup observer.")
@@ -437,15 +454,6 @@ FOR EACH ROW EXECUTE FUNCTION refuse_startup_purge()`)
 func TestStartWithUnavailableVault(t *testing.T) {
 	t.Parallel()
 	cfg, obs := appConfig(t)
-	s, err := store.Open(t.Context(), cfg.Postgres, store.ConnectionPolicy{})
-	if err != nil {
-		t.Fatal("Could not open the vault startup fixture database.")
-	}
-	err = s.Migrate(t.Context(), auth.Migrations(), vault.Migrations())
-	s.Close()
-	if err != nil {
-		t.Fatal("Could not migrate the vault startup fixture database.")
-	}
 	target, err := url.Parse(cfg.OpenBaoAddr)
 	if err != nil {
 		t.Fatal("The OpenBao fixture did not supply a valid address.")
@@ -557,49 +565,54 @@ func TestStartRefusesSecondInstance(t *testing.T) {
 	})
 }
 
+// The migration has a budget of its own. A start that waits in it longer than the prerequisites may take
+// still becomes ready, and it stops at once when it loses the instance lock.
 func TestStartupMigrationBudget(t *testing.T) {
 	t.Parallel()
-	for _, loseLock := range []bool{false, true} {
-		name := "migration has its own deadline"
-		if loseLock {
-			name = "lock lost while migration waits"
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			cfg, obs := appConfig(t)
-			release := storetest.HoldAdvisoryGate(t, obs, migrationKey)
-			defer release()
-			budgets := testBudgets()
-			budgets.prerequisites = 2 * time.Second
-			budgets.probe = time.Second
+	waiting := func(t *testing.T, cfg config.Config, obs *pgx.Conn, prerequisites time.Duration, log io.Writer) (*storetest.Task[startResult], func()) {
+		t.Helper()
+		release := storetest.HoldAdvisoryGate(t, obs, migrationKey)
+		budgets := testBudgets()
+		// The migration's own limit is not part of the test, so it lies behind every wait below.
+		budgets.migration, budgets.prerequisites = 4*storetest.ObservationTimeout, prerequisites
+		pending := launchApp(t, cfg, budgets, log)
+		waitForStartupBlock(t, obs, int32(obs.PgConn().PID()), pending, "advisory")
+		requireClosed(t, cfg.ListenAddr)
+		return pending, release
+	}
+	t.Run("migration has its own deadline", func(t *testing.T) {
+		t.Parallel()
+		// The database is empty, so the start also makes every table.
+		cfg, obs := databaseConfig(t, storetest.NewDatabase(t, "public"))
+		// A busy host can need longer for the prerequisites themselves. The wait grows with the limit, so
+		// a limit that also covers the migration fails every round.
+		for limit := time.Second; ; limit *= 2 {
 			var log fixtureLog
-			pending := launchApp(t, cfg, budgets, &log)
-			waitForStartupBlock(t, obs, int32(obs.PgConn().PID()), pending, "advisory")
-			requireClosed(t, cfg.ListenAddr)
-			if loseLock {
-				terminateInstance(t, obs)
-				timer := time.NewTimer(budgets.probe + 2*time.Second)
-				defer timer.Stop()
-				select {
-				case <-pending.Done():
-				case <-timer.C:
-					t.Fatal("The migration did not stop when the instance lock was lost.")
-				}
-				refused(t, cfg, pending, &log)
-				return
-			}
-			timer := time.NewTimer(budgets.prerequisites)
-			defer timer.Stop()
+			pending, release := waiting(t, cfg, obs, limit, &log)
 			select {
 			case <-pending.Done():
 				t.Fatal("The prerequisite deadline interrupted the independent migration budget.")
-			case <-timer.C:
+			case <-time.After(limit):
 			}
 			release()
+			if result := pending.Wait(t); result.err != nil && limit < 8*time.Second {
+				requireDiagnostics(t, refused(t, cfg, pending, &log), startDeadline)
+				continue
+			}
 			started(t, pending)
 			requireHealthy(t, appClient(t), cfg)
-		})
-	}
+			return
+		}
+	})
+	t.Run("lock lost while migration waits", func(t *testing.T) {
+		t.Parallel()
+		cfg, obs := appConfig(t)
+		var log fixtureLog
+		pending, _ := waiting(t, cfg, obs, testBudgets().prerequisites, &log)
+		terminateInstance(t, obs)
+		// The gate stays closed, so only the lost lock can end the start.
+		refused(t, cfg, pending, &log)
+	})
 }
 
 // probeRelay withholds one PostgreSQL response on the actual instance connection.

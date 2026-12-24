@@ -536,6 +536,13 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if errors.Is(err, modelpolicy.ErrReviewChanged) {
 				err = errWorkerReviewChanged
 			}
+			var commit string
+			if err == nil {
+				commit, err = modelpolicy.GrantedCommit(ctx, tx, request.UserModelGrantID)
+			}
+			if commit != "" {
+				request.StartPoint = commit
+			}
 		} else {
 			resolution, err = s.modelPolicy.ResolveInTx(ctx, tx, r)
 		}
@@ -1253,17 +1260,22 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 	// Recheck at both launches. The owner can change the worker setting
 	// between starting a team and handing out its build tasks.
 	importWrite := importing && (request.Role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD || request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER)
-	if importWrite && request.ReadOnlyBoundary && request.TaskID == "" {
-		scout, err := request.scoutingBoundary()
-		if err != nil {
-			return unset, err
+	var scout bool
+	var err error
+	if request.TaskID != "" {
+		// The saved task says whether it may only read. Only a read-only worker holds such a task.
+		err = tx.QueryRow(ctx, "SELECT coalesce((SELECT read_only_boundary FROM tasks WHERE id = $1), false)", request.TaskID).Scan(&scout)
+	} else if importWrite {
+		scout, err = request.scoutingBoundary()
+	}
+	if err != nil {
+		return unset, err
+	}
+	if scout {
+		if requested > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			return unset, errWorkerLevelTooHigh
 		}
-		if scout {
-			if requested > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-				return unset, errWorkerLevelTooHigh
-			}
-			return webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, nil
-		}
+		return webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, nil
 	}
 	if requested != unset && !implementation && !importWrite {
 		return requested, nil

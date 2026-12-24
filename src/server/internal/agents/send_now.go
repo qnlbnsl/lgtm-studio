@@ -72,7 +72,7 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 			return false, err
 		}
 		if !ok {
-			if _, _, err := settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
+			if _, _, err := giveUpMessage(ctx, tx, agentID, startID, item, false, undeliveredReplaced); err != nil {
 				return false, err
 			}
 			return s.releaseWaiting(ctx, tx, agentID, startID, ended, usageDecided)
@@ -87,7 +87,7 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 			if err = s.refuseQueuedWake(ctx, tx, agentID, item); err != nil {
 				return false, err
 			}
-			if _, _, err = settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
+			if _, _, err = giveUpMessage(ctx, tx, agentID, startID, item, false, undeliveredReplaced); err != nil {
 				return false, err
 			}
 			return s.releaseWaiting(ctx, tx, agentID, startID, ended, usageDecided)

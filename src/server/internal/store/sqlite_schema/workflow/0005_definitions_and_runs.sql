@@ -93,9 +93,19 @@ CREATE TABLE workflow_run_agents (
     profile_repository_id TEXT NOT NULL,
     profile_version INT NOT NULL,
     body BLOB NOT NULL,
-    -- When an agent of this place first opened a session with the profile.
-    received_at TEXT,
     PRIMARY KEY (run_id, place)
+) STRICT;
+
+-- When an agent of a run first opened a session with a version of a profile. The run of a repository's
+-- own agent takes new versions, so it can have received several.
+CREATE TABLE workflow_run_receipts (
+    run_id TEXT NOT NULL REFERENCES workflow_runs (id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL,
+    profile_scope TEXT NOT NULL,
+    profile_repository_id TEXT NOT NULL,
+    profile_version INT NOT NULL,
+    received_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, profile_id, profile_scope, profile_repository_id, profile_version)
 ) STRICT;
 
 -- The one current assignment of an agent. An agent outside a run has a profile and no place.

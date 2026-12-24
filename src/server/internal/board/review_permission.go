@@ -22,6 +22,8 @@ import (
 
 var errRevisionUnknown = invalid("LGTM Studio does not know the commit of the reviewed work, so the owner cannot allow a reviewer of the author's vendor for it.")
 
+var errLeadHeadUnknown = invalid("The runner could not read the head of your checkout, so the owner cannot allow a reviewer for this round. Ask again.")
+
 // workVersion is a digest of the values that make up one version of a review's work.
 func workVersion(values ...any) (string, error) {
 	data, err := json.Marshal(values)
@@ -129,6 +131,16 @@ func (b *Board) AskReview(ctx context.Context, tx *store.Tx, agentID, projectID 
 		// Only the lead that can start the reviewer asks for it.
 		if err := b.CheckStartTask(ctx, tx, agentID, ask.Task, "reviewer"); err != nil {
 			return nil, err
+		}
+		review, _, err := readTask(ctx, tx, "", ask.Task)
+		if err != nil {
+			return nil, err
+		}
+		if review.SubjectID == nil {
+			// The reviewer of a round reads the lead's branch, so the permission holds its head.
+			if ask.Commit = req.GetHeadCommit(); !commitForm.MatchString(ask.Commit) {
+				return nil, errLeadHeadUnknown
+			}
 		}
 	}
 	work, err := b.askedWork(ctx, tx, ask)

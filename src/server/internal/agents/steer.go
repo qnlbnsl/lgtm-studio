@@ -314,7 +314,13 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 	}
-	turn, found, err := settleWaitingMessage(ctx, tx, report.AgentId, report.StartId, item, delivery, delivery == "steered")
+	var turn int64
+	var found bool
+	if delivery == "not_delivered" {
+		turn, found, err = giveUpMessage(ctx, tx, report.AgentId, report.StartId, item, false, undeliveredUnconfirmed)
+	} else {
+		turn, found, err = settleWaitingMessage(ctx, tx, report.AgentId, report.StartId, item, delivery, delivery == "steered", 0)
+	}
 	if err == nil && !found && delivery == "steered" {
 		// The interactive program took a prompt of the keeper into a turn that runs, beside a tool
 		// result or with the prompt that opened the turn. The message belongs to that turn, which
@@ -326,7 +332,7 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 		// began its turn is the receipt: the ACP runner's written prompt, or the program's prompt
 		// hook that names the keeper's text while the keeper holds the owner's keys (Delivery
 		// receipt, rule 5).
-		return settleOwnTurnMessage(ctx, tx, report.AgentId, report.StartId, item, delivery)
+		return settleOwnTurnMessage(ctx, tx, report.AgentId, report.StartId, item, delivery, 0)
 	}
 	if err != nil || !found {
 		return err
@@ -355,10 +361,9 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 }
 
 // messageSendLimit is how many prompts the server queues for one message (issue 1999 and finding 7
-// of the review of x8). Each dispatch of a waiting message counts one send, as does each copy that
-// an automatic resume carries or queues again as a notice. A prompt that the interactive keeper
-// withholds after the last send, and a message that an automatic resume would send once more, is
-// not delivered.
+// of the review of x8). Each dispatch of a waiting message counts one send, but a restart that cuts it
+// off gives the send back. A prompt that the interactive keeper withholds after the last send, and a
+// message that would go out once more after a crash, is not delivered.
 const messageSendLimit = 3
 
 // keepWithheldPrompt keeps a prompt that the interactive keeper withheld waiting: the program gave
@@ -393,6 +398,10 @@ FROM agents a
 WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched AND w.sends < $5
     AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive, messageSendLimit)
 	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	// The messages that travelled in the withheld opening wait again too.
+	if err := settleOpenedWith(ctx, tx, agentID, startID, item, false); err != nil {
 		return false, err
 	}
 	if lead.activeTurn != nil && *lead.activeTurn == item {
@@ -440,7 +449,7 @@ func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID strin
 		return err
 	}
 	item := target.turn
-	turn, found, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, item, "not_delivered", true)
+	turn, found, err := giveUpMessage(ctx, tx, target.agentID, target.startID, item, true, undeliveredUnconfirmed)
 	if err != nil || !found {
 		return err
 	}
@@ -456,9 +465,24 @@ func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID strin
 	return s.continueAfterTurn(ctx, tx, target.agentID, target.startID, item, lead.holdsFolder)
 }
 
+// The reasons for which the server gives a message up. The thread shows them at the message.
+const (
+	undeliveredStopped     = webv1.MessageUndeliveredReason_MESSAGE_UNDELIVERED_REASON_AGENT_STOPPED
+	undeliveredSendLimit   = webv1.MessageUndeliveredReason_MESSAGE_UNDELIVERED_REASON_SEND_LIMIT
+	undeliveredReplaced    = webv1.MessageUndeliveredReason_MESSAGE_UNDELIVERED_REASON_REPLACED
+	undeliveredRefused     = webv1.MessageUndeliveredReason_MESSAGE_UNDELIVERED_REASON_MACHINE_REFUSED
+	undeliveredUnconfirmed = webv1.MessageUndeliveredReason_MESSAGE_UNDELIVERED_REASON_UNCONFIRMED
+	undeliveredRemoved     = webv1.MessageUndeliveredReason_MESSAGE_UNDELIVERED_REASON_MACHINE_REMOVED
+)
+
+// giveUpMessage settles one waiting message as not delivered.
+func giveUpMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, steerOnly bool, why webv1.MessageUndeliveredReason) (int64, bool, error) {
+	return settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", steerOnly, why)
+}
+
 // settleWaitingMessage ends the wait of one message, saves its delivery and returns its turn.
 // It reports false when the message no longer waits.
-func settleWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string, steerOnly bool) (int64, bool, error) {
+func settleWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string, steerOnly bool, why webv1.MessageUndeliveredReason) (int64, bool, error) {
 	tag, err := tx.Exec(ctx, `
 DELETE FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND start_id = $3
     AND (NOT $4 OR NOT dispatched)`, agentID, item, startID, steerOnly)
@@ -470,9 +494,9 @@ DELETE FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND start_i
 WITH next AS (
     UPDATE agents SET thread_revision = thread_revision + 1 WHERE id = $1 RETURNING thread_revision
 )
-UPDATE thread_items SET delivery = $3, revision = next.thread_revision
+UPDATE thread_items SET delivery = $3, undelivered_reason = $4, revision = next.thread_revision
 FROM next WHERE agent_id = $1 AND number = $2
-RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
+RETURNING turn, revision`, agentID, item, delivery, why).Scan(&turn, &revision)
 	if err != nil {
 		return 0, false, err
 	}
@@ -480,6 +504,9 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 		if err := recordUndeliveredPost(ctx, tx, agentID, item); err != nil {
 			return 0, false, err
 		}
+	}
+	if err := settleOpenedWith(ctx, tx, agentID, startID, item, delivery != "not_delivered"); err != nil {
+		return 0, false, err
 	}
 	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
 }
@@ -489,7 +516,7 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 // 5), or not_delivered when its Prompt failed. Only a message of the start that reports, that the
 // server supplied and not the owner typed in the terminal, and whose delivery is still unresolved
 // changes, so a late or repeated report never changes a settled message or the thread's revision.
-func settleOwnTurnMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string) error {
+func settleOwnTurnMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string, why webv1.MessageUndeliveredReason) error {
 	var revision int64
 	err := tx.QueryRow(ctx, `
 WITH next AS (
@@ -499,9 +526,9 @@ WITH next AS (
             AND turn = number AND terminal_turn_id IS NULL AND coalesce(delivery, 'sent') = 'sent')
     RETURNING thread_revision
 )
-UPDATE thread_items SET delivery = $4, revision = next.thread_revision
+UPDATE thread_items SET delivery = $4, undelivered_reason = $5, revision = next.thread_revision
 FROM next WHERE agent_id = $1 AND number = $2
-RETURNING revision`, agentID, item, startID, delivery).Scan(&revision)
+RETURNING revision`, agentID, item, startID, delivery, why).Scan(&revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -512,6 +539,9 @@ RETURNING revision`, agentID, item, startID, delivery).Scan(&revision)
 		if err := recordUndeliveredPost(ctx, tx, agentID, item); err != nil {
 			return err
 		}
+	}
+	if err := settleOpenedWith(ctx, tx, agentID, startID, item, delivery != "not_delivered"); err != nil {
+		return err
 	}
 	return recordThreadItemChange(ctx, tx, agentID, item, revision)
 }
@@ -559,43 +589,27 @@ RETURNING turn, revision`, agentID, item, running).Scan(&turn, &revision)
 	if err != nil {
 		return 0, false, err
 	}
+	if err := settleOpenedWith(ctx, tx, agentID, startID, item, true); err != nil {
+		return 0, false, err
+	}
 	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
 }
 
-// withholdWaitingMessages marks every message of an agent that still waits as not delivered and
-// adds its note. An agent that ended will never receive such a message: after a runner restart
-// the old agent supervisor may have died before it wrote it, and no MessageDelivered follows. An agent that
-// is marked to resume by itself keeps its waiting messages instead, because its automatic resume
-// sends them again: settleLeadState leaves them, and only a refused automatic resume withholds
-// them here.
-func withholdWaitingMessages(ctx context.Context, tx *store.Tx, agentID string) error {
-	rows, err := tx.Query(ctx, "SELECT item, start_id FROM agent_waiting_messages WHERE agent_id = $1 ORDER BY item", agentID)
-	if err != nil {
-		return err
-	}
-	type waitingMessage struct {
-		Item    int64
-		StartID string
-	}
-	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[waitingMessage])
-	if err != nil {
-		return err
-	}
-	for _, message := range waiting {
-		turn, found, err := settleWaitingMessage(ctx, tx, agentID, message.StartID, message.Item, "not_delivered", false)
-		if err != nil {
-			return err
-		}
-		if !found {
-			continue
-		}
-		if err := appendLeadNote(ctx, tx, agentID, turn,
-			webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED, link.UseFeedRefresh(ctx)); err != nil {
-			return err
-		}
-	}
-	return nil
+// withholdWaitingMessages marks the messages of an agent that still wait as not delivered and adds
+// their notes. An agent that is marked to resume by itself keeps every message, because its automatic
+// resume sends them again: settleLeadState leaves them, and only a refused automatic resume comes here.
+//
+// The owner's messages stay while a Resume can deliver them: when the agent failed, and when its start never
+// ran, whatever ended it. A stop of an agent that ran gives them up.
+func withholdWaitingMessages(ctx context.Context, tx *store.Tx, agentID string, stopped bool) error {
+	return withholdWaiting(ctx, tx, agentID, undeliveredStopped, `NOT EXISTS (
+    SELECT FROM agents a JOIN thread_items t ON t.agent_id = a.id AND t.number = w.item
+    WHERE a.id = w.agent_id AND `+ownersOwnMessage+`
+        AND (NOT $2 OR a.start_id IS NOT NULL AND a.run_id IS NULL AND a.started_at IS NULL))`, stopped)
 }
+
+// ownersOwnMessage selects the items t that the owner wrote in the agent's own thread.
+const ownersOwnMessage = `t.origin = 'owner' AND t.post_id IS NULL`
 
 // continueAfterTurn selects a waiting message for the next turn, giving Send now priority.
 func (s *Service) continueAfterTurn(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64, held bool) error {

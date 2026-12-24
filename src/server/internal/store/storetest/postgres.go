@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +24,52 @@ var schemaName = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 // NewDatabase copies the disposable maintenance connection into a new database.
 // The caller registers application connection cleanup after NewDatabase returns.
 func NewDatabase(t testing.TB, schema string) *pgxpool.Config {
+	t.Helper()
+	return newDatabase(t, schema, func(context.Context, *pgx.Conn, *pgxpool.Config) (string, error) { return "template0", nil })
+}
+
+// Template is a database that a test process prepares once. Each test gets a copy, so the tests that run
+// side by side do not each repeat the preparation. The disposable server keeps the template until it ends.
+type Template struct {
+	// Prepare makes the contents. It closes its connections before it returns.
+	Prepare func(context.Context, *pgxpool.Config) error
+
+	mu   sync.Mutex
+	name string
+}
+
+// NewDatabase is the package's NewDatabase with the template's contents, in the public schema.
+func (p *Template) NewDatabase(t testing.TB) *pgxpool.Config {
+	t.Helper()
+	return newDatabase(t, "public", p.prepared)
+}
+
+// prepared returns the template's name, and makes it for the first test.
+func (p *Template) prepared(ctx context.Context, conn *pgx.Conn, config *pgxpool.Config) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.name != "" {
+		return p.name, nil
+	}
+	name := "lgtm_template_" + strings.ToLower(rand.Text())
+	quoted := pgx.Identifier{name}.Sanitize()
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+quoted+" TEMPLATE template0"); err != nil {
+		return "", err
+	}
+	config = config.Copy()
+	config.ConnConfig.Database = name
+	if err := p.Prepare(ctx, config); err != nil {
+		return "", err
+	}
+	// A copy needs a template without sessions.
+	if _, err := conn.Exec(ctx, "ALTER DATABASE "+quoted+" ALLOW_CONNECTIONS false"); err != nil {
+		return "", err
+	}
+	p.name = name
+	return name, nil
+}
+
+func newDatabase(t testing.TB, schema string, template func(context.Context, *pgx.Conn, *pgxpool.Config) (string, error)) *pgxpool.Config {
 	t.Helper()
 	SkipWithoutDatabase(t)
 	setting := os.Getenv("LGTM_TEST_POSTGRES")
@@ -58,9 +105,13 @@ func NewDatabase(t testing.TB, schema string) *pgxpool.Config {
 	// are gone. Cleanup never has to compete for a new connection.
 	t.Cleanup(func() { closeConnection(conn) })
 
+	source, err := template(ctx, conn, config)
+	if err != nil {
+		t.Fatalf("The PostgreSQL fixture template could not be prepared: %v", err)
+	}
 	database := "lgtm_test_" + strings.ToLower(rand.Text())
 	quotedDatabase := pgx.Identifier{database}.Sanitize()
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+quotedDatabase+" TEMPLATE template0"); err != nil {
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+quotedDatabase+" TEMPLATE "+pgx.Identifier{source}.Sanitize()); err != nil {
 		t.Fatalf("The PostgreSQL fixture database could not be created (%s).", fixtureFailure(ctx, err))
 	}
 	t.Cleanup(func() { dropDatabase(t, conn, quotedDatabase) })

@@ -3044,7 +3044,7 @@ export enum AgentReportReason {
 
   /**
    * The account that the harness is signed in with differs from the start's account_id, or could
-   * not be verified.
+   * not be verified, or the start's sign-in changed after the server selected it.
    *
    * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_CHANGED = 17;
    */

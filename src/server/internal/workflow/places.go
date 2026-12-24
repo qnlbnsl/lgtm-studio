@@ -80,9 +80,14 @@ func (p *StartedPlace) checkReads() error {
 		", so its agent gets no folder with the repository's files. The owner can add the permission to the profile.")
 }
 
+// sharesCheckout reports whether the agents of the place work in the checkout of their lead.
+func (p *StartedPlace) sharesCheckout() bool {
+	return p.Folder == webv1.AgentFolder_AGENT_FOLDER_LEAD || p.Folder == webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY
+}
+
 // unreadable returns why no agent starts at a place that shares its lead's checkout, or an empty text.
 func (p *StartedPlace) unreadable() string {
-	if p.Profile == nil || p.reads() || p.Folder != webv1.AgentFolder_AGENT_FOLDER_LEAD && p.Folder != webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY {
+	if p.Profile == nil || p.reads() || !p.sharesCheckout() {
 		return ""
 	}
 	return "The workflow gives the agent " + p.ID + " its lead's checkout, and the profile " + p.Profile.GetName() + " lacks the permission " +

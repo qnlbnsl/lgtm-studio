@@ -163,7 +163,7 @@ func TestSQLiteArchitectureChatStart(t *testing.T) {
 	var agentID string
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, f.request(opening))
+		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, "repository", f.request(opening))
 		return err
 	}); err != nil {
 		t.Fatalf("The Architecture agent did not start without a web session: %v", err)
@@ -265,7 +265,7 @@ func TestSQLiteArchitectureChatSendAndStop(t *testing.T) {
 	var agentID string
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, f.request("Read the scan."))
+		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, "repository", f.request("Read the scan."))
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -508,7 +508,7 @@ func TestSQLiteArchitectureChatThroughLink(t *testing.T) {
 		t.Fatalf("An ordinary global chat did not reach the start gate, so the fixture is wrong: %v", err)
 	}
 	err = f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := f.service.StartArchitectureChat(ctx, tx, recordsID(t), f.request("Read the scan."))
+		_, err := f.service.StartArchitectureChat(ctx, tx, recordsID(t), "repository", f.request("Read the scan."))
 		return err
 	})
 	if errors.Is(err, link.ErrInvalidMessage) {
@@ -527,7 +527,7 @@ func TestSQLiteArchitectureChatWakesIdleAgent(t *testing.T) {
 	var agentID string
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		agentID, err = f.service.StartArchitectureChat(ctx, tx, recordsID(t), f.request("Read the scan."))
+		agentID, err = f.service.StartArchitectureChat(ctx, tx, recordsID(t), "repository", f.request("Read the scan."))
 		return err
 	}); err != nil {
 		t.Fatal(err)

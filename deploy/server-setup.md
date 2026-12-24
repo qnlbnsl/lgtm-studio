@@ -17,7 +17,7 @@ Connecting the desktop to this server does not move local history, keys or appro
 ## Check the host and the release
 
 Use a trusted Linux amd64 host with a local Docker Engine 28 or later and Docker Compose 5.5 or later.
-Use Bash, GNU core utilities, tar, gzip, awk, grep, curl, jq and flock.
+Use Bash, GNU core utilities, tar, gzip, awk, grep, curl, jq, flock, Python 3 and the `ip` command.
 Install missing prerequisites through your usual system administration process.
 The launcher never installs Docker or requests elevated privileges.
 Access to Docker grants extensive control over the host and access to the server password.

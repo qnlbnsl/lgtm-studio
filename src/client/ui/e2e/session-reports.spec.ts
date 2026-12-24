@@ -351,13 +351,27 @@ test('Recommendations open evidence and keep repository decisions separate on Ho
       const applied = list.locator('.rec-applied > article');
       const kept = server.places.get('1//test-writer')!;
       kept[0]!.profile!.prompt += ' Check shop before launch';
-      kept[0]!.received = [{ projectId: 'launch', runNumber: 2, name: 'Launch the shop', profileVersion: 1 }];
+      kept[0]!.received = [{ projectId: 'launch', runNumber: 2, name: 'Launch the shop', profileVersion: 1 },
+        ...Array.from({ length: 21 }, (_, i) => ({ projectId: 'older-' + i, runNumber: 1, name: 'Older project ' + i, profileVersion: 1 }))];
       await list.getByRole('button', { name: 'Pending', exact: true }).click();
       await list.getByRole('button', { name: 'Approved', exact: true }).click();
       await expect(applied).toContainText('Test writer');
       await expect(applied).toContainText('Active');
-      await applied.getByRole('button', { name: 'Received by 1 run or chat' }).click();
-      await expect(applied.getByRole('listitem')).toContainText('Run 2');
+      // Every run is reached, a page at a time.
+      const runs = applied.getByRole('listitem');
+      const reached = async () => {
+        await expect(runs).toHaveCount(20);
+        await expect(runs.first()).toContainText('Run 2');
+        await expect(applied.getByRole('button', { name: 'Previous' })).toHaveCount(0);
+        await applied.getByRole('button', { name: 'Next' }).click();
+        await expect(runs).toHaveCount(2);
+        await expect(runs.last()).toContainText('Older project 20');
+        await expect(applied.getByRole('button', { name: 'Next' })).toHaveCount(0);
+        await applied.getByRole('button', { name: 'Previous' }).click();
+        await expect(runs).toHaveCount(20);
+      };
+      await applied.getByRole('button', { name: 'Received by 22 runs or chats' }).click();
+      await reached();
       await expect(applied.getByRole('link', { name: 'Launch the shop' })).toHaveAttribute('href', /#\/p\/launch\/status$/);
       await info.attach('applied', { body: await page.screenshot(), contentType: 'image/png' });
 
@@ -375,7 +389,18 @@ test('Recommendations open evidence and keep repository decisions separate on Ho
       await expect(list.getByText('Saved as version 3', { exact: true })).toBeVisible();
       await expect(applied).toContainText('Ended');
       await expect(applied.getByRole('button', { name: 'Withdraw' })).toHaveCount(0);
+      await applied.getByRole('button', { name: 'Received by 22 runs or chats' }).click();
+      await reached();
       expect(server.saves.at(-1)).toMatchObject({ baseVersion: 2, cause: { case: 'withdraws', value: { version: 1 } } });
+
+      // Applying a suggestion keeps every byte of the earlier text, also the spaces at its end.
+      kept.push({ version: 9, savedAt: Date.now(), profile: { ...first, prompt: 'Be brief.  ' } });
+      server.places.set('1//test-writer', kept);
+      await list.getByRole('button', { name: 'Apply to agents' }).click();
+      await list.locator('article').getByLabel('Repository', { exact: true }).selectOption('');
+      await list.getByLabel('Agent', { exact: true }).selectOption('test-writer');
+      await expect(prompt).toHaveValue('Be brief.  \n\nCheck shop before launch');
+      await list.getByRole('button', { name: 'Cancel' }).click();
       await list.getByRole('button', { name: 'Start work' }).click();
       await expect(list.locator('textarea')).toHaveValue(/implement/);
       expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

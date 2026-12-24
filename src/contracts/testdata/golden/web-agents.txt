@@ -144,6 +144,7 @@ message lgtm.v1.ThreadItem
   19 continuation_validation lgtm.v1.ModelContinuationValidation
   20 answered_request_id string optional
   21 turn_opened_at google.protobuf.Timestamp
+  180 undelivered_reason lgtm.v1.MessageUndeliveredReason
   reserved 17-17
   reserved model_override_grant
 message lgtm.v1.PhaseSteps

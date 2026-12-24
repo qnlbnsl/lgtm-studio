@@ -471,7 +471,9 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_AskOwner:
 		// The server checks whether this agent may ask the owner.
-		request.Tool = call.GetTool()
+		ask := proto.CloneOf(tool.AskOwner)
+		observeReviewAsk(ctx, folder, ask)
+		request.Tool = &linkv1.CallToolRequest_AskOwner{AskOwner: ask}
 	case *linkv1.CallToolRequest_RequestPersonalFile:
 		// The server asks the owner; the runner copies the file after "Allow once" (sprint J).
 		request.Tool = tool
@@ -525,6 +527,19 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 		finish.FilesChanged = files
 	}
 	return nil
+}
+
+// observeReviewAsk names the head of the lead's checkout in its question for a reviewer of the
+// author's vendor. Uncommitted changes do not matter: the reviewer of a round never sees them.
+func observeReviewAsk(ctx context.Context, folder string, ask *linkv1.AskOwnerRequest) {
+	ask.HeadCommit = nil
+	git := findWorktreeGit()
+	if !ask.GetSameVendorReview() || folder == "" || git == "" {
+		return
+	}
+	if head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil && fullCommitName(head) {
+		ask.HeadCommit = &head
+	}
 }
 
 // finishHead returns the commit at the head of the worker's checkout, and whether the checkout holds

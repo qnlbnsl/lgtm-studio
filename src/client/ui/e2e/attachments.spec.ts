@@ -7,7 +7,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
-  AgentRole, AgentService, AgentState, AttachmentKind, ThreadItemKind, type AgentSchema, type AttachmentSchema,
+  AgentRole, AgentService, AgentState, AttachmentKind, MessageDelivery, MessageOrigin, MessageUndeliveredReason, ThreadItemKind, ThreadNoteKind, type AgentSchema, type AttachmentSchema,
   type ThreadItemSchema,
 } from '@lgtm/api/agents';
 import { AttachmentService } from '@lgtm/api/attachments';
@@ -254,6 +254,36 @@ filesTest('the thread shows pictures and files, reads a picture when it comes in
   const [tab] = await Promise.all([page.context().waitForEvent('page'), picture.click()]);
   expect(tab.url(), 'The picture opens in a tab of its own.').toMatch(/^blob:/);
   await tab.close();
+});
+
+filesTest('a message that did not reach the lead goes back into the message box with its files and references', async ({ page, peer }) => {
+  const notes = Buffer.from('The notes that the lead has to read.');
+  const shot: Stored = { id: 'lost-shot', name: 'shot.png', size: BigInt(pixel.length), mediaType: 'image/png', kind: AttachmentKind.IMAGE };
+  const file: Stored = { id: 'lost-notes', name: 'notes.txt', size: BigInt(notes.length), mediaType: 'text/plain', kind: AttachmentKind.FILE };
+  peer.stored.set(shot.id!, { bytes: pixel, mediaType: 'image/png' });
+  peer.stored.set(file.id!, { bytes: notes, mediaType: 'text/plain' });
+  const message: Item = {
+    ...text(3n, 1n, ThreadItemKind.USER, 'Read these files.'), origin: MessageOrigin.OWNER, attachments: [shot, file],
+    references: [{ target: { case: 'taskId', value: 'lost-task' } }],
+    delivery: MessageDelivery.NOT_DELIVERED, undeliveredReason: MessageUndeliveredReason.SEND_LIMIT,
+  };
+  const note: Item = { number: 4n, turn: 1n, threadRevision: 4n, kind: ThreadItemKind.NOTE,
+    content: { case: 'note', value: { kind: ThreadNoteKind.MESSAGE_NOT_DELIVERED } } };
+  await openLead(page, peer, idle(4n), [goal, answer, message, note]);
+
+  const row = region(page).locator('[data-message-item="3"]');
+  await expect(row.getByRole('alert')).toHaveText('Not delivered. The agent’s process died each time it received this message.');
+  await expect(region(page).getByText('This message did not reach the agent.'), 'The thread says it once.').toHaveCount(0);
+  await row.getByRole('button', { name: 'Put back in the message box' }).click();
+  await expect(region(page).getByRole('textbox', { name: 'Message', ...exact })).toHaveValue('Read these files.');
+  await expect(region(page).locator('.composer').getByText('notes.txt', exact)).toBeVisible();
+
+  await sendButton(page).click();
+  await expect.poll(() => peer.send.calls.length).toBe(1);
+  expect(peer.send.calls[0]!.body).toMatchObject({ text: 'Read these files.', attachmentIds: ['upload-1', 'upload-2'],
+    references: [{ target: { case: 'taskId', value: 'lost-task' } }] });
+  expect(peer.uploads.map((u) => [u.name, Buffer.concat(u.bytes).equals(u.name === 'shot.png' ? pixel : notes)]))
+    .toEqual([['shot.png', true], ['notes.txt', true]]);
 });
 
 filesTest('a picture that stays in view retries after a failed read', async ({ page, peer }) => {

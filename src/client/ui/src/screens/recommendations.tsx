@@ -108,8 +108,10 @@ function Discussion({ s, item, implement, close }: {
 const agentPlace = (id: string, repositoryId: string): wf.Ref => ({ kind: wf.DefinitionKind.AGENT, id, repositoryId,
   scope: repositoryId ? wf.DefinitionScope.REPOSITORY : wf.DefinitionScope.GLOBAL });
 const samePlace = (a: wf.Ref, b: wf.Ref) => placePath(a) === placePath(b);
-// No start carries the prompt of these profiles, so a change of them reaches nobody.
-const promptUnused = ['global-chat', 'starter-chat', 'architecture'];
+// These chats belong to no repository.
+const withoutRepository = ['global-chat', 'starter-chat'];
+// As many receivers as the server puts in one reply.
+const receiversPerPage = 20;
 
 /** The approval of a suggestion as the next version of one profile, for every project or for one repository. */
 function ApplyForm({ s, item, entries, busy, approveOnly, applied, close }: {
@@ -117,7 +119,7 @@ function ApplyForm({ s, item, entries, busy, approveOnly, applied, close }: {
 }) {
   const [repositoryId, scopeTo] = useState(s.repos.some(r => r.id === item.repositoryId) ? item.repositoryId : '');
   const [agent, choose] = useState('');
-  const agents = [...new Map(entries.filter(e => e.ref!.kind === wf.DefinitionKind.AGENT && !promptUnused.includes(e.ref!.id) &&
+  const agents = [...new Map(entries.filter(e => e.ref!.kind === wf.DefinitionKind.AGENT && !(repositoryId && withoutRepository.includes(e.ref!.id)) &&
     (e.current || e.ref!.scope === wf.DefinitionScope.SHIPPED) && (!e.ref!.repositoryId || e.ref!.repositoryId === repositoryId))
     .sort((a, b) => a.ref!.scope - b.ref!.scope).map(e => [e.ref!.id, e.name || e.ref!.id])).entries()];
   const known = agents.some(([id]) => id === agent);
@@ -143,7 +145,7 @@ function ApplyForm({ s, item, entries, busy, approveOnly, applied, close }: {
     </div>
     {known ? <ChangeEditor key={placePath(place)} s={s} place={place} action={t('recommend.apply')}
       cause={{ case: 'suggestion', value: create(AppliedSuggestionSchema, { id: item.id, text: item.suggestion }) }}
-      revise={prompt => prompt.trimEnd() + '\n\n' + item.suggestion} saved={version => applied(place, version)}>{buttons}</ChangeEditor>
+      revise={prompt => prompt + '\n\n' + item.suggestion} saved={version => applied(place, version)}>{buttons}</ChangeEditor>
       : <div class="rec-buttons">{buttons}</div>}
   </div>;
 }
@@ -167,6 +169,35 @@ function Withdrawal({ s, change, saved, close }: { s: State; change: wf.Suggeste
 
 const changeState = (state: wf.SuggestedChangeState) => state === wf.SuggestedChangeState.ACTIVE ? t('recommend.active')
   : state === wf.SuggestedChangeState.PROPOSED ? t('workflows.state.proposed') : t('recommend.ended');
+
+/** The runs and conversations that received a change, a page at a time. The list brings the first page. */
+function Receivers({ change }: { change: wf.SuggestedChange }) {
+  const [offset, move] = useState(0);
+  const [page, set] = useState<{ offset: number; change?: wf.SuggestedChange }>();
+  const [error, fail] = useState('');
+  useEffect(() => {
+    if (!offset) return;
+    let active = true;
+    fail('');
+    void wf.readSuggestedChange(change, offset).then(next => { if (active) set({ offset, change: next }); }, e => { if (active) fail(wf.failure(e)); });
+    return () => { active = false; };
+  }, [offset, change]);
+  const shown = offset ? page?.offset === offset ? page.change : undefined : change;
+  const receivers = shown?.receivers ?? [], end = offset + receivers.length;
+  return <>
+    {error ? <p role="alert">{error}</p> : offset > 0 && page?.offset !== offset ? <p role="status">{t('app.app.loading')}</p>
+      : <ul class="rec-history">{receivers.map(r => <li key={r.projectId + r.runNumber + r.agentId}>
+        {r.projectId ? <a class="link" href={href('/p/' + encodeURIComponent(r.projectId) + '/status')}>{r.name || r.projectId}</a> : <span>{r.name || r.agentId}</span>}
+        {r.runNumber > 0 && <span class="muted">{t('recommend.run', { number: r.runNumber })}</span>}
+        <span class="muted">{t('workflows.history.version', { version: r.profileVersion })}</span>
+        <span class="muted">{r.receivedAt ? timestampDate(r.receivedAt).toLocaleString() : ''}</span>
+      </li>)}</ul>}
+    {(offset > 0 || end < change.received) && <div class="rec-buttons">
+      {offset > 0 && <button type="button" class="btn sm" onClick={() => move(Math.max(0, offset - receiversPerPage))}>{t('reports.previous')}</button>}
+      {receivers.length > 0 && end < change.received && <button type="button" class="btn sm" onClick={() => move(end)}>{t('reports.next')}</button>}
+    </div>}
+  </>;
+}
 
 /** Every suggestion that a profile got, with the runs that received it. */
 function Changes({ s, scope, repositoryId, entries, version, saved }: {
@@ -209,12 +240,7 @@ function Changes({ s, scope, repositoryId, entries, version, saved }: {
           {change.state !== wf.SuggestedChangeState.ENDED && <button type="button" class="btn sm" aria-expanded={shown && open.withdraw}
             onClick={() => expand({ id: shown && open.withdraw ? '' : id, withdraw: true })}>{t('recommend.withdraw')}</button>}
         </div>
-        {shown && !open.withdraw && <ul class="rec-history">{change.receivers.map(r => <li key={r.projectId + r.runNumber + r.agentId}>
-          {r.projectId ? <a class="link" href={href('/p/' + encodeURIComponent(r.projectId) + '/status')}>{r.name || r.projectId}</a> : <span>{r.name || r.agentId}</span>}
-          {r.runNumber > 0 && <span class="muted">{t('recommend.run', { number: r.runNumber })}</span>}
-          <span class="muted">{t('workflows.history.version', { version: r.profileVersion })}</span>
-          <span class="muted">{r.receivedAt ? timestampDate(r.receivedAt).toLocaleString() : ''}</span>
-        </li>)}</ul>}
+        {shown && !open.withdraw && <Receivers change={change} />}
         {shown && open.withdraw && <Withdrawal s={s} change={change} close={() => expand({ id: '', withdraw: false })}
           saved={next => { expand({ id: '', withdraw: false }); saved(place, next); }} />}
       </article>;

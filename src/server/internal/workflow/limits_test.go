@@ -139,8 +139,11 @@ func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
 			if own, err := workflow.FitLevel(ctx, tx, "lead", given); err != nil || own != read || passed() != given {
 				t.Fatalf("The lead works at %s and passes on %s: %v", own, passed(), err)
 			}
-			if level, err := workflow.LimitGrant(ctx, tx, "lead", read, lower); err != nil || level != lower || passed() != lower {
-				t.Fatalf("The lowered lead passes on %s: %v", level, err)
+			if err := workflow.LimitGrant(ctx, tx, "lead", lower); err != nil || passed() != lower {
+				t.Fatalf("The lowered lead passes on %s: %v", passed(), err)
+			}
+			if given, err := workflow.GivenLevel(ctx, tx, "lead", read); err != nil || given != lower {
+				t.Fatalf("The lowered lead was given %s: %v", given, err)
 			}
 			var private bool
 			if err := tx.QueryRow(ctx, "SELECT "+workflow.InPrivateFolder+" FROM agents a WHERE a.id = 'lead'").Scan(&private); err != nil || !private {
@@ -216,5 +219,68 @@ SELECT $1, run_id, place, profile_id, profile_scope, profile_repository_id, prof
 		finished("Every agent of the run ended", "", "", "lead")
 		keeps(false)
 		finished("The folder was given back", "", "")
+	})
+}
+
+// An agent that shares its lead's checkout cannot start below a lead without the repository. The
+// editor names both agents, and says nothing when the lead has a checkout or is the project's own.
+func TestDiagnoseLeadInAPrivateFolder(t *testing.T) {
+	t.Parallel()
+	const own, none, shared, reading = webv1.AgentFolder_AGENT_FOLDER_OWN, webv1.AgentFolder_AGENT_FOLDER_NONE, webv1.AgentFolder_AGENT_FOLDER_LEAD, webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY
+	for name, c := range map[string]struct {
+		lead, folder webv1.AgentFolder
+		blind, first bool
+		warns        bool
+	}{
+		"no folder in the workflow":    {lead: none, folder: shared, warns: true},
+		"a profile that may not read":  {lead: own, folder: reading, blind: true, warns: true},
+		"a lead with a checkout":       {lead: own, folder: shared},
+		"an agent with its own folder": {lead: none, folder: own},
+		"the project's own lead":       {lead: own, folder: shared, blind: true, first: true},
+	} {
+		lead := &webv1.WorkflowAgent{Id: "coordinator", Profile: "coordinator", Folder: c.lead, Starts: []string{"helper"}}
+		main := &webv1.WorkflowAgent{Id: "main", Profile: "reads", Folder: own, Starts: []string{"coordinator"}}
+		w := &webv1.Workflow{Agents: []*webv1.WorkflowAgent{main, lead, {Id: "helper", Profile: "reads", Folder: c.folder}}}
+		if c.first {
+			w.Agents = []*webv1.WorkflowAgent{lead, w.Agents[2]}
+		}
+		reads := &webv1.AgentProfile{Id: "reads", Name: "Reads", Permissions: []string{"repository.read"}}
+		coordinator := reads
+		if c.blind {
+			coordinator = &webv1.AgentProfile{Id: "coordinator", Name: "Coordinator"}
+		}
+		list := workflow.Diagnose(w, map[string]*webv1.AgentProfile{"main": reads, "helper": reads, "coordinator": coordinator}, nil)
+		if len(list) != 0 != c.warns {
+			t.Errorf("With %s the diagnostics are %v.", name, list)
+			continue
+		}
+		if c.warns && (len(list) != 1 || list[0].GetAgent() != "helper" || !strings.Contains(list[0].GetSentence(), "its lead coordinator works in a private folder")) {
+			t.Errorf("With %s the diagnostics are %v.", name, list)
+		}
+	}
+}
+
+// A project at the read-only level refuses a workflow whose step writes, also when the step names a tool
+// that writes and not the permission.
+func TestReadOnlyProjectRefusesAWritingStep(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		for action, want := range map[string]string{"repository.write": "it needs repository.write, and the level", "repair_checkout": "it needs repair_checkout with the permission repository.write, and the level", "run_tests": ""} {
+			step := &webv1.WorkflowStep{Id: "write", Name: "Write", Agent: "main", Instructions: "Write.", Requires: []*webv1.WorkflowRequirement{{Action: action}}}
+			workflowtest.Exec(t, db, "DELETE FROM projects WHERE id = 'project'")
+			workflowtest.Exec(t, db, "INSERT INTO projects (id, repository_id) VALUES ('project', 'repository')")
+			workflowtest.Run(t, db, "project", &webv1.Workflow{Id: "writes", Version: 1, Name: "Writes", Steps: []*webv1.WorkflowStep{step},
+				Agents: []*webv1.WorkflowAgent{{Id: "main", Profile: "builder", Folder: webv1.AgentFolder_AGENT_FOLDER_OWN, Work: webv1.AgentWork_AGENT_WORK_BUILD, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND}}})
+			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				const read, edit = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+				err := workflow.CheckLevel(ctx, tx, "project", read)
+				if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+					t.Errorf("The step that needs %s was answered with %v.", action, err)
+				}
+				return workflow.CheckLevel(ctx, tx, "project", edit)
+			}); err != nil {
+				t.Errorf("The step that needs %s was refused in a project that edits: %v", action, err)
+			}
+		}
 	})
 }

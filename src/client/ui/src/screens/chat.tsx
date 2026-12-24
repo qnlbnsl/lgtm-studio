@@ -11,7 +11,7 @@ import {
 import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
 import { useTestRuns } from '../server/tests';
-import { ownerReply } from '../answer-feedback';
+import { ownerReply, undeliveredText } from '../answer-feedback';
 import { NoticeAnswer, ThreadView, messageRefs, type ThreadRow } from '../thread';
 import { Avatar, Composer, ContextMeter, Menu, Empty, useRealLeadActions, type SentAttachment } from '../ui';
 import { drawnAsPicture, readPicture } from '../server/attachments';
@@ -24,7 +24,7 @@ import { followLeadThread, messageReferences, type LeadThreadView } from '../ser
 import { refusedAgentSignIn, survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { amendmentOf, proposalSummary } from './requirement-text';
-import { useBoard, useTeams, projectStage, workOffered } from '../server/work-records';
+import { useBoard, useTeams, projectStage, returnMessage, workOffered } from '../server/work-records';
 import { agentRunsLine, harnessName } from '../harnesses';
 import { RefusedStartNote } from '../signins';
 import { agentFilesOffered, openSetup } from '../agent-files';
@@ -153,7 +153,7 @@ function sentFile(scope: SessionScope, x: AttachmentRecord): SentAttachment {
   };
 }
 
-function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Agent, now: number, progress: string | null): ThreadRow[] {
+function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Agent, now: number, progress: string | null, composer: boolean): ThreadRow[] {
   const rows: ThreadRow[] = [];
   if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
   let lastDay: string | null = null;
@@ -175,6 +175,9 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
       // The subject of a renewal is the sign-in's name (stage 2, part 6, rule 21).
       row = { kind: 'note', key, icon: 'key-round', text: tx('signins.renewed_note', { name: content.value.subject }) };
     } else if (content.case === 'note') {
+      // The message itself says that it did not reach the agent.
+      if (content.value.kind === ThreadNoteKind.MESSAGE_NOT_DELIVERED &&
+        view.items.some((x) => x.turn === item.turn && undeliveredText(x))) continue;
       const shown = threadNote(content.value.kind, content.value.subject || undefined);
       if (shown) row = { kind: 'note', key, icon: content.value.kind === ThreadNoteKind.SETUP_RENEWED ? 'refresh-cw' : 'dot', text: shown.text, subject: shown.subject };
     } else if (content.case === 'text') {
@@ -206,7 +209,9 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
         // The opening message of a lead shows the goal, and the steps of the phase that the lead heard after it fold
         // under one line (issue 1967).
         const steps = item.phaseSteps && { phase: item.phaseSteps.phaseName, text: item.phaseSteps.text };
+        const undelivered = undeliveredText(item);
         row = { kind: 'mine', key, answer: ownerReply(scope, agent.id, item),
+          undelivered: undelivered ? { text: undelivered, again: composer ? () => returnMessage(agent.id, item) : undefined } : undefined,
           text: content.value || !files ? { mode: 'inert', text: content.value } : undefined, ts, refs, files, steps };
       }
     }
@@ -391,7 +396,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       {terminal}
       {menu}
     </div>}
-    <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
+    <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress, !interactive && !readOnly && !hideComposer)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {!readOnly && !hideComposer && retry && importProject &&

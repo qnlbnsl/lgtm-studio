@@ -518,6 +518,22 @@ func TestNamesAndLimit(t *testing.T) {
 	stream.quiet(t, "A ninth terminal sent nothing to the machine")
 }
 
+// An answer to "off" that comes after the owner turned terminals on again closes none that opened since.
+func TestLateOffKeepsANewerTerminal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, Limits{})
+	f.enable(true)
+	stream, _ := f.connect()
+	terminal, _ := f.open(stream, "")
+	f.service.closeAll(t.Context())
+	stream.quiet(t, "The terminals are on again")
+	waitState(t, f, terminal.GetId(), "open")
+	f.enable(false)
+	if call := stream.call(t); call.GetCloseTerminal().GetTerminalId() != terminal.GetId() {
+		t.Fatalf("The machine got %v, want CloseTerminal of %s.", call, terminal.GetId())
+	}
+}
+
 func waitState(t *testing.T, f *fixture, id, state string) {
 	t.Helper()
 	deadline := time.Now().Add(testtime.Wait(t, 5*time.Second))

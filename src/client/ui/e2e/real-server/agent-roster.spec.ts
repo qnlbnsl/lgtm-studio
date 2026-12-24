@@ -93,7 +93,8 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
     await filter('All teams');
     await expect(roster.getByRole('button', { name: 'More for Project lead', ...exact })).toBeVisible();
     await expect(roster.getByRole('button', { name: 'More for ' + teamLead, ...exact })).toBeVisible();
-    await filter('Team 1');
+    // A team has the name of its sprint.
+    await filter('Roster');
     await expect(roster.getByRole('button', { name: 'More for ' + teamLead, ...exact })).toBeVisible();
     await expect(roster.getByRole('button', { name: 'More for Project lead', ...exact })).toHaveCount(0);
     await filter('No team');
@@ -104,7 +105,8 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   const row = roster.getByRole('row', { name: new RegExp(teamLead) });
   await expect(row).toContainText('Browser machine');
   await expect(row.getByRole('link', { name: 'Open chat with ' + teamLead, ...exact })).toHaveAttribute('href', `#${root}/conversation/${teamLeadId}`);
-  await row.getByRole('link', { name: 'Team 1', ...exact }).click();
+  // The assignment also links the sprint, under the same name.
+  await row.getByRole('link', { name: 'Roster', ...exact }).and(page.locator(`[href="#${root}/team/${teamLeadId}"]`)).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/team/${teamLeadId}$`));
   await page.goto(`/#${root}/conversation/${teamLeadId}`);
   await expect(page).toHaveURL(new RegExp(`#${root}/conversation/${teamLeadId}$`));
@@ -132,8 +134,12 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await expect(roster.getByRole('row', { name: /Project lead/ }).locator('.ws')).toHaveText('Working');
   await release(request, 'nudged');
   await page.goto(`/#${root}/conversation`);
-  await expect(page.locator('.mine').filter({ hasText: question })).toBeVisible();
+  // The conversation links the question on the board instead of the prompt that the agent received.
+  const onBoard = page.getByRole('link', { name: 'Your message on the board', ...exact });
+  await expect(onBoard).toHaveAttribute('href', new RegExp(`#${root}/message-board/post/`));
   await expect(page.getByText('The team is started.Nothing is in my way.', exact)).toBeVisible();
+  await onBoard.click();
+  await expect(page.getByRole('complementary', { name: 'Thread', ...exact }).getByText(question, exact)).toBeVisible();
 
   // Permission changes still apply from the roster. Models owns the running assignment's model, so a legacy
   // model edit is refused. The nudge wakes the idle team lead under its existing resolution.
@@ -149,8 +155,9 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await expect(row.locator('td').nth(11)).toHaveText('Read only');
   await expect(row.locator('td').nth(9)).toContainText('claude-opus-5-5');
   await page.goto(`/#${root}/conversation/${teamLeadId}`);
-  await expect(page.locator('.mine').filter({ hasText: question })).toBeVisible();
-  await expect(page.getByText('Team 1 is on the roster sprint.', exact)).toBeVisible();
+  await expect(onBoard).toBeVisible();
+  // The runner may hold the last character of a running answer while a secret could begin with it (issue 2575).
+  await expect(page.getByText(/^Team 1 is on the roster sprint\.?$/)).toBeVisible();
 
   // The lead is idle. Work in the team must remain visible even with the repository collapsed.
   const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
@@ -166,8 +173,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await expand(projectRow);
   await expect(tree.locator('.tree-row.team .dot.working')).toBeVisible();
   await page.goto('/#' + root + '/center');
-  await expect(page.locator('.cc-current')).toContainText(teamLead);
-  await repo.getByRole('link').click();
+  await expect(page.getByRole('region', { name: 'Active agents', ...exact })).toContainText(teamLead);
   const projects = page.getByRole('region', { name: 'Projects', ...exact });
   await expect(projects).toContainText('1 working');
   await expect(projects).toContainText('Last output');
@@ -176,4 +182,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await release(request, 'team-done');
   await expect(projects).toContainText('Idle');
   await expect(repo.locator('.dot.working')).toHaveCount(0);
+  // The finished answer is whole, with the character that the running one may hold back.
+  await page.goto(`/#${root}/conversation/${teamLeadId}`);
+  await expect(page.getByText('Team 1 is on the roster sprint.', exact)).toBeVisible();
 });

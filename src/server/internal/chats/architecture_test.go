@@ -25,7 +25,7 @@ type architectureCalls struct {
 
 // The fixture plays the Agents part for the dedicated conversations. It writes the agent to the
 // real table in the caller's transaction, so a rollback takes the agent with the chat.
-func (f *fixture) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest) (string, error) {
+func (f *fixture) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID, _ string, req *webv1.CreateChatRequest) (string, error) {
 	id, err := store.NewID()
 	if err != nil {
 		return "", err

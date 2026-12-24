@@ -130,6 +130,14 @@ func dedicatedSettings(t testing.TB) map[string]string {
 // Start starts the application on a loopback port and stops it before its storage goes away.
 func Start(t testing.TB, options Options) *Server {
 	t.Helper()
+	s := prepare(t, options)
+	s.launch(t)
+	return s
+}
+
+// prepare reserves the port and storage for the lifetime of the owning test.
+func prepare(t testing.TB, options Options) *Server {
+	t.Helper()
 	var env map[string]string
 	var keys *userKeys
 	if options.Local {
@@ -190,7 +198,6 @@ func Start(t testing.TB, options Options) *Server {
 	}
 	// Registered after the database and the vault, so it runs before their cleanup.
 	t.Cleanup(func() { s.stop() })
-	s.launch(t)
 	return s
 }
 

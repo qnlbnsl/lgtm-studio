@@ -319,6 +319,7 @@ func TestSQLiteImportWorkerPermissions(t *testing.T) {
 	// A caller cannot bypass that decision by changing the task text.
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE sprints (id text PRIMARY KEY, goal text);
+CREATE TABLE tasks (id text PRIMARY KEY, read_only_boundary boolean);
 INSERT INTO sprints VALUES
  ('placeholder','- [design-edit:*] The drawing includes a new page.'),
  ('mixed','- [screen:home] The home screen opens.
@@ -399,6 +400,162 @@ INSERT INTO sprints VALUES
 	}
 	builder.PermissionLevel = 0
 	start(builder, 0)
+}
+
+// A board task that may only read starts its worker in an import at read only, whatever the setting
+// for workers is and whether or not the lead repeats the boundary. Any other task still needs to write.
+func TestImportStartsAReadOnlyTask(t *testing.T) {
+	t.Parallel()
+	check := func(t *testing.T, service *Service, machine, lead, project string, write func(func(context.Context, *store.Tx) error) error) {
+		t.Helper()
+		setting := levelAutomatic
+		service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return setting, nil }})
+		service.WorkerBoard = board.New(service.store, service.registry, workflow.NewService(service.store))
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='import' WHERE id=$1", project); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES('sprint',$1,(SELECT repository_id FROM projects WHERE id=$1),1,'Guide','Document the commands.',1,'build',1,1,$3,'',$2)`, project, make([]byte, 32), []string{}); err != nil {
+				return err
+			}
+			for number, id := range []string{"inspect", "edit"} {
+				if _, err := tx.Exec(ctx, `INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner,files_changed,read_only_boundary)
+ VALUES($1,$2,'sprint',$3,'Commands','Read the commands.',$4,$6,$6,'',1,'queued',false,$6,$5)`,
+					id, project, number+1, int32(linkv1.TaskKind_TASK_KIND_BUILD), id == "inspect", []string{}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		start := func(task string, level webv1.PermissionLevel, repeat bool) (id string, err error) {
+			request := WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true, TaskID: task, PermissionLevel: level, ReadOnlyBoundary: repeat}
+			saved := write(func(ctx context.Context, tx *store.Tx) error {
+				var worker StartedWorker
+				worker, err = service.StartWorker(ctx, tx, machine, request)
+				id = worker.ID
+				return err
+			})
+			if err == nil {
+				err = saved
+			}
+			return id, err
+		}
+		for _, setting = range []webv1.PermissionLevel{levelAutomatic, levelReadOnly} {
+			for _, request := range []struct {
+				level  webv1.PermissionLevel
+				repeat bool
+			}{{levelReadOnly, false}, {0, false}, {levelReadOnly, true}} {
+				id, err := start("inspect", request.level, request.repeat)
+				if err != nil {
+					t.Fatalf("The task that may only read, with the level %v: %v", request.level, err)
+				}
+				if err := write(func(ctx context.Context, tx *store.Tx) error {
+					var level int32
+					if err := tx.QueryRow(ctx, "SELECT permission_level FROM agents WHERE id=$1", id).Scan(&level); err != nil {
+						return err
+					}
+					if webv1.PermissionLevel(level) != levelReadOnly {
+						t.Errorf("The worker runs at %v.", webv1.PermissionLevel(level))
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		setting = levelAutomatic
+		if _, err := start("inspect", levelEdit, false); err != errWorkerLevelTooHigh {
+			t.Errorf("A worker that may edit started on a task that may only read: %v", err)
+		}
+		if _, err := start("edit", levelReadOnly, false); err != errImportReadOnly {
+			t.Errorf("A read-only worker started on a task that writes: %v", err)
+		}
+		// The task that a worker holds limits a later change of its level too, until the worker releases it.
+		worker, err := start("inspect", 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raise := func(holder *string, state string) error {
+			var changed error
+			if err := write(func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE tasks SET holder_agent_id=$1,state=$2 WHERE id='inspect'", holder, state); err != nil {
+					return err
+				}
+				changed = service.setAgentLevel(ctx, tx, worker, levelEdit)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return changed
+		}
+		if err := raise(&worker, "claimed"); err == nil || err.Error() != `The task "Commands" only reads, so the agent that holds it works only at the read-only level.` {
+			t.Errorf("The change of the level of a worker with a task that only reads returned %v.", err)
+		}
+		if err := raise(nil, "queued"); err != nil {
+			t.Errorf("The change of the level after the task was released returned %v.", err)
+		}
+		// The raise is not applied yet, and the board already counts it.
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			effective, err := EffectiveLevel(ctx, tx, worker)
+			if err != nil {
+				return err
+			}
+			highest, err := HighestLevel(ctx, tx, worker)
+			if effective != levelReadOnly || highest != levelEdit {
+				t.Errorf("With a raise that waits, the levels are %v and %v.", effective, highest)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// Outside an import the saved task decides the level of its worker too.
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL WHERE id=$1", project)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if worker, err = start("inspect", 0, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			level, err := HighestLevel(ctx, tx, worker)
+			if level != levelReadOnly {
+				t.Errorf("The worker of a task that only reads starts at %v.", level)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("PostgreSQL", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkersFixture(t, 10)
+		setupImportInstructions(t, f.actionsFixture)
+		check(t, f.service, f.leadReport.machine, f.leadReport.agent, f.leadReport.project, func(change func(context.Context, *store.Tx) error) error {
+			return f.db.Write(t.Context(), change)
+		})
+	})
+	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
+		f, lead := sqliteImportLead(t)
+		if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), board.Migrations()); err != nil {
+			t.Fatal(err)
+		}
+		var project string
+		if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE machines SET owner_agent_limit = 10 WHERE id = $1", f.machine); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, "SELECT project_id FROM agents WHERE id=$1", lead).Scan(&project)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		check(t, f.service, f.machine, lead, project, func(change func(context.Context, *store.Tx) error) error { return f.write(t, change) })
+	})
 }
 
 func TestSQLiteImportWorkerModelPolicy(t *testing.T) {

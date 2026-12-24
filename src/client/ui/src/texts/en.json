@@ -4316,6 +4316,13 @@
     "one": "{count} tool call · {title} · {errored} errored",
     "other": "{count} tool calls · {title} · {errored} errored"
   },
+  "thread.undelivered.again": "Put back in the message box",
+  "thread.undelivered.agent_stopped": "Not delivered. The agent stopped before it read this message.",
+  "thread.undelivered.machine_refused": "Not delivered. The machine could not hand this message to the agent.",
+  "thread.undelivered.machine_removed": "Not delivered. The agent’s machine was removed.",
+  "thread.undelivered.replaced": "Not delivered. The agent changed its conversation or its model before it read this message.",
+  "thread.undelivered.send_limit": "Not delivered. The agent’s process died each time it received this message.",
+  "thread.undelivered.unconfirmed": "Not delivered. The agent did not confirm this message.",
   "ui.attachments.original_file_size": "Original, {file_size}",
   "ui.attachments.remove_name": "Remove {name}",
   "ui.attachments.resized_from_file_size": ", resized from {file_size}",

@@ -15,8 +15,8 @@ import {
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
-import { MESSAGE_FILES, attachmentsOffered, uploadAttachments, type AttachmentUpload } from './server/attachments';
-import type { LeadThread } from './server/agent-thread';
+import { MESSAGE_FILES, attachmentsOffered, readFiles, uploadAttachments, type AttachmentUpload } from './server/attachments';
+import { messageReferences as referencesOf, type LeadThread } from './server/agent-thread';
 import { agentChoiceMenus, placeOf } from './server/agent-records';
 import { failure as filesFailure, filesOffered } from './server/checkouts';
 import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, registryIssue, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
@@ -949,6 +949,10 @@ const statementItem = (x: { number: number; text: string }): ContextItem => ({
   label: x.text ? tx('board.composer.statement_text', { number: x.number, text: x.text }) : tx('board.composer.statement', { number: x.number }),
   reference: { _tag: 'statement', number: x.number },
 });
+const taskItem = (t: { id: Id; label: string; title: string }): ContextItem =>
+  ({ k: t.id, label: `${t.label} ${t.title}`.trim(), icon: 'list-checks', reference: { _tag: 'task', id: t.id } });
+const fileItem = (checkoutAgentId: Id, path: string): ContextItem =>
+  ({ k: path, label: path, icon: 'file-code', reference: { _tag: 'file', checkoutAgentId, path } });
 function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agent: Agent; withFiles: boolean; onAdd: (x: ContextChoice) => void; onClose: () => void }) {
   const withStatements = isLeadRole(agent);
   const [q, setQ] = useState('');
@@ -977,15 +981,13 @@ function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agen
   }, [agent.id, q]);
   const match = (x: ContextItem) => x.label.toLowerCase().includes(q.toLowerCase());
   const serverTasks: ContextItem[] = s.tasks.filter((t) => t.project === agent.project && t.state !== 'dropped')
-    .map((t) => ({ k: t.id, label: `${t.label} ${t.title}`, icon: 'list-checks', reference: { _tag: 'task', id: t.id } }));
+    .map(taskItem);
   const serverStatements: ContextItem[] = withStatements ? (work.projectStage(agent.project)?.endResult?.statements ?? [])
     .filter((x) => !x.removed).map(statementItem) : [];
   const S = serverStatements.filter(match).slice(0, 8);
   const T = serverTasks.filter(match).slice(0, 8);
   const result = withFiles && query && fileSearch?.query === query ? fileSearch : undefined;
-  const F: ContextItem[] = (result?.paths ?? []).map((path) => ({
-    k: path, label: path, icon: 'file-code', reference: { _tag: 'file', checkoutAgentId: agent.id, path },
-  }));
+  const F: ContextItem[] = (result?.paths ?? []).map((path) => fileItem(agent.id, path));
   const searching = withFiles && !!query && new TextEncoder().encode(query).length <= 256 && !result;
   useKey((e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }, []);
   const search = withFiles && withStatements ? tx('board.composer.search_tasks_statements_and_files')
@@ -1151,6 +1153,25 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
     const items = work.takeAskedStatements(agentId).map((n) => statementItem(shown.find((x) => x.number === n) ?? { number: n, text: '' }));
     setCtx((cur) => [...cur, ...items.filter((x) => !cur.some((c) => typeof c !== 'string' && c.reference?._tag === 'statement' && c.k === x.k))]);
   }, [agentId, asked.join(',')]);
+  // A message that did not reach the agent comes back whole: its text, its references and its files.
+  const back = work.returnedMessageOf(agentId);
+  useEffect(() => {
+    if (!back) return;
+    work.takeReturnedMessage(agentId);
+    const text = back.content.case === 'text' ? back.content.value : '';
+    leadActions.setDraft([draft, text].filter((x) => x.trim()).join('\n\n'));
+    const statements = work.projectStage(a.project)?.endResult?.statements ?? [];
+    const items = referencesOf(back).map((ref): ContextItem => {
+      if (ref.kind === 'statement') return statementItem(statements.find((x) => x.number === ref.number) ?? { number: ref.number, text: '' });
+      if (ref.kind === 'file') return fileItem(ref.checkoutAgentId, ref.path);
+      const task = s.tasks.find((x) => x.id === ref.taskId);
+      return taskItem(task ?? { id: ref.taskId, label: tx('board.messages.task'), title: '' });
+    });
+    setCtx((cur) => [...cur, ...items.filter((x) => !cur.some((c) => contextKey(c) === contextKey(x)))]);
+    const scope = captureSession();
+    if (scope && back.attachments.length) void readFiles(scope, back.attachments).then((read) => { if (read.length) addFiles(read); });
+    ta.current?.focus();
+  }, [back]);
   const messageReferences = (): MessageReference[] => ctx.flatMap((choice): MessageReference[] => {
     if (typeof choice === 'string') return [];
     const ref = choice.reference;

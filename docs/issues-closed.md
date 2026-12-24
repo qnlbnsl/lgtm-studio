@@ -27338,3 +27338,45 @@ Another token can also replace the one that a new start is about to receive. The
 A start that carries a message is the exception. It ends as errored, and the owner resumes it.
 The checks are `TestSignInRefusedAndRepaired`, `TestSignInRenewalOfAnotherAccount`, `TestSignInRenewalWaitsForItsOwnCheck`, `TestSignInRenewalFollowsTheNewestToken`, `TestSignInRenewalOvertakenByAnotherToken`, `TestSettlementOfAnOvertakenRenewal` and `TestAutomaticResumeWaitsForSignInCheck`.
 Where: `sign_ins.go`, `settlement.go`, `reports.go` and `resume.go` in `src/server/internal/agents`, and `checkSecret` in `src/server/internal/signins/choice.go`.
+
+## 1917. A message to an idle agent is missing from the recovery after a restart
+
+Found on 2026-12-04 by the review of issue 194.
+State: closed on 2026-12-24 as fixed.
+The end of an agent now gives such a message a row in the queue, so the next start carries it.
+The check is `TestAMessageToAnIdleAgentOutlivesARestart`.
+A message to an idle agent opens a turn at once, and it writes a Prompt but no waiting message.
+The automatic resume after a restart reads only the waiting messages.
+When the machine restarts after the Prompt may have arrived and before any report of delivery or of a turn, the resume therefore does not carry the message.
+The owner's message is then lost without a note.
+This gap is older than issue 194, and it is wider than the line of a possible repeat.
+What must hold: the Prompt of an idle agent is tracked as a message that waits until the server has a report of its delivery or of its turn, and the resume carries it with the line that the evidence of issue 1916 decides.
+Where: `promptIdleAgent` in `src/server/internal/agents/steer.go`, `readCarriedMessages` in `src/server/internal/agents/resume.go`, and the turn's start in `src/client/internal/runner/turn.go`.
+
+## 2007. A carried message that an automatic resume queues again as a notice starts a fresh budget of three sends
+
+Found on 2026-12-05 by the second review of the delivery receipt.
+State: closed on 2026-12-24 as fixed.
+A message that does not fit in the opening goal keeps its row in `agent_waiting_messages`, and it no longer becomes a notice.
+A send that a restart cut off does not count, because the program did not refuse the message.
+The checks are `TestQueuedMessagesOutliveStartsThatNeverRan` and `TestARestartUsesNoSendOfAMessage`.
+The server sends a message to an interactive agent at most three times, and it counts the sends in the column `sends` of `agent_waiting_messages`.
+An automatic resume carries a waiting message in the opening goal, or, when the message does not fit beside the restart message, queues it again as a notice in `agent_waiting_notices`.
+That table has no count of sends, and the notice later becomes a new message whose waiting row starts with no send counted.
+A message that went out twice before the client died can therefore go out up to five times.
+What must hold: the budget of three sends holds for a message that an automatic resume queues again as a notice.
+Where: `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `deliverNotice` in `src/server/internal/agents/sweep.go`; `src/server/internal/agents/steer.go`.
+
+## 2021. Messages carried into the opening goal of an automatic resume keep the delivery "sent"
+
+Found on 2026-12-05 by the second review of item X6 of the interactive parity design.
+State: closed on 2026-12-24 as fixed.
+A carried message keeps its row until the receipt of the opening item, and it then gets the delivery `steered`.
+The checks are `TestQueuedMessagesOutliveStartsThatNeverRan`, `TestInteractiveStartKeepsWhatItCarriedUntilTheReceipt` and `TestSurvivalMessagesAcrossTwoMachineRestarts`.
+An automatic resume can join older messages into one opening goal, and it removes their waiting rows.
+The receipt of the new start names only the opening item.
+The carried messages therefore keep the delivery `sent`, also when the program answers the joined input.
+This is older than the receipt work of item X6.
+The website shows no delivery today, so the owner does not see the difference.
+What must hold: a carried message that the opening goal delivered gets a final delivery when the opening item's receipt arrives, or the contract says that `sent` also covers a carried message.
+Where: the assembly of the goal and `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `ApplyMessageDelivered` in `src/server/internal/agents/steer.go`; `MessageDelivery` in `src/contracts/proto/lgtm/v1/agents.proto`.
