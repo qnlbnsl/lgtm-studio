@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 func TestLeadReportLifecycle(t *testing.T) {
@@ -927,6 +928,10 @@ func (lead reportLead) ended(run string, reason linkv1.AgentReportReason) *linkv
 
 func (f *leadReportsFixture) apply(t *testing.T, machine string, op func(context.Context, *store.Tx) error) {
 	t.Helper()
+	if f.service.Closings != nil {
+		// The profile of an agent's assignment decides about its closing report.
+		workflowtest.Adopt(t, f.db)
+	}
 	err := f.write(t, machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 		return op(ctx, tx)
 	})

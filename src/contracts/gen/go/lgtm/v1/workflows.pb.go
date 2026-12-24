@@ -194,6 +194,62 @@ func (DefinitionState) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{2}
 }
 
+// The states of a suggested change in a profile.
+type SuggestedChangeState int32
+
+const (
+	SuggestedChangeState_SUGGESTED_CHANGE_STATE_UNSPECIFIED SuggestedChangeState = 0
+	// The current version of the profile has the change, and later runs get it.
+	SuggestedChangeState_SUGGESTED_CHANGE_STATE_ACTIVE SuggestedChangeState = 1
+	// A proposed version of the repository's profile has the change.
+	SuggestedChangeState_SUGGESTED_CHANGE_STATE_PROPOSED SuggestedChangeState = 2
+	// Neither has it, because it was withdrawn, reverted, retired or refused.
+	SuggestedChangeState_SUGGESTED_CHANGE_STATE_ENDED SuggestedChangeState = 3
+)
+
+// Enum value maps for SuggestedChangeState.
+var (
+	SuggestedChangeState_name = map[int32]string{
+		0: "SUGGESTED_CHANGE_STATE_UNSPECIFIED",
+		1: "SUGGESTED_CHANGE_STATE_ACTIVE",
+		2: "SUGGESTED_CHANGE_STATE_PROPOSED",
+		3: "SUGGESTED_CHANGE_STATE_ENDED",
+	}
+	SuggestedChangeState_value = map[string]int32{
+		"SUGGESTED_CHANGE_STATE_UNSPECIFIED": 0,
+		"SUGGESTED_CHANGE_STATE_ACTIVE":      1,
+		"SUGGESTED_CHANGE_STATE_PROPOSED":    2,
+		"SUGGESTED_CHANGE_STATE_ENDED":       3,
+	}
+)
+
+func (x SuggestedChangeState) Enum() *SuggestedChangeState {
+	p := new(SuggestedChangeState)
+	*p = x
+	return p
+}
+
+func (x SuggestedChangeState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SuggestedChangeState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_workflows_proto_enumTypes[3].Descriptor()
+}
+
+func (SuggestedChangeState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_workflows_proto_enumTypes[3]
+}
+
+func (x SuggestedChangeState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SuggestedChangeState.Descriptor instead.
+func (SuggestedChangeState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{3}
+}
+
 // The decisions about a version of a definition.
 type DefinitionDecision int32
 
@@ -240,11 +296,11 @@ func (x DefinitionDecision) String() string {
 }
 
 func (DefinitionDecision) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_workflows_proto_enumTypes[3].Descriptor()
+	return file_lgtm_v1_workflows_proto_enumTypes[4].Descriptor()
 }
 
 func (DefinitionDecision) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_workflows_proto_enumTypes[3]
+	return &file_lgtm_v1_workflows_proto_enumTypes[4]
 }
 
 func (x DefinitionDecision) Number() protoreflect.EnumNumber {
@@ -253,7 +309,7 @@ func (x DefinitionDecision) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DefinitionDecision.Descriptor instead.
 func (DefinitionDecision) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{4}
 }
 
 // The states of a run.
@@ -296,11 +352,11 @@ func (x WorkflowRunState) String() string {
 }
 
 func (WorkflowRunState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_workflows_proto_enumTypes[4].Descriptor()
+	return file_lgtm_v1_workflows_proto_enumTypes[5].Descriptor()
 }
 
 func (WorkflowRunState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_workflows_proto_enumTypes[4]
+	return &file_lgtm_v1_workflows_proto_enumTypes[5]
 }
 
 func (x WorkflowRunState) Number() protoreflect.EnumNumber {
@@ -309,7 +365,7 @@ func (x WorkflowRunState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkflowRunState.Descriptor instead.
 func (WorkflowRunState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{5}
 }
 
 // The states of a step of a run.
@@ -368,11 +424,11 @@ func (x WorkflowStepState) String() string {
 }
 
 func (WorkflowStepState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_workflows_proto_enumTypes[5].Descriptor()
+	return file_lgtm_v1_workflows_proto_enumTypes[6].Descriptor()
 }
 
 func (WorkflowStepState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_workflows_proto_enumTypes[5]
+	return &file_lgtm_v1_workflows_proto_enumTypes[6]
 }
 
 func (x WorkflowStepState) Number() protoreflect.EnumNumber {
@@ -381,7 +437,7 @@ func (x WorkflowStepState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkflowStepState.Descriptor instead.
 func (WorkflowStepState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{6}
 }
 
 // DefinitionRef names one definition.
@@ -639,6 +695,8 @@ type DefinitionVersion struct {
 	Sha256 []byte `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	// The agents that work under this version now. Revoking the version stops them.
 	RunningAgents uint32 `protobuf:"varint,6,opt,name=running_agents,json=runningAgents,proto3" json:"running_agents,omitempty"`
+	// Why the version was saved. Absent for a version that the owner edited or that a file brought.
+	Cause         *DefinitionCause `protobuf:"bytes,140,opt,name=cause,proto3" json:"cause,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -715,6 +773,365 @@ func (x *DefinitionVersion) GetRunningAgents() uint32 {
 	return 0
 }
 
+func (x *DefinitionVersion) GetCause() *DefinitionCause {
+	if x != nil {
+		return x.Cause
+	}
+	return nil
+}
+
+// DefinitionVersionRef names one version of one definition.
+type DefinitionVersionRef struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The definition.
+	Ref *DefinitionRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	// The version. Zero for a shipped definition.
+	Version       uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DefinitionVersionRef) Reset() {
+	*x = DefinitionVersionRef{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DefinitionVersionRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DefinitionVersionRef) ProtoMessage() {}
+
+func (x *DefinitionVersionRef) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DefinitionVersionRef.ProtoReflect.Descriptor instead.
+func (*DefinitionVersionRef) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *DefinitionVersionRef) GetRef() *DefinitionRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *DefinitionVersionRef) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+// AppliedSuggestion is a suggestion of the session reports that a version carries into a profile.
+type AppliedSuggestion struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the suggestion.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The suggestion as the owner saw it. The server refuses one that was rewritten since.
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// The reports that support the suggestion. The server fills them in.
+	ReportIds     []string `protobuf:"bytes,3,rep,name=report_ids,json=reportIds,proto3" json:"report_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppliedSuggestion) Reset() {
+	*x = AppliedSuggestion{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppliedSuggestion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppliedSuggestion) ProtoMessage() {}
+
+func (x *AppliedSuggestion) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppliedSuggestion.ProtoReflect.Descriptor instead.
+func (*AppliedSuggestion) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AppliedSuggestion) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AppliedSuggestion) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *AppliedSuggestion) GetReportIds() []string {
+	if x != nil {
+		return x.ReportIds
+	}
+	return nil
+}
+
+// DefinitionCause says why a version of a profile was saved.
+type DefinitionCause struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Exactly one is present.
+	//
+	// Types that are valid to be assigned to Cause:
+	//
+	//	*DefinitionCause_Suggestion
+	//	*DefinitionCause_Withdraws
+	//	*DefinitionCause_RevertsTo
+	Cause         isDefinitionCause_Cause `protobuf_oneof:"cause"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DefinitionCause) Reset() {
+	*x = DefinitionCause{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DefinitionCause) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DefinitionCause) ProtoMessage() {}
+
+func (x *DefinitionCause) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DefinitionCause.ProtoReflect.Descriptor instead.
+func (*DefinitionCause) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DefinitionCause) GetCause() isDefinitionCause_Cause {
+	if x != nil {
+		return x.Cause
+	}
+	return nil
+}
+
+func (x *DefinitionCause) GetSuggestion() *AppliedSuggestion {
+	if x != nil {
+		if x, ok := x.Cause.(*DefinitionCause_Suggestion); ok {
+			return x.Suggestion
+		}
+	}
+	return nil
+}
+
+func (x *DefinitionCause) GetWithdraws() *DefinitionVersionRef {
+	if x != nil {
+		if x, ok := x.Cause.(*DefinitionCause_Withdraws); ok {
+			return x.Withdraws
+		}
+	}
+	return nil
+}
+
+func (x *DefinitionCause) GetRevertsTo() uint32 {
+	if x != nil {
+		if x, ok := x.Cause.(*DefinitionCause_RevertsTo); ok {
+			return x.RevertsTo
+		}
+	}
+	return 0
+}
+
+type isDefinitionCause_Cause interface {
+	isDefinitionCause_Cause()
+}
+
+type DefinitionCause_Suggestion struct {
+	// The version carries this suggestion.
+	Suggestion *AppliedSuggestion `protobuf:"bytes,1,opt,name=suggestion,proto3,oneof"`
+}
+
+type DefinitionCause_Withdraws struct {
+	// The version takes back the suggestion that this version brought.
+	Withdraws *DefinitionVersionRef `protobuf:"bytes,2,opt,name=withdraws,proto3,oneof"`
+}
+
+type DefinitionCause_RevertsTo struct {
+	// The version has the content of this earlier version.
+	RevertsTo uint32 `protobuf:"varint,3,opt,name=reverts_to,json=revertsTo,proto3,oneof"`
+}
+
+func (*DefinitionCause_Suggestion) isDefinitionCause_Cause() {}
+
+func (*DefinitionCause_Withdraws) isDefinitionCause_Cause() {}
+
+func (*DefinitionCause_RevertsTo) isDefinitionCause_Cause() {}
+
+// DefinitionOrigin records where a version with a cause comes from.
+type DefinitionOrigin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Why the version was saved.
+	Cause *DefinitionCause `protobuf:"bytes,1,opt,name=cause,proto3" json:"cause,omitempty"`
+	// The version that the change started from. It belongs to another scope for the first version of a
+	// definition.
+	Base *DefinitionVersionRef `protobuf:"bytes,2,opt,name=base,proto3" json:"base,omitempty"`
+	// The profile before the change.
+	Before        *AgentProfile `protobuf:"bytes,3,opt,name=before,proto3" json:"before,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DefinitionOrigin) Reset() {
+	*x = DefinitionOrigin{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DefinitionOrigin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DefinitionOrigin) ProtoMessage() {}
+
+func (x *DefinitionOrigin) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DefinitionOrigin.ProtoReflect.Descriptor instead.
+func (*DefinitionOrigin) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DefinitionOrigin) GetCause() *DefinitionCause {
+	if x != nil {
+		return x.Cause
+	}
+	return nil
+}
+
+func (x *DefinitionOrigin) GetBase() *DefinitionVersionRef {
+	if x != nil {
+		return x.Base
+	}
+	return nil
+}
+
+func (x *DefinitionOrigin) GetBefore() *AgentProfile {
+	if x != nil {
+		return x.Before
+	}
+	return nil
+}
+
+// DefinitionFile is the edit of one file of a repository.
+type DefinitionFile struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The path in the repository.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The text of the file with the version.
+	Content string `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	// The text of the file with the version before it. Absent for a new file.
+	Before        *string `protobuf:"bytes,3,opt,name=before,proto3,oneof" json:"before,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DefinitionFile) Reset() {
+	*x = DefinitionFile{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DefinitionFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DefinitionFile) ProtoMessage() {}
+
+func (x *DefinitionFile) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DefinitionFile.ProtoReflect.Descriptor instead.
+func (*DefinitionFile) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *DefinitionFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *DefinitionFile) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *DefinitionFile) GetBefore() string {
+	if x != nil && x.Before != nil {
+		return *x.Before
+	}
+	return ""
+}
+
 // DefinitionEntry is one line of the list of definitions.
 type DefinitionEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -736,7 +1153,7 @@ type DefinitionEntry struct {
 
 func (x *DefinitionEntry) Reset() {
 	*x = DefinitionEntry{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[4]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +1165,7 @@ func (x *DefinitionEntry) String() string {
 func (*DefinitionEntry) ProtoMessage() {}
 
 func (x *DefinitionEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[4]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +1178,7 @@ func (x *DefinitionEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefinitionEntry.ProtoReflect.Descriptor instead.
 func (*DefinitionEntry) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DefinitionEntry) GetRef() *DefinitionRef {
@@ -818,7 +1235,7 @@ type ListDefinitionsRequest struct {
 
 func (x *ListDefinitionsRequest) Reset() {
 	*x = ListDefinitionsRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[5]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -830,7 +1247,7 @@ func (x *ListDefinitionsRequest) String() string {
 func (*ListDefinitionsRequest) ProtoMessage() {}
 
 func (x *ListDefinitionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[5]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -843,7 +1260,7 @@ func (x *ListDefinitionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDefinitionsRequest.ProtoReflect.Descriptor instead.
 func (*ListDefinitionsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListDefinitionsRequest) GetRepositoryId() string {
@@ -866,7 +1283,7 @@ type ListDefinitionsResponse struct {
 
 func (x *ListDefinitionsResponse) Reset() {
 	*x = ListDefinitionsResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[6]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -878,7 +1295,7 @@ func (x *ListDefinitionsResponse) String() string {
 func (*ListDefinitionsResponse) ProtoMessage() {}
 
 func (x *ListDefinitionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[6]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -891,7 +1308,7 @@ func (x *ListDefinitionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDefinitionsResponse.ProtoReflect.Descriptor instead.
 func (*ListDefinitionsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListDefinitionsResponse) GetEntries() []*DefinitionEntry {
@@ -921,7 +1338,7 @@ type WorkflowChoice struct {
 
 func (x *WorkflowChoice) Reset() {
 	*x = WorkflowChoice{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[7]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -933,7 +1350,7 @@ func (x *WorkflowChoice) String() string {
 func (*WorkflowChoice) ProtoMessage() {}
 
 func (x *WorkflowChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[7]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -946,7 +1363,7 @@ func (x *WorkflowChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowChoice.ProtoReflect.Descriptor instead.
 func (*WorkflowChoice) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *WorkflowChoice) GetRepositoryId() string {
@@ -969,14 +1386,18 @@ type GetDefinitionRequest struct {
 	// The definition.
 	Ref *DefinitionRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// The version. Absent reads the current one.
-	Version       *uint32 `protobuf:"varint,2,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	Version *uint32 `protobuf:"varint,2,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// True to read the content that the next change of a profile starts from: its proposed version, its
+	// current one, or the one of the next scope, with the owner's text of a shipped role. The version is
+	// then the base of the change.
+	Draft         bool `protobuf:"varint,140,opt,name=draft,proto3" json:"draft,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetDefinitionRequest) Reset() {
 	*x = GetDefinitionRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[8]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -988,7 +1409,7 @@ func (x *GetDefinitionRequest) String() string {
 func (*GetDefinitionRequest) ProtoMessage() {}
 
 func (x *GetDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[8]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1001,7 +1422,7 @@ func (x *GetDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*GetDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetDefinitionRequest) GetRef() *DefinitionRef {
@@ -1018,6 +1439,13 @@ func (x *GetDefinitionRequest) GetVersion() uint32 {
 	return 0
 }
 
+func (x *GetDefinitionRequest) GetDraft() bool {
+	if x != nil {
+		return x.Draft
+	}
+	return false
+}
+
 // GetDefinitionResponse is one version of a definition.
 type GetDefinitionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1031,14 +1459,20 @@ type GetDefinitionResponse struct {
 	// The version that was read.
 	Version *DefinitionVersion `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
 	// Every kept version, newest first.
-	Versions      []*DefinitionVersion `protobuf:"bytes,4,rep,name=versions,proto3" json:"versions,omitempty"`
+	Versions []*DefinitionVersion `protobuf:"bytes,4,rep,name=versions,proto3" json:"versions,omitempty"`
+	// Where the version comes from. Absent for a version without a cause.
+	Origin *DefinitionOrigin `protobuf:"bytes,140,opt,name=origin,proto3" json:"origin,omitempty"`
+	// The definition that a draft starts from. Absent without draft.
+	Base *DefinitionRef `protobuf:"bytes,141,opt,name=base,proto3" json:"base,omitempty"`
+	// The edit of the repository's files that a proposed version makes. Empty for another version.
+	Files         []*DefinitionFile `protobuf:"bytes,142,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetDefinitionResponse) Reset() {
 	*x = GetDefinitionResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[9]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1050,7 +1484,7 @@ func (x *GetDefinitionResponse) String() string {
 func (*GetDefinitionResponse) ProtoMessage() {}
 
 func (x *GetDefinitionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[9]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1063,7 +1497,7 @@ func (x *GetDefinitionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDefinitionResponse.ProtoReflect.Descriptor instead.
 func (*GetDefinitionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetDefinitionResponse) GetDefinition() isGetDefinitionResponse_Definition {
@@ -1105,6 +1539,27 @@ func (x *GetDefinitionResponse) GetVersions() []*DefinitionVersion {
 	return nil
 }
 
+func (x *GetDefinitionResponse) GetOrigin() *DefinitionOrigin {
+	if x != nil {
+		return x.Origin
+	}
+	return nil
+}
+
+func (x *GetDefinitionResponse) GetBase() *DefinitionRef {
+	if x != nil {
+		return x.Base
+	}
+	return nil
+}
+
+func (x *GetDefinitionResponse) GetFiles() []*DefinitionFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 type isGetDefinitionResponse_Definition interface {
 	isGetDefinitionResponse_Definition()
 }
@@ -1141,7 +1596,7 @@ type CheckDefinitionRequest struct {
 
 func (x *CheckDefinitionRequest) Reset() {
 	*x = CheckDefinitionRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[10]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1608,7 @@ func (x *CheckDefinitionRequest) String() string {
 func (*CheckDefinitionRequest) ProtoMessage() {}
 
 func (x *CheckDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[10]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1621,7 @@ func (x *CheckDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*CheckDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CheckDefinitionRequest) GetRef() *DefinitionRef {
@@ -1225,14 +1680,16 @@ type CheckDefinitionResponse struct {
 	// Why the definition cannot be saved. Empty when it can.
 	Problems []string `protobuf:"bytes,1,rep,name=problems,proto3" json:"problems,omitempty"`
 	// The steps that a profile cannot do. They do not stop a save. Each one blocks its own step.
-	Diagnostics   []*WorkflowDiagnostic `protobuf:"bytes,2,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
+	Diagnostics []*WorkflowDiagnostic `protobuf:"bytes,2,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
+	// The edit of the repository's files that the profile makes. Empty outside a repository.
+	Files         []*DefinitionFile `protobuf:"bytes,140,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CheckDefinitionResponse) Reset() {
 	*x = CheckDefinitionResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[11]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1244,7 +1701,7 @@ func (x *CheckDefinitionResponse) String() string {
 func (*CheckDefinitionResponse) ProtoMessage() {}
 
 func (x *CheckDefinitionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[11]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1257,7 +1714,7 @@ func (x *CheckDefinitionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckDefinitionResponse.ProtoReflect.Descriptor instead.
 func (*CheckDefinitionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CheckDefinitionResponse) GetProblems() []string {
@@ -1270,6 +1727,13 @@ func (x *CheckDefinitionResponse) GetProblems() []string {
 func (x *CheckDefinitionResponse) GetDiagnostics() []*WorkflowDiagnostic {
 	if x != nil {
 		return x.Diagnostics
+	}
+	return nil
+}
+
+func (x *CheckDefinitionResponse) GetFiles() []*DefinitionFile {
+	if x != nil {
+		return x.Files
 	}
 	return nil
 }
@@ -1299,7 +1763,7 @@ type WorkflowDiagnostic struct {
 
 func (x *WorkflowDiagnostic) Reset() {
 	*x = WorkflowDiagnostic{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[12]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1311,7 +1775,7 @@ func (x *WorkflowDiagnostic) String() string {
 func (*WorkflowDiagnostic) ProtoMessage() {}
 
 func (x *WorkflowDiagnostic) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[12]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1324,7 +1788,7 @@ func (x *WorkflowDiagnostic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowDiagnostic.ProtoReflect.Descriptor instead.
 func (*WorkflowDiagnostic) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WorkflowDiagnostic) GetStepId() string {
@@ -1396,14 +1860,19 @@ type SaveDefinitionRequest struct {
 	//
 	//	*SaveDefinitionRequest_Profile
 	//	*SaveDefinitionRequest_Workflow
-	Definition    isSaveDefinitionRequest_Definition `protobuf_oneof:"definition"`
+	Definition isSaveDefinitionRequest_Definition `protobuf_oneof:"definition"`
+	// Why a profile changes. Absent for an edit of the owner.
+	Cause *DefinitionCause `protobuf:"bytes,140,opt,name=cause,proto3" json:"cause,omitempty"`
+	// The SHA-256 of the content that the change started from, as a draft of GetDefinition gave it.
+	// Required with a cause. Another content refuses the save.
+	BaseSha256    []byte `protobuf:"bytes,141,opt,name=base_sha256,json=baseSha256,proto3" json:"base_sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SaveDefinitionRequest) Reset() {
 	*x = SaveDefinitionRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[13]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1415,7 +1884,7 @@ func (x *SaveDefinitionRequest) String() string {
 func (*SaveDefinitionRequest) ProtoMessage() {}
 
 func (x *SaveDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[13]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1428,7 +1897,7 @@ func (x *SaveDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*SaveDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SaveDefinitionRequest) GetRef() *DefinitionRef {
@@ -1470,6 +1939,20 @@ func (x *SaveDefinitionRequest) GetWorkflow() *Workflow {
 	return nil
 }
 
+func (x *SaveDefinitionRequest) GetCause() *DefinitionCause {
+	if x != nil {
+		return x.Cause
+	}
+	return nil
+}
+
+func (x *SaveDefinitionRequest) GetBaseSha256() []byte {
+	if x != nil {
+		return x.BaseSha256
+	}
+	return nil
+}
+
 type isSaveDefinitionRequest_Definition interface {
 	isSaveDefinitionRequest_Definition()
 }
@@ -1499,7 +1982,7 @@ type SaveDefinitionResponse struct {
 
 func (x *SaveDefinitionResponse) Reset() {
 	*x = SaveDefinitionResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[14]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1511,7 +1994,7 @@ func (x *SaveDefinitionResponse) String() string {
 func (*SaveDefinitionResponse) ProtoMessage() {}
 
 func (x *SaveDefinitionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[14]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1524,7 +2007,7 @@ func (x *SaveDefinitionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDefinitionResponse.ProtoReflect.Descriptor instead.
 func (*SaveDefinitionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SaveDefinitionResponse) GetVersion() uint32 {
@@ -1532,6 +2015,392 @@ func (x *SaveDefinitionResponse) GetVersion() uint32 {
 		return x.Version
 	}
 	return 0
+}
+
+// WriteDefinitionFilesRequest names a proposed version of a repository.
+type WriteDefinitionFilesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The definition.
+	Ref *DefinitionRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	// The proposed version.
+	Version       uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteDefinitionFilesRequest) Reset() {
+	*x = WriteDefinitionFilesRequest{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteDefinitionFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteDefinitionFilesRequest) ProtoMessage() {}
+
+func (x *WriteDefinitionFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteDefinitionFilesRequest.ProtoReflect.Descriptor instead.
+func (*WriteDefinitionFilesRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *WriteDefinitionFilesRequest) GetRef() *DefinitionRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *WriteDefinitionFilesRequest) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+// WriteDefinitionFilesResponse is empty.
+type WriteDefinitionFilesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteDefinitionFilesResponse) Reset() {
+	*x = WriteDefinitionFilesResponse{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteDefinitionFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteDefinitionFilesResponse) ProtoMessage() {}
+
+func (x *WriteDefinitionFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteDefinitionFilesResponse.ProtoReflect.Descriptor instead.
+func (*WriteDefinitionFilesResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{21}
+}
+
+// ListSuggestedChangesRequest selects the changes.
+type ListSuggestedChangesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The repository whose own profiles are listed too. Empty lists those of every repository.
+	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSuggestedChangesRequest) Reset() {
+	*x = ListSuggestedChangesRequest{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSuggestedChangesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSuggestedChangesRequest) ProtoMessage() {}
+
+func (x *ListSuggestedChangesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSuggestedChangesRequest.ProtoReflect.Descriptor instead.
+func (*ListSuggestedChangesRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListSuggestedChangesRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+// ListSuggestedChangesResponse returns the changes.
+type ListSuggestedChangesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every change, the newest first.
+	Changes       []*SuggestedChange `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSuggestedChangesResponse) Reset() {
+	*x = ListSuggestedChangesResponse{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSuggestedChangesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSuggestedChangesResponse) ProtoMessage() {}
+
+func (x *ListSuggestedChangesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSuggestedChangesResponse.ProtoReflect.Descriptor instead.
+func (*ListSuggestedChangesResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListSuggestedChangesResponse) GetChanges() []*SuggestedChange {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+// SuggestedChange is one suggestion in one profile.
+type SuggestedChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The profile that has or had the change.
+	Ref *DefinitionRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	// The profile's name.
+	ProfileName string `protobuf:"bytes,2,opt,name=profile_name,json=profileName,proto3" json:"profile_name,omitempty"`
+	// The version that brought the change. It belongs to a global profile when a repository's profile
+	// was made from that one.
+	Change *DefinitionVersionRef `protobuf:"bytes,3,opt,name=change,proto3" json:"change,omitempty"`
+	// The suggestion.
+	Suggestion *AppliedSuggestion `protobuf:"bytes,4,opt,name=suggestion,proto3" json:"suggestion,omitempty"`
+	// When the change was saved.
+	SavedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
+	// The state.
+	State SuggestedChangeState `protobuf:"varint,6,opt,name=state,proto3,enum=lgtm.v1.SuggestedChangeState" json:"state,omitempty"`
+	// The newest runs and conversations that received the change, at most 20.
+	Receivers []*SuggestedChangeReceiver `protobuf:"bytes,7,rep,name=receivers,proto3" json:"receivers,omitempty"`
+	// How many runs and conversations received the change.
+	Received      uint32 `protobuf:"varint,8,opt,name=received,proto3" json:"received,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuggestedChange) Reset() {
+	*x = SuggestedChange{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuggestedChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuggestedChange) ProtoMessage() {}
+
+func (x *SuggestedChange) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuggestedChange.ProtoReflect.Descriptor instead.
+func (*SuggestedChange) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SuggestedChange) GetRef() *DefinitionRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *SuggestedChange) GetProfileName() string {
+	if x != nil {
+		return x.ProfileName
+	}
+	return ""
+}
+
+func (x *SuggestedChange) GetChange() *DefinitionVersionRef {
+	if x != nil {
+		return x.Change
+	}
+	return nil
+}
+
+func (x *SuggestedChange) GetSuggestion() *AppliedSuggestion {
+	if x != nil {
+		return x.Suggestion
+	}
+	return nil
+}
+
+func (x *SuggestedChange) GetSavedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SavedAt
+	}
+	return nil
+}
+
+func (x *SuggestedChange) GetState() SuggestedChangeState {
+	if x != nil {
+		return x.State
+	}
+	return SuggestedChangeState_SUGGESTED_CHANGE_STATE_UNSPECIFIED
+}
+
+func (x *SuggestedChange) GetReceivers() []*SuggestedChangeReceiver {
+	if x != nil {
+		return x.Receivers
+	}
+	return nil
+}
+
+func (x *SuggestedChange) GetReceived() uint32 {
+	if x != nil {
+		return x.Received
+	}
+	return 0
+}
+
+// SuggestedChangeReceiver is a run, or a conversation without a run, of which an agent opened its
+// session with the change.
+type SuggestedChangeReceiver struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project of the run. Empty for a conversation.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The number of the run in its project.
+	RunNumber uint32 `protobuf:"varint,2,opt,name=run_number,json=runNumber,proto3" json:"run_number,omitempty"`
+	// The agent of the conversation. Empty for a run.
+	AgentId string `protobuf:"bytes,3,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The name of the project or of the agent.
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	// The version of the profile that the run or the conversation keeps.
+	ProfileVersion uint32 `protobuf:"varint,5,opt,name=profile_version,json=profileVersion,proto3" json:"profile_version,omitempty"`
+	// When the first session with the change opened.
+	ReceivedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuggestedChangeReceiver) Reset() {
+	*x = SuggestedChangeReceiver{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuggestedChangeReceiver) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuggestedChangeReceiver) ProtoMessage() {}
+
+func (x *SuggestedChangeReceiver) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuggestedChangeReceiver.ProtoReflect.Descriptor instead.
+func (*SuggestedChangeReceiver) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SuggestedChangeReceiver) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *SuggestedChangeReceiver) GetRunNumber() uint32 {
+	if x != nil {
+		return x.RunNumber
+	}
+	return 0
+}
+
+func (x *SuggestedChangeReceiver) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *SuggestedChangeReceiver) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SuggestedChangeReceiver) GetProfileVersion() uint32 {
+	if x != nil {
+		return x.ProfileVersion
+	}
+	return 0
+}
+
+func (x *SuggestedChangeReceiver) GetReceivedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReceivedAt
+	}
+	return nil
 }
 
 // DecideDefinitionRequest is the owner's decision.
@@ -1549,7 +2418,7 @@ type DecideDefinitionRequest struct {
 
 func (x *DecideDefinitionRequest) Reset() {
 	*x = DecideDefinitionRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[15]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +2430,7 @@ func (x *DecideDefinitionRequest) String() string {
 func (*DecideDefinitionRequest) ProtoMessage() {}
 
 func (x *DecideDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[15]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +2443,7 @@ func (x *DecideDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*DecideDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DecideDefinitionRequest) GetRef() *DefinitionRef {
@@ -1607,7 +2476,7 @@ type DecideDefinitionResponse struct {
 
 func (x *DecideDefinitionResponse) Reset() {
 	*x = DecideDefinitionResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[16]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1619,7 +2488,7 @@ func (x *DecideDefinitionResponse) String() string {
 func (*DecideDefinitionResponse) ProtoMessage() {}
 
 func (x *DecideDefinitionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[16]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1632,7 +2501,7 @@ func (x *DecideDefinitionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideDefinitionResponse.ProtoReflect.Descriptor instead.
 func (*DecideDefinitionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{27}
 }
 
 // ReadRepositoryDefinitionsRequest selects a repository.
@@ -1646,7 +2515,7 @@ type ReadRepositoryDefinitionsRequest struct {
 
 func (x *ReadRepositoryDefinitionsRequest) Reset() {
 	*x = ReadRepositoryDefinitionsRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[17]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1658,7 +2527,7 @@ func (x *ReadRepositoryDefinitionsRequest) String() string {
 func (*ReadRepositoryDefinitionsRequest) ProtoMessage() {}
 
 func (x *ReadRepositoryDefinitionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[17]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1671,7 +2540,7 @@ func (x *ReadRepositoryDefinitionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadRepositoryDefinitionsRequest.ProtoReflect.Descriptor instead.
 func (*ReadRepositoryDefinitionsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ReadRepositoryDefinitionsRequest) GetRepositoryId() string {
@@ -1696,7 +2565,7 @@ type ReadRepositoryDefinitionsResponse struct {
 
 func (x *ReadRepositoryDefinitionsResponse) Reset() {
 	*x = ReadRepositoryDefinitionsResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[18]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1708,7 +2577,7 @@ func (x *ReadRepositoryDefinitionsResponse) String() string {
 func (*ReadRepositoryDefinitionsResponse) ProtoMessage() {}
 
 func (x *ReadRepositoryDefinitionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[18]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1721,7 +2590,7 @@ func (x *ReadRepositoryDefinitionsResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ReadRepositoryDefinitionsResponse.ProtoReflect.Descriptor instead.
 func (*ReadRepositoryDefinitionsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ReadRepositoryDefinitionsResponse) GetCommit() string {
@@ -1754,7 +2623,7 @@ type ListAgentActionsRequest struct {
 
 func (x *ListAgentActionsRequest) Reset() {
 	*x = ListAgentActionsRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[19]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1766,7 +2635,7 @@ func (x *ListAgentActionsRequest) String() string {
 func (*ListAgentActionsRequest) ProtoMessage() {}
 
 func (x *ListAgentActionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[19]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1779,7 +2648,7 @@ func (x *ListAgentActionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentActionsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentActionsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{30}
 }
 
 // ListAgentActionsResponse is the catalog of tools and permissions.
@@ -1793,7 +2662,7 @@ type ListAgentActionsResponse struct {
 
 func (x *ListAgentActionsResponse) Reset() {
 	*x = ListAgentActionsResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[20]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1805,7 +2674,7 @@ func (x *ListAgentActionsResponse) String() string {
 func (*ListAgentActionsResponse) ProtoMessage() {}
 
 func (x *ListAgentActionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[20]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1818,7 +2687,7 @@ func (x *ListAgentActionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentActionsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentActionsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListAgentActionsResponse) GetActions() []*AgentAction {
@@ -1846,7 +2715,7 @@ type ChooseWorkflowRequest struct {
 
 func (x *ChooseWorkflowRequest) Reset() {
 	*x = ChooseWorkflowRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[21]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1858,7 +2727,7 @@ func (x *ChooseWorkflowRequest) String() string {
 func (*ChooseWorkflowRequest) ProtoMessage() {}
 
 func (x *ChooseWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[21]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1871,7 +2740,7 @@ func (x *ChooseWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChooseWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*ChooseWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ChooseWorkflowRequest) GetSubject() isChooseWorkflowRequest_Subject {
@@ -1933,7 +2802,7 @@ type ChooseWorkflowResponse struct {
 
 func (x *ChooseWorkflowResponse) Reset() {
 	*x = ChooseWorkflowResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[22]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1945,7 +2814,7 @@ func (x *ChooseWorkflowResponse) String() string {
 func (*ChooseWorkflowResponse) ProtoMessage() {}
 
 func (x *ChooseWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[22]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1958,7 +2827,7 @@ func (x *ChooseWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChooseWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*ChooseWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{33}
 }
 
 // WorkflowRun is one run of a workflow for a project.
@@ -2007,7 +2876,7 @@ type WorkflowRun struct {
 
 func (x *WorkflowRun) Reset() {
 	*x = WorkflowRun{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[23]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2019,7 +2888,7 @@ func (x *WorkflowRun) String() string {
 func (*WorkflowRun) ProtoMessage() {}
 
 func (x *WorkflowRun) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[23]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2032,7 +2901,7 @@ func (x *WorkflowRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRun.ProtoReflect.Descriptor instead.
 func (*WorkflowRun) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *WorkflowRun) GetId() string {
@@ -2184,7 +3053,7 @@ type WorkflowRunAgent struct {
 
 func (x *WorkflowRunAgent) Reset() {
 	*x = WorkflowRunAgent{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[24]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2196,7 +3065,7 @@ func (x *WorkflowRunAgent) String() string {
 func (*WorkflowRunAgent) ProtoMessage() {}
 
 func (x *WorkflowRunAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[24]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2209,7 +3078,7 @@ func (x *WorkflowRunAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunAgent.ProtoReflect.Descriptor instead.
 func (*WorkflowRunAgent) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *WorkflowRunAgent) GetId() string {
@@ -2287,7 +3156,7 @@ type WorkflowRunStep struct {
 
 func (x *WorkflowRunStep) Reset() {
 	*x = WorkflowRunStep{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[25]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2299,7 +3168,7 @@ func (x *WorkflowRunStep) String() string {
 func (*WorkflowRunStep) ProtoMessage() {}
 
 func (x *WorkflowRunStep) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[25]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2312,7 +3181,7 @@ func (x *WorkflowRunStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunStep.ProtoReflect.Descriptor instead.
 func (*WorkflowRunStep) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *WorkflowRunStep) GetId() string {
@@ -2392,7 +3261,7 @@ type QueuedStart struct {
 
 func (x *QueuedStart) Reset() {
 	*x = QueuedStart{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[26]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2404,7 +3273,7 @@ func (x *QueuedStart) String() string {
 func (*QueuedStart) ProtoMessage() {}
 
 func (x *QueuedStart) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[26]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2417,7 +3286,7 @@ func (x *QueuedStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedStart.ProtoReflect.Descriptor instead.
 func (*QueuedStart) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *QueuedStart) GetId() string {
@@ -2475,7 +3344,7 @@ type GetRunProfileRequest struct {
 
 func (x *GetRunProfileRequest) Reset() {
 	*x = GetRunProfileRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[27]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2487,7 +3356,7 @@ func (x *GetRunProfileRequest) String() string {
 func (*GetRunProfileRequest) ProtoMessage() {}
 
 func (x *GetRunProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[27]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2500,7 +3369,7 @@ func (x *GetRunProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunProfileRequest.ProtoReflect.Descriptor instead.
 func (*GetRunProfileRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetRunProfileRequest) GetRunId() string {
@@ -2532,7 +3401,7 @@ type GetRunProfileResponse struct {
 
 func (x *GetRunProfileResponse) Reset() {
 	*x = GetRunProfileResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[28]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2544,7 +3413,7 @@ func (x *GetRunProfileResponse) String() string {
 func (*GetRunProfileResponse) ProtoMessage() {}
 
 func (x *GetRunProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[28]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2557,7 +3426,7 @@ func (x *GetRunProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunProfileResponse.ProtoReflect.Descriptor instead.
 func (*GetRunProfileResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetRunProfileResponse) GetProfile() *AgentProfile {
@@ -2592,7 +3461,7 @@ type WatchWorkflowRunRequest struct {
 
 func (x *WatchWorkflowRunRequest) Reset() {
 	*x = WatchWorkflowRunRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[29]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2604,7 +3473,7 @@ func (x *WatchWorkflowRunRequest) String() string {
 func (*WatchWorkflowRunRequest) ProtoMessage() {}
 
 func (x *WatchWorkflowRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[29]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2617,7 +3486,7 @@ func (x *WatchWorkflowRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchWorkflowRunRequest.ProtoReflect.Descriptor instead.
 func (*WatchWorkflowRunRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *WatchWorkflowRunRequest) GetProjectId() string {
@@ -2646,7 +3515,7 @@ type WatchWorkflowRunResponse struct {
 
 func (x *WatchWorkflowRunResponse) Reset() {
 	*x = WatchWorkflowRunResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[30]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2658,7 +3527,7 @@ func (x *WatchWorkflowRunResponse) String() string {
 func (*WatchWorkflowRunResponse) ProtoMessage() {}
 
 func (x *WatchWorkflowRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[30]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2671,7 +3540,7 @@ func (x *WatchWorkflowRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchWorkflowRunResponse.ProtoReflect.Descriptor instead.
 func (*WatchWorkflowRunResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *WatchWorkflowRunResponse) GetChange() isWatchWorkflowRunResponse_Change {
@@ -2751,7 +3620,7 @@ type WorkflowRunList struct {
 
 func (x *WorkflowRunList) Reset() {
 	*x = WorkflowRunList{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[31]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2763,7 +3632,7 @@ func (x *WorkflowRunList) String() string {
 func (*WorkflowRunList) ProtoMessage() {}
 
 func (x *WorkflowRunList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[31]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2776,7 +3645,7 @@ func (x *WorkflowRunList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunList.ProtoReflect.Descriptor instead.
 func (*WorkflowRunList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *WorkflowRunList) GetRuns() []*WorkflowRun {
@@ -2805,7 +3674,7 @@ type DecideStepRequest struct {
 
 func (x *DecideStepRequest) Reset() {
 	*x = DecideStepRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[32]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2817,7 +3686,7 @@ func (x *DecideStepRequest) String() string {
 func (*DecideStepRequest) ProtoMessage() {}
 
 func (x *DecideStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[32]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2830,7 +3699,7 @@ func (x *DecideStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideStepRequest.ProtoReflect.Descriptor instead.
 func (*DecideStepRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{32}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *DecideStepRequest) GetRunId() string {
@@ -2877,7 +3746,7 @@ type DecideStepResponse struct {
 
 func (x *DecideStepResponse) Reset() {
 	*x = DecideStepResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[33]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2889,7 +3758,7 @@ func (x *DecideStepResponse) String() string {
 func (*DecideStepResponse) ProtoMessage() {}
 
 func (x *DecideStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[33]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2902,7 +3771,7 @@ func (x *DecideStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideStepResponse.ProtoReflect.Descriptor instead.
 func (*DecideStepResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{33}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{44}
 }
 
 // RetryStepRequest names the attempt of a step that stands still.
@@ -2920,7 +3789,7 @@ type RetryStepRequest struct {
 
 func (x *RetryStepRequest) Reset() {
 	*x = RetryStepRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[34]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2932,7 +3801,7 @@ func (x *RetryStepRequest) String() string {
 func (*RetryStepRequest) ProtoMessage() {}
 
 func (x *RetryStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[34]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2945,7 +3814,7 @@ func (x *RetryStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryStepRequest.ProtoReflect.Descriptor instead.
 func (*RetryStepRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{34}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RetryStepRequest) GetRunId() string {
@@ -2978,7 +3847,7 @@ type RetryStepResponse struct {
 
 func (x *RetryStepResponse) Reset() {
 	*x = RetryStepResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[35]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2990,7 +3859,7 @@ func (x *RetryStepResponse) String() string {
 func (*RetryStepResponse) ProtoMessage() {}
 
 func (x *RetryStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[35]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3003,7 +3872,7 @@ func (x *RetryStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryStepResponse.ProtoReflect.Descriptor instead.
 func (*RetryStepResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{35}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{46}
 }
 
 // CancelQueuedStartRequest names a waiting start.
@@ -3017,7 +3886,7 @@ type CancelQueuedStartRequest struct {
 
 func (x *CancelQueuedStartRequest) Reset() {
 	*x = CancelQueuedStartRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[36]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3029,7 +3898,7 @@ func (x *CancelQueuedStartRequest) String() string {
 func (*CancelQueuedStartRequest) ProtoMessage() {}
 
 func (x *CancelQueuedStartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[36]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3042,7 +3911,7 @@ func (x *CancelQueuedStartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelQueuedStartRequest.ProtoReflect.Descriptor instead.
 func (*CancelQueuedStartRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{36}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *CancelQueuedStartRequest) GetId() string {
@@ -3061,7 +3930,7 @@ type CancelQueuedStartResponse struct {
 
 func (x *CancelQueuedStartResponse) Reset() {
 	*x = CancelQueuedStartResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3073,7 +3942,7 @@ func (x *CancelQueuedStartResponse) String() string {
 func (*CancelQueuedStartResponse) ProtoMessage() {}
 
 func (x *CancelQueuedStartResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3086,14 +3955,14 @@ func (x *CancelQueuedStartResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelQueuedStartResponse.ProtoReflect.Descriptor instead.
 func (*CancelQueuedStartResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{37}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{48}
 }
 
 var File_lgtm_v1_workflows_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\n" +
-	"\x17lgtm/v1/workflows.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\x1a\x12lgtm/v1/work.proto\"\xa1\x01\n" +
+	"\x17lgtm/v1/workflows.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x12lgtm/v1/work.proto\"\xa1\x01\n" +
 	"\rDefinitionRef\x12+\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x17.lgtm.v1.DefinitionKindR\x04kind\x12.\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x18.lgtm.v1.DefinitionScopeR\x05scope\x12#\n" +
@@ -3112,14 +3981,40 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\n" +
 	"permission\x18\x02 \x01(\tR\n" +
 	"permission\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xf8\x01\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xa9\x02\n" +
 	"\x11DefinitionVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.lgtm.v1.DefinitionStateR\x05state\x125\n" +
 	"\bsaved_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x12#\n" +
 	"\rsource_commit\x18\x04 \x01(\tR\fsourceCommit\x12\x16\n" +
 	"\x06sha256\x18\x05 \x01(\fR\x06sha256\x12%\n" +
-	"\x0erunning_agents\x18\x06 \x01(\rR\rrunningAgents\"\xeb\x01\n" +
+	"\x0erunning_agents\x18\x06 \x01(\rR\rrunningAgents\x12/\n" +
+	"\x05cause\x18\x8c\x01 \x01(\v2\x18.lgtm.v1.DefinitionCauseR\x05cause\"Z\n" +
+	"\x14DefinitionVersionRef\x12(\n" +
+	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\rR\aversion\"V\n" +
+	"\x11AppliedSuggestion\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1d\n" +
+	"\n" +
+	"report_ids\x18\x03 \x03(\tR\treportIds\"\xb8\x01\n" +
+	"\x0fDefinitionCause\x12<\n" +
+	"\n" +
+	"suggestion\x18\x01 \x01(\v2\x1a.lgtm.v1.AppliedSuggestionH\x00R\n" +
+	"suggestion\x12=\n" +
+	"\twithdraws\x18\x02 \x01(\v2\x1d.lgtm.v1.DefinitionVersionRefH\x00R\twithdraws\x12\x1f\n" +
+	"\n" +
+	"reverts_to\x18\x03 \x01(\rH\x00R\trevertsToB\a\n" +
+	"\x05cause\"\xa4\x01\n" +
+	"\x10DefinitionOrigin\x12.\n" +
+	"\x05cause\x18\x01 \x01(\v2\x18.lgtm.v1.DefinitionCauseR\x05cause\x121\n" +
+	"\x04base\x18\x02 \x01(\v2\x1d.lgtm.v1.DefinitionVersionRefR\x04base\x12-\n" +
+	"\x06before\x18\x03 \x01(\v2\x15.lgtm.v1.AgentProfileR\x06before\"f\n" +
+	"\x0eDefinitionFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1b\n" +
+	"\x06before\x18\x03 \x01(\tH\x00R\x06before\x88\x01\x01B\t\n" +
+	"\a_before\"\xeb\x01\n" +
 	"\x0fDefinitionEntry\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x124\n" +
@@ -3135,17 +4030,21 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x0eWorkflowChoice\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1f\n" +
 	"\vworkflow_id\x18\x02 \x01(\tR\n" +
-	"workflowId\"k\n" +
+	"workflowId\"\x82\x01\n" +
 	"\x14GetDefinitionRequest\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x1d\n" +
-	"\aversion\x18\x02 \x01(\rH\x00R\aversion\x88\x01\x01B\n" +
+	"\aversion\x18\x02 \x01(\rH\x00R\aversion\x88\x01\x01\x12\x15\n" +
+	"\x05draft\x18\x8c\x01 \x01(\bR\x05draftB\n" +
 	"\n" +
-	"\b_version\"\xf7\x01\n" +
+	"\b_version\"\x88\x03\n" +
 	"\x15GetDefinitionResponse\x121\n" +
 	"\aprofile\x18\x01 \x01(\v2\x15.lgtm.v1.AgentProfileH\x00R\aprofile\x12/\n" +
 	"\bworkflow\x18\x02 \x01(\v2\x11.lgtm.v1.WorkflowH\x00R\bworkflow\x124\n" +
 	"\aversion\x18\x03 \x01(\v2\x1a.lgtm.v1.DefinitionVersionR\aversion\x126\n" +
-	"\bversions\x18\x04 \x03(\v2\x1a.lgtm.v1.DefinitionVersionR\bversionsB\f\n" +
+	"\bversions\x18\x04 \x03(\v2\x1a.lgtm.v1.DefinitionVersionR\bversions\x122\n" +
+	"\x06origin\x18\x8c\x01 \x01(\v2\x19.lgtm.v1.DefinitionOriginR\x06origin\x12+\n" +
+	"\x04base\x18\x8d\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x04base\x12.\n" +
+	"\x05files\x18\x8e\x01 \x03(\v2\x17.lgtm.v1.DefinitionFileR\x05filesB\f\n" +
 	"\n" +
 	"definition\"\xb4\x01\n" +
 	"\x16CheckDefinitionRequest\x12(\n" +
@@ -3153,10 +4052,11 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\aprofile\x18\x02 \x01(\v2\x15.lgtm.v1.AgentProfileH\x00R\aprofile\x12/\n" +
 	"\bworkflow\x18\x03 \x01(\v2\x11.lgtm.v1.WorkflowH\x00R\bworkflowB\f\n" +
 	"\n" +
-	"definition\"t\n" +
+	"definition\"\xa4\x01\n" +
 	"\x17CheckDefinitionResponse\x12\x1a\n" +
 	"\bproblems\x18\x01 \x03(\tR\bproblems\x12=\n" +
-	"\vdiagnostics\x18\x02 \x03(\v2\x1b.lgtm.v1.WorkflowDiagnosticR\vdiagnostics\"\xe7\x01\n" +
+	"\vdiagnostics\x18\x02 \x03(\v2\x1b.lgtm.v1.WorkflowDiagnosticR\vdiagnostics\x12.\n" +
+	"\x05files\x18\x8c\x01 \x03(\v2\x17.lgtm.v1.DefinitionFileR\x05files\"\xe7\x01\n" +
 	"\x12WorkflowDiagnostic\x12\x17\n" +
 	"\astep_id\x18\x01 \x01(\tR\x06stepId\x12\x1b\n" +
 	"\tstep_name\x18\x02 \x01(\tR\bstepName\x12\x14\n" +
@@ -3166,16 +4066,48 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x06action\x18\x05 \x01(\tR\x06action\x12\x16\n" +
 	"\x06target\x18\x06 \x01(\tR\x06target\x12\x1a\n" +
 	"\bresolver\x18\a \x01(\tR\bresolver\x12\x1a\n" +
-	"\bsentence\x18\b \x01(\tR\bsentence\"\xd6\x01\n" +
+	"\bsentence\x18\b \x01(\tR\bsentence\"\xa9\x02\n" +
 	"\x15SaveDefinitionRequest\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12!\n" +
 	"\fbase_version\x18\x02 \x01(\rR\vbaseVersion\x121\n" +
 	"\aprofile\x18\x03 \x01(\v2\x15.lgtm.v1.AgentProfileH\x00R\aprofile\x12/\n" +
-	"\bworkflow\x18\x04 \x01(\v2\x11.lgtm.v1.WorkflowH\x00R\bworkflowB\f\n" +
+	"\bworkflow\x18\x04 \x01(\v2\x11.lgtm.v1.WorkflowH\x00R\bworkflow\x12/\n" +
+	"\x05cause\x18\x8c\x01 \x01(\v2\x18.lgtm.v1.DefinitionCauseR\x05cause\x12 \n" +
+	"\vbase_sha256\x18\x8d\x01 \x01(\fR\n" +
+	"baseSha256B\f\n" +
 	"\n" +
 	"definition\"2\n" +
 	"\x16SaveDefinitionResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\rR\aversion\"\x96\x01\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\"a\n" +
+	"\x1bWriteDefinitionFilesRequest\x12(\n" +
+	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\rR\aversion\"\x1e\n" +
+	"\x1cWriteDefinitionFilesResponse\"B\n" +
+	"\x1bListSuggestedChangesRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"R\n" +
+	"\x1cListSuggestedChangesResponse\x122\n" +
+	"\achanges\x18\x01 \x03(\v2\x18.lgtm.v1.SuggestedChangeR\achanges\"\x99\x03\n" +
+	"\x0fSuggestedChange\x12(\n" +
+	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12!\n" +
+	"\fprofile_name\x18\x02 \x01(\tR\vprofileName\x125\n" +
+	"\x06change\x18\x03 \x01(\v2\x1d.lgtm.v1.DefinitionVersionRefR\x06change\x12:\n" +
+	"\n" +
+	"suggestion\x18\x04 \x01(\v2\x1a.lgtm.v1.AppliedSuggestionR\n" +
+	"suggestion\x125\n" +
+	"\bsaved_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x123\n" +
+	"\x05state\x18\x06 \x01(\x0e2\x1d.lgtm.v1.SuggestedChangeStateR\x05state\x12>\n" +
+	"\treceivers\x18\a \x03(\v2 .lgtm.v1.SuggestedChangeReceiverR\treceivers\x12\x1a\n" +
+	"\breceived\x18\b \x01(\rR\breceived\"\xec\x01\n" +
+	"\x17SuggestedChangeReceiver\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1d\n" +
+	"\n" +
+	"run_number\x18\x02 \x01(\rR\trunNumber\x12\x19\n" +
+	"\bagent_id\x18\x03 \x01(\tR\aagentId\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12'\n" +
+	"\x0fprofile_version\x18\x05 \x01(\rR\x0eprofileVersion\x12;\n" +
+	"\vreceived_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"receivedAt\"\x96\x01\n" +
 	"\x17DecideDefinitionRequest\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x127\n" +
@@ -3295,7 +4227,12 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x19DEFINITION_STATE_APPROVED\x10\x02\x12\x1d\n" +
 	"\x19DEFINITION_STATE_REJECTED\x10\x03\x12\x1c\n" +
 	"\x18DEFINITION_STATE_RETIRED\x10\x04\x12\x1c\n" +
-	"\x18DEFINITION_STATE_REVOKED\x10\x05*\xba\x01\n" +
+	"\x18DEFINITION_STATE_REVOKED\x10\x05*\xa8\x01\n" +
+	"\x14SuggestedChangeState\x12&\n" +
+	"\"SUGGESTED_CHANGE_STATE_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dSUGGESTED_CHANGE_STATE_ACTIVE\x10\x01\x12#\n" +
+	"\x1fSUGGESTED_CHANGE_STATE_PROPOSED\x10\x02\x12 \n" +
+	"\x1cSUGGESTED_CHANGE_STATE_ENDED\x10\x03*\xba\x01\n" +
 	"\x12DefinitionDecision\x12#\n" +
 	"\x1fDEFINITION_DECISION_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bDEFINITION_DECISION_APPROVE\x10\x01\x12\x1e\n" +
@@ -3315,12 +4252,15 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x1cWORKFLOW_STEP_STATE_DECISION\x10\x04\x12\x1c\n" +
 	"\x18WORKFLOW_STEP_STATE_DONE\x10\x05\x12\x1f\n" +
 	"\x1bWORKFLOW_STEP_STATE_BLOCKED\x10\x06\x12\x1e\n" +
-	"\x1aWORKFLOW_STEP_STATE_FAILED\x10\a2\xeb\b\n" +
+	"\x1aWORKFLOW_STEP_STATE_FAILED\x10\a2\xb5\n" +
+	"\n" +
 	"\x0fWorkflowService\x12T\n" +
 	"\x0fListDefinitions\x12\x1f.lgtm.v1.ListDefinitionsRequest\x1a .lgtm.v1.ListDefinitionsResponse\x12N\n" +
 	"\rGetDefinition\x12\x1d.lgtm.v1.GetDefinitionRequest\x1a\x1e.lgtm.v1.GetDefinitionResponse\x12T\n" +
 	"\x0fCheckDefinition\x12\x1f.lgtm.v1.CheckDefinitionRequest\x1a .lgtm.v1.CheckDefinitionResponse\x12Q\n" +
-	"\x0eSaveDefinition\x12\x1e.lgtm.v1.SaveDefinitionRequest\x1a\x1f.lgtm.v1.SaveDefinitionResponse\x12W\n" +
+	"\x0eSaveDefinition\x12\x1e.lgtm.v1.SaveDefinitionRequest\x1a\x1f.lgtm.v1.SaveDefinitionResponse\x12c\n" +
+	"\x14WriteDefinitionFiles\x12$.lgtm.v1.WriteDefinitionFilesRequest\x1a%.lgtm.v1.WriteDefinitionFilesResponse\x12c\n" +
+	"\x14ListSuggestedChanges\x12$.lgtm.v1.ListSuggestedChangesRequest\x1a%.lgtm.v1.ListSuggestedChangesResponse\x12W\n" +
 	"\x10DecideDefinition\x12 .lgtm.v1.DecideDefinitionRequest\x1a!.lgtm.v1.DecideDefinitionResponse\x12r\n" +
 	"\x19ReadRepositoryDefinitions\x12).lgtm.v1.ReadRepositoryDefinitionsRequest\x1a*.lgtm.v1.ReadRepositoryDefinitionsResponse\x12W\n" +
 	"\x10ListAgentActions\x12 .lgtm.v1.ListAgentActionsRequest\x1a!.lgtm.v1.ListAgentActionsResponse\x12Q\n" +
@@ -3344,131 +4284,168 @@ func file_lgtm_v1_workflows_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_workflows_proto_rawDescData
 }
 
-var file_lgtm_v1_workflows_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_lgtm_v1_workflows_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_lgtm_v1_workflows_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_lgtm_v1_workflows_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
 var file_lgtm_v1_workflows_proto_goTypes = []any{
 	(DefinitionKind)(0),                       // 0: lgtm.v1.DefinitionKind
 	(DefinitionScope)(0),                      // 1: lgtm.v1.DefinitionScope
 	(DefinitionState)(0),                      // 2: lgtm.v1.DefinitionState
-	(DefinitionDecision)(0),                   // 3: lgtm.v1.DefinitionDecision
-	(WorkflowRunState)(0),                     // 4: lgtm.v1.WorkflowRunState
-	(WorkflowStepState)(0),                    // 5: lgtm.v1.WorkflowStepState
-	(*DefinitionRef)(nil),                     // 6: lgtm.v1.DefinitionRef
-	(*AgentProfile)(nil),                      // 7: lgtm.v1.AgentProfile
-	(*AgentAction)(nil),                       // 8: lgtm.v1.AgentAction
-	(*DefinitionVersion)(nil),                 // 9: lgtm.v1.DefinitionVersion
-	(*DefinitionEntry)(nil),                   // 10: lgtm.v1.DefinitionEntry
-	(*ListDefinitionsRequest)(nil),            // 11: lgtm.v1.ListDefinitionsRequest
-	(*ListDefinitionsResponse)(nil),           // 12: lgtm.v1.ListDefinitionsResponse
-	(*WorkflowChoice)(nil),                    // 13: lgtm.v1.WorkflowChoice
-	(*GetDefinitionRequest)(nil),              // 14: lgtm.v1.GetDefinitionRequest
-	(*GetDefinitionResponse)(nil),             // 15: lgtm.v1.GetDefinitionResponse
-	(*CheckDefinitionRequest)(nil),            // 16: lgtm.v1.CheckDefinitionRequest
-	(*CheckDefinitionResponse)(nil),           // 17: lgtm.v1.CheckDefinitionResponse
-	(*WorkflowDiagnostic)(nil),                // 18: lgtm.v1.WorkflowDiagnostic
-	(*SaveDefinitionRequest)(nil),             // 19: lgtm.v1.SaveDefinitionRequest
-	(*SaveDefinitionResponse)(nil),            // 20: lgtm.v1.SaveDefinitionResponse
-	(*DecideDefinitionRequest)(nil),           // 21: lgtm.v1.DecideDefinitionRequest
-	(*DecideDefinitionResponse)(nil),          // 22: lgtm.v1.DecideDefinitionResponse
-	(*ReadRepositoryDefinitionsRequest)(nil),  // 23: lgtm.v1.ReadRepositoryDefinitionsRequest
-	(*ReadRepositoryDefinitionsResponse)(nil), // 24: lgtm.v1.ReadRepositoryDefinitionsResponse
-	(*ListAgentActionsRequest)(nil),           // 25: lgtm.v1.ListAgentActionsRequest
-	(*ListAgentActionsResponse)(nil),          // 26: lgtm.v1.ListAgentActionsResponse
-	(*ChooseWorkflowRequest)(nil),             // 27: lgtm.v1.ChooseWorkflowRequest
-	(*ChooseWorkflowResponse)(nil),            // 28: lgtm.v1.ChooseWorkflowResponse
-	(*WorkflowRun)(nil),                       // 29: lgtm.v1.WorkflowRun
-	(*WorkflowRunAgent)(nil),                  // 30: lgtm.v1.WorkflowRunAgent
-	(*WorkflowRunStep)(nil),                   // 31: lgtm.v1.WorkflowRunStep
-	(*QueuedStart)(nil),                       // 32: lgtm.v1.QueuedStart
-	(*GetRunProfileRequest)(nil),              // 33: lgtm.v1.GetRunProfileRequest
-	(*GetRunProfileResponse)(nil),             // 34: lgtm.v1.GetRunProfileResponse
-	(*WatchWorkflowRunRequest)(nil),           // 35: lgtm.v1.WatchWorkflowRunRequest
-	(*WatchWorkflowRunResponse)(nil),          // 36: lgtm.v1.WatchWorkflowRunResponse
-	(*WorkflowRunList)(nil),                   // 37: lgtm.v1.WorkflowRunList
-	(*DecideStepRequest)(nil),                 // 38: lgtm.v1.DecideStepRequest
-	(*DecideStepResponse)(nil),                // 39: lgtm.v1.DecideStepResponse
-	(*RetryStepRequest)(nil),                  // 40: lgtm.v1.RetryStepRequest
-	(*RetryStepResponse)(nil),                 // 41: lgtm.v1.RetryStepResponse
-	(*CancelQueuedStartRequest)(nil),          // 42: lgtm.v1.CancelQueuedStartRequest
-	(*CancelQueuedStartResponse)(nil),         // 43: lgtm.v1.CancelQueuedStartResponse
-	(*timestamppb.Timestamp)(nil),             // 44: google.protobuf.Timestamp
-	(*Workflow)(nil),                          // 45: lgtm.v1.Workflow
-	(*FeedPosition)(nil),                      // 46: lgtm.v1.FeedPosition
+	(SuggestedChangeState)(0),                 // 3: lgtm.v1.SuggestedChangeState
+	(DefinitionDecision)(0),                   // 4: lgtm.v1.DefinitionDecision
+	(WorkflowRunState)(0),                     // 5: lgtm.v1.WorkflowRunState
+	(WorkflowStepState)(0),                    // 6: lgtm.v1.WorkflowStepState
+	(*DefinitionRef)(nil),                     // 7: lgtm.v1.DefinitionRef
+	(*AgentProfile)(nil),                      // 8: lgtm.v1.AgentProfile
+	(*AgentAction)(nil),                       // 9: lgtm.v1.AgentAction
+	(*DefinitionVersion)(nil),                 // 10: lgtm.v1.DefinitionVersion
+	(*DefinitionVersionRef)(nil),              // 11: lgtm.v1.DefinitionVersionRef
+	(*AppliedSuggestion)(nil),                 // 12: lgtm.v1.AppliedSuggestion
+	(*DefinitionCause)(nil),                   // 13: lgtm.v1.DefinitionCause
+	(*DefinitionOrigin)(nil),                  // 14: lgtm.v1.DefinitionOrigin
+	(*DefinitionFile)(nil),                    // 15: lgtm.v1.DefinitionFile
+	(*DefinitionEntry)(nil),                   // 16: lgtm.v1.DefinitionEntry
+	(*ListDefinitionsRequest)(nil),            // 17: lgtm.v1.ListDefinitionsRequest
+	(*ListDefinitionsResponse)(nil),           // 18: lgtm.v1.ListDefinitionsResponse
+	(*WorkflowChoice)(nil),                    // 19: lgtm.v1.WorkflowChoice
+	(*GetDefinitionRequest)(nil),              // 20: lgtm.v1.GetDefinitionRequest
+	(*GetDefinitionResponse)(nil),             // 21: lgtm.v1.GetDefinitionResponse
+	(*CheckDefinitionRequest)(nil),            // 22: lgtm.v1.CheckDefinitionRequest
+	(*CheckDefinitionResponse)(nil),           // 23: lgtm.v1.CheckDefinitionResponse
+	(*WorkflowDiagnostic)(nil),                // 24: lgtm.v1.WorkflowDiagnostic
+	(*SaveDefinitionRequest)(nil),             // 25: lgtm.v1.SaveDefinitionRequest
+	(*SaveDefinitionResponse)(nil),            // 26: lgtm.v1.SaveDefinitionResponse
+	(*WriteDefinitionFilesRequest)(nil),       // 27: lgtm.v1.WriteDefinitionFilesRequest
+	(*WriteDefinitionFilesResponse)(nil),      // 28: lgtm.v1.WriteDefinitionFilesResponse
+	(*ListSuggestedChangesRequest)(nil),       // 29: lgtm.v1.ListSuggestedChangesRequest
+	(*ListSuggestedChangesResponse)(nil),      // 30: lgtm.v1.ListSuggestedChangesResponse
+	(*SuggestedChange)(nil),                   // 31: lgtm.v1.SuggestedChange
+	(*SuggestedChangeReceiver)(nil),           // 32: lgtm.v1.SuggestedChangeReceiver
+	(*DecideDefinitionRequest)(nil),           // 33: lgtm.v1.DecideDefinitionRequest
+	(*DecideDefinitionResponse)(nil),          // 34: lgtm.v1.DecideDefinitionResponse
+	(*ReadRepositoryDefinitionsRequest)(nil),  // 35: lgtm.v1.ReadRepositoryDefinitionsRequest
+	(*ReadRepositoryDefinitionsResponse)(nil), // 36: lgtm.v1.ReadRepositoryDefinitionsResponse
+	(*ListAgentActionsRequest)(nil),           // 37: lgtm.v1.ListAgentActionsRequest
+	(*ListAgentActionsResponse)(nil),          // 38: lgtm.v1.ListAgentActionsResponse
+	(*ChooseWorkflowRequest)(nil),             // 39: lgtm.v1.ChooseWorkflowRequest
+	(*ChooseWorkflowResponse)(nil),            // 40: lgtm.v1.ChooseWorkflowResponse
+	(*WorkflowRun)(nil),                       // 41: lgtm.v1.WorkflowRun
+	(*WorkflowRunAgent)(nil),                  // 42: lgtm.v1.WorkflowRunAgent
+	(*WorkflowRunStep)(nil),                   // 43: lgtm.v1.WorkflowRunStep
+	(*QueuedStart)(nil),                       // 44: lgtm.v1.QueuedStart
+	(*GetRunProfileRequest)(nil),              // 45: lgtm.v1.GetRunProfileRequest
+	(*GetRunProfileResponse)(nil),             // 46: lgtm.v1.GetRunProfileResponse
+	(*WatchWorkflowRunRequest)(nil),           // 47: lgtm.v1.WatchWorkflowRunRequest
+	(*WatchWorkflowRunResponse)(nil),          // 48: lgtm.v1.WatchWorkflowRunResponse
+	(*WorkflowRunList)(nil),                   // 49: lgtm.v1.WorkflowRunList
+	(*DecideStepRequest)(nil),                 // 50: lgtm.v1.DecideStepRequest
+	(*DecideStepResponse)(nil),                // 51: lgtm.v1.DecideStepResponse
+	(*RetryStepRequest)(nil),                  // 52: lgtm.v1.RetryStepRequest
+	(*RetryStepResponse)(nil),                 // 53: lgtm.v1.RetryStepResponse
+	(*CancelQueuedStartRequest)(nil),          // 54: lgtm.v1.CancelQueuedStartRequest
+	(*CancelQueuedStartResponse)(nil),         // 55: lgtm.v1.CancelQueuedStartResponse
+	(*timestamppb.Timestamp)(nil),             // 56: google.protobuf.Timestamp
+	(*Workflow)(nil),                          // 57: lgtm.v1.Workflow
+	(*FeedPosition)(nil),                      // 58: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_workflows_proto_depIdxs = []int32{
 	0,  // 0: lgtm.v1.DefinitionRef.kind:type_name -> lgtm.v1.DefinitionKind
 	1,  // 1: lgtm.v1.DefinitionRef.scope:type_name -> lgtm.v1.DefinitionScope
 	2,  // 2: lgtm.v1.DefinitionVersion.state:type_name -> lgtm.v1.DefinitionState
-	44, // 3: lgtm.v1.DefinitionVersion.saved_at:type_name -> google.protobuf.Timestamp
-	6,  // 4: lgtm.v1.DefinitionEntry.ref:type_name -> lgtm.v1.DefinitionRef
-	9,  // 5: lgtm.v1.DefinitionEntry.current:type_name -> lgtm.v1.DefinitionVersion
-	9,  // 6: lgtm.v1.DefinitionEntry.proposed:type_name -> lgtm.v1.DefinitionVersion
-	10, // 7: lgtm.v1.ListDefinitionsResponse.entries:type_name -> lgtm.v1.DefinitionEntry
-	13, // 8: lgtm.v1.ListDefinitionsResponse.choices:type_name -> lgtm.v1.WorkflowChoice
-	6,  // 9: lgtm.v1.GetDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	7,  // 10: lgtm.v1.GetDefinitionResponse.profile:type_name -> lgtm.v1.AgentProfile
-	45, // 11: lgtm.v1.GetDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
-	9,  // 12: lgtm.v1.GetDefinitionResponse.version:type_name -> lgtm.v1.DefinitionVersion
-	9,  // 13: lgtm.v1.GetDefinitionResponse.versions:type_name -> lgtm.v1.DefinitionVersion
-	6,  // 14: lgtm.v1.CheckDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	7,  // 15: lgtm.v1.CheckDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
-	45, // 16: lgtm.v1.CheckDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
-	18, // 17: lgtm.v1.CheckDefinitionResponse.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
-	6,  // 18: lgtm.v1.SaveDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	7,  // 19: lgtm.v1.SaveDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
-	45, // 20: lgtm.v1.SaveDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
-	6,  // 21: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	3,  // 22: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
-	10, // 23: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
-	8,  // 24: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
-	6,  // 25: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
-	4,  // 26: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
-	30, // 27: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
-	31, // 28: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
-	32, // 29: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
-	18, // 30: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
-	44, // 31: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
-	44, // 32: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
-	6,  // 33: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
-	5,  // 34: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
-	44, // 35: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
-	7,  // 36: lgtm.v1.GetRunProfileResponse.profile:type_name -> lgtm.v1.AgentProfile
-	6,  // 37: lgtm.v1.GetRunProfileResponse.ref:type_name -> lgtm.v1.DefinitionRef
-	37, // 38: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
-	29, // 39: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
-	46, // 40: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
-	29, // 41: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
-	11, // 42: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
-	14, // 43: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
-	16, // 44: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
-	19, // 45: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
-	21, // 46: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
-	23, // 47: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
-	25, // 48: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
-	27, // 49: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
-	33, // 50: lgtm.v1.WorkflowService.GetRunProfile:input_type -> lgtm.v1.GetRunProfileRequest
-	35, // 51: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
-	38, // 52: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
-	40, // 53: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
-	42, // 54: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
-	12, // 55: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
-	15, // 56: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
-	17, // 57: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
-	20, // 58: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
-	22, // 59: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
-	24, // 60: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
-	26, // 61: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
-	28, // 62: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
-	34, // 63: lgtm.v1.WorkflowService.GetRunProfile:output_type -> lgtm.v1.GetRunProfileResponse
-	36, // 64: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
-	39, // 65: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
-	41, // 66: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
-	43, // 67: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
-	55, // [55:68] is the sub-list for method output_type
-	42, // [42:55] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	56, // 3: lgtm.v1.DefinitionVersion.saved_at:type_name -> google.protobuf.Timestamp
+	13, // 4: lgtm.v1.DefinitionVersion.cause:type_name -> lgtm.v1.DefinitionCause
+	7,  // 5: lgtm.v1.DefinitionVersionRef.ref:type_name -> lgtm.v1.DefinitionRef
+	12, // 6: lgtm.v1.DefinitionCause.suggestion:type_name -> lgtm.v1.AppliedSuggestion
+	11, // 7: lgtm.v1.DefinitionCause.withdraws:type_name -> lgtm.v1.DefinitionVersionRef
+	13, // 8: lgtm.v1.DefinitionOrigin.cause:type_name -> lgtm.v1.DefinitionCause
+	11, // 9: lgtm.v1.DefinitionOrigin.base:type_name -> lgtm.v1.DefinitionVersionRef
+	8,  // 10: lgtm.v1.DefinitionOrigin.before:type_name -> lgtm.v1.AgentProfile
+	7,  // 11: lgtm.v1.DefinitionEntry.ref:type_name -> lgtm.v1.DefinitionRef
+	10, // 12: lgtm.v1.DefinitionEntry.current:type_name -> lgtm.v1.DefinitionVersion
+	10, // 13: lgtm.v1.DefinitionEntry.proposed:type_name -> lgtm.v1.DefinitionVersion
+	16, // 14: lgtm.v1.ListDefinitionsResponse.entries:type_name -> lgtm.v1.DefinitionEntry
+	19, // 15: lgtm.v1.ListDefinitionsResponse.choices:type_name -> lgtm.v1.WorkflowChoice
+	7,  // 16: lgtm.v1.GetDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	8,  // 17: lgtm.v1.GetDefinitionResponse.profile:type_name -> lgtm.v1.AgentProfile
+	57, // 18: lgtm.v1.GetDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
+	10, // 19: lgtm.v1.GetDefinitionResponse.version:type_name -> lgtm.v1.DefinitionVersion
+	10, // 20: lgtm.v1.GetDefinitionResponse.versions:type_name -> lgtm.v1.DefinitionVersion
+	14, // 21: lgtm.v1.GetDefinitionResponse.origin:type_name -> lgtm.v1.DefinitionOrigin
+	7,  // 22: lgtm.v1.GetDefinitionResponse.base:type_name -> lgtm.v1.DefinitionRef
+	15, // 23: lgtm.v1.GetDefinitionResponse.files:type_name -> lgtm.v1.DefinitionFile
+	7,  // 24: lgtm.v1.CheckDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	8,  // 25: lgtm.v1.CheckDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
+	57, // 26: lgtm.v1.CheckDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
+	24, // 27: lgtm.v1.CheckDefinitionResponse.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
+	15, // 28: lgtm.v1.CheckDefinitionResponse.files:type_name -> lgtm.v1.DefinitionFile
+	7,  // 29: lgtm.v1.SaveDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	8,  // 30: lgtm.v1.SaveDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
+	57, // 31: lgtm.v1.SaveDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
+	13, // 32: lgtm.v1.SaveDefinitionRequest.cause:type_name -> lgtm.v1.DefinitionCause
+	7,  // 33: lgtm.v1.WriteDefinitionFilesRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	31, // 34: lgtm.v1.ListSuggestedChangesResponse.changes:type_name -> lgtm.v1.SuggestedChange
+	7,  // 35: lgtm.v1.SuggestedChange.ref:type_name -> lgtm.v1.DefinitionRef
+	11, // 36: lgtm.v1.SuggestedChange.change:type_name -> lgtm.v1.DefinitionVersionRef
+	12, // 37: lgtm.v1.SuggestedChange.suggestion:type_name -> lgtm.v1.AppliedSuggestion
+	56, // 38: lgtm.v1.SuggestedChange.saved_at:type_name -> google.protobuf.Timestamp
+	3,  // 39: lgtm.v1.SuggestedChange.state:type_name -> lgtm.v1.SuggestedChangeState
+	32, // 40: lgtm.v1.SuggestedChange.receivers:type_name -> lgtm.v1.SuggestedChangeReceiver
+	56, // 41: lgtm.v1.SuggestedChangeReceiver.received_at:type_name -> google.protobuf.Timestamp
+	7,  // 42: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	4,  // 43: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
+	16, // 44: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
+	9,  // 45: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
+	7,  // 46: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
+	5,  // 47: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
+	42, // 48: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
+	43, // 49: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
+	44, // 50: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
+	24, // 51: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
+	56, // 52: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
+	56, // 53: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
+	7,  // 54: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
+	6,  // 55: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
+	56, // 56: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
+	8,  // 57: lgtm.v1.GetRunProfileResponse.profile:type_name -> lgtm.v1.AgentProfile
+	7,  // 58: lgtm.v1.GetRunProfileResponse.ref:type_name -> lgtm.v1.DefinitionRef
+	49, // 59: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
+	41, // 60: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
+	58, // 61: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
+	41, // 62: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
+	17, // 63: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
+	20, // 64: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
+	22, // 65: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
+	25, // 66: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
+	27, // 67: lgtm.v1.WorkflowService.WriteDefinitionFiles:input_type -> lgtm.v1.WriteDefinitionFilesRequest
+	29, // 68: lgtm.v1.WorkflowService.ListSuggestedChanges:input_type -> lgtm.v1.ListSuggestedChangesRequest
+	33, // 69: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
+	35, // 70: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
+	37, // 71: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
+	39, // 72: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
+	45, // 73: lgtm.v1.WorkflowService.GetRunProfile:input_type -> lgtm.v1.GetRunProfileRequest
+	47, // 74: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
+	50, // 75: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
+	52, // 76: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
+	54, // 77: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
+	18, // 78: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
+	21, // 79: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
+	23, // 80: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
+	26, // 81: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
+	28, // 82: lgtm.v1.WorkflowService.WriteDefinitionFiles:output_type -> lgtm.v1.WriteDefinitionFilesResponse
+	30, // 83: lgtm.v1.WorkflowService.ListSuggestedChanges:output_type -> lgtm.v1.ListSuggestedChangesResponse
+	34, // 84: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
+	36, // 85: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
+	38, // 86: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
+	40, // 87: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
+	46, // 88: lgtm.v1.WorkflowService.GetRunProfile:output_type -> lgtm.v1.GetRunProfileResponse
+	48, // 89: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
+	51, // 90: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
+	53, // 91: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
+	55, // 92: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
+	78, // [78:93] is the sub-list for method output_type
+	63, // [63:78] is the sub-list for method input_type
+	63, // [63:63] is the sub-list for extension type_name
+	63, // [63:63] is the sub-list for extension extendee
+	0,  // [0:63] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_workflows_proto_init() }
@@ -3476,27 +4453,32 @@ func file_lgtm_v1_workflows_proto_init() {
 	if File_lgtm_v1_workflows_proto != nil {
 		return
 	}
-	file_lgtm_v1_agents_proto_init()
 	file_lgtm_v1_common_proto_init()
 	file_lgtm_v1_work_proto_init()
+	file_lgtm_v1_workflows_proto_msgTypes[6].OneofWrappers = []any{
+		(*DefinitionCause_Suggestion)(nil),
+		(*DefinitionCause_Withdraws)(nil),
+		(*DefinitionCause_RevertsTo)(nil),
+	}
 	file_lgtm_v1_workflows_proto_msgTypes[8].OneofWrappers = []any{}
-	file_lgtm_v1_workflows_proto_msgTypes[9].OneofWrappers = []any{
+	file_lgtm_v1_workflows_proto_msgTypes[13].OneofWrappers = []any{}
+	file_lgtm_v1_workflows_proto_msgTypes[14].OneofWrappers = []any{
 		(*GetDefinitionResponse_Profile)(nil),
 		(*GetDefinitionResponse_Workflow)(nil),
 	}
-	file_lgtm_v1_workflows_proto_msgTypes[10].OneofWrappers = []any{
+	file_lgtm_v1_workflows_proto_msgTypes[15].OneofWrappers = []any{
 		(*CheckDefinitionRequest_Profile)(nil),
 		(*CheckDefinitionRequest_Workflow)(nil),
 	}
-	file_lgtm_v1_workflows_proto_msgTypes[13].OneofWrappers = []any{
+	file_lgtm_v1_workflows_proto_msgTypes[18].OneofWrappers = []any{
 		(*SaveDefinitionRequest_Profile)(nil),
 		(*SaveDefinitionRequest_Workflow)(nil),
 	}
-	file_lgtm_v1_workflows_proto_msgTypes[21].OneofWrappers = []any{
+	file_lgtm_v1_workflows_proto_msgTypes[32].OneofWrappers = []any{
 		(*ChooseWorkflowRequest_RepositoryId)(nil),
 		(*ChooseWorkflowRequest_ProjectId)(nil),
 	}
-	file_lgtm_v1_workflows_proto_msgTypes[30].OneofWrappers = []any{
+	file_lgtm_v1_workflows_proto_msgTypes[41].OneofWrappers = []any{
 		(*WatchWorkflowRunResponse_All)(nil),
 		(*WatchWorkflowRunResponse_Saved)(nil),
 		(*WatchWorkflowRunResponse_RemovedId)(nil),
@@ -3506,8 +4488,8 @@ func file_lgtm_v1_workflows_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_workflows_proto_rawDesc), len(file_lgtm_v1_workflows_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   38,
+			NumEnums:      7,
+			NumMessages:   49,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

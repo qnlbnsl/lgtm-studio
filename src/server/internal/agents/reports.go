@@ -189,6 +189,11 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
 		return err
 	}
+	if s.Workflows != nil {
+		if err := s.Workflows.Received(ctx, tx, report.AgentId); err != nil {
+			return err
+		}
+	}
 	if opened != nil {
 		if err := s.openedTurn(ctx, tx, report.AgentId, report.StartId, *opened); err != nil {
 			return err
@@ -382,7 +387,11 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 			return err
 		}
 	}
-	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+	request, hidden, err := s.closingTurn(ctx, tx, report.AgentId, *lead.activeTurn)
+	if err != nil {
+		return err
+	}
+	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED && !hidden {
 		// The answer of this turn becomes the agent's last answer.
 		if _, err := tx.Exec(ctx, "UPDATE agents SET last_answer_turn = $2 WHERE id = $1", report.AgentId, *lead.activeTurn); err != nil {
 			return err
@@ -403,11 +412,22 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
 		return err
 	}
-	if err := s.workerChanged(ctx, tx, report.AgentId, WorkerChange{Kind: WorkerTurnEnded, Turn: *lead.activeTurn, Outcome: report.Outcome}); err != nil {
-		return err
+	if request.Asked() {
+		if err := s.Closings.TurnEnded(ctx, tx, request.ID, report.Outcome, !hidden); err != nil {
+			return err
+		}
+	}
+	// The turn of a closing report is no work, so the lead hears nothing of it.
+	if !hidden {
+		if err := s.workerChanged(ctx, tx, report.AgentId, WorkerChange{Kind: WorkerTurnEnded, Turn: *lead.activeTurn, Outcome: report.Outcome}); err != nil {
+			return err
+		}
 	}
 	// A lead whose turn ended may now receive notices that waited for its earlier messages.
-	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
+	if err := s.sendWaitingNotices(ctx, tx, machineID, report.AgentId); err != nil || !request.Closes {
+		return err
+	}
+	return s.closeAfterTurn(ctx, tx, machineID, report.AgentId, hidden)
 }
 
 // ApplyAgentEnded accepts exact cleanup evidence from the ordered Link stream.
@@ -530,6 +550,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		if err := refreshRestoreSource(ctx, tx, agentID); err != nil {
 			return err
 		}
+		if err := s.placesFreed(ctx, tx, machineID); err != nil {
+			return err
+		}
 		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
 	}
 
@@ -630,6 +653,9 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
 		return err
 	}
+	if err := s.closingEnded(ctx, tx, agentID, state); err != nil {
+		return err
+	}
 	if s.Workflows != nil {
 		// The run shows at its step that the agent ended.
 		if err := s.Workflows.AgentChanged(ctx, tx, agentID); err != nil {
@@ -671,7 +697,7 @@ ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
 			return err
 		}
 		if terminalID != nil {
-			if err := terminals.EndAgent(ctx, tx, *terminalID, agentID); err != nil {
+			if err := terminals.EndAgent(ctx, tx, *terminalID, agentID, false); err != nil {
 				return err
 			}
 		}

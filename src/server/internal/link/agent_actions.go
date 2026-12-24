@@ -88,7 +88,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		prompt := action.Prompt
 		if !validAgentTarget(prompt.AgentId, prompt.StartId) || !validCommandTurn(prompt.Turn) ||
-			prompt.DispatchOrder > math.MaxInt64 ||
+			prompt.DispatchOrder > math.MaxInt64 || len(prompt.ClosingRequestId) > 64 ||
 			!validReportText(prompt.Text, messageCommandLimit) || !validMessageBody(prompt.Text, prompt.Attachments) {
 			break
 		}
@@ -96,6 +96,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 				AgentId: prompt.AgentId, StartId: prompt.StartId, Turn: prompt.Turn, Text: prompt.Text,
 				Attachments: copyMessageAttachments(prompt.Attachments), DispatchOrder: prompt.DispatchOrder,
+				ClosingRequestId: prompt.ClosingRequestId,
 			}},
 		}, nil
 	case *linkv1.Command_Steer:

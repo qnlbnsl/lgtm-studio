@@ -12,8 +12,10 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -61,8 +63,12 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	limits        Limits
+	// started is when this server began to watch its machines.
+	started time.Time
 	// RecordSessionReport receives accepted turn outcomes and failures, including those of top-level agents.
 	RecordSessionReport func(context.Context, *store.Tx, string, linkv1.TurnOutcome, string) error
+	// Closings enforces the closing reports. Without it every session closes without one.
+	Closings *settings.Closings
 	// SeedRestoredSession saves the confirmed checkpoint under the new writer's key.
 	SeedRestoredSession func(context.Context, *store.Tx, string, *linkv1.AgentStarted) error
 	// workerChanges hears every change of a worker, for the lead's notices.
@@ -72,6 +78,8 @@ type Service struct {
 	// A board also tracks claims that must survive a stopped worker.
 	WorkerBoard interface {
 		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error
+		RetireWorker(context.Context, *store.Tx, string) (bool, error)
+		CloseLeads(context.Context, time.Time, func(context.Context, machines.Querier, board.DoneLead) (bool, error), func(context.Context, *store.Tx, board.DoneLead) error) error
 		WorkerEvent(context.Context, *store.Tx, string, string, string, string, string, linkv1.PostKind) error
 		AssignmentPost(context.Context, *store.Tx, string, *linkv1.PostRequest) (*linkv1.PostResult, error)
 	}
@@ -267,7 +275,7 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	configured.Dialog = cmp.Or(configured.Dialog, terminalDialogWait)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
-		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured,
+		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured, started: time.Now(),
 	}
 }
 

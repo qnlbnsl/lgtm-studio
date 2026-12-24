@@ -2330,7 +2330,7 @@ The review groups matching recommendations and links to the twenty most recent r
 It uses fixed rules for known failures and the notes that people add.
 The owner can dismiss a suggestion without losing the reports.
 Deleting a report removes its contribution to a suggestion.
-Only the owner applies changes to a skill or a workflow.
+Only the owner applies a change.
 
 ## Recommendations on Home and in the repository Command center
 
@@ -2340,10 +2340,123 @@ The repository widget shows only recommendations for that repository.
 Identical advice for two repositories has separate evidence and decisions.
 A person can add a general lesson or choose its repository in Settings.
 
-Agents with Studio tools can use `submit_session_report` to record a lesson when recording is on.
+Agents with Studio tools use `submit_session_report` to record a lesson when Studio asks for one.
 The server identifies the caller and the repository from the current start.
 Reports can suggest changes to rules, skills, workflows, product behavior and reliability.
 An agent cannot approve a proposal through this tool.
+
+## Every eligible session closes with a report or a reason
+
+On 2026-12-24, closing reports became a rule of the server for every harness.
+The rule is the same in all four deployment modes, because the server alone decides and records it.
+The agent's [profile](workflows.md) decides whether it has a part in the rule.
+An agent owes a report only when the profile that its run or conversation keeps has the tool `submit_session_report` and the permission `session.record`.
+An agent without them is never asked.
+Of the shipped profiles, those of project leads, team leads, builders, test writers, reviewers, the repository agent, and repository and project chats have both.
+Those of explorers, global chats, the chat that proposes starter files and the Architecture agent do not.
+
+An assignment owes a report, whatever the agent did with it.
+A worker is a team lead, a builder, a test writer or a reviewer.
+It owes a report for each assignment from the first turn of that assignment on.
+An assignment that never had a turn owes nothing.
+A project lead owes a report when its project is finished.
+In a workflow without phases, each agent owes one report for each attempt of a step.
+The idle agent of a finished step files that report before the server stops it, and the next step takes its place on the machine after that.
+
+The repository agent and the chats have no assignment, so their own work decides.
+An edit of a file, a change of the board and an executed command count as work.
+A commit made with a command counts for the same reason.
+A command counts when it has ended, also with an error, and nobody judges what it changed.
+"No lesson" is the answer to a command that changed nothing.
+The title of a command decides nothing, because the agent chooses it.
+Reading and searching never count, and no command counts for a chat that may only read.
+What an agent does in the turn of a request, such as the call of the reporting tool, belongs to that request.
+An answer to a question therefore owes no report.
+Studio stores the obligation together with the tool call, so a crash right after a command still leaves a record.
+Only the agent that made the call owes the report, also when several agents share a checkout.
+
+Studio asks for the report when a session is about to close.
+One request covers every assignment since the last request, so that no worker is interrupted between two assignments.
+Studio fixes these assignments when it asks for the first time, and the request names them.
+Studio keeps one record for each assignment, and links it to the request and its report, or to the reason that no report exists.
+The list shows which assignments each report covers.
+An assignment that arrives after the request waits for a request of its own, before the agent stops.
+Each request has its own identifier, which the machine returns with the report of that turn.
+Studio accepts a report only for a request that is still open, and it refuses every other report.
+An agent therefore files nothing unasked, and nothing leaves an agent while recording is off.
+An answer that arrives late never settles later work, which gets its own request.
+A worker closes when its lead stops it or when its work is done.
+A chat closes when it has been idle for an hour.
+A lead closes when its project is done, or when its team's sprints are done.
+A repository agent has no phase that ends its work.
+Studio asks it after its work, when it has been quiet for ten minutes and waits for no worker and no answer.
+It stays open after that request, as a project lead does.
+A team that stops because it was idle is asked first, like any other session.
+The session stays open until the agent files a lesson, gives the reason that it has none, or ends the turn without either.
+Studio gives the turn of the request five minutes, and then closes the session with that reason.
+The turn ends in time also when the agent filed its report but does not finish, and the report stays.
+A message that joins the turn is answered, and it lifts the limit for that turn.
+Studio then asks once more with the same request, and after that it lists the report as missing.
+No message makes another request or allows another repetition.
+Stop now ends an agent at once and never waits for a report.
+A machine that has been away for five minutes is not waited for either.
+The same report sent twice for one request is saved once, so a lost reply makes no duplicate.
+A later report covers only the work after the earlier one, and an earlier failure stays in the list.
+An agent that stopped or errored before Studio asked is listed with all its assignments, and its next request covers them.
+The removal of a machine ends the requests of its agents, and Studio lists them as missing for that reason.
+The request does not say that recording is on, because the owner can switch it off while the request is on its way.
+
+A worker that files its report before it stops no longer blocks a new team for its sprint, or the deletion of its team.
+It keeps its place on the machine until it has ended.
+A lead that was refused a place on a full machine hears once from Studio when a place there is free.
+The same holds for a lead whose start was refused because another worker holds the branch.
+Studio registers the wait and checks the place in one step, so a place that became free in the meantime is told at once.
+A lead also hears when the machine was removed, and a lead that was away at that moment hears it after its resume.
+
+A stopped agent is never asked, and a stop or a crash before the report leaves one record of an interruption.
+The project lead of an unfinished project leaves none, because it owes nothing yet.
+After the agent resumes and closes again, Studio asks with the same request, at most twice in all.
+Settings, Session reports lists every session that closed without a report, with its reason.
+While recording is off, Studio asks for nothing, stores nothing and lists nothing new.
+Switching recording off ends every open request at once, and an answer to it is refused even after recording is on again.
+Work from before recording was switched on needs no report.
+
+## The tool guide comes from the tools that an agent has
+
+On 2026-12-24, the hand-written tables of tools left the shipped role texts.
+The runner now writes the guide from the definitions that its tool server offers to the same start.
+The guide holds the required steps, and for each tool its purpose, its rules and its required arguments.
+It names the tool server as the agent's own program offers it, also for Cursor and Antigravity, which use a name of their own.
+It follows the role text in every start and every resume, on every harness and in all four deployment modes.
+Claude Code, Codex and Antigravity keep it in the system prompt, outside the conversation that a compaction shortens.
+Cursor takes no system prompt, so the guide goes before the first message of each program, and again after a compaction that Cursor reports.
+A role text that the owner replaced gets the same guide.
+The setup of an agent shows the guide with the instructions, as the machine reported it.
+
+## An approved suggestion changes what the next agent is told
+
+On 2026-12-24, approving a suggestion became more than a mark on a row.
+An approved suggestion becomes a new version of one [agent profile](workflows.md), like every other edit of a profile.
+It behaves the same in all four deployment modes, because the server keeps the versions and every run pins its own.
+Approve asks for the repository and the agent, and it adds the suggestion to what that agent is told.
+The page shows the difference, the scope and the version that the change is based on, and the owner can edit the text first.
+Approve without a change keeps the suggestion for follow-up work only.
+A suggestion that was approved in this way can still be applied later.
+An older base is refused, and the page then shows the difference to the newest version.
+
+A change for every project takes effect at once, also when it is the first change of a shipped profile.
+A change for one repository is only proposed, and the page shows the edit of each file in `.lgtm`.
+Studio writes these files into the main checkout only when the owner selects **Write files**.
+The change takes effect when the owner has committed the files, read them, and approved the version of that commit.
+
+A run keeps the profiles with which it began, for its later agents and for every resume.
+A repository agent keeps its profile for as long as its repository is in Studio, so a change reaches only the agent of a repository that is added later.
+Withdraw and the return to an earlier version are new versions too.
+The Approved list names every suggestion that a profile got, its state, and the runs and chats that received it.
+A run counts when an agent opened its session with the changed profile, and it counts once.
+The version keeps the suggestion, the identifiers of its reports, the version it is based on and the profile before the change.
+It stays in force when a report is deleted or when recording is switched off, because it is the owner's own text.
+The profiles of the global chat, of the chat that proposes starter files and of the Architecture agent take no suggestion, because no start of theirs carries the text.
 
 The built-in review runs locally.
 The owner can also choose a model review machine in Settings under Session reports.

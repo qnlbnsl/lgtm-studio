@@ -94,6 +94,10 @@ func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID s
 //
 // The caller can have found the agent in an earlier read, so its work must still be over under the lock of
 // the machine. The run is the one whose start needs the place, or empty when nothing waits for it.
+//
+// An agent that owes its closing report is asked for it as the last thing before the stop, and stays idle
+// after that turn. The next check of the queue comes back here and decides anew, because the start that
+// needed the place can be gone by then.
 func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID string) (string, error) {
 	machine, target, holds, err := s.lockedTarget(ctx, tx, agentID)
 	if errors.Is(err, machines.ErrNoMachine) {
@@ -113,6 +117,9 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 		}
 		if keeps, err := s.unfinished(ctx, tx, agentID); err != nil || keeps != "" {
 			return keeps, err
+		}
+		if step, err := s.settleSession(ctx, tx, machine.ID, agentID, false); err != nil || step != closingSettled {
+			return workflow.MachineFull, err
 		}
 	case !target.final() || holds:
 		return "", nil

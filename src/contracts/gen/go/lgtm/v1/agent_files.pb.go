@@ -2072,7 +2072,7 @@ type GetAgentSetupResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The current start.
 	StartId string `protobuf:"bytes,1,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The composed instructions.
+	// The composed instructions, with the guide to its tools that the runner added.
 	Instructions string `protobuf:"bytes,2,opt,name=instructions,proto3" json:"instructions,omitempty"`
 	// The agent files, with each secret as its reference.
 	Files []*StartFile `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`

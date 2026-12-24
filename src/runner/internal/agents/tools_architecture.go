@@ -256,7 +256,7 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"It lists the programs that run on their own, the folder tree with sizes, the entry points, the heaviest "+
 			"connections between folders, the endpoints with their callers, the stores and the services outside the "+
 			"repository, and what the scan could not cover. The scan holds facts that the source shows, each with a path "+
-			"and a line. It holds no file content. One answer is at most 48 KiB, and a longer one names the next page.",
+			"and a line. It holds no file content. The summary names its sections, and section reads one of them alone. One answer is at most 48 KiB, and a longer one names the next page.",
 			lookup(map[string]any{
 				"section": text(architectureTextLimit, "One part of the summary to read alone, by the name that the summary gives it. "+
 					"Absent for the whole summary."),
@@ -289,8 +289,8 @@ func architectureToolDefinitions(str func(string) map[string]any,
 		{architectureReadSourceTool, object("Read lines of one source file of the repository, with their line numbers. "+
 			"Only a file that Git tracks and that the scan lists can be read. A file that may hold secrets, a binary file "+
 			"and an untracked file are refused. One call returns at most 400 lines and about 40 KiB, and the answer says "+
-			"where to continue. Values that look like secrets are replaced by [redacted]. Read source to confirm what the "+
-			"scan suggests. The scan already names every definition and connection with its line.",
+			"where to continue. Values that look like secrets are replaced by [redacted]. Read source when names and connections do not "+
+			"tell what an item does, and to confirm what the scan suggests. The scan already names every definition and connection with its line.",
 			map[string]any{
 				"path": text(architecturePathLimit, "The path of the file relative to the repository root, with forward slashes."),
 				"start_line": map[string]any{"type": "integer", "minimum": 1,

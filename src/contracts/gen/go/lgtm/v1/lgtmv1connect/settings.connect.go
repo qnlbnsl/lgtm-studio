@@ -111,7 +111,8 @@ type SettingsServiceClient interface {
 	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
 	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
 	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
-	// ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+	// ApproveSessionSuggestion approves a suggestion and only keeps it for follow-up. SaveDefinition of
+	// WorkflowService approves a suggestion with the version of a profile that carries it.
 	ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error)
 	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
 	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)
@@ -359,7 +360,8 @@ type SettingsServiceHandler interface {
 	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
 	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
 	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
-	// ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+	// ApproveSessionSuggestion approves a suggestion and only keeps it for follow-up. SaveDefinition of
+	// WorkflowService approves a suggestion with the version of a profile that carries it.
 	ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error)
 	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
 	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)

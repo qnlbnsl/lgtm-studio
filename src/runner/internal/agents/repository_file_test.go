@@ -150,8 +150,8 @@ func TestStartReportsItsRepositoryFile(t *testing.T) {
 	f.runner.mu.Lock()
 	l := f.runner.leads[runnerStart]
 	instructions := ""
-	if l != nil {
-		instructions = l.instructions
+	if l != nil && l.session != nil {
+		instructions = l.session.setup.Instructions
 	}
 	f.runner.mu.Unlock()
 	if instructions != text {

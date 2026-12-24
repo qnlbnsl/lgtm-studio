@@ -267,8 +267,9 @@ type lead struct {
 	// preparationRefusal explains a failure before launching the agent.
 	// Only runStart uses it.
 	preparationRefusal string
-	// instructions are the start's composed role instructions, fetched before its session opens.
-	instructions string
+	// roleInstructions are the start's composed role instructions, fetched before its session opens,
+	// and repositoryText is what the ready folder adds to them.
+	roleInstructions, repositoryText string
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
 	// which the release removes when it is clean.
 	worktree bool
@@ -712,15 +713,17 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		return r.finishStartupFailure(ctx, l, err)
 	}
 	// The repository file of the ready folder follows the instructions when the owner approved its
-	// content (stage 2, part 10, rules 30 to 34a).
+	// content (stage 2, part 10, rules 30 to 34a). openStart puts the guide to the tools between them,
+	// because only then the name of the tool server is known.
 	var repositoryFile *linkv1.RepositoryFile
-	var given string
+	var repositoryText string
 	if !request.GetGlobalChat() {
+		var given string
 		repositoryFile, given = readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
-		instructions = withRepositoryFile(instructions, repositorySetupEvidence(l.checkout.Dir, request))
+		repositoryText = withRepositoryFile(repositorySetupEvidence(l.checkout.Dir, request), given)
 	}
 	r.mu.Lock()
-	l.instructions = withRepositoryFile(instructions, given)
+	l.roleInstructions, l.repositoryText = instructions, repositoryText
 	r.mu.Unlock()
 	session, choices, err := r.openStart(setupCtx, l, request, development)
 	if err != nil {
@@ -770,6 +773,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if request.WorktreeBranch != nil {
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
+	reportToolGuide(started, request, session.setup.toolServer())
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: started}}
 	if reply != nil {
 		r.mu.Lock()
@@ -993,7 +997,8 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		attachments = r.agentAttachments(request.GetAgentId())
 	}
 	r.mu.Lock()
-	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
+	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId()}
+	role, repositoryText := l.roleInstructions, l.repositoryText
 	setup.promotion = request.GetPromotionSourceAgentId() != ""
 	setup.globalChat = request.GetGlobalChat()
 	setup.Context = r.startContextReporter(l)
@@ -1113,6 +1118,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		box.RunnerProgram = r.opts.HelperExecutable
 		launch.LocalModel = request.GetModelId()
 	}
+	setup.Instructions = withRepositoryFile(withToolGuide(role, request, setup.toolServer()), repositoryText)
 	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.
 		if runtime.GOOS == "darwin" && launch.Sandbox != nil && request.GetHarness() == codexHarness {

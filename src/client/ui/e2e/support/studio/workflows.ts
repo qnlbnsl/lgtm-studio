@@ -4,7 +4,8 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowBlockSchema, WorkflowMoveSchema, WorkflowPhaseSchema, WorkflowSchema, type Workflow } from '@lgtm/api/work';
 import {
-  DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowService, type AgentProfile, type DefinitionRef, type WorkflowDiagnostic, type WorkflowRun,
+  AgentProfileSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, SuggestedChangeState, WorkflowService,
+  type AgentProfile, type DefinitionCause, type DefinitionRef, type SuggestedChangeReceiver, type WorkflowDiagnostic, type WorkflowRun,
 } from '@lgtm/api/workflows';
 import shippedFile from '../../../../../server/internal/workflow/shipped/build-loop.json' with { type: 'json' };
 import { sampleRepositories } from './identifiers.ts';
@@ -87,7 +88,7 @@ function problemsOf(w: Workflow | undefined): string[] {
   return problems;
 }
 
-export interface Kept { version: number; savedAt: number; workflow?: Workflow; profile?: AgentProfile; state?: DefinitionState; sourceCommit?: string; runningAgents?: number }
+export interface Kept { version: number; savedAt: number; workflow?: Workflow; profile?: AgentProfile; state?: DefinitionState; sourceCommit?: string; runningAgents?: number; cause?: DefinitionCause; before?: AgentProfile; received?: Partial<SuggestedChangeReceiver>[] }
 /** The owner's version of the build loop. A repository's own is kept under the repository's identifier. */
 export const SERVICE = 'service';
 
@@ -166,6 +167,8 @@ export const definitionKey = (ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repos
 export interface DefinitionStore {
   shipped: () => Workflow; places: Map<string, Kept[]>; repositories: { id: string }[]; now?: () => number; choices?: Map<string, string>;
   diagnostics?: (w: Workflow) => Partial<WorkflowDiagnostic>[]; proposals?: Map<string, { kept: Kept; ref: Pick<DefinitionRef, 'kind' | 'id'> }>; run?: () => Partial<WorkflowRun> | undefined;
+  /** The definitions of which the files are written and wait for a commit. */
+  written?: Set<string>;
   called?: (method: string, ctx: HandlerContext, body: Record<string, unknown>) => void;
 }
 
@@ -175,7 +178,24 @@ export function definitionRoutes(store: DefinitionStore) {
   const invalid = () => new ConnectError('The request is not valid.', Code.InvalidArgument);
   const missing = () => new ConnectError('The definition or this version of it was not found.', Code.NotFound);
   const latest = (key: string) => [...places.get(key) ?? []].reverse().find((k) => (k.state ?? DefinitionState.APPROVED) === DefinitionState.APPROVED);
-  const wire = (k: Kept) => ({ version: k.version, state: k.state ?? DefinitionState.APPROVED, savedAt: timestampFromMs(k.savedAt), sourceCommit: k.sourceCommit ?? '', runningAgents: k.runningAgents ?? 0 });
+  const mark = (p: AgentProfile) => new TextEncoder().encode(p.prompt.slice(-32));
+  const waits = (k: Kept) => k.state === DefinitionState.PROPOSED && !k.sourceCommit;
+  // The profile that a change with a cause starts from, as the server finds it.
+  const draftOf = (ref: DefinitionRef) => {
+    const key = own(ref), mine = [...places.get(key) ?? []].reverse().find((k) => waits(k) || (k.state ?? DefinitionState.APPROVED) === DefinitionState.APPROVED);
+    if (mine) return { ref, version: mine.version, profile: mine.profile! };
+    const global = { ...ref, scope: DefinitionScope.GLOBAL, repositoryId: '' }, wider = latest(definitionKey(global));
+    if (wider) return { ref: global, version: wider.version, profile: wider.profile! };
+    const shipped = sampleProfiles.find((p) => p.id === ref.id);
+    if (!shipped) throw missing();
+    return { ref: { ...global, scope: DefinitionScope.SHIPPED }, version: 0, profile: create(AgentProfileSchema, shipped) };
+  };
+  const filesOf = (ref: DefinitionRef, profile: AgentProfile) => {
+    if (ref.scope !== DefinitionScope.REPOSITORY) return [];
+    const before = latest(definitionKey(ref))?.profile;
+    return before?.prompt === profile.prompt ? [] : [{ path: `.lgtm/agents/${ref.id}/prompt.md`, content: profile.prompt, ...(before && { before: before.prompt }) }];
+  };
+  const wire = (k: Kept) => ({ version: k.version, state: k.state ?? DefinitionState.APPROVED, savedAt: timestampFromMs(k.savedAt), sourceCommit: k.sourceCommit ?? '', runningAgents: k.runningAgents ?? 0, ...(k.cause && { cause: k.cause }), ...(k.profile && { sha256: mark(k.profile) }) });
   const refOf = (key: string): Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'> => {
     const [kind, repositoryId, id] = key === SERVICE ? [2, '', 'build-loop'] : key.includes('/') ? key.split('/') as [string, string, string] : [2, key, 'build-loop'];
     return { kind: Number(kind), scope: repositoryId ? DefinitionScope.REPOSITORY : DefinitionScope.GLOBAL, repositoryId: repositoryId!, id: id! };
@@ -206,6 +226,7 @@ export function definitionRoutes(store: DefinitionStore) {
       getDefinition(req, ctx) {
         needSession(ctx);
         if (!req.ref) throw invalid();
+        if (req.draft) { const from = draftOf(req.ref); return { definition: { case: 'profile' as const, value: from.profile }, version: { version: from.version, sha256: mark(from.profile) }, base: from.ref }; }
         if (req.ref.scope === DefinitionScope.SHIPPED) {
           const p = sampleProfiles.find((x) => x.id === req.ref!.id);
           if (req.ref.kind === DefinitionKind.AGENT) { if (!p) throw missing(); return { definition: { case: 'profile' as const, value: p }, version: {}, versions: [] }; }
@@ -214,16 +235,25 @@ export function definitionRoutes(store: DefinitionStore) {
         const key = own(req.ref), kept = places.get(key) ?? [];
         const one = req.version === undefined ? latest(key) : kept.find((k) => k.version === req.version);
         if (!one) throw missing();
-        return { definition: one.profile ? { case: 'profile' as const, value: one.profile } : { case: 'workflow' as const, value: one.workflow! }, version: wire(one), versions: [...kept].reverse().map(wire) };
+        return { definition: one.profile ? { case: 'profile' as const, value: one.profile } : { case: 'workflow' as const, value: one.workflow! }, version: wire(one), versions: [...kept].reverse().map(wire),
+          ...(one.cause && { origin: { cause: one.cause, before: one.before! } }), files: one.profile && one.state === DefinitionState.PROPOSED ? filesOf(req.ref, one.profile) : [] };
       },
       checkDefinition(req, ctx) {
         call('checkDefinition', ctx, { ref: req.ref, [req.definition.case ?? '']: req.definition.value });
-        if (req.definition.case === 'profile') return { problems: req.definition.value.prompt.trim() ? [] : ['The profile has no instructions.'] };
+        if (req.definition.case === 'profile') return { problems: req.definition.value.prompt.trim() ? [] : ['The profile has no instructions.'], files: filesOf(req.ref!, req.definition.value) };
         return { problems: problemsOf(req.definition.value), diagnostics: req.definition.value ? store.diagnostics?.(req.definition.value) ?? [] : [] };
       },
       saveDefinition(req, ctx) {
-        call('saveDefinition', ctx, { ref: req.ref, baseVersion: req.baseVersion, [req.definition.case ?? '']: req.definition.value });
+        call('saveDefinition', ctx, { ref: req.ref, baseVersion: req.baseVersion, [req.definition.case ?? '']: req.definition.value, ...(req.cause && { cause: req.cause.cause }) });
         const key = own(req.ref);
+        if (req.cause && req.definition.case === 'profile') {
+          const from = draftOf(req.ref!), kept = places.get(key) ?? [], inRepository = req.ref!.scope === DefinitionScope.REPOSITORY;
+          if ((from.ref.scope === req.ref!.scope ? from.version : 0) !== req.baseVersion || String(mark(from.profile)) !== String(req.baseSha256)) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
+          const version = Math.max(0, ...kept.map((k) => k.version)) + 1;
+          if (inRepository) for (const k of kept) if (k.state === DefinitionState.PROPOSED) k.state = DefinitionState.REJECTED;
+          places.set(key, [...kept, { version, savedAt: store.now?.() ?? Date.now(), profile: req.definition.value, cause: req.cause, before: from.profile, ...(inRepository && { state: DefinitionState.PROPOSED }) }]);
+          return { version };
+        }
         if (req.definition.case === 'workflow' && problemsOf(req.definition.value).length) throw invalid();
         if ((latest(key)?.version ?? 0) !== req.baseVersion) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
         const kept = places.get(key) ?? [], version = Math.max(0, ...kept.map((k) => k.version)) + 1;
@@ -236,17 +266,39 @@ export function definitionRoutes(store: DefinitionStore) {
         const to = { [DefinitionDecision.APPROVE]: DefinitionState.APPROVED, [DefinitionDecision.REJECT]: DefinitionState.REJECTED, [DefinitionDecision.REVOKE]: DefinitionState.REVOKED, [DefinitionDecision.RETIRE]: DefinitionState.RETIRED } as Record<number, DefinitionState>;
         const kept = places.get(own(req.ref));
         if (!kept) throw missing();
+        if (req.decision === DefinitionDecision.APPROVE && kept.some((k) => k.version === req.version && waits(k))) throw new ConnectError('The version is not in a commit yet.', Code.FailedPrecondition);
         for (const k of kept) if (!req.version || k.version === req.version) { k.state = to[req.decision]!; if (req.decision === DefinitionDecision.REVOKE) k.runningAgents = 0; }
         return {};
       },
       readRepositoryDefinitions(req, ctx) {
         call('readRepositoryDefinitions', ctx, { repositoryId: req.repositoryId });
         const found = store.proposals?.get(req.repositoryId);
+        // The commit has the files of a waiting version when they were written before.
+        for (const [key, kept] of places) if (kept.some(waits) && refOf(key).repositoryId === req.repositoryId && store.written?.delete(key)) {
+          const one = kept.find(waits)!;
+          one.sourceCommit = 'fedcba9876543210fedcba9876543210fedcba98';
+          return { commit: one.sourceCommit, proposed: [{ ref: refOf(key), name: nameOf(one), proposed: wire(one) }] };
+        }
         if (!found) return { commit: '0123456789abcdef0123456789abcdef01234567' };
         const ref = { ...found.ref, scope: DefinitionScope.REPOSITORY, repositoryId: req.repositoryId };
         places.set(definitionKey(ref), [...places.get(definitionKey(ref)) ?? [], { ...found.kept, state: DefinitionState.PROPOSED }]);
         store.proposals!.delete(req.repositoryId);
         return { commit: found.kept.sourceCommit ?? '', proposed: [{ ref, name: nameOf(found.kept), proposed: wire(found.kept) }] };
+      },
+      writeDefinitionFiles(req, ctx) {
+        call('writeDefinitionFiles', ctx, { ref: req.ref, version: req.version });
+        if (!places.get(own(req.ref))?.some((k) => k.version === req.version && waits(k))) throw new ConnectError('The version does not wait for a commit.', Code.FailedPrecondition);
+        store.written?.add(definitionKey(req.ref!));
+        return {};
+      },
+      listSuggestedChanges(_req, ctx) {
+        needSession(ctx);
+        return { changes: [...places].flatMap(([key, kept]) => kept.flatMap((k) => {
+          if (k.cause?.cause.case !== 'suggestion') return [];
+          const text = k.cause.cause.value.text, has = (one: Kept | undefined) => !!one?.profile?.prompt.includes(text);
+          const state = has(latest(key)) ? SuggestedChangeState.ACTIVE : has(kept.find((one) => one.state === DefinitionState.PROPOSED)) ? SuggestedChangeState.PROPOSED : SuggestedChangeState.ENDED;
+          return [{ ref: refOf(key), profileName: nameOf(k), change: { ref: refOf(key), version: k.version }, suggestion: k.cause.cause.value, savedAt: timestampFromMs(k.savedAt), state, receivers: k.received ?? [], received: k.received?.length ?? 0 }];
+        })) };
       },
       listAgentActions(_req, ctx) { needSession(ctx); return { actions: sampleActions }; },
       chooseWorkflow(req, ctx) { call('chooseWorkflow', ctx, { subject: req.subject, workflowId: req.workflowId }); if (req.subject.case === 'repositoryId') store.choices?.set(req.subject.value, req.workflowId); return {}; },

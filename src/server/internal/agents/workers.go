@@ -47,12 +47,23 @@ type WorkerRefusal struct {
 	Sentence string
 	// Passes is true for a shortage that ends by itself, as workflow.Refusal says it.
 	Passes bool
+	// MachineID is the machine whose place or branch another agent holds. Empty for every other refusal.
+	MachineID string
+	// HolderID is the agent that holds the branch. Empty when the machine is full.
+	HolderID string
 }
 
 func (r *WorkerRefusal) Error() string { return r.Sentence }
 
 func refuseWorker(kind linkv1.ToolRefusalKind, sentence string) error {
 	return &WorkerRefusal{Kind: kind, Sentence: sentence}
+}
+
+// refusedOn adds the machine, and the agent that holds the branch, to a refusal of refuseWorker.
+func refusedOn(refusal error, machineID, holderID string) error {
+	r := *refusal.(*WorkerRefusal)
+	r.MachineID, r.HolderID = machineID, holderID
+	return &r
 }
 
 var (
@@ -603,10 +614,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		if request.InLeadCheckout {
 			// The lead's checkout is the checkout of its branch: the one that an earlier step left
 			// behind, or a new one.
-			if held, err := workerBranchHeld(ctx, tx, folderID, *from.branch, ""); err != nil {
+			if holder, err := workerBranchHeld(ctx, tx, folderID, *from.branch, ""); err != nil {
 				return StartedWorker{}, err
-			} else if held {
-				return StartedWorker{}, errWorkerBranchHeld
+			} else if holder != "" {
+				return StartedWorker{}, refusedOn(errWorkerBranchHeld, machineID, holder)
 			}
 			err := tx.QueryRow(ctx, `
 SELECT worktree_path FROM agents WHERE project_id = $1 AND machine_id = $2 AND branch = $3 AND worktree_path IS NOT NULL
@@ -673,7 +684,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		if caller != nil {
 			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait}
 		}
-		return StartedWorker{}, errWorkerMachineFull
+		return StartedWorker{}, refusedOn(errWorkerMachineFull, machineID, "")
 	}
 	if !request.InLeadCheckout {
 		switch {
@@ -684,12 +695,12 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		default:
 			worker.Branch = proto.String(serverBranch(worker.Name, workerID))
 		}
-		branchHeld, err := workerBranchHeld(ctx, tx, folderID, *worker.Branch, "")
+		holder, err := workerBranchHeld(ctx, tx, folderID, *worker.Branch, "")
 		if err != nil {
 			return StartedWorker{}, err
 		}
-		if branchHeld {
-			return StartedWorker{}, errWorkerBranchHeld
+		if holder != "" {
+			return StartedWorker{}, refusedOn(errWorkerBranchHeld, machineID, holder)
 		}
 	}
 
@@ -1174,17 +1185,15 @@ func serverBranch(name, workerID string) string {
 	return "lgtm/" + strings.ToLower(strings.ReplaceAll(name, " ", "-")) + "-" + workerID[len(workerID)-6:]
 }
 
-// workerBranchHeld reports whether a living worker's worktree of the folder's repository holds a
-// branch. A worker lives until its cleanup has been applied. except names a worker to ignore.
-func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch, except string) (bool, error) {
-	var held bool
+// workerBranchHeld returns the living worker whose worktree of the folder's repository holds a branch,
+// or no identifier. A worker lives until its cleanup has been applied. except names a worker to ignore.
+func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch, except string) (string, error) {
+	var holder string
 	err := q.QueryRow(ctx, `
-SELECT EXISTS (
-    SELECT FROM agents w JOIN projects p ON p.id = w.project_id
-    WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
-        AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)
-)`, folderID, branch, except).Scan(&held)
-	return held, err
+SELECT coalesce(max(w.id), '') FROM agents w JOIN projects p ON p.id = w.project_id
+WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
+    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)`, folderID, branch, except).Scan(&holder)
+	return holder, err
 }
 
 // workerRole returns the stored role and the name's label of a worker's role.
@@ -1645,11 +1654,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree(roots)
 			return folder, nil
 		}
-		held, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
+		holder, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
 		if err != nil {
 			return resumedFolder{}, err
 		}
-		if held {
+		if holder != "" {
 			return resumedFolder{}, errResumeBranchHeld
 		}
 		start.WorktreeBranch = proto.String(*branch)

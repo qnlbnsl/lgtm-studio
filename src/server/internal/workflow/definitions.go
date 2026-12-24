@@ -111,20 +111,29 @@ type stored struct {
 	body, sum     []byte
 	state, commit string
 	saveID        string
-	savedAt       time.Time
+	origin        *webv1.DefinitionOrigin
+	// before is the content that a version with a cause changed.
+	before  []byte
+	savedAt time.Time
 }
 
 func (d stored) wire() *webv1.DefinitionVersion {
-	return &webv1.DefinitionVersion{Version: d.version, State: stateNames[d.state], SavedAt: timestamppb.New(d.savedAt), SourceCommit: d.commit, Sha256: d.sum}
+	return &webv1.DefinitionVersion{Version: d.version, State: stateNames[d.state], SavedAt: timestamppb.New(d.savedAt), SourceCommit: d.commit, Sha256: d.sum,
+		Cause: d.origin.GetCause()}
 }
 
-const definitionColumns = `kind, scope, repository_id, id, version, name, body, sha256, state, source_commit, save_id, saved_at`
+const definitionColumns = `kind, scope, repository_id, id, version, name, body, sha256, state, source_commit, save_id, origin, before_body, saved_at`
 
 func scanDefinition(row interface{ Scan(...any) error }) (stored, error) {
 	var d stored
 	var version int32
-	err := row.Scan(&d.kind, &d.scope, &d.repositoryID, &d.id, &version, &d.name, &d.body, &d.sum, &d.state, &d.commit, &d.saveID, &d.savedAt)
+	var origin []byte
+	if err := row.Scan(&d.kind, &d.scope, &d.repositoryID, &d.id, &version, &d.name, &d.body, &d.sum, &d.state, &d.commit, &d.saveID, &origin, &d.before, &d.savedAt); err != nil {
+		return d, err
+	}
 	d.version = uint32(version)
+	var err error
+	d.origin, err = parseOrigin(origin)
 	return d, err
 }
 
@@ -171,8 +180,15 @@ func find(ctx context.Context, q Querier, kind, repositoryID, id string) (stored
 
 // insertVersion stores the next version of a definition.
 func insertVersion(ctx context.Context, tx *store.Tx, d stored) error {
-	_, err := tx.Exec(ctx, `INSERT INTO definitions (`+definitionColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		d.kind, d.scope, d.repositoryID, d.id, int32(d.version), d.name, d.body, d.sum, d.state, d.commit, d.saveID, d.savedAt)
+	var origin []byte
+	if d.origin != nil {
+		var err error
+		if origin, err = proto.Marshal(d.origin); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO definitions (`+definitionColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		d.kind, d.scope, d.repositoryID, d.id, int32(d.version), d.name, d.body, d.sum, d.state, d.commit, d.saveID, origin, d.before, d.savedAt)
 	return err
 }
 
@@ -298,7 +314,9 @@ func unseenSaves(ctx context.Context, q RowsQuerier, repositoryID string) (map[d
 
 // propose stores each definition of a repository that differs from its newest version as a proposed
 // version. A file that is the same as an approved, rejected or revoked newest version proposes
-// nothing. A definition whose file is gone keeps its versions: the owner retires it.
+// nothing. A version that waits for its commit keeps waiting while the commit has the current version,
+// and another content replaces it. A definition whose file is gone keeps its versions: the owner
+// retires it.
 func propose(ctx context.Context, tx *store.Tx, repositoryID, commit string, files []repositoryDefinition, at time.Time) ([]stored, error) {
 	var proposed []stored
 	for _, f := range files {
@@ -320,6 +338,7 @@ func propose(ctx context.Context, tx *store.Tx, repositoryID, commit string, fil
 					k.kind, k.scope, k.repositoryID, k.id, int32(newest.version), commit); err != nil {
 					return nil, err
 				}
+				newest.commit = commit
 			}
 			if bytes.Equal(newest.sum, sum[:]) && newest.state != stateRetired {
 				if newest.state == stateProposed {
@@ -327,18 +346,24 @@ func propose(ctx context.Context, tx *store.Tx, repositoryID, commit string, fil
 				}
 				continue
 			}
-			// The commit is from before the save, which is in the checkout and not yet in a commit.
+			// The commit is from before the save, which is not yet in a commit.
+			if approved := current(versions); newest.waits() && approved != nil && bytes.Equal(approved.sum, sum[:]) {
+				continue
+			}
 			if f.pending && slices.ContainsFunc(versions[1:], func(v stored) bool { return bytes.Equal(v.sum, sum[:]) }) {
 				continue
 			}
 			next = newest.version + 1
-			// Only the newest content waits. An earlier proposal was never approved.
-			if _, err := tx.Exec(ctx, `UPDATE definitions SET state = 'rejected'
-WHERE kind = $1 AND scope = 'repository' AND repository_id = $2 AND id = $3 AND state = 'proposed'`, k.kind, k.repositoryID, k.id); err != nil {
+			if err := refuseProposed(ctx, tx, k); err != nil {
 				return nil, err
 			}
 		}
-		d := stored{definitionKey: k, version: next, name: name, body: body, sum: sum[:], state: stateProposed, commit: commit, savedAt: at}
+		base, err := baseOf(ctx, tx, k, versions)
+		if err != nil {
+			return nil, err
+		}
+		d := stored{definitionKey: k, version: next, name: name, body: body, sum: sum[:], state: stateProposed, commit: commit,
+			origin: &webv1.DefinitionOrigin{Base: base}, savedAt: at}
 		if err := insertVersion(ctx, tx, d); err != nil {
 			return nil, err
 		}

@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"slices"
 
 	"testing"
 	"time"
@@ -42,6 +43,7 @@ type fakeWorkers struct {
 	answer     string
 	answerCut  bool
 	stops      []string
+	closing    bool
 	workers    []agents.Worker
 }
 
@@ -73,9 +75,9 @@ func (f *fakeWorkers) LastAnswer(context.Context, *store.Tx, string, int) (strin
 	return f.answer, f.answerCut, nil
 }
 
-func (f *fakeWorkers) StopWorker(_ context.Context, _ *store.Tx, _, _, workerID string) error {
+func (f *fakeWorkers) StopWorker(_ context.Context, _ *store.Tx, _, _, workerID string) (bool, error) {
 	f.stops = append(f.stops, workerID)
-	return nil
+	return f.closing, nil
 }
 
 func (f *fakeWorkers) ListWorkers(context.Context, *store.Tx, string) ([]agents.Worker, error) {
@@ -258,9 +260,30 @@ func TestToolResults(t *testing.T) {
 		t.Fatalf("stop_worker returned %v, %v; want the stop asked of the worker.", stopped, err)
 	}
 
+	if stopped.GetStopWorker().GetClosing() {
+		t.Fatal("stop_worker says that a stopped worker still files its report.")
+	}
+	workers.closing = true
+	if closing, err := f.call(t, toolCall(testStart, callID(7), &linkv1.StopWorkerRequest{WorkerId: testWorker})); err != nil || !closing.GetStopWorker().GetClosing() {
+		t.Fatalf("stop_worker returned %v, %v; want a worker that files its report first.", closing, err)
+	}
+
+	// A lead that finds no place waits for the next one on that machine.
+	workers.startErr = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, Sentence: "Full.", MachineID: "machine-2"}
+	var waits []string
+	f.part.AwaitPlace = func(_ context.Context, _ *store.Tx, refusal *agents.WorkerRefusal, leadID string) error {
+		waits = append(waits, refusal.MachineID+"/"+leadID)
+		return nil
+	}
+	full, err := f.call(t, toolCall(testStart, callID(8), &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, Task: "Build it.", Harness: "claude"}))
+	if err != nil || !slices.Equal(waits, []string{"machine-2/" + testLead}) || full.GetRefusal().GetSentence() != "Full. A message tells you when a place there is free." {
+		t.Fatalf("start_worker returned %v, %v; want the refusal with the coming message.", full, err)
+	}
+	stops := len(workers.stops)
+
 	workers.callerErr = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "Not in a turn."}
 	refused, err := f.call(t, toolCall(testStart, callID(6), &linkv1.StopWorkerRequest{WorkerId: testWorker}))
-	if err != nil || refused.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING || len(workers.stops) != 1 {
+	if err != nil || refused.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING || len(workers.stops) != stops {
 		t.Fatalf("A caller outside its turn got %v, %v after %d stops; want the refusal and no stop.", refused, err, len(workers.stops))
 	}
 }

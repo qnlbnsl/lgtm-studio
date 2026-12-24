@@ -491,6 +491,7 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	if request.WorktreeBranch != nil {
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
+	reportToolGuide(started, request, toolsServerName)
 	err = r.checkpoint(ctx, "before-agent-started-buffered", l, 0)
 	var number uint64
 	if err == nil {
@@ -544,6 +545,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	if err != nil {
 		return nil, nil, err
 	}
+	instructions = withToolGuide(instructions, request, toolsServerName)
 	repositoryFile, given := readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
 	instructions = withRepositoryFile(instructions, repositorySetupEvidence(l.checkout.Dir, request))
 	launch, err := r.resolveLaunch(ctx, l, request, development)
@@ -1085,6 +1087,7 @@ func (r *Runner) admitNativePrompt(l *lead, request *linkv1.Prompt, canStart fun
 		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionUnsupported, nil }), nil
 	}
 	t := newRunnerTurn(turn)
+	t.closing = request.GetClosingRequestId()
 	l.turn, l.latest = t, max(l.latest, turn)
 	l.dispatchOrder = max(l.dispatchOrder, dispatchOrder)
 	typed := &nativeTurn{t: t, text: request.GetText(), dispatched: dispatchOrder != 0, displaced: waitForOwner}

@@ -46,8 +46,9 @@ const (
 	// nativeHookLimit bounds the input of one hook that the keeper reads.
 	nativeHookLimit = 1 << 20
 	// nativeInstructionsLimit bounds the instructions that travel on the program's command line,
-	// below the system's limit of one argument.
-	nativeInstructionsLimit = 96 << 10
+	// below the system's limit of 128 KiB for one argument. It holds the server's 52 KiB, the largest
+	// guide to the tools and a repository file of 32 KiB.
+	nativeInstructionsLimit = 112 << 10
 	// nativeKeyVariable carries the key of an API-key sign-in to a native Claude Code program, which
 	// reads it through apiKeyHelper. ANTHROPIC_API_KEY would make the program ask about the key.
 	nativeKeyVariable = "LGTM_CLAUDE_API_KEY"

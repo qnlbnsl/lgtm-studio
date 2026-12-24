@@ -20,6 +20,10 @@ CREATE TABLE definitions (
     source_commit TEXT NOT NULL DEFAULT '',
     -- The keyed request that saved the version. Empty for a version read from a repository.
     save_id TEXT NOT NULL DEFAULT '',
+    -- The version that this one started from, and the suggestion, the withdrawal or the revert that it is.
+    origin BLOB,
+    -- The content before a version with such a cause.
+    before_body BLOB,
     saved_at TEXT NOT NULL,
     PRIMARY KEY (kind, scope, repository_id, id, version),
     CONSTRAINT definitions_repository CHECK ((scope = 'repository') = (repository_id <> ''))
@@ -68,6 +72,8 @@ CREATE TABLE workflow_run_agents (
     profile_repository_id TEXT NOT NULL,
     profile_version INT NOT NULL,
     body BLOB NOT NULL,
+    -- When an agent of this place first opened a session with the profile.
+    received_at TEXT,
     PRIMARY KEY (run_id, place)
 ) STRICT;
 
@@ -90,6 +96,8 @@ CREATE TABLE workflow_assignments (
     granted_level INT,
     -- True when the server ended the agent and kept its folder for the rest of the run.
     folder_kept INT NOT NULL DEFAULT 0 CHECK (folder_kept IN (0, 1)),
+    -- When an agent outside a run first opened a session with the profile.
+    received_at TEXT,
     assigned_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX workflow_assignments_run ON workflow_assignments (run_id);

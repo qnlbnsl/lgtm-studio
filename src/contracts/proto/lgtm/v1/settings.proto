@@ -41,7 +41,8 @@ service SettingsService {
   rpc DeleteSessionReport(DeleteSessionReportRequest) returns (DeleteSessionReportResponse);
   // ReviewSessionReports reconciles the evidence without editing any skill or workflow.
   rpc ReviewSessionReports(ReviewSessionReportsRequest) returns (ReviewSessionReportsResponse);
-  // ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+  // ApproveSessionSuggestion approves a suggestion and only keeps it for follow-up. SaveDefinition of
+  // WorkflowService approves a suggestion with the version of a profile that carries it.
   rpc ApproveSessionSuggestion(ApproveSessionSuggestionRequest) returns (ApproveSessionSuggestionResponse);
   // DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
   rpc DismissSessionSuggestion(DismissSessionSuggestionRequest) returns (DismissSessionSuggestionResponse);
@@ -342,6 +343,10 @@ message SessionReport {
   bool agent_submitted = 11;
   // The proposed area of change.
   string category = 12;
+  // The assignments that a closing report covers, in the order of their first turns: the label and
+  // the title of a task, or an empty text for work without a task. Empty for a report of one work
+  // without a task.
+  repeated string assignments = 140;
 }
 
 // SessionSuggestion is a proposal for the owner to review.
@@ -402,6 +407,52 @@ message ListSessionReportsResponse {
   string review_runner_id = 9;
   // Whether the latest optional model pass is queued, completed or unavailable.
   string model_review_state = 10;
+  // The newest sessions of the last 30 days that closed, or wait to close, without their report.
+  // At most 50, and none when only suggestions are asked for.
+  repeated UnfiledSessionReport unfiled = 140;
+}
+
+// UnfiledReason says why a session has no closing report.
+enum UnfiledReason {
+  // Not used.
+  UNFILED_REASON_UNSPECIFIED = 0;
+  // The agent finished its closing turn and called no report tool.
+  UNFILED_REASON_NOT_FILED = 1;
+  // The server refused the report of the closing turn.
+  UNFILED_REASON_REFUSED = 2;
+  // The closing turn failed, was refused by the harness, or lost its sign-in.
+  UNFILED_REASON_TURN_FAILED = 3;
+  // The owner cancelled the closing turn.
+  UNFILED_REASON_CANCELLED = 4;
+  // The agent's account is out of usage.
+  UNFILED_REASON_USAGE_LIMIT = 5;
+  // The machine did not take the request for the report.
+  UNFILED_REASON_NOT_DELIVERED = 6;
+  // The agent was stopped before it reported.
+  UNFILED_REASON_STOPPED = 7;
+  // The agent failed before it reported.
+  UNFILED_REASON_FAILED = 8;
+  // The agent did not end its closing turn in time.
+  UNFILED_REASON_NO_ANSWER = 9;
+  // The machine of the agent was removed before it reported.
+  UNFILED_REASON_MACHINE_REMOVED = 10;
+}
+
+// UnfiledSessionReport is one missing closing report. It holds no text of
+// the session.
+message UnfiledSessionReport {
+  // The agent that did the work.
+  string agent_id = 1;
+  // The project of the agent. Empty for none.
+  string project_id = 2;
+  // The repository of the work. Empty for none.
+  string repository_id = 3;
+  // Why the report is missing.
+  UnfiledReason reason = 4;
+  // When the reason was recorded.
+  google.protobuf.Timestamp recorded_at = 5;
+  // The assignments without a report, as in SessionReport.
+  repeated string assignments = 140;
 }
 
 // ConfigureSessionReportsRequest replaces both opt-in choices.

@@ -439,6 +439,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	agentService.SetModelPolicy(modelPolicy)
 	agentService.RecordSessionReport = settings.RecordAgentOutcome
+	closings := &settings.Closings{}
+	agentService.Closings = closings
 	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
 		if allowed, err := agentService.CheckCommandModel(ctx, tx, machineID, command); err != nil || !allowed {
 			return false, err
@@ -512,7 +514,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	projectService.SetSavedReadUp(chats.SavedReadUp)
 	tools.SetRepositoryChats(chatService)
 	tools.SubmitReport = settings.SubmitAgentReport
+	tools.ReportRefused = closings.Refused
 	tools.CloseImportReport = settings.CloseImportReport
+	tools.AwaitPlace, tools.GotPlace = agentService.AwaitPlace, closings.GotPlace
+	tools.ChangedBoard, tools.Assigned = closings.ChangedBoard, closings.Assigned
 	tools.Stopping = agents.Stopping
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
@@ -545,6 +550,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetWorkflows(workflows)
 	tools.SetFirstStart(projectService.LaunchFirst)
 	workflows.Revoked = agentService.StopRevoked
+	workflows.ApplySuggestion = settings.ApplySuggestion
 	workflows.LockMachine = agentService.LockMachine
 	workflows.FirstCancelled = agentService.CancelFirstStart
 	workflows.SharesMap = func(ctx context.Context, q workflow.Querier, projectID string) (bool, error) {
@@ -1050,6 +1056,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Online:  machineCalls.Online,
 		Restart: st.restarter.Restart,
 	})
+	settingsService.EndClosings = agentService.EndClosings
 	st.workers.Go(func() { settingsService.RunReportReviews(st.life, report) })
 	websiteCtx, cancelWebsite := context.WithTimeout(st.life, probeBudget)
 	err = settingsService.LoadWebsiteAccess(websiteCtx)

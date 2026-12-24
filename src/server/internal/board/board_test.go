@@ -13,6 +13,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -56,7 +57,11 @@ func newFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
 
 // Every upgrade must include the parts already recorded by the fixture.
 func (f *fixture) migrate(migrations ...store.Migrations) error {
-	return f.db.Migrate(f.t.Context(), append(migrations, previews.Migrations())...)
+	migrations = append(migrations, previews.Migrations())
+	if !slices.ContainsFunc(migrations, func(m store.Migrations) bool { return m.Part == "settings" }) {
+		migrations = append(migrations, settings.Migrations())
+	}
+	return f.db.Migrate(f.t.Context(), migrations...)
 }
 
 func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *fixture {
@@ -76,6 +81,7 @@ ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT fals
 CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
+CREATE TABLE thread_items (agent_id text, text text, number bigint, turn bigint, kind text);
 INSERT INTO repositories VALUES ('r1', 'HT'), ('r2', 'LS');
 INSERT INTO projects (id, repository_id, machine_id, lead_agent_id, code)
 VALUES ('p1', 'r1', 'm1', 'lead-1', 'B03'), ('p2', 'r2', 'm1', 'lead-2', 'A01');
@@ -84,7 +90,8 @@ INSERT INTO agents VALUES
     ('lead-2', 'p2', 'm1', 'Project lead', 'lead', NULL, 'claude-code', 'opus', 'high', 'idle'),
     ('builder-1', 'p1', 'm1', 'Builder 1', 'builder', 'lead-1', 'claude-code', 'sonnet', 'medium', 'idle'),
     ('builder-2', 'p1', 'm1', 'Builder 2', 'builder', 'lead-1', 'codex', 'gpt', 'high', 'idle'),
-    ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle')`)
+    ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle');
+ALTER TABLE agents ADD COLUMN active_turn bigint`)
 		return err
 	})
 	if err := f.migrate(migrations...); err != nil {

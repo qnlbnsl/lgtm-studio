@@ -418,6 +418,7 @@ func validAgentReport(event *linkv1.Event) bool {
 			validOptionalReportString(started.EffortId, choiceIDLimit) &&
 			validOptionalReportString(started.ModeId, choiceIDLimit) &&
 			validSkippedReadOnlyFolders(started.SkippedReadOnlyFolders) &&
+			len(started.ToolGuide) <= toolGuideLimit && utf8.ValidString(started.ToolGuide) &&
 			validRootCommits(started.RootCommits) &&
 			validOptionalReportString(started.WorktreePath, worktreePathLimit)
 	case *linkv1.Event_AgentStartFailed:
@@ -519,6 +520,9 @@ func validAgentReport(event *linkv1.Event) bool {
 		return false
 	}
 }
+
+// toolGuideLimit bounds the guide to the tools of a start in its report.
+const toolGuideLimit = 32 << 10
 
 func validSkippedReadOnlyFolders(folders []string) bool {
 	if len(folders) > 16 {

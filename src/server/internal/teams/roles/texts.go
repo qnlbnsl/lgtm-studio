@@ -270,8 +270,12 @@ ON CONFLICT (role) DO UPDATE SET text = EXCLUDED.text, changed_at = EXCLUDED.cha
 // ComposeProjectChat applies the project's file approvals and guardrails without
 // importing a worker's task instructions or the lead's authority. The builder
 // category is used only for storage in the existing role instruction library.
-func (l *Library) ComposeProjectChat(ctx context.Context, q Querier, project string, start *linkv1.StartAgent) (Instructions, StartPlan, error) {
-	i := Instructions{Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Text: ProjectChatText, SHA256: sha256.Sum256([]byte(ProjectChatText))}
+// The kept text is the prompt of the profile that the chat's assignment pinned.
+func (l *Library) ComposeProjectChat(ctx context.Context, q Querier, project string, start *linkv1.StartAgent, kept string) (Instructions, StartPlan, error) {
+	if kept == "" {
+		kept = ProjectChatText
+	}
+	i := Instructions{Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Text: kept, SHA256: sha256.Sum256([]byte(kept))}
 	start.InstructionsSha256 = i.Hash()
 	if l.setup == nil {
 		return i, nil, nil

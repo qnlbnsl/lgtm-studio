@@ -108,6 +108,7 @@ message lgtm.link.v1.CallToolRequest
   100 return_result lgtm.link.v1.ReturnResultRequest oneof=tool
   101 decide_step lgtm.link.v1.DecideStepRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
+  140 closing_request_id string
   reserved 45-45
   reserved propose_models
 message lgtm.link.v1.CallToolResponse
@@ -289,6 +290,7 @@ message lgtm.link.v1.ReadWorkerResult
 message lgtm.link.v1.StopWorkerRequest
   1 worker_id string
 message lgtm.link.v1.StopWorkerResult
+  140 closing bool
 message lgtm.link.v1.ListWorkersRequest
 message lgtm.link.v1.ListWorkersResult
   1 workers lgtm.link.v1.WorkerSummary repeated
@@ -438,6 +440,7 @@ message lgtm.link.v1.SubmitSessionReportRequest
   3 prevention string
   4 improvement string
   5 category string
+  140 no_lesson string
 message lgtm.link.v1.SubmitSessionReportResult
 message lgtm.link.v1.RepairCheckoutRequest
   1 worker_id string

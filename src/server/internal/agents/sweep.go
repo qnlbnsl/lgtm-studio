@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -37,7 +38,10 @@ func (s *Service) RunSweep(ctx context.Context, report func(error)) {
 	defer ticks.Stop()
 	for ctx.Err() == nil {
 		if s.WorkerBoard != nil {
-			if err := s.WorkerBoard.RetireCompleted(ctx, s.StopWorker); err != nil && report != nil && ctx.Err() == nil {
+			if err := s.WorkerBoard.RetireCompleted(ctx, s.retireWorker); err != nil && report != nil && ctx.Err() == nil {
+				report(err)
+			}
+			if err := s.closeLeads(ctx, time.Now()); err != nil && report != nil && ctx.Err() == nil {
 				report(err)
 			}
 		}
@@ -56,11 +60,24 @@ func (s *Service) sweep(ctx context.Context, now *time.Time) error {
 	// A dialog whose machine has no current connection no longer counts, and a dialog whose
 	// confirmation a restart of the server lost counts from here, before the waits of the leads are
 	// read (issue 1931).
-	if err := s.ForgetUnconnectedDialogs(ctx); err != nil {
-		return errAgentSweep
+	at := time.Now()
+	if now != nil {
+		at = *now
 	}
-	if _, err := s.confirmDialogs(ctx, "", now); err != nil {
-		return errAgentSweep
+	var result error
+	for _, part := range []struct {
+		name string
+		do   func() error
+	}{
+		{"dialogs of machines without a connection", func() error { return s.ForgetUnconnectedDialogs(ctx) }},
+		{"confirmed dialogs", func() error { _, err := s.confirmDialogs(ctx, "", now); return err }},
+		{"closing reports", func() error { return s.EndClosings(ctx, at) }},
+		{"places on machines", func() error { return s.checkPlaces(ctx) }},
+	} {
+		if err := part.do(); err != nil {
+			sweepFailed(ctx, part.name, "", err)
+			result = errAgentSweep
+		}
 	}
 	var machineIDs []string
 	var rules stallRules
@@ -106,26 +123,30 @@ ORDER BY machine_id`, now)
 			}
 			machineIDs = append(machineIDs, blocked...)
 		}
-		// The machines of leads whose workers wait, or that were told of a wait. Issue 1904.
-		waiting, err := s.waitMachines(ctx, tx)
-		if err != nil {
-			return err
-		}
-		machineIDs = append(machineIDs, waiting...)
-		slices.Sort(machineIDs)
-		machineIDs = slices.Compact(machineIDs)
 		return nil
 	}); err != nil {
+		sweepFailed(ctx, "machines", "", err)
 		return errAgentSweep
 	}
+	// The machines of leads whose workers wait, or that were told of a wait. Issue 1904.
+	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		waiting, err := s.waitMachines(ctx, tx)
+		machineIDs = append(machineIDs, waiting...)
+		return err
+	}); err != nil {
+		sweepFailed(ctx, "waits of workers", "", err)
+		result = errAgentSweep
+	}
+	slices.Sort(machineIDs)
+	machineIDs = slices.Compact(machineIDs)
 	s.noteWorkerTime(rules)
 
-	var result error
 	for _, machineID := range machineIDs {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err := s.sweepMachine(ctx, machineID, now, rules); err != nil {
+			sweepFailed(ctx, "machine", machineID, err)
 			result = errAgentSweep
 		}
 	}
@@ -137,8 +158,64 @@ type stopTarget struct {
 	StartID string
 }
 
+func (t stopTarget) id() string { return t.AgentID }
+
+// sweepEach does one part of the sweep for each item, in a savepoint of its own. An item that cannot
+// be handled is logged and undone, and never stops the rest of the sweep. The next sweep tries it
+// again. An error that repeats the write passes through. A write that has recorded sweepChanges takes
+// no other item, and sweepWrites or the next sweep goes on.
+func sweepEach[T any](ctx context.Context, tx *store.Tx, part string, items []T, id func(T) string, do func(*store.Tx, T) error) error {
+	for _, item := range items {
+		if tx.Changes() >= sweepChanges {
+			return nil
+		}
+		if _, err := sweepAlone(ctx, tx, part, id(item), func(tx *store.Tx) error { return do(tx, item) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sweepAlone reports whether the item was done.
+func sweepAlone(ctx context.Context, tx *store.Tx, part, id string, do func(*store.Tx) error) (bool, error) {
+	err := tx.Savepoint(ctx, do)
+	var stored *store.Error
+	if err == nil || ctx.Err() != nil || errors.As(err, &stored) && stored.Retryable() {
+		return err == nil, err
+	}
+	sweepFailed(ctx, part, id, err)
+	return false, nil
+}
+
+const (
+	// sweepChanges is how many changes a write records before it leaves the other items to another
+	// write. The rest of the limit is for its last item and for what else the caller records.
+	sweepChanges = store.MaxWriteChanges / 2
+	// maxSweepWrites bounds the writes of one part of a sweep. The next sweep goes on.
+	maxSweepWrites = 256
+)
+
+// sweepWrites repeats a write until it has taken every item. An item that is done never comes back.
+func (s *Service) sweepWrites(ctx context.Context, write func(context.Context, *store.Tx) error) error {
+	for range maxSweepWrites {
+		full := false
+		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			err := write(ctx, tx)
+			full = tx.Changes() >= sweepChanges
+			return err
+		}); err != nil || !full {
+			return err
+		}
+	}
+	return nil
+}
+
+func sweepFailed(ctx context.Context, part, id string, err error) {
+	slog.WarnContext(ctx, "A part of the agent sweep errored.", "part", part, "id", id, "error", err.Error())
+}
+
 func (s *Service) sweepMachine(ctx context.Context, machineID string, now *time.Time, rules stallRules) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	return s.sweepWrites(ctx, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if errors.Is(err, machines.ErrNoMachine) {
 			return nil
@@ -166,10 +243,10 @@ ORDER BY id`, machineID, checkedAt)
 		if err != nil {
 			return err
 		}
-		for _, lead := range overdue {
-			if err := s.failHeldLead(ctx, tx, machineID, lead.AgentID, lead.StartID, "start_timed_out", true, true, 1); err != nil {
-				return err
-			}
+		if err := sweepEach(ctx, tx, "start deadline", overdue, stopTarget.id, func(tx *store.Tx, lead stopTarget) error {
+			return s.failHeldLead(ctx, tx, machineID, lead.AgentID, lead.StartID, "start_timed_out", true, true, 1)
+		}); err != nil {
+			return err
 		}
 		if s.modelPolicy != nil {
 			rows, err := tx.Query(ctx, `SELECT DISTINCT a.id,a.machine_id,a.start_id,a.state FROM agents a JOIN model_policy_assignments p ON p.agent_id=a.id AND p.start_id=a.start_id WHERE a.machine_id=$1 AND p.state='blocked' AND a.state NOT IN ('failed','stopped') ORDER BY a.id`, machineID)
@@ -180,13 +257,13 @@ ORDER BY id`, machineID, checkedAt)
 			if err != nil {
 				return err
 			}
-			for _, a := range blocked {
-				if err = s.syncModelSelection(ctx, tx, a.ID, a.StartID); err != nil {
+			if err := sweepEach(ctx, tx, "blocked model", blocked, func(a signInAgent) string { return a.ID }, func(tx *store.Tx, a signInAgent) error {
+				if err := s.syncModelSelection(ctx, tx, a.ID, a.StartID); err != nil {
 					return err
 				}
-				if err = s.stopForSignIn(ctx, tx, machine, a, "model_policy"); err != nil {
-					return err
-				}
+				return s.stopForSignIn(ctx, tx, machine, a, "model_policy")
+			}); err != nil {
+				return err
 			}
 		}
 		if err := s.queueHeldStops(ctx, tx, machine); err != nil {
@@ -196,22 +273,20 @@ ORDER BY id`, machineID, checkedAt)
 		if err != nil || !held {
 			return err
 		}
-		if err := s.sweepClosingChanges(ctx, tx, machineID, checkedAt); err != nil {
-			return err
+		type part struct {
+			name string
+			do   func(*store.Tx) error
 		}
-		// A check that expired without an answer settles much later, so it ends the wait here.
-		if err := s.startCheckedAgents(ctx, tx, machineID); err != nil {
-			return err
-		}
-		if err := s.watchStalls(ctx, tx, machine, checkedAt, rules); err != nil {
-			return err
-		}
-		// The stored notices go first, so that a wait notice is not held back behind one that this
-		// sweep delivers. Issue 1904.
-		if err := s.sendWaitingNotices(ctx, tx, machineID, ""); err != nil {
-			return err
-		}
-		return s.watchWaits(ctx, tx, machineID, checkedAt)
+		return sweepEach(ctx, tx, "machine "+machineID, []part{
+			{"changes of the run mode", func(tx *store.Tx) error { return s.sweepClosingChanges(ctx, tx, machineID, checkedAt) }},
+			// A check that expired without an answer settles much later, so it ends the wait here.
+			{"agents that waited for a check", func(tx *store.Tx) error { return s.startCheckedAgents(ctx, tx, machineID) }},
+			{"stall watch", func(tx *store.Tx) error { return s.watchStalls(ctx, tx, machine, checkedAt, rules) }},
+			// The stored notices go first, so that a wait notice is not held back behind one that this
+			// sweep delivers. Issue 1904.
+			{"notices", func(tx *store.Tx) error { return s.sendWaitingNotices(ctx, tx, machineID, "") }},
+			{"waits of workers", func(tx *store.Tx) error { return s.watchWaits(ctx, tx, machineID, checkedAt) }},
+		}, func(p part) string { return p.name }, func(tx *store.Tx, p part) error { return p.do(tx) })
 	})
 }
 
@@ -385,12 +460,46 @@ ORDER BY n.id`, machineID, leadID)
 		if blocked[notice.LeadID] {
 			continue
 		}
+		if tx.Changes() >= sweepChanges {
+			// The next sweep sends the rest.
+			break
+		}
 		if notice.OlderRun {
 			// The inventory decides whether the lead was kept, and sends the notice when it is.
 			blocked[notice.LeadID] = true
 			continue
 		}
-		result, err := s.deliverNotice(ctx, tx, machineID, notice)
+		result := noticePending
+		// A delivered notice leaves the queue in the same step, so that neither happens without the other.
+		deliver := func(tx *store.Tx) (err error) {
+			if result, err = s.deliverNotice(ctx, tx, machineID, notice); err != nil {
+				result = noticePending
+			}
+			if result != noticePending {
+				_, err = tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID)
+			}
+			return err
+		}
+		if leadID == "" {
+			// A notice that cannot be delivered, or cannot leave the queue, holds back only its own lead.
+			var refused error
+			var done bool
+			done, err = sweepAlone(ctx, tx, "notice", notice.LeadID, func(tx *store.Tx) error {
+				err := deliver(tx)
+				if errors.Is(err, modelpolicy.ErrAssignment) {
+					refused, err = err, nil
+				}
+				return err
+			})
+			if !done {
+				result = noticePending
+			}
+			if err == nil {
+				err = refused
+			}
+		} else {
+			err = deliver(tx)
+		}
 		if errors.Is(err, modelpolicy.ErrAssignment) {
 			// Keep the board event pending without holding up an owner answer,
 			// which has independent authority to open a turn.
@@ -406,9 +515,6 @@ ORDER BY n.id`, machineID, leadID)
 		}
 		if notice.ID == targetID {
 			sent = result == noticeSent
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID); err != nil {
-			return false, err
 		}
 	}
 	return sent, nil
@@ -519,7 +625,9 @@ func (s *Service) queueHeldStops(ctx context.Context, tx *store.Tx, machine mach
 	if err != nil || !presence[machine.ID].Held {
 		return err
 	}
-	return s.queueStopAttempts(ctx, tx, machine.ID, pending)
+	return sweepEach(ctx, tx, "stop", pending, stopTarget.id, func(tx *store.Tx, stop stopTarget) error {
+		return s.queueStopAttempt(ctx, tx, machine.ID, stop)
+	})
 }
 
 // StreamAdmitted retries pending stops for an approved stream that has finished replay.

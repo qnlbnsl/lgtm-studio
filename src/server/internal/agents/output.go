@@ -222,7 +222,10 @@ UPDATE thread_output_items SET output_gap = true WHERE agent_id = $1 AND item_id
 		item = savedOutput{number: lastNumber, noteKind: &noteKind}
 		kind = "note"
 	}
-	return saveThreadOutput(ctx, tx, agentID, turn, lastNumber, writer.lastOutputAt, kind, item)
+	if err := saveThreadOutput(ctx, tx, agentID, turn, lastNumber, writer.lastOutputAt, kind, item); err != nil || kind != "tools" || toolPiece != nil {
+		return err
+	}
+	return s.outputWorked(ctx, tx, agentID, turn, item)
 }
 
 // nextItemNumber reserves the number after last, and refuses before the counter would wrap.

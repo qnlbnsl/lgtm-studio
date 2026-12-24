@@ -416,8 +416,9 @@ func (s *Service) chatInstructions(ctx context.Context, tx *store.Tx, project, n
 	if start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
 		return s.composeStart(ctx, tx, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, name, project, start.Harness, start, "")
 	}
-	if _, err := s.equip(ctx, tx, start, ""); err != nil {
+	prompt, err := s.equip(ctx, tx, start, "")
+	if err != nil {
 		return roles.Instructions{}, nil, err
 	}
-	return s.roles.ComposeProjectChat(ctx, tx, project, start)
+	return s.roles.ComposeProjectChat(ctx, tx, project, start, prompt)
 }

@@ -3,7 +3,6 @@ syntax = "proto3";
 package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
-import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
 import "lgtm/v1/work.proto";
 
@@ -34,8 +33,17 @@ service WorkflowService {
 
   // SaveDefinition saves the next version of a global or repository definition, approved by the
   // owner who saves it. For a repository it first writes the file in the main checkout, which the
-  // owner commits.
+  // owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
+  // version. For a repository such a save only proposes the version and writes no file.
   rpc SaveDefinition(SaveDefinitionRequest) returns (SaveDefinitionResponse);
+
+  // WriteDefinitionFiles writes the files of a proposed version of a repository into its main
+  // checkout, where the owner reviews and commits them. The version stays proposed.
+  rpc WriteDefinitionFiles(WriteDefinitionFilesRequest) returns (WriteDefinitionFilesResponse);
+
+  // ListSuggestedChanges lists every suggestion that a version of a profile carried or proposes, with
+  // the runs that received it.
+  rpc ListSuggestedChanges(ListSuggestedChangesRequest) returns (ListSuggestedChangesResponse);
 
   // DecideDefinition approves or rejects a proposed version, revokes an approved version, or
   // retires a definition so that later runs do not find it.
@@ -162,6 +170,60 @@ message DefinitionVersion {
   bytes sha256 = 5;
   // The agents that work under this version now. Revoking the version stops them.
   uint32 running_agents = 6;
+  // Why the version was saved. Absent for a version that the owner edited or that a file brought.
+  DefinitionCause cause = 140;
+}
+
+// DefinitionVersionRef names one version of one definition.
+message DefinitionVersionRef {
+  // The definition.
+  DefinitionRef ref = 1;
+  // The version. Zero for a shipped definition.
+  uint32 version = 2;
+}
+
+// AppliedSuggestion is a suggestion of the session reports that a version carries into a profile.
+message AppliedSuggestion {
+  // The identifier of the suggestion.
+  string id = 1;
+  // The suggestion as the owner saw it. The server refuses one that was rewritten since.
+  string text = 2;
+  // The reports that support the suggestion. The server fills them in.
+  repeated string report_ids = 3;
+}
+
+// DefinitionCause says why a version of a profile was saved.
+message DefinitionCause {
+  // Exactly one is present.
+  oneof cause {
+    // The version carries this suggestion.
+    AppliedSuggestion suggestion = 1;
+    // The version takes back the suggestion that this version brought.
+    DefinitionVersionRef withdraws = 2;
+    // The version has the content of this earlier version.
+    uint32 reverts_to = 3;
+  }
+}
+
+// DefinitionOrigin records where a version with a cause comes from.
+message DefinitionOrigin {
+  // Why the version was saved.
+  DefinitionCause cause = 1;
+  // The version that the change started from. It belongs to another scope for the first version of a
+  // definition.
+  DefinitionVersionRef base = 2;
+  // The profile before the change.
+  AgentProfile before = 3;
+}
+
+// DefinitionFile is the edit of one file of a repository.
+message DefinitionFile {
+  // The path in the repository.
+  string path = 1;
+  // The text of the file with the version.
+  string content = 2;
+  // The text of the file with the version before it. Absent for a new file.
+  optional string before = 3;
 }
 
 // DefinitionEntry is one line of the list of definitions.
@@ -209,6 +271,10 @@ message GetDefinitionRequest {
   DefinitionRef ref = 1;
   // The version. Absent reads the current one.
   optional uint32 version = 2;
+  // True to read the content that the next change of a profile starts from: its proposed version, its
+  // current one, or the one of the next scope, with the owner's text of a shipped role. The version is
+  // then the base of the change.
+  bool draft = 140;
 }
 
 // GetDefinitionResponse is one version of a definition.
@@ -224,6 +290,12 @@ message GetDefinitionResponse {
   DefinitionVersion version = 3;
   // Every kept version, newest first.
   repeated DefinitionVersion versions = 4;
+  // Where the version comes from. Absent for a version without a cause.
+  DefinitionOrigin origin = 140;
+  // The definition that a draft starts from. Absent without draft.
+  DefinitionRef base = 141;
+  // The edit of the repository's files that a proposed version makes. Empty for another version.
+  repeated DefinitionFile files = 142;
 }
 
 // CheckDefinitionRequest is a definition to check.
@@ -245,6 +317,8 @@ message CheckDefinitionResponse {
   repeated string problems = 1;
   // The steps that a profile cannot do. They do not stop a save. Each one blocks its own step.
   repeated WorkflowDiagnostic diagnostics = 2;
+  // The edit of the repository's files that the profile makes. Empty outside a repository.
+  repeated DefinitionFile files = 140;
 }
 
 // WorkflowDiagnostic says why one step cannot be done by the agent that the workflow names for it.
@@ -280,12 +354,89 @@ message SaveDefinitionRequest {
     // A workflow.
     Workflow workflow = 4;
   }
+  // Why a profile changes. Absent for an edit of the owner.
+  DefinitionCause cause = 140;
+  // The SHA-256 of the content that the change started from, as a draft of GetDefinition gave it.
+  // Required with a cause. Another content refuses the save.
+  bytes base_sha256 = 141;
 }
 
 // SaveDefinitionResponse names the saved version.
 message SaveDefinitionResponse {
   // The new version.
   uint32 version = 1;
+}
+
+// WriteDefinitionFilesRequest names a proposed version of a repository.
+message WriteDefinitionFilesRequest {
+  // The definition.
+  DefinitionRef ref = 1;
+  // The proposed version.
+  uint32 version = 2;
+}
+
+// WriteDefinitionFilesResponse is empty.
+message WriteDefinitionFilesResponse {}
+
+// ListSuggestedChangesRequest selects the changes.
+message ListSuggestedChangesRequest {
+  // The repository whose own profiles are listed too. Empty lists those of every repository.
+  string repository_id = 1;
+}
+
+// ListSuggestedChangesResponse returns the changes.
+message ListSuggestedChangesResponse {
+  // Every change, the newest first.
+  repeated SuggestedChange changes = 1;
+}
+
+// The states of a suggested change in a profile.
+enum SuggestedChangeState {
+  SUGGESTED_CHANGE_STATE_UNSPECIFIED = 0;
+  // The current version of the profile has the change, and later runs get it.
+  SUGGESTED_CHANGE_STATE_ACTIVE = 1;
+  // A proposed version of the repository's profile has the change.
+  SUGGESTED_CHANGE_STATE_PROPOSED = 2;
+  // Neither has it, because it was withdrawn, reverted, retired or refused.
+  SUGGESTED_CHANGE_STATE_ENDED = 3;
+}
+
+// SuggestedChange is one suggestion in one profile.
+message SuggestedChange {
+  // The profile that has or had the change.
+  DefinitionRef ref = 1;
+  // The profile's name.
+  string profile_name = 2;
+  // The version that brought the change. It belongs to a global profile when a repository's profile
+  // was made from that one.
+  DefinitionVersionRef change = 3;
+  // The suggestion.
+  AppliedSuggestion suggestion = 4;
+  // When the change was saved.
+  google.protobuf.Timestamp saved_at = 5;
+  // The state.
+  SuggestedChangeState state = 6;
+  // The newest runs and conversations that received the change, at most 20.
+  repeated SuggestedChangeReceiver receivers = 7;
+  // How many runs and conversations received the change.
+  uint32 received = 8;
+}
+
+// SuggestedChangeReceiver is a run, or a conversation without a run, of which an agent opened its
+// session with the change.
+message SuggestedChangeReceiver {
+  // The project of the run. Empty for a conversation.
+  string project_id = 1;
+  // The number of the run in its project.
+  uint32 run_number = 2;
+  // The agent of the conversation. Empty for a run.
+  string agent_id = 3;
+  // The name of the project or of the agent.
+  string name = 4;
+  // The version of the profile that the run or the conversation keeps.
+  uint32 profile_version = 5;
+  // When the first session with the change opened.
+  google.protobuf.Timestamp received_at = 6;
 }
 
 // The decisions about a version of a definition.

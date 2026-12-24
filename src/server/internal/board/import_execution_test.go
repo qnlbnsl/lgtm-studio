@@ -56,7 +56,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
  DELETE FROM project_stages WHERE project_id='p1';
  UPDATE agents SET role='team_lead' WHERE id='builder-1';
  UPDATE agents SET started_by_agent_id='builder-1' WHERE id='builder-2';
- INSERT INTO agents VALUES
+ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES
  ('builder-3','p1','m1','Third builder','builder','builder-1','claude-code','sonnet','medium','idle'),
  ('reviewer-1','p1','m1','Task reviewer','reviewer','builder-1','codex','gpt','high','idle'),
  ('reviewer-2','p1','m1','Import reviewer','reviewer','lead-1','codex','gpt','high','idle');

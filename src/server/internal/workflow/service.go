@@ -40,6 +40,9 @@ type Service struct {
 	// FirstCancelled ends the lead of a project whose first start waited and will not come. The write
 	// holds the lock of the machine. The Agents part sets it.
 	FirstCancelled func(ctx context.Context, tx *store.Tx, agentID, reason string) error
+	// ApplySuggestion approves a suggestion of the session reports in the write that saves it into a
+	// profile, and returns the reports that support it. The app sets it.
+	ApplySuggestion func(ctx context.Context, tx *store.Tx, id, text string) ([]string, error)
 	// SharesMap reports whether a project shares its architecture map with agents now. The app sets it.
 	SharesMap func(ctx context.Context, q Querier, projectID string) (bool, error)
 }

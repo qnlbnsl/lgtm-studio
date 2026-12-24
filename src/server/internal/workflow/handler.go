@@ -3,6 +3,7 @@ package workflow
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"strconv"
@@ -143,6 +144,25 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 		return nil, err
 	}
 	response := &webv1.GetDefinitionResponse{Version: shippedVersion()}
+	if req.Msg.GetDraft() {
+		if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			versions, err := readVersions(ctx, tx, k)
+			if err != nil {
+				return err
+			}
+			base, err := draftBase(ctx, tx, k, versions)
+			if err != nil {
+				return err
+			}
+			sum := sha256.Sum256(base.body)
+			response.Base, response.Version.Version, response.Version.Sha256 = base.ref(), base.version, sum[:]
+			response.Definition = &webv1.GetDefinitionResponse_Profile{Profile: base.profile}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(response), nil
+	}
 	if k.scope == "shipped" {
 		if k.kind == "agent" {
 			p := shippedProfile(k.id)
@@ -193,6 +213,17 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 			return nil, refuse(connect.CodeInternal, err.Error())
 		}
 		response.Definition = &webv1.GetDefinitionResponse_Profile{Profile: p}
+		if chosen.origin.GetCause() != nil {
+			response.Origin = chosen.origin
+			if response.Origin.Before, err = parseProfile(chosen.before); err != nil {
+				return nil, refuse(connect.CodeInternal, err.Error())
+			}
+		}
+		if chosen.state == stateProposed {
+			if response.Files, err = fileEdits(k, p, current(versions)); err != nil {
+				return nil, refuse(connect.CodeInternal, err.Error())
+			}
+		}
 	} else {
 		parsed, err := Parse(chosen.body)
 		if err != nil {
@@ -237,6 +268,17 @@ func (w *Workflows) CheckDefinition(ctx context.Context, req *connect.Request[we
 		return nil, err
 	}
 	response := &webv1.CheckDefinitionResponse{Problems: problems(k, req.Msg.GetProfile(), req.Msg.GetWorkflow())}
+	if p := req.Msg.GetProfile(); p != nil && k.scope == "repository" && len(response.Problems) == 0 {
+		if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			versions, err := readVersions(ctx, tx, k)
+			if err == nil {
+				response.Files, err = fileEdits(k, p, current(versions))
+			}
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if wf := req.Msg.GetWorkflow(); wf != nil && len(response.Problems) == 0 {
 		if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 			profiles := map[string]*webv1.AgentProfile{}
@@ -258,7 +300,8 @@ func (w *Workflows) CheckDefinition(ctx context.Context, req *connect.Request[we
 	return connect.NewResponse(response), nil
 }
 
-// SaveDefinition saves the next version, approved by the owner who saves it.
+// SaveDefinition saves the next version, approved by the owner who saves it. A version with a cause
+// for a repository is only proposed (saveChange).
 func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[webv1.SaveDefinitionRequest]) (*connect.Response[webv1.SaveDefinitionResponse], error) {
 	k, err := keyOf(req.Msg.GetRef())
 	if err != nil {
@@ -284,11 +327,12 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 	defer w.saves.Unlock()
 	var versions []stored
 	var base *stored
+	caused := req.Msg.GetCause() != nil
 	check := func(ctx context.Context, tx RowsQuerier) (done uint32, next uint32, err error) {
 		if versions, err = readVersions(ctx, tx, k); err != nil {
 			return 0, 0, err
 		}
-		next, base = 1, nil
+		next, base = 1, current(versions)
 		for i, d := range versions {
 			if i == 0 {
 				next = d.version + 1
@@ -296,11 +340,8 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 			if d.saveID == saveID {
 				return d.version, 0, nil
 			}
-			if base == nil && d.state == stateApproved {
-				base = &versions[i]
-			}
 		}
-		if baseNumber(base) != req.Msg.GetBaseVersion() {
+		if !caused && baseNumber(base) != req.Msg.GetBaseVersion() {
 			return 0, 0, refuse(connect.CodeAborted, sentenceChanged)
 		}
 		return 0, next, nil
@@ -315,7 +356,7 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 	if done != 0 {
 		return connect.NewResponse(&webv1.SaveDefinitionResponse{Version: done}), nil
 	}
-	if k.scope == "repository" {
+	if k.scope == "repository" && !caused {
 		if err := w.writeFiles(ctx, k, base, profile, body); err != nil {
 			return nil, err
 		}
@@ -328,7 +369,16 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 			return err
 		}
 		saved = next
-		return insertVersion(ctx, tx, stored{definitionKey: k, version: next, name: name, body: body, sum: sum[:], state: stateApproved, saveID: saveID, savedAt: w.service.now()})
+		d := stored{definitionKey: k, version: next, name: name, body: body, sum: sum[:], state: stateApproved, saveID: saveID, savedAt: w.service.now()}
+		if caused {
+			return w.service.saveChange(ctx, tx, k, req.Msg, d, versions)
+		}
+		from, err := baseOf(ctx, tx, k, versions)
+		if err != nil {
+			return err
+		}
+		d.origin = &webv1.DefinitionOrigin{Base: from}
+		return insertVersion(ctx, tx, d)
 	}); err != nil {
 		return nil, err
 	}
@@ -495,9 +545,10 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 		return err
 	}
 	var state, name string
+	var waits bool
 	for _, d := range versions {
 		if d.version == version {
-			state, name = d.state, d.name
+			state, name, waits = d.state, d.name, d.waits()
 		}
 	}
 	next := ""
@@ -518,6 +569,10 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
 	case state != stateProposed:
 		return refuse(connect.CodeFailedPrecondition, sentenceNotProposed)
+	case decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE && waits:
+		return refuse(connect.CodeFailedPrecondition, sentenceNotCommitted)
+	case decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE && baseNumber(current(versions)) > version:
+		return refuse(connect.CodeAborted, sentenceChanged)
 	case decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE:
 		next = stateApproved
 	default:

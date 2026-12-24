@@ -233,7 +233,9 @@ func (a *Assignment) Acts() error {
 }
 
 // closingTools are the tools that an agent keeps after its step or its run is over.
-var closingTools = []string{"submit_session_report", "save_handoff"}
+var closingTools = []string{reportTool, "save_handoff"}
+
+const reportTool = "submit_session_report"
 
 // ended reports whether the agent only closes its session: its step or its run is over.
 func (a *Assignment) ended() bool {

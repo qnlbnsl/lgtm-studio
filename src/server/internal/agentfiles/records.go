@@ -142,7 +142,7 @@ func (s *Service) ObserveAgentStarted(ctx context.Context, tx *store.Tx, machine
 	report := event.GetAgentStarted()
 	digest := report.GetAppliedFilesSha256()
 	file := report.GetRepositoryFile()
-	if len(digest) != 0 && len(digest) != sha256.Size || len(digest) == 0 && file == nil {
+	if len(digest) != 0 && len(digest) != sha256.Size || len(digest) == 0 && file == nil && report.GetToolGuide() == "" {
 		return nil
 	}
 	var data []byte
@@ -160,12 +160,13 @@ func (s *Service) ObserveAgentStarted(ctx context.Context, tx *store.Tx, machine
 	// match that binding. A repeat without a receipt never clears a previous match.
 	tag, err := tx.Exec(ctx, `
 UPDATE agent_start_setups
-SET repository_file = COALESCE($4, repository_file), files_applied = files_applied OR $5
+SET repository_file = COALESCE($4, repository_file), files_applied = files_applied OR $5,
+    tool_guide = CASE WHEN $8 = '' THEN tool_guide ELSE $8 END
 WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3
   AND (NOT $5 OR files_sha256 = $6)
   AND EXISTS (SELECT 1 FROM agents WHERE id = $1 AND start_id = $2 AND machine_id = $3
               AND state IN ('starting', 'working', 'idle') AND (run_id IS NULL OR run_id = $7))`,
-		report.GetAgentId(), report.GetStartId(), machineID, data, len(digest) != 0, digest, report.GetRunId())
+		report.GetAgentId(), report.GetStartId(), machineID, data, len(digest) != 0, digest, report.GetRunId(), report.GetToolGuide())
 	if err != nil || tag.RowsAffected() == 0 || file == nil || file.Text == nil || file.GetName() == "AGENTS.md" {
 		return err
 	}

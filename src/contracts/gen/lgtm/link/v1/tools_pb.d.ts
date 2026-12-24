@@ -623,6 +623,15 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     value: ArchitectureToolRequest;
     case: "architecture";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+   * The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+   * turn and for every other tool.
+   *
+   * @generated from field: string closing_request_id = 140;
+   */
+  closingRequestId: string;
 };
 
 /**
@@ -2002,6 +2011,13 @@ export declare const StopWorkerRequestSchema: GenMessage<StopWorkerRequest>;
  * @generated from message lgtm.link.v1.StopWorkerResult
  */
 export declare type StopWorkerResult = Message<"lgtm.link.v1.StopWorkerResult"> & {
+  /**
+   * True when the worker files its closing report first. A message tells the lead when the worker has
+   * stopped and its place is free.
+   *
+   * @generated from field: bool closing = 140;
+   */
+  closing: boolean;
 };
 
 /**
@@ -6738,6 +6754,14 @@ export declare type SubmitSessionReportRequest = Message<"lgtm.link.v1.SubmitSes
    * @generated from field: string category = 5;
    */
   category: string;
+
+  /**
+   * Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+   * it settles the closing report as a lesson does.
+   *
+   * @generated from field: string no_lesson = 140;
+   */
+  noLesson: string;
 };
 
 /**

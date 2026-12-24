@@ -353,7 +353,7 @@ func (s *Service) changeReleased(ctx context.Context, tx *store.Tx, machineID, i
 		return false, err
 	}
 	if c.terminalID != nil {
-		if err := terminals.EndAgent(ctx, tx, *c.terminalID, id); err != nil {
+		if err := terminals.EndAgent(ctx, tx, *c.terminalID, id, false); err != nil {
 			return false, err
 		}
 	}
@@ -506,7 +506,7 @@ func (s *Service) progressInteractive(ctx context.Context, tx *store.Tx, machine
 		return nil
 	}
 	if c.nativeState == linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED {
-		return terminals.EndAgent(ctx, tx, *c.terminalID, id)
+		return terminals.EndAgent(ctx, tx, *c.terminalID, id, false)
 	}
 	if runID == nil || c.terminalRun == nil || *runID != *c.terminalRun {
 		return nil

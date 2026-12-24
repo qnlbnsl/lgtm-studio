@@ -278,15 +278,22 @@ func TestProjectChatToolRelay(t *testing.T) {
 	if refusal != "" {
 		t.Fatal(refusal)
 	}
-	report.AgentId, report.StartId = "someone-else", "other"
+	// The turn of the request names it, whatever the call says.
+	r.mu.Lock()
+	l.turn = newRunnerTurn(7)
+	l.turn.closing = "request-1"
+	r.mu.Unlock()
+	report.AgentId, report.StartId, report.ClosingRequestId = "someone-else", "other", "forged"
 	if reply, err := r.relayTool(t.Context(), secret, report); err != nil || reply.GetSubmitSessionReport() == nil || toolResult(reply)["isError"] != false {
 		t.Fatalf("report relay: %v %v", err, reply)
 	}
-	if sent := caller.recorded()[2]; sent.AgentId != "chat" || sent.StartId != "start" || sent.GetSubmitSessionReport().GetImprovement() != "Set a deadline" {
+	if sent := caller.recorded()[2]; sent.AgentId != "chat" || sent.StartId != "start" || sent.ClosingRequestId != "request-1" || sent.GetSubmitSessionReport().GetImprovement() != "Set a deadline" {
 		t.Fatal(sent)
 	}
-	if _, refusal := toolRequest("submit_session_report", json.RawMessage(`{"outcome":"A timeout","improvement":"Set a deadline","repository_id":"other"}`)); refusal == "" {
-		t.Fatal("accepted caller-chosen repository")
+	for _, field := range []string{"repository_id", "closing_request_id"} {
+		if _, refusal := toolRequest("submit_session_report", json.RawMessage(`{"outcome":"A timeout","improvement":"Set a deadline","`+field+`":"other"}`)); refusal == "" {
+			t.Fatal("accepted caller-chosen " + field)
+		}
 	}
 }
 

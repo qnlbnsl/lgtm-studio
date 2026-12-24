@@ -29,6 +29,14 @@ A save of a repository's definition on the Workflows page writes the files into 
 The owner's save is also the approval, so later runs use that version.
 The save is refused when the files there differ from the version that the owner opened.
 
+An approved suggestion of the session reports, its withdrawal and the return to an earlier version of a profile are different.
+They only propose a version of the repository's profile, and the main checkout stays as it is.
+The page of the version shows the edit of each file, and **Write files** puts these files into the main checkout.
+The version can be approved after the owner committed the files and selected **Read files**.
+The same three changes of a global profile take effect at once.
+Every version of this kind keeps its cause, the version that it is based on and the profile before it.
+The server refuses it when the profile changed since the owner opened it.
+
 ## Which workflow a project uses
 
 A project uses the workflow that the owner chose for it, or else the one that its repository chose, or else `build-loop`.
@@ -81,6 +89,8 @@ A decision of the owner, or a start that is no longer allowed, does not stop the
 An agent that waits for the owner's answer is not stopped.
 It also stays while it has a message of the owner to answer.
 The start that waits for its place shows that reason, and it goes on after the answer and the turn that follows it.
+An agent that owes its [closing report](features.md#every-eligible-session-closes-with-a-report-or-a-reason) files it first.
+After that turn the server checks again whether a start still needs the place.
 A new agent then does the next step, also when the workflow gives both steps to the same place.
 The lead of a workflow with phases is never stopped for a place.
 
