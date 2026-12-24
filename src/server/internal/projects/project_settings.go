@@ -281,7 +281,7 @@ func savedProjectReply(ctx context.Context, tx *store.Tx, id string, reply func(
 	if err := withProjectMerge(ctx, tx, project); err != nil {
 		return nil, err
 	}
-	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err
 	}
 	return proto.Marshal(reply(project))

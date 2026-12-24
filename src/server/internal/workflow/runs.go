@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
@@ -134,8 +135,15 @@ func record(tx *store.Tx, projectID string) error {
 	return tx.RecordOnce(store.ChangeRef{Topic: topicRuns, Scope: projectID, Key: projectID, Change: store.Saved})
 }
 
-// AgentChanged records that an agent started or ended, which the run shows at its step.
+// AgentChanged records that an agent started or ended, which the run shows at its step. A write that
+// ends many agents asks the watches of the projects and of the runs for a new snapshot once.
 func (s *Service) AgentChanged(ctx context.Context, tx *store.Tx, agentID string) error {
+	if link.UseFeedRefresh(ctx) {
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectsRefreshKey, Change: store.Saved}); err != nil {
+			return err
+		}
+		return tx.RecordOnce(store.ChangeRef{Topic: topicRuns, Key: runsRefreshKey, Change: store.Saved})
+	}
 	var projectID string
 	err := tx.QueryRow(ctx, "SELECT r.project_id FROM workflow_assignments w JOIN workflow_runs r ON r.id = w.run_id WHERE w.agent_id = $1", agentID).Scan(&projectID)
 	if errors.Is(err, pgx.ErrNoRows) {

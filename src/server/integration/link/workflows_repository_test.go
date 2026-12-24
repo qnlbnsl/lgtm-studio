@@ -151,7 +151,17 @@ func TestWorkflowDefinitionsNameALargeFileAndProposeARevert(t *testing.T) {
 	f.writeDefinition(t, "agents/scribe/prompt.md", "The first text.")
 	f.writeDefinition(t, "workflows/giant.json", strings.Repeat(" ", 200_000))
 	f.commit(t, "Add a scribe")
+	// The names and the texts come from the commit, whatever the folder holds beside it.
+	f.writeDefinition(t, "agents/ghost/agent.yaml", "name: [")
+	giant := filepath.Join(f.checkout, ".lgtm", "workflows", "giant.json")
+	if err := os.Remove(giant); err != nil {
+		t.Fatal(err)
+	}
 	got := f.readDefinitions(t)
+	workflowGit(t, f.checkout, "checkout", "--", ".lgtm/workflows/giant.json")
+	if err := os.RemoveAll(filepath.Join(f.checkout, ".lgtm", "agents", "ghost")); err != nil {
+		t.Fatal(err)
+	}
 	if len(got.GetProposed()) != 1 || got.GetProposed()[0].GetRef().GetId() != "scribe" || len(got.GetProblems()) != 1 || !strings.Contains(got.GetProblems()[0], "giant.json") {
 		t.Fatalf("The commit with a large file proposes %v with the problems %q.", got.GetProposed(), got.GetProblems())
 	}

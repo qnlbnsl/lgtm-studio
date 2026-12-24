@@ -39,6 +39,12 @@ var stateNames = map[string]webv1.DefinitionState{
 // topicRuns is the feed topic of the runs. Its key is the project.
 const topicRuns = "workflow_runs"
 
+// These keys ask the watch of the runs and the watch of the projects for a new snapshot.
+const (
+	runsRefreshKey     = "!refresh"
+	projectsRefreshKey = "refresh"
+)
+
 // RowsQuerier reads rows. Both a write and a read transaction of the store are one.
 type RowsQuerier interface {
 	Querier

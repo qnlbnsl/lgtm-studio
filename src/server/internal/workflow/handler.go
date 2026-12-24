@@ -829,7 +829,7 @@ func (w *Workflows) WatchWorkflowRun(ctx context.Context, req *connect.Request[w
 		return w.service.runView(ctx, tx, projectID)
 	}
 	source := watch.Source[*webv1.WorkflowRun]{
-		Topic: topicRuns, Scope: projectID, Load: load,
+		Topic: topicRuns, Scope: projectID, RefreshKey: runsRefreshKey, Load: load,
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.WorkflowRun, error) {
 			run, found, err := load(ctx, tx, "")
 			if err != nil || !found {
