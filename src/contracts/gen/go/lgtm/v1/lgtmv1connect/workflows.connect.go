@@ -89,10 +89,11 @@ type WorkflowServiceClient interface {
 	// CheckDefinition returns every problem of a definition that is not saved yet. For a workflow it
 	// also compares the actions that each step declares with the profile that does the step.
 	CheckDefinition(context.Context, *connect.Request[v1.CheckDefinitionRequest]) (*connect.Response[v1.CheckDefinitionResponse], error)
-	// SaveDefinition saves the next version of a global or repository definition, approved by the
-	// owner who saves it. For a repository it first writes the file in the main checkout, which the
-	// owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
-	// version. For a repository such a save only proposes the version and writes no file.
+	// SaveDefinition saves the next version of a global or repository definition. A global version is
+	// approved by the owner who saves it. A repository's version is proposed: the save writes its files
+	// into the main checkout, and the version takes effect when the owner approves it as a commit has
+	// it. A save with a cause applies a suggestion, withdraws it, or returns to an earlier version. For
+	// a repository such a save writes no file.
 	SaveDefinition(context.Context, *connect.Request[v1.SaveDefinitionRequest]) (*connect.Response[v1.SaveDefinitionResponse], error)
 	// WriteDefinitionFiles writes the files of a proposed version of a repository into its main
 	// checkout, where the owner reviews and commits them. The version stays proposed.
@@ -101,7 +102,8 @@ type WorkflowServiceClient interface {
 	// the runs that received it.
 	ListSuggestedChanges(context.Context, *connect.Request[v1.ListSuggestedChangesRequest]) (*connect.Response[v1.ListSuggestedChangesResponse], error)
 	// DecideDefinition approves or rejects a proposed version, revokes an approved version, or
-	// retires a definition so that later runs do not find it.
+	// retires a definition so that later runs do not find it. A repository's version is approved only
+	// as a commit has it, together with the workflows and the profiles that changed with it there.
 	DecideDefinition(context.Context, *connect.Request[v1.DecideDefinitionRequest]) (*connect.Response[v1.DecideDefinitionResponse], error)
 	// ReadRepositoryDefinitions reads the definitions of a repository together at one commit of its
 	// main checkout, and stores each file that changed as a proposed version.
@@ -332,10 +334,11 @@ type WorkflowServiceHandler interface {
 	// CheckDefinition returns every problem of a definition that is not saved yet. For a workflow it
 	// also compares the actions that each step declares with the profile that does the step.
 	CheckDefinition(context.Context, *connect.Request[v1.CheckDefinitionRequest]) (*connect.Response[v1.CheckDefinitionResponse], error)
-	// SaveDefinition saves the next version of a global or repository definition, approved by the
-	// owner who saves it. For a repository it first writes the file in the main checkout, which the
-	// owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
-	// version. For a repository such a save only proposes the version and writes no file.
+	// SaveDefinition saves the next version of a global or repository definition. A global version is
+	// approved by the owner who saves it. A repository's version is proposed: the save writes its files
+	// into the main checkout, and the version takes effect when the owner approves it as a commit has
+	// it. A save with a cause applies a suggestion, withdraws it, or returns to an earlier version. For
+	// a repository such a save writes no file.
 	SaveDefinition(context.Context, *connect.Request[v1.SaveDefinitionRequest]) (*connect.Response[v1.SaveDefinitionResponse], error)
 	// WriteDefinitionFiles writes the files of a proposed version of a repository into its main
 	// checkout, where the owner reviews and commits them. The version stays proposed.
@@ -344,7 +347,8 @@ type WorkflowServiceHandler interface {
 	// the runs that received it.
 	ListSuggestedChanges(context.Context, *connect.Request[v1.ListSuggestedChangesRequest]) (*connect.Response[v1.ListSuggestedChangesResponse], error)
 	// DecideDefinition approves or rejects a proposed version, revokes an approved version, or
-	// retires a definition so that later runs do not find it.
+	// retires a definition so that later runs do not find it. A repository's version is approved only
+	// as a commit has it, together with the workflows and the profiles that changed with it there.
 	DecideDefinition(context.Context, *connect.Request[v1.DecideDefinitionRequest]) (*connect.Response[v1.DecideDefinitionResponse], error)
 	// ReadRepositoryDefinitions reads the definitions of a repository together at one commit of its
 	// main checkout, and stores each file that changed as a proposed version.

@@ -12,7 +12,7 @@ import { GithubAs, ProjectKind, ProjectService, type Project } from '@lgtm/api/p
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowSchema, WorkService, type Workflow } from '@lgtm/api/work';
-import { WorkflowService, type WorkflowDiagnostic, type WorkflowRun } from '@lgtm/api/workflows';
+import { DefinitionState, WorkflowService, type WorkflowDiagnostic, type WorkflowRun } from '@lgtm/api/workflows';
 import { create } from '@bufbuild/protobuf';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './agent-server';
@@ -144,7 +144,10 @@ function fixture() {
     saveElsewhere(place: string, edit: (w: Workflow) => void) {
       const kept = state.overrides.get(place)!, w = structuredClone(kept.at(-1)!.workflow!);
       edit(w);
-      state.overrides.set(place, [...kept, { version: kept.at(-1)!.version + 1, savedAt: state.clock, workflow: w }]);
+      // Another tab's save replaces the proposal of a repository and leaves the other versions.
+      const proposal = kept.find((k) => k.state === DefinitionState.PROPOSED);
+      if (proposal) proposal.state = DefinitionState.REJECTED;
+      state.overrides.set(place, [...kept, { version: kept.at(-1)!.version + 1, savedAt: state.clock, workflow: w, ...(proposal && { state: DefinitionState.PROPOSED }) }]);
     },
   };
 }

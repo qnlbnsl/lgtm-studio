@@ -8,7 +8,7 @@ import { captureSession } from '../../server/sync';
 import * as wf from '../../server/workflows';
 import { t } from '../../texts';
 import type { State } from '../../types';
-import { decide, ProposalButtons } from './history';
+import { decide, ProposalButtons, Together } from './history';
 import { placeName, placePath, savedAgo } from './shared';
 
 const isAgent = (kind: wf.DefinitionKind) => kind === wf.DefinitionKind.AGENT;
@@ -17,7 +17,7 @@ const nameOf = (e: wf.DefinitionEntry) => e.name || e.ref!.id;
 /** Saves a copy of a definition as a global one or as a repository's own. */
 export function CopyDialog({ s, kind, source, close }: { s: State; kind: wf.DefinitionKind; source?: wf.Ref | undefined; close: () => void }) {
   const [session] = useState(captureSession);
-  const [entries, setEntries] = useState<wf.DefinitionEntry[]>([]);
+  const [entries, setEntries] = useState<wf.DefinitionEntry[]>([]), [existing, setExisting] = useState<string[]>([]);
   const [from, setFrom] = useState(source ? placePath(source) : ''), [name, setName] = useState('');
   const [target, setTarget] = useState(''), [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -25,7 +25,7 @@ export function CopyDialog({ s, kind, source, close }: { s: State; kind: wf.Defi
     wf.listDefinitions().then((r) => {
       if (!session?.isCurrent()) return;
       const all = r.entries.filter((e) => e.ref!.kind === kind && (e.current || e.ref!.scope === wf.DefinitionScope.SHIPPED));
-      setEntries(all);
+      setEntries(all); setExisting(r.entries.map((e) => placePath(wf.refOf(e))));
       const first = all.find((e) => placePath(wf.refOf(e)) === from) ?? all.find((e) => e.ref!.id === (isAgent(kind) ? 'builder' : 'one-writer')) ?? all[0];
       if (first) { setFrom(placePath(wf.refOf(first))); setName((n) => n || t('workflows.list.copy_of', { name: nameOf(first) })); }
     }, (e) => { if (session?.isCurrent()) setError(wf.failure(e)); });
@@ -33,7 +33,7 @@ export function CopyDialog({ s, kind, source, close }: { s: State; kind: wf.Defi
   const chosen = entries.find((e) => placePath(wf.refOf(e)) === from);
   const id = replace && chosen ? chosen.ref!.id : wf.idFrom(name);
   const scope = target ? wf.DefinitionScope.REPOSITORY : wf.DefinitionScope.GLOBAL;
-  const taken = entries.some((e) => e.ref!.scope === scope && e.ref!.repositoryId === target && e.ref!.id === id);
+  const taken = existing.includes(placePath({ kind, scope, repositoryId: target, id }));
   const create = async () => {
     if (!chosen || busy || !id || taken) return;
     setBusy(true); setError('');
@@ -98,7 +98,7 @@ export function WorkflowList({ s }: { s: State }) {
       <button type="button" class="btn" disabled={loading || !entries.length} onClick={() => setCopy({ kind: wf.DefinitionKind.AGENT })}><Icon name="plus" size={14} />{t('workflows.list.new_agent')}</button><button type="button" class="btn primary" disabled={loading || !entries.length} onClick={() => setCopy({ kind: wf.DefinitionKind.WORKFLOW })}><Icon name="plus" size={14} />{t('workflows.list.new')}</button></div>
     {error && <Empty title={error}><button type="button" class="btn" onClick={refresh}>{t('workflows.common.retry')}</button></Empty>}
     {loading ? <div class="wfb-skeleton" aria-label={t('workflows.common.loading')} aria-busy="true">{[0, 1, 2].map((n) => <div key={n} />)}</div> : entries.length > 0 && <>
-      {proposals.length > 0 && <section class="wfb-list-section" aria-label={t('workflows.list.waiting')}><h2>{t('workflows.list.waiting')}</h2><ul class="wfb-proposals">{proposals.map((e) => { const ref = wf.refOf(e); return <li key={placePath(ref)}><Icon name={isAgent(ref.kind) ? 'bot' : 'workflow'} size={16} /><a href={href(`${placePath(ref)}?version=${e.proposed!.version}`)}>{nameOf(e)}</a><span class="muted">{placeName(ref, s)} · {t('workflows.list.short_version', { version: e.proposed!.version })}{' · '}{e.proposed!.sourceCommit ? <code>{e.proposed!.sourceCommit.slice(0, 9)}</code> : t('workflows.decision.not_committed')}</span><span class="grow" />
+      {proposals.length > 0 && <section class="wfb-list-section" aria-label={t('workflows.list.waiting')}><h2>{t('workflows.list.waiting')}</h2><ul class="wfb-proposals">{proposals.map((e) => { const ref = wf.refOf(e); return <li key={placePath(ref)}><Icon name={isAgent(ref.kind) ? 'bot' : 'workflow'} size={16} /><a href={href(`${placePath(ref)}?version=${e.proposed!.version}`)}>{nameOf(e)}</a><span class="muted">{placeName(ref, s)} · {t('workflows.list.short_version', { version: e.proposed!.version })}{' · '}{e.proposed!.sourceCommit ? <code>{e.proposed!.sourceCommit.slice(0, 9)}</code> : t('workflows.decision.not_committed')}</span><Together version={e.proposed!} /><span class="grow" />
         <ProposalButtons place={ref} name={nameOf(e)} version={e.proposed!} done={refresh} /></li>; })}</ul></section>}
       <section class="wfb-list-section">{table(wf.DefinitionKind.WORKFLOW)}</section>
       <section class="wfb-list-section"><h2>{t('workflows.list.agents')}</h2>{table(wf.DefinitionKind.AGENT)}</section>

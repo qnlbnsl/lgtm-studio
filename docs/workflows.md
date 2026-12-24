@@ -18,24 +18,43 @@ A global definition is never written into a repository.
 
 ## How a repository's definition becomes active
 
-The server reads the `.lgtm` folder at a commit when a repository is imported and when the owner selects **Read files**.
-Each definition that differs from the approved version becomes a proposed version.
-A proposed version does nothing until the owner approves it on the Workflows page, which shows the difference.
+One rule holds for every change of a repository's definition, since 2026-12-24.
+Studio keeps the change as a proposed version, a person commits its files, and the owner approves the version of that commit.
+Until then the version before it stays active, for new runs, for waiting starts and for event triggers.
+A run that is open keeps its versions in any case.
+The rule covers a save in an editor, a copy, a new definition, a suggestion, its withdrawal and the return to an earlier version.
+A global definition has no commit, so its save takes effect for later runs at once.
+
+A save in an editor writes the files into the repository's main checkout and commits nothing.
+The next save replaces the proposed version, and never the active one.
+A save is refused when another tab saved a version after the page was opened.
+A suggestion, its withdrawal and the unchanged return to an earlier version write no file by themselves.
+The page of such a version shows the edit of each file, and **Write files** puts these files into the main checkout.
+
+Studio writes a file only when its content changes.
+It replaces only a file whose exact bytes it knows from a commit that it read or from an own save.
+A changed file with an edit that somebody made by hand refuses the write, and no file is then written.
+A file without a change keeps the form that a person gave it, with its comments.
+A rejected version leaves its files in the checkout, because Git is the place to undo them.
+
+The server reads the `.lgtm` folder at the commit of the main checkout when the owner selects **Read files**, and at the commit that an import takes.
+Each definition that differs from the active version becomes a proposed version of that commit, whatever branch the commit is on.
 A file that is not committed is never proposed.
 A file that is too large or not valid is named, and the others are still read.
-A commit that returns to an earlier text is proposed again.
+A proposed version of an earlier commit ends when the newly read commit does not have it, for example after a branch switch or when a commit was rewritten without the change.
+It is proposed again when a commit has it again, and so is a commit that returns to an older text.
+A version that waits for its commit is still there after a reading that finds the active version.
 
-A save of a repository's definition on the Workflows page writes the files into its main checkout and commits nothing.
-The owner's save is also the approval, so later runs use that version.
-The save is refused when the files there differ from the version that the owner opened.
+The page of a proposed version shows the active version, the commit or that none has the version yet, and the difference.
+It compares a first version of a repository with the global or the shipped version that the repository uses until then, so new permissions are visible.
+An approval names the proposed version and the version that it replaces.
+It is refused when one of the two changed or was revoked since the page showed them, and the page then shows the new comparison.
 
-An approved suggestion of the session reports, its withdrawal and the return to an earlier version of a profile are different.
-They only propose a version of the repository's profile, and the main checkout stays as it is.
-The page of the version shows the edit of each file, and **Write files** puts these files into the main checkout.
-The version can be approved after the owner committed the files and selected **Read files**.
-The same three changes of a global profile take effect at once.
-Every version of this kind keeps its cause, the version that it is based on and the profile before it.
-The server refuses it when the profile changed since the owner opened it.
+A workflow and the profiles that it names are approved together when they changed in one commit.
+The page names the other versions, and one approval puts all of them in force in one write.
+When one of them was rejected or was saved again, the others are refused until a later commit has the wanted state.
+
+Every version with a cause keeps that cause, the version that it is based on and the profile before it.
 
 ## Which workflow a project uses
 

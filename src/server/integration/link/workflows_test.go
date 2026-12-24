@@ -53,9 +53,18 @@ func (f *workflowsFixture) saveWorkflow(t *testing.T, base uint32, w *webv1.Work
 	}
 }
 
+// decide sends the owner's decision. An approval names what the page of the version shows.
 func (f *workflowsFixture) decide(t *testing.T, ref *webv1.DefinitionRef, version uint32, decision webv1.DefinitionDecision) {
 	t.Helper()
-	if _, err := f.flows.DecideDefinition(t.Context(), partThreeBKeyed(&webv1.DecideDefinitionRequest{Ref: ref, Version: version, Decision: decision})); err != nil {
+	request := &webv1.DecideDefinitionRequest{Ref: ref, Version: version, Decision: decision}
+	if decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE {
+		shown, err := f.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref, Version: &version}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Replaces = shown.Msg.GetVersion().GetReplaces()
+	}
+	if _, err := f.flows.DecideDefinition(t.Context(), partThreeBKeyed(request)); err != nil {
 		t.Fatalf("The decision %s of %s was refused: %v", decision, ref.GetId(), err)
 	}
 }

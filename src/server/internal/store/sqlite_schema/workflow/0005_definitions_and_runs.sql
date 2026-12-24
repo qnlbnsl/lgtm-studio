@@ -24,6 +24,8 @@ CREATE TABLE definitions (
     origin BLOB,
     -- The content before a version with such a cause.
     before_body BLOB,
+    -- The exact files of a repository's version, as the commit or the save has them.
+    files BLOB,
     saved_at TEXT NOT NULL,
     PRIMARY KEY (kind, scope, repository_id, id, version),
     CONSTRAINT definitions_repository CHECK ((scope = 'repository') = (repository_id <> ''))

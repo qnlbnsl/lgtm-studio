@@ -66,9 +66,10 @@ func (f *workflowsFixture) readDefinitions(t *testing.T) *webv1.ReadRepositoryDe
 	return reply.Msg
 }
 
-// The files of a repository never activate a definition. The owner approves each committed revision,
-// and a file that nobody committed is no revision. A save from the website writes the repository's
-// files, but never over a change that somebody made there. A global definition writes nothing there.
+// The files of a repository never activate a definition, and neither does a save from the website. The
+// owner approves each committed revision, and a file that nobody committed is no revision. A save
+// writes the repository's files, but never over a change that somebody made there. A global definition
+// writes nothing there.
 func TestWorkflowDefinitionsOfARepository(t *testing.T) {
 	t.Parallel()
 	f := newWorkflowsFixture(t)
@@ -101,7 +102,7 @@ func TestWorkflowDefinitionsOfARepository(t *testing.T) {
 		return &webv1.DefinitionRef{Kind: kind, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, RepositoryId: f.repositoryID, Id: "scribe"}
 	}
 	profile, flow := ref(webv1.DefinitionKind_DEFINITION_KIND_AGENT), ref(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW)
-	f.decide(t, profile, 1, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	// The workflow and its profile came in one commit, so one decision approves both.
 	f.decide(t, flow, 1, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
 	project := f.create(t, "scribe", "Write a note", true)
 	if text := f.instructionsOf(t, project.GetLeadAgentId()); !strings.Contains(text, "Write the first text.") {
@@ -134,6 +135,17 @@ func TestWorkflowDefinitionsOfARepository(t *testing.T) {
 	}
 	if err := save(2, "Another text."); connect.CodeOf(err) != connect.CodeAborted {
 		t.Fatalf("A save over an older version was answered with %v.", err)
+	}
+	if text := f.instructionsOf(t, f.create(t, "scribe", "While the save waits", true).GetLeadAgentId()); !strings.Contains(text, "A draft of a person.") {
+		t.Fatal("A save without a commit took the place of the approved revision.")
+	}
+	saved := f.commit(t, "Commit the save")
+	if got := f.readDefinitions(t).GetProposed(); len(got) != 1 || got[0].GetProposed().GetVersion() != 3 || got[0].GetProposed().GetSourceCommit() != saved {
+		t.Fatalf("The commit of the save proposes %v, want version 3.", got)
+	}
+	f.decide(t, profile, 3, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	if text := f.instructionsOf(t, f.create(t, "scribe", "After the approval", true).GetLeadAgentId()); !strings.Contains(text, "Write the text of the website.") {
+		t.Fatal("The approved save did not reach the next run.")
 	}
 	if text := f.instructionsOf(t, project.GetLeadAgentId()); !strings.Contains(text, "Write the first text.") {
 		t.Fatal("A later revision reached a run that was open.")
@@ -177,9 +189,10 @@ func TestWorkflowDefinitionsNameALargeFileAndProposeARevert(t *testing.T) {
 		t.Fatalf("The commit before the save proposes %v.", got.GetProposed())
 	}
 	f.commit(t, "Save the scribe")
-	if got := f.readDefinitions(t); len(got.GetProposed()) != 0 {
-		t.Fatalf("The commit of the save proposes %v.", got.GetProposed())
+	if got := f.readDefinitions(t); len(got.GetProposed()) != 1 || got.GetProposed()[0].GetProposed().GetVersion() != 2 {
+		t.Fatalf("The commit of the save proposes %v, want version 2.", got.GetProposed())
 	}
+	f.decide(t, ref, 2, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
 	workflowGit(t, f.checkout, "revert", "--no-edit", "HEAD")
 	revert := workflowGit(t, f.checkout, "rev-parse", "HEAD")
 	got = f.readDefinitions(t)
@@ -190,6 +203,97 @@ func TestWorkflowDefinitionsNameALargeFileAndProposeARevert(t *testing.T) {
 	if got := f.readDefinitions(t); len(got.GetProposed()) != 0 {
 		t.Fatalf("The approved revert is proposed again: %v", got.GetProposed())
 	}
+}
+
+// A workflow and its profile that the website saves into a repository are files of the checkout. They
+// take effect together, when the owner approves them as a commit has them. The checkout's branch
+// decides what waits, a rewritten commit is the same change, and a run that is open keeps its text.
+func TestWorkflowSavesInARepositoryTakeEffectTogether(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.waitChoice(t)
+	ref := func(kind webv1.DefinitionKind) *webv1.DefinitionRef {
+		return &webv1.DefinitionRef{Kind: kind, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, RepositoryId: f.repositoryID, Id: "scribe"}
+	}
+	profile, flow := ref(webv1.DefinitionKind_DEFINITION_KIND_AGENT), ref(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW)
+	save := func(base uint32, text string) {
+		t.Helper()
+		steps := oneStep("main")
+		steps[0].Instructions = "The step of " + text
+		for _, m := range []*webv1.SaveDefinitionRequest{
+			{Ref: profile, BaseVersion: base, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: starterProfile("scribe", text)}},
+			{Ref: flow, BaseVersion: base, Definition: &webv1.SaveDefinitionRequest_Workflow{Workflow: &webv1.Workflow{Version: 1, Id: "scribe", Name: "Scribe",
+				Agents: []*webv1.WorkflowAgent{ownPlace("main", "scribe", nil)}, Steps: steps}}},
+		} {
+			if reply, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(m)); err != nil || reply.Msg.GetVersion() != base+1 {
+				t.Fatalf("The save gave %v, %v.", reply, err)
+			}
+		}
+	}
+	waiting := func(when string, count int, commit string) {
+		t.Helper()
+		got := f.readDefinitions(t)
+		if len(got.GetProposed()) != count || len(got.GetProblems()) != 0 || got.GetCommit() != commit {
+			t.Fatalf("%s, the commit %s proposes %v, want %d.", when, commit, got, count)
+		}
+		for _, e := range got.GetProposed() {
+			if e.GetProposed().GetSourceCommit() != commit || len(e.GetProposed().GetReplaces()) != count {
+				t.Fatalf("%s, %s waits as %v.", when, e.GetRef().GetId(), e.GetProposed())
+			}
+		}
+	}
+	approve := func(version uint32) error {
+		_, err := f.flows.DecideDefinition(t.Context(), partThreeBKeyed(&webv1.DecideDefinitionRequest{Ref: flow, Version: version, Decision: webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE}))
+		return err
+	}
+	main := workflowGit(t, f.checkout, "rev-parse", "HEAD")
+	save(0, "the first draft")
+	if got := workflowGit(t, f.checkout, "status", "--porcelain", "--untracked-files=all"); strings.Count(got, ".lgtm/") != 3 {
+		t.Fatalf("The saves left %q in the checkout.", got)
+	}
+	waiting("Before a commit", 0, main)
+	if err := approve(1); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("The approval without a commit gave %v.", err)
+	}
+	workflowGit(t, f.checkout, "switch", "--quiet", "--create", "drafts")
+	waiting("After the commit", 2, f.commit(t, "Add a scribe"))
+	workflowGit(t, f.checkout, "switch", "--quiet", "main")
+	waiting("On the main branch", 0, main)
+	if err := approve(1); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("The approval of a version that the main branch does not have gave %v.", err)
+	}
+	if _, err := f.projects.CreateProject(t.Context(), partThreeBKeyed(&webv1.CreateProjectRequest{RunnerId: f.id, Goal: "Write a note",
+		Harness: "claude", SignInId: &f.claudeAccount, WorkflowId: "scribe", RepositoryId: f.repositoryID})); err == nil {
+		t.Fatal("A workflow that nobody approved started a project.")
+	}
+	workflowGit(t, f.checkout, "merge", "--quiet", "--ff-only", "drafts")
+	waiting("After the merge", 2, workflowGit(t, f.checkout, "rev-parse", "HEAD"))
+	if err := approve(2); connect.CodeOf(err) != connect.CodeAborted {
+		t.Fatalf("The approval that does not name the profile gave %v.", err)
+	}
+	f.decide(t, flow, 2, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	told := func(project *webv1.CreateProjectResponse, version uint32, want string) {
+		t.Helper()
+		if text := f.instructionsOf(t, project.GetLeadAgentId()); !strings.Contains(text, want) {
+			t.Fatalf("The agent was not told %q.", want)
+		}
+		run := f.runOf(t, project.GetProjectId())
+		if run.GetWorkflowVersion() != version || run.GetAgents()[0].GetProfileVersion() != version {
+			t.Fatalf("The run has version %d of the workflow and %d of the profile, want %d.", run.GetWorkflowVersion(), run.GetAgents()[0].GetProfileVersion(), version)
+		}
+	}
+	older := f.create(t, "scribe", "The older run", true)
+	told(older, 2, "the first draft")
+
+	save(2, "the second draft")
+	told(f.create(t, "scribe", "While the saves wait", true), 2, "the first draft")
+	waiting("After the commit of the edit", 2, f.commit(t, "Edit the scribe"))
+	workflowGit(t, f.checkout, "commit", "--quiet", "--amend", "-m", "Edit the scribe in other words")
+	waiting("After the commit was rewritten", 2, workflowGit(t, f.checkout, "rev-parse", "HEAD"))
+	told(f.create(t, "scribe", "While the commit waits", true), 2, "the first draft")
+	f.decide(t, profile, 3, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	told(f.create(t, "scribe", "After the approval", true), 3, "the second draft")
+	told(older, 2, "the first draft")
 }
 
 // The main branch of a project's private folder is the project's own. After the writer's work was

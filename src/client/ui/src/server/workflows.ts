@@ -84,8 +84,9 @@ export const refOf = (e: { ref?: { kind: DefinitionKind; scope: DefinitionScope;
   ({ kind: e.ref!.kind, scope: e.ref!.scope, repositoryId: e.ref!.repositoryId, id: e.ref!.id });
 const refKey = (r: Ref) => [r.kind, r.scope, r.repositoryId, r.id].join('/');
 
-/** A definition at one version, with its other versions, where the version comes from, and the files that a proposal changes. */
-export interface Opened<T> { value: T; version: number; versions: DefinitionVersion[]; origin?: DefinitionOrigin | undefined; files: DefinitionFile[] }
+/** A definition at one version, with its other versions, where the version comes from, and the files that a proposal changes.
+ *  `active` is what a proposal replaces: the repository's active version, or the global or shipped one in its place. */
+export interface Opened<T> { value: T; version: number; versions: DefinitionVersion[]; origin?: DefinitionOrigin | undefined; files: DefinitionFile[]; active?: Definition | undefined }
 /** The profile that the next change starts from. Its version is of `base`, which can be a wider scope than the change. */
 export interface Draft { profile: AgentProfile; base: Ref; version: number; sha256: Uint8Array }
 export type Definition = { case: 'profile'; value: AgentProfile } | { case: 'workflow'; value: Workflow };
@@ -103,7 +104,15 @@ export const listDefinitions = (): Promise<ListDefinitionsResponse> =>
 export async function readDefinition(ref: Ref, version?: number): Promise<Opened<Definition>> {
   const reply = await read((scope, options) => scope.clients.workflows.getDefinition({ ref, ...(version !== undefined ? { version } : {}) }, options));
   if (!reply.definition.case) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Internal);
-  return { value: reply.definition, version: reply.version?.version ?? 0, versions: reply.versions, origin: reply.origin, files: reply.files };
+  return { value: reply.definition, version: reply.version?.version ?? 0, versions: reply.versions, origin: reply.origin, files: reply.files,
+    active: reply.active.case === 'activeProfile' ? { case: 'profile', value: reply.active.value } : reply.active.case === 'activeWorkflow' ? { case: 'workflow', value: reply.active.value } : undefined };
+}
+
+/** A definition as its editor opens it: at a version, or at the proposed one before the active one, because the next save replaces that proposal. */
+export async function openDefinition(ref: Ref, version?: number): Promise<Opened<Definition>> {
+  const read = await readDefinition(ref, version);
+  const proposed = version === undefined && read.versions.find((v) => v.state === DefinitionState.PROPOSED);
+  return proposed && proposed.version !== read.version ? readDefinition(ref, proposed.version) : read;
 }
 
 /** The profile that a suggestion, a withdrawal or a return to an earlier version changes. */
@@ -124,7 +133,7 @@ export async function readRunProfile(runId: string, agent: string): Promise<Open
 export const checkDefinition = (ref: Ref, definition: Definition): Promise<CheckDefinitionResponse> =>
   read((scope, options) => scope.clients.workflows.checkDefinition({ ref, definition }, options));
 
-/** Saves the next version. `baseVersion` is the version that the page read, 0 for a new definition. */
+/** Saves the next version, which is only proposed in a repository. `baseVersion` is the version that the page read, 0 for a new definition. */
 export async function saveDefinition(ref: Ref, baseVersion: number, definition: Definition): Promise<number> {
   const intent = `save:${refKey(ref)}:${baseVersion}:${fingerprint(definition.value)}`;
   return (await change(intent, (scope, options) => scope.clients.workflows.saveDefinition({ ref, baseVersion, definition }, options))).version;
@@ -132,11 +141,10 @@ export async function saveDefinition(ref: Ref, baseVersion: number, definition: 
 
 /** Saves a change of a profile with its cause. A repository's version is only proposed. */
 export async function saveCaused(ref: Ref, base: Draft, profile: AgentProfile, cause: DefinitionCause['cause']): Promise<number> {
-  const baseVersion = refKey(base.base) === refKey(ref) ? base.version : 0;
   const reason = JSON.stringify(toJson(DefinitionCauseSchema, create(DefinitionCauseSchema, { cause })));
   const intent = `cause:${refKey(ref)}:${refKey(base.base)}:${base.version}:${reason}:${fingerprint(profile)}`;
   return (await change(intent, (scope, options) => scope.clients.workflows.saveDefinition(
-    { ref, baseVersion, baseSha256: base.sha256, definition: { case: 'profile', value: profile }, cause: { cause } }, options))).version;
+    { ref, base: { ref: base.base, version: base.version }, baseSha256: base.sha256, definition: { case: 'profile', value: profile }, cause: { cause } }, options))).version;
 }
 
 /** Writes the files of a proposed version into the repository's main checkout. */
@@ -148,9 +156,14 @@ export async function writeDefinitionFiles(ref: Ref, version: number): Promise<v
 export const listSuggestedChanges = (repositoryId: string): Promise<SuggestedChange[]> =>
   read((scope, options) => scope.clients.workflows.listSuggestedChanges({ repositoryId }, options)).then((r) => r.changes);
 
+/** What a decision is about. An approval names what the page showed that the version puts in force. */
+export type Decided = Pick<DefinitionVersion, 'version' | 'runningAgents'> & Partial<Pick<DefinitionVersion, 'replaces'>>;
+
 /** The owner's decision of a version. Retiring version 0 retires every version of a definition. */
-export async function decideDefinition(ref: Ref, version: number, decision: DefinitionDecision): Promise<void> {
-  await change(`decide:${refKey(ref)}:${version}:${decision}`, (scope, options) => scope.clients.workflows.decideDefinition({ ref, version, decision }, options));
+export async function decideDefinition(ref: Ref, of: Decided, decision: DefinitionDecision): Promise<void> {
+  const replaces = decision === DefinitionDecision.APPROVE ? of.replaces ?? [] : [];
+  const shown = replaces.map((r) => [r.version, r.active].map((v) => v ? refKey(refOf(v)) + '@' + v.version : '').join('>') + r.activeSha256.join('.')).join();
+  await change(`decide:${refKey(ref)}:${of.version}:${decision}:${shown}`, (scope, options) => scope.clients.workflows.decideDefinition({ ref, version: of.version, decision, replaces }, options));
 }
 
 /** Reads the profiles and workflows at the commit of a repository's main checkout. */

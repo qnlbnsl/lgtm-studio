@@ -36,12 +36,16 @@ type suggestionsFixture struct {
 }
 
 func newSuggestionsFixture(t *testing.T, db *store.Store) *suggestionsFixture {
+	return newSuggestionsFixtureOn(t, db, nil)
+}
+
+func newSuggestionsFixtureOn(t *testing.T, db *store.Store, machines workflow.Machines) *suggestionsFixture {
 	f := &suggestionsFixture{t: t, db: db, service: workflow.NewService(db)}
 	f.service.ApplySuggestion = func(_ context.Context, _ *store.Tx, id, text string) ([]string, error) {
 		f.approved = append(f.approved, id+": "+text)
 		return []string{"report-of-" + id}, nil
 	}
-	path, handler := lgtmv1connect.NewWorkflowServiceHandler(workflow.NewWorkflows(f.service, nil, headerCallIDs{}, nil, nil, nil))
+	path, handler := lgtmv1connect.NewWorkflowServiceHandler(workflow.NewWorkflows(f.service, machines, headerCallIDs{}, nil, nil, nil))
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	server := httptest.NewServer(mux)
@@ -73,8 +77,9 @@ func (f *suggestionsFixture) draft(ref *webv1.DefinitionRef) *webv1.GetDefinitio
 func (f *suggestionsFixture) request(ref *webv1.DefinitionRef, draft *webv1.GetDefinitionResponse, cause *webv1.DefinitionCause, prompt string) *connect.Request[webv1.SaveDefinitionRequest] {
 	p := proto.CloneOf(draft.GetProfile())
 	p.Prompt = prompt
-	m := &webv1.SaveDefinitionRequest{Ref: ref, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: p}, Cause: cause, BaseSha256: draft.GetVersion().GetSha256()}
-	if proto.Equal(draft.GetBase(), ref) {
+	m := &webv1.SaveDefinitionRequest{Ref: ref, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: p}, Cause: cause,
+		Base: &webv1.DefinitionVersionRef{Ref: draft.GetBase(), Version: draft.GetVersion().GetVersion()}, BaseSha256: draft.GetVersion().GetSha256()}
+	if cause == nil {
 		m.BaseVersion = draft.GetVersion().GetVersion()
 	}
 	f.keys++

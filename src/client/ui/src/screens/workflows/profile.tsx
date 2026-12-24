@@ -21,7 +21,6 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
   const current = () => !!session?.isCurrent();
   const actions = useActions();
   const [opened, setOpened] = useState<wf.Opened<wf.AgentProfile> | null>(null), [draft, setDraft] = useState<wf.AgentProfile | null>(null);
-  const [approved, setApproved] = useState<wf.Definition | null>(null);
   const [error, setError] = useState(''), [problems, setProblems] = useState<string[]>([]), [checking, setChecking] = useState(false);
   const [pending, setPending] = useState(false), [status, setStatus] = useState(''), [copying, setCopying] = useState(false), [reads, setReads] = useState(0);
   const [editorKey, setEditorKey] = useState(0);
@@ -33,7 +32,7 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
   const run = route.query.get('run'), runAgent = route.query.get('agent') ?? '';
   const shown = opened?.versions.find((v) => v.version === opened.version);
   const proposed = shown?.state === wf.DefinitionState.PROPOSED;
-  const readOnly = place.scope === wf.DefinitionScope.SHIPPED || proposed || !!run;
+  const readOnly = place.scope === wf.DefinitionScope.SHIPPED || !!run;
   const dirty = !!opened && !!draft && !wf.sameProfile(opened.value, draft);
   const reverts = !!restored && !!draft && wf.sameProfile(restored.value, draft);
   const base = placePath(place);
@@ -41,10 +40,9 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
     let active = true; const live = () => active && current(); setPending(true); setError('');
     void (async () => {
       try {
-        const read = run ? await wf.readRunProfile(run, runAgent) : await wf.readDefinition(place, wanted);
-        const own = read.versions.find((v) => v.version === read.version)?.state === wf.DefinitionState.PROPOSED ? await wf.readDefinition(place).then((r) => r.value, () => null) : null;
+        const read = run ? await wf.readRunProfile(run, runAgent) : await wf.openDefinition(place, wanted);
         if (!live() || read.value.case !== 'profile') return;
-        setOpened({ ...read, value: read.value.value }); setDraft(wf.copyProfile(read.value.value)); setApproved(own); setRestored(null); setProblems([]); setEditorKey((n) => n + 1);
+        setOpened({ ...read, value: read.value.value }); setDraft(wf.copyProfile(read.value.value)); setRestored(null); setProblems([]); setEditorKey((n) => n + 1);
       } catch (e) { if (live()) setError(wf.failure(e)); } finally { if (live()) setPending(false); }
     })();
     return () => { active = false; };
@@ -75,9 +73,8 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
       const version = reverts ? await wf.saveCaused(place, restored.base, draft, { case: 'revertsTo', value: restored.version }) : await wf.saveDefinition(place, opened.version, { case: 'profile', value: draft });
       if (!current()) return;
       setStatus(t('workflows.editor.saved', { version }));
-      // A repository's version is proposed, and its page has the files that the owner commits.
-      const next = reverts && place.scope === wf.DefinitionScope.REPOSITORY ? `${base}?version=${version}` : base;
-      if (wanted !== undefined || next !== base) { permitLeave.current = true; go(next); permitLeave.current = false; }
+      // The page opens the new version, which a repository only has as a proposal.
+      if (wanted !== undefined) { permitLeave.current = true; go(base); permitLeave.current = false; }
       setReads((n) => n + 1);
     } catch (e) {
       if (current()) setError(e instanceof ConnectError && e.code === Code.Aborted ? e.rawMessage : wf.failure(e));
@@ -99,7 +96,7 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
         <span class="wfb-save-reason" title={reason}><button type="button" class="btn primary" disabled={!!reason} onClick={() => void save()}>{t('workflows.editor.save_version', { version: Math.max(0, ...(opened?.versions.map((v) => v.version) ?? [])) + 1 })}</button></span></>}
         {opened && !run && <button type="button" class="btn" onClick={() => setCopying(true)}>{t('workflows.list.copy')}</button>}</div></header>
     {error && <div class="wfb-error-banner" role="alert">{error}<button type="button" class="btn" onClick={() => setReads((n) => n + 1)}>{t('workflows.common.retry')}</button></div>}
-    {proposed && draft && opened && <Proposal place={place} name={draft.name} version={shown!} before={approved} after={{ case: 'profile', value: draft }} files={opened.files} reread={() => setReads((n) => n + 1)} done={changed} />}
+    {proposed && draft && opened && <Proposal s={s} place={place} name={opened.value.name} version={shown!} before={opened.active} after={{ case: 'profile', value: opened.value }} files={opened.files} held={dirty || pending} reread={() => setReads((n) => n + 1)} done={changed} />}
     {reverts && dirty && <section class="wfb-proposal" aria-label={t('workflows.decision.changes')}><span class="muted">{t('workflows.change.base', { place: placeName(restored.base.base, s) })}{restored.base.version > 0 && ' · ' + t('workflows.history.version', { version: restored.base.version })}</span>
       <div class="wfb-proposal-diff"><DiffView before={wf.textOf({ case: 'profile', value: restored.base.profile })} after={wf.textOf({ case: 'profile', value: draft })} label={t('workflows.decision.changes')} /></div></section>}
     {draft && opened && <div class="wfb-pane">

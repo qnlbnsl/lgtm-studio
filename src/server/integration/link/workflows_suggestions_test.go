@@ -66,10 +66,8 @@ func (f *workflowsFixture) change(t *testing.T, ref *webv1.DefinitionRef, draft 
 	t.Helper()
 	profile := proto.CloneOf(draft.GetProfile())
 	profile.Prompt = prompt
-	m := &webv1.SaveDefinitionRequest{Ref: ref, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: profile}, Cause: cause, BaseSha256: draft.GetVersion().GetSha256()}
-	if proto.Equal(draft.GetBase(), ref) {
-		m.BaseVersion = draft.GetVersion().GetVersion()
-	}
+	m := &webv1.SaveDefinitionRequest{Ref: ref, Definition: &webv1.SaveDefinitionRequest_Profile{Profile: profile}, Cause: cause,
+		Base: &webv1.DefinitionVersionRef{Ref: draft.GetBase(), Version: draft.GetVersion().GetVersion()}, BaseSha256: draft.GetVersion().GetSha256()}
 	reply, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(m))
 	if err != nil {
 		return 0, err
@@ -205,8 +203,14 @@ func TestWorkflowSuggestionReachesTheNextRun(t *testing.T) {
 					t.Fatalf("Writing over an edit gave %v.", err)
 				}
 				workflowGit(t, f.checkout, "checkout", "--", ".lgtm")
-				if _, err := f.flows.WriteDefinitionFiles(t.Context(), partThreeBKeyed(files)); err != nil || fileText(path) != want {
-					t.Fatalf("The file has %q after %v.", fileText(path), err)
+				// A comment in the file that the page does not show as changed stays.
+				manifest := filepath.Join(f.checkout, ".lgtm/agents/scribe/agent.yaml")
+				comment := fileText(manifest) + "# A note of a person.\n"
+				if err := os.WriteFile(manifest, []byte(comment), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.flows.WriteDefinitionFiles(t.Context(), partThreeBKeyed(files)); err != nil || fileText(path) != want || fileText(manifest) != comment {
+					t.Fatalf("The files have %q and %q after %v.", fileText(path), fileText(manifest), err)
 				}
 				commit := f.commit(t, "Take the suggestion")
 				got := f.readDefinitions(t)

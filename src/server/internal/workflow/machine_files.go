@@ -179,7 +179,8 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 			problems = append(problems, place+": "+err.Error())
 			continue
 		}
-		list = append(list, repositoryDefinition{kind: "agent", id: id, profile: profile})
+		list = append(list, repositoryDefinition{kind: "agent", id: id, profile: profile,
+			files: []repositoryFile{{"agents/" + id + "/agent.yaml", manifest}, {"agents/" + id + "/prompt.md", prompt}}})
 	}
 	for _, name := range files {
 		id, ok := strings.CutSuffix(name, ".json")
@@ -203,7 +204,7 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 			problems = append(problems, place+": "+err.Error())
 			continue
 		}
-		list = append(list, repositoryDefinition{kind: "workflow", id: id, workflow: w})
+		list = append(list, repositoryDefinition{kind: "workflow", id: id, workflow: w, files: []repositoryFile{{"workflows/" + name, body}}})
 	}
 	return list, problems, nil
 }

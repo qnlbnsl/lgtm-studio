@@ -180,8 +180,8 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
   savedAt?: Timestamp | undefined;
 
   /**
-   * The commit that a repository's version was read at. Empty for a version saved in Studio until a
-   * commit that has it was read.
+   * The commit that a repository's version was read at, the newest one while the version is proposed.
+   * Empty for a version saved in Studio until a commit that has it was read.
    *
    * @generated from field: string source_commit = 4;
    */
@@ -200,6 +200,15 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
    * @generated from field: uint32 running_agents = 6;
    */
   runningAgents: number;
+
+  /**
+   * What an approval of this proposed version puts in force: this version first, and then the others
+   * of the same commit that go with it, because a workflow and the profiles that it names take effect
+   * together. Empty for a version that is not proposed.
+   *
+   * @generated from field: repeated lgtm.v1.DefinitionReplacement replaces = 100;
+   */
+  replaces: DefinitionReplacement[];
 
   /**
    * Why the version was saved. Absent for a version that the owner edited or that a file brought.
@@ -241,6 +250,41 @@ export declare type DefinitionVersionRef = Message<"lgtm.v1.DefinitionVersionRef
  * Use `create(DefinitionVersionRefSchema)` to create a new message.
  */
 export declare const DefinitionVersionRefSchema: GenMessage<DefinitionVersionRef>;
+
+/**
+ * DefinitionReplacement is a proposed version with the version that is in force until its approval.
+ *
+ * @generated from message lgtm.v1.DefinitionReplacement
+ */
+export declare type DefinitionReplacement = Message<"lgtm.v1.DefinitionReplacement"> & {
+  /**
+   * The proposed version.
+   *
+   * @generated from field: lgtm.v1.DefinitionVersionRef version = 1;
+   */
+  version?: DefinitionVersionRef | undefined;
+
+  /**
+   * The version in force: the repository's own, or the global or shipped one that the repository uses
+   * without one. Absent when none has the identifier.
+   *
+   * @generated from field: lgtm.v1.DefinitionVersionRef active = 2;
+   */
+  active?: DefinitionVersionRef | undefined;
+
+  /**
+   * The SHA-256 of the content in force, because the owner's text of a shipped role has no version.
+   *
+   * @generated from field: bytes active_sha256 = 3;
+   */
+  activeSha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.v1.DefinitionReplacement.
+ * Use `create(DefinitionReplacementSchema)` to create a new message.
+ */
+export declare const DefinitionReplacementSchema: GenMessage<DefinitionReplacement>;
 
 /**
  * AppliedSuggestion is a suggestion of the session reports that a version carries into a profile.
@@ -618,6 +662,30 @@ export declare type GetDefinitionResponse = Message<"lgtm.v1.GetDefinitionRespon
    * @generated from field: repeated lgtm.v1.DefinitionFile files = 142;
    */
   files: DefinitionFile[];
+
+  /**
+   * The content that a proposed version replaces, as version.replaces names it. Absent for another
+   * version, and when no version is in force.
+   *
+   * @generated from oneof lgtm.v1.GetDefinitionResponse.active
+   */
+  active: {
+    /**
+     * An agent profile.
+     *
+     * @generated from field: lgtm.v1.AgentProfile active_profile = 100;
+     */
+    value: AgentProfile;
+    case: "activeProfile";
+  } | {
+    /**
+     * A workflow.
+     *
+     * @generated from field: lgtm.v1.Workflow active_workflow = 101;
+     */
+    value: Workflow;
+    case: "activeWorkflow";
+  } | { case: undefined; value?: undefined };
 };
 
 /**
@@ -786,7 +854,8 @@ export declare type SaveDefinitionRequest = Message<"lgtm.v1.SaveDefinitionReque
   ref?: DefinitionRef | undefined;
 
   /**
-   * The current version that the page edited, or 0 for a definition that has none.
+   * The version that the page edited, or 0 for a definition that has none: the proposed version when
+   * there is one, or else the current one. Another version refuses the save.
    *
    * @generated from field: uint32 base_version = 2;
    */
@@ -814,6 +883,15 @@ export declare type SaveDefinitionRequest = Message<"lgtm.v1.SaveDefinitionReque
     value: Workflow;
     case: "workflow";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The version that the change started from, as a draft of GetDefinition gave it. It can belong to a
+   * wider scope. Required with a cause, where it takes the place of base_version. Another version
+   * refuses the save.
+   *
+   * @generated from field: lgtm.v1.DefinitionVersionRef base = 100;
+   */
+  base?: DefinitionVersionRef | undefined;
 
   /**
    * Why a profile changes. Absent for an edit of the owner.
@@ -1090,6 +1168,14 @@ export declare type DecideDefinitionRequest = Message<"lgtm.v1.DecideDefinitionR
    * @generated from field: lgtm.v1.DefinitionDecision decision = 3;
    */
   decision: DefinitionDecision;
+
+  /**
+   * What the owner approves, as DefinitionVersion.replaces showed it. Required for an approval.
+   * Another list refuses it, because a version or what it replaces changed since.
+   *
+   * @generated from field: repeated lgtm.v1.DefinitionReplacement replaces = 100;
+   */
+  replaces: DefinitionReplacement[];
 };
 
 /**
@@ -2239,10 +2325,11 @@ export declare const WorkflowService: GenService<{
     output: typeof CheckDefinitionResponseSchema;
   },
   /**
-   * SaveDefinition saves the next version of a global or repository definition, approved by the
-   * owner who saves it. For a repository it first writes the file in the main checkout, which the
-   * owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
-   * version. For a repository such a save only proposes the version and writes no file.
+   * SaveDefinition saves the next version of a global or repository definition. A global version is
+   * approved by the owner who saves it. A repository's version is proposed: the save writes its files
+   * into the main checkout, and the version takes effect when the owner approves it as a commit has
+   * it. A save with a cause applies a suggestion, withdraws it, or returns to an earlier version. For
+   * a repository such a save writes no file.
    *
    * @generated from rpc lgtm.v1.WorkflowService.SaveDefinition
    */
@@ -2275,7 +2362,8 @@ export declare const WorkflowService: GenService<{
   },
   /**
    * DecideDefinition approves or rejects a proposed version, revokes an approved version, or
-   * retires a definition so that later runs do not find it.
+   * retires a definition so that later runs do not find it. A repository's version is approved only
+   * as a commit has it, together with the workflows and the profiles that changed with it there.
    *
    * @generated from rpc lgtm.v1.WorkflowService.DecideDefinition
    */

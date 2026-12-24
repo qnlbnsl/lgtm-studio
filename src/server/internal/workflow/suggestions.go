@@ -45,11 +45,21 @@ func current(versions []stored) *stored {
 	return &versions[i]
 }
 
-// baseOf names the version that the next version of a definition starts from: its current one, or for
+// edited returns the version that an editor opens and that the next save replaces: the proposed one,
+// or else the current one, or nil.
+func edited(versions []stored) *stored {
+	i := slices.IndexFunc(versions, func(d stored) bool { return d.state == stateProposed || d.state == stateApproved })
+	if i < 0 {
+		return nil
+	}
+	return &versions[i]
+}
+
+// baseOf names the version that the next version of a definition starts from: the given one, or for
 // the first version of a profile the current one of the next scope.
-func baseOf(ctx context.Context, q RowsQuerier, k definitionKey, versions []stored) (*webv1.DefinitionVersionRef, error) {
-	if d := current(versions); d != nil {
-		return &webv1.DefinitionVersionRef{Ref: refOf(k.kind, k.scope, k.repositoryID, k.id), Version: d.version}, nil
+func baseOf(ctx context.Context, q RowsQuerier, k definitionKey, from *stored) (*webv1.DefinitionVersionRef, error) {
+	if from != nil {
+		return from.versionRef(), nil
 	}
 	if k.kind != "agent" {
 		return nil, nil
@@ -95,15 +105,11 @@ func (s *Service) saveChange(ctx context.Context, tx *store.Tx, k definitionKey,
 	if err != nil {
 		return err
 	}
-	own := uint32(0)
-	if base.scope == k.scope {
-		own = base.version
-	}
 	sum := sha256.Sum256(base.body)
-	if own != req.GetBaseVersion() || !bytes.Equal(sum[:], req.GetBaseSha256()) {
+	baseRef := &webv1.DefinitionVersionRef{Ref: base.ref(), Version: base.version}
+	if !proto.Equal(req.GetBase(), baseRef) || !bytes.Equal(sum[:], req.GetBaseSha256()) {
 		return refuse(connect.CodeAborted, sentenceChanged)
 	}
-	baseRef := &webv1.DefinitionVersionRef{Ref: base.ref(), Version: base.version}
 	cause := proto.CloneOf(req.GetCause())
 	same := bytes.Equal(next.sum, sum[:])
 	switch c := cause.GetCause().(type) {
@@ -160,33 +166,23 @@ WHERE kind = $1 AND scope = 'repository' AND repository_id = $2 AND id = $3 AND 
 	return err
 }
 
-// fileEdits returns the edit of a repository's files that a profile makes over the current version.
-func fileEdits(k definitionKey, profile *webv1.AgentProfile, before *stored) ([]*webv1.DefinitionFile, error) {
-	if k.scope != "repository" || k.kind != "agent" {
-		return nil, nil
-	}
-	files, err := repositoryFiles(k, profile, nil)
-	if err != nil {
-		return nil, err
-	}
+// fileEdits returns the edit that the files of a version make over those of the current version.
+func fileEdits(files []repositoryFile, before *stored) ([]*webv1.DefinitionFile, error) {
 	var old []repositoryFile
 	if before != nil {
-		p, err := parseProfile(before.body)
-		if err != nil {
-			return nil, err
-		}
-		if old, err = repositoryFiles(k, p, nil); err != nil {
+		var err error
+		if old, err = before.exactFiles(); err != nil {
 			return nil, err
 		}
 	}
 	var edits []*webv1.DefinitionFile
 	for i, f := range files {
-		edit := &webv1.DefinitionFile{Path: ".lgtm/" + f.name, Content: string(f.body)}
+		edit := &webv1.DefinitionFile{Path: RepositoryFolder + "/" + f.Name, Content: string(f.Body)}
 		if old != nil {
-			if bytes.Equal(old[i].body, f.body) {
+			if bytes.Equal(old[i].Body, f.Body) {
 				continue
 			}
-			edit.Before = proto.String(string(old[i].body))
+			edit.Before = proto.String(string(old[i].Body))
 		}
 		edits = append(edits, edit)
 	}
@@ -211,11 +207,11 @@ func (w *Workflows) WriteDefinitionFiles(ctx context.Context, req *connect.Reque
 	if len(versions) == 0 || versions[0].version != req.Msg.GetVersion() || !versions[0].waits() {
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceNotWaiting)
 	}
-	profile, err := parseProfile(versions[0].body)
+	files, err := versions[0].exactFiles()
 	if err != nil {
-		return nil, refuse(connect.CodeInternal, err.Error())
+		return nil, err
 	}
-	if err := w.writeFiles(ctx, k, current(versions), profile, versions[0].body); err != nil {
+	if err := w.writeFiles(ctx, k, versions, files); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&webv1.WriteDefinitionFilesResponse{}), nil

@@ -31,10 +31,11 @@ service WorkflowService {
   // also compares the actions that each step declares with the profile that does the step.
   rpc CheckDefinition(CheckDefinitionRequest) returns (CheckDefinitionResponse);
 
-  // SaveDefinition saves the next version of a global or repository definition, approved by the
-  // owner who saves it. For a repository it first writes the file in the main checkout, which the
-  // owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
-  // version. For a repository such a save only proposes the version and writes no file.
+  // SaveDefinition saves the next version of a global or repository definition. A global version is
+  // approved by the owner who saves it. A repository's version is proposed: the save writes its files
+  // into the main checkout, and the version takes effect when the owner approves it as a commit has
+  // it. A save with a cause applies a suggestion, withdraws it, or returns to an earlier version. For
+  // a repository such a save writes no file.
   rpc SaveDefinition(SaveDefinitionRequest) returns (SaveDefinitionResponse);
 
   // WriteDefinitionFiles writes the files of a proposed version of a repository into its main
@@ -46,7 +47,8 @@ service WorkflowService {
   rpc ListSuggestedChanges(ListSuggestedChangesRequest) returns (ListSuggestedChangesResponse);
 
   // DecideDefinition approves or rejects a proposed version, revokes an approved version, or
-  // retires a definition so that later runs do not find it.
+  // retires a definition so that later runs do not find it. A repository's version is approved only
+  // as a commit has it, together with the workflows and the profiles that changed with it there.
   rpc DecideDefinition(DecideDefinitionRequest) returns (DecideDefinitionResponse);
 
   // ReadRepositoryDefinitions reads the definitions of a repository together at one commit of its
@@ -163,13 +165,17 @@ message DefinitionVersion {
   DefinitionState state = 2;
   // When the version was stored.
   google.protobuf.Timestamp saved_at = 3;
-  // The commit that a repository's version was read at. Empty for a version saved in Studio until a
-  // commit that has it was read.
+  // The commit that a repository's version was read at, the newest one while the version is proposed.
+  // Empty for a version saved in Studio until a commit that has it was read.
   string source_commit = 4;
   // The SHA-256 of the version's content.
   bytes sha256 = 5;
   // The agents that work under this version now. Revoking the version stops them.
   uint32 running_agents = 6;
+  // What an approval of this proposed version puts in force: this version first, and then the others
+  // of the same commit that go with it, because a workflow and the profiles that it names take effect
+  // together. Empty for a version that is not proposed.
+  repeated DefinitionReplacement replaces = 100;
   // Why the version was saved. Absent for a version that the owner edited or that a file brought.
   DefinitionCause cause = 140;
 }
@@ -180,6 +186,17 @@ message DefinitionVersionRef {
   DefinitionRef ref = 1;
   // The version. Zero for a shipped definition.
   uint32 version = 2;
+}
+
+// DefinitionReplacement is a proposed version with the version that is in force until its approval.
+message DefinitionReplacement {
+  // The proposed version.
+  DefinitionVersionRef version = 1;
+  // The version in force: the repository's own, or the global or shipped one that the repository uses
+  // without one. Absent when none has the identifier.
+  DefinitionVersionRef active = 2;
+  // The SHA-256 of the content in force, because the owner's text of a shipped role has no version.
+  bytes active_sha256 = 3;
 }
 
 // AppliedSuggestion is a suggestion of the session reports that a version carries into a profile.
@@ -296,6 +313,14 @@ message GetDefinitionResponse {
   DefinitionRef base = 141;
   // The edit of the repository's files that a proposed version makes. Empty for another version.
   repeated DefinitionFile files = 142;
+  // The content that a proposed version replaces, as version.replaces names it. Absent for another
+  // version, and when no version is in force.
+  oneof active {
+    // An agent profile.
+    AgentProfile active_profile = 100;
+    // A workflow.
+    Workflow active_workflow = 101;
+  }
 }
 
 // CheckDefinitionRequest is a definition to check.
@@ -345,7 +370,8 @@ message WorkflowDiagnostic {
 message SaveDefinitionRequest {
   // The definition. Its scope is global or repository.
   DefinitionRef ref = 1;
-  // The current version that the page edited, or 0 for a definition that has none.
+  // The version that the page edited, or 0 for a definition that has none: the proposed version when
+  // there is one, or else the current one. Another version refuses the save.
   uint32 base_version = 2;
   // The content.
   oneof definition {
@@ -354,6 +380,10 @@ message SaveDefinitionRequest {
     // A workflow.
     Workflow workflow = 4;
   }
+  // The version that the change started from, as a draft of GetDefinition gave it. It can belong to a
+  // wider scope. Required with a cause, where it takes the place of base_version. Another version
+  // refuses the save.
+  DefinitionVersionRef base = 100;
   // Why a profile changes. Absent for an edit of the owner.
   DefinitionCause cause = 140;
   // The SHA-256 of the content that the change started from, as a draft of GetDefinition gave it.
@@ -462,6 +492,9 @@ message DecideDefinitionRequest {
   uint32 version = 2;
   // The decision.
   DefinitionDecision decision = 3;
+  // What the owner approves, as DefinitionVersion.replaces showed it. Required for an approval.
+  // Another list refuses it, because a version or what it replaces changed since.
+  repeated DefinitionReplacement replaces = 100;
 }
 
 // DecideDefinitionResponse is empty.

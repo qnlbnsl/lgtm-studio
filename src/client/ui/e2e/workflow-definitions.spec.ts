@@ -2,7 +2,7 @@
 import { create } from '@bufbuild/protobuf';
 import { WorkflowSchema, type Workflow } from '@lgtm/api/work';
 import { AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowStepState, type AgentProfile } from '@lgtm/api/workflows';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { repository, workflowTest as test } from './support/workflow-server';
 
 const exact = { exact: true };
@@ -39,12 +39,17 @@ test('A changed file of a repository waits for the owner, who sees the change be
   const waiting = page.getByRole('region', { name: 'Waiting for you', ...exact });
   await expect(waiting).toContainText(commit.slice(0, 9));
   await waiting.getByRole('link', { name: 'Writer', ...exact }).click();
+  await expect(page.locator('.wfb-proposal')).toContainText('Active: Version 1');
   await expect(page.locator('.wfb-proposal .af-line.del')).toHaveText('- Write one page.');
   await expect(page.locator('.wfb-proposal .af-line.add')).toHaveText('+ Write one long page.');
-  await expect(page.getByRole('textbox', { name: 'Purpose', ...exact })).toHaveCount(0);
+  // The owner cannot decide over an edit that is not saved.
+  await page.getByRole('textbox', { name: 'Purpose', ...exact }).fill('Writes');
+  await expect(page.locator('.wfb-proposal').getByRole('button', { name: 'Approve version 2', ...exact })).toBeDisabled();
+  await page.getByRole('button', { name: 'Discard changes', ...exact }).click();
   await page.locator('.wfb-proposal').getByRole('button', { name: 'Approve version 2', ...exact }).click();
   await expect.poll(() => site.server.callsOf('decideDefinition').length).toBe(1);
-  expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ ref: { ...ref, repositoryId: repository.id }, version: 2, decision: DefinitionDecision.APPROVE });
+  expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ ref: { ...ref, repositoryId: repository.id }, version: 2, decision: DefinitionDecision.APPROVE,
+    replaces: [{ version: { version: 2 }, active: { ref: { scope: DefinitionScope.REPOSITORY }, version: 1 } }] });
   await expect(page.locator('.wfb-proposal')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Purpose', ...exact })).toBeVisible();
 });
@@ -61,7 +66,7 @@ test('A proposed change of a repository shows its files and is approved only fro
   await expect(proposal).toContainText('.lgtm/agents/writer/prompt.md');
   await expect(proposal.locator('.af-line.add')).toHaveText(['+ ', '+ Name the file first.']);
   const approve = proposal.getByRole('button', { name: 'Approve version 2', ...exact });
-  await expect(approve).toBeDisabled();
+  await expect(approve).toHaveCount(0);
   await proposal.getByRole('button', { name: 'Write files', ...exact }).click();
   await expect.poll(() => site.server.callsOf('writeDefinitionFiles')).toMatchObject([{ body: { ref, version: 2 } }]);
   await proposal.getByRole('button', { name: 'Read files', ...exact }).click();
@@ -69,6 +74,81 @@ test('A proposed change of a repository shows its files and is approved only fro
   await approve.click();
   await expect(proposal).toHaveCount(0);
   expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ ref, version: 2, decision: DefinitionDecision.APPROVE });
+});
+
+test('A save in a repository waits for its commit and the approval, and another tab cannot replace it', async ({ page, site }, info) => {
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') }]);
+  const at = `${site.origin}/#/workflows/agent/repo:${repository.id}/writer`;
+  await page.goto(at);
+  const other = await page.context().newPage();
+  await other.goto(at);
+  const purpose = (p: Page) => p.getByRole('textbox', { name: 'Purpose', ...exact });
+  await purpose(other).fill('Writes in another tab');
+  await purpose(page).fill('Writes two pages');
+  await page.getByRole('button', { name: 'Save as version 2', ...exact }).click();
+  const proposal = page.locator('.wfb-proposal');
+  await expect(proposal).toContainText('Version 2 waits for you');
+  await expect(proposal).toContainText('Not in a commit');
+  await expect(proposal).toContainText('Active: Version 1');
+  // The save wrote the files, so the page offers neither to write them again nor to approve them.
+  await expect(proposal.getByRole('button')).toHaveText(['Read files', 'Changes', 'Reject']);
+  await expect(page.getByRole('row').filter({ hasText: 'Version 1' })).toContainText('Active');
+  for (const button of await proposal.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+  await other.getByRole('button', { name: 'Save as version 2', ...exact }).click();
+  await expect(other.getByRole('alert')).toContainText('The definition changed since you opened it.');
+  await expect(purpose(other)).toHaveValue('Writes in another tab');
+  await other.close();
+  // The next save replaces the proposal, and version 1 stays active.
+  await purpose(page).fill('Writes three pages');
+  await page.getByRole('button', { name: 'Save as version 3', ...exact }).click();
+  await expect(proposal).toContainText('Version 3 waits for you');
+  await expect(proposal).toContainText('Active: Version 1');
+  expect(site.server.callsOf('saveDefinition').map((c) => c.body.baseVersion)).toEqual([1, 1, 2]);
+  await proposal.getByRole('button', { name: 'Read files', ...exact }).click();
+  await expect(proposal).toContainText('fedcba987');
+  await expect(proposal.getByRole('button')).toHaveText(['Changes', 'Reject', 'Approve version 3']);
+  await proposal.getByRole('button', { name: 'Approve version 3', ...exact }).click();
+  await expect(proposal).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'Version 3' })).toContainText('Active');
+});
+
+test('A workflow and its agent of one commit are approved together', async ({ page, site }, info) => {
+  const flow = create(WorkflowSchema, { version: 1, id: 'pages', name: 'Pages', agents: [{ id: 'main', profile: 'writer' }], steps: [{ id: 'do', name: 'Do', agent: 'main', instructions: 'Write.' }] });
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.'), state: DefinitionState.PROPOSED, sourceCommit: commit }]);
+  site.server.state.overrides.set(`2/${repository.id}/pages`, [{ version: 1, savedAt: Date.now(), workflow: flow, state: DefinitionState.PROPOSED, sourceCommit: commit }]);
+  await page.goto(`${site.origin}/#/workflows`);
+  const waiting = page.getByRole('region', { name: 'Waiting for you', ...exact });
+  await expect(waiting.getByRole('button', { name: 'Approve 2 versions', ...exact })).toHaveCount(2);
+  for (const button of await waiting.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+  await waiting.getByRole('link', { name: 'Pages', ...exact }).click();
+  const proposal = page.locator('.wfb-proposal');
+  await expect(proposal).toContainText('None active');
+  await expect(proposal.getByRole('link', { name: 'writer v1' })).toHaveAttribute('href', `#/workflows/agent/repo:${repository.id}/writer?version=1`);
+  for (const button of await proposal.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+  await proposal.getByRole('button', { name: 'Approve 2 versions', ...exact }).click();
+  await expect(proposal).toHaveCount(0);
+  expect(site.server.callsOf('decideDefinition')[0]!.body.replaces).toMatchObject([{ version: { ref: { id: 'pages' }, version: 1 } }, { version: { ref: { id: 'writer' }, version: 1 } }]);
+  await page.goto(`${site.origin}/#/workflows`);
+  await expect(page.getByRole('table', { name: 'Agents', ...exact })).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+});
+
+test('A first version of a repository is compared with the global one, and a change of that one asks for a new review', async ({ page, site }) => {
+  const global = profile('Write one page.');
+  const first = create(AgentProfileSchema, { ...global, permissions: [...global.permissions, 'repository.write'] });
+  const kept = [{ version: 1, savedAt: Date.now(), profile: global }];
+  site.server.state.overrides.set('1//writer', kept);
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: first, state: DefinitionState.PROPOSED, sourceCommit: commit }]);
+  await page.goto(`${site.origin}/#/workflows/agent/repo:${repository.id}/writer`);
+  const proposal = page.locator('.wfb-proposal');
+  await expect(proposal).toContainText('Active: Version 1 · Every project');
+  await expect(proposal.locator('.af-line.add')).toContainText(['repository.write']);
+  kept.push({ version: 2, savedAt: Date.now(), profile: create(AgentProfileSchema, { ...global, purpose: 'Reads one page', permissions: ['repository.read'] }) });
+  await proposal.getByRole('button', { name: 'Approve version 1', ...exact }).click();
+  await expect(proposal).toContainText('Active: Version 2 · Every project');
+  await expect(proposal.locator('.af-line.del')).toContainText(['Reads one page']);
+  await proposal.getByRole('button', { name: 'Approve version 1', ...exact }).click();
+  await expect(proposal).toHaveCount(0);
 });
 
 test('A return to an earlier version shows its difference and is saved as a new version', async ({ page, site }) => {
@@ -82,6 +162,22 @@ test('A return to an earlier version shows its difference and is saved as a new 
   await expect(page.locator('.wfb-state')).toHaveText('Saved as version 3');
   expect(site.server.callsOf('saveDefinition')[0]!.body).toMatchObject({ baseVersion: 2, cause: { case: 'revertsTo', value: 1 } });
   await expect(page.getByRole('row').filter({ hasText: 'Version 3' })).toContainText('Returns to version 1');
+});
+
+test('An edited return to a rejected version of a repository is only proposed', async ({ page, site }) => {
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') },
+    { version: 2, savedAt: Date.now(), profile: profile('Write ten pages.'), state: DefinitionState.REJECTED, sourceCommit: commit }]);
+  await page.goto(`${site.origin}/#/workflows/agent/repo:${repository.id}/writer`);
+  await page.getByRole('row').filter({ hasText: 'Version 2' }).getByRole('button', { name: 'Open in editor', ...exact }).click();
+  await expect(page.getByRole('region', { name: 'Changes', ...exact }).locator('.af-line.add')).toHaveText('+ Write ten pages.');
+  await page.getByRole('textbox', { name: 'Purpose', ...exact }).fill('Writes one page.');
+  await page.getByRole('button', { name: 'Save as version 3', ...exact }).click();
+  const proposal = page.locator('.wfb-proposal');
+  await expect(proposal).toContainText('Version 3 waits for you');
+  await expect(proposal).toContainText('Active: Version 1');
+  await expect(proposal.locator('.af-line.add')).toHaveText(['+ purpose: Writes one page.', '+ Write ten pages.']);
+  await expect(proposal.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
+  expect(site.server.callsOf('saveDefinition')[0]!.body.cause).toBeUndefined();
 });
 
 test('A revocation says how many agents stop before the owner confirms it', async ({ page, site }) => {

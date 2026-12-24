@@ -2448,6 +2448,8 @@ A change for every project takes effect at once, also when it is the first chang
 A change for one repository is only proposed, and the page shows the edit of each file in `.lgtm`.
 Studio writes these files into the main checkout only when the owner selects **Write files**.
 The change takes effect when the owner has committed the files, read them, and approved the version of that commit.
+Every other change of a repository's profile or workflow follows the same rule, also an ordinary save in an editor and a copy.
+Such a save writes its files at once, because the owner asked for it there.
 
 A run keeps the profiles with which it began, for its later agents and for every resume.
 A repository agent keeps its profile for as long as its repository is in Studio, so a change reaches only the agent of a repository that is added later.
