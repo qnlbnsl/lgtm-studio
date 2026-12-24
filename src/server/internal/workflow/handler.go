@@ -534,24 +534,28 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 
 // ReadRepositoryDefinitions reads a repository's definitions at the commit of its main checkout.
 func (w *Workflows) ReadRepositoryDefinitions(ctx context.Context, req *connect.Request[webv1.ReadRepositoryDefinitionsRequest]) (*connect.Response[webv1.ReadRepositoryDefinitionsResponse], error) {
-	response, err := w.readRepository(ctx, req.Msg.GetRepositoryId(), "")
+	files, err := w.filesOf(ctx, req.Msg.GetRepositoryId())
+	if err != nil {
+		return nil, err
+	}
+	response, err := w.readRepository(ctx, files, req.Msg.GetRepositoryId(), "")
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(response), nil
 }
 
-// ReadAt reads a repository's definitions at a commit, as an import selected it.
-func (w *Workflows) ReadAt(ctx context.Context, repositoryID, commit string) error {
-	_, err := w.readRepository(ctx, repositoryID, commit)
-	return err
+// ReadImport reads a repository's definitions in the checkout that an import takes, at its commit.
+func (w *Workflows) ReadImport(ctx context.Context, repositoryID, machineID, checkout, commit string) (uint32, []string, error) {
+	response, err := w.readRepository(ctx, machineFiles{machines: w.machines, machineID: machineID, checkout: checkout}, repositoryID, commit)
+	if err != nil {
+		return 0, nil, err
+	}
+	return uint32(len(response.GetProposed())), response.GetProblems(), nil
 }
 
-func (w *Workflows) readRepository(ctx context.Context, repositoryID, commit string) (*webv1.ReadRepositoryDefinitionsResponse, error) {
-	files, err := w.filesOf(ctx, repositoryID)
-	if err != nil {
-		return nil, err
-	}
+func (w *Workflows) readRepository(ctx context.Context, files machineFiles, repositoryID, commit string) (*webv1.ReadRepositoryDefinitionsResponse, error) {
+	var err error
 	if commit == "" {
 		if commit, err = files.head(ctx); err != nil {
 			return nil, err

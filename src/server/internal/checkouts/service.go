@@ -38,18 +38,19 @@ type Notices interface {
 
 // Service is the shared part of FileService and GitService.
 type Service struct {
-	importAssets   importAssets
-	startImport    startImport
-	stageImport    stageImport
-	registerTests  registerTests
-	modelPolicy    *modelpolicy.Service
-	store          *store.Store
-	machines       Machines
-	callIDs        CallIDs
-	notices        Notices
-	remoteCommands RemoteCommands
-	remoteCalls    sync.Map
-	mutations      sync.Map
+	importAssets      importAssets
+	importDefinitions importDefinitions
+	startImport       startImport
+	stageImport       stageImport
+	registerTests     registerTests
+	modelPolicy       *modelpolicy.Service
+	store             *store.Store
+	machines          Machines
+	callIDs           CallIDs
+	notices           Notices
+	remoteCommands    RemoteCommands
+	remoteCalls       sync.Map
+	mutations         sync.Map
 }
 
 // New creates the Checkouts part.

@@ -1,0 +1,122 @@
+// Agent profiles, the versions of definitions and the owner's decisions about them, and the run of a project.
+import { create } from '@bufbuild/protobuf';
+import { WorkflowSchema, type Workflow } from '@lgtm/api/work';
+import { AgentProfileSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowStepState, type AgentProfile } from '@lgtm/api/workflows';
+import { expect } from '@playwright/test';
+import { repository, workflowTest as test } from './support/workflow-server';
+
+const exact = { exact: true };
+const commit = 'abcdef0123456789abcdef0123456789abcdef01';
+const profile = (prompt: string) => create(AgentProfileSchema, { id: 'writer', name: 'Writer', purpose: 'Writes one page', prompt, tools: ['return_result'], permissions: ['repository.read', 'result.return'] });
+
+test('A person adds an agent, edits it and saves the next version', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  await page.getByRole('button', { name: 'New agent', ...exact }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Name', ...exact }).fill('Contract writer');
+  await dialog.getByRole('button', { name: 'Create', ...exact }).click();
+  await expect(page).toHaveURL(/#\/workflows\/agent\/global\/contract-writer$/);
+  await page.getByRole('textbox', { name: 'Purpose', ...exact }).fill('Writes contracts');
+  await page.getByRole('textbox', { name: 'Contents of prompt.md', ...exact }).fill('Write one contract.');
+  await page.getByRole('checkbox', { name: /^run_tests/ }).check();
+  await expect(page.getByText('run_tests is refused without tests.run.')).toBeVisible();
+  await page.getByRole('checkbox', { name: /^tests\.run/ }).check();
+  await expect(page.getByText('run_tests is refused without tests.run.')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save as version 2', ...exact }).click();
+  await expect(page.locator('.wfb-state')).toHaveText('Saved as version 2');
+  const saves = site.server.callsOf('saveDefinition');
+  expect(saves[0]!.body).toMatchObject({ ref: { kind: DefinitionKind.AGENT, scope: DefinitionScope.GLOBAL, id: 'contract-writer' }, baseVersion: 0 });
+  expect(saves[1]!.body.baseVersion).toBe(1);
+  expect(saves[1]!.body.profile as AgentProfile).toMatchObject({ name: 'Contract writer', purpose: 'Writes contracts', prompt: 'Write one contract.', tools: ['return_result', 'run_tests'] });
+});
+
+test('A changed file of a repository waits for the owner, who sees the change before approving it', async ({ page, site }) => {
+  const ref = { kind: DefinitionKind.AGENT, id: 'writer' };
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') }]);
+  site.server.state.proposals.set(repository.id, { ref, kept: { version: 2, savedAt: Date.now(), profile: profile('Write one long page.'), sourceCommit: commit } });
+  await page.goto(`${site.origin}/#/workflows`);
+  await page.getByRole('table', { name: 'Repositories', ...exact }).getByRole('button', { name: 'Read files', ...exact }).click();
+  const waiting = page.getByRole('region', { name: 'Waiting for you', ...exact });
+  await expect(waiting).toContainText(commit.slice(0, 9));
+  await waiting.getByRole('link', { name: 'Writer', ...exact }).click();
+  await expect(page.locator('.wfb-proposal .af-line.del')).toHaveText('- Write one page.');
+  await expect(page.locator('.wfb-proposal .af-line.add')).toHaveText('+ Write one long page.');
+  await expect(page.getByRole('textbox', { name: 'Purpose', ...exact })).toHaveCount(0);
+  await page.locator('.wfb-proposal').getByRole('button', { name: 'Approve version 2', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('decideDefinition').length).toBe(1);
+  expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ ref: { ...ref, repositoryId: repository.id }, version: 2, decision: DefinitionDecision.APPROVE });
+  await expect(page.locator('.wfb-proposal')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Purpose', ...exact })).toBeVisible();
+});
+
+test('A revocation says how many agents stop before the owner confirms it', async ({ page, site }) => {
+  site.server.state.overrides.set('1//writer', [{ version: 1, savedAt: Date.now(), profile: profile('Write.') , runningAgents: 2 }]);
+  await page.goto(`${site.origin}/#/workflows/agent/global/writer`);
+  await page.getByRole('row').filter({ hasText: 'Version 1' }).getByRole('button', { name: 'Revoke', ...exact }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('2 agents work under this version and stop now.');
+  expect(site.server.callsOf('decideDefinition')).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Revoke and stop 2 agents', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('decideDefinition').length).toBe(1);
+  expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ version: 1, decision: DefinitionDecision.REVOKE });
+  expect(site.server.state.overrides.get('1//writer')![0]!.state).toBe(DefinitionState.REVOKED);
+});
+
+test('The agents and steps of a workflow are edited, and a step that its agent cannot do is named', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'A phone shows the text of a workflow only.');
+  const sentence = 'The step "Review" needs run_tests, and the profile Reviewer does not have it. The owner can change the profile.';
+  await page.goto(`${site.origin}/#/workflows/flow/shipped/build-loop/agents`);
+  await expect(page.getByRole('region', { name: 'reviewer', ...exact })).toContainText('The lead\'s checkout, read-only');
+  site.server.state.overrides.set('service', [{ version: 1, savedAt: Date.now(), workflow: create(WorkflowSchema, { version: 1, id: 'build-loop', name: 'Two steps', agents: [{ id: 'lead', profile: 'lead', folder: 1, work: 1, workArea: 3 }],
+    steps: [{ id: 'write', name: 'Write', agent: 'lead', maxAttempts: 3 }] }) }]);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop`);
+  await expect(page.getByRole('heading', { name: 'Steps', ...exact })).toBeVisible();
+  await page.getByRole('button', { name: 'Agents', ...exact }).click();
+  await page.getByRole('button', { name: 'Add an agent', ...exact }).click();
+  const added = page.getByRole('region', { name: 'builder', ...exact });
+  await added.getByRole('combobox', { name: 'Agent profile', ...exact }).selectOption('reviewer');
+  await added.getByRole('textbox', { name: 'Identifier', ...exact }).fill('checker');
+  await added.getByRole('textbox', { name: 'Identifier', ...exact }).press('Tab');
+  await page.getByRole('region', { name: 'lead', ...exact }).getByRole('group', { name: 'Starts', ...exact }).getByRole('checkbox', { name: 'checker', ...exact }).check();
+  site.server.state.diagnostics = [{ stepId: 'review', stepName: 'Review', sentence }];
+  await page.getByRole('button', { name: 'Steps', ...exact }).click();
+  await page.getByRole('button', { name: 'Add a step', ...exact }).click();
+  const step = page.locator('.wfb-agent').nth(1);
+  await step.getByRole('textbox', { name: 'Name of the step', ...exact }).fill('Review');
+  await step.getByRole('combobox', { name: 'Done by', ...exact }).selectOption('checker');
+  await step.getByRole('button', { name: 'Require an action', ...exact }).click();
+  await step.getByRole('combobox', { name: 'Action', ...exact }).selectOption('run_tests');
+  await page.getByRole('button', { name: '1 problem', ...exact }).click();
+  await expect(page.getByRole('region', { name: 'Workflow problems', ...exact })).toContainText(sentence);
+  // The missing action blocks its own step, and not the save.
+  await page.getByRole('button', { name: 'Save as version 2', ...exact }).filter({ visible: true }).click();
+  await expect.poll(() => site.server.callsOf('saveDefinition').length).toBe(1);
+  const saved = site.server.callsOf('saveDefinition')[0]!.body.workflow as Workflow;
+  expect(saved.agents).toMatchObject([{ id: 'lead', starts: ['checker'] }, { id: 'checker', profile: 'reviewer' }]);
+  expect(saved.steps[1]).toMatchObject({ name: 'Review', agent: 'checker', after: ['write'], requires: [{ action: 'run_tests' }] });
+});
+
+test('The run of a project shows its steps and its queue, and takes the owner\'s decision', async ({ page, site }) => {
+  site.server.state.run = { id: 'run-1', number: 1, workflowName: 'Write and check', workflow: { kind: DefinitionKind.WORKFLOW, scope: DefinitionScope.GLOBAL, repositoryId: '', id: 'check' }, workflowVersion: 3, state: WorkflowRunState.OPEN, agentLimit: 2, agentsNow: 2,
+    agents: [{ id: 'writer', profile: { kind: DefinitionKind.AGENT, scope: DefinitionScope.GLOBAL, repositoryId: '', id: 'writer' }, profileVersion: 1, profileName: 'Writer', limit: 1, now: 1, revoked: false }],
+    steps: [{ id: 'write', name: 'Write', state: WorkflowStepState.DONE, attempt: 1, agentId: '', result: 'The page is written.', ownerDecides: false }, { id: 'accept', name: 'Accept the page', state: WorkflowStepState.DECISION, attempt: 1, agentId: '', result: '', ownerDecides: true },
+      { id: 'send', name: 'Send', state: WorkflowStepState.BLOCKED, attempt: 1, agentId: '', result: '', ownerDecides: false }],
+    diagnostics: [{ stepId: 'send', stepName: 'Send', agent: 'writer', profileId: 'writer', action: 'send_mail', target: '', resolver: '', sentence: 'The step "Send" needs send_mail.' }],
+    queue: [{ id: 'queued-1', agent: 'writer', profileName: 'Writer', work: 'Send', reason: 'The run has 2 of its 2 agents.' }] } as never;
+  await page.goto(`${site.origin}/#/p/wf-project/status`);
+  const run = page.getByRole('region', { name: 'Workflow run', ...exact });
+  await expect(run).toContainText('2 of 2 agents');
+  await expect(run.getByRole('alert')).toContainText('The step "Send" needs send_mail.');
+  await expect(run.getByRole('list', { name: 'Waiting starts', ...exact })).toContainText('The run has 2 of its 2 agents.');
+  await run.getByRole('button', { name: 'Refuse', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Refuse Accept the page', ...exact });
+  await expect(dialog.getByRole('button', { name: 'Refuse', ...exact })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Reason', ...exact }).fill('The title is wrong.');
+  await dialog.getByRole('button', { name: 'Refuse', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('decideStep').length).toBe(1);
+  expect(site.server.callsOf('decideStep')[0]!.body).toEqual({ runId: 'run-1', stepId: 'accept', attempt: 1, approved: false, reason: 'The title is wrong.' });
+  await run.getByRole('button', { name: 'Start again', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('retryStep').length).toBe(1);
+  await run.getByRole('button', { name: 'Cancel start', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('cancelQueuedStart')[0]?.body).toEqual({ id: 'queued-1' });
+});

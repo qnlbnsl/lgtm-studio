@@ -65,7 +65,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `checkouts.proto` | `FileService`, `GitService` | The files and the Git state of the checkouts of a project or a repository, and the labels of files |
 | `settings.proto` | `SettingsService` | The settings and the status of the service |
 | `terminals.proto` | `TerminalService` | The terminals that the owner opens on a machine |
-| `workflows.proto` | `WorkflowService` | The workflows of the build loop of the service and of each repository |
+| `workflows.proto` | `WorkflowService` | Agent profiles and workflows with their versions, and the runs of projects |
 | `notifications.proto` | `NotificationService` | The settings of notifications, their carrier, and the list of notifications |
 | `actions.proto` | `ActionService` | The action files of a checkout, their runs, and what the owner sees before a merge |
 | `mockups.proto` | `MockupService` | The mockups that a lead recorded and the design file of a repository |
@@ -464,3 +464,11 @@ Field 81 of the tool calls is `save_handoff`, which answers a requested handoff.
 `AgentService.RequestHandoff` asks an agent for one, and field 49 of `Agent` tells whether its last turn saved it.
 A turn that was cancelled, refused or signed out never looks like a saved handoff.
 In every deployment mode, a server or a runner of revision 6 is refused before work starts, and a website of revision 2 names the difference instead of connecting.
+
+On 2026-12-24, agent profiles and workflows became versioned data, as [docs/workflows.md](../../docs/workflows.md) describes.
+Field 100 of `StartAgent` names the exact Studio tools of a start, and the runner offers no other.
+Fields 100 and 101 of the tool calls are `return_result` and `decide_step`.
+Field 100 of `StartWorkerRequest` names a place of the workflow, and fields 100 and 101 of its result report a start that waits.
+`CreateProjectRequest.without_repository` makes a project whose files live in a private folder on its machine.
+A response never carries the identifier of that folder, so the test settings take a project instead.
+The rules are the same in every deployment mode.

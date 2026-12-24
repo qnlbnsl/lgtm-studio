@@ -73,7 +73,7 @@ machine, so commit the workflow files before testing them there.
 | [Website checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
 | [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
 | [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
-| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, workflow folder, startup, test ports and recovery policy with disposable fixtures. |
+| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. |
 | [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
 
 Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
@@ -254,34 +254,6 @@ Protocol Secure (HTTPS) on separate loopback ports.
 | `LGTM_WEB_PORT` | The port is 8787. | This sets the published HTTP port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
 | `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
 | `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The web server accepts its host name, and the server accepts its origin. See [Reach the server through a proxy](#reach-the-server-through-a-proxy). |
-
-## Replace the build loop with workflow files
-
-The folder `workflows` in the state directory holds the stack's workflow
-files. Each start of the stack makes the folder when it is missing. For the
-everyday stack, the folder is `$HOME/.local/state/lgtm-stack/state/workflows`.
-The server reads the folder as `LGTM_WORKFLOWS_FOLDER`, through a read-write
-bind. A save of the service's override on the Workflows page writes
-`build-loop.json` there, and keeps copies of its last 20 versions in the folder
-`versions`.
-
-| File | Effect |
-| --- | --- |
-| `build-loop.json` | This replaces the shipped build loop for every project of the server. |
-| `repositories/<id>.json` | This replaces the workflow for the projects of one repository. The name is the repository's identifier. |
-
-The server takes the first valid file in the order repository file, server
-file, shipped build loop. It reads the folder at every call, so a changed file
-reaches the next sprint that is planned, with no restart. A sprint that exists
-keeps its copy of the workflow. A file that is not valid is passed over, and
-the project's workflow names the file and the reason.
-
-The server runs as user 10001, so the folder and its files must be readable by
-every user. A start gives the folder to the group 10001 of the server and sets
-its mode to 775, so that the owner and the server can both write it. The
-folder keeps its owner. Write each file with mode
-644, and keep it inside the folder: the server does not follow a link that
-leaves the folder.
 
 ## Start everything and sign in
 

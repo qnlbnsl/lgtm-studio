@@ -98,6 +98,10 @@ func testSprintSevenRoleText(t *testing.T) {
 	if text := f.builderInstructions(t, lead, tasks[2]); !strings.Contains(text, replacing) || strings.Contains(text, shipped) {
 		t.Fatal("The restored text changed a run that had begun with the saved text.")
 	}
+	// The first project's four agents still hold their places.
+	if _, err := f.page.SetRunnerAgentLimit(t.Context(), partThreeBKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: 8})); err != nil {
+		t.Fatalf("Could not raise the machine's limit: %v.", err)
+	}
 	later, laterStart, _ := f.createLead(t, "sprint seven restored role text goal")
 	f.started(t, laterStart, "started-4")
 	if text := f.builderInstructions(t, later, tasks[3]); !strings.Contains(text, shipped) || strings.Contains(text, replacing) {

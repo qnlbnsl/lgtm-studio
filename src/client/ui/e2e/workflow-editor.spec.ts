@@ -1,12 +1,11 @@
-import { AgentRole } from '@lgtm/api/agents';
 import { MoveActor, PhaseScope, type Workflow } from '@lgtm/api/work';
-import { WorkflowScope } from '@lgtm/api/workflows';
+import { DefinitionDecision, DefinitionScope } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
 import { workflowTest, repository, type Fixture } from './support/workflow-server';
 const exact = { exact: true };
 const stall = { on: true, workerMinutes: 10, leadMinutes: 20, assignedMinutes: 5, wakeOnce: true, replaceAfter: 3, usageWaitMinutes: 5, usageTries: 12, crashRestarts: 1, teamIdleMinutes: 60 };
 const stallSaved = (server: Fixture) => server.callsOf('setServiceSettings').map((c) => (c.body.settings as { stall: typeof stall }).stall);
-const saves = (server: Fixture) => server.callsOf('saveWorkflow');
+const saves = (server: Fixture) => server.callsOf('saveDefinition');
 const status = (page: Page) => page.locator('.wfb-state').filter({ visible: true });
 
 workflowTest('Stall watch shows the mock\'s values from the server and saves each change on the revision that the page read', async ({ page, site }) => {
@@ -41,13 +40,8 @@ workflowTest('Stall watch shows the mock\'s values from the server and saves eac
   await expect(page.getByRole('switch', { name: 'Stall watch', ...exact })).toHaveAttribute('aria-checked', 'false');
 });
 
-workflowTest('Settings → Workflow shows the order and sets the defaults of the service\'s override, cloning the shipped workflow first', async ({ page, site }) => {
+workflowTest('Settings → Workflow sets the defaults of the owner\'s build loop, from the shipped one first', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/settings?section=workflow`);
-  const overrides = page.getByRole('list', { name: 'Your overrides', ...exact });
-  await expect(overrides).toContainText('Not found. The default is used.');
-  const repositories = page.getByRole('list', { name: 'One repository', ...exact });
-  await expect(repositories.getByRole('link', { name: 'Workflow repository', ...exact })).toBeVisible();
-  await expect(repositories).toContainText('No .lgtm folder');
   await expect(page.getByRole('switch', { name: 'Agent review', ...exact })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('spinbutton', { name: 'Review rounds', ...exact })).toHaveValue('3');
 
@@ -55,12 +49,11 @@ workflowTest('Settings → Workflow shows the order and sets the defaults of the
   await page.getByRole('switch', { name: 'Agent review', ...exact }).click();
   await expect.poll(() => saves(site.server).length).toBe(1);
   const first = saves(site.server)[0]!;
-  expect(first.body).toMatchObject({ scope: WorkflowScope.SERVICE, baseVersion: 0 });
+  expect(first.body).toMatchObject({ ref: { scope: DefinitionScope.GLOBAL, id: 'build-loop' }, baseVersion: 0 });
   expect(first.key).toMatch(/^[0-9a-f]{32}$/);
   const clone = first.body.workflow as Workflow;
   expect(clone.phases.map((p) => p.id)).toEqual(['define', 'plan', 'build', 'done']);
   expect(clone.settings).toMatchObject({ agentReview: false, testsFirst: true, fullRounds: 3 });
-  await expect(overrides).toContainText('Version 1');
   await expect(page.getByRole('switch', { name: 'Agent review', ...exact })).toHaveAttribute('aria-checked', 'false');
 
   // The next change edits that override's latest version.
@@ -68,16 +61,8 @@ workflowTest('Settings → Workflow shows the order and sets the defaults of the
   await rounds.fill('5');
   await rounds.press('Tab');
   await expect.poll(() => saves(site.server).length).toBe(2);
-  expect(saves(site.server)[1]!.body).toMatchObject({ scope: WorkflowScope.SERVICE, baseVersion: 1 });
+  expect(saves(site.server)[1]!.body).toMatchObject({ ref: { scope: DefinitionScope.GLOBAL, id: 'build-loop' }, baseVersion: 1 });
   expect((saves(site.server)[1]!.body.workflow as Workflow).settings).toMatchObject({ agentReview: false, fullRounds: 5 });
-  await expect(overrides).toContainText('Version 2');
-
-  // A repository's own override shows after "Check again", which reads the files again.
-  site.server.state.overrides.set(repository.id, [{ version: 1, savedAt: Date.now(), workflow: clone }]);
-  const before = site.server.callsOf('listWorkflows').length;
-  await page.getByRole('button', { name: 'Check again', ...exact }).click();
-  await expect.poll(() => site.server.callsOf('listWorkflows').length).toBe(before + 1);
-  await expect(repositories).toContainText('.lgtm/build-loop.json');
 });
 
 workflowTest('A repository workflow is copied, edited, validated, saved, restored, conflicted and deleted', async ({ page, site }, info) => {
@@ -94,14 +79,13 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   };
   await page.goto(`${site.origin}/#/workflows`);
   await page.getByRole('table', { name: 'Workflows', exact: true }).getByRole('link', { name: 'Build loop', exact: true }).click();
-  await page.getByRole('button', { name: 'Make a copy for this server', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy to…', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Repository loop');
-  await dialog.getByRole('button', { name: 'A repository', exact: true }).click();
-  await dialog.getByRole('combobox', { name: 'A repository', exact: true }).selectOption(repository.id);
+  await dialog.getByRole('combobox', { name: 'For', exact: true }).selectOption(repository.id);
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page).toHaveURL(/workflows\/repo\/wf-repo\/diagram/);
-  expect(saves(site.server)[0]!.body).toMatchObject({ scope: WorkflowScope.REPOSITORY, repositoryId: repository.id, baseVersion: 0 });
+  await expect(page).toHaveURL(/workflows\/flow\/repo:wf-repo\/repository-loop/);
+  expect(saves(site.server)[0]!.body).toMatchObject({ ref: { scope: DefinitionScope.REPOSITORY, repositoryId: repository.id, id: 'repository-loop' }, baseVersion: 0 });
   expect(saves(site.server)[0]!.key).toMatch(/^[0-9a-f]{32}$/);
   await choose('Build', 'build');
   await page.getByRole('button', { name: 'Edit text', exact: true }).click();
@@ -114,7 +98,7 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   await phaseName.fill('Check');
   await page.getByRole('button', { name: 'Add block', exact: true }).click();
   await page.getByRole('textbox', { name: 'Block name', exact: true }).fill('Read the change');
-  await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption({ label: 'Reviewer' });
+  await page.getByRole('combobox', { name: 'Done by', exact: true }).selectOption('reviewer');
   await page.getByRole('button', { name: 'Edit text', exact: true }).click();
   await page.getByRole('textbox', { name: 'Contents of steps.md', exact: true }).fill('Read every changed file.');
   await choose('Build', 'build');
@@ -143,12 +127,12 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   expect(saved.phases.map((p) => p.name)).toEqual(['Define', 'Plan', 'Build', 'Done', 'Check']);
   const check = saved.phases[4]!;
   expect(check.scope).toBe(PhaseScope.SPRINT);
-  expect(check.blocks[0]).toMatchObject({ name: 'Read the change', role: AgentRole.REVIEWER, steps: 'Read every changed file.' });
+  expect(check.blocks[0]).toMatchObject({ name: 'Read the change', agent: 'reviewer', steps: 'Read every changed file.' });
   expect(saved.phases.find((p) => p.id === 'build')!.steps).toBe('Build the agreed plan.');
   expect(saved.moves.at(-1)).toMatchObject({ fromPhaseId: 'build', fromBlockId: '', toPhaseId: check.id, toBlockId: check.blocks[0]!.id, label: 'Built', gate: 'tasks_done', by: MoveActor.OWNER });
   expect(saved.settings).toMatchObject({ agentReview: false, mockupApprovalBeforePlanning: false });
 
-  site.server.saveElsewhere(repository.id, (w) => { w.name = 'Changed elsewhere'; });
+  site.server.saveElsewhere(`2/${repository.id}/repository-loop`, (w) => { w.name = 'Changed elsewhere'; });
   await page.getByRole('textbox', { name: 'Workflow name', exact: true }).fill('Repository loop, again');
   await expect(visibleSave()).toBeEnabled(); await visibleSave().click();
   await expect(page.getByRole('alert')).toContainText('Someone saved version 3 while you were editing.');
@@ -165,13 +149,13 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   const restored = saves(site.server).at(-1)!;
   expect(restored.body).toMatchObject({ baseVersion: 3 });
   expect((restored.body.workflow as Workflow).phases).toHaveLength(4);
-  await page.getByRole('button', { name: 'Workflow actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Delete workflow', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText("LGTM Studio's workflow from their next sprint");
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('New runs use the version before it');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page).toHaveURL(/#\/workflows$/);
-  expect(site.server.callsOf('deleteWorkflow')[0]!.body).toMatchObject({ scope: WorkflowScope.REPOSITORY, repositoryId: repository.id });
-  expect(site.server.callsOf('deleteWorkflow')[0]!.key).toMatch(/^[0-9a-f]{32}$/);
+  expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ ref: { repositoryId: repository.id, id: 'repository-loop' }, version: 0, decision: DefinitionDecision.RETIRE });
+  expect(site.server.callsOf('decideDefinition')[0]!.key).toMatch(/^[0-9a-f]{32}$/);
   await expect(page.getByRole('table', { name: 'Workflows', exact: true }).getByRole('link', { name: 'Build loop', exact: true })).toBeVisible();
 });
 

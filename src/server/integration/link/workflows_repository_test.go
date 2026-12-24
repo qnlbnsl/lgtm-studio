@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
 const scribeManifest = `version: 1
@@ -177,5 +179,56 @@ func TestWorkflowPrivateFolderKeepsMergedWork(t *testing.T) {
 	}
 	if got := workflowGit(t, private, "rev-parse", "main"); got != main {
 		t.Fatalf("The main branch moved from %s to %s.", main, got)
+	}
+}
+// An import reads the profiles and the workflows at the commit that it takes. They wait for the owner,
+// a file that is not valid is named, and the import writes nothing into the checkout.
+func TestWorkflowDefinitionsAtAnImport(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.waitChoice(t)
+	f.writeDefinition(t, "agents/scribe/agent.yaml", scribeManifest)
+	prompt := f.writeDefinition(t, "agents/scribe/prompt.md", "Write the first text.\n")
+	f.writeDefinition(t, "workflows/scribe.json", scribeWorkflow)
+	f.writeDefinition(t, "workflows/broken.json", "{")
+	commit := f.commit(t, "Add a scribe")
+	folder := scalar[string](t, f.db, "SELECT id FROM repository_folders WHERE repository_id=$1", f.repositoryID)
+	files := lgtmv1connect.NewFileServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	setup, err := files.RepositorySetup(t.Context(), partThreeBKeyed(&webv1.RepositorySetupRequest{
+		Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: folder}}, Action: "start_import", Head: commit,
+		ExpectedBranch: proto.String("main"), ImportLead: &webv1.ImportLeadChoice{Harness: "claude", SignInId: &f.claudeAccount}}))
+	if err != nil {
+		t.Fatalf("The import did not start: %v", err)
+	}
+	if setup.Msg.GetActiveImportProjectId() == "" || setup.Msg.GetProposedDefinitions() != 2 ||
+		len(setup.Msg.GetDefinitionProblems()) != 1 || !strings.Contains(setup.Msg.GetDefinitionProblems()[0], "broken.json") {
+		t.Fatalf("The import answered project %q, %d waiting definitions and the problems %q.",
+			setup.Msg.GetActiveImportProjectId(), setup.Msg.GetProposedDefinitions(), setup.Msg.GetDefinitionProblems())
+	}
+	list, err := f.flows.ListDefinitions(t.Context(), connect.NewRequest(&webv1.ListDefinitionsRequest{RepositoryId: f.repositoryID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var waiting int
+	for _, entry := range list.Msg.GetEntries() {
+		if entry.GetRef().GetRepositoryId() != f.repositoryID {
+			continue
+		}
+		if entry.GetCurrent() != nil || entry.GetProposed().GetSourceCommit() != commit {
+			t.Errorf("The definition %s is %v after the import, want one that waits at the commit %s.", entry.GetRef().GetId(), entry, commit)
+		}
+		waiting++
+	}
+	if waiting != 2 {
+		t.Errorf("%d definitions wait for the owner, want 2.", waiting)
+	}
+	// The import works on its own branch in its own folder.
+	if text, _ := os.ReadFile(prompt); string(text) != "Write the first text.\n" || workflowGit(t, f.checkout, "status", "--porcelain") != "" ||
+		workflowGit(t, f.checkout, "rev-parse", "HEAD") != commit {
+		t.Error("The import changed the checkout.")
+	}
+	run := scalar[string](t, f.db, "SELECT workflow_id FROM workflow_runs WHERE project_id=$1", setup.Msg.GetActiveImportProjectId())
+	if run != "repository-import" {
+		t.Errorf("The import runs the workflow %q.", run)
 	}
 }

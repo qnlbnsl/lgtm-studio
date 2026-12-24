@@ -18,10 +18,8 @@ jobs:
           # The fixture creates its own terminal for cases that need one.
           setsid --wait bash deploy/test/installer.sh </dev/null
           bash deploy/test/install-act.sh
-      - name: Check the Compose model and workflow folder
-        run: |
-          bash deploy/test/stack-web.sh --model
-          bash deploy/test/workflows-folder.sh
+      - name: Check the Compose model
+        run: bash deploy/test/stack-web.sh --model
       - name: Check startup, port allocation and recovery policy
         run: |
           bash deploy/test/stack-up-overrides.sh

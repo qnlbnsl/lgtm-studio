@@ -285,7 +285,6 @@ server_settings_are_named() {
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
             LGTM_OPENBAO_ADDR:"http://openbao:8200", LGTM_OPENBAO_CREDENTIAL_FILE:"/run/lgtm/openbao.json",
-            LGTM_WORKFLOWS_FOLDER:"/etc/lgtm/workflows",
             LGTM_OPENPENCIL_URL:"http://editor:8080", LGTM_OPENPENCIL_TOOLS_URL:"http://editor:8081"
         }
     ' >/dev/null || return 1
@@ -332,14 +331,11 @@ services_are_unprivileged() {
     ' >/dev/null
 }
 
-# The two secrets are read-only. The folder of workflow files is the one writable bind, so that a
-# save of the service's workflow override from the website reaches it.
+# The server mounts its two secrets, read-only, and nothing else.
 server_mounts_are_read_only() {
     config | jq -e --arg state "$LGTM_STACK_STATE_DIR" '
         ((.services.server.volumes // []) | sort_by(.target)) ==
-        [{type:"bind", source:($state + "/workflows"), target:"/etc/lgtm/workflows",
-          bind:{create_host_path:false}},
-         {type:"bind", source:($state + "/server/openbao.json"), target:"/run/lgtm/openbao.json",
+        [{type:"bind", source:($state + "/server/openbao.json"), target:"/run/lgtm/openbao.json",
           read_only:true, bind:{create_host_path:false}},
          {type:"bind", source:($state + "/server/postgres-app.password"), target:"/run/lgtm/postgres.password",
           read_only:true, bind:{create_host_path:false}}]

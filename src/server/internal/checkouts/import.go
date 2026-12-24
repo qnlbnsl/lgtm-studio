@@ -27,6 +27,13 @@ type importAssets func(context.Context, *store.Tx, string, string, string, strin
 
 func (s *Service) SetImportAssets(save importAssets) { s.importAssets = save }
 
+// importDefinitions reads the agent profiles and the workflows of a repository at the commit of an import.
+// It answers how many wait for the owner, and the files that are not valid.
+type importDefinitions func(ctx context.Context, repositoryID, machineID, checkout, commit string) (uint32, []string, error)
+
+// SetImportDefinitions names the reader of a repository's profiles and workflows.
+func (s *Service) SetImportDefinitions(read importDefinitions) { s.importDefinitions = read }
+
 // The Agents service also handles an explicit restart of the same project.
 type importResumer interface {
 	ResumeImportLead(context.Context, *store.Tx, string, string, string, string) (string, error)
@@ -154,6 +161,14 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	}
 	if out.ActiveImportProjectId != "" || !direct && out.ResumableImportProjectId != "" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
+	}
+	// The definitions are read before anything changes, so a machine that cannot answer refuses the
+	// import, and the same request can be sent again.
+	if s.importDefinitions != nil && m.Action != "finish" && m.Action != "register_tests" {
+		out.ProposedDefinitions, out.DefinitionProblems, err = s.importDefinitions(ctx, repo, c.machineID, c.path, inv.Head)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if direct {
 		// A restart keeps the original scope and checkout. Never restage
