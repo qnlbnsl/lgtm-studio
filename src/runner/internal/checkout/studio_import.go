@@ -277,7 +277,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 			if err != nil || !bytes.Equal(actual, expected) {
 				return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The basic setup changed. Scan again.")
 			}
-			if err := c.replace(setupPath, data, 0644); err != nil {
+			if err := c.replace(setupPath, data, 0644, expected); err != nil {
 				return nil, err
 			}
 		}

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 
@@ -878,4 +881,14 @@ func (h *Hub) sendCall(ctx context.Context, c *conn, call *linkv1.MachineCall) e
 		return h.dispatch(ctx, c.machineID, c.linkStreamID, call, send)
 	}
 	return send()
+}
+
+// KeptFile returns the end of a refusal's sentence that names the file with another program's edit, which
+// a refused write left beside its target. Without such a file it is empty.
+func KeptFile(failure *linkv1.CallError) string {
+	name := failure.GetKeptFile()
+	if name == "" || len(name) > 255 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return ""
+	}
+	return " Another program saved the file twice during the write. The last text is in the file " + name + " beside it."
 }

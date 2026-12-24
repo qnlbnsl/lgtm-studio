@@ -2,6 +2,7 @@ package checkout
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -399,7 +401,7 @@ func isSVG(name string, content []byte) bool {
 // WriteFile replaces an existing text file with text, when its content is still the one whose
 // SHA-256 the page opened. Without a checksum it makes the file, when nothing is at the path.
 // The text is UTF-8 of at most 1 MiB. The runner writes a temporary file in the same folder with
-// the file's mode, flushes it to disk, and renames it over the file.
+// the file's mode, flushes it to disk, and exchanges it with the file.
 // A save of the design editor replaces an existing file with any bytes of at most 64 MiB, also in
 // the main checkout, where a repository's design file lives (stage 2, part 9, sprint H).
 func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.WriteFileReply, error) {
@@ -429,7 +431,7 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 		if design && (path.Ext(name) != ".fig" || len(text) == 0) {
 			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadPath)
 		}
-		if err := c.saveFile(name, text, 0644, true); err != nil {
+		if err := c.create(name, text, 0644); err != nil {
 			return nil, err
 		}
 		written := sha256.Sum256(text)
@@ -453,19 +455,84 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 	if !bytes.Equal(sum[:], request.GetBaseSha256()) {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
 	}
-	if err := c.replace(name, text, info.Mode().Perm()); err != nil {
+	if err := c.replace(name, text, info.Mode().Perm(), current); err != nil {
 		return nil, err
 	}
 	written := sha256.Sum256(text)
 	return &linkv1.WriteFileReply{Sha256: written[:]}, nil
 }
 
-// replace writes data into a temporary file beside name, flushes it, and renames it over name.
-func (c *Checkout) replace(name string, data []byte, mode fs.FileMode) error {
-	return c.saveFile(name, data, mode, false)
+// replace puts data in the place of a file that holds exactly the bytes current. It refuses when another
+// program changed the file, and leaves that change alone.
+func (c *Checkout) replace(name string, data []byte, mode fs.FileMode, current []byte) error {
+	return c.saveFile(name, data, mode, func(temp string) error { return c.exchange(temp, name, data, current) })
 }
 
-func (c *Checkout) saveFile(name string, data []byte, mode fs.FileMode, create bool) error {
+// create puts data at a name that nothing has.
+func (c *Checkout) create(name string, data []byte, mode fs.FileMode) error {
+	return c.saveFile(name, data, mode, func(temp string) error {
+		err := c.root.Link(temp, name)
+		_ = c.root.Remove(temp)
+		if errors.Is(err, fs.ErrExist) {
+			return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
+		}
+		return fileError(err)
+	})
+}
+
+// exchange gives the staged file and the file each other's name, and then compares what came out. An
+// exchange is no comparison, so an edit that another program saves in between can come out. The rule is that
+// only expected bytes and the own ones are deleted: the edit goes back to its place, and when yet another
+// one came out instead, that one stays beside the file. A stop at any point leaves it there too.
+func (c *Checkout) exchange(staged, name string, data, current []byte) error {
+	holds := func(name string, content []byte) bool {
+		info, err := c.root.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		found, err := c.root.ReadFile(name)
+		return err == nil && bytes.Equal(found, content)
+	}
+	changed := refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
+	folder, err := c.root.Open(cmp.Or(pathParent(name), "."))
+	if err != nil {
+		_ = c.root.Remove(staged)
+		return fileError(err)
+	}
+	defer folder.Close()
+	swap := func(step string) error {
+		if c.between != nil {
+			c.between(step)
+		}
+		return exchange(folder, path.Base(staged), path.Base(name))
+	}
+	switch err := swap("exchange"); {
+	case errors.Is(err, errors.ErrUnsupported), errors.Is(err, syscall.EINVAL):
+		// The file system cannot exchange two files. An edit between this comparison and the rename is lost.
+		if holds(name, current) {
+			err = c.root.Rename(staged, name)
+		} else {
+			err = changed
+		}
+		if err != nil {
+			_ = c.root.Remove(staged)
+		}
+		return fileError(err)
+	case err != nil:
+		_ = c.root.Remove(staged)
+		return fileError(err)
+	case holds(staged, current):
+		return fileError(c.root.Remove(staged))
+	}
+	if swap("restore") == nil && holds(staged, data) {
+		return cmp.Or(fileError(c.root.Remove(staged)), error(changed))
+	}
+	changed.Kept = path.Base(staged)
+	return changed
+}
+
+// saveFile writes data into a flushed temporary file beside name, and gives it to place, which uses it up.
+func (c *Checkout) saveFile(name string, data []byte, mode fs.FileMode, place func(temp string) error) error {
 	folder := pathParent(name)
 	temp := tempName(name)
 	file, err := c.root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -491,29 +558,19 @@ func (c *Checkout) saveFile(name string, data []byte, mode fs.FileMode, create b
 		_ = c.root.Remove(temp)
 		return fileError(err)
 	}
-	if create {
-		err := c.root.Link(temp, name)
-		_ = c.root.Remove(temp)
-		if errors.Is(err, fs.ErrExist) {
-			return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
-		}
-		if err != nil {
-			return fileError(err)
-		}
-	} else if err := c.root.Rename(temp, name); err != nil {
-		_ = c.root.Remove(temp)
-		return fileError(err)
+	if err := place(temp); err != nil {
+		return err
 	}
 	c.syncFolder(folder)
 	return nil
 }
 
+// tempName names the staged file of a save. It can hold an edit of another program after a refused save,
+// so the name tells the file that it belongs to, and nothing removes such a file later.
 func tempName(name string) string {
 	folder, base := pathParent(name), path.Base(name)
-	temp := ".lgtm-save-" + randomSuffix() + "-" + base
-	if len(temp) > maxNameBytes {
-		temp = temp[:maxNameBytes]
-	}
+	end := ".lgtm-save-" + randomSuffix()
+	temp := base[:min(len(base), maxNameBytes-len(end))] + end
 	if folder == "" {
 		return temp
 	}

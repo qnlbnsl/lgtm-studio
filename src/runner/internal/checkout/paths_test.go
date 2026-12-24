@@ -2,8 +2,12 @@ package checkout
 
 import (
 	"crypto/sha256"
+	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -127,5 +131,75 @@ func TestMainCheckoutWritesOnlyItsLgtmFolder(t *testing.T) {
 	read, err = main.ReadFile(t.Context(), &linkv1.ReadFile{Path: "README.md", Length: 10})
 	if err != nil || !read.Info.GetReadOnly() {
 		t.Errorf("the facts of README.md: %v, %v", read, err)
+	}
+}
+
+// Another program saves the file after the runner compared it. No byte of it is deleted: its text goes back
+// to its place, or, when a second edit landed during that, stays beside the file under a name that the
+// refusal tells. A stop between the steps leaves it there too.
+func TestWriteFileDeletesNoEditOfAnotherProgram(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		edits map[string]string
+		stop  bool
+		left  map[bool]string
+	}{
+		"no edit":                              {left: map[bool]string{true: "studio"}},
+		"an edit before the exchange":          {edits: map[string]string{"exchange": "one"}, left: map[bool]string{true: "one"}},
+		"another edit before the restoration":  {edits: map[string]string{"exchange": "one", "restore": "two"}, left: map[bool]string{true: "one", false: "two"}},
+		"a stop between the steps of the save": {edits: map[string]string{"exchange": "one"}, stop: true, left: map[bool]string{true: "studio", false: "one"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			main := f.open(t, f.main)
+			folder := filepath.Join(f.main, ".lgtm", "workflows")
+			if err := os.MkdirAll(folder, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			put := func(text string) {
+				outside := filepath.Join(f.main, "outside")
+				if err := errors.Join(os.WriteFile(outside, []byte(text), 0o600), os.Rename(outside, filepath.Join(folder, "review.json"))); err != nil {
+					t.Error(err)
+				}
+			}
+			put("first")
+			main.between = func(step string) {
+				if text := c.edits[step]; text != "" {
+					put(text)
+				}
+				if c.stop && step == "restore" {
+					runtime.Goexit()
+				}
+			}
+			var err error
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				sum := sha256.Sum256([]byte("first"))
+				_, err = main.WriteFile(&linkv1.WriteFile{Path: ".lgtm/workflows/review.json", BaseSha256: sum[:], Size: 6}, []byte("studio"))
+			}()
+			<-done
+			entries, _ := os.ReadDir(folder)
+			left, kept := map[bool]string{}, ""
+			for _, e := range entries {
+				text, _ := os.ReadFile(filepath.Join(folder, e.Name()))
+				target := e.Name() == "review.json"
+				left[target] = string(text)
+				if !target {
+					kept = e.Name()
+				}
+			}
+			if len(entries) != len(c.left) || !maps.Equal(left, c.left) || kept != "" && !strings.HasPrefix(kept, "review.json.lgtm-save-") {
+				t.Fatalf("the folder holds %v beside %q, want %v", left, kept, c.left)
+			}
+			var refusal *Error
+			if refused := errors.As(err, &refusal); refused != (len(c.edits) > 0 && !c.stop) {
+				t.Fatalf("the save gave %v", err)
+			}
+			if refusal != nil && (refusal.Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED || refusal.Kept != kept) {
+				t.Fatalf("the refusal is %+v, and the kept file is %q", refusal, kept)
+			}
+		})
 	}
 }

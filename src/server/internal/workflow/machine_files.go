@@ -93,7 +93,7 @@ func publicError(err error) error {
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_READ_ONLY:
 		return refuse(connect.CodeFailedPrecondition, sentenceMainReadOnly)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, linkv1.CallErrorKind_CALL_ERROR_KIND_EXISTS:
-		return refuse(connect.CodeAborted, sentenceChanged)
+		return refuse(connect.CodeAborted, sentenceChanged+machinecalls.KeptFile(c.failure))
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:
 		return refuse(connect.CodeFailedPrecondition, sentenceTooLarge)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
@@ -254,7 +254,7 @@ func (m machineFiles) write(ctx context.Context, name string, body, before []byt
 			msg.Kind = &linkv1.MachineCall_CreateEntry{CreateEntry: &linkv1.CreateEntry{Path: folder, Kind: linkv1.EntryKind_ENTRY_KIND_FOLDER}}
 		})
 		if err != nil && kindOf(err) != linkv1.CallErrorKind_CALL_ERROR_KIND_EXISTS {
-			return publicError(err)
+			return err
 		}
 	}
 	var base []byte
@@ -266,7 +266,7 @@ func (m machineFiles) write(ctx context.Context, name string, body, before []byt
 		msg.Kind = &linkv1.MachineCall_WriteFile{WriteFile: &linkv1.WriteFile{Path: m.at(name), BaseSha256: base, Size: uint64(len(body))}}
 	})
 	if err != nil {
-		return publicError(err)
+		return err
 	}
 	if written.Reply.GetWriteFile() == nil {
 		return refuse(connect.CodeInternal, sentenceMachineFailed)

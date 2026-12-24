@@ -913,6 +913,14 @@ export declare type CallError = Message<"lgtm.link.v1.CallError"> & {
    * @generated from field: string detail = 2;
    */
   detail: string;
+
+  /**
+   * The name of a file that the runner left beside the target of a refused write. It holds an edit that
+   * another program saved during the write. Empty otherwise.
+   *
+   * @generated from field: string kept_file = 200;
+   */
+  keptFile: string;
 };
 
 /**

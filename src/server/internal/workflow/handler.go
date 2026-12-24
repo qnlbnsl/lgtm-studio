@@ -605,9 +605,13 @@ func (w *Workflows) writeFiles(ctx context.Context, k definitionKey, versions []
 	for _, e := range edits {
 		if err := files.write(ctx, e.Name, e.Body, e.before); err != nil {
 			if len(written) == 0 {
-				return err
+				return publicError(err)
 			}
-			return refuse(connect.CodeAborted, "Studio wrote "+strings.Join(written, ", ")+" and not "+files.at(e.Name)+", which changed or could not be written. No version was saved or changed.")
+			kept := ""
+			if failure := (*callFailure)(nil); errors.As(err, &failure) {
+				kept = machinecalls.KeptFile(failure.failure)
+			}
+			return refuse(connect.CodeAborted, "Studio wrote "+strings.Join(written, ", ")+" and not "+files.at(e.Name)+", which changed or could not be written. No version was saved or changed."+kept)
 		}
 		written = append(written, files.at(e.Name))
 	}

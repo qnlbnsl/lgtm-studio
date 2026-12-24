@@ -255,6 +255,9 @@ message CallError {
   CallErrorKind kind = 1;
   // A fixed sentence of at most 256 bytes.
   string detail = 2;
+  // The name of a file that the runner left beside the target of a refused write. It holds an edit that
+  // another program saved during the write. Empty otherwise.
+  string kept_file = 200;
 }
 
 // CallErrorKind is the fixed kind of a failed call.

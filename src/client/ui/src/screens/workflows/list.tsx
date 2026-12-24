@@ -47,7 +47,8 @@ export function CopyDialog({ s, kind, source, close }: { s: State; kind: wf.Defi
       value.value.id = id; value.value.name = name.trim();
       const wider = list.entries.filter((e) => e.ref!.kind === kind && e.ref!.id === id && e.current && e.ref!.scope < scope).sort((a, b) => b.ref!.scope - a.ref!.scope)[0];
       const writes = await wf.checkDefinition(ref, value);
-      if (live()) setCopy({ ref, value, writes, base: wider && { ref: wf.refOf(wider), version: wider.current!.version, sha256: wider.current!.sha256 } });
+      // A copy that takes the place of its own source starts from the version that was read.
+      if (live()) setCopy({ ref, value, writes, base: wider && placePath(wf.refOf(wider)) === placePath(wf.refOf(chosen)) ? read.base : wider && { ref: wf.refOf(wider), version: wider.current!.version, sha256: wider.current!.sha256 } });
     })().catch((e) => { if (live()) setError(wf.failure(e)); }), 200);
     return () => { active = false; clearTimeout(timer); };
   }, [chosen, id, taken, name, target, tries]);

@@ -44,7 +44,15 @@ The request carries a checksum of every file of the definition as the page showe
 When one of them changed since then, Studio writes no file and saves no version, and the page shows the new list.
 This check runs once, before the first write.
 Another program can still change a file between the check and the write of that file.
-Studio then leaves that change alone and saves no version, but a file that it wrote before stays written.
+The runner therefore exchanges its new file with the old one in one step, and then looks at the file that came out.
+It deletes that file only when it holds the expected bytes.
+Otherwise the runner exchanges the two files back, and Studio saves no version.
+Another edit can land between the two exchanges.
+The runner then leaves that newest edit in a file beside the target, named after the target with the ending `.lgtm-save-` and a random part, and the page names it.
+Studio never deletes such a file, also after a crash between the steps.
+A program that still has the old file open and writes into it later is outside of this promise.
+A file system without such an exchange has a small gap: the runner compares the file directly before it replaces it, and an edit in between is lost.
+A file that Studio wrote before a refused one stays written.
 The page says which files were written, and the next save from a new list brings the files and the version together.
 A rejected version leaves its files in the checkout, because Git is the place to undo them.
 

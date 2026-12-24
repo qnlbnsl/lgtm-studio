@@ -26,6 +26,8 @@ type checkoutMachine struct {
 	commits map[string]map[string]string
 	head    string
 	// written runs after each write, as another program that edits the checkout.
+	// kept is the file that the runner names when it refuses a write.
+	kept    string
 	written func(path string)
 }
 
@@ -92,7 +94,9 @@ func (m *checkoutMachine) Call(_ context.Context, _ string, req machinecalls.Req
 			base = sum[:]
 		}
 		if !bytes.Equal(base, call.WriteFile.GetBaseSha256()) {
-			return failed(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED)
+			refused, err := failed(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED)
+			refused.Reply.GetError().KeptFile = m.kept
+			return refused, err
 		}
 		m.files[path] = string(req.Upload)
 		if m.written != nil {
@@ -942,10 +946,12 @@ func TestWriteThatStopsAtTheSecondFile(t *testing.T) {
 				f.machine.files[scribePrompt] = "A text by hand."
 			}
 		}
+		const kept = "prompt.md.lgtm-save-1a2b"
+		f.machine.kept = kept
 		_, err := f.send(m)
-		f.machine.written = nil
+		f.machine.written, f.machine.kept = nil, ""
 		refused(t, "The save that another program disturbed", err, aborted)
-		if !strings.Contains(err.Error(), "wrote "+scribeManifest) || !strings.Contains(err.Error(), "not "+scribePrompt) {
+		if !strings.Contains(err.Error(), "wrote "+scribeManifest) || !strings.Contains(err.Error(), "not "+scribePrompt) || !strings.Contains(err.Error(), "in the file "+kept) {
 			t.Fatalf("The refusal names the files as %q.", err)
 		}
 		if f.machine.files[scribePrompt] != "A text by hand." || !strings.Contains(f.machine.files[scribeManifest], "Writes long notes") {
