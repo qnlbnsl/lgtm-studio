@@ -3,12 +3,13 @@
 package store
 
 import (
-	"fmt"
 	"os"
+	"strconv"
 	"syscall"
 )
 
 func localFileID(info os.FileInfo) string {
 	stat := info.Sys().(*syscall.Stat_t)
-	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
+	// A remount can assign a different device number to the same file.
+	return strconv.FormatUint(uint64(stat.Ino), 10)
 }

@@ -357,3 +357,33 @@ func TestStudioQueuedOverflow(t *testing.T) {
 		t.Fatal("oldest queued delivery did not expire first")
 	}
 }
+
+func TestStudioOfflinePause(t *testing.T) {
+	for _, away := range []time.Duration{time.Minute, 10 * time.Minute, time.Hour} {
+		t.Run(away.String(), func(t *testing.T) {
+			f := newFixture(t)
+			z := &deliveryMachines{offline: map[string]bool{laptop: true}}
+			f.part.SetMachines(z)
+			f.subscribe(studioevents.MergeFinished)
+			f.deliverMerge(merged)
+			// Visit the same number of passes at the beginning and near the end
+			// of the outage without making the test wait on a wall clock.
+			back := f.now.Add(away)
+			for _, start := range []time.Time{f.now, back.Add(-20 * time.Second)} {
+				f.now = start
+				for range 20 {
+					f.step(f.part.fireStudio(t.Context()))
+					f.now = f.now.Add(time.Second)
+				}
+			}
+			if z.calls != 0 || f.deliveryCount(pendingCount+" WHERE attempts=0") != 1 {
+				t.Error("offline checks counted as failed probes")
+			}
+			z.offline = nil
+			f.step(f.part.fireStudio(t.Context()))
+			if f.deliveryCount(studioCount+" AND state=1") != 1 {
+				t.Fatal("first pass after reconnect missed the delivery")
+			}
+		})
+	}
+}

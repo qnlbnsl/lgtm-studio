@@ -583,12 +583,17 @@ func (p *Part) cancelRun(ctx context.Context, tx *store.Tx, r runRecord, reason 
 	case !r.sent:
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
 	}
-	_, err := p.commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{Action: &linkv1.Command_CancelActionRun{
-		CancelActionRun: &linkv1.CancelActionRun{RunId: r.id},
-	}}, commandLife)
+	err := p.enqueueCancel(ctx, tx, r)
 	if errors.Is(err, link.ErrUnknownMachine) {
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
 	}
+	return err
+}
+
+func (p *Part) enqueueCancel(ctx context.Context, tx *store.Tx, r runRecord) error {
+	_, err := p.commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{Action: &linkv1.Command_CancelActionRun{
+		CancelActionRun: &linkv1.CancelActionRun{RunId: r.id},
+	}}, commandLife)
 	if err != nil {
 		return err
 	}

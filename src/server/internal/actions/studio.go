@@ -185,8 +185,12 @@ func (p *Part) studioPass() *studioPass {
 	return &studioPass{p, make(map[studioSource]*web.RepositoryInventory), 3 * studioBatch}
 }
 
+func (s *studioPass) online(f studioFolder) bool {
+	return s.machines != nil && s.machines.Online(f.Machine)
+}
+
 func (s *studioPass) probe(ctx context.Context, f studioFolder, branch, commit string) *web.RepositoryInventory {
-	if s.remaining == 0 || s.machines == nil || !s.machines.Online(f.Machine) {
+	if s.remaining == 0 || !s.online(f) {
 		return nil
 	}
 	s.remaining--
@@ -281,11 +285,11 @@ func (p *studioPass) deliverStudio(ctx context.Context, d studioDelivery) error 
 	source := studioFolder{d.SourceFolder, d.Machine, d.Checkout}
 	main := p.main(ctx, source, d.Branch)
 	if main == nil {
-		return p.pause(ctx, d)
+		return p.pause(ctx, d, p.online(source))
 	}
 	if !studioevents.Matches(main, d.Setup, d.Event, d.Path, d.Digest) {
 		if mappingPresent(main, d.Setup, d.Event, d.Path) {
-			return p.pause(ctx, d)
+			return p.pause(ctx, d, true)
 		}
 		return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			_, err := tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE id=$1 AND setup_object=$2", d.Subscription, d.Setup)
@@ -314,6 +318,8 @@ func (p *studioPass) deliverStudio(ctx context.Context, d studioDelivery) error 
 	if commit == "" && d.Event == studioevents.ReviewFinished {
 		commit = main.Head
 	}
+	remaining := p.remaining
+	offline := false
 	for _, f := range folders {
 		branch := ""
 		if commit == "" {
@@ -324,6 +330,10 @@ func (p *studioPass) deliverStudio(ctx context.Context, d studioDelivery) error 
 			if branch == "" {
 				branch = d.Branch
 			}
+		}
+		if !p.online(f) {
+			offline = true
+			continue
 		}
 		probe := p.probe(ctx, f, branch, commit)
 		if !validCommit(probe.GetHead()) || (commit != "" && probe.Head != commit) {
@@ -347,13 +357,20 @@ func (p *studioPass) deliverStudio(ctx context.Context, d studioDelivery) error 
 			return err
 		})
 	}
-	return p.pause(ctx, d)
+	return p.pause(ctx, d, !offline || p.remaining < remaining)
 }
 
-func (p *studioPass) pause(ctx context.Context, d studioDelivery) error {
-	delay := time.Second << min(d.Attempts+1, 9)
+// Rotate offline deliveries to the back of the queue without charging
+// an attempt. Failed Git probes still get exponential backoff.
+func (p *studioPass) pause(ctx context.Context, d studioDelivery, attempted bool) error {
+	delay := p.limits.Tick
+	attempts := d.Attempts
+	if attempted {
+		attempts++
+		delay = time.Second << min(attempts, 9)
+	}
 	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE studio_deliveries SET attempts=attempts+1,retry_at=$3 WHERE event_key=$1 AND subscription_id=$2", d.Key, d.Subscription, p.limits.Now().Add(delay).UnixMilli())
+		_, err := tx.Exec(ctx, "UPDATE studio_deliveries SET attempts=$4,retry_at=$3 WHERE event_key=$1 AND subscription_id=$2", d.Key, d.Subscription, p.limits.Now().Add(delay).UnixMilli(), attempts)
 		return err
 	})
 }

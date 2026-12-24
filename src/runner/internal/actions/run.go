@@ -239,14 +239,16 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	r.mu.Lock()
-	if current := r.current; current != nil {
-		r.mu.Unlock()
-		if current.id == id {
+	previous := r.current
+	r.mu.Unlock()
+	if previous != nil {
+		if previous.id == id {
 			return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 		}
-		return fail(reasonOtherRun)
+		if !previous.isCancelled() {
+			return fail(reasonOtherRun)
+		}
 	}
-	r.mu.Unlock()
 	// The native Windows runner has no job sandbox. Reject the request
 	// before probing act or reading a repository on behalf of this run.
 	if runtime.GOOS == "windows" {
@@ -272,11 +274,12 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 		scratch:  filepath.Join(r.runsRoot(), id),
 		worktree: filepath.Join(r.opts.Workspace, worktreesFolder, id),
 		events:   newQueue(),
+		released: make(chan struct{}),
 		keyed:    make(map[string]int),
 		request:  proto.CloneOf(request),
 	}
 	r.mu.Lock()
-	if r.current != nil {
+	if r.current != nil && r.current != previous {
 		r.mu.Unlock()
 		return fail(reasonOtherRun)
 	}
@@ -288,6 +291,11 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 	r.wait.Add(1)
 	go func() {
 		defer r.wait.Done()
+		// A restore can send the next command immediately after Cancel.
+		// Wait here so the link can still accept the old run's final reports.
+		if previous != nil {
+			<-previous.released
+		}
 		current.execute()
 	}()
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
@@ -517,6 +525,7 @@ type run struct {
 	scratch  string
 	worktree string
 	events   *queue
+	released chan struct{}
 	request  *linkv1.RunAction
 
 	mu        sync.Mutex
@@ -590,6 +599,7 @@ func (c *run) execute() {
 	if r.current == c {
 		r.current = nil
 	}
+	close(c.released)
 	r.mu.Unlock()
 	if r.emitOne(c.emit, endedEvent(ended)) {
 		_ = os.Remove(r.recordPath(c.id))

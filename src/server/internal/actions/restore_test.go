@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -80,8 +81,15 @@ func (f *fixture) requireRestored() {
 	f.deliverMerge(merged)
 	f.step(f.part.fireStudio(f.t.Context()))
 	f.step(f.part.dispatch(f.t.Context()))
-	if f.deliveryCount(pendingCount) != 0 || f.deliveryCount("SELECT count(*) FROM action_runs WHERE state<=2") != 0 || f.deliveryCount("SELECT count(*) FROM action_runs WHERE state=5 AND reason<>''") != 3 || len(f.link.sent()) != 0 {
+	if f.deliveryCount(pendingCount) != 0 || f.deliveryCount("SELECT count(*) FROM action_runs WHERE state<=2") != 0 || f.deliveryCount("SELECT count(*) FROM action_runs WHERE state=5 AND reason<>''") != 3 {
 		f.t.Fatal("work from before the restore survived")
+	}
+	sent := f.link.sent()
+	if len(sent) != 1 || sent[0].machineID != desk || sent[0].command.GetCancelActionRun() == nil || f.deliveryCount("SELECT count(*) FROM action_runs WHERE cancel_sent AND state=5") != 1 {
+		f.t.Fatal("expected only a cancellation of the previously sent run", sent)
+	}
+	if f.deliveryCount("SELECT count(*) FROM action_runs WHERE state=7 AND reason='The server database was restored.' AND commit='"+merged+"'") != 1 {
+		f.t.Fatal("discarded pending delivery is missing its restore reason")
 	}
 	f.deliverMerge(headTwo)
 	f.step(f.part.fireStudio(f.t.Context()))
@@ -167,10 +175,17 @@ func TestStudioInPlaceRollback(t *testing.T) {
 	}))
 	state := link.NewState(db, registry, link.NewHub())
 	f.step(f.part.Register(state))
+	// A real admission should also clear any delay already stored
+	// for this machine before the connection went away.
+	f.deliveryExec("UPDATE repository_folders SET machine_id=$1", machine)
+	f.deliveryExec("UPDATE studio_deliveries SET attempts=9,retry_at=$1", f.part.limits.Now().Add(triggerHorizon).UnixMilli())
 	announce := link.RunAnnouncement{ID: desk, FirstEventNumber: 1}
 	_, err = state.BecomeCurrent(t.Context(), machine, "before", "", announce)
 	f.step(err)
 	f.requireWaiting()
+	if f.deliveryCount(pendingCount+" WHERE retry_at=0 AND attempts=0") != 1 {
+		t.Fatal("admission did not wake the pending delivery")
+	}
 	db.Close()
 	backup, err := os.ReadFile(path)
 	f.step(err)
@@ -194,4 +209,49 @@ func TestStudioInPlaceRollback(t *testing.T) {
 	_, err = state.BecomeCurrent(t.Context(), machine, "after", "", announce)
 	f.step(err)
 	f.requireRestored()
+}
+
+func TestStudioSQLiteRemount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "remount.sqlite")
+	open := func() *fixture {
+		db, err := store.OpenSQLite(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return restoreFixture(t, db)
+	}
+	f := open()
+	f.seedBackup()
+	// Simulate the legacy key from a previous mount with a different device number.
+	var id string
+	f.step(f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, "SELECT identity_key FROM action_database").Scan(&id)
+	}))
+	inode := id[strings.LastIndex(id, ":")+1:]
+	f.deliveryExec("UPDATE action_database SET identity_key=$1", "999999999:"+inode)
+	f.db.Close()
+	f = open()
+	defer f.db.Close()
+	f.requireWaiting()
+	if f.deliveryCount("SELECT count(*) FROM action_database WHERE identity_key LIKE '%:%'") != 0 || len(f.link.sent()) != 0 {
+		t.Fatal("restart kept the mount number or sent a cancellation")
+	}
+	f.runOriginal()
+}
+
+func TestStudioRestoreCancelsRunningAction(t *testing.T) {
+	f := newFixture(t)
+	f.step(f.part.ReconcileDatabase(t.Context()))
+	f.list(place{projectID: "p1"})
+	old := f.run("p1", checkYml).GetId()
+	f.step(f.part.dispatch(t.Context()))
+	f.deliveryExec("UPDATE action_runs SET state=2 WHERE id=$1", old)
+	f.deliveryExec("UPDATE action_database SET identity_key='other'")
+	f.step(f.part.ReconcileDatabase(t.Context()))
+	next := f.run("p1", fullPath).GetId()
+	f.step(f.part.dispatch(t.Context()))
+	sent := f.link.sent()
+	if len(sent) != 3 || sent[1].machineID != desk || sent[1].command.GetCancelActionRun().GetRunId() != old || sent[2].command.GetRunAction().GetRunId() != next {
+		t.Fatalf("expected the old run, its cancellation and the new run in order, got %v", sent)
+	}
 }

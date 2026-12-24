@@ -147,3 +147,26 @@ jobs:
 		t.Fatal("workflow changed", err)
 	}
 }
+
+func TestStudioRestoreStopsRunner(t *testing.T) {
+	restFRequireRunner(t)
+	f := newRestFFixture(t, false)
+	slow := f.run(t, &web.RunActionRequest{RepositoryId: f.repositoryID, Path: restFSlow})
+	child := f.waitForProcess(t, slow.Id, "child")
+	shell := f.waitForProcess(t, slow.Id, "shell")
+	// Force the same startup check used after a database replacement.
+	execute(t, openObserver(t, f.server), "UPDATE action_database SET identity_key='restored'")
+	f.server.Restart(t)
+	waitForClient(t, f.page, f.id, web.RunnerState_RUNNER_STATE_ONLINE)
+	f.waitService(t)
+	runs := f.watchRuns(t, &web.WatchActionRunsRequest{RepositoryId: f.repositoryID})
+	next := f.run(t, &web.RunActionRequest{RepositoryId: f.repositoryID, Path: restFCheck})
+	if old := runs.ended(t, slow.Id); old.State != web.RunState_RUN_STATE_CANCELLED || !strings.Contains(old.Reason, "restored") {
+		t.Fatal(old)
+	}
+	if end := runs.ended(t, next.Id); end.State != web.RunState_RUN_STATE_PASSED {
+		t.Fatal(end)
+	}
+	child()
+	shell()
+}
