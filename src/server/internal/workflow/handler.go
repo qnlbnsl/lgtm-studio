@@ -1,8 +1,10 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"strconv"
 	"sync"
 
@@ -280,12 +282,12 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 	w.saves.Lock()
 	defer w.saves.Unlock()
 	var versions []stored
+	var base *stored
 	check := func(ctx context.Context, tx RowsQuerier) (done uint32, next uint32, err error) {
 		if versions, err = readVersions(ctx, tx, k); err != nil {
 			return 0, 0, err
 		}
-		next = 1
-		current := uint32(0)
+		next, base = 1, nil
 		for i, d := range versions {
 			if i == 0 {
 				next = d.version + 1
@@ -293,11 +295,11 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 			if d.saveID == saveID {
 				return d.version, 0, nil
 			}
-			if current == 0 && d.state == stateApproved {
-				current = d.version
+			if base == nil && d.state == stateApproved {
+				base = &versions[i]
 			}
 		}
-		if current != req.Msg.GetBaseVersion() {
+		if baseNumber(base) != req.Msg.GetBaseVersion() {
 			return 0, 0, refuse(connect.CodeAborted, sentenceChanged)
 		}
 		return 0, next, nil
@@ -313,7 +315,7 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 		return connect.NewResponse(&webv1.SaveDefinitionResponse{Version: done}), nil
 	}
 	if k.scope == "repository" {
-		if err := w.writeFiles(ctx, k, profile, body); err != nil {
+		if err := w.writeFiles(ctx, k, base, profile, body); err != nil {
 			return nil, err
 		}
 	}
@@ -332,22 +334,92 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 	return connect.NewResponse(&webv1.SaveDefinitionResponse{Version: saved}), nil
 }
 
-func (w *Workflows) writeFiles(ctx context.Context, k definitionKey, profile *webv1.AgentProfile, body []byte) error {
+// writeFiles writes a repository's definition into its main checkout. It replaces only what the
+// approved version or this save wrote, so a change that a person or an agent made there stays.
+func (w *Workflows) writeFiles(ctx context.Context, k definitionKey, base *stored, profile *webv1.AgentProfile, body []byte) error {
 	files, err := w.filesOf(ctx, k.repositoryID)
 	if err != nil {
 		return err
 	}
-	if k.kind == "workflow" {
-		return files.write(ctx, "workflows/"+k.id+".json", body)
-	}
-	manifest, prompt, err := ProfileFiles(profile)
+	next, err := repositoryFiles(k, profile, body)
 	if err != nil {
 		return err
 	}
-	if err := files.write(ctx, "agents/"+k.id+"/agent.yaml", manifest); err != nil {
-		return err
+	var before []repositoryFile
+	if base != nil {
+		var saved *webv1.AgentProfile
+		if k.kind == "agent" {
+			if saved, err = parseProfile(base.body); err != nil {
+				return err
+			}
+		}
+		if before, err = repositoryFiles(k, saved, base.body); err != nil {
+			return err
+		}
 	}
-	return files.write(ctx, "agents/"+k.id+"/prompt.md", prompt)
+	found := make([][]byte, len(next))
+	known := true
+	for i, file := range next {
+		found[i], err = files.readAt(ctx, "", file.name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		// A save that stopped in between leaves an empty file, or one of the two files.
+		known = known && (len(found[i]) == 0 || bytes.Equal(found[i], file.body) || base != nil && bytes.Equal(found[i], before[i].body))
+	}
+	if !known && !(base != nil && base.sameAs(k, found)) {
+		return refuse(connect.CodeAborted, sentenceFileChanged)
+	}
+	for i, file := range next {
+		if err := files.write(ctx, file.name, file.body, found[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func baseNumber(base *stored) uint32 {
+	if base == nil {
+		return 0
+	}
+	return base.version
+}
+
+type repositoryFile struct {
+	name string
+	body []byte
+}
+
+// repositoryFiles returns the files of a definition under the repository's folder of definitions.
+func repositoryFiles(k definitionKey, profile *webv1.AgentProfile, body []byte) ([]repositoryFile, error) {
+	if k.kind == "workflow" {
+		return []repositoryFile{{"workflows/" + k.id + ".json", body}}, nil
+	}
+	manifest, prompt, err := ProfileFiles(profile)
+	if err != nil {
+		return nil, err
+	}
+	return []repositoryFile{{"agents/" + k.id + "/agent.yaml", manifest}, {"agents/" + k.id + "/prompt.md", prompt}}, nil
+}
+
+// sameAs says whether files that a person wrote say the same as the version.
+func (d stored) sameAs(k definitionKey, found [][]byte) bool {
+	var profile *webv1.AgentProfile
+	var w *webv1.Workflow
+	var err error
+	if k.kind == "workflow" {
+		w, err = Parse(found[0])
+	} else {
+		profile, err = ParseProfileFiles(k.id, found[0], found[1])
+	}
+	if err != nil {
+		return false
+	}
+	_, _, sum, err := content(profile, w)
+	return err == nil && bytes.Equal(sum[:], d.sum)
 }
 
 // filesOf returns the main checkout of a repository on a connected machine. The folder of the

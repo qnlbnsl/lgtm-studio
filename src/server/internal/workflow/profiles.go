@@ -104,7 +104,7 @@ func ProfileProblems(p *webv1.AgentProfile) []string {
 }
 
 func marshalProfile(p *webv1.AgentProfile) ([]byte, error) {
-	return protojson.MarshalOptions{UseProtoNames: true}.Marshal(p)
+	return marshalJSON(p)
 }
 
 func parseProfile(body []byte) (*webv1.AgentProfile, error) {

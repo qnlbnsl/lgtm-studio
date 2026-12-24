@@ -1,0 +1,181 @@
+package linktest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+const scribeManifest = `version: 1
+name: Scribe
+purpose: Writes notes
+tools: [return_result]
+permissions: [repository.read, repository.write, result.return]
+`
+
+const scribeWorkflow = `{"version": 1, "id": "scribe", "name": "Scribe", "agents": [{"id": "main", "profile": "scribe",
+  "folder": "AGENT_FOLDER_OWN", "work": "AGENT_WORK_BUILD", "work_area": "MODEL_WORK_AREA_BACKEND"}],
+  "steps": [{"id": "do", "name": "Do", "agent": "main", "instructions": "Do the work."}]}
+`
+
+func (f *workflowsFixture) writeDefinition(t *testing.T, name, text string) string {
+	t.Helper()
+	path := filepath.Join(f.checkout, ".lgtm", name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func workflowGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@invalid"}, args...)...)
+	cmd.Dir, cmd.Env = dir, fixtureGitEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v %s", args[0], err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (f *workflowsFixture) commit(t *testing.T, subject string) string {
+	t.Helper()
+	workflowGit(t, f.checkout, "add", "--all", ".lgtm")
+	workflowGit(t, f.checkout, "commit", "--quiet", "-m", subject)
+	return workflowGit(t, f.checkout, "rev-parse", "HEAD")
+}
+
+func (f *workflowsFixture) readDefinitions(t *testing.T) *webv1.ReadRepositoryDefinitionsResponse {
+	t.Helper()
+	reply, err := f.flows.ReadRepositoryDefinitions(t.Context(), partThreeBKeyed(&webv1.ReadRepositoryDefinitionsRequest{RepositoryId: f.repositoryID}))
+	if err != nil {
+		t.Fatalf("The definitions of the repository were not read: %v", err)
+	}
+	return reply.Msg
+}
+
+// The files of a repository never activate a definition. The owner approves each committed revision,
+// and a file that nobody committed is no revision. A save from the website writes the repository's
+// files, but never over a change that somebody made there. A global definition writes nothing there.
+func TestWorkflowDefinitionsOfARepository(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.waitChoice(t)
+	f.saveProfile(t, 0, starterProfile("starter", "Work."))
+	if got := workflowGit(t, f.checkout, "status", "--porcelain"); got != "" {
+		t.Fatalf("A global profile changed the repository's checkout: %s", got)
+	}
+
+	f.writeDefinition(t, "agents/scribe/agent.yaml", scribeManifest)
+	prompt := f.writeDefinition(t, "agents/scribe/prompt.md", "Write the first text.\n")
+	f.writeDefinition(t, "workflows/scribe.json", scribeWorkflow)
+	if got := f.readDefinitions(t); len(got.GetProposed()) != 0 {
+		t.Fatalf("Files without a commit were proposed: %v", got)
+	}
+	commit := f.commit(t, "Add a scribe")
+	first := f.readDefinitions(t)
+	if len(first.GetProposed()) != 2 || len(first.GetProblems()) != 0 || first.GetCommit() != commit {
+		t.Fatalf("The commit %s proposes %v.", commit, first)
+	}
+	start := func() error {
+		_, err := f.projects.CreateProject(t.Context(), partThreeBKeyed(&webv1.CreateProjectRequest{RunnerId: f.id, Goal: "Write a note",
+			Harness: "claude", SignInId: &f.claudeAccount, WorkflowId: "scribe", RepositoryId: f.repositoryID}))
+		return err
+	}
+	if err := start(); err == nil {
+		t.Fatal("A workflow that nobody approved started a project.")
+	}
+	ref := func(kind webv1.DefinitionKind) *webv1.DefinitionRef {
+		return &webv1.DefinitionRef{Kind: kind, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, RepositoryId: f.repositoryID, Id: "scribe"}
+	}
+	profile, flow := ref(webv1.DefinitionKind_DEFINITION_KIND_AGENT), ref(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW)
+	f.decide(t, profile, 1, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	f.decide(t, flow, 1, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	project := f.create(t, "scribe", "Write a note", true)
+	if text := f.instructionsOf(t, project.GetLeadAgentId()); !strings.Contains(text, "Write the first text.") {
+		t.Fatal("The agent did not get the prompt of the approved revision.")
+	}
+
+	save := func(base uint32, text string) error {
+		_, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{BaseVersion: base, Ref: profile,
+			Definition: &webv1.SaveDefinitionRequest_Profile{Profile: &webv1.AgentProfile{Id: "scribe", Name: "Scribe", Purpose: "Writes notes", Prompt: text,
+				Tools: []string{"return_result"}, Permissions: []string{"repository.read", "repository.write", "result.return"}}}}))
+		return err
+	}
+	f.writeDefinition(t, "agents/scribe/prompt.md", "A draft of a person.\n")
+	if err := save(1, "Write the text of the website."); connect.CodeOf(err) != connect.CodeAborted {
+		t.Fatalf("The save over a person's draft was answered with %v.", err)
+	}
+	if text, _ := os.ReadFile(prompt); string(text) != "A draft of a person.\n" {
+		t.Fatalf("The save changed the person's draft to %q.", text)
+	}
+	f.commit(t, "Commit the draft")
+	if got := f.readDefinitions(t).GetProposed(); len(got) != 1 || got[0].GetProposed().GetVersion() != 2 {
+		t.Fatalf("The changed prompt proposes %v, want version 2 of the profile alone.", got)
+	}
+	f.decide(t, profile, 2, webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE)
+	if err := save(2, "Write the text of the website."); err != nil {
+		t.Fatalf("The save over the approved revision was refused: %v", err)
+	}
+	if text, _ := os.ReadFile(prompt); string(text) != "Write the text of the website." {
+		t.Fatalf("The save left the file at %q.", text)
+	}
+	if err := save(2, "Another text."); connect.CodeOf(err) != connect.CodeAborted {
+		t.Fatalf("A save over an older version was answered with %v.", err)
+	}
+	if text := f.instructionsOf(t, project.GetLeadAgentId()); !strings.Contains(text, "Write the first text.") {
+		t.Fatal("A later revision reached a run that was open.")
+	}
+}
+
+// The main branch of a project's private folder is the project's own. After the writer's work was
+// merged into it and the runner started again, the next agent sees that work, and main stays.
+func TestWorkflowPrivateFolderKeepsMergedWork(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.saveProfile(t, 0, starterProfile("starter", "Work."))
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "pair", Name: "Pair", Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil), ownPlace("next", "starter", nil)},
+		Steps: []*webv1.WorkflowStep{{Id: "do", Name: "Do", Agent: "main", Instructions: "Do the work."},
+			{Id: "more", Name: "More", Agent: "next", After: []string{"do"}, Instructions: "Do more."}}})
+	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		config.Turns = [][]sprintSevenAction{{{Where: "where"}, sevenWait("go"), returnResult("result", "Done."), sevenWait("end")}}
+		return config
+	}
+	project := f.create(t, "pair", "Write a note", false)
+	first, _ := f.startAgentOf(t, project.GetLeadAgentId())
+	where := f.where(t, first, "where")
+	if err := os.WriteFile(filepath.Join(where.Folder, "note.txt"), []byte("merged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workflowGit(t, where.Folder, "add", "note.txt")
+	workflowGit(t, where.Folder, "commit", "--quiet", "-m", "Write a note")
+	private := filepath.Dir(workflowGit(t, where.Folder, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+	workflowGit(t, private, "merge", "--quiet", "--ff-only", where.Branch)
+	main := workflowGit(t, private, "rev-parse", "main")
+
+	f.run.stop(t)
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the stream of the runner that started again")
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
+	f.release(t, first, "go")
+	run := f.waitRun(t, project.GetProjectId(), "the second agent", func(run *webv1.WorkflowRun) bool { return runStep(run, "more").GetAgentId() != "" })
+	second, _ := f.startAgentOf(t, runStep(run, "more").GetAgentId())
+	next := f.where(t, second, "where")
+	if text, err := os.ReadFile(filepath.Join(next.Folder, "note.txt")); err != nil || string(text) != "merged" {
+		t.Fatalf("The second agent does not see the merged work: %q, %v", text, err)
+	}
+	if got := workflowGit(t, private, "rev-parse", "main"); got != main {
+		t.Fatalf("The main branch moved from %s to %s.", main, got)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -182,11 +184,22 @@ func content(profile *webv1.AgentProfile, w *webv1.Workflow) (body []byte, name 
 
 // Marshal writes a workflow as the JSON of a workflow file.
 func Marshal(w *webv1.Workflow) ([]byte, error) {
-	body, err := protojson.MarshalOptions{Multiline: true, Indent: "  ", UseProtoNames: true}.Marshal(w)
+	return marshalJSON(w)
+}
+
+// marshalJSON writes a message as indented JSON whose bytes depend on the message alone. The output
+// of protojson changes its spaces from one build to the next, and the versions compare by checksum.
+func marshalJSON(m proto.Message) ([]byte, error) {
+	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(m)
 	if err != nil {
 		return nil, err
 	}
-	return append(body, '\n'), nil
+	var out bytes.Buffer
+	if err := json.Indent(&out, body, "", "  "); err != nil {
+		return nil, err
+	}
+	out.WriteByte('\n')
+	return out.Bytes(), nil
 }
 
 // pinnedProfile is a profile with the version that a run or an agent keeps.
@@ -312,6 +325,7 @@ func entryOf(d stored) *webv1.DefinitionEntry {
 const (
 	sentenceInvalidRequest  = "The definition's kind, scope, repository or identifier is not valid."
 	sentenceNotFound        = "The definition or this version of it was not found."
+	sentenceFileChanged     = "The file in the repository's checkout has changes that Studio does not know. Commit them and read the repository's definitions, or undo them."
 	sentenceChanged         = "The definition changed since you opened it. Open it again."
 	sentenceShippedReadOnly = "A shipped definition cannot be changed. Save a global one with the same identifier."
 	sentenceNotProposed     = "The version does not wait for a decision."

@@ -200,10 +200,14 @@ func (m machineFiles) definitions(ctx context.Context, commit string) ([]reposit
 	return list, problems, nil
 }
 
-// readAt returns a file at a commit, or fs.ErrNotExist.
+// readAt returns a file at a commit, or fs.ErrNotExist. Without a commit it reads the checkout's file.
 func (m machineFiles) readAt(ctx context.Context, commit, name string) ([]byte, error) {
 	result, err := m.call(ctx, false, nil, MaxFileBytes+1, func(msg *linkv1.MachineCall) {
-		msg.Kind = &linkv1.MachineCall_ReadFile{ReadFile: &linkv1.ReadFile{Path: m.at(name), Length: MaxFileBytes + 1, Commit: proto.String(commit)}}
+		read := &linkv1.ReadFile{Path: m.at(name), Length: MaxFileBytes + 1}
+		if commit != "" {
+			read.Commit = proto.String(commit)
+		}
+		msg.Kind = &linkv1.MachineCall_ReadFile{ReadFile: read}
 	})
 	if kindOf(err) == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
 		return nil, fs.ErrNotExist
@@ -218,12 +222,12 @@ func (m machineFiles) readAt(ctx context.Context, commit, name string) ([]byte, 
 	if info.GetSize() > MaxFileBytes || len(result.Data) > MaxFileBytes {
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceTooLarge)
 	}
-	return result.Data, nil
+	return append([]byte{}, result.Data...), nil
 }
 
 // write makes the folders of the file, creates the file when it is missing, and replaces its
-// content. The machine writes a file only over the content whose SHA-256 the call names.
-func (m machineFiles) write(ctx context.Context, name string, body []byte) error {
+// content. The machine writes a file only over the content before, which is nil for a missing file.
+func (m machineFiles) write(ctx context.Context, name string, body, before []byte) error {
 	folders := []string{RepositoryFolder}
 	for i, r := range name {
 		if r == '/' {
@@ -238,26 +242,16 @@ func (m machineFiles) write(ctx context.Context, name string, body []byte) error
 			return publicError(err)
 		}
 	}
-	// The SHA-256 of the whole file comes with a read of its first byte.
-	result, err := m.call(ctx, false, nil, 1, func(msg *linkv1.MachineCall) {
-		msg.Kind = &linkv1.MachineCall_ReadFile{ReadFile: &linkv1.ReadFile{Path: m.at(name), Length: 1}}
-	})
-	var base []byte
-	switch {
-	case kindOf(err) == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
+	if before == nil {
 		_, err := m.call(ctx, true, nil, 0, func(msg *linkv1.MachineCall) {
 			msg.Kind = &linkv1.MachineCall_CreateEntry{CreateEntry: &linkv1.CreateEntry{Path: m.at(name), Kind: linkv1.EntryKind_ENTRY_KIND_FILE}}
 		})
 		if err != nil {
 			return publicError(err)
 		}
-		empty := sha256.Sum256(nil)
-		base = empty[:]
-	case err != nil:
-		return publicError(err)
-	default:
-		base = result.Reply.GetReadFile().GetSha256()
 	}
+	sum := sha256.Sum256(before)
+	base := sum[:]
 	written, err := m.call(ctx, true, body, 0, func(msg *linkv1.MachineCall) {
 		msg.Kind = &linkv1.MachineCall_WriteFile{WriteFile: &linkv1.WriteFile{Path: m.at(name), BaseSha256: base, Size: uint64(len(body))}}
 	})
