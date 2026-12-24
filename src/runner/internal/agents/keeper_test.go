@@ -112,6 +112,12 @@ func (f *keeperFixture) open(t *testing.T, run string) (*Runner, context.CancelF
 		cancel()
 		t.Fatal("the runner's runner did not open")
 	}
+	// The runner's work ends before its folder goes. A test that blocks that work ends without it.
+	t.Cleanup(func() {
+		done, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_ = r.Shutdown(done)
+	})
 	f.buffer.mu.Lock()
 	f.buffer.runner = r
 	f.buffer.mu.Unlock()
