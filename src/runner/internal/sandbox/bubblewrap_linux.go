@@ -126,7 +126,9 @@ func BubblewrapCommand(program string, plan *Plan, argv []string) (Command, erro
 	if plan.Dir != "" {
 		args = append(args, "--chdir", plan.Dir)
 	}
-	args = append(args, "--")
+	// Git discovery requires a read-only root. Seal it only after every mount,
+	// including resolver targets outside the usual system directories.
+	args = append(args, "--remount-ro", "/", "--")
 	args = append(args, argv...)
 	return Command{Path: program, Args: args, ExtraFiles: files}, nil
 }

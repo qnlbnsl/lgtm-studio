@@ -70,6 +70,7 @@ func TestBubblewrapCommandWithPrivateNetwork(t *testing.T) {
 		t.Fatalf("BubblewrapCommand: %v", err)
 	}
 	args := cmd.Args[:slices.Index(cmd.Args, "--")]
+	checkRootLast(t, cmd)
 	if !slices.Contains(args, "--unshare-net") {
 		t.Errorf("command line lacks --unshare-net: %v", args)
 	}

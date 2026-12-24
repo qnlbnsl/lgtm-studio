@@ -30,6 +30,8 @@ They also describe how to check that an agent can finish the work it receives.
 
 ## Stabilize Studio after importing its repository
 
+- **[Candidate installation](candidate.md)** (agreed, 2026-12-22). Studio can test a changed checkout in a separate installation while keeping the task.
+
 On 2026-12-18, the owner chose to use Studio to review its own backlog after import.
 Check the [open issues](issues.md) against the development branch.
 Link duplicates and record evidence for verified fixes in the [closed register](issues-closed.md).
