@@ -713,7 +713,7 @@ stack answers every host name over plain HTTP. The server accepts a request
 whose origin names the host that it was sent to, and it sends the
 session cookie without the secure attribute. "Add a machine" there
 gives a join token for that address, and the machine connects there over
-plain HTTP. The previews, the codebase map and the mockups open in frames on
+plain HTTP. The previews and the mockups open in frames on
 the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
 server, so another computer reaches them too. A page over HTTPS keeps its

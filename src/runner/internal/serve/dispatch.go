@@ -92,8 +92,7 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 		_ = c.session.send(reply(s.readOwnSettings(id, own)))
 		return
 	}
-	if !sprintA(machineCall) && machineCall.GetStatMap() == nil &&
-		machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil && machineCall.GetArchitecture() == nil {
+	if !sprintA(machineCall) && machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil && machineCall.GetArchitecture() == nil {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
@@ -555,13 +554,6 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		}
 		shown.Body = string(body)
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_GitShowCommit{GitShowCommit: shown}})
-	case *linkv1.MachineCall_StatMap:
-		stat, err := opened.StatMap()
-		if err != nil {
-			failed(err)
-			return
-		}
-		send(&linkv1.CallReply{Result: &linkv1.CallReply_StatMap{StatMap: stat}})
 	case *linkv1.MachineCall_ResolveObjects:
 		objects, err := opened.ResolveObjects(ctx, kind.ResolveObjects)
 		if err != nil {

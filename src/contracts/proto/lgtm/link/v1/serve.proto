@@ -66,6 +66,9 @@ message ServeReady {}
 
 // MachineCall is one call of the server to the machine.
 message MachineCall {
+  // Field 34 read the codebase map, which the Architecture page replaced.
+  reserved 34;
+  reserved "stat_map";
   // The identifier of the call, a lowercase UUID.
   string call_id = 1;
   // True when the call changes the checkout or the machine.
@@ -122,8 +125,6 @@ message MachineCall {
     GitDiffStat git_diff_stat = 32;
     // Pass one request to a running preview. Sprint G.
     HttpExchange http_exchange = 33;
-    // Read the facts of the codebase map. Sprint G.
-    StatMap stat_map = 34;
     // Resolve paths at a commit to their objects. Sprint H.
     ResolveObjects resolve_objects = 35;
     // Read the facts of one file. Sprint H.
@@ -160,6 +161,9 @@ message MachineCall {
 
 // CallReply heads the result of a call. A reply arm has the number of its call's arm.
 message CallReply {
+  // Field 34 read the codebase map, which the Architecture page replaced.
+  reserved 34;
+  reserved "stat_map";
   // The identifier of the call.
   string call_id = 1;
   // The result. Exactly one is present.
@@ -214,8 +218,6 @@ message CallReply {
     GitDiffStatReply git_diff_stat = 32;
     // The head of the preview's response, which precedes its body.
     HttpResponseHead http_exchange = 33;
-    // The facts of the codebase map.
-    MapStat stat_map = 34;
     // The objects of the paths.
     ResolvedObjects resolve_objects = 35;
     // The facts of the file.
@@ -1099,35 +1101,6 @@ message HttpHeader {
   string name = 1;
   // The header's value.
   string value = 2;
-}
-
-// StatMap reads the facts of the codebase map. Sprint G.
-message StatMap {}
-
-// MapStat holds the facts of the codebase map. Sprint G.
-message MapStat {
-  // True when the map's page exists.
-  bool exists = 1;
-  // The size of the page in bytes.
-  uint64 size = 2;
-  // The time the page last changed.
-  google.protobuf.Timestamp modified_at = 3;
-  // The counts that the map records. Absent when it records none.
-  optional MapCounts counts = 4;
-}
-
-// MapCounts holds the counts that the codebase map records. Sprint G.
-message MapCounts {
-  // The time the map was made.
-  google.protobuf.Timestamp generated_at = 1;
-  // The files of the map.
-  optional uint32 files = 2;
-  // The lines of the map.
-  optional uint32 lines = 3;
-  // The parts of the map.
-  optional uint32 parts = 4;
-  // The links of the map.
-  optional uint32 links = 5;
 }
 
 // ResolveObjects resolves paths at a commit to their objects. Sprint H.

@@ -126,23 +126,13 @@ func TestHttpExchangeCarriesBodiesBothWays(t *testing.T) {
 	}
 }
 
-// A runner without previews answers an exchange unsupported, and StatMap reads the checkout's map.
-func TestStatMapAndAnExchangeWithoutPreviews(t *testing.T) {
+// A runner without previews answers an exchange unsupported.
+func TestAnExchangeWithoutPreviews(t *testing.T) {
 	t.Parallel()
-	stream, worktree := startPreviews(t, nil)
+	stream, _ := startPreviews(t, nil)
 	stream.call(&linkv1.MachineCall{CallId: callID(1), Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: &linkv1.HttpExchange{
 		PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Method: "GET", Target: "/"}}})
 	if refusal := stream.next(t).GetReply().GetError(); refusal.GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
 		t.Fatalf("refusal %v", refusal)
-	}
-	if err := os.MkdirAll(filepath.Join(worktree, "floorplan"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(worktree, "floorplan", "index.html"), []byte("<html></html>"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	stream.call(&linkv1.MachineCall{CallId: callID(2), CheckoutPath: worktree, Kind: &linkv1.MachineCall_StatMap{StatMap: &linkv1.StatMap{}}})
-	if stat := stream.next(t).GetReply().GetStatMap(); !stat.GetExists() || stat.GetSize() != 13 {
-		t.Fatalf("stat %v", stat)
 	}
 }

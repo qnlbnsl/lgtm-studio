@@ -348,7 +348,6 @@ message lgtm.link.v1.MachineCall
   31 read_action_log lgtm.link.v1.ReadActionLog oneof=kind
   32 git_diff_stat lgtm.link.v1.GitDiffStat oneof=kind
   33 http_exchange lgtm.link.v1.HttpExchange oneof=kind
-  34 stat_map lgtm.link.v1.StatMap oneof=kind
   35 resolve_objects lgtm.link.v1.ResolveObjects oneof=kind
   36 stat_file lgtm.link.v1.StatFile oneof=kind
   37 create_entry lgtm.link.v1.CreateEntry oneof=kind
@@ -366,6 +365,8 @@ message lgtm.link.v1.MachineCall
   49 terminal_image lgtm.link.v1.TerminalImage oneof=kind
   50 terminal_view lgtm.link.v1.TerminalView oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
+  reserved 34-34
+  reserved stat_map
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -393,7 +394,6 @@ message lgtm.link.v1.CallReply
   31 read_action_log lgtm.link.v1.FileInfo oneof=result
   32 git_diff_stat lgtm.link.v1.GitDiffStatReply oneof=result
   33 http_exchange lgtm.link.v1.HttpResponseHead oneof=result
-  34 stat_map lgtm.link.v1.MapStat oneof=result
   35 resolve_objects lgtm.link.v1.ResolvedObjects oneof=result
   36 stat_file lgtm.link.v1.FileInfo oneof=result
   37 create_entry lgtm.link.v1.EntryDone oneof=result
@@ -410,6 +410,8 @@ message lgtm.link.v1.CallReply
   49 terminal_image lgtm.link.v1.TerminalImageReply oneof=result
   50 terminal_view lgtm.v1.ReportTerminalViewResponse oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
+  reserved 34-34
+  reserved stat_map
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
@@ -719,18 +721,6 @@ message lgtm.link.v1.HttpResponseHead
 message lgtm.link.v1.HttpHeader
   1 name string
   2 value string
-message lgtm.link.v1.StatMap
-message lgtm.link.v1.MapStat
-  1 exists bool
-  2 size uint64
-  3 modified_at google.protobuf.Timestamp
-  4 counts lgtm.link.v1.MapCounts optional
-message lgtm.link.v1.MapCounts
-  1 generated_at google.protobuf.Timestamp
-  2 files uint32 optional
-  3 lines uint32 optional
-  4 parts uint32 optional
-  5 links uint32 optional
 message lgtm.link.v1.ResolveObjects
   1 commit string
   2 paths string repeated

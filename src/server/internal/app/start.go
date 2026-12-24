@@ -704,9 +704,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	tools.SetTests(testService)
 	projectService.SetMergeTests(testService)
-	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines,
-	// and the codebase map is built by a message to the project's lead. Each shows in a frame on a
-	// display port of its own.
+	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines.
+	// Each shows in a frame on a display port of its own.
 	displays := display.New(display.Options{
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
 		HTTPS:      os.Getenv("LGTM_DISPLAY_HTTPS") == "true",

@@ -52,7 +52,6 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `browser.proto` | `BrowserService` | Sharing one desktop browser tab with a running agent |
 | `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
-| `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
 | `architecture.proto` | `ArchitectureService` | The Architecture page of a repository: the estimate, the analysis job and its progress, the saved graphs, their boards, items, connections, search, paths, corrections, questions to the dedicated agent, and the exports |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
 | `requests.proto` | `RequestService` | The requests that agents wait on, their answers, standing rules, and the permission settings |
@@ -213,7 +212,7 @@ Reports and source requests for the interrupted assignment cannot affect its rep
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.
 - Answer a website on another origin only when that origin is allowed, and allow credentials for it.
 - For a call in `lgtm.v1` that requires a session, return `unauthenticated` when the session is absent.
-- Serve the page of a codebase map as untrusted content. The page is an agent's output.
+- Serve the page of a mockup as untrusted content. The page is an agent's output.
 - Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product.
 
 ## Not here yet

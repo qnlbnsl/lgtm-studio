@@ -115,11 +115,9 @@ type Options struct {
 	// Terminals is the terminals that the owner opens on machines. GetServer lists it when it is
 	// mounted. Stage 2, part 9, sprint C.
 	Terminals lgtmv1connect.TerminalServiceHandler
-	// Previews and Maps are the running products of projects and repositories and their codebase
-	// maps, each shown in a frame on a display port. GetServer lists each when it is mounted.
-	// Stage 2, part 9, sprint G.
+	// Previews are the running products of projects and repositories, each shown in a frame on a
+	// display port. GetServer lists the service when it is mounted. Stage 2, part 9, sprint G.
 	Previews lgtmv1connect.PreviewServiceHandler
-	Maps     lgtmv1connect.MapServiceHandler
 	// Actions runs the action files of projects and repositories. GetServer lists it when it is
 	// mounted. Stage 2, part 9, sprint F.
 	Actions lgtmv1connect.ActionServiceHandler
@@ -359,11 +357,6 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.AgentServiceCompactAgentProcedure:    true,
 	// The change of run mode, the interactive parity design.
 	lgtmv1connect.AgentServiceChangeAgentRunModeProcedure: true,
-
-	lgtmv1connect.MapServiceWatchMapProcedure:   true,
-	lgtmv1connect.MapServiceBuildMapProcedure:   true,
-	lgtmv1connect.MapServiceOpenMapProcedure:    true,
-	lgtmv1connect.MapServiceReleaseMapProcedure: true,
 
 	lgtmv1connect.MockupServiceWatchMockupsProcedure:        true,
 	lgtmv1connect.MockupServiceOpenMockFrameProcedure:       true,
@@ -963,7 +956,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.TerminalServiceRenameTerminalProcedure,
 			lgtmv1connect.TerminalServiceCloseTerminalProcedure)
 	}
-	// Stage 2, part 9, sprint G: previews and codebase maps.
+	// Stage 2, part 9, sprint G: previews.
 	if options.Previews != nil {
 		_, handler := lgtmv1connect.NewPreviewServiceHandler(options.Previews,
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -989,15 +982,6 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ActionServiceReadActionLogProcedure,
 			lgtmv1connect.ActionServiceGetMergeEvidenceProcedure,
 			lgtmv1connect.ActionServiceGetRepositoryFullRunTrendProcedure)
-	}
-	if options.Maps != nil {
-		_, handler := lgtmv1connect.NewMapServiceHandler(options.Maps,
-			protocol, guard, readLimit, redactMalformedWebBody())
-		r.register(transport.WithWriteDeadline(handler),
-			lgtmv1connect.MapServiceWatchMapProcedure,
-			lgtmv1connect.MapServiceBuildMapProcedure,
-			lgtmv1connect.MapServiceOpenMapProcedure,
-			lgtmv1connect.MapServiceReleaseMapProcedure)
 	}
 	if options.Mockups != nil {
 		_, handler := lgtmv1connect.NewMockupServiceHandler(options.Mockups,
@@ -1440,9 +1424,6 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		}
 		if r.web[lgtmv1connect.PreviewServiceWatchPreviewsProcedure] != nil {
 			services = append(services, lgtmv1connect.PreviewServiceName)
-		}
-		if r.web[lgtmv1connect.MapServiceWatchMapProcedure] != nil {
-			services = append(services, lgtmv1connect.MapServiceName)
 		}
 		if r.web[lgtmv1connect.ActionServiceWatchActionRunsProcedure] != nil {
 			services = append(services, lgtmv1connect.ActionServiceName)
