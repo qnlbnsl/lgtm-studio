@@ -280,6 +280,7 @@ message lgtm.link.v1.ReadWorkerResult
 message lgtm.link.v1.StopWorkerRequest
   1 worker_id string
 message lgtm.link.v1.StopWorkerResult
+  140 closing bool
 message lgtm.link.v1.ListWorkersRequest
 message lgtm.link.v1.ListWorkersResult
   1 workers lgtm.link.v1.WorkerSummary repeated

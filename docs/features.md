@@ -2355,24 +2355,34 @@ Explorers, global chats and the Architecture agent have no part in it.
 A chat that changed nothing owes no report.
 
 Studio asks once for the report when a session is about to close.
+An agent files a report only when Studio asks for it, so nothing leaves an agent while recording is off.
 A worker closes when its lead stops it or when its work is done.
 A chat closes when it has been idle for an hour.
 A lead closes when its project is done, or when its team's sprints are done.
+A team that stops because it was idle is asked first, like any other session.
 The session stays open until the agent files a lesson, gives the reason that it has none, or ends the turn without either.
+Studio waits for the answer for five minutes, and then closes the session with that reason.
+A machine that has been away for five minutes is not waited for either.
 A report that the agent filed earlier in the same work counts, so Studio does not ask for it again.
-The same report sent twice by one start is saved once, so a lost reply makes no duplicate.
+The same report sent twice for one stretch of work is saved once, so a lost reply makes no duplicate.
+A later report covers only the work after the earlier one, and an earlier failure stays in the list.
 
-A request that fails is tried at most three times, with a longer pause each time.
+A stopped worker that files its report holds no place of its team, its project or its machine.
+Its lead can start a replacement at once, or hears from Studio when the place is free.
+
 A stopped agent is never asked, and a crash marks the request as interrupted.
 After the agent resumes and closes again, Studio asks again.
 Settings, Session reports lists every session that closed without a report, with its reason.
 While recording is off, Studio asks for nothing, stores nothing and lists nothing new.
+Switching recording off ends every open request at once, and its answer is refused even after recording is on again.
+Work from before recording was switched on needs no report.
 
 ## The tool guide comes from the tools that an agent has
 
 On 2026-12-24, the hand-written tables of tools left the shipped role texts.
 The runner now writes the guide from the definitions that its tool server offers to the same start.
-The guide holds the required steps, and for each tool its purpose and its required arguments.
+The guide holds the required steps, and for each tool its purpose, its rules and its required arguments.
+It names the tool server as the agent's own program offers it, also for Cursor and Antigravity, which use a name of their own.
 It follows the role text in every start and every resume, on every harness and in all four deployment modes.
 Claude Code, Codex and Antigravity keep it in the system prompt, outside the conversation that a compaction shortens.
 Cursor takes no system prompt, so the guide goes before the first message of each program, and again after a compaction that Cursor reports.

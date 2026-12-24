@@ -272,7 +272,8 @@ An agent cannot decide a recommendation or select the review machine.
 
 On 2026-12-24, the development amendment to link revision 4 added `no_lesson` to `submit_session_report`.
 An agent gives either a lesson or the reason that its session has none.
-`ListSessionReports` gained `unfiled`, the sessions that closed without a report, with the reason and whether Studio asks again.
+`ListSessionReports` gained `unfiled`, the sessions that closed without a report, with the reason.
+`StopWorkerResult` gained `closing`, which says that the worker files its closing report before it stops.
 Both additions apply in every deployment mode.
 `AgentStarted` gained `tool_guide`, the guide to the tools that the runner gave to the session.
 `ApproveSessionSuggestion` gained `apply`, and `ListInstructionChanges` and `SaveInstructionChange` read and change the applied text.
