@@ -169,6 +169,19 @@ ORDER BY machine_id, id`, signInID, newerThan, machineID)
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[signInAgent])
 }
 
+// waitingSignInAgents reads the stopped agents whose new start waits for a check of the sign-in.
+func waitingSignInAgents(ctx context.Context, tx *store.Tx, signInID, machineID string) ([]signInAgent, error) {
+	rows, err := tx.Query(ctx, `
+SELECT id, machine_id, coalesce(start_id, ''), state FROM agents
+WHERE sign_in_id = $1 AND state = 'stopped' AND sign_in_renewal = 'stopping' AND NOT holds_folder
+    AND ($2 = '' OR machine_id = $2)
+ORDER BY machine_id, id`, signInID, machineID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[signInAgent])
+}
+
 // lockAgentMachines takes the lock of each machine of the agents, in the order of the machines.
 // It reports the machines that no longer exist.
 func (s *Service) lockAgentMachines(ctx context.Context, tx *store.Tx, agents []signInAgent) (map[string]machines.Machine, error) {
@@ -262,12 +275,32 @@ func (s *Service) SignInSecretChanged(ctx context.Context, tx *store.Tx, signInI
 // A shared secret applies to every machine.
 func (s *Service) MachineSignInSecretChanged(ctx context.Context, tx *store.Tx, signInID, machineID string, revision int64) error {
 	living, err := livingSignInAgents(ctx, tx, signInID, machineID, &revision)
-	if err != nil || len(living) == 0 {
-		return err
-	}
-	locked, err := s.lockAgentMachines(ctx, tx, living)
 	if err != nil {
 		return err
+	}
+	stopped, err := waitingSignInAgents(ctx, tx, signInID, machineID)
+	if err != nil || len(living)+len(stopped) == 0 {
+		return err
+	}
+	locked, err := s.lockAgentMachines(ctx, tx, slices.Concat(living, stopped))
+	if err != nil {
+		return err
+	}
+	// The check that a stopped agent waits for was for an older secret. It waits for a check of
+	// this one instead.
+	for _, agent := range stopped {
+		if _, ok := locked[agent.MachineID]; !ok {
+			continue
+		}
+		waits, err := s.awaitsSignInCheck(ctx, tx, agent.MachineID, agent.ID, true)
+		if err != nil {
+			return err
+		}
+		if !waits {
+			if _, err := s.cancelWaitingRenewal(ctx, tx, agent.ID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED); err != nil {
+				return err
+			}
+		}
 	}
 	for _, agent := range living {
 		if _, err := tx.Exec(ctx, `
@@ -330,17 +363,28 @@ func (s *Service) finishRenewal(ctx context.Context, tx *store.Tx, machineID, ag
 
 // startRenewed starts an agent again whose start ended for a renewal, with the sign-in of rule 45 and
 // without a turn. The thread holds the note THREAD_NOTE_KIND_SIGN_IN_RENEWED with the sign-in's name.
-// The lead of a worker hears nothing, because the worker goes on. An agent whose start waits for a
-// check of its sign-in, or for the machine's start gate, stays stopped with its renewal mark, and
-// resumeMarkedAgents tries again (issue 2577). An agent without a saved conversation, or one whose
-// new start is refused, stays stopped, and the owner resumes it.
+// The lead of a worker hears nothing, because the worker goes on. The new start needs a successful
+// check of the sign-in's current secret on this machine. An agent that waits for that check, or for
+// the machine's start gate, stays stopped with its renewal mark, and startWaitingRenewals tries
+// again (issue 2577). An agent without a saved conversation, or one whose check or new start is
+// refused, stays stopped with a note, and the owner resumes it.
 func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, agentID string, lastTurn int64, mayCheck bool) error {
 	var session *string
 	if err := tx.QueryRow(ctx, "SELECT session_id FROM agents WHERE id = $1", agentID).Scan(&session); err != nil {
 		return err
 	}
 	if session == nil {
-		return s.endRenewal(ctx, tx, agentID, lastTurn)
+		return s.endRenewal(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+	}
+	standing, err := s.signInStanding(ctx, tx, machineID, agentID)
+	if err != nil {
+		return err
+	}
+	if standing.ID != "" && !standing.works() {
+		if waits, err := s.awaitsSignInCheck(ctx, tx, machineID, agentID, mayCheck); err != nil || waits {
+			return err
+		}
+		return s.endRenewal(ctx, tx, agentID, lastTurn, standing.stopNote())
 	}
 	if _, err := tx.Exec(ctx, "SAVEPOINT sign_in_renewal"); err != nil {
 		return err
@@ -361,7 +405,7 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 		if waits, err := s.waitsForSignInCheck(ctx, tx, machineID, agentID, refusal, mayCheck); err != nil || waits {
 			return err
 		}
-		return s.endRenewal(ctx, tx, agentID, lastTurn)
+		return s.endRenewal(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
 	default:
 		return refusal
 	}
@@ -386,8 +430,9 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 }
 
 // endRenewal leaves an agent stopped whose renewal cannot start it again, as after the owner's Stop,
-// and a worker's lead hears of its end.
-func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, lastTurn int64) error {
+// and a worker's lead hears of its end. The note says why, and names the sign-in when that is the
+// reason.
+func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, lastTurn int64, note webv1.ThreadNoteKind) error {
 	if _, err := tx.Exec(ctx, "UPDATE agents SET sign_in_renewal = NULL WHERE id = $1", agentID); err != nil {
 		return err
 	}
@@ -397,7 +442,18 @@ func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, 
 	if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
 		return err
 	}
-	if err := appendLeadNote(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, link.UseFeedRefresh(ctx)); err != nil {
+	var subject *string
+	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED {
+		var signInID *string
+		if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&signInID); err != nil {
+			return err
+		}
+		var err error
+		if subject, err = s.signInSubject(ctx, tx, signInID); err != nil {
+			return err
+		}
+	}
+	if err := appendSubjectNote(ctx, tx, agentID, lastTurn, note, subject, link.UseFeedRefresh(ctx)); err != nil {
 		return err
 	}
 	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: lastTurn, State: "stopped"})
@@ -431,7 +487,7 @@ ORDER BY role <> 'lead', id`, machineID)
 
 // cancelWaitingRenewal ends the renewal of a stopped agent that waits for its new start, so that a
 // stop asked for meanwhile holds. It reports whether the agent waited.
-func (s *Service) cancelWaitingRenewal(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+func (s *Service) cancelWaitingRenewal(ctx context.Context, tx *store.Tx, agentID string, note webv1.ThreadNoteKind) (bool, error) {
 	var lastTurn int64
 	err := tx.QueryRow(ctx, `
 SELECT last_turn FROM agents
@@ -442,7 +498,39 @@ WHERE id = $1 AND state = 'stopped' AND sign_in_renewal = 'stopping' AND NOT hol
 	if err != nil {
 		return false, err
 	}
-	return true, s.endRenewal(ctx, tx, agentID, lastTurn)
+	return true, s.endRenewal(ctx, tx, agentID, lastTurn, note)
+}
+
+// signInStanding is what the machine knows of the secret that an agent's next start receives. It is
+// empty for an agent without a sign-in.
+type signInStanding struct {
+	ID, State string
+	// Replaced reports that the agent's latest start received an older secret.
+	Replaced bool
+}
+
+func (s signInStanding) works() bool { return s.State == "works" }
+
+// stopNote is the reason that a thread shows when the agent cannot start with its sign-in.
+func (s signInStanding) stopNote() webv1.ThreadNoteKind {
+	if s.State == "refused" || s.State == "signed_out" {
+		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGNED_OUT
+	}
+	return webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED
+}
+
+func (s *Service) signInStanding(ctx context.Context, tx *store.Tx, machineID, agentID string) (signInStanding, error) {
+	if s.signIns.Standing == nil {
+		return signInStanding{}, nil
+	}
+	var id string
+	var started int64
+	if err := tx.QueryRow(ctx, "SELECT coalesce(sign_in_id, ''), coalesce(sign_in_revision, 0) FROM agents WHERE id = $1",
+		agentID).Scan(&id, &started); err != nil || id == "" {
+		return signInStanding{}, err
+	}
+	state, revision, err := s.signIns.Standing(ctx, tx, machineID, id)
+	return signInStanding{ID: id, State: state, Replaced: started < revision}, err
 }
 
 // refusedByDescription reports whether a resume was refused for what the machine's last check of the
@@ -462,6 +550,12 @@ func (s *Service) waitsForSignInCheck(ctx context.Context, tx *store.Tx, machine
 	if !refusedByDescription(refusal) {
 		return false, nil
 	}
+	return s.awaitsSignInCheck(ctx, tx, machineID, agentID, mayCheck)
+}
+
+// awaitsSignInCheck reports whether the machine still has to answer a check of the current secret
+// of the agent's sign-in, and asks for one when mayCheck is set and the secret has none.
+func (s *Service) awaitsSignInCheck(ctx context.Context, tx *store.Tx, machineID, agentID string, mayCheck bool) (bool, error) {
 	pending, signInID, err := s.signInCheckPending(ctx, tx, machineID, agentID)
 	if err != nil || pending || signInID == "" || !mayCheck || s.signIns.CheckSecret == nil {
 		return pending, err
@@ -508,11 +602,17 @@ func (s *Service) SettleDescription(ctx context.Context, tx *store.Tx, settlemen
 	if settlement.Command.GetDescribeHarness().GetSignInId() == "" {
 		return nil
 	}
-	ready, err := agentStartsReceived(ctx, tx, settlement.MachineID)
+	return s.startCheckedAgents(ctx, tx, settlement.MachineID)
+}
+
+// startCheckedAgents tries the waiting agents of a machine again and asks for no other check, so an
+// agent keeps waiting only while a check of its sign-in is open.
+func (s *Service) startCheckedAgents(ctx context.Context, tx *store.Tx, machineID string) error {
+	ready, err := agentStartsReceived(ctx, tx, machineID)
 	if err != nil || !ready {
 		return err
 	}
-	return s.startWaitingAgents(ctx, tx, settlement.MachineID, false)
+	return s.startWaitingAgents(ctx, tx, machineID, false)
 }
 
 // signInSubject is the name of a sign-in as the subject of a note, or nil when it has none.
@@ -578,7 +678,11 @@ FROM agents a JOIN sign_ins s ON s.id=a.sign_in_id WHERE a.id=$1 AND a.machine_i
 			return s.renewRegistryAgents(ctx, tx, machineID, id)
 		}
 	} else if launchRevision > 0 {
-		err = s.signIns.Outcome(ctx, tx, machineID, id, outcome == signInStarted, nil)
+		// A start with an older secret says nothing about the secret that replaced it.
+		var standing signInStanding
+		if standing, err = s.signInStanding(ctx, tx, machineID, agentID); err == nil && !standing.Replaced {
+			err = s.signIns.Outcome(ctx, tx, machineID, id, outcome == signInStarted, nil)
+		}
 	}
 	if err != nil || outcome != signInStartRefused {
 		return err

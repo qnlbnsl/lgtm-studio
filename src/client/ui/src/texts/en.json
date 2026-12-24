@@ -2266,6 +2266,7 @@
   "mission.lead_note_text.permission_refused": "The agent's permission request was refused.",
   "mission.lead_note_text.refused": "The agent refused this message.",
   "mission.lead_note_text.project_chat_changes": "Worktree changes observed during a project chat",
+  "mission.lead_note_text.sign_in_not_checked": "Stopped, because its sign-in could not be checked.",
   "mission.lead_note_text.sign_in_removed": "Stopped, because its sign-in was removed.",
   "mission.lead_note_text.signed_out": "The harness is signed out on this machine.",
   "mission.lead_note_text.turn_failed": "The reply errored.",

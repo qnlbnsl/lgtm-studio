@@ -143,6 +143,24 @@ func Revision(ctx context.Context, q machines.Querier, id string) (int64, bool, 
 	return revision, err == nil, err
 }
 
+// standing returns the outcome of a sign-in's current secret on a machine, because every new secret
+// resets the outcome. A registry account counts only for the revision that the machine holds. The
+// revision is the one that a replacement raises, and it is 0 for a sign-in that no longer exists.
+func standing(ctx context.Context, q machines.Querier, machineID, id string) (string, int64, error) {
+	state, revision := "not_checked", int64(0)
+	err := q.QueryRow(ctx, `
+SELECT CASE WHEN m.state = 'works' AND s.registry_id <> '' AND m.session_revision <> s.document_revision THEN 'not_checked'
+            ELSE coalesce(m.state, 'not_checked') END,
+       CASE WHEN s.document_revision = 0 AND NOT s.sync_session AND s.harness = 'antigravity' AND s.kind = 'subscription'
+            THEN coalesce(m.session_revision, 0) ELSE s.revision END
+FROM sign_ins s LEFT JOIN sign_in_machines m ON m.sign_in_id = s.id AND m.machine_id = $1
+WHERE s.id = $2`, machineID, id).Scan(&state, &revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "not_checked", 0, nil
+	}
+	return state, revision, err
+}
+
 // checkSecret asks a machine to check a sign-in whose current secret it has not checked, such as a
 // new token of a sign-in that is not the preferred one there. It reports whether it asked.
 func checkSecret(ctx context.Context, tx *store.Tx, commands agents.CommandLink, machineID, id string) (bool, error) {
@@ -169,7 +187,7 @@ func checkSecret(ctx context.Context, tx *store.Tx, commands agents.CommandLink,
 func AgentHooks(usage agents.SignInUsageFunc) agents.SignInHooks {
 	return agents.SignInHooks{
 		Held: Held, Usable: Usable, Preferred: Preferred, Candidates: Candidates, Name: Name,
-		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, CheckSecret: checkSecret, Usage: usage,
+		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Standing: standing, CheckSecret: checkSecret, Usage: usage,
 	}
 }
 

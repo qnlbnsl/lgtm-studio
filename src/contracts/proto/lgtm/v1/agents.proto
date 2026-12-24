@@ -731,6 +731,9 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_SIGN_IN_REMOVED = 30;
   // A project side chat observed changed paths during its turn. The subject lists them.
   THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES = 31;
+  // The agent stopped because its machine gave no answer to the check of its sign-in, with the
+  // sign-in's name as the subject.
+  THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED = 150;
 }
 
 // WatchHarnessChoicesRequest asks for the choices on every machine.

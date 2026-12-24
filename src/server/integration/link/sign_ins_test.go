@@ -211,7 +211,16 @@ func requireResumed(t *testing.T, m *signInMachine, startID, session string) {
 // of rule 21. An idle third lead takes the new token before its next message.
 func TestSignInRefusedAndRepaired(t *testing.T) {
 	t.Parallel()
-	f := newSignInFixture(t)
+	for name, local := range map[string]bool{"PostgreSQL": false, "SQLite": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			requirePostgres(t)
+			checkSignInRefusedAndRepaired(t, startSignInFixture(t, local))
+		})
+	}
+}
+
+func checkSignInRefusedAndRepaired(t *testing.T, f *signInFixture) {
 	studio := f.addMachine(t, "Studio", false)
 	f.setAccepted(t, signInTokenA)
 	personal := f.addSignIn(t, "Personal", signInTokenA)
@@ -314,7 +323,9 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 		t.Fatal("The repaired lead did not start with the new token.")
 	}
 	f.waitState(t, personal, studio.id, works)
-	f.requireNoSecret(t, signInTokenB, []*signInMachine{studio}, refusedLead, working, idleLead)
+	if f.db != nil {
+		f.requireNoSecret(t, signInTokenB, []*signInMachine{studio}, refusedLead, working, idleLead)
+	}
 }
 
 // A new token of a sign-in that is not the preferred one of the machine is checked there, and the

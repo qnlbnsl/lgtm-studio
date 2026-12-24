@@ -83,6 +83,9 @@ SELECT machine_id FROM agent_stop_intents WHERE command_id IS NULL
 UNION
 SELECT n.machine_id FROM agent_waiting_notices n JOIN agents l ON l.id = n.lead_id
 WHERE l.state IN ('working', 'idle')
+UNION
+SELECT machine_id FROM agents
+WHERE NOT holds_folder AND (resume_mark IS NOT NULL OR state = 'stopped' AND sign_in_renewal = 'stopping')
 UNION`+closingDeadlineMachines+`
 ORDER BY machine_id`, now)
 		if err != nil {
@@ -194,6 +197,10 @@ ORDER BY id`, machineID, checkedAt)
 			return err
 		}
 		if err := s.sweepClosingChanges(ctx, tx, machineID, checkedAt); err != nil {
+			return err
+		}
+		// A check that expired without an answer settles much later, so it ends the wait here.
+		if err := s.startCheckedAgents(ctx, tx, machineID); err != nil {
 			return err
 		}
 		if err := s.watchStalls(ctx, tx, machine, checkedAt, rules); err != nil {

@@ -2715,6 +2715,14 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES = 31;
    */
   PROJECT_CHAT_CHANGES = 31,
+
+  /**
+   * The agent stopped because its machine gave no answer to the check of its sign-in, with the
+   * sign-in's name as the subject.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED = 150;
+   */
+  SIGN_IN_NOT_CHECKED = 150,
 }
 
 /**

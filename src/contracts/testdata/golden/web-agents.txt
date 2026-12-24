@@ -199,6 +199,7 @@ enum lgtm.v1.ThreadNoteKind
   29 THREAD_NOTE_KIND_SETUP_RENEWED
   30 THREAD_NOTE_KIND_SIGN_IN_REMOVED
   31 THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES
+  150 THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED
 message lgtm.v1.WatchHarnessChoicesRequest
 message lgtm.v1.WatchHarnessChoicesResponse
   1 all lgtm.v1.HarnessChoiceList oneof=change

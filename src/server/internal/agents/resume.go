@@ -1095,11 +1095,28 @@ ORDER BY role <> 'lead', id`, machineID)
 		return err
 	}
 	for _, agent := range marked {
+		// A secret that changed after the agent's last start needs its own check first.
+		standing, err := s.signInStanding(ctx, tx, machineID, agent.ID)
+		if err != nil {
+			return err
+		}
+		if standing.Replaced && !standing.works() {
+			waits, err := s.awaitsSignInCheck(ctx, tx, machineID, agent.ID, mayCheck)
+			if err != nil {
+				return err
+			}
+			if !waits {
+				if err := s.refuseAutomaticResume(ctx, tx, agent.ID, errResumeSignedOut); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		// A savepoint keeps a refusal that comes after a write from leaving any part of it.
 		if _, err := tx.Exec(ctx, "SAVEPOINT automatic_resume"); err != nil {
 			return err
 		}
-		_, err := s.resumeLocked(ctx, tx, machineID, agent.ID, resumeRequest{automatic: true, withoutTurn: agent.Mark == "without_turn"})
+		_, err = s.resumeLocked(ctx, tx, machineID, agent.ID, resumeRequest{automatic: true, withoutTurn: agent.Mark == "without_turn"})
 		switch {
 		case err == nil:
 			if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT automatic_resume"); err != nil {

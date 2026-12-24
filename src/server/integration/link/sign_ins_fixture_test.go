@@ -159,6 +159,8 @@ type signInMachine struct {
 	commands map[string]*linkv1.StartAgent
 	failed   bool
 	native   bool
+	// holdChecks, while it is open, keeps each check of a sign-in from reaching the runner.
+	holdChecks chan struct{}
 }
 
 // newSignInFixture starts the server and builds the real runner and the stand-in once.
@@ -291,8 +293,20 @@ func ownerClaudeDigest(t *testing.T, home string) string {
 }
 
 // beforeReply writes the stand-in's configuration of a start before the runner receives it.
-func (m *signInMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse) bool {
+func (m *signInMachine) beforeReply(ctx context.Context, frame *linkv1.OpenResponse) bool {
 	command := frame.GetCommand()
+	if command.GetDescribeHarness().GetSignInId() != "" {
+		m.mu.Lock()
+		hold := m.holdChecks
+		m.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return false
+			}
+		}
+	}
 	start := command.GetStartAgent()
 	if start == nil {
 		return true
@@ -356,6 +370,18 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 		panic("the stand-in configuration cannot be encoded")
 	}
 	return body
+}
+
+// holdSignInChecks keeps every check of a sign-in from the runner until the returned call.
+func (m *signInMachine) holdSignInChecks(t *testing.T) func() {
+	t.Helper()
+	hold := make(chan struct{})
+	m.mu.Lock()
+	m.holdChecks = hold
+	m.mu.Unlock()
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	return release
 }
 
 // writeDescription writes the configuration of the machine's descriptions with the tokens that the
@@ -555,6 +581,15 @@ func (f *signInFixture) addSignIn(t *testing.T, name, token string) string {
 		t.Fatalf("AddSignIn failed (%s: %v).", connect.CodeOf(err), err)
 	}
 	return reply.Msg.GetSignIn().GetId()
+}
+
+// replace gives a Claude Code sign-in a new token.
+func (f *signInFixture) replace(t *testing.T, id, token string) {
+	t.Helper()
+	if _, err := f.signIns.ReplaceSignInSecret(t.Context(), keyed(&webv1.ReplaceSignInSecretRequest{
+		SignInId: id, Secret: &webv1.ReplaceSignInSecretRequest_ClaudeToken{ClaudeToken: token}})); err != nil {
+		t.Fatalf("ReplaceSignInSecret failed (%s: %v).", connect.CodeOf(err), err)
+	}
 }
 
 // signIn returns the sign-in as a new watch shows it.

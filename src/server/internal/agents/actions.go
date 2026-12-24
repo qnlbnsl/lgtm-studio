@@ -323,7 +323,7 @@ func (s *Service) StopAgent(ctx context.Context, req *connect.Request[webv1.Stop
 
 func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	if lead.final() {
-		if waited, err := s.cancelWaitingRenewal(ctx, tx, lead.agentID); err != nil || waited {
+		if waited, err := s.cancelWaitingRenewal(ctx, tx, lead.agentID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED); err != nil || waited {
 			return err
 		}
 		return errActionEnded

@@ -51,6 +51,7 @@ const noteText: Record<ThreadNoteKind, string | undefined> = {
   // The kinds of stage 2 show the neutral sentence until their screens are built.
   [ThreadNoteKind.SIGN_IN_RENEWED]: unknownNote,
   [ThreadNoteKind.SIGN_IN_REMOVED]: t('mission.lead_note_text.sign_in_removed'),
+  [ThreadNoteKind.SIGN_IN_NOT_CHECKED]: t('mission.lead_note_text.sign_in_not_checked'),
   [ThreadNoteKind.PROJECT_CHAT_CHANGES]: t('mission.lead_note_text.project_chat_changes'),
   // The extras of a conversation, stage 2, part 8. A change of choices names its labels, see threadNote.
   [ThreadNoteKind.CHOICES_CHANGED]: t('mission.lead_note_text.choices_changed_without_labels'),
