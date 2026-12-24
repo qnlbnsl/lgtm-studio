@@ -79,13 +79,13 @@ func (c *probeConn) Read(b []byte) (int, error) {
 // probe sends only a fixed, credential-free HEAD to loopback. It never
 // replays a caller's request or tries HTTP after a TLS response.
 func probe(ctx context.Context, port uint32) *endpoint {
-	return probeSite(ctx, port, nil)
+	return probeSite(ctx, net.IPv4(127, 0, 0, 1).String(), port, nil)
 }
 
-func probeSite(ctx context.Context, port uint32, allowed func() bool) *endpoint {
+func probeSite(ctx context.Context, host string, port uint32, allowed func() bool) *endpoint {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	address := net.JoinHostPort("127.0.0.1", strconv.FormatUint(uint64(port), 10))
+	address := net.JoinHostPort(host, strconv.FormatUint(uint64(port), 10))
 	tr := &http.Transport{
 		Proxy:                  nil,
 		MaxResponseHeaderBytes: maxHeadBytes,
@@ -163,7 +163,7 @@ func probeSite(ctx context.Context, port uint32, allowed func() bool) *endpoint 
 	return ep
 }
 
-// Exchange passes one request to a preview that runs, on 127.0.0.1 at the preview's port, and
+// Exchange passes one request to a preview that runs, on loopback at the preview's port, and
 // returns the head of the response and its body. The caller closes the body. Headers that name a
 // hop are removed both ways, and only an explicit WebSocket exchange can switch protocols.
 func (r *Runner) Exchange(ctx context.Context, request *linkv1.HttpExchange, body []byte) (*linkv1.HttpResponseHead, io.ReadCloser, *linkv1.CallError) {

@@ -45,3 +45,47 @@ func TestPreviewGrantEndsWithListener(t *testing.T) {
 		t.Fatal("reattached to a different listener")
 	}
 }
+
+func TestPreviewListenerFamilies(t *testing.T) {
+	for _, tc := range []struct {
+		network string
+		host    net.IP
+	}{
+		{"tcp4", net.IPv4(127, 0, 0, 1)}, {"tcp4", net.IPv4zero}, {"tcp6", net.IPv6loopback}, {"tcp6", net.IPv6unspecified},
+	} {
+		t.Run(tc.host.String(), func(t *testing.T) {
+			l, err := net.ListenTCP(tc.network, &net.TCPAddr{IP: tc.host})
+			if err != nil {
+				t.Fatal(err)
+			}
+			site := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				host, _, _ := net.SplitHostPort(req.RemoteAddr)
+				if !net.ParseIP(host).IsLoopback() {
+					t.Error("nonlocal request")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})}
+			go site.Serve(l)
+			defer site.Close()
+			port := uint32(l.Addr().(*net.TCPAddr).Port)
+			dir := t.TempDir()
+			if err := RegisterSite(dir, previewOne, port); err != nil {
+				t.Fatal(err)
+			}
+			r := newRunner(t, dir)
+			defer r.Shutdown()
+			reports := newReports()
+			if r.Run(&linkv1.RunPreview{PreviewId: previewOne, Port: port, UseRunningSite: true}, reports.emit) != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+				t.Fatal("attach failed")
+			}
+			head, body, refusal := r.Exchange(t.Context(), &linkv1.HttpExchange{PreviewId: previewOne, Method: "GET", Target: "/"}, nil)
+			if refusal != nil {
+				t.Fatal(refusal)
+			}
+			body.Close()
+			if head.Status != http.StatusNoContent {
+				t.Fatal(head.Status)
+			}
+		})
+	}
+}

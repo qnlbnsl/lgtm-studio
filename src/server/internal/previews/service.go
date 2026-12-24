@@ -441,9 +441,18 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 	if s.options.Display == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
 	}
-	frame, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, Owner: id, Handler: s.proxy(id)})
-	if err != nil {
-		return nil, publicError(err)
+	var frame display.Frame
+	if req.Msg.FrameId != "" {
+		var ok bool
+		frame, ok = s.options.Display.RenewPreview(ctx, req.Msg.FrameId, id)
+		if !ok {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("The preview frame has ended."))
+		}
+	} else {
+		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, Owner: id, Handler: s.proxy(id)})
+		if err != nil {
+			return nil, publicError(err)
+		}
 	}
 	return connect.NewResponse(&lgtmv1.OpenPreviewResponse{Frame: &lgtmv1.PreviewFrame{
 		Id: frame.ID, Url: frame.URL, ExpiresAt: timestamppb.New(frame.ExpiresAt),
@@ -451,14 +460,12 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 }
 
 // ReleasePreview ends one frame of a preview. A frame that already ended is not an error.
-func (s *Service) ReleasePreview(_ context.Context, req *connect.Request[lgtmv1.ReleasePreviewRequest]) (*connect.Response[lgtmv1.ReleasePreviewResponse], error) {
+func (s *Service) ReleasePreview(ctx context.Context, req *connect.Request[lgtmv1.ReleasePreviewRequest]) (*connect.Response[lgtmv1.ReleasePreviewResponse], error) {
 	if !validIdentifier(req.Msg.GetId()) {
 		return nil, publicError(errInvalid)
 	}
 	if s.options.Display != nil {
-		if _, ok := s.options.Display.Owner(req.Msg.GetId()); ok {
-			s.options.Display.Release(req.Msg.GetId())
-		}
+		s.options.Display.ReleasePreview(ctx, req.Msg.GetId())
 	}
 	return connect.NewResponse(&lgtmv1.ReleasePreviewResponse{}), nil
 }

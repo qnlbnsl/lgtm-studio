@@ -825,8 +825,10 @@ func (*StopPreviewResponse) Descriptor() ([]byte, []int) {
 }
 
 type OpenPreviewRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// A visible viewer renews its own frame without changing the page address.
+	FrameId       string `protobuf:"bytes,120,opt,name=frame_id,json=frameId,proto3" json:"frame_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -864,6 +866,13 @@ func (*OpenPreviewRequest) Descriptor() ([]byte, []int) {
 func (x *OpenPreviewRequest) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *OpenPreviewRequest) GetFrameId() string {
+	if x != nil {
+		return x.FrameId
 	}
 	return ""
 }
@@ -1276,9 +1285,10 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x14StartPreviewResponse\"$\n" +
 	"\x12StopPreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x15\n" +
-	"\x13StopPreviewResponse\"$\n" +
+	"\x13StopPreviewResponse\"?\n" +
 	"\x12OpenPreviewRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"B\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\bframe_id\x18x \x01(\tR\aframeId\"B\n" +
 	"\x13OpenPreviewResponse\x12+\n" +
 	"\x05frame\x18\x01 \x01(\v2\x15.lgtm.v1.PreviewFrameR\x05frame\"'\n" +
 	"\x15ReleasePreviewRequest\x12\x0e\n" +

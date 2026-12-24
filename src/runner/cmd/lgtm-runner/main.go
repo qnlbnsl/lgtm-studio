@@ -147,8 +147,16 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		if args[0] == "share-preview" {
 			dir, err := config.StateDir(os.Getenv)
 			port, parseErr := strconv.ParseUint(args[2], 10, 16)
-			if err != nil || parseErr != nil || previews.RegisterSite(dir, args[1], uint32(port)) != nil {
-				fmt.Fprintln(stderr, "Could not register this preview and local listener.")
+			if err != nil {
+				fmt.Fprintln(stderr, "The runner state directory is unavailable.")
+				return 1
+			}
+			if parseErr != nil || port == 0 {
+				fmt.Fprintln(stderr, "The port must be between 1 and 65535.")
+				return 1
+			}
+			if err := previews.RegisterSite(dir, args[1], uint32(port)); err != nil {
+				fmt.Fprintln(stderr, err)
 				return 1
 			}
 			fmt.Fprintln(stdout, "Registered this listener for the preview.")

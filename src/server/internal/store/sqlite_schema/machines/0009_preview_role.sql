@@ -39,3 +39,11 @@ DROP TABLE previous_machines;
 CREATE UNIQUE INDEX machines_approved_name ON machines (lower(name)) WHERE approval = 'approved';
 
 CREATE UNIQUE INDEX machines_one_per_token ON machines (token_id);
+
+-- Only an approved runner has a standing that it could already have applied.
+UPDATE machines
+SET runs_previews = true,
+    state_revision = state_revision + CASE WHEN approval = 'approved' THEN 1 ELSE 0 END
+WHERE runs_agents;
+
+UPDATE runner_invitations SET runs_previews = true WHERE state = 'open' AND runs_agents;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1" // RFC 6455 handshake, not a credential.
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -49,6 +50,10 @@ func (s *Service) socket(w http.ResponseWriter, r *http.Request, rec record, tar
 	call, reply, err := hub.Open(ctx, rec.machineID, &linkv1.MachineCall{Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: &linkv1.HttpExchange{
 		PreviewId: rec.id, Method: r.Method, Target: target, Headers: headers, Websocket: true,
 	}}})
+	if errors.Is(err, machinecalls.ErrSocketLimit) || reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY {
+		plain(w, http.StatusTooManyRequests, machinecalls.ErrSocketLimit.Error())
+		return
+	}
 	if err != nil || call == nil {
 		plain(w, http.StatusBadGateway, sentenceUnreachable)
 		return

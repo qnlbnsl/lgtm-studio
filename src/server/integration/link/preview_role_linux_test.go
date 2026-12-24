@@ -60,15 +60,14 @@ func TestPreviewOnlyViteReload(t *testing.T) {
 		}
 	}
 	write("<body>before</body>")
-	loopback := net.IPv4(127, 0, 0, 1).String()
-	cmd := exec.CommandContext(t.Context(), "node", vite, "--host", loopback, "--port", number, "--strictPort")
+	cmd := exec.CommandContext(t.Context(), "node", vite, "--port", number, "--strictPort")
 	cmd.Dir = dir
 	cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	address := net.JoinHostPort(loopback, number)
+	address := net.JoinHostPort("localhost", number)
 	listening := func() bool {
 		conn, err := net.DialTimeout("tcp", address, time.Second)
 		if err != nil {
@@ -83,8 +82,17 @@ func TestPreviewOnlyViteReload(t *testing.T) {
 		restAChange(t, "share site", f.previews.StartPreview, &web.StartPreviewRequest{Id: preview.Id})
 	}
 	start()
-	watch.state(t, 15*time.Second, preview.Id, web.PreviewState_PREVIEW_STATE_FAILED)
+	// The command settlement and the runner's detailed report travel independently.
+	watch.until(t, 15*time.Second, "local registration refusal", func(list []*web.Preview) bool {
+		failed := restGFind(list, preview.Id)
+		return failed != nil && failed.State == web.PreviewState_PREVIEW_STATE_FAILED && strings.Contains(failed.Error, "registration")
+	})
 	helper := buildSprintFiveOutputHelper(t)
+	empty := exec.CommandContext(t.Context(), helper, "share-preview", preview.Id, strconv.Itoa(int(restGFreePort(t))))
+	empty.Env = []string{"LGTM_RUNNER_STATE_DIR=" + opts.StateDir}
+	if output, err := empty.CombinedOutput(); err == nil || !strings.Contains(string(output), "No application is listening") {
+		t.Fatal("the command did not explain the missing listener")
+	}
 	local := func(args ...string) {
 		t.Helper()
 		command := exec.CommandContext(t.Context(), helper, args...)

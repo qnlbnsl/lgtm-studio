@@ -29,15 +29,16 @@ function RoleSwitch({ on, label, onChange, disabled }: { on: boolean; label: str
 
 /** Approval requires at least one role. */
 export function ApprovalRoles({ value, onChange }: { value: RunnerRoles; onChange: (roles: RunnerRoles) => void }) {
+  const [previewChosen, setPreviewChosen] = useState(false);
   if (!tests.rolesOffered()) return null;
   return <span class="ts-roles" role="group" aria-label={tx('tests.roles.roles')}>
-    <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents })} />
+    <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents, runsPreviews: previewChosen ? value.runsPreviews : runsAgents })} />
     <RoleSwitch on={value.runsTests} label={tx('tests.roles.tests')} onChange={(runsTests) => onChange({ ...value, runsTests })} />
-    <RoleSwitch on={value.runsPreviews} label={tx('tests.roles.preview')} onChange={(runsPreviews) => onChange({ ...value, runsPreviews })} />
+    <RoleSwitch on={value.runsPreviews} label={tx('tests.roles.preview')} onChange={(runsPreviews) => { setPreviewChosen(true); onChange({ ...value, runsPreviews }); }} />
   </span>;
 }
-/** Sharing on another computer requires an explicit choice. */
-export const DEFAULT_ROLES: RunnerRoles = { runsAgents: true, runsTests: true, runsPreviews: false };
+/** Preview follows Agents until the owner chooses it independently. */
+export const DEFAULT_ROLES: RunnerRoles = { runsAgents: true, runsTests: true, runsPreviews: true };
 /** True when an approval may be sent with these roles. */
 export const rolesChosen = (roles: RunnerRoles): boolean => !tests.rolesOffered() || roles.runsAgents || roles.runsTests || roles.runsPreviews;
 

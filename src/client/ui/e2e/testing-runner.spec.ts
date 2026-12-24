@@ -193,17 +193,21 @@ testingTest('a machine joins for tests only, and a runner shows its processor ty
   await expect(agentsSwitch).toHaveAttribute('aria-checked', 'true');
   await expect(testsSwitch).toHaveAttribute('aria-checked', 'true');
   const previewSwitch = waiting.getByRole('switch', { name: 'Preview', ...exact });
-  await expect(previewSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(previewSwitch).toHaveAttribute('aria-checked', 'true');
   await agentsSwitch.click();
+  await expect(previewSwitch).toHaveAttribute('aria-checked', 'false');
   await testsSwitch.click();
   await expect(waiting.getByRole('button', { name: 'Approve as Build-box', ...exact })).toBeDisabled();
   await previewSwitch.click();
   await expect(waiting.getByRole('button', { name: 'Approve as Build-box', ...exact })).toBeEnabled();
   await previewSwitch.click();
+  await agentsSwitch.click();
+  await expect(previewSwitch).toHaveAttribute('aria-checked', 'false');
+  await agentsSwitch.click();
   await testsSwitch.click();
   await waiting.getByRole('button', { name: 'Approve as Build-box', ...exact }).click();
   const approval = await recorded(rig.calls.approve, 0, 'ApproveRunner reached the server.');
-  expect(approval).toMatchObject({ id: joiner.id, name: 'Build-box', runsAgents: false, runsTests: true });
+  expect(approval).toMatchObject({ id: joiner.id, name: 'Build-box', runsAgents: false, runsTests: true, runsPreviews: false });
 
   // A runner's row says what it is. A machine for agents only says nothing of tests.
   const runnerRow = page.getByRole('row').filter({ hasText: 'Test runner' }).first();

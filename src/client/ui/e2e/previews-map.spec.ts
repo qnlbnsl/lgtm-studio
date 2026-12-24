@@ -102,6 +102,7 @@ function fixture(display: Display) {
     display.keys.add(key);
     return { id: `frame-${state.frames}`, url: `${display.origin}${path}?lgtm_frame=${key}`, expiresAt: timestampFromMs(Date.now() + 600_000) };
   };
+  const previewsByFrame = new Map<string, ReturnType<typeof frame>>();
   async function* watch<T>(signal: AbortSignal, read: () => T) {
     let wake = () => {};
     const listener = () => wake();
@@ -203,8 +204,11 @@ function fixture(display: Display) {
         return {};
       },
       openPreview: (request, context) => {
-        record('openPreview', context, { id: request.id });
-        return { frame: frame('/') };
+        record('openPreview', context, { id: request.id, frameId: request.frameId });
+        if (request.frameId) return { frame: previewsByFrame.get(request.frameId) };
+        const opened = frame('/');
+        previewsByFrame.set(opened.id, opened);
+        return { frame: opened };
       },
       releasePreview: (request, context) => { record('releasePreview', context, { id: request.id }); return {}; },
     });
@@ -325,6 +329,9 @@ designTest('a site that is already running saves without a launch command', asyn
   await expect(page.locator('.bw-none code')).toHaveText(/lgtm-runner share-preview pv-\d+-new 6007/);
   await page.getByRole('button', { name: 'Share site', ...exact }).click();
   await expect.poll(() => site.server.callsOf('startPreview').length).toBe(1);
+  const error = 'This site has no local registration on the runner.';
+  site.server.setPreview(String(site.server.callsOf('startPreview')[0]!.body.id), { state: PreviewState.FAILED, error });
+  await expect(page.getByText(error, exact)).toBeVisible();
 });
 
 designTest('Settings → Previews adds, changes and removes previews with request keys, and refuses a duplicate name', async ({ page, site }) => {
@@ -409,6 +416,11 @@ designTest('Previews starts a preview, shows it in a frame with its scripts, rel
   await expect(inside.getByRole('heading', { name: 'Product page', ...exact })).toBeVisible();
   await expect(inside.getByText('The script ran.', exact)).toBeVisible();
   const first = await frame.getAttribute('src');
+  // A visible page renews its existing address even when the product has no socket.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => site.server.callsOf('openPreview').at(-1)?.body.frameId).toMatch(/^frame-/);
+  await expect(frame).toHaveAttribute('src', first!);
+  expect(site.server.callsOf('releasePreview')).toEqual([]);
   // Reload opens a new address and gives the first one back.
   await page.getByRole('button', { name: 'Reload', ...exact }).click();
   await expect(frame).not.toHaveAttribute('src', first!);

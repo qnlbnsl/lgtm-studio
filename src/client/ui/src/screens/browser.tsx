@@ -3,7 +3,7 @@
 // pages on, so the owner sees the product from any device. The page comes through the contract
 // only; see src/contracts/proto/lgtm/v1/preview.proto.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { CallOptions } from '@connectrpc/connect';
+import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { PreviewService } from '@lgtm/api/preview';
 import { Icon, cx, href, store, swap, uid } from '../lib';
 import * as act from '../actions';
@@ -117,7 +117,25 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
       if (closed || !current()) void server.releasePreview(scope, f.id);
       else { opened = f; setFrame(f); }
     }, (e) => { if (!closed && current()) setError(server.reason(e)); });
-    return () => { closed = true; if (opened) void server.releasePreview(scope, opened.id); };
+    // A quiet page may have no socket. Renew it while visible, and recover
+    // a frame that expired while the browser was asleep.
+    let renewing = false;
+    const renew = async () => {
+      if (closed || !opened || renewing || !current() || document.visibilityState !== 'visible') return;
+      renewing = true;
+      try { await server.openPreview(scope, running, opened.id); }
+      catch (e) {
+        if (!closed && current() && ConnectError.from(e).code === Code.NotFound) setTurn((n) => n + 1);
+      } finally { renewing = false; }
+    };
+    const timer = window.setInterval(renew, 120_000);
+    document.addEventListener('visibilitychange', renew);
+    return () => {
+      closed = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', renew);
+      if (opened) void server.releasePreview(scope, opened.id);
+    };
   }, [running, turn]);
 
   // A phone or a tablet is drawn at its own size, and made smaller when the pane is smaller.

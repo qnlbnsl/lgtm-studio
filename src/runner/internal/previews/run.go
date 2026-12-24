@@ -277,8 +277,8 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	if p.external {
-		if !r.attach(ctx, p, emit, canStart) {
-			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, "The local site is unavailable or unregistered.")
+		if err := r.attach(ctx, p, emit, canStart); err != nil {
+			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, err.Error())
 		}
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 	}

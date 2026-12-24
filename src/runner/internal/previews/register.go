@@ -6,10 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
+
+type listener struct{ host, id string }
 
 var siteID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[a-f0-9]{4}-[a-f0-9]{12}$")
 
@@ -19,11 +23,14 @@ func RegisterSite(dir, id string, port uint32) error {
 	if !siteID.MatchString(id) || port < 1 || port > 65535 {
 		return errors.New("invalid preview")
 	}
-	identity := listenerID(port)
-	if identity == "" {
-		return errors.New("no private loopback listener")
+	site, err := localListener(port)
+	if err != nil {
+		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "site-"+id), []byte(identity), 0600)
+	if err := os.WriteFile(filepath.Join(dir, "site-"+id), []byte(site.id), 0600); err != nil {
+		return errors.New("The runner state directory is missing or not writable.")
+	}
+	return nil
 }
 
 // UnregisterSite withdraws the local grant. A live share observes removal
@@ -39,28 +46,45 @@ func UnregisterSite(dir, id string) error {
 	return err
 }
 
-func (r *Runner) attach(ctx context.Context, p *preview, emit Emit, canStart func() bool) bool {
+func (r *Runner) attach(ctx context.Context, p *preview, emit Emit, canStart func() bool) error {
 	if !siteID.MatchString(p.id) {
-		return false
+		return errors.New("The preview identifier is invalid.")
 	}
 	file := filepath.Join(r.opts.StateDir, "site-"+p.id)
 	grant, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("This site has no local registration on the runner.")
+	}
 	if err != nil || len(grant) == 0 {
-		return false
+		return errors.New("The runner could not read the site registration.")
+	}
+	if !strings.HasPrefix(string(grant), strconv.Itoa(int(p.port))+" ") {
+		return errors.New("The registration is for a different port.")
+	}
+	site, err := localListener(p.port)
+	if err != nil {
+		return err
+	}
+	if site.id != string(grant) {
+		return errors.New("The listening application has changed since registration.")
 	}
 	current := func() bool {
 		data, err := os.ReadFile(file)
-		return err == nil && string(data) == string(grant) && listenerID(p.port) == string(grant)
+		if err != nil || string(data) != site.id {
+			return false
+		}
+		active, err := localListener(p.port)
+		return err == nil && active == site
 	}
-	ep := probeSite(ctx, p.port, current)
+	ep := probeSite(ctx, site.host, p.port, current)
 	if ep == nil {
-		return false
+		return errors.New("The registered site did not answer the local web request.")
 	}
 	r.mu.Lock()
 	if ctx.Err() != nil || !canStart() {
 		r.mu.Unlock()
 		ep.transport.CloseIdleConnections()
-		return false
+		return errors.New("Sharing was canceled.")
 	}
 	ep.stopped, ep.exited = p.stopped, p.exited
 	p.endpoint, p.cancelStart = ep, nil
@@ -71,7 +95,7 @@ func (r *Runner) attach(ctx context.Context, p *preview, emit Emit, canStart fun
 	// A zero group records the share for restart recovery without taking ownership of the app.
 	if err := r.remember(p.processRecord); err != nil {
 		ep.transport.CloseIdleConnections()
-		return false
+		return errors.New("The runner could not save the active share.")
 	}
 	r.wait.Go(func() {
 		defer ep.transport.CloseIdleConnections()
@@ -96,5 +120,5 @@ func (r *Runner) attach(ctx context.Context, p *preview, emit Emit, canStart fun
 			return
 		}
 	})
-	return true
+	return nil
 }

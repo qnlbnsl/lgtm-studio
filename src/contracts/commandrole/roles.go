@@ -3,6 +3,9 @@ package commandrole
 
 import linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 
+// MaxPreviewSockets leaves most of the 64 service calls available to other work.
+const MaxPreviewSockets = 16
+
 // Allowed checks a validated command. All roles need standing updates, restarts
 // and scans. Cleanup remains available after the relevant role is removed.
 // Only test jobs may run on a dedicated test machine. Packing their

@@ -315,7 +315,7 @@ function useHostApproval(s: State, personal: boolean): { host: JoiningRunner | u
       setErrors((e) => ({ ...e, [host.id]: t('service.pair_machine.a_machine_already_has_that_name') }));
       return;
     }
-    approveRunner(scope, host.id, name, { ...DEFAULT_ROLES, runsPreviews: true }).catch((e: unknown) => {
+    approveRunner(scope, host.id, name, DEFAULT_ROLES).catch((e: unknown) => {
       if (scope.isCurrent()) setErrors((all) => ({ ...all, [host.id]: reason(e) }));
     });
   }, [host?.id]);

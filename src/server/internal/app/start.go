@@ -709,6 +709,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// and the codebase map is built by a message to the project's lead. Each shows in a frame on a
 	// display port of its own.
 	displays := display.New(display.Options{
+		Sessions: sessions, Follower: follower,
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
 		HTTPS:      os.Getenv("LGTM_DISPLAY_HTTPS") == "true",
 		PlainPorts: cfg.PlainDisplayPorts, PageOrigin: api.PlainPageOrigin, LoopbackPageOrigin: api.LoopbackPageOrigin,
@@ -722,6 +723,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return address, err
 		},
 	})
+	sessions.EndFrames = displays.EndSession
 	st.workers.Go(func() { displays.Run(st.life) })
 	machineHeld := func(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
 		machine, err := registry.Lock(ctx, tx, machineID)

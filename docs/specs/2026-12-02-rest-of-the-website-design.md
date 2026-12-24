@@ -485,16 +485,18 @@ These facts were read in the code at `1d6ac963`.
 - **The key is the frame's only pass.** The first request that carries the key sets a cookie of that port, and later requests must carry the cookie. Any other request gets 404.
 - **A frame never carries the owner's session.** The display listener removes the website's session cookie from every request, and refuses a response that sets a cookie of that name.
 - **A map frame and a mockup frame** end 10 minutes after they open. A page that is open keeps working. They are sandboxed with `allow-scripts allow-popups`, and their Content Security Policy blocks background requests, peer connections and form submissions.
-- **A preview frame** ends 10 minutes after its last request, when the preview stops, or when the page releases it. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
+- **A preview frame** ends when the preview stops or the page releases it. An open socket keeps the frame alive. The visible Previews screen renews its frame every two minutes through `OpenPreview` with the frame identifier. A frame without a socket expires after ten minutes without a request or renewal. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
 
 ### Previews
 
 - **The server stores the previews of a project.** Each name is unique in that project and takes 1 to 64 bytes. A port ranges from 1 to 65,535.
-- **Preview is an independent role in all four deployment modes.** As of 2026-12-24, the runner can share an existing website without agent permissions, credentials or a harness. The runner account registers the exact Linux loopback listener for the preview. A new listener on that port needs a new registration.
+- **Preview is an independent role in all four deployment modes.** As of 2026-12-24, the runner can share an existing website without agent permissions, credentials or a harness. The runner account registers one Linux listening socket for the preview. The site can listen on loopback or all interfaces using Internet Protocol version 4 or 6. The runner always connects over loopback. A new listener on that port needs a new registration.
 - **A managed launch also requires Agents.** The runner starts a command of 1 to 1,024 bytes in a checked worktree or repository checkout. It supplies the port and a base environment without the agent settings.
 - **Stop ends the share.** The runner ends a managed process group. An independently started site keeps running. Removing Preview ends the machine's shares and closes its frames.
 - **The server relays Hypertext Transfer Protocol (HTTP) requests.** A request body holds at most 8 mebibytes. A response holds at most 64 mebibytes. The runner resolves the preview identifier to the local endpoint. The server strips Studio cookies.
 - **Hot reload uses the frame's WebSocket connection.** The upgrade requires the frame cookie and its exact origin. The same byte limits apply in each direction over the socket's lifetime. The relay limits queued chunks with credits. Release, expiry and loss of authority close the connection.
+- **Socket limits leave room for other calls.** Each frame can hold four sockets. A machine can hold sixteen across all frames. Only the new upgrade gets a refusal when either limit is reached.
+- **A viewer’s session bounds the lifetime of its frames.** As of 2026-12-24, signing out or reaching the session expiry closes the pages and sockets of that session in every deployment mode. Changing the password closes the frames of every invalidated session.
 
 ### The architecture map
 

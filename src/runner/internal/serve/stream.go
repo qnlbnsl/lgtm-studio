@@ -218,7 +218,16 @@ func (s *session) start(machineCall *linkv1.MachineCall) {
 		s.mu.Unlock()
 		return
 	}
-	if len(s.calls) >= maxOpenCalls {
+	socket := machineCall.GetHttpExchange().GetWebsocket()
+	sockets := 0
+	if socket {
+		for _, other := range s.calls {
+			if other.socket {
+				sockets++
+			}
+		}
+	}
+	if len(s.calls) >= maxOpenCalls || sockets >= commandrole.MaxPreviewSockets {
 		s.mu.Unlock()
 		_ = s.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY, detailBusy))
 		return
@@ -226,7 +235,7 @@ func (s *session) start(machineCall *linkv1.MachineCall) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	c := &call{
 		id: id, session: s, ctx: ctx, cancel: cancel, window: creditWindow,
-		socket:   machineCall.GetHttpExchange().GetWebsocket(),
+		socket:   socket,
 		credited: make(chan struct{}, 1), input: make(chan *linkv1.CallBytes, 2*creditWindow), inputEnd: make(chan *linkv1.CallEnd, 1),
 	}
 	s.calls[id] = c

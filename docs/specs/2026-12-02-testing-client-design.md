@@ -95,7 +95,7 @@ These facts were read in the code at `9382fde9`.
 ### A role of the existing client
 
 1. The testing client is the existing program `lgtm-client` with the role "Tests". A machine joins with the same token and is approved on the same page.
-2. As of 2026-12-24, the machine roles are Agents, Tests and Preview. The approval dialog selects Agents and Tests by default. The owner can change the roles on Machines or Tests. At least one role stays on. The same checks apply in all four deployment modes.
+2. As of 2026-12-24, the machine roles are Agents, Tests and Preview. The approval dialog selects all three roles by default. The owner can change the roles on Machines or Tests. At least one role stays on. The same checks apply in all four deployment modes.
 3. The server refuses to turn "Agents" off while the machine holds a repository or a running agent, with `failed_precondition`.
 4. The roles reach the machine in its standing (`MachineState`), under the existing rules of revisions. A change of roles raises the revision.
 5. A machine without the role "Agents" does not scan for harnesses. It answers every agent and folder command, and `DescribeHarness`, with `COMMAND_OUTCOME_UNSUPPORTED`. `ScanHarnesses` scans only its test tools there. The server sends it no agent or folder command, offers it for no repository, and gives it no sign-in of part 6.
@@ -359,7 +359,7 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 
 1. **The testing client is the test runner of the features list.** Detail.
 2. **A role, not a program of its own,** the role "Tests" of `lgtm-client`. Detail.
-3. **The approval dialog selects Agents and Tests by default.** Preview requires a separate choice.
+3. **The approval dialog selects all three roles by default.** Preview follows Agents until the owner changes Preview explicitly. The upgrade gives Preview to existing agent runners and open invitations that include Agents. An approved machine gets a new state revision so that a connected runner applies the change.
 4. **The source is an archive of a Git tree, kept in PostgreSQL for 48 hours.** Detail.
 5. **A run uses the approved definition,** and an agent's change to `.lgtm/tests.json` is a proposal. Detail.
 6. **A suite's budget is a test time, with no default,** and a test's budget is 20 seconds. Detail. Owner, 2026-12-02: the first full run proposes a suite budget, which applies only after "Accept".

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
@@ -144,6 +145,22 @@ func TestStatMapAndAnExchangeWithoutPreviews(t *testing.T) {
 	stream.call(&linkv1.MachineCall{CallId: callID(2), CheckoutPath: worktree, Kind: &linkv1.MachineCall_StatMap{StatMap: &linkv1.StatMap{}}})
 	if stat := stream.next(t).GetReply().GetStatMap(); !stat.GetExists() || stat.GetSize() != 13 {
 		t.Fatalf("stat %v", stat)
+	}
+}
+
+// The runner reserves call capacity even if the server misses its own check.
+func TestPreviewSocketAdmission(t *testing.T) {
+	t.Parallel()
+	stream := newFakeStream()
+	s := &session{stream: stream, calls: make(map[string]*call)}
+	for n := range commandrole.MaxPreviewSockets {
+		s.calls[callID(n)] = &call{socket: true}
+	}
+	id := callID(commandrole.MaxPreviewSockets)
+	s.start(&linkv1.MachineCall{CallId: id, Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: &linkv1.HttpExchange{PreviewId: "preview", Websocket: true}}})
+	reply := stream.next(t).GetReply()
+	if reply.GetCallId() != id || reply.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY || s.calls[id] != nil {
+		t.Fatal("runner admitted another socket at the machine limit")
 	}
 }
 

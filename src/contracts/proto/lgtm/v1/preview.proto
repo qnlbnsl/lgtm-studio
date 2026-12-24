@@ -147,6 +147,8 @@ message StopPreviewResponse {}
 
 message OpenPreviewRequest {
   string id = 1;
+  // A visible viewer renews its own frame without changing the page address.
+  string frame_id = 120;
 }
 
 message OpenPreviewResponse {

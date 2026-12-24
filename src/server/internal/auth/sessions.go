@@ -21,6 +21,9 @@ type Verifier [32]byte
 
 // Sessions issues, checks and revokes web sessions.
 type Sessions struct {
+	// EndFrames is installed before serving. It closes a departing session's
+	// display ports synchronously after commit, without calling back into auth.
+	EndFrames      func(Verifier)
 	store          *store.Store
 	password       Password
 	issueSlot      chan struct{}
@@ -208,10 +211,13 @@ func (s *Sessions) StreamPermit(ctx context.Context, verifier Verifier) (watch.P
 		permit, err = s.readPermit(ctx, tx, verifier)
 		return err
 	})
-	return permit, err
+	if err != nil {
+		return nil, err
+	}
+	return permit, nil
 }
 
-func (s *Sessions) readPermit(ctx context.Context, tx *store.ReadTx, verifier Verifier) (watch.Permit, error) {
+func (s *Sessions) readPermit(ctx context.Context, tx *store.ReadTx, verifier Verifier) (*framePermit, error) {
 	// The local clock is read before the database samples its own, so the permit never outlives the session.
 	checked := time.Now()
 	row, sample, err := s.lookupLiveSessionAt(ctx, tx, verifier)
@@ -275,6 +281,9 @@ func (s *Sessions) endLocked(verifiers ...Verifier) {
 	}
 	for _, verifier := range verifiers {
 		s.ended[verifier] = now.Add(SessionMaxAgeSeconds*time.Second + sessionFutureAllowance)
+		if s.EndFrames != nil {
+			s.EndFrames(verifier)
+		}
 	}
 }
 
@@ -460,4 +469,47 @@ func (s *Sessions) cachedVerifiers() []Verifier {
 		verifiers[i] = row.verifier
 	}
 	return verifiers
+}
+
+// WatchFrame binds an independent display port to a verified session.
+// Subscribe before checking the snapshot so reconciliation by another server
+// cannot fall between the check and the subscription. Fail closed on feed loss.
+func (s *Sessions) WatchFrame(ctx, life context.Context, feed *store.Follower, verifier Verifier, end func()) error {
+	sub, err := feed.Subscribe(life)
+	if err != nil {
+		return err
+	}
+	var permit *framePermit
+	head, err := s.store.Snapshot(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		permit, err = s.readPermit(ctx, tx, verifier)
+		return err
+	})
+	if err == nil {
+		err = permit.Admit()
+	}
+	if err == nil {
+		err = sub.Start(head)
+	}
+	if err != nil {
+		sub.Close()
+		return err
+	}
+	key := sessionFeedKey(verifier)
+	expiry := time.AfterFunc(time.Until(permit.expires), end)
+	go func() {
+		defer expiry.Stop()
+		defer sub.Close()
+		defer end()
+		for {
+			row, err := sub.Next()
+			if err != nil || row.Topic == "web_sessions" && row.Key == key && row.Change == store.Removed {
+				return
+			}
+			if sub.Ack(row.Position) != nil {
+				return
+			}
+		}
+	}()
+	return nil
 }

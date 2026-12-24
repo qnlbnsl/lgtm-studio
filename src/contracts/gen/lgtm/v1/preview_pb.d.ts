@@ -323,6 +323,13 @@ export declare type OpenPreviewRequest = Message<"lgtm.v1.OpenPreviewRequest"> &
    * @generated from field: string id = 1;
    */
   id: string;
+
+  /**
+   * A visible viewer renews its own frame without changing the page address.
+   *
+   * @generated from field: string frame_id = 120;
+   */
+  frameId: string;
 };
 
 /**

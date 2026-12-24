@@ -22,6 +22,8 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -32,7 +34,7 @@ const (
 	// KindPage is a page of an agent, such as the codebase map or a mockup. It ends a fixed time
 	// after it opens. A page that is open keeps working, because it needs no further request.
 	KindPage Kind = iota + 1
-	// KindPreview is a running product. It ends a time after its last request.
+	// KindPreview is a running product. An open socket or a renewal keeps it alive.
 	KindPreview
 )
 
@@ -42,7 +44,7 @@ const (
 	MaxFrames = 20
 	// defaultPageLife is how long a page frame lives after it opens.
 	defaultPageLife = 10 * time.Minute
-	// defaultPreviewIdle is how long a preview frame lives after its last request.
+	// defaultPreviewIdle limits an inactive frame after its last request or socket.
 	defaultPreviewIdle = 10 * time.Minute
 	// defaultSweep is how often the listener ends frames whose time is up.
 	defaultSweep = 15 * time.Second
@@ -60,6 +62,8 @@ var keyEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // Options configure the listener. A zero duration means the production value.
 type Options struct {
+	Sessions *auth.Sessions
+	Follower *store.Follower
 	// Ports are the display ports, from LGTM_DISPLAY_PORTS. A port 0 takes a free port of the
 	// system, for tests. At most MaxFrames are used.
 	Ports []int
@@ -90,7 +94,9 @@ type Options struct {
 
 // Spec is what a new frame shows.
 type Spec struct {
-	Kind Kind
+	// Internal is reserved for the server-owned review browser.
+	Internal bool
+	Kind     Kind
 	// Owner is what the frame shows, such as a preview's identifier. EndOwner ends every frame of
 	// one owner.
 	Owner string
@@ -124,13 +130,15 @@ type Listener struct {
 
 // frame is one open frame on its own port.
 type frame struct {
-	id, key, owner string
-	origin         string
-	cancel         context.CancelFunc
-	kind           Kind
-	port           int
-	handler        http.Handler
-	server         *http.Server
+	id, key, owner  string
+	session         auth.Verifier
+	life            context.Context
+	origin, address string
+	cancel          context.CancelFunc
+	kind            Kind
+	port            int
+	handler         http.Handler
+	server          *http.Server
 	// secure is true when the frame's address is https, so that its cookie needs a secure transport.
 	secure bool
 	// keyInPath is true when the frame's address carries its key in a path prefix.
@@ -140,6 +148,7 @@ type frame struct {
 
 	mu       sync.Mutex
 	deadline time.Time
+	sockets  int
 	ended    bool
 }
 
@@ -168,6 +177,31 @@ func New(options Options) *Listener {
 
 // Open gives a new frame a free display port and returns its address.
 func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
+	verifier, ok := api.SessionVerifier(ctx)
+	bind := l.options.Sessions != nil && !spec.Internal
+	if bind && !ok {
+		return Frame{}, connect.NewError(connect.CodeUnauthenticated, auth.ErrNoSession)
+	}
+	result, err := l.open(ctx, spec, verifier)
+	if err != nil || !bind {
+		return result, err
+	}
+	// Publish the frame to EndSession before checking the permit. Its key
+	// stays private until the permit and the expiry timer are in place.
+	l.mu.Lock()
+	f := l.frames[result.ID]
+	l.mu.Unlock()
+	if f == nil {
+		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New("The frame has ended."))
+	}
+	if err := l.options.Sessions.WatchFrame(ctx, f.life, l.options.Follower, verifier, func() { l.end(f) }); err != nil {
+		l.end(f)
+		return Frame{}, connect.NewError(connect.CodeUnauthenticated, auth.ErrNoSession)
+	}
+	return result, nil
+}
+
+func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) (Frame, error) {
 	if spec.Handler == nil || (spec.Kind != KindPage && spec.Kind != KindPreview) {
 		return Frame{}, errors.New("A frame needs a handler and a kind.")
 	}
@@ -214,7 +248,7 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	}
 	f.origin = scheme + "://" + net.JoinHostPort(host, strconv.Itoa(published))
 	life, cancel := context.WithCancel(context.Background())
-	f.cancel = cancel
+	f.life, f.cancel, f.session = life, cancel, verifier
 	f.server = &http.Server{
 		BaseContext:       func(net.Listener) context.Context { return life },
 		Handler:           l.serveFrame(f),
@@ -229,7 +263,8 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	if f.keyInPath {
 		address.Path, address.RawQuery = keyPathPrefix+f.key+"/", ""
 	}
-	return Frame{ID: id, URL: address.String(), Port: f.port, ExpiresAt: f.deadline}, nil
+	f.address = address.String()
+	return Frame{ID: id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, nil
 }
 
 // takePort opens the first free display port and returns its slot and its index among the
@@ -335,6 +370,40 @@ func (l *Listener) life(kind Kind) time.Duration {
 	return l.options.PageLife
 }
 
+// A viewer may renew or release only a preview of its own session.
+func (l *Listener) viewerPreview(ctx context.Context, id string) *frame {
+	verifier, _ := api.SessionVerifier(ctx)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f := l.frames[id]
+	if f == nil || f.kind != KindPreview || f.session != verifier {
+		return nil
+	}
+	return f
+}
+
+// RenewPreview extends a visible page without opening another port.
+func (l *Listener) RenewPreview(ctx context.Context, id, owner string) (Frame, bool) {
+	f := l.viewerPreview(ctx, id)
+	if f == nil || f.owner != owner {
+		return Frame{}, false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := l.options.Now()
+	if f.ended || f.expiredLocked(now) {
+		return Frame{}, false
+	}
+	f.deadline = now.Add(l.options.PreviewIdle)
+	return Frame{ID: f.id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, true
+}
+
+func (l *Listener) ReleasePreview(ctx context.Context, id string) {
+	if f := l.viewerPreview(ctx, id); f != nil {
+		l.end(f)
+	}
+}
+
 // Release ends one frame. It reports whether the frame was open.
 func (l *Listener) Release(id string) bool {
 	l.mu.Lock()
@@ -348,10 +417,19 @@ func (l *Listener) Release(id string) bool {
 
 // EndOwner ends every frame of one owner, such as a preview that stopped.
 func (l *Listener) EndOwner(owner string) {
+	l.endMatching(func(f *frame) bool { return f.owner == owner })
+}
+
+// EndSession retires the pages and sockets opened by the departing session.
+func (l *Listener) EndSession(verifier auth.Verifier) {
+	l.endMatching(func(f *frame) bool { return f.session == verifier })
+}
+
+func (l *Listener) endMatching(matches func(*frame) bool) {
 	l.mu.Lock()
 	var ending []*frame
 	for _, f := range l.frames {
-		if f.owner == owner {
+		if matches(f) {
 			ending = append(ending, f)
 		}
 	}
@@ -444,7 +522,11 @@ func (f *frame) isEnded() bool {
 func (f *frame) expired(now time.Time) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return !now.Before(f.deadline)
+	return f.expiredLocked(now)
+}
+
+func (f *frame) expiredLocked(now time.Time) bool {
+	return f.sockets == 0 && !now.Before(f.deadline)
 }
 
 // touch moves a preview frame's end after a request.
