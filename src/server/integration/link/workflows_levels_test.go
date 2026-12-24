@@ -264,3 +264,71 @@ func TestWorkflowLimitedProjectChat(t *testing.T) {
 		})
 	}
 }
+
+// The owner lowers a lead that writes and raises it again. A team lead below it that only reads passes
+// on the lower level meanwhile, and its given level again afterwards, without a change of its own.
+func TestWorkflowLeadLoweredAndRaisedAgain(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.saveProfile(t, 0, readsOnly("planner"))
+	f.saveProfile(t, 0, starterProfile("starter", "Write."))
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "team", Name: "Team", AgentLimit: 8, Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{
+		ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts = []string{"left"} }),
+		ownPlace("left", "planner", func(a *webv1.WorkflowAgent) { a.Starts = []string{"below"} }),
+		ownPlace("below", "planner", func(a *webv1.WorkflowAgent) { a.Starts = []string{"helper"} }), ownPlace("helper", "starter", nil)}})
+	start := func(result, place, role, task string) sprintSevenAction {
+		return sevenCall(sprintSevenCall{Tool: "start_worker", Result: result, Arguments: sprintSevenStartArguments(role, task, map[string]any{"agent": place})})
+	}
+	turns := map[string][]sprintSevenAction{"Your step is Do.": {start("left", "left", "team_lead", "Lead the left part."), sevenWait("end")},
+		"Lead the left part.":  {start("below", "below", "team_lead", "Lead the part below."), sevenWait("end")},
+		"Lead the part below.": {sevenWait("lowered"), start("first", "helper", "builder", "Help first."), sevenWait("raised"), start("second", "helper", "builder", "Help again."), sevenWait("end")}}
+	f.plan7 = func(_ int, id string, command *linkv1.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		config.Options = stageOneSessionOptions("claude")
+		config.SessionID = "again-" + command.GetAgentId()
+		config.Sessions = []string{config.SessionID}
+		config.Turns = [][]sprintSevenAction{{sevenWait("end")}}
+		for goal, turn := range turns {
+			if strings.Contains(command.GetGoal(), goal) {
+				config.Turns = [][]sprintSevenAction{turn}
+			}
+		}
+		return config
+	}
+	main := f.atLevel(t, "team", ownerLevel).GetLeadAgentId()
+	begun, _ := f.startAgentOf(t, main)
+	leftStart, _ := f.startAgentOf(t, partThreeAText(f.succeeded(t, begun, "left"), "worker_id"))
+	below, _ := f.startAgentOf(t, partThreeAText(f.succeeded(t, leftStart, "below"), "worker_id"))
+	lead := func(level webv1.PermissionLevel) {
+		t.Helper()
+		if err := f.setLevel(t, main, level); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, sprintSixWait, "the level of the lead", func() bool {
+			return scalar[webv1.PermissionLevel](t, f.db, "SELECT permission_level FROM agents WHERE id = $1", main) == level
+		})
+	}
+	helper := func(mark, start string, want linkv1.PermissionLevel) string {
+		t.Helper()
+		f.release(t, below, mark)
+		id := partThreeAText(f.succeeded(t, below, start), "worker_id")
+		if _, command := f.startAgentOf(t, id); command.GetPermissionLevel() != want {
+			t.Fatalf("After the lead was %s the helper three below it starts at %s, want %s.", mark, command.GetPermissionLevel(), want)
+		}
+		f.waitAgent(t, id, webv1.AgentState_AGENT_STATE_WORKING)
+		return id
+	}
+	lead(readOnly)
+	first := helper("lowered", "first", startsReads)
+	if err := f.setLevel(t, first, ownerLevel); err == nil {
+		t.Fatal("The helper got more than the lowered lead passes on.")
+	}
+	lead(ownerLevel)
+	if err := f.setLevel(t, first, ownerLevel); err != nil {
+		t.Fatalf("The owner cannot raise the helper with its leads: %v", err)
+	}
+	// The machine runs four agents, so the first helper gives its place to the second.
+	f.stopAgent(t, first)
+	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_STOPPED)
+	helper("raised", "second", startsOwner)
+}
