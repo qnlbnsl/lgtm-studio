@@ -836,18 +836,18 @@ because it carries the interface.
 
    ```text
    studio.example.net {
-	handle /lgtm.v1.Voice/Call {
-		reverse_proxy 127.0.0.1:8790
-	}
-	@service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/*
-	handle @service {
-		reverse_proxy h2c://127.0.0.1:8790 {
-			flush_interval -1
-		}
-	}
-	handle {
-		root * /srv/lgtm-studio
-		file_server
+   	handle /lgtm.v1.Voice/Call {
+   		reverse_proxy 127.0.0.1:8790
+   	}
+   	@service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/*
+   	handle @service {
+   		reverse_proxy h2c://127.0.0.1:8790 {
+   			flush_interval -1
+   		}
+   	}
+   	handle {
+   		root * /srv/lgtm-studio
+   		file_server
    	}
    }
    ```
