@@ -82,9 +82,14 @@ case "$*" in
     *) echo unexpected >>"$FIXTURE/log"; exit 91 ;;
 esac
 DOCKER
-for tool in sudo git-clone wget curl ip hostname; do
+for tool in sudo git-clone wget curl hostname; do
     printf '#!/bin/sh\nexit 1\n' >"$FIXTURE/$tool"
 done
+# The launcher compares the networks of the stack with the routes of the host. This host has none.
+cat >"$FIXTURE/ip" <<'IP'
+#!/bin/sh
+[ "$*" = '-j -4 route show table all' ] && echo '[]'
+IP
 chmod +x "$FIXTURE"/{docker,git,sudo,git-clone,wget,curl,ip,hostname}
 
 reject() {
