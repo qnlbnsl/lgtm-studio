@@ -6512,15 +6512,3 @@ That range now has more room.
 `scripts/go-test-pool.sh` waits while less than a quarter of the memory is free, but it starts the test after two minutes anyway.
 It also does not count the tests that already run and still grow.
 The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
-
-## 2577. Idle agents stay stopped after a refused sign-in token is replaced
-
-Found on 2026-12-23 while a failed `TestSignInRefusedAndRepaired` was examined. State: open. The base branch has the same code.
-A vendor refuses the token of a sign-in, and the check of the machine then stores that the harness is signed out.
-The owner replaces the token. The server stops each idle agent of that sign-in, so that it starts again with the new token.
-The new start still reads the check that was made with the old token, and it is refused with "The harness is not signed in on the machine."
-The agent then stays stopped until the owner resumes it, and nothing says why.
-It happens when the check is stored before the token is replaced, which is the usual order for a person.
-What must hold: a check that is older than the token does not refuse the new start, and the start waits for a new check.
-Where: `finishRenewal` in `src/server/internal/agents/sign_ins.go` and the check of `GetSignedIn` in `src/server/internal/agents/resume.go`.
-A slow agent watch in the test shows it every time, and it can still make that test fail on a busy machine.

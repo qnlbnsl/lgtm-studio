@@ -1431,11 +1431,11 @@ func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, _, leadID, worke
 	if err != nil {
 		return err
 	}
-	if worker.Final() {
-		return errWorkerEnded
-	}
 	machine, err := s.registry.TryLock(ctx, tx, worker.MachineID)
 	if err != nil {
+		if worker.Final() {
+			return errWorkerEnded
+		}
 		return err
 	}
 	target := actionLead{agentID: workerID}

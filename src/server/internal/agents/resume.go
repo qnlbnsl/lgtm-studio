@@ -49,6 +49,7 @@ var (
 	errResumeFolderHeld     = store.NewDomainError("Another agent holds the folder.")
 	errResumeSignedOut      = store.NewDomainError("The harness is not signed in on the machine.")
 	errResumeNotReady       = store.NewDomainError("The machine is checking its running agents.")
+	errResumeChecking       = store.NewDomainError("The machine is checking the sign-in.")
 	errResumeSessionChanged = store.NewDomainError("The saved session cannot be resumed with the current agent choice.")
 	errResumeTransferred    = store.NewDomainError("This conversation has moved to another project.")
 	errResumeArchived       = store.NewDomainError("The project is archived.")
@@ -149,7 +150,16 @@ func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, messag
 	if !held {
 		return 0, errActionOffline
 	}
-	return s.resumeLocked(ctx, tx, machineID, agentID, resumeRequest{message: message})
+	turn, err := s.resumeLocked(ctx, tx, machineID, agentID, resumeRequest{message: message})
+	if refusedByDescription(err) {
+		// The answer of the check that is on its way decides, not the one before it (issue 2577).
+		if pending, _, checkErr := s.signInCheckPending(ctx, tx, machineID, agentID); checkErr != nil {
+			return 0, checkErr
+		} else if pending {
+			return 0, errResumeChecking
+		}
+	}
+	return turn, err
 }
 
 // resumeRequest says how a final agent resumes.
@@ -1044,9 +1054,7 @@ VALUES ($1, $2, $3, $4, $5, $6)`,
 // resumeMarkedAgentsWhenReady resumes the marked agents of the machine once the inventory of its
 // current stream has applied. Before that, the inventory's own write resumes them.
 func (s *Service) resumeMarkedAgentsWhenReady(ctx context.Context, tx *store.Tx, machineID string) error {
-	var received bool
-	err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_starts_received)`, machineID).Scan(&received)
+	received, err := agentStartsReceived(ctx, tx, machineID)
 	if err != nil || !received {
 		return err
 	}
@@ -1057,12 +1065,27 @@ SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_star
 	return s.resumeMarkedAgents(ctx, tx, machineID)
 }
 
-// resumeMarkedAgents resumes by itself every agent of the machine that a restart of the machine or
+// agentStartsReceived reports whether the inventory of the machine's current stream has applied.
+func agentStartsReceived(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
+	var received bool
+	err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_starts_received)`, machineID).Scan(&received)
+	return received, err
+}
+
+// resumeMarkedAgents starts every agent of the machine that waits for an automatic resume.
+func (s *Service) resumeMarkedAgents(ctx context.Context, tx *store.Tx, machineID string) error {
+	return s.startWaitingAgents(ctx, tx, machineID, true)
+}
+
+// startWaitingAgents resumes by itself every agent of the machine that a restart of the machine or
 // a new runner program ended: leads first and then workers, each in the order of its identifier.
 // The caller's write holds the machine's lock. An automatic resume follows the rules of
-// ResumeAgent. While the start gate is closed, every mark stays for a later write. A refused
-// resume leaves the agent failed with its loss marked, as sprint 9 does.
-func (s *Service) resumeMarkedAgents(ctx context.Context, tx *store.Tx, machineID string) error {
+// ResumeAgent. While the start gate is closed, every mark stays for a later write, and so does the
+// mark of an agent that waits for a check of its sign-in, which mayCheck may ask for (issue 2577).
+// A refused resume leaves the agent failed with its loss marked, as sprint 9 does. The agents whose
+// renewal waits for its new start follow the marked ones.
+func (s *Service) startWaitingAgents(ctx context.Context, tx *store.Tx, machineID string, mayCheck bool) error {
 	if s.commands == nil {
 		return nil
 	}
@@ -1098,6 +1121,13 @@ ORDER BY role <> 'lead', id`, machineID)
 			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}
+			waits, checkErr := s.waitsForSignInCheck(ctx, tx, machineID, agent.ID, err, mayCheck)
+			if checkErr != nil {
+				return checkErr
+			}
+			if waits {
+				continue
+			}
 			if err := s.refuseAutomaticResume(ctx, tx, agent.ID, err); err != nil {
 				return err
 			}
@@ -1105,7 +1135,7 @@ ORDER BY role <> 'lead', id`, machineID)
 			return err
 		}
 	}
-	return nil
+	return s.startWaitingRenewals(ctx, tx, machineID, mayCheck)
 }
 
 // automaticResumeRefused reports whether an error refuses an automatic resume, as it would refuse
@@ -1219,7 +1249,7 @@ func resumeWriteError(err error) error {
 		errors.Is(err, modelpolicy.ErrAssignment), errors.Is(err, projects.ErrLeadChoiceUnavailable), errors.Is(err, ErrLeadSignInUnavailable),
 		errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, errResumeNotReady):
+	case errors.Is(err, errResumeNotReady), errors.Is(err, errResumeChecking):
 		return connect.NewError(connect.CodeUnavailable, err)
 	case errors.Is(err, errMessageInvalid):
 		return connect.NewError(connect.CodeInvalidArgument, err)

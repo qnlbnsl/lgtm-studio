@@ -143,13 +143,33 @@ func Revision(ctx context.Context, q machines.Querier, id string) (int64, bool, 
 	return revision, err == nil, err
 }
 
+// checkSecret asks a machine to check a sign-in whose current secret it has not checked, such as a
+// new token of a sign-in that is not the preferred one there. It reports whether it asked.
+func checkSecret(ctx context.Context, tx *store.Tx, commands agents.CommandLink, machineID, id string) (bool, error) {
+	r, err := readRecord(ctx, tx, id)
+	if errors.Is(err, errNoSignIn) {
+		return false, nil
+	}
+	if err != nil || !r.enabled {
+		return false, err
+	}
+	row, found, err := readMachineRow(ctx, tx, id, machineID)
+	if err != nil || found && row.state != "not_checked" || !r.hasToken && !row.hasSession {
+		return false, err
+	}
+	if eligible, err := agentMachine(ctx, tx, machineID); err != nil || !eligible {
+		return false, err
+	}
+	return true, enqueueSignInCheck(ctx, tx, commands, machineID, r)
+}
+
 // AgentHooks returns the answers of this part that the Agents part needs for each start, each
 // description and each report of a machine. usage reads the usage account of a sign-in as a
 // machine sees it; nil excludes nothing.
 func AgentHooks(usage agents.SignInUsageFunc) agents.SignInHooks {
 	return agents.SignInHooks{
 		Held: Held, Usable: Usable, Preferred: Preferred, Candidates: Candidates, Name: Name,
-		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Usage: usage,
+		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, CheckSecret: checkSecret, Usage: usage,
 	}
 }
 

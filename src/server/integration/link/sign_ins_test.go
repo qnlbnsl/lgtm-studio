@@ -254,6 +254,9 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 		return note.GetSubject() == "Personal"
 	})
 	f.waitState(t, personal, studio.id, refused)
+	// The machine's own check with the old token is stored before the owner replaces it, which is
+	// the usual order for a person (issue 2577).
+	studio.waitChoice(t, false)
 
 	// "Replace token".
 	before := studio.startCount()
@@ -312,6 +315,48 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 	}
 	f.waitState(t, personal, studio.id, works)
 	f.requireNoSecret(t, signInTokenB, []*signInMachine{studio}, refusedLead, working, idleLead)
+}
+
+// A new token of a sign-in that is not the preferred one of the machine is checked there, and the
+// idle agent of that sign-in starts again when the check is answered (issue 2577).
+func TestSignInRenewalOfAnotherAccount(t *testing.T) {
+	t.Parallel()
+	f := newSignInFixture(t)
+	studio := f.addMachine(t, "Studio", false)
+	f.setAccepted(t, signInTokenA, signInOwnerToken)
+	preferred := f.addSignIn(t, "Preferred", signInTokenA)
+	other := f.addSignIn(t, "Other", signInOwnerToken)
+	studio.rescan(t)
+	studio.waitChoiceWithSignIn(t, true, preferred)
+	f.check(t, other)
+	f.waitState(t, other, studio.id, works)
+	lead := studio.createLead(t, studio.addRepository(t), "other account goal", &other)
+	first, _ := studio.latestStart(t, lead, 0)
+	f.idle(t, lead, "the lead's first turn")
+	since := f.log.latest(lead).GetStartedAt()
+
+	f.setAccepted(t, signInTokenA, signInTokenB)
+	studio.writeDescription(t)
+	f.check(t, other)
+	f.waitState(t, other, studio.id, refused)
+	before := studio.startCount()
+	if _, err := f.signIns.ReplaceSignInSecret(t.Context(), keyed(&webv1.ReplaceSignInSecretRequest{
+		SignInId: other, Secret: &webv1.ReplaceSignInSecretRequest_ClaudeToken{ClaudeToken: signInTokenB}})); err != nil {
+		t.Fatalf("ReplaceSignInSecret failed (%s).", connect.CodeOf(err))
+	}
+	renewed, start := studio.latestStart(t, lead, before)
+	if start.GetSignInId() != other {
+		t.Fatal("The renewed lead started with another account.")
+	}
+	note := f.waitNote(t, lead, "the renewal note", webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_RENEWED)
+	if note.GetSubject() != "Other" {
+		t.Fatalf("The renewal note names %q, want the sign-in's name.", note.GetSubject())
+	}
+	f.idleAgain(t, lead, "the renewed lead", since)
+	requireResumed(t, studio, renewed, "sign-in-session-"+first)
+	if seen := studio.seen(t, renewed); seen.TokenSHA256 != signInDigest(signInTokenB) {
+		t.Fatal("The renewed lead did not receive the new token.")
+	}
 }
 
 // G4. The owner manages the sign-ins. With two sign-ins, the first turned off, a new worker gets

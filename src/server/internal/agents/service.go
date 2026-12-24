@@ -215,6 +215,9 @@ type SignInHooks struct {
 	// RecheckRegistry handles a failed identity probe for the exact sign-in used by a start.
 	// A registry account must never fall back to the machine's preferred account.
 	RecheckRegistry func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string, revision int64) (bool, error)
+	// CheckSecret asks the machine to check a sign-in whose current secret it has not checked yet. It
+	// reports whether it asked.
+	CheckSecret func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string) (bool, error)
 	// Usage reads the usage account of a sign-in as the machine sees it. Nil excludes nothing.
 	Usage SignInUsageFunc
 }

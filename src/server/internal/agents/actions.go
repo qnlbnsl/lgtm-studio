@@ -323,6 +323,9 @@ func (s *Service) StopAgent(ctx context.Context, req *connect.Request[webv1.Stop
 
 func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	if lead.final() {
+		if waited, err := s.cancelWaitingRenewal(ctx, tx, lead.agentID); err != nil || waited {
+			return err
+		}
 		return errActionEnded
 	}
 	c, err := readModeState(ctx, tx, lead.agentID)

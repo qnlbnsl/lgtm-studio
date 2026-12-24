@@ -27297,3 +27297,16 @@ The menu now stays beside the button at every width, and its place follows the p
 Agents of a separate Studio wrote this repair and its tests, and another agent of that Studio reviewed it.
 The checks are `project-view-row.spec.ts` and `chosen-lead.spec.ts`.
 Where: `TalkPick` in `src/client/ui/src/screens/mission.tsx`.
+
+## 2577. Idle agents stay stopped after a refused sign-in token is replaced
+
+Found on 2026-12-23 while a failed `TestSignInRefusedAndRepaired` was examined. Closed on 2026-12-24.
+After the owner replaced a refused token, the new start of each idle agent read the check that was made with the old token.
+The start was refused, and the agent stayed stopped until the owner resumed it.
+The start now waits for a check that is newer than the token, and the answer of that check decides.
+The server asks for this check itself when the sign-in is not the preferred one of the machine.
+An agent that a restart of the machine or a new runner ended waits in the same way, and so does the restart after a crash.
+A check that brings no answer ends the wait. The agent then stays stopped with a note, and the lead of a worker hears of it.
+A manual Resume during the check is refused with "The machine is checking the sign-in."
+The checks are `TestSignInRefusedAndRepaired`, `TestSignInRenewalOfAnotherAccount` and `TestAutomaticResumeWaitsForSignInCheck`.
+Where: `sign_ins.go` and `resume.go` in `src/server/internal/agents`, and `checkSecret` in `src/server/internal/signins/choice.go`.
