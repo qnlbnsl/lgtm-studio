@@ -113,7 +113,7 @@ test('an approved import requires all three checks even without child tasks', as
   expect(JSON.parse(design.result.content[0]!.text)).toMatchObject({ revision: 0, fragment: '' });
   const question = await record(request, 'team-question') as { result: { isError: boolean; content: { text: string }[] } };
   expect(question.result.isError).toBe(true);
-  expect(question.result.content[0]!.text).toContain('not available to this agent');
+  expect(question.result.content[0]!.text).toContain('Only the import lead asks the owner.');
   for (const step of ['inventory', 'split', 'integrated', 'submitted']) {
     const transition = await record(request, step) as { result: { isError: boolean } };
     expect(transition.result.isError, step + ' ' + JSON.stringify(transition)).toBe(false);
