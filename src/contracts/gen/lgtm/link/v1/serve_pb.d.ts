@@ -3850,6 +3850,20 @@ export declare const AddonFolderReplySchema: GenMessage<AddonFolderReply>;
  */
 export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
   /**
+   * Inspect the committed branch independently of the current checkout.
+   *
+   * @generated from field: string trigger_branch = 130;
+   */
+  triggerBranch: string;
+
+  /**
+   * Probe for an exact event commit without fetching it.
+   *
+   * @generated from field: string trigger_commit = 131;
+   */
+  triggerCommit: string;
+
+  /**
    * Omit source discovery and test definitions for the entry check.
    *
    * @generated from field: bool setup_only = 1;

@@ -185,7 +185,6 @@ func prepareStudioDispatch(root *yaml.Node) {
 	}
 	for i := 1; i < len(jobs.Content); i += 2 {
 		job := jobs.Content[i]
-		inherited := missingStudioInput(mapValue(root, "env")) || missingStudioInput(mapValue(job, "env"))
 		steps := mapValue(job, "steps")
 		if steps == nil {
 			continue
@@ -194,8 +193,16 @@ func prepareStudioDispatch(root *yaml.Node) {
 			if step.Kind != yaml.MappingNode {
 				continue
 			}
-			for _, key := range []string{"run", "with", "env", "working-directory"} {
-				if inherited || missingStudioInput(mapValue(step, key)) {
+			env := map[string]bool{}
+			for _, scope := range []*yaml.Node{root, job, step} {
+				if vars := mapValue(scope, "env"); vars != nil {
+					for j := 1; j < len(vars.Content); j += 2 {
+						env[vars.Content[j-1].Value] = missingStudioInput(vars.Content[j], env)
+					}
+				}
+			}
+			for _, key := range []string{"run", "with", "working-directory"} {
+				if missingStudioInput(mapValue(step, key), env) {
 					for _, k := range []string{"uses", "with", "env", "working-directory", "shell"} {
 						removeKey(step, k)
 					}
@@ -208,17 +215,37 @@ func prepareStudioDispatch(root *yaml.Node) {
 }
 
 var indexKey = regexp.MustCompile(`\[\s*'([a-zA-Z_]+)'\s*\]`)
-var absentInput = regexp.MustCompile(`(?is)\$\{\{[^}]*\b(github\s*\.\s*(event\s*\.\s*(pull_request|number|inputs|client_payload)|head_ref|base_ref)|inputs\s*[.\[])`)
 
-func missingStudioInput(node *yaml.Node) bool {
+// Only direct reads require a value. Leave expressions with alternatives,
+// predicates and function calls to act. An unused environment variable is
+// not a requirement of every step in its job.
+var directInput = regexp.MustCompile(`(?i)^\s*(github\s*\.\s*(event\s*\.\s*(pull_request|number|inputs|client_payload)|head_ref|base_ref)|inputs)(\s*\.\s*[a-z_0-9-]+|\s*\[[0-9]+\])*\s*$`)
+var studioExpression = regexp.MustCompile(`\$\{\{([^{}]*)\}\}`)
+var envRead = regexp.MustCompile(`\$([a-zA-Z_][a-zA-Z_0-9]*)|\$\{([a-zA-Z_][a-zA-Z_0-9]*)\}|\$\{\{\s*env\s*\.\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*\}\}`)
+
+func missingStudioInput(node *yaml.Node, env map[string]bool) bool {
 	if node == nil {
 		return false
 	}
 	if node.Kind == yaml.ScalarNode {
-		return absentInput.MatchString(indexKey.ReplaceAllString(node.Value, ".$1"))
+		value := indexKey.ReplaceAllString(node.Value, ".$1")
+		for _, expr := range studioExpression.FindAllStringSubmatch(value, -1) {
+			if directInput.MatchString(expr[1]) {
+				return true
+			}
+		}
+		for _, ref := range envRead.FindAllStringSubmatch(value, -1) {
+			if env[ref[1]] || env[ref[2]] || env[ref[3]] {
+				return true
+			}
+		}
+		return false
 	}
-	for _, child := range node.Content {
-		if missingStudioInput(child) {
+	for i, child := range node.Content {
+		if node.Kind == yaml.MappingNode && i%2 == 0 {
+			continue
+		}
+		if missingStudioInput(child, env) {
 			return true
 		}
 	}

@@ -22,29 +22,47 @@ func committedWorkflow(inv *web.RepositoryInventory, path string) *web.StudioWor
 }
 
 func (s *fileService) triggerStatus(ctx context.Context, repo, folder string, out *web.RepositorySetupResponse) error {
-	inv := out.Inventory
-	if !out.MainCheckout || inv.Invalid || inv.SetupObject == "" {
-		return nil
-	}
-	return s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-		rows, err := q.Query(ctx, `SELECT event,path,workflow_sha256,revision FROM studio_action_triggers
-   WHERE repository_id=$1 AND folder_id=$2 AND branch=$3 AND setup_object=$4 ORDER BY event,path`, repo, folder, inv.Branch, inv.SetupObject)
+	type approval struct{ folder, branch, setup, event, path, digest, revision string }
+	var saved []approval
+	err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+		rows, err := q.Query(ctx, `SELECT folder_id,branch,setup_object,event,path,workflow_sha256,revision FROM studio_action_triggers WHERE repository_id=$1 ORDER BY event,path`, repo)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			item := new(web.StudioActionTrigger)
-			var digest, revision string
-			if err := rows.Scan(&item.Event, &item.Workflow, &digest, &revision); err != nil {
+			var a approval
+			if err := rows.Scan(&a.folder, &a.branch, &a.setup, &a.event, &a.path, &a.digest, &a.revision); err != nil {
 				return err
 			}
-			if committedWorkflow(inv, item.Workflow).GetWorkflowSha256() == digest && studioevents.Contains(inv.ActionTriggers, item) {
-				out.ApprovedTriggers = append(out.ApprovedTriggers, &web.StudioTriggerApproval{Trigger: item, Revision: revision})
-			}
+			saved = append(saved, a)
 		}
 		return rows.Err()
 	})
+	if err != nil || len(saved) == 0 {
+		return err
+	}
+	// The editor may be looking at a feature branch or another clone.
+	// Always show the installation's approvals and keep withdrawal available.
+	main := out.Inventory
+	if !out.MainCheckout || folder != saved[0].folder {
+		main = nil
+		c, err := s.resolve(ctx, &web.CheckoutRef{Place: &web.CheckoutRef_FolderId{FolderId: saved[0].folder}})
+		if err == nil {
+			reply, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
+				call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{TriggerBranch: c.branch}}
+			})
+			if err == nil {
+				main = reply.Reply.GetRepositoryScan()
+			}
+		}
+	}
+	for _, a := range saved {
+		item := &web.StudioActionTrigger{Event: a.event, Workflow: a.path}
+		changed := main.GetBranch() != a.branch || !studioevents.Matches(main, a.setup, a.event, a.path, a.digest)
+		out.ApprovedTriggers = append(out.ApprovedTriggers, &web.StudioTriggerApproval{Trigger: item, Revision: a.revision, SetupChanged: changed})
+	}
+	return nil
 }
 
 func (s *fileService) updateTriggers(ctx context.Context, req *connect.Request[web.RepositorySetupRequest], c checkout, repo string, out *web.RepositorySetupResponse) (*connect.Response[web.RepositorySetupResponse], error) {
@@ -80,10 +98,6 @@ func (s *fileService) updateTriggers(ctx context.Context, req *connect.Request[w
 			return err
 		}
 		item := m.ActionTriggers[0]
-		if m.Action == "withdraw_trigger" {
-			_, err := tx.Exec(ctx, `DELETE FROM studio_action_triggers WHERE repository_id=$1 AND folder_id=$2 AND event=$3 AND path=$4 AND setup_object=$5`, repo, folder, item.Event, item.Workflow, inv.SetupObject)
-			return err
-		}
 		digest := committedWorkflow(inv, item.Workflow).GetWorkflowSha256()
 		if len(digest) != 64 {
 			return missingWorkflow()

@@ -8188,6 +8188,10 @@ func (x *AddonFolderReply) GetSize() uint64 {
 // RepositoryScan reads the current checkout without running repository scripts.
 type RepositoryScan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Inspect the committed branch independently of the current checkout.
+	TriggerBranch string `protobuf:"bytes,130,opt,name=trigger_branch,json=triggerBranch,proto3" json:"trigger_branch,omitempty"`
+	// Probe for an exact event commit without fetching it.
+	TriggerCommit string `protobuf:"bytes,131,opt,name=trigger_commit,json=triggerCommit,proto3" json:"trigger_commit,omitempty"`
 	// Omit source discovery and test definitions for the entry check.
 	SetupOnly bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
 	// Scan the committed tree of the import source, independently of the index and working files.
@@ -8224,6 +8228,20 @@ func (x *RepositoryScan) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RepositoryScan.ProtoReflect.Descriptor instead.
 func (*RepositoryScan) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{92}
+}
+
+func (x *RepositoryScan) GetTriggerBranch() string {
+	if x != nil {
+		return x.TriggerBranch
+	}
+	return ""
+}
+
+func (x *RepositoryScan) GetTriggerCommit() string {
+	if x != nil {
+		return x.TriggerCommit
+	}
+	return ""
 }
 
 func (x *RepositoryScan) GetSetupOnly() bool {
@@ -9310,8 +9328,10 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"X\n" +
-	"\x0eRepositoryScan\x12\x1d\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\xa8\x01\n" +
+	"\x0eRepositoryScan\x12&\n" +
+	"\x0etrigger_branch\x18\x82\x01 \x01(\tR\rtriggerBranch\x12&\n" +
+	"\x0etrigger_commit\x18\x83\x01 \x01(\tR\rtriggerCommit\x12\x1d\n" +
 	"\n" +
 	"setup_only\x18\x01 \x01(\bR\tsetupOnly\x12'\n" +
 	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\"\x86\x05\n" +

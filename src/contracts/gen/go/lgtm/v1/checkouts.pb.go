@@ -5328,6 +5328,7 @@ func (x *StudioActionTrigger) GetWorkflow() string {
 
 type StudioTriggerApproval struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	SetupChanged  bool                   `protobuf:"varint,130,opt,name=setup_changed,json=setupChanged,proto3" json:"setup_changed,omitempty"`
 	Trigger       *StudioActionTrigger   `protobuf:"bytes,1,opt,name=trigger,proto3" json:"trigger,omitempty"`
 	Revision      string                 `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -5362,6 +5363,13 @@ func (x *StudioTriggerApproval) ProtoReflect() protoreflect.Message {
 // Deprecated: Use StudioTriggerApproval.ProtoReflect.Descriptor instead.
 func (*StudioTriggerApproval) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *StudioTriggerApproval) GetSetupChanged() bool {
+	if x != nil {
+		return x.SetupChanged
+	}
+	return false
 }
 
 func (x *StudioTriggerApproval) GetTrigger() *StudioActionTrigger {
@@ -6488,8 +6496,9 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"complexity\"G\n" +
 	"\x13StudioActionTrigger\x12\x14\n" +
 	"\x05event\x18\x01 \x01(\tR\x05event\x12\x1a\n" +
-	"\bworkflow\x18\x02 \x01(\tR\bworkflow\"k\n" +
-	"\x15StudioTriggerApproval\x126\n" +
+	"\bworkflow\x18\x02 \x01(\tR\bworkflow\"\x91\x01\n" +
+	"\x15StudioTriggerApproval\x12$\n" +
+	"\rsetup_changed\x18\x82\x01 \x01(\bR\fsetupChanged\x126\n" +
 	"\atrigger\x18\x01 \x01(\v2\x1c.lgtm.v1.StudioActionTriggerR\atrigger\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\"M\n" +
 	"\x0eStudioWorkflow\x12\x12\n" +

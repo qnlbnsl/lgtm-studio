@@ -31,7 +31,7 @@ jobs:
 	if err := os.MkdirAll(filepath.Join(f.checkout, ".lgtm"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	approvedAt := s1RepoWriteCommit(t, f.checkout, ".lgtm/studio.json", fmt.Sprintf(`{"version":1,"source":"%s","summary":"Fixture","actionTriggers":[
+	s1RepoWriteCommit(t, f.checkout, ".lgtm/studio.json", fmt.Sprintf(`{"version":1,"source":"%s","summary":"Fixture","actionTriggers":[
  {"event":"studio:task_completed","workflow":"%s"},{"event":"studio:review_finished","workflow":"%s"}]}`, source, file, file))
 	scan := func() *web.RepositorySetupResponse {
 		return restARPC(t, "scan the setup", f.files.RepositorySetup, &web.RepositorySetupRequest{Checkout: f.main})
@@ -50,7 +50,7 @@ jobs:
 		update("approve_trigger", mapping)
 	}
 	// The main branch moves on after the owner approved the mappings.
-	s1RepoWriteCommit(t, f.checkout, "later.txt", "later")
+	later := s1RepoWriteCommit(t, f.checkout, "later.txt", "later")
 
 	call := func(tool, result string) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Tool: tool, Result: result, ArgumentsFile: result + "-args"})
@@ -109,12 +109,12 @@ jobs:
 	f.writeArguments(t, planReviewer, "p1-pass-args", map[string]any{"task_id": planTask, "outcome": "complete",
 		"verdict": "pass", "summary": "Reviewed the plan.", "grade": 9})
 	f.work.succeeded(t, planReviewer, "p1-pass")
-	if event, _ := next("the plan review task"); event != "studio:task_completed" {
-		t.Errorf("The plan review task ran %q.", event)
+	if got := scalar[int64](t, f.db, "SELECT count(*) FROM action_triggers WHERE key LIKE 'studio:task_completed:%'"); got != 0 {
+		t.Errorf("Reviewer completed %d work tasks", got)
 	}
 	f.writeArguments(t, lead, "p1-closed-args", map[string]any{"series_id": series, "round": 1})
 	f.work.succeeded(t, lead, "p1-closed")
-	if event, _ := next("the closed round"); event != "studio:review_finished" {
+	if event, ran := next("the closed round"); event != "studio:review_finished" || ran != later {
 		t.Errorf("The closed round ran %q.", event)
 	}
 
@@ -130,9 +130,8 @@ jobs:
 	commit := s1RepoWriteCommit(t, folder, "lexer.go", "package lexer\n")
 	f.writeArguments(t, builder, "built-args", map[string]any{"task_id": lexer, "outcome": "complete", "summary": "Built.", "commit": commit})
 	state := partThreeAText(f.work.succeeded(t, builder, "built"), "state")
-	event, ran := next("the build task, now in state " + state)
-	if event != "studio:task_completed" || ran != commit {
-		t.Errorf("The build task ran %q at %s, want its commit %s.", event, ran, commit)
+	if got := scalar[int64](t, f.db, "SELECT count(*) FROM action_triggers WHERE key LIKE 'studio:task_completed:%'"); got != 0 {
+		t.Errorf("%d completions before acceptance in state %s", got, state)
 	}
 	review := f.work.reviewOf(t, project, lexer)
 	f.writeArguments(t, lead, "reviewer-args", map[string]any{"role": "reviewer", "task_id": review.GetId()})
@@ -147,9 +146,13 @@ jobs:
 		"summary": strings.Join(evidence, "\n"), "verdict": "pass", "grade": 9})
 	f.work.succeeded(t, reviewer, "passed")
 	f.work.task(t, project, "1.2", "the build task to be done", func(task *web.Task) bool { return task.GetState() == web.TaskState_TASK_STATE_DONE })
-	event, ran = next("the pass that makes the build task done")
-	t.Logf("The pass of the build task's review ran %s at %s; the reviewed commit is %s and the approved revision is %s.", event, ran, commit, approvedAt)
-
+	event, ran := next("the pass that makes the build task done")
+	if event != "studio:task_completed" || ran != commit {
+		t.Errorf("Accepted task ran %s at %s, want %s", event, ran, commit)
+	}
+	if got := scalar[int64](t, f.db, "SELECT count(*) FROM action_triggers WHERE key LIKE 'studio:task_completed:%'"); got != 1 {
+		t.Errorf("got %d task completions", got)
+	}
 	// Nothing repeats after a restart.
 	f.server.Restart(t)
 	waitForClient(t, f.page, f.id, web.RunnerState_RUNNER_STATE_ONLINE)

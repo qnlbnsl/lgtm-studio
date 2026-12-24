@@ -39,8 +39,7 @@ export function StudioTriggers({ data, disabled, stage, folder, refresh }: Props
   const [busy, pending] = useState(false);
   const [error, report] = useState('');
   const paths = (inv?.studioWorkflows ?? []).map(f => f.path);
-  if (!inv || (!paths.length && !saved.length)) return stage ? null : <p>{t('triggers.none')}</p>;
-  if (!inv.summary && !stage) return <p>{t('triggers.no_setup')}</p>;
+  if (!inv) return null;
   const diff = mappingDiff(saved, draft);
   const locked = disabled || busy || (!stage && (!data.mainCheckout || inv.changed));
   const update = (items: Mapping[]) => { edit(items); stage?.(items); };
@@ -48,7 +47,7 @@ export function StudioTriggers({ data, disabled, stage, folder, refresh }: Props
   const available = events.flatMap(([event]) => paths.map(workflow => ({ event, workflow }))).find(pair => !contains(draft, pair));
   const send = async (action: string, items: Mapping[]) => {
     const scope = captureSession();
-    if (!scope || locked || !folder) return;
+    if (!scope || busy || (locked && action !== 'withdraw_trigger') || !folder) return;
     pending(true);
     report('');
     try {
@@ -60,7 +59,20 @@ export function StudioTriggers({ data, disabled, stage, folder, refresh }: Props
     } catch (e) { report(reason(e)); }
     finally { pending(false); }
   };
-  return <fieldset class="col" disabled={locked} style="min-width:0;gap:var(--space-2);overflow-wrap:anywhere">
+  const approvals = !stage && data.approvedTriggers?.map(({ trigger, revision, setupChanged }) => trigger &&
+    <div class="row wrap" key={trigger.event + trigger.workflow} style="overflow-wrap:anywhere">
+      <b>{events.find(([event]) => event === trigger.event)?.[1]}</b>
+      <span class="mono">{trigger.workflow}</span>
+      <span>{setupChanged ? t('triggers.changed') : t('triggers.active', { revision: revision.slice(0, 12) })}</span>
+      <button type="button" class="btn sm" disabled={busy} onClick={() => void send('withdraw_trigger', [trigger])}>
+        {t('triggers.withdraw')}
+      </button>
+    </div>);
+  const failure = error && <p role="alert" class="error-text">{error}</p>;
+  if (!paths.length && !saved.length || !inv.summary && !stage) {
+    return stage ? null : <>{approvals}<p>{inv.summary ? t('triggers.none') : t('triggers.no_setup')}</p>{failure}</>;
+  }
+  return <>{approvals}<fieldset class="col" disabled={locked} style="min-width:0;gap:var(--space-2);overflow-wrap:anywhere">
     <legend>{t('triggers.title')}</legend>
     <span class="mono">{inv.branch} · {inv.head.slice(0, 12)}</span>
     {!stage && (!data.mainCheckout || inv.changed) && <span role="status">{t('triggers.locked')}</span>}
@@ -79,12 +91,12 @@ export function StudioTriggers({ data, disabled, stage, folder, refresh }: Props
         </select>
         <button type="button" class="btn sm" onClick={() => update(draft.filter((_, j) => j !== i))}>{t('triggers.remove')}</button>
         {missing ? <span class="warn-text">{t('triggers.missing')}</span>
-          : !stage && !diff && data.state === 'ready' ? <>
-            <span>{approved ? t('triggers.active', { revision: approved.revision.slice(0, 12) }) : t('triggers.inactive')}</span>
-            <button type="button" class="btn sm" onClick={() => void send(approved ? 'withdraw_trigger' : 'approve_trigger', [item])}>
-              {approved ? t('triggers.withdraw') : t('triggers.approve')}
-            </button>
-          </> : <span>{t('triggers.inactive')}</span>}
+          : !approved && !diff && <>
+            <span>{t('triggers.inactive')}</span>
+            {!stage && data.state === 'ready' && <button type="button" class="btn sm" onClick={() => void send('approve_trigger', [item])}>
+              {t('triggers.approve')}
+            </button>}
+          </>}
       </div>;
     })}
     <div><button type="button" class="btn sm" disabled={!available || draft.length >= 64}
@@ -94,6 +106,5 @@ export function StudioTriggers({ data, disabled, stage, folder, refresh }: Props
       <pre style="white-space:pre-wrap">{diff}</pre>
       {!stage && <div><button type="button" class="btn primary" onClick={() => void send('save_triggers', draft)}>{t('triggers.save')}</button></div>}
     </>}
-    {error && <p role="alert" class="error-text">{error}</p>}
-  </fieldset>;
+  </fieldset>{failure}</>;
 }

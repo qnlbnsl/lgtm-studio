@@ -15,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -45,7 +46,7 @@ func (p *Part) RunLoop(ctx context.Context) {
 func (p *Part) pass(ctx context.Context) error {
 	var first error
 	for _, duty := range []func(context.Context) error{
-		p.dispatch, p.listAsked, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
+		p.fireStudio, p.dispatch, p.listAsked, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
 	} {
 		if err := duty(ctx); err != nil && first == nil {
 			first = err
@@ -81,18 +82,36 @@ ORDER BY machine_id`)
 		return err
 	}
 	for _, machineID := range machineIDs {
-		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			return p.sendNext(ctx, tx, machineID)
-		}); err != nil {
+		var check remoteStudioCheck
+		send := func(ctx context.Context, tx *store.Tx) error { return p.sendNext(ctx, tx, machineID, &check) }
+		if err := p.store.Write(ctx, send); err != nil {
 			return err
+		}
+		if check.subscription != "" {
+			// A queued run on another clone cannot recheck the approved
+			// branch locally. Read it just before dispatch, outside the lock.
+			inv, err := p.triggerSnapshot(ctx, check.source, check.branch, "")
+			if err != nil {
+				continue
+			}
+			check.main = inv
+			if err := p.store.Write(ctx, send); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
+type remoteStudioCheck struct {
+	subscription, branch string
+	source               studioFolder
+	main                 *lgtmv1.RepositoryInventory
+}
+
 // sendNext stores RunAction for the machine's oldest queued run, in a write that holds the
 // machine's lock. A machine that the server no longer knows errors every queued run of it.
-func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string) error {
+func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string, check *remoteStudioCheck) error {
 	if err := p.lock(ctx, tx, machineID); err != nil {
 		return err
 	}
@@ -137,11 +156,27 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 	if err != nil {
 		return err
 	}
-	var setupObject string
+	var setupObject, studioEvent string
+	var source studioFolder
 	if ok && subscription != "" {
-		err := tx.QueryRow(ctx, "SELECT setup_object FROM studio_action_triggers WHERE id=$1", subscription).Scan(&setupObject)
+		err := tx.QueryRow(ctx, `SELECT t.setup_object,t.event,f.id,f.machine_id,f.resolved_path
+ FROM studio_action_triggers t JOIN repository_folders f ON f.id=t.folder_id AND f.repository_id=t.repository_id
+ JOIN repositories repo ON repo.id=t.repository_id AND repo.main_branch=t.branch
+ WHERE t.id=$1`, subscription).Scan(&setupObject, &studioEvent, &source.ID, &source.Machine, &source.Checkout)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if setupObject != "" && source.ID != folderID {
+			if check.subscription != subscription || check.source != source || check.main == nil {
+				*check = remoteStudioCheck{subscription: subscription, branch: r.branch, source: source}
+				return nil
+			}
+			if !studioevents.Matches(check.main, setupObject, studioEvent, r.path, digest) {
+				if _, err := tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE id=$1", subscription); err != nil {
+					return err
+				}
+				setupObject = ""
+			}
 		}
 		if setupObject == "" {
 			return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, "The Studio trigger was withdrawn.", nil)
@@ -156,7 +191,8 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 		return err
 	}
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
-		RunId: r.id, WorkflowSha256: digest, StudioSetupObject: setupObject, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
+		RunId: r.id, WorkflowSha256: digest, StudioSetupObject: setupObject, StudioSetupElsewhere: subscription != "" && source.ID != folderID,
+		CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
 		EventName: eventName, EventPayload: payload, FolderId: folderID, Attempt: uint32(attempt),
 		Repository: runRepository(repositoryName, remote), FolderTarget: target,
 	}}}, commandLife)
@@ -606,7 +642,6 @@ type triggers struct {
 	schedules          []cronSpec
 	dispatch           bool
 	repositoryDispatch bool
-	repositoryTypes    []string
 }
 
 // parseTriggers reads the lines under `on:` of an action file: an event name, a list of names, or
@@ -658,8 +693,8 @@ func (tr *triggers) add(event string, filters *yaml.Node) {
 			}
 		}
 	case "repository_dispatch":
+		// GitHub type filters do not authorize or restrict local Studio mappings.
 		tr.repositoryDispatch = true
-		tr.repositoryTypes = triggerItems(triggerField(filters, "types"))
 	case "workflow_dispatch":
 		tr.dispatch = true
 	}

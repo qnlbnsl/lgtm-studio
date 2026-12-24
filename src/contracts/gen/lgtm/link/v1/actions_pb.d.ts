@@ -113,6 +113,13 @@ export declare type RunAction = Message<"lgtm.link.v1.RunAction"> & {
    * @generated from field: string studio_setup_object = 130;
    */
   studioSetupObject: string;
+
+  /**
+   * The approved main branch was checked on a different repository folder.
+   *
+   * @generated from field: bool studio_setup_elsewhere = 131;
+   */
+  studioSetupElsewhere: boolean;
 };
 
 /**

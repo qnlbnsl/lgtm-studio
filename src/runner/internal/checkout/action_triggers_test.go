@@ -47,3 +47,23 @@ func TestStudioTriggerFollowUp(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioTriggerCommitProbe(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	run(t, f.workspace, "clone", "--no-local", f.main, "other")
+	other := f.open(t, filepath.Join(f.workspace, "other"))
+	write(t, filepath.Join(f.main, "task.txt"), "accepted")
+	run(t, f.main, "add", "task.txt")
+	run(t, f.main, "commit", "-m", "New task")
+	head := run(t, f.main, "rev-parse", "HEAD")
+	if inv, err := c.TriggerSnapshot(t.Context(), "", head); err != nil || inv.Head != head {
+		t.Fatal(inv, err)
+	}
+	if inv, err := other.TriggerSnapshot(t.Context(), "", head); err != nil || inv.Head != "" {
+		t.Fatal("clone claimed a missing commit", inv, err)
+	}
+	if err := other.studioWorkflows(t.Context(), &web.RepositoryInventory{Head: head}); err == nil {
+		t.Fatal("failed listing reported no workflows")
+	}
+}

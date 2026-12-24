@@ -7,6 +7,7 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -72,12 +73,26 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 	}
 	if m.Action != "" {
-		if folder == "" || !c.readOnly() || !objectName.MatchString(m.Head) || (!direct && !triggers && m.Action != "restore" && m.Action != "commit" && m.Action != "finish" && m.Action != "register_tests") {
+		if folder == "" || !c.readOnly() || (m.Action != "withdraw_trigger" && !objectName.MatchString(m.Head)) || (!direct && !triggers && m.Action != "restore" && m.Action != "commit" && m.Action != "finish" && m.Action != "register_tests") {
 			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 		}
 		if requestID, err = s.callIDs.CallID(ctx, req.Header(), procedure, m); err != nil {
 			return nil, err
 		}
+	}
+	if m.Action == "withdraw_trigger" {
+		if len(m.ActionTriggers) != 1 || !studioevents.Valid(m.ActionTriggers) {
+			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+		}
+		item := m.ActionTriggers[0]
+		err := s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM studio_action_triggers WHERE repository_id=(SELECT repository_id FROM repository_folders WHERE id=$1) AND event=$2 AND path=$3`, folder, item.Event, item.Workflow)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(&web.RepositorySetupResponse{}), nil
 	}
 	result, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
 		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: triggers || m.Action == "" && m.SetupOnly, ImportSnapshot: m.Action == "start_import"}}

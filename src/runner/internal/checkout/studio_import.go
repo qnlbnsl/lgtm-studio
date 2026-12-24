@@ -346,7 +346,9 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 		inv.Upstream = &web.GitUpstream{Remote: u.Remote, Ref: u.Ref}
 	}
 	c.readSetup(ctx, inv)
-	c.studioWorkflows(ctx, inv)
+	if err := c.studioWorkflows(ctx, inv); err != nil {
+		return nil, err
+	}
 	inv.IsolatedSetup = true
 	inv.TargetedImport = true
 	remotes, remoteErr := c.gitRead(ctx, "remote")

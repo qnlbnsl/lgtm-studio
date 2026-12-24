@@ -26,6 +26,10 @@ All four [deployment modes](../../modes.md) use the same approval rule.
 The server keeps approvals for the installation.
 The owner approves the exact workflow bytes in Actions and then approves each mapping separately.
 Restoring or saving a list leaves the mappings inactive.
+The Actions page shows the installation’s approvals even when the folder is on a feature branch.
+The owner can withdraw an approval during an import or with unsaved changes.
+A change to the committed setup on the main branch invalidates the old approvals.
+The server checks that setup before it queues a run.
 A fresh installation has no record of earlier runs.
 See [how local events run](../2026-12-02-rest-of-the-website-design.md#actions).
 

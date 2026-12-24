@@ -77,11 +77,6 @@ func (r *Reviews) RecordImportRound(ctx context.Context, tx *store.Tx, in board.
 	if err != nil {
 		return "", err
 	}
-	if r.work != nil && r.work.OnTaskCompleted != nil {
-		if err := r.work.OnTaskCompleted(ctx, tx, task, ""); err != nil {
-			return "", err
-		}
-	}
 	for _, f := range in.Findings {
 		f.Statement = "E" + strconv.Itoa(in.Statement)
 	}

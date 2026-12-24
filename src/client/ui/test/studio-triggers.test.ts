@@ -40,3 +40,18 @@ it('marks a renamed workflow, shows both sides of the edit and locks a feature b
   render(h(StudioTriggers, { data: { ...data, mainCheckout: false }, disabled: false }), root);
   expect(root.querySelector('fieldset')!.disabled).toBe(true);
 });
+
+it('keeps withdrawal available on a dirty feature branch without a setup and during import', () => {
+  const data = create(RepositorySetupResponseSchema, {
+    inventory: { branch: 'feature', changed: true },
+    approvedTriggers: [{ trigger: { event, workflow }, revision: 'approved' }],
+  });
+  render(h(StudioTriggers, { data, folder: 'folder', disabled: true }), root);
+  expect(root.textContent).toContain('Approved at approved');
+  const button = [...root.querySelectorAll('button')].find(b => b.textContent === 'Withdraw trigger');
+  expect(button?.matches(':disabled')).toBe(false);
+  data.approvedTriggers[0]!.setupChanged = true;
+  render(h(StudioTriggers, { data, folder: 'folder', disabled: true }), root);
+  expect(root.textContent).toContain('Setup changed');
+  expect(root.textContent).not.toContain('Approved at');
+});

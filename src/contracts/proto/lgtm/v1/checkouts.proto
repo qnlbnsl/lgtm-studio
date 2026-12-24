@@ -906,6 +906,7 @@ message StudioActionTrigger {
 }
 
 message StudioTriggerApproval {
+  bool setup_changed = 130;
   StudioActionTrigger trigger = 1;
   string revision = 2;
 }

@@ -245,9 +245,13 @@ jobs:
 	runner.opts.Git = proxy
 
 	var starts []time.Duration
-	for _, id := range []string{"018f0c11-1111-7111-8111-111111111112", "018f0c11-1111-7111-8111-111111111113"} {
+	for i, id := range []string{"018f0c11-1111-7111-8111-111111111112", "018f0c11-1111-7111-8111-111111111113"} {
 		recorded := newRecorder()
 		request := approvedRun(t, id, repo, commit, file)
+		if i == 0 {
+			bindStudioSetup(t, repo, request)
+			request.EventPayload = []byte(`{"action":"studio:task_completed"}`)
+		}
 		start := time.Now()
 		if got := runner.Run(request, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 			t.Fatalf("The runner returned %s.", got)

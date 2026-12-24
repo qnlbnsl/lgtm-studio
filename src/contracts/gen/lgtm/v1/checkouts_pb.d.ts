@@ -2315,6 +2315,11 @@ export declare const StudioActionTriggerSchema: GenMessage<StudioActionTrigger>;
  */
 export declare type StudioTriggerApproval = Message<"lgtm.v1.StudioTriggerApproval"> & {
   /**
+   * @generated from field: bool setup_changed = 130;
+   */
+  setupChanged: boolean;
+
+  /**
    * @generated from field: lgtm.v1.StudioActionTrigger trigger = 1;
    */
   trigger?: StudioActionTrigger | undefined;

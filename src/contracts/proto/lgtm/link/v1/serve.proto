@@ -1301,6 +1301,10 @@ message AddonFolderReply {
 
 // RepositoryScan reads the current checkout without running repository scripts.
 message RepositoryScan {
+  // Inspect the committed branch independently of the current checkout.
+  string trigger_branch = 130;
+  // Probe for an exact event commit without fetching it.
+  string trigger_commit = 131;
   // Omit source discovery and test definitions for the entry check.
   bool setup_only = 1;
   // Scan the committed tree of the import source, independently of the index and working files.

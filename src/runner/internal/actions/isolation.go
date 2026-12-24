@@ -55,7 +55,7 @@ func (c *run) resolveTools() (devenv.Selection, error) {
 	c.cmdCancel = cancel
 	c.mu.Unlock()
 	opts := c.runner.opts
-	return devenv.Resolve(ctx, c.worktree, opts.Env, devenv.Options{StateDir: opts.StateDir, DisableInstall: opts.DisableToolInstall || c.request.GetEventName() == "repository_dispatch"})
+	return devenv.Resolve(ctx, c.worktree, opts.Env, devenv.Options{StateDir: opts.StateDir, DisableInstall: opts.DisableToolInstall})
 }
 
 // The artifact server, the action cache and the reports all live in scratch.
@@ -81,7 +81,7 @@ func (c *run) isolatedCommand(ctx context.Context, program string, args []string
 	// flags. Its -C flag selects the checkout after this configuration step.
 	argv, env := sandbox.JobCommand(c.scratch, append([]string{act}, args...), selection.Apply(c.environment()))
 	writable := []string{c.worktree, c.scratch}
-	command, err := sandbox.WrapJob(program, opts.StateDir, writable, tools, "", c.request.GetEventName() == "repository_dispatch", argv)
+	command, err := sandbox.WrapJob(program, opts.StateDir, writable, tools, "", false, argv)
 	if err != nil {
 		return nil, err
 	}

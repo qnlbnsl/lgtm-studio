@@ -50,3 +50,16 @@ func Contains(list []*web.StudioActionTrigger, item *web.StudioActionTrigger) bo
 	}
 	return false
 }
+
+// Matches verifies the approved pair against a committed main branch.
+func Matches(inv *web.RepositoryInventory, setup, event, file, digest string) bool {
+	if inv == nil || inv.Invalid || inv.SetupObject != setup || !Contains(inv.ActionTriggers, &web.StudioActionTrigger{Event: event, Workflow: file}) {
+		return false
+	}
+	for _, f := range inv.StudioWorkflows {
+		if f.Path == file && digest != "" && f.WorkflowSha256 == digest {
+			return true
+		}
+	}
+	return false
+}

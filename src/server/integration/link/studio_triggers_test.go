@@ -59,16 +59,42 @@ jobs:
 	if got := scan(); len(got.ApprovedTriggers) != 1 || got.ApprovedTriggers[0].Revision != got.Inventory.Head {
 		t.Fatal(got)
 	}
+	sprintSevenGit(t, f.checkout, "switch", "feature")
+	if approvals := scan().ApprovedTriggers; len(approvals) != 1 || approvals[0].SetupChanged {
+		t.Error("Feature branch hid the active approval")
+	}
 	update("withdraw_trigger", true, mapping)
+	sprintSevenGit(t, f.checkout, "switch", got.Inventory.Branch)
+	update("approve_trigger", true, mapping)
+	dirty := filepath.Join(f.checkout, "dirty.txt")
+	if err := os.WriteFile(dirty, []byte("dirty"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	update("withdraw_trigger", true, mapping)
+	if err := os.Remove(dirty); err != nil {
+		t.Fatal(err)
+	}
 	if len(scan().ApprovedTriggers) != 0 {
 		t.Fatal("withdrawal left the mapping enabled")
+	}
+	update("approve_trigger", true, mapping)
+	// Withdrawal must not depend on a matching setup blob or checkout head.
+	s1RepoWriteCommit(t, f.checkout, ".lgtm/studio.json", fmt.Sprintf(`{"version":1,"source":"%s","summary":"Updated","actionTriggers":[{"event":"studio:merge_finished","workflow":"%s"}]}`, source, file))
+	if approvals := scan().ApprovedTriggers; len(approvals) != 1 || !approvals[0].SetupChanged {
+		t.Fatal("external edit hid or kept an active approval")
+	}
+	if _, err := f.files.RepositorySetup(t.Context(), s1RepoKeyed(&web.RepositorySetupRequest{Checkout: f.main, Action: "withdraw_trigger", ActionTriggers: []*web.StudioActionTrigger{mapping}})); err != nil {
+		t.Fatal(err)
+	}
+	if len(scan().ApprovedTriggers) != 0 {
+		t.Fatal("external edit prevented withdrawal")
 	}
 	update("approve_trigger", true, mapping)
 	sprintSevenGit(t, f.checkout, "branch", "-f", "work", "HEAD")
 	f.setPlan(func(_ int, id string, start *link.StartAgent) sprintSevenConfig {
 		config := f.config(id)
 		if start.GetToolSet() == link.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
-			config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "merge_project", Result: "merge", ArgumentsFile: "merge-args"}), sevenText("merged")}}
+			config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "merge_project", Result: "merge", ArgumentsFile: "merge-args"}), sevenCall(sprintSevenCall{Tool: "merge_project", Result: "second", ArgumentsFile: "second-args"}), sevenText("merged")}}
 		}
 		return config
 	})
@@ -89,6 +115,19 @@ jobs:
 	if len(runs.watch.all()) != 1 {
 		t.Fatal("duplicate dispatch")
 	}
+	// Editing the setup with Git must prevent even the creation of a run.
+	s1RepoWriteCommit(t, f.checkout, ".lgtm/studio.json", fmt.Sprintf(`{"version":1,"source":"%s","summary":"Updated"}`, source))
+	second, secondLead, _ := f.project(t, "Another change.", web.ProjectKind_PROJECT_KIND_UNSPECIFIED, &target)
+	s1RepoWriteCommit(t, f.worktree(t, secondLead), "second.txt", "done")
+	f.writeArguments(t, start, "second-args", map[string]any{"project_id": second})
+	f.work.succeeded(t, start, "second")
+	waitFor(t, restFRunWait, "the removed approval to be retired", func() bool {
+		return scalar[int64](t, f.db, "SELECT count(*) FROM studio_action_triggers") == 0
+	})
+	if n := scalar[int64](t, f.db, "SELECT count(*) FROM action_runs"); n != 1 {
+		t.Fatalf("removed mapping queued a run, total %d", n)
+	}
+	update("save_triggers", true, mapping)
 	update("save_triggers", true)
 	if got := scan(); len(got.Inventory.ActionTriggers)+len(got.ApprovedTriggers) != 0 {
 		t.Fatal(got)

@@ -676,9 +676,11 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if c.request.GetEventName() == "repository_dispatch" {
 		// The task commit may be on a feature branch. Only the reviewed
 		// main branch can supply the trigger, even after a queued delivery.
-		blob, err := r.gitIn(r.ctx, c.main, "--no-replace-objects", "rev-parse", "--verify", "refs/heads/"+c.branch+":.lgtm/studio.json")
-		if err != nil || !ValidCommit(c.request.GetStudioSetupObject()) || strings.TrimSpace(string(blob)) != c.request.GetStudioSetupObject() {
-			return errored("The Studio trigger setup changed. Review the main branch in Actions.")
+		if !c.request.GetStudioSetupElsewhere() {
+			blob, err := r.gitIn(r.ctx, c.main, "--no-replace-objects", "rev-parse", "--verify", "refs/heads/"+c.branch+":.lgtm/studio.json")
+			if err != nil || !ValidCommit(c.request.GetStudioSetupObject()) || strings.TrimSpace(string(blob)) != c.request.GetStudioSetupObject() {
+				return errored("The Studio trigger setup changed. Review the main branch in Actions.")
+			}
 		}
 	} else {
 		on := mapValue(workflow.root.Content[0], "on")
@@ -751,7 +753,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 		"--artifact-server-path", artifacts, "--artifact-server-addr", artifactAddress, "--artifact-server-port", port,
 		"--no-cache-server", "--concurrent-jobs", "1",
 		"--secret-file", secrets, "--env-file", none, "--var-file", none, "--input-file", none}
-	if usePrefilledCache || event == "repository_dispatch" {
+	if usePrefilledCache {
 		args = append(args, "--action-offline-mode")
 	}
 	args = append(args, eventArgs...)

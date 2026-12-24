@@ -17,7 +17,7 @@ func TestActionCommandsKeepTheirFields(t *testing.T) {
 	t.Parallel()
 	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "/work/trees/lead", Commit: strings.Repeat("a", 40),
 		File: ".github/workflows/ci.yml", WorkflowSha256: strings.Repeat("b", 64), Branch: "lgtm/shop",
-		EventName: "repository_dispatch", StudioSetupObject: strings.Repeat("c", 40)}
+		EventName: "repository_dispatch", StudioSetupObject: strings.Repeat("c", 40), StudioSetupElsewhere: true}
 	kind, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: run}})
 	if err != nil || kind != string(CommandRunAction) || !proto.Equal(clean.GetRunAction(), run) {
 		t.Fatalf("RunAction gave %q, %v, %v.", kind, clean, err)
