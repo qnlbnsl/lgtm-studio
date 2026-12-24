@@ -1336,34 +1336,50 @@ func kindWord(kind linkv1.TaskKind) string {
 }
 
 // checkWorkSaved refuses a completion that leaves nothing to check. It holds with the tests of the
-// project off, because a commit is then the only record of the work. A task of an import may only
-// inspect, and its own review checks it at the head of the checkout. That head must hold the work, so
-// uncommitted changes are refused there too.
+// project off, because a commit is then the only record of the work. An assignment that may not write
+// leaves no work.
 func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
-	if req.GetUncommittedChanges() && !task.ReadOnlyBoundary && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW {
-		var importing bool
-		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
-			return err
-		}
-		if importing {
-			return invalid("Your checkout holds uncommitted changes. Commit them in a worktree of your own, or let your lead commit a shared checkout. Then finish the task again.")
-		}
-	}
-	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
-	if req.GetCommit() != "" || task.ReadOnlyBoundary || !works && len(req.GetFilesChanged()) == 0 {
+	if task.ReadOnlyBoundary {
 		return nil
 	}
 	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
+	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
 		return err
 	}
+	if importing {
+		if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+			return nil
+		}
+		return checkImportWork(req)
+	}
+	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
+	if req.GetCommit() != "" || !works && len(req.GetFilesChanged()) == 0 {
+		return nil
+	}
 	return invalid("Name the commit that holds the work. If the task needs no change, finish it as blocked and say why.")
+}
+
+// checkImportWork holds the completion of a task of an import to the head that the runner read in a
+// clean checkout. The task may only inspect, so it needs no commit of its own, and its review reads
+// that head. A commit that the agent names must be the same one.
+func checkImportWork(req *linkv1.FinishTaskRequest) error {
+	head := req.GetHeadCommit()
+	switch {
+	case req.GetUncommittedChanges():
+		return invalid("Your checkout holds uncommitted changes. Commit them in a worktree of your own, or let your lead commit a shared checkout. Then finish the task again.")
+	case !commitForm.MatchString(head):
+		return invalid("The runner could not read your checkout. Finish the task again. If it is refused again, finish it as blocked and say why.")
+	case req.GetCommit() != "" && req.GetCommit() != head:
+		return invalid("The commit is not the head of your checkout, which is " + head + ". Finish the task with that commit, or check out the commit that holds the work.")
+	}
+	return nil
 }
 
 // checkWorkObserved refuses a completion whose commit the runner did not find. The runner names the
 // tree of a commit only when it is the head of the worker's checkout and nothing there is
 // uncommitted, so the text of the agent alone is never the record of a change. A review that names
-// a commit claims to have read it there, so it needs the same proof, also with tests turned off.
+// a commit claims to have read it there, so it needs the same proof, also with tests turned off. The
+// work of an import passed checkImportWork before.
 func checkWorkObserved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
 	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
 		return nil

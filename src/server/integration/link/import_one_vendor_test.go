@@ -2,6 +2,7 @@ package linktest
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -211,8 +212,14 @@ func TestImportFinishNeedsCommittedWork(t *testing.T) {
 			// An older commit in the finish does not hide the uncommitted file.
 			finish["commit"] = start
 			builder.refused("finish_task", finish, "uncommitted changes")
-			delete(finish, "commit")
 			finished := strings.TrimSpace(sprintNineCommit(t, builder.dir, "Describe the start"))
+			// Nor does it stand for the work once the checkout is clean.
+			builder.refused("finish_task", finish, "which is "+finished)
+			if name == "changed" {
+				finish["commit"] = finished
+			} else {
+				delete(finish, "commit")
+			}
 			builder.call("finish_task", finish)
 			review := scalar[string](t, f.db, "SELECT id FROM tasks WHERE subject_task_id=$1", task)
 			reviewer := f.actor(f.team.call("start_worker", uiArgs{"role": "reviewer", "task_id": review, "user_model_grant_id": f.allowReview(review)}).GetStartWorker().GetWorkerId())
@@ -236,5 +243,26 @@ func TestImportFinishWithoutAChange(t *testing.T) {
 	builder.call("finish_task", uiArgs{"task_id": f.tasks[0], "outcome": "complete", "summary": "The guide is complete already."})
 	if got := scalar[string](t, f.db, "SELECT coalesce(head_commit, 'none') FROM tasks WHERE id=$1", f.tasks[0]); got != head {
 		t.Fatalf("The task holds the head %s, want %s.", got, head)
+	}
+}
+
+// The runner cannot read the checkout of a builder of an import. The completion is refused, because its
+// review would have no commit, and the builder reports the task as blocked. The finish names its files,
+// because the runner itself refuses one without them (TestFinishTreeOnlyForTheHead).
+func TestImportFinishInAnUnreadableCheckout(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	builder := f.builder(f.tasks[0])
+	index := sprintSevenGit(t, builder.dir, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err := os.WriteFile(index, []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	finish := uiArgs{"task_id": f.tasks[0], "outcome": "complete", "summary": "The guide describes the start.",
+		"files_changed": []string{"START.md"}}
+	builder.refused("finish_task", finish, "could not read your checkout")
+	finish["outcome"], finish["summary"] = "blocked", "Git cannot read my checkout."
+	builder.call("finish_task", finish)
+	if got := scalar[string](t, f.db, "SELECT state || ' ' || (SELECT count(*) FROM tasks r WHERE r.subject_task_id=t.id) FROM tasks t WHERE id=$1", f.tasks[0]); got != "blocked 0" {
+		t.Fatalf("The task is %q, want blocked without a review.", got)
 	}
 }
