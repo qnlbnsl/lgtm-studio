@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -181,7 +182,7 @@ func TestStudioWorkspaceChat(t *testing.T) {
 func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspace bool) {
 	t.Helper()
 	f, account := chatFixture(t, 8)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations(), changes.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true}))

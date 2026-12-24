@@ -28,8 +28,15 @@ type restDStallFixture struct {
 
 func newRestDStallFixture(t *testing.T) *restDStallFixture {
 	t.Helper()
+	return newSweepFixture(t, restDSweep)
+}
+
+// newSweepFixture sets the interval of the agent sweep. The sweep stops a worker that finished its
+// task and has no other, so a test that gives the worker its next task by hand needs a long one.
+func newSweepFixture(t *testing.T, sweep time.Duration) *restDStallFixture {
+	t.Helper()
 	seven := newSprintSevenFixture(t, lifecycleOptions{server: func(options *servertest.Options) {
-		options.Limits.AgentSweep = restDSweep
+		options.Limits.AgentSweep = sweep
 	}})
 	return &restDStallFixture{
 		partThreeBFixture: &partThreeBFixture{partThreeAFixture: &partThreeAFixture{

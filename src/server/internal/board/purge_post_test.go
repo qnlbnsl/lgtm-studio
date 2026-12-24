@@ -38,6 +38,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
@@ -62,7 +63,7 @@ func purgeFixture(t *testing.T) (*store.Store, *board.Board) {
 	// Every part of the server, in the order of the application, so that the search for the marker
 	// reads every table that the server has.
 	if err := db.Migrate(t.Context(), auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(),
+		projects.Migrations(), agents.Migrations(), roles.Migrations(), changes.Migrations(), teams.Migrations(), connections.Migrations(),
 		usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(),
 		testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(),
 		notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(),

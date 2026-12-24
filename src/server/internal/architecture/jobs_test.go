@@ -86,8 +86,9 @@ func TestJobWithAgentWaitsForAnAcceptedPlan(t *testing.T) {
 		!strings.HasPrefix(start.text, "Architecture\n") {
 		t.Fatalf("The conversation did not start with the person's choice on the checkout's runner: %+v", start.choice)
 	}
-	for _, tool := range []string{"architecture_overview", "architecture_find", "architecture_show", "architecture_path",
-		"architecture_files", "architecture_read_source", "architecture_submit_plan", "architecture_answer"} {
+	// The runner's guide lists every tool. The opening names the tools of the steps that it asks for.
+	for _, tool := range []string{"architecture_overview", "architecture_read_source", "architecture_submit_plan",
+		"architecture_describe", "architecture_answer"} {
 		if !strings.Contains(start.text, tool) {
 			t.Fatalf("The opening instructions do not name the tool %s.", tool)
 		}

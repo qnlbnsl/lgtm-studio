@@ -2001,9 +2001,13 @@ type CallToolRequest struct {
 	//	*CallToolRequest_ReturnResult
 	//	*CallToolRequest_DecideStep
 	//	*CallToolRequest_Architecture
-	Tool          isCallToolRequest_Tool `protobuf_oneof:"tool"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Tool isCallToolRequest_Tool `protobuf_oneof:"tool"`
+	// The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+	// The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+	// turn and for every other tool.
+	ClosingRequestId string `protobuf:"bytes,140,opt,name=closing_request_id,json=closingRequestId,proto3" json:"closing_request_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CallToolRequest) Reset() {
@@ -2645,6 +2649,13 @@ func (x *CallToolRequest) GetArchitecture() *ArchitectureToolRequest {
 		}
 	}
 	return nil
+}
+
+func (x *CallToolRequest) GetClosingRequestId() string {
+	if x != nil {
+		return x.ClosingRequestId
+	}
+	return ""
 }
 
 type isCallToolRequest_Tool interface {
@@ -5583,7 +5594,10 @@ func (x *StopWorkerRequest) GetWorkerId() string {
 
 // StopWorkerResult says that the stop is asked. The lead hears of the end in a notice.
 type StopWorkerResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when the worker files its closing report first. A message tells the lead when the worker has
+	// stopped and its place is free.
+	Closing       bool `protobuf:"varint,140,opt,name=closing,proto3" json:"closing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5616,6 +5630,13 @@ func (x *StopWorkerResult) ProtoReflect() protoreflect.Message {
 // Deprecated: Use StopWorkerResult.ProtoReflect.Descriptor instead.
 func (*StopWorkerResult) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StopWorkerResult) GetClosing() bool {
+	if x != nil {
+		return x.Closing
+	}
+	return false
 }
 
 // ListWorkersRequest asks for the caller's workers.
@@ -14008,7 +14029,10 @@ type SubmitSessionReportRequest struct {
 	// A concrete change to consider.
 	Improvement string `protobuf:"bytes,4,opt,name=improvement,proto3" json:"improvement,omitempty"`
 	// One of rule, skill, workflow, product, reliability or other.
-	Category      string `protobuf:"bytes,5,opt,name=category,proto3" json:"category,omitempty"`
+	Category string `protobuf:"bytes,5,opt,name=category,proto3" json:"category,omitempty"`
+	// Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+	// it settles the closing report as a lesson does.
+	NoLesson      string `protobuf:"bytes,140,opt,name=no_lesson,json=noLesson,proto3" json:"no_lesson,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14074,6 +14098,13 @@ func (x *SubmitSessionReportRequest) GetImprovement() string {
 func (x *SubmitSessionReportRequest) GetCategory() string {
 	if x != nil {
 		return x.Category
+	}
+	return ""
+}
+
+func (x *SubmitSessionReportRequest) GetNoLesson() string {
+	if x != nil {
+		return x.NoLesson
 	}
 	return ""
 }
@@ -16066,7 +16097,7 @@ var File_lgtm_link_v1_tools_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/browser.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x12lgtm/v1/work.proto\x1a\x15lgtm/v1/preview.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xa0&\n" +
+	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/browser.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x12lgtm/v1/work.proto\x1a\x15lgtm/v1/preview.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xcf&\n" +
 	"\x0fCallToolRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -16151,7 +16182,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\rreturn_result\x18d \x01(\v2!.lgtm.link.v1.ReturnResultRequestH\x00R\freturnResult\x12B\n" +
 	"\vdecide_step\x18e \x01(\v2\x1f.lgtm.link.v1.DecideStepRequestH\x00R\n" +
 	"decideStep\x12K\n" +
-	"\farchitecture\x18F \x01(\v2%.lgtm.link.v1.ArchitectureToolRequestH\x00R\farchitectureB\x06\n" +
+	"\farchitecture\x18F \x01(\v2%.lgtm.link.v1.ArchitectureToolRequestH\x00R\farchitecture\x12-\n" +
+	"\x12closing_request_id\x18\x8c\x01 \x01(\tR\x10closingRequestIdB\x06\n" +
 	"\x04toolJ\x04\b-\x10.R\x0epropose_models\"\x86&\n" +
 	"\x10CallToolResponse\x12H\n" +
 	"\x0emodel_bindings\x18\x01 \x03(\v2!.lgtm.v1.ModelContinuationBindingR\rmodelBindings\x12D\n" +
@@ -16389,8 +16421,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x0e_changed_pathsB\x10\n" +
 	"\x0e_commits_aheadJ\x04\b\b\x10\tR\x04wait\"0\n" +
 	"\x11StopWorkerRequest\x12\x1b\n" +
-	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"\x12\n" +
-	"\x10StopWorkerResult\"\x14\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"-\n" +
+	"\x10StopWorkerResult\x12\x19\n" +
+	"\aclosing\x18\x8c\x01 \x01(\bR\aclosing\"\x14\n" +
 	"\x12ListWorkersRequest\"J\n" +
 	"\x11ListWorkersResult\x125\n" +
 	"\aworkers\x18\x01 \x03(\v2\x1b.lgtm.link.v1.WorkerSummaryR\aworkers\"o\n" +
@@ -17143,7 +17176,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x06author\x18\x03 \x01(\x0e2 .lgtm.link.v1.PromotedChatAuthorR\x06author\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\"*\n" +
 	"\x10BrowserTabResult\x12\x16\n" +
-	"\x06result\x18\x01 \x01(\tR\x06result\"\xbc\x01\n" +
+	"\x06result\x18\x01 \x01(\tR\x06result\"\xda\x01\n" +
 	"\x1aSubmitSessionReportRequest\x12\x18\n" +
 	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12&\n" +
 	"\x0fwhat_went_wrong\x18\x02 \x01(\tR\rwhatWentWrong\x12\x1e\n" +
@@ -17151,7 +17184,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"prevention\x18\x03 \x01(\tR\n" +
 	"prevention\x12 \n" +
 	"\vimprovement\x18\x04 \x01(\tR\vimprovement\x12\x1a\n" +
-	"\bcategory\x18\x05 \x01(\tR\bcategory\"\x1b\n" +
+	"\bcategory\x18\x05 \x01(\tR\bcategory\x12\x1c\n" +
+	"\tno_lesson\x18\x8c\x01 \x01(\tR\bnoLesson\"\x1b\n" +
 	"\x19SubmitSessionReportResult\"4\n" +
 	"\x15RepairCheckoutRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"r\n" +

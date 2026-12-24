@@ -4,6 +4,7 @@ package runnertest
 import (
 	"context"
 	"errors"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
@@ -48,6 +49,10 @@ type Options struct {
 
 // RunnerFixture is the scripted agent supervisor of the runner.
 type RunnerFixture = app.RunnerFixture
+
+// ToolGuide returns the guide to its tools that the runner adds to the instructions of a start of a
+// harness that offers them under the usual server name.
+func ToolGuide(start *linkv1.StartAgent) string { return agents.ToolGuide(start, "") }
 
 // Join enrolls a runner using the supplied state folder.
 func Join(ctx context.Context, opts Options, address, token string) error {

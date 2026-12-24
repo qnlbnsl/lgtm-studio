@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -15,7 +18,12 @@ import (
 // The reviewer reads the owner's exclusion from a new worker session.
 func TestPartThreeCRounds(t *testing.T) {
 	t.Parallel()
-	f := newPartThreeCFixture(t)
+	governed := newSweepFixture(t, time.Hour)
+	configureGovernedLead(t, governed.sprintSixFixture, true)
+	f, settings := &partThreeCFixture{partThreeBFixture: governed.partThreeBFixture}, governed.settings
+	if _, err := settings.ConfigureSessionReports(t.Context(), partThreeBKeyed(&webv1.ConfigureSessionReportsRequest{Enabled: true})); err != nil {
+		t.Fatal(err)
+	}
 	call := func(tool, result string) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Tool: tool, Result: result, ArgumentsFile: result + "-args"})
 	}
@@ -54,6 +62,7 @@ func TestPartThreeCRounds(t *testing.T) {
 				call("close_review_round", "r5-closed"),
 				call("start_review_round", "r6-refused"),
 				call("move_sprint", "handed"),
+				call("stop_worker", "stopped"),
 				sevenText("the lead ran the reviews"))
 			config.Turns = [][]sprintSevenAction{turn}
 		case 1:
@@ -65,6 +74,7 @@ func TestPartThreeCRounds(t *testing.T) {
 				{call("finish_task", "r3-found"), sevenText("the reviewer reviewed round 3")},
 				{call("finish_task", "r4-found"), sevenText("the reviewer reviewed round 4")},
 				{call("finish_task", "r5-found"), sevenText("the reviewer reviewed round 5")},
+				{sevenCall(sprintSevenCall{Tool: "submit_session_report", Result: "report", Arguments: map[string]any{"no_lesson": "Six routine reviews."}})},
 			}
 		}
 		return config
@@ -247,6 +257,37 @@ func TestPartThreeCRounds(t *testing.T) {
 		partThreeCRound(accepted, 4).GetMode() != webv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS {
 		t.Fatalf("WatchReviews showed %d rounds of the product review, want 5, with round 3 full and round 4 for blockers and majors.",
 			len(accepted.GetRounds()))
+	}
+
+	// The six reviews owe one report, for which Studio asks when the reviewer stops. The list shows
+	// that it covers each of them.
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM session_closings WHERE agent_id=$1", reviewer); n != 0 {
+		t.Fatalf("Studio asked the reviewer %d times before its last review.", n)
+	}
+	f.idle(t, reviewer)
+	f.writeArguments(t, leadStart, "stopped-args", map[string]any{"worker_id": reviewer})
+	f.succeeded(t, leadStart, "stopped")
+	f.succeeded(t, reviewerStart, "report")
+	f.log.wait(t, sprintSixWait, "the reviewer to stop", reviewer, lifecycleStopped)
+	listed, err := settings.ListSessionReports(t.Context(), connect.NewRequest(&webv1.ListSessionReportsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var covered [][]string
+	for _, report := range listed.Msg.GetReports() {
+		if report.GetAgentSubmitted() && report.GetAgentId() == reviewer {
+			covered = append(covered, report.GetAssignments())
+		}
+	}
+	want := []string{"1.1 Review: correctness", "1.2 Review: correctness", "1.3 Review: correctness", "1.4 Review: correctness", "1.5 Review: errors", "1.6 Review: errors again"}
+	if len(covered) != 1 || !slices.Equal(covered[0], want) || len(listed.Msg.GetUnfiled()) != 0 {
+		t.Fatalf("The reports of the reviewer cover %q, want one for %q. Missing: %v.", covered, want, listed.Msg.GetUnfiled())
+	}
+	if n := len(sprintSixCalls(f.journal(t, reviewerStart), "session/prompt")); n != 7 {
+		t.Fatalf("The reviewer received %d messages, want six reviews and one request.", n)
+	}
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM session_work w JOIN session_reports r ON r.id=w.closing_id WHERE w.agent_id=$1", reviewer); n != 6 {
+		t.Fatalf("%d records of the reviews name their report, want 6.", n)
 	}
 }
 

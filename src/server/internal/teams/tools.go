@@ -136,20 +136,11 @@ func workflowReply(err error) (*linkv1.CallToolResponse, error) {
 
 // closeImportReport refuses to end an import whose lesson is unresolved. The refusal also undoes the
 // end of the import, because both are in one savepoint.
-func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) error {
+func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) error {
 	if p.CloseImportReport == nil {
 		return nil
 	}
-	accepted, err := proto.Marshal(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}})
-	if err != nil {
-		return err
-	}
-	var reported bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tool_call_receipts WHERE agent_id=$1 AND start_id=$2 AND reply=$3)",
-		req.GetAgentId(), req.GetStartId(), accepted).Scan(&reported); err != nil {
-		return err
-	}
-	sentence, err := p.CloseImportReport(ctx, tx, machineID, req, reported)
+	sentence, err := p.CloseImportReport(ctx, tx, req)
 	if err != nil || sentence == "" {
 		return err
 	}
@@ -162,8 +153,21 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	var reply *linkv1.CallToolResponse
 	err := tx.Savepoint(ctx, func(child *store.Tx) error {
 		var err error
-		reply, err = p.run(ctx, child, machineID, req)
-		return err
+		if reply, err = p.run(ctx, child, machineID, req); err != nil {
+			return err
+		}
+		if reply.GetResult() == nil || reply.GetRefusal() != nil {
+			return nil
+		}
+		if worker, task := assignment(req, reply); worker != "" && p.Assigned != nil {
+			if err := p.Assigned(ctx, child, worker, task); err != nil {
+				return err
+			}
+		}
+		if p.ChangedBoard != nil && changesBoard(req) {
+			return p.ChangedBoard(ctx, child, req.GetAgentId())
+		}
+		return nil
 	})
 	var full *agents.NoPlace
 	if errors.As(err, &full) {
@@ -182,8 +186,21 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	}
 	var refusal *agents.WorkerRefusal
 	if errors.As(err, &refusal) {
+		// The savepoint of the refused call is undone, so the open request keeps the refusal here.
+		if req.GetSubmitSessionReport() != nil && p.ReportRefused != nil {
+			if err := p.ReportRefused(ctx, tx, req.GetClosingRequestId()); err != nil {
+				return nil, err
+			}
+		}
+		sentence := refusal.Sentence
+		if refusal.MachineID != "" && p.AwaitPlace != nil {
+			if err := p.AwaitPlace(ctx, tx, refusal, req.GetAgentId()); err != nil {
+				return nil, err
+			}
+			sentence += " A message tells you when a place there is free."
+		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
-			Kind: refusal.Kind, Sentence: refusal.Sentence,
+			Kind: refusal.Kind, Sentence: sentence,
 		}}}, nil
 	}
 	var boardRefusal *board.Refusal
@@ -288,12 +305,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if p.SubmitReport == nil {
 			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Session reporting is unavailable."))
 		}
-		saved, err := p.SubmitReport(ctx, tx, machineID, req)
+		sentence, err := p.SubmitReport(ctx, tx, req)
 		if err != nil {
 			return nil, err
 		}
-		if !saved {
-			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Session recording is off or this report is invalid. Skip the report and continue."}
+		if sentence != "" {
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}}, nil
 	case *linkv1.CallToolRequest_SaveHandoff:
@@ -358,7 +375,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
-		if err := p.closeImportReport(ctx, tx, machineID, req); err != nil {
+		if err := p.closeImportReport(ctx, tx, req); err != nil {
 			return nil, err
 		}
 		repositories := p.parts().repositories
@@ -542,6 +559,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			if err != nil {
 				return nil, err
 			}
+			if p.GotPlace != nil {
+				if err := p.GotPlace(ctx, tx, leadID, started.ID); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if request.SprintId != nil {
 			// The project lead's team lead gets its team, which holds the sprint.
@@ -596,10 +618,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadWorker{ReadWorker: result}}, nil
 
 	case *linkv1.CallToolRequest_StopWorker:
-		if err := p.workers.StopWorker(ctx, tx, machineID, leadID, tool.StopWorker.GetWorkerId()); err != nil {
+		closing, err := p.workers.StopWorker(ctx, tx, machineID, leadID, tool.StopWorker.GetWorkerId())
+		if err != nil {
 			return nil, err
 		}
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StopWorker{StopWorker: &linkv1.StopWorkerResult{}}}, nil
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StopWorker{StopWorker: &linkv1.StopWorkerResult{Closing: closing}}}, nil
 
 	case *linkv1.CallToolRequest_ListWorkers:
 		workers, err := p.workers.ListWorkers(ctx, tx, leadID)
@@ -976,6 +999,39 @@ func boardTool(req *linkv1.CallToolRequest) bool {
 	default:
 		return false
 	}
+}
+
+// assignment returns the worker to which a successful call gave an assignment, or nothing, and the
+// task of it, if any.
+func assignment(req *linkv1.CallToolRequest, reply *linkv1.CallToolResponse) (worker, task string) {
+	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ClaimTask:
+		return req.GetAgentId(), reply.GetClaimTask().GetTask().GetTask().GetTaskId()
+	case *linkv1.CallToolRequest_AssignTask:
+		return tool.AssignTask.GetWorkerId(), tool.AssignTask.GetTaskId()
+	case *linkv1.CallToolRequest_StartWorker:
+		return reply.GetStartWorker().GetWorkerId(), tool.StartWorker.GetTaskId()
+	}
+	return "", ""
+}
+
+// changesBoard reports whether a successful call changed a record of the board, the plan or the
+// design. Reading, starting and messaging agents is no such change, and a call of the reporting tool
+// never is. finish_import takes the lesson of its session itself.
+func changesBoard(req *linkv1.CallToolRequest) bool {
+	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
+		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
+		*linkv1.CallToolRequest_FinishTask, *linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound,
+		*linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
+		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
+		*linkv1.CallToolRequest_SetPlanGoal, *linkv1.CallToolRequest_RemovePlanGoal,
+		*linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_RecordUiInventory,
+		*linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow:
+		return true
+	}
+	return false
 }
 
 // runBoard answers a tool of the Board. The caller is a working agent of the machine, whose

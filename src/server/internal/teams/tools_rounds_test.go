@@ -25,7 +25,7 @@ func TestReviewRoundTools(t *testing.T) {
 	const reviewer = "0190a000-0000-7000-8000-0000000000aa"
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
-INSERT INTO agents VALUES ($1, 'p1', $2, 'Reviewer 1', 'reviewer', $3, 'codex', 'gpt', 'high', 'working')`,
+INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ($1, 'p1', $2, 'Reviewer 1', 'reviewer', $3, 'codex', 'gpt', 'high', 'working')`,
 			reviewer, testMachine, testLead)
 		return err
 	}); err != nil {

@@ -269,6 +269,20 @@ In all deployment modes, agents with Studio tools can submit a structured lesson
 The server derives the agent and repository from the authenticated start.
 An agent cannot decide a recommendation or select the review machine.
 
+On 2026-12-24, the development amendment to link revision 4 added `no_lesson` to `submit_session_report`.
+An agent gives either a lesson or the reason that its session has none.
+`ListSessionReports` gained `unfiled`, the sessions that closed without a report, with the reason.
+Both lists gained `assignments`, the names of the assignments that one report or one missing report covers.
+`StopWorkerResult` gained `closing`, which says that the worker files its closing report before it stops.
+These additions apply in every deployment mode.
+`Prompt` and `CallToolRequest` gained `closing_request_id`.
+The server gives each request for a closing report its own identifier.
+The runner keeps that identifier with the turn of the request, and it returns the identifier with the report of that turn.
+The agent neither sees the identifier nor sets it.
+The server accepts a report only for a request that is still open.
+`AgentStarted` gained `tool_guide`, the guide to the tools that the runner gave to the session.
+`ApproveSessionSuggestion` gained `apply`, and `ListInstructionChanges` and `SaveInstructionChange` read and change the applied text.
+
 On 2026-12-14, the development amendment to link revision 4 added the `AddonFolder` machine call.
 In every deployment mode, the selected approved runner reads a folder or creates a Widget or Dashboard template.
 The folder belongs to the runner, even when the website and server run elsewhere.

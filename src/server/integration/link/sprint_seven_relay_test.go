@@ -38,6 +38,8 @@ type sprintSevenSideCall struct {
 type sprintSevenSideLog struct {
 	mu    sync.Mutex
 	calls []sprintSevenSideCall
+	// hold may keep a tool call back before the server receives it.
+	hold func(*linkv1.CallToolRequest)
 }
 
 // sprintSevenSides keeps the log of each relay. The relay's own fields belong to the relay's file.
@@ -89,6 +91,15 @@ func (r *relay) CallTool(ctx context.Context, call *connect.Request[linkv1.CallT
 	token := call.Header().Get(sprintSevenTokenHeader)
 	forward := connect.NewRequest(call.Msg)
 	forward.Header().Set(sprintSevenTokenHeader, token)
+	log := r.sideLog()
+	log.mu.Lock()
+	hold := log.hold
+	log.mu.Unlock()
+	if hold != nil {
+		// A call that is already on its way reaches the server also when the runner gave it up.
+		hold(call.Msg)
+		ctx = context.WithoutCancel(ctx)
+	}
 	reply, err := r.upstream.CallTool(ctx, forward)
 	if err != nil {
 		r.keepSideCall("CallTool", token, call.Msg, nil, err)

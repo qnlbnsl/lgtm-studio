@@ -129,24 +129,39 @@ const dialogConnectionCurrent = `EXISTS (
 // server runs it at its start, before it serves, and each sweep runs it again. The next inventory
 // of the machine confirms a dialog that still waits (issue 1931, review round 2, finding 2).
 func (s *Service) ForgetUnconnectedDialogs(ctx context.Context) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		rows, err := tx.Query(ctx, `
-UPDATE agents SET terminal_dialog_shown = false WHERE terminal_dialog_shown AND NOT `+dialogConnectionCurrent+`
-RETURNING id`)
-		if err != nil {
-			return err
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if err := recordLeadReference(tx, false, "agents", "", id); err != nil {
-				return err
-			}
-		}
-		return nil
+	return s.sweepWrites(ctx, func(ctx context.Context, tx *store.Tx) error {
+		return showDialogs(ctx, tx, false, "NOT "+dialogConnectionCurrent)
 	})
+}
+
+// showDialogs changes whether the dialog of each agent that matches the condition is shown. An agent
+// that cannot be changed is logged and stays for the next sweep.
+func showDialogs(ctx context.Context, tx *store.Tx, shown bool, condition string, args ...any) error {
+	rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE "+dialogChange+condition+" ORDER BY id", append([]any{"", shown}, args...)...)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	return sweepEach(ctx, tx, "terminal dialog", ids, func(id string) string { return id }, func(tx *store.Tx, id string) error {
+		_, err := showDialog(ctx, tx, id, shown, condition, args...)
+		return err
+	})
+}
+
+// dialogChange selects the one agent $1, or every agent, whose dialog is not yet as $2 says.
+const dialogChange = "($1 = '' OR id = $1) AND terminal_dialog_shown <> $2 AND "
+
+// showDialog changes one agent while it still matches the condition, saves it on the agents watch and
+// reports whether it changed.
+func showDialog(ctx context.Context, tx *store.Tx, id string, shown bool, condition string, args ...any) (bool, error) {
+	changed, err := tx.Exec(ctx, "UPDATE agents SET terminal_dialog_shown = $2 WHERE "+dialogChange+condition, append([]any{id, shown}, args...)...)
+	if err != nil || changed.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, recordLeadReference(tx, false, "agents", "", id)
 }
 
 // confirmDialogs marks as shown the dialog of each agent, or of the one agent agentID, whose
@@ -154,34 +169,23 @@ RETURNING id`)
 // is nil, while its machine's connection is current, and saves the agent on the agents watch. For
 // the one agent it returns how long its dialog still has to wait, or 0.
 func (s *Service) confirmDialogs(ctx context.Context, agentID string, now *time.Time) (time.Duration, error) {
+	const waited = `terminal_state = $3
+    AND terminal_waiting_since <= coalesce($4::timestamptz, clock_timestamp()) - $5::bigint * interval '1 microsecond'
+    AND ` + dialogConnectionCurrent
+	args := []any{linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING, now, s.limits.Dialog.Microseconds()}
+	if agentID == "" {
+		return 0, s.sweepWrites(ctx, func(ctx context.Context, tx *store.Tx) error { return showDialogs(ctx, tx, true, waited, args...) })
+	}
 	var left time.Duration
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		left = 0
-		rows, err := tx.Query(ctx, `
-UPDATE agents SET terminal_dialog_shown = true
-WHERE ($1 = '' OR id = $1) AND terminal_state = $2 AND NOT terminal_dialog_shown
-    AND terminal_waiting_since <= coalesce($3::timestamptz, clock_timestamp()) - $4::bigint * interval '1 microsecond'
-    AND `+dialogConnectionCurrent+`
-RETURNING id`, agentID, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING, now, s.limits.Dialog.Microseconds())
-		if err != nil {
+		if changed, err := showDialog(ctx, tx, agentID, true, waited, args...); err != nil || changed {
 			return err
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if err := recordLeadReference(tx, false, "agents", "", id); err != nil {
-				return err
-			}
-		}
-		if agentID == "" || len(ids) > 0 {
-			return nil
 		}
 		// The clocks of the server and the database may differ a little: a dialog that still waits
 		// is confirmed when its own limit has passed.
 		var micros int64
-		err = tx.QueryRow(ctx, `
+		err := tx.QueryRow(ctx, `
 SELECT ceil(extract(epoch FROM terminal_waiting_since + $3::bigint * interval '1 microsecond' - clock_timestamp()) * 1000000)::bigint
 FROM agents WHERE id = $1 AND terminal_state = $2 AND NOT terminal_dialog_shown`,
 			agentID, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING, s.limits.Dialog.Microseconds()).Scan(&micros)
@@ -270,21 +274,7 @@ func normalizeDialogText(text string) string {
 // machine's stream ends: a machine that is not connected shows no wait. The inventory of the next
 // stream, after its replay, confirms each dialog that still waits (review round 1, finding 3).
 func (s *Service) TerminalStreamClosed(ctx context.Context, tx *store.Tx, machineID string) error {
-	rows, err := tx.Query(ctx, `
-UPDATE agents SET terminal_dialog_shown = false WHERE machine_id = $1 AND terminal_dialog_shown RETURNING id`, machineID)
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := recordLeadReference(tx, false, "agents", "", id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return showDialogs(ctx, tx, false, "machine_id = $3", machineID)
 }
 
 // confirmCaughtUpDialogs plans the confirmation of each dialog of the machine that waits, once the

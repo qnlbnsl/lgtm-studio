@@ -3,11 +3,13 @@ package terminals
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -161,4 +163,48 @@ func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	wantCode(t, err, connect.CodeFailedPrecondition, "The terminal belongs to an agent.")
 	_, err = f.service.CloseTerminal(t.Context(), keyed(f, &webv1.CloseTerminalRequest{TerminalId: id}))
 	wantCode(t, err, connect.CodeFailedPrecondition, "The terminal belongs to an agent.")
+}
+
+// The removal of a machine ends its terminals with one change for all of them. Each part that watches
+// the terminals reads all of them again, so an open page loses its input.
+func TestSharedEndClosesInput(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, Limits{})
+	f.enable(true)
+	id := "0190a000-0000-7000-8000-0000000000ac"
+	write := func(do func(context.Context, *store.Tx) error) {
+		t.Helper()
+		if err := f.db.Write(t.Context(), do); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "ALTER TABLE agents ADD COLUMN terminal_id text DEFAULT '"+id+"'"); err != nil {
+			return err
+		}
+		return AdmitAgent(ctx, tx, id, lead, machine, 2)
+	})
+	page, err := f.service.attach(t.Context(), id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.leave()
+	open := func() bool {
+		live := f.service.lookup(id)
+		if live == nil {
+			return false
+		}
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		return live.ownerRevision > 0
+	}
+	if !open() {
+		t.Fatal("The terminal does not take input.")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error { return EndAgent(ctx, tx, id, lead, true) })
+	for deadline := time.Now().Add(testtime.Wait(t, 10*time.Second)); open(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("The open page still takes input.")
+		}
+	}
 }

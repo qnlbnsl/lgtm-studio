@@ -1818,8 +1818,11 @@ type Prompt struct {
 	// The thread revision when the server selected this waiting message for a turn.
 	// A later selection may name an older message item. A zero value uses turn-number order.
 	DispatchOrder uint64 `protobuf:"varint,6,opt,name=dispatch_order,json=dispatchOrder,proto3" json:"dispatch_order,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The request for a closing report that this prompt asks. It is empty for every other prompt. The
+	// runner returns it with the report that the agent files in this turn.
+	ClosingRequestId string `protobuf:"bytes,140,opt,name=closing_request_id,json=closingRequestId,proto3" json:"closing_request_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Prompt) Reset() {
@@ -1892,6 +1895,13 @@ func (x *Prompt) GetDispatchOrder() uint64 {
 		return x.DispatchOrder
 	}
 	return 0
+}
+
+func (x *Prompt) GetClosingRequestId() string {
+	if x != nil {
+		return x.ClosingRequestId
+	}
+	return ""
 }
 
 // MessageAttachment is a file that the owner attached to a message. The runner fetches its bytes
@@ -3332,8 +3342,12 @@ type AgentStarted struct {
 	// The 32-byte StartAgent.files_sha256 verified and installed in this start's private
 	// profile, before the runner adds its own launch settings. Empty without a receipt.
 	AppliedFilesSha256 []byte `protobuf:"bytes,14,opt,name=applied_files_sha256,json=appliedFilesSha256,proto3" json:"applied_files_sha256,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The guide to the tools of the start, at most 32,768 bytes. The runner made it from the tools that
+	// it offers to the agent and gave it to the session after the server's instructions. Empty for a
+	// start without tools, and when the report has no room for it.
+	ToolGuide     string `protobuf:"bytes,140,opt,name=tool_guide,json=toolGuide,proto3" json:"tool_guide,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentStarted) Reset() {
@@ -3462,6 +3476,13 @@ func (x *AgentStarted) GetAppliedFilesSha256() []byte {
 		return x.AppliedFilesSha256
 	}
 	return nil
+}
+
+func (x *AgentStarted) GetToolGuide() string {
+	if x != nil {
+		return x.ToolGuide
+	}
+	return ""
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.
@@ -4703,14 +4724,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\x0e2 .lgtm.link.v1.AgentTerminalStateR\x05state\x12\x1f\n" +
 	"\vdialog_text\x18\a \x01(\tR\n" +
 	"dialogText\x12N\n" +
-	"\x12observed_selection\x18\b \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xd0\x01\n" +
+	"\x12observed_selection\x18\b \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xff\x01\n" +
 	"\x06Prompt\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\x04R\x04turn\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12A\n" +
 	"\vattachments\x18\x05 \x03(\v2\x1f.lgtm.link.v1.MessageAttachmentR\vattachments\x12%\n" +
-	"\x0edispatch_order\x18\x06 \x01(\x04R\rdispatchOrder\"\xc9\x01\n" +
+	"\x0edispatch_order\x18\x06 \x01(\x04R\rdispatchOrder\x12-\n" +
+	"\x12closing_request_id\x18\x8c\x01 \x01(\tR\x10closingRequestId\"\xc9\x01\n" +
 	"\x11MessageAttachment\x12#\n" +
 	"\rattachment_id\x18\x01 \x01(\tR\fattachmentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -4821,7 +4843,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\flaunch_tiers\x18\a \x03(\x0e2\x18.lgtm.v1.ModelLaunchTierR\vlaunchTiers\x12J\n" +
 	"\x16fixed_effort_semantics\x18\b \x01(\x0e2\x14.lgtm.v1.ModelEffortR\x14fixedEffortSemanticsB\x12\n" +
 	"\x10_canonical_modelB\x11\n" +
-	"\x0f_model_provider\"\xc7\x05\n" +
+	"\x0f_model_provider\"\xe7\x05\n" +
 	"\fAgentStarted\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4838,7 +4860,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x19skipped_read_only_folders\x18\v \x03(\tR\x16skippedReadOnlyFolders\x12!\n" +
 	"\froot_commits\x18\f \x03(\tR\vrootCommits\x12N\n" +
 	"\x12observed_selection\x18\r \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x120\n" +
-	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256B\x15\n" +
+	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256\x12\x1e\n" +
+	"\n" +
+	"tool_guide\x18\x8c\x01 \x01(\tR\ttoolGuideB\x15\n" +
 	"\x13_checked_out_branchB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

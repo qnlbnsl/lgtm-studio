@@ -39,6 +39,8 @@ type MessageOrigin struct {
 	AgentID           string
 	Binding           *webv1.ModelContinuationBinding
 	answeredRequestID string
+	// closingRequestID is the request for a closing report that Studio's message asks.
+	closingRequestID string
 }
 
 // DeliveredMessage names the stored user item of a message and the turn it belongs to.
@@ -215,6 +217,7 @@ WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &
 	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Text: text, Attachments: files,
+			ClosingRequestId: origin.closingRequestID,
 		}},
 	}, s.messageCommandTTL(files)); err != nil {
 		return DeliveredMessage{}, err

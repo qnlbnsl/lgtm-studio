@@ -205,6 +205,10 @@ message CallToolRequest {
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
+  // The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+  // The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+  // turn and for every other tool.
+  string closing_request_id = 140;
 }
 
 // CallToolResponse is the one typed result of a tool call, or its refusal.
@@ -608,7 +612,11 @@ message StopWorkerRequest {
 }
 
 // StopWorkerResult says that the stop is asked. The lead hears of the end in a notice.
-message StopWorkerResult {}
+message StopWorkerResult {
+  // True when the worker files its closing report first. A message tells the lead when the worker has
+  // stopped and its place is free.
+  bool closing = 140;
+}
 
 // ListWorkersRequest asks for the caller's workers.
 message ListWorkersRequest {}
@@ -2483,6 +2491,9 @@ message SubmitSessionReportRequest {
   string improvement = 4;
   // One of rule, skill, workflow, product, reliability or other.
   string category = 5;
+  // Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+  // it settles the closing report as a lesson does.
+  string no_lesson = 140;
 }
 
 // SubmitSessionReportResult acknowledges a saved retrospective.

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 )
 
 const (
@@ -32,9 +33,15 @@ var shipped embed.FS
 
 // Instructions are the composed role instructions of one start.
 type Instructions struct {
-	Role   webv1.AgentRole
-	Text   string
-	SHA256 [sha256.Size]byte
+	Role webv1.AgentRole
+	Text string
+	// RoleText is the text of the role alone.
+	RoleText string
+	SHA256   [sha256.Size]byte
+	// Changes are the owner's applied changes that the start is due, and ChangesLeftOut says that
+	// the instructions had no room for them.
+	Changes        []changes.Applied
+	ChangesLeftOut bool
 }
 
 // Hash returns a copy of the SHA-256 for StartAgent.instructions_sha256.
@@ -72,6 +79,19 @@ func fileName(role webv1.AgentRole) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// profileOf returns the identifier of the agent profile that a start of the role follows, by which
+// an applied change names its agents.
+func profileOf(role webv1.AgentRole, importLead bool) string {
+	switch {
+	case role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD && importLead:
+		return "import-lead"
+	case role == webv1.AgentRole_AGENT_ROLE_EXPLORER:
+		return "import-explorer"
+	}
+	file, _ := fileName(role)
+	return strings.TrimSuffix(file, ".md")
 }
 
 // Compose returns the instructions of a role for the agent of the given name.

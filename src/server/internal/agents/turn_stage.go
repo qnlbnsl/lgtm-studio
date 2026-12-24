@@ -17,8 +17,14 @@ func (s *Service) SetTurnOpened(opened TurnOpenedFunc) {
 	s.turnOpened = opened
 }
 
-// openedTurn reports a turn that became the agent's active turn.
+// openedTurn reports a turn that became the agent's active turn. The first turn of an assignment owes
+// its closing report.
 func (s *Service) openedTurn(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
+	if s.Closings != nil {
+		if err := s.Closings.Began(ctx, tx, agentID, turn); err != nil {
+			return err
+		}
+	}
 	if s.turnOpened == nil {
 		return nil
 	}

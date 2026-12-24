@@ -682,6 +682,14 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
    * @generated from field: uint64 dispatch_order = 6;
    */
   dispatchOrder: bigint;
+
+  /**
+   * The request for a closing report that this prompt asks. It is empty for every other prompt. The
+   * runner returns it with the report that the agent files in this turn.
+   *
+   * @generated from field: string closing_request_id = 140;
+   */
+  closingRequestId: string;
 };
 
 /**
@@ -1656,6 +1664,15 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: bytes applied_files_sha256 = 14;
    */
   appliedFilesSha256: Uint8Array;
+
+  /**
+   * The guide to the tools of the start, at most 32,768 bytes. The runner made it from the tools that
+   * it offers to the agent and gave it to the session after the server's instructions. Empty for a
+   * start without tools, and when the report has no room for it.
+   *
+   * @generated from field: string tool_guide = 140;
+   */
+  toolGuide: string;
 };
 
 /**

@@ -44,7 +44,7 @@ func TestShippedSizesAndGrades(t *testing.T) {
 				t.Errorf("The shipped instructions of %v lack %q.", role, part)
 			}
 		}
-		if !strings.Contains(got.Text, "holder and size. |") || strings.Contains(got.Text, "its points") ||
+		if strings.Contains(got.Text, "its points") ||
 			strings.Contains(got.Text, "holder and points") {
 			t.Errorf("The shipped instructions of %v still give a task points.", role)
 		}

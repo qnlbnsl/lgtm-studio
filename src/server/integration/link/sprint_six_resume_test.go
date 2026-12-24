@@ -48,6 +48,10 @@ func (s *sprintSixFixture) requireOpened(t *testing.T, startID, method, session 
 		(method != "session/new" && opened[0].params(t).SessionID != session) {
 		t.Fatalf("The start did not use %s once for the saved session in the same folder.", method)
 	}
+	// Every start, new or resumed, gives the session the guide to the tools that it has.
+	if guide := string(opened[0].Params); !strings.Contains(guide, "# Your LGTM Studio tools") || !strings.Contains(guide, "`start_worker`: ") {
+		t.Fatalf("The session of %s did not receive the guide to its tools.", method)
+	}
 	return journal
 }
 

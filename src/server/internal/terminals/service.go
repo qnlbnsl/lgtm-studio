@@ -368,7 +368,7 @@ func (s *Service) WatchTerminals(ctx context.Context, _ *connect.Request[lgtmv1.
 		return watchError(store.ErrFeedUnavailable, false)
 	}
 	source := watch.Source[*lgtmv1.Terminal]{
-		Topic: topic,
+		Topic: topic, RefreshKey: refreshKey,
 		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
 			err := s.sessions.CheckInRead(ctx, tx, verifier)
 			if errors.Is(err, auth.ErrNoSession) {

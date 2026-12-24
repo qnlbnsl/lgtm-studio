@@ -64,7 +64,7 @@ ORDER BY id`, machineID, checkedAt)
 	if err != nil {
 		return err
 	}
-	for _, lead := range overdue {
+	return sweepEach(ctx, tx, "change of the run mode", overdue, func(lead closing) string { return lead.AgentID }, func(tx *store.Tx, lead closing) error {
 		if lead.Stops >= changeReleaseStops {
 			c, err := readModeState(ctx, tx, lead.AgentID)
 			if err != nil {
@@ -73,7 +73,7 @@ ORDER BY id`, machineID, checkedAt)
 			if err := s.failChange(ctx, tx, machineID, lead.AgentID, c, causeReleaseUnconfirmed); err != nil {
 				return err
 			}
-			continue
+			return nil
 		}
 		commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 			Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: lead.AgentID, StartId: lead.StartID, KeepCheckout: true}},
@@ -87,6 +87,6 @@ UPDATE agents SET handoff_stop_id = $2, handoff_release_stops = handoff_release_
 WHERE id = $1`, lead.AgentID, commandID, checkedAt, s.limits.Stop.Microseconds()); err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }

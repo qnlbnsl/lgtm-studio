@@ -2,6 +2,7 @@ package agents
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -93,8 +95,9 @@ const (
 )
 
 type acpSession struct {
-	// promptRoleSent is guarded by the writer lane.
-	promptRoleSent bool
+	// promptRoleSent says that the running program has the role instructions. The writer lane sets
+	// it, and a completed compaction clears it.
+	promptRoleSent atomic.Bool
 	process        *guardProcess
 	dir            *os.File
 	writer         chan struct{}
@@ -225,6 +228,12 @@ type acpRequest struct {
 	Params  any    `json:"params"`
 }
 
+// toolServer returns the name under which the agent's program offers Studio's tools. Cursor and
+// Antigravity get a name of their own for each home, because the owner's servers can stand beside it.
+func (s acpSessionSetup) toolServer() string {
+	return cmp.Or(s.agyServer, s.cursorServer, toolsServerName)
+}
+
 // acpSessionSetup holds what a start gives its session when it opens.
 type acpSessionSetup struct {
 	localDenials    *localDenials
@@ -235,7 +244,7 @@ type acpSessionSetup struct {
 	// ResumeID names a saved session, which the session continues instead of opening a new one.
 	ResumeID  string
 	promotion bool
-	// Instructions are the start's role instructions, an addition to the harness's system prompt.
+	// Instructions are the start's composed instructions, an addition to the harness's system prompt.
 	Instructions             string
 	cursorHome, cursorServer string
 	agyServer                string
@@ -831,7 +840,7 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 			"sessionId": s.id, "prompt": blocks,
 		}}, hooks)
 		if err == nil {
-			s.promptRoleSent = true
+			s.promptRoleSent.Store(true)
 		}
 		return err
 	})
@@ -1048,8 +1057,11 @@ func (r acpReply) eligibilityRefusal() error {
 	return nil
 }
 
+// rolePromptBlocks puts the role instructions before the first prompt of a program, for a harness that
+// takes no system prompt. A resumed session and a session whose conversation was compacted get them
+// again with the next prompt.
 func (s *acpSession) rolePromptBlocks(blocks []map[string]string) []map[string]string {
-	if profile := harnessProfileOf(s.harness); profile == nil || !profile.promptRole || s.promptRoleSent || s.setup.ResumeID != "" || s.setup.Instructions == "" {
+	if profile := harnessProfileOf(s.harness); profile == nil || !profile.promptRole || s.promptRoleSent.Load() || s.setup.Instructions == "" {
 		return blocks
 	}
 	role := map[string]string{"type": "text", "text": "[Role instructions] " + s.setup.Instructions}

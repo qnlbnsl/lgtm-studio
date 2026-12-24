@@ -15,6 +15,7 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 )
 
 const reportPageSize = 100
@@ -39,6 +40,9 @@ func (s *Service) ListSessionReports(ctx context.Context, req *connect.Request[v
 		}
 		if !req.Msg.SuggestionsOnly {
 			if err := readReports(ctx, tx, req.Msg, result); err != nil {
+				return err
+			}
+			if err := readUnfiled(ctx, tx, req.Msg.RepositoryId, result); err != nil {
 				return err
 			}
 		}
@@ -82,7 +86,19 @@ func readReports(ctx context.Context, tx *store.ReadTx, req *v1.ListSessionRepor
 		r.CreatedAt = timestamppb.New(created)
 		result.Reports = append(result.Reports, r)
 	}
-	return rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	ids := make([]string, len(result.Reports))
+	for i, r := range result.Reports {
+		ids[i] = r.Id
+	}
+	covered, err := readAssignments(ctx, tx, ids)
+	for _, r := range result.Reports {
+		r.Assignments = covered[r.Id]
+	}
+	return err
 }
 
 // Read just the requested group heads and their twenty newest evidence IDs.
@@ -139,11 +155,10 @@ func (s *Service) changeReports(ctx context.Context, h http.Header, procedure st
 	_, err = s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		return nil, write(ctx, tx)
 	})
-	if errors.Is(err, errRecommendationChanged) {
-		return connect.NewError(connect.CodeFailedPrecondition, errRecommendationChanged)
-	}
-	if errors.Is(err, errReportsDisabled) {
-		return connect.NewError(connect.CodeFailedPrecondition, errReportsDisabled)
+	for _, refusal := range []error{errRecommendationChanged, errReportsDisabled, changes.ErrStale, changes.ErrFull, changes.ErrInvalid} {
+		if errors.Is(err, refusal) {
+			return connect.NewError(connect.CodeFailedPrecondition, refusal)
+		}
 	}
 	if err != nil {
 		return settingsError(err)
@@ -170,15 +185,23 @@ func (s *Service) ConfigureSessionReports(ctx context.Context, req *connect.Requ
 			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE session_report_settings SET enabled = $1, automatic_review = $2,
+			enabled_at=CASE WHEN NOT $1 THEN NULL WHEN enabled THEN enabled_at ELSE CURRENT_TIMESTAMP END,
 			model_review_state=CASE WHEN review_runner_id=$3 THEN model_review_state ELSE '' END, review_runner_id=$3 WHERE id = 1`,
 			req.Msg.Enabled, req.Msg.Enabled && req.Msg.AutomaticReview, client)
 		if err == nil && client == "" {
 			_, err = tx.Exec(ctx, "UPDATE session_reports SET model_pending=false WHERE model_pending")
 		}
+		if err == nil && !req.Msg.Enabled {
+			err = cancelClosings(ctx, tx)
+		}
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !req.Msg.Enabled && s.EndClosings != nil {
+		// Every request is already cancelled. The sweep of the agents ends a turn that this misses.
+		_ = s.EndClosings(ctx, time.Now())
 	}
 	return connect.NewResponse(&v1.ConfigureSessionReportsResponse{}), nil
 }
@@ -229,21 +252,26 @@ func (s *Service) AddSessionReport(ctx context.Context, req *connect.Request[v1.
 var errReportsDisabled = store.NewDomainError("Enable session reports first.")
 
 func insertReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool, fingerprint []byte) error {
-	return saveReport(ctx, tx, r, automatic, fingerprint, false)
+	return saveReport(ctx, tx, r, automatic, fingerprint, "")
 }
 
-func saveReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool, fingerprint []byte, submitted bool) error {
+// saveReport saves a report. The report of an agent has the identifier of its request, which links it
+// to the assignments that it covers.
+func saveReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool, fingerprint []byte, request string) error {
 	category := r.Category
 	if category == "" {
 		category = "workflow"
 	}
-	id, err := store.NewID()
-	if err != nil {
-		return err
+	id := request
+	if id == "" {
+		var err error
+		if id, err = store.NewID(); err != nil {
+			return err
+		}
 	}
-	_, err = tx.Exec(ctx, `
+	_, err := tx.Exec(ctx, `
 INSERT INTO session_reports (id, agent_id, project_id, outcome, what_went_wrong, prevention, improvement, automatic, success_session,repository_id,category,agent_submitted)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (success_session) DO NOTHING`, id, r.AgentId, r.ProjectId, strings.TrimSpace(r.Outcome), strings.TrimSpace(r.WhatWentWrong), strings.TrimSpace(r.Prevention), strings.TrimSpace(r.Improvement), automatic, fingerprint, r.RepositoryId, category, submitted)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (success_session) DO NOTHING`, id, r.AgentId, r.ProjectId, strings.TrimSpace(r.Outcome), strings.TrimSpace(r.WhatWentWrong), strings.TrimSpace(r.Prevention), strings.TrimSpace(r.Improvement), automatic, fingerprint, r.RepositoryId, category, request != "")
 	return err
 }
 

@@ -46,6 +46,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
@@ -103,7 +104,7 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 		settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(),
 		actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(),
 		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
-		architecture.Migrations(),
+		architecture.Migrations(), changes.Migrations(),
 	}
 	sqliteCheck(t, db.Migrate(ctx, parts...))
 	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
