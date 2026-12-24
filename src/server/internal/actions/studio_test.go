@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -90,7 +91,8 @@ func TestSQLiteStudioEvents(t *testing.T) {
 	deliver()
 	exec("UPDATE tasks SET last_event_number=3")
 	write(func(ctx context.Context, tx *store.Tx) error { return p.TaskCompleted(ctx, tx, "task", "") })
-	deliver()
+	checkOfflineTask(&fixture{t: t, db: db, part: p, now: time.Now().Add(time.Minute)}, "builder")
+	p.SetMachines(probe)
 	probe.removed = true
 	exec("UPDATE tasks SET last_event_number=4")
 	write(task)

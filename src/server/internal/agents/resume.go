@@ -1018,14 +1018,16 @@ func automaticResumeRefused(err error) bool {
 func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string, refusal error) error {
 	var reason, machineID string
 	var lastTurn int64
-	var levelReason *string
+	var restartReason *string
 	if errors.Is(refusal, selection.ErrLevelNotOffered) {
-		levelReason = new("level_not_offered")
+		restartReason = new("level_not_offered")
+	} else if errors.Is(refusal, modelpolicy.ErrAssignment) {
+		restartReason = new("model_unavailable")
 	}
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET resume_mark = NULL, failure_reason = coalesce($2, failure_reason)
 WHERE id = $1 AND resume_mark IS NOT NULL
-RETURNING failure_reason, last_turn, machine_id`, agentID, levelReason).Scan(&reason, &lastTurn, &machineID)
+RETURNING failure_reason, last_turn, machine_id`, agentID, restartReason).Scan(&reason, &lastTurn, &machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -1052,6 +1054,19 @@ RETURNING failure_reason, last_turn, machine_id`, agentID, levelReason).Scan(&re
 
 // noteNotStarted shows the owner why a failed agent did not start again, in its thread and at its step.
 func (s *Service) noteNotStarted(ctx context.Context, tx *store.Tx, agentID string, turn int64, refusal error) error {
+	// Crash recovery has no resume mark. Replace the process exit only once
+	// the model refusal is final, after any in-flight sign-in check.
+	if errors.Is(refusal, modelpolicy.ErrAssignment) {
+		tag, err := tx.Exec(ctx, "UPDATE agents SET failure_reason='model_unavailable' WHERE id=$1 AND state='failed' AND failure_reason='process_ended'", agentID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
+				return err
+			}
+		}
+	}
 	why := truncateSubject(whyNotStarted(ctx, refusal))
 	if err := appendLeadNoteWithSubject(ctx, tx, agentID, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, why, link.UseFeedRefresh(ctx)); err != nil {
 		return err

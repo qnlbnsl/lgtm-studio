@@ -577,7 +577,10 @@ entryTest('An unavailable machine keeps the setup editable after an empty status
   await expect(machineChoice(form, 'Machine')).toBeEnabled();
 });
 
-entryTest('A changed name leaves the earlier GitHub destination visible', async ({ page, rig }) => {
+for (const failure of [
+  { status: 409, code: 'already_exists', message: 'That repository name already exists on the machine.' },
+  { status: 400, code: 'failed_precondition', message: 'The machine did not take the folder command.' },
+]) entryTest(`A changed name leaves the earlier GitHub destination visible after ${failure.code}`, async ({ page, rig }) => {
   await visit(page, rig, '/home', fleet);
   const form = await openCreation(page);
   await page.route(rig.origin + '/' + ConnectionService.typeName + '/' + ConnectionService.method.listGitHubAccounts.name,
@@ -589,7 +592,7 @@ entryTest('A changed name leaves the earlier GitHub destination visible', async 
     const body = route.request().postDataJSON();
     if (body.checkOnly || body.statusOnly) return route.fulfill({ json: { destination: '/checked/demo' } });
     if (unavailable) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'GitHub is unavailable.' } });
-    return route.fulfill({ status: 409, json: { code: 'already_exists', message: 'That repository name already exists on the machine.',
+    return route.fulfill({ status: failure.status, json: { code: failure.code, message: failure.message,
       details: [{ type: detail.$typeName, value }] } });
   });
   await form.getByLabel('Repository name').fill('demo');
@@ -605,7 +608,8 @@ entryTest('A changed name leaves the earlier GitHub destination visible', async 
   await expect(form.getByLabel('Create the remote repository')).toBeChecked();
   unavailable = false;
   await form.getByRole('button', { name: 'Retry' }).click();
-  await expect(form.getByRole('alert')).toContainText('already exists');
+  await expect(form.getByRole('alert')).toContainText(failure.message);
+  await expect(form.getByText('The result is still unknown.')).toHaveCount(0);
   await form.getByLabel('Repository name').fill('renamed');
   await expect(form.getByText('Remote created · Octo/demo')).toBeVisible();
 });

@@ -76,6 +76,7 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
   [AgentFailureReason.ISOLATION_UNAVAILABLE]: tx('mission.lead_failure.isolation_unavailable'),
   [AgentFailureReason.MEMORY_LIMIT]: tx('mission.lead_failure.memory_limit'),
+  [AgentFailureReason.MODEL_UNAVAILABLE]: tx('mission.lead_failure.model_unavailable'),
   [AgentFailureReason.LEVEL_NOT_OFFERED]: tx('mission.lead_failure.level_not_offered'),
   ...survivalFailureText,
 };

@@ -1628,6 +1628,13 @@ export enum FolderRefusal {
    * @generated from enum value: FOLDER_REFUSAL_NOT_FOUND = 8;
    */
   NOT_FOUND = 8,
+
+  /**
+   * Inspection waited for another worktree operation on this repository.
+   *
+   * @generated from enum value: FOLDER_REFUSAL_BUSY = 180;
+   */
+  BUSY = 180,
 }
 
 /**

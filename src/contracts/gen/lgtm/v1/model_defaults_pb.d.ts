@@ -2775,6 +2775,16 @@ export enum LocalModelFailure {
    * @generated from enum value: LOCAL_MODEL_FAILURE_EMPTY = 4;
    */
   EMPTY = 4,
+
+  /**
+   * @generated from enum value: LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS = 180;
+   */
+  PUBLIC_ADDRESS = 180,
+
+  /**
+   * @generated from enum value: LOCAL_MODEL_FAILURE_LOCAL_NAME = 181;
+   */
+  LOCAL_NAME = 181,
 }
 
 /**

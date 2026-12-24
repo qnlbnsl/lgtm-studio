@@ -1197,10 +1197,14 @@ func TestOnlyAnOpenedSessionReceivesItsProfile(t *testing.T) {
 // the agent, because the step that waited for its place can be gone by then. The next check decides.
 func TestFinishedAgentIsDecidedAgainAfterItsReport(t *testing.T) {
 	f, _, team := newClosingTeam(t)
+	// The step of the agent is over, and a start of the same run waits for its place.
+	storetest.Exec(t, f.observer, "UPDATE workflow_assignments SET step_id = 'do', attempt = 1 WHERE agent_id = $1", team.agent)
+	storetest.Exec(t, f.observer, "INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) SELECT run_id, 'do', 1, 'done', assigned_at FROM workflow_assignments WHERE agent_id = $1", team.agent)
+	run := storetest.Scalar[string](t, f.observer, "SELECT run_id FROM workflow_assignments WHERE agent_id = $1", team.agent)
 	finished := func() {
 		t.Helper()
 		f.apply(t, team.machine, func(ctx context.Context, tx *store.Tx) error {
-			_, err := f.service.StopFinished(ctx, tx, team.agent)
+			_, err := f.service.StopFinished(ctx, tx, team.agent, run)
 			return err
 		})
 	}

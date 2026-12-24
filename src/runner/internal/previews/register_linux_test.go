@@ -27,6 +27,10 @@ func TestPreviewGrantEndsWithListener(t *testing.T) {
 		t.Fatal("could not attach")
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
+	runner.Withdraw(false, false)
+	if runner.Run(run, got.emit) != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatal("an immediate reshare was refused")
+	}
 	if runner.Managed(previewOne) {
 		t.Fatal("external site authorized managed capture")
 	}

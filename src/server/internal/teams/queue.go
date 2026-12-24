@@ -137,7 +137,7 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 	}
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		if finished, err = workflow.Finished(ctx, tx, "", ""); err != nil {
+		if finished, err = workflow.Finished(ctx, tx, "", "", ""); err != nil {
 			return err
 		}
 		if revoked, err = workflow.RevokedAgents(ctx, tx); err != nil {
@@ -151,7 +151,7 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 	var failed error
 	for _, id := range finished {
 		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			_, err := service.StopFinished(ctx, tx, id)
+			_, err := service.StopFinished(ctx, tx, id, "")
 			return err
 		}); err != nil {
 			failed = err

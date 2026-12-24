@@ -23,7 +23,7 @@ func TestAdoptCountsTheAgentsAtWork(t *testing.T) {
 		exec := func(query string, args ...any) { t.Helper(); workflowtest.Exec(t, db, query, args...) }
 		for _, table := range []string{
 			"projects (id text PRIMARY KEY, repository_id text, deleted boolean, archived boolean, import_request_id text, kind text)",
-			"agents (id text PRIMARY KEY, role text, architecture_chat boolean, project_id text, chat_id text, holds_folder boolean, state text)",
+			"agents (id text PRIMARY KEY, role text, architecture_chat boolean, project_id text, chat_id text, holds_folder boolean, state text, started_by_agent_id text)",
 			"chats (id text PRIMARY KEY, repository_id text)",
 			"sprints (id text PRIMARY KEY, project_id text, phase_id text, workflow_sha256 bytea)",
 			"project_stages (project_id text PRIMARY KEY, workflow_sha256 bytea)",
@@ -55,9 +55,9 @@ func TestAdoptCountsTheAgentsAtWork(t *testing.T) {
 		exec("INSERT INTO projects VALUES ('project', 'repository', false, false, NULL, NULL)")
 		exec("INSERT INTO sprints VALUES ('sprint', 'project', 'build', $1)", sum[:])
 		exec("INSERT INTO project_stages VALUES ('project', $1)", sum[:])
-		exec("INSERT INTO agents VALUES ('lead', 'lead', false, 'project', NULL, true, 'working'), ('ended', 'builder', false, 'project', NULL, false, 'stopped')")
+		exec("INSERT INTO agents VALUES ('lead', 'lead', false, 'project', NULL, true, 'working', NULL), ('ended', 'builder', false, 'project', NULL, false, 'stopped', 'lead')")
 		for _, id := range []string{"1", "2", "3", "4", "5", "6"} {
-			exec("INSERT INTO agents VALUES ($1, 'builder', false, 'project', NULL, true, 'working')", id)
+			exec("INSERT INTO agents VALUES ($1, 'builder', false, 'project', NULL, true, 'working', 'lead')", id)
 		}
 		if err := db.Migrate(t.Context(), all); err != nil {
 			t.Fatal(err)

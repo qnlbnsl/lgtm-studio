@@ -920,6 +920,9 @@ export declare type RevokeRunnerTokenResponse = Message<"lgtm.v1.RevokeRunnerTok
 export declare const RevokeRunnerTokenResponseSchema: GenMessage<RevokeRunnerTokenResponse>;
 
 /**
+ * If all role switches are false or omitted, approval keeps the stored roles.
+ * A newly joined runner defaults to Agents only.
+ *
  * @generated from message lgtm.v1.ApproveRunnerRequest
  */
 export declare type ApproveRunnerRequest = Message<"lgtm.v1.ApproveRunnerRequest"> & {

@@ -78,9 +78,12 @@ The first start of a new project waits in the same way.
 A start that waits for one machine does not hold back a start on another machine.
 Archiving a project ends all of its waiting starts.
 When a run ends, the server stops its idle agents, so their places are free.
-The server also stops the idle agent of a finished step.
-Its branch and its checkout stay until the run ends, with the files that Git ignores.
+The server also stops the idle agent of a finished step, and the idle helpers that worked for that step.
+A helper that still works finishes its turn first.
+Their branches and their checkouts stay until the run ends, with the files that Git ignores.
 After the run, each kept checkout is given back when it has no uncommitted work.
+A deleted project counts as ended, also when its run was still open.
+An agent that the owner starts again after the end of its run stays until the owner stops it.
 The lead of the project is stopped only when a start of the run could begin now and the full machine is the only thing that holds it back.
 A decision of the owner, or a start that is no longer allowed, does not stop the lead.
 An agent that waits for the owner's answer is not stopped.

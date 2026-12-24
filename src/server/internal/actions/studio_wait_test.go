@@ -387,3 +387,49 @@ func TestStudioOfflinePause(t *testing.T) {
 		})
 	}
 }
+
+func TestStudioOfflineTaskBackoff(t *testing.T) {
+	f := newFixture(t)
+	f.subscribe(studioevents.TaskCompleted)
+	f.deliveryExec("UPDATE agents SET branch='project-branch'")
+	f.deliveryExec(`ALTER TABLE tasks ADD COLUMN project_id text, ADD COLUMN last_event_number int, ADD COLUMN commit text, ADD COLUMN state text`)
+	f.deliveryExec(`INSERT INTO tasks(id,number,project_id,last_event_number) VALUES('t',1,'p1',1)`)
+	f.step(f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error { return f.part.TaskCompleted(ctx, tx, "t", "") }))
+	checkOfflineTask(f, desk)
+}
+
+func checkOfflineTask(f *fixture, machine string) {
+	t := f.t
+	z := &deliveryMachines{offline: map[string]bool{machine: true}}
+	f.part.SetMachines(z)
+	f.part.limits.Now = func() time.Time { return f.now }
+	for range 30 {
+		f.step(f.part.studioPass().deliverPending(t.Context()))
+		f.now = f.now.Add(time.Second)
+	}
+	if z.calls != 4 || f.deliveryCount(pendingCount+" WHERE attempts=4") != 1 {
+		t.Errorf("expected four main branch reads after 30 seconds, got %d", z.calls)
+	}
+	// The stream of machine calls can return without a new admission, so
+	// even a long wait looks again about once a minute.
+	for range 60 {
+		f.step(f.part.studioPass().deliverPending(t.Context()))
+		f.now = f.now.Add(time.Minute)
+	}
+	calls := z.calls
+	for range 70 {
+		f.step(f.part.studioPass().deliverPending(t.Context()))
+		f.now = f.now.Add(time.Second)
+	}
+	if z.calls == calls {
+		t.Error("a long wait did not look again for more than a minute")
+	}
+	z.offline = nil
+	f.step(f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return f.part.admitActions(ctx, tx, link.Admission{MachineID: machine})
+	}))
+	f.step(f.part.studioPass().deliverPending(t.Context()))
+	if f.deliveryCount(pendingCount) != 0 {
+		t.Error("reconnected machine did not wake delivery")
+	}
+}

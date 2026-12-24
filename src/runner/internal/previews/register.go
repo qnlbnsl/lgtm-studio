@@ -81,7 +81,7 @@ func (r *Runner) attach(ctx context.Context, p *preview, emit Emit, canStart fun
 		return errors.New("The registered site did not answer the local web request.")
 	}
 	r.mu.Lock()
-	if ctx.Err() != nil || !canStart() {
+	if ctx.Err() != nil || !canStart() || r.previews[p.id] != p {
 		r.mu.Unlock()
 		ep.transport.CloseIdleConnections()
 		return errors.New("Sharing was canceled.")
@@ -116,7 +116,9 @@ func (r *Runner) attach(ctx context.Context, p *preview, emit Emit, canStart fun
 				}
 			}
 			close(p.exited)
-			r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{})
+			if !r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{}) {
+				r.forgetRecord(p.processRecord)
+			}
 			return
 		}
 	})

@@ -47,6 +47,8 @@ interface Call { method: string; key: string | null; body: Record<string, unknow
 // The stand-in of a display port. The key passes once and sets a cookie; the script needs the cookie.
 async function displayPort() {
   const keys = new Set<string>();
+  // The end of each key's lease on a clock that the test moves. A key without one does not end.
+  const lease = { now: 0, ends: new Map<string, number>() };
   const seen: { path: string; cookie: string }[] = [];
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -54,18 +56,23 @@ async function displayPort() {
     seen.push({ path: url.pathname, cookie });
     const key = url.searchParams.get('lgtm_frame');
     const passed = key && keys.has(key) ? key : /lgtm_pass=(\w+)/.exec(cookie)?.[1];
-    if (!passed || !keys.has(passed)) { response.writeHead(404).end(); return; }
+    if (!passed || !keys.has(passed) || (lease.ends.get(passed) ?? Infinity) <= lease.now) { response.writeHead(404).end(); return; }
     if (key) response.setHeader('Set-Cookie', `lgtm_pass=${key}; Path=/; HttpOnly; SameSite=Lax`);
+    if (url.pathname === '/file.txt') { response.writeHead(200, { 'Content-Disposition': 'attachment; filename=file.txt' }).end('file'); return; }
+    if (url.pathname === '/sign-in') {
+      response.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin' }).end('<!doctype html><title>Sign in</title><a href="/">Continue</a>');
+      return;
+    }
     if (url.pathname === '/app.js') {
       response.writeHead(200, { 'Content-Type': 'text/javascript' }).end("document.getElementById('said').textContent = 'The script ran.';");
     } else {
-      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Product</title><h1>Product page</h1><p id="said"></p><script src="/app.js"></script>');
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Product</title><h1>Product page</h1><p id="said"></p><button onclick="this.textContent = confirm(\'Delete?\')">Delete</button><a href="/file.txt" download>Download</a><a href="/sign-in">Sign in</a><script src="/app.js"></script>');
     }
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    origin, keys, seen,
+    origin, keys, seen, lease,
     stop: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }),
   };
 }
@@ -204,9 +211,9 @@ function fixture(display: Display) {
         return {};
       },
       openPreview: (request, context) => {
-        record('openPreview', context, { id: request.id, frameId: request.frameId });
-        if (request.frameId) return { frame: previewsByFrame.get(request.frameId) };
-        const opened = frame('/');
+        record('openPreview', context, { id: request.id, frameId: request.frameId, ownTab: request.ownTab });
+        const opened = request.frameId ? previewsByFrame.get(request.frameId)! : frame('/');
+        display.lease.ends.set(new URL(opened.url).searchParams.get('lgtm_frame')!, display.lease.now + 600_000);
         previewsByFrame.set(opened.id, opened);
         return { frame: opened };
       },
@@ -395,7 +402,7 @@ designTest('a previews watch that opens again shows the previews as they are now
   await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
 });
 
-designTest('Previews starts a preview, shows it in a frame with its scripts, reloads, opens a new tab, and stops it', async ({ page, site }) => {
+designTest('Previews starts a preview, shows it in a frame with its scripts, reloads, and stops it', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/design/browser?show=pv-docs`);
   // A failed preview shows its error, and the bar names its machine and port.
   await expect(page.getByText('Docs errored while starting', exact)).toBeVisible();
@@ -425,13 +432,94 @@ designTest('Previews starts a preview, shows it in a frame with its scripts, rel
   await page.getByRole('button', { name: 'Reload', ...exact }).click();
   await expect(frame).not.toHaveAttribute('src', first!);
   await expect.poll(() => site.server.callsOf('releasePreview').length).toBeGreaterThanOrEqual(1);
-  // The new tab opens the frame's address.
-  const second = await frame.getAttribute('src');
-  await expect(page.getByRole('link', { name: 'Open in a new tab', ...exact })).toHaveAttribute('href', second!);
   // Stop sends the request with a key.
   await page.getByRole('button', { name: 'Stop', ...exact }).click();
   await expect(page.getByText('Website is not running', exact)).toBeVisible();
   keyed(site.server.callsOf('stopPreview')[0]);
+});
+
+designTest('Open in a new tab opens the bare page, renews it from a hidden window, and gives it back when it closes', async ({ page, site }) => {
+  await page.clock.install();
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const link = page.getByRole('button', { name: 'Open in a new tab', ...exact });
+  const open = async () => {
+    const popup = page.waitForEvent('popup');
+    await link.click();
+    const tab = await popup;
+    await expect(tab.getByText('The script ran.', exact)).toBeVisible();
+    return { tab, frame: 'frame-' + site.server.state.frames };
+  };
+  const { tab, frame } = await open();
+  // The tab holds the site itself, at its full size, and the site cannot reach Studio.
+  expect(new URL(tab.url()).origin).toBe(site.display.origin);
+  expect(await tab.evaluate(() => [innerWidth, innerHeight, window.opener, document.referrer])).toEqual([page.viewportSize()!.width, page.viewportSize()!.height, null, '']);
+  expect(site.server.callsOf('openPreview').at(-1)?.body).toEqual({ id: 'pv-web', frameId: '', ownTab: true });
+  tab.once('dialog', (dialog) => void dialog.accept());
+  await tab.getByRole('button', { name: 'Delete', ...exact }).click();
+  await expect(tab.getByRole('button', { name: 'true', ...exact })).toBeVisible();
+  const download = tab.waitForEvent('download');
+  await tab.getByRole('link', { name: 'Download', ...exact }).click();
+  expect((await download).suggestedFilename()).toBe('file.txt');
+
+  // Studio is hidden for longer than the lease, and its timers run once a minute.
+  await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' }));
+  const renewals = () => site.server.callsOf('openPreview').filter((call) => call.body.frameId === frame).length;
+  for (let minute = 0; minute < 25; minute++) {
+    const before = renewals();
+    site.display.lease.now += 60_000;
+    await page.clock.fastForward(60_000);
+    if (minute % 2) await expect.poll(renewals).toBeGreaterThan(before);
+  }
+  await tab.reload();
+  await expect(tab.getByText('The script ran.', exact)).toBeVisible();
+  // Leaving the Previews screen gives back its own frame and keeps the tab.
+  await page.goto(`${site.origin}/#${root}/settings/previews`);
+  const count = renewals();
+  await page.clock.fastForward(120_000);
+  await expect.poll(renewals).toBeGreaterThan(count);
+  const released = () => site.server.callsOf('releasePreview').map((call) => call.body.id);
+  expect(released()).not.toContain(frame);
+  await tab.close();
+  await page.clock.fastForward(60_000);
+  await expect.poll(released).toContain(frame);
+  const last = renewals();
+  await page.clock.fastForward(300_000);
+  await page.waitForTimeout(200);
+  expect(renewals()).toBe(last);
+
+  // A sign-in page that forbids frames and isolates itself opens, and leads back to the site.
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const { tab: signIn } = await open();
+  await signIn.getByRole('link', { name: 'Sign in', ...exact }).click();
+  await expect(signIn).toHaveTitle('Sign in');
+  await page.clock.fastForward(60_000);
+  await signIn.getByRole('link', { name: 'Continue', ...exact }).click();
+  await expect(signIn.getByText('The script ran.', exact)).toBeVisible();
+});
+
+designTest('the desktop hands the bare page to the browser and renews one tab for each preview', async ({ page, site }) => {
+  await page.clock.install();
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const link = page.getByRole('button', { name: 'Open in a new tab', ...exact });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => {
+    const opened: string[] = [];
+    Object.assign(window, { opened, studioDesktop: { site: 'server', command: async () => ({}), listen: () => () => {} },
+      open: (url: string) => { opened.push(url); return null; } });
+  });
+  const opened = () => page.evaluate(() => (window as unknown as { opened: string[] }).opened);
+  const tabs = () => site.server.callsOf('openPreview').filter((call) => call.body.ownTab).length;
+  await link.click();
+  await expect.poll(async () => (await opened()).length).toBe(1);
+  expect(new URL((await opened())[0]!).origin).toBe(site.display.origin);
+  expect(tabs()).toBe(1);
+  const first = 'frame-' + site.server.state.frames;
+  await page.clock.fastForward(130_000);
+  await expect.poll(() => site.server.callsOf('openPreview').filter((call) => call.body.frameId === first).length).toBe(1);
+  await link.click();
+  await expect.poll(() => site.server.callsOf('releasePreview').map((call) => call.body.id)).toContain(first);
 });
 
 designTest('the first Start after Stop uses a fresh key when the earlier Start reply was lost', async ({ page, site }) => {
