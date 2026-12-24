@@ -15,7 +15,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // The tools of the repository agent, from stage 1, part 5. The agent of a repository is the lead
@@ -286,43 +285,12 @@ func startProject(ctx context.Context, tx *store.Tx, repositories Repositories, 
 		Goal: request.GetGoal(), Harness: request.GetHarness(), Permission: permission,
 		MergeTarget: request.MergeTarget, PlanGoalID: request.PlanGoalId,
 	}
-	start.WorkArea = request.WorkArea
-	if governed, ok := repositories.(interface{ ModelPolicyEnabled() bool }); ok && governed.ModelPolicyEnabled() {
-		start.ModelID, start.EffortID = request.ModelId, request.EffortId
-		started, err := repositories.StartProject(ctx, tx, start)
-		if err != nil {
-			return nil, err
-		}
-		return &linkv1.StartProjectResult{ProjectId: started.ProjectID, Name: started.Name, LeadId: started.LeadID, Branch: started.Branch, ModelId: started.Resolution.GetSelection().GetModelId(), EffortId: started.Resolution.GetSelection().GetEffortId(), ModelResolution: started.Resolution}, nil
+	start.WorkArea, start.ModelID, start.EffortID = request.WorkArea, request.ModelId, request.EffortId
+	started, err := repositories.StartProject(ctx, tx, start)
+	if err != nil {
+		return nil, err
 	}
-	candidates := selection.Shipped().StartCandidates(request.GetHarness(), leadRole, request.GetComplexity(), request.ModelId, request.EffortId)
-	for _, candidate := range candidates {
-		start.ModelID, start.EffortID = optionalText(candidate.Model), optionalText(candidate.Effort)
-		if _, err := tx.Exec(ctx, "SAVEPOINT start_project"); err != nil {
-			return nil, err
-		}
-		started, err := repositories.StartProject(agents.WithSelectedLeadChoice(ctx), tx, start)
-		if err == nil {
-			if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT start_project"); err != nil {
-				return nil, err
-			}
-			return &linkv1.StartProjectResult{
-				ProjectId: started.ProjectID, Name: started.Name, LeadId: started.LeadID, Branch: started.Branch,
-				ModelId: candidate.Model, EffortId: candidate.Effort,
-			}, nil
-		}
-		if _, _, refused := projects.AgentProjectRefusal(err); !refused {
-			return nil, err
-		}
-		// A refusal comes before the write fails, so the write goes on without the project's rows.
-		if _, rollback := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT start_project"); rollback != nil {
-			return nil, rollback
-		}
-		if !errors.Is(err, projects.ErrLeadChoiceUnavailable) {
-			return nil, err
-		}
-	}
-	return nil, errProjectChoice
+	return &linkv1.StartProjectResult{ProjectId: started.ProjectID, Name: started.Name, LeadId: started.LeadID, Branch: started.Branch, ModelId: started.Resolution.GetSelection().GetModelId(), EffortId: started.Resolution.GetSelection().GetEffortId(), ModelResolution: started.Resolution}, nil
 }
 
 // readProject reads a work or import project of the caller's repository with its lead and its workers.
@@ -451,5 +419,3 @@ func (r serviceRepositories) SetPlanGoal(ctx context.Context, tx *store.Tx, repo
 func (r serviceRepositories) RemovePlanGoal(ctx context.Context, tx *store.Tx, repositoryID, goalID string) error {
 	return r.projects.RemovePlanGoal(ctx, tx, repositoryID, goalID)
 }
-
-func (r serviceRepositories) ModelPolicyEnabled() bool { return r.agents.ModelPolicyEnabled() }

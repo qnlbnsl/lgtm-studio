@@ -23,7 +23,6 @@ const (
 // fakeRepositories stands in for the Projects and Agents parts behind the repository agent's tools.
 type fakeRepositories struct {
 	starts          []projects.AgentProjectStart
-	unavailable     map[string]bool
 	list            []projects.AgentProject
 	includeArchived bool
 	project         projects.AgentProject
@@ -31,21 +30,14 @@ type fakeRepositories struct {
 	planErr         error
 }
 
-// StartProject stores a row for each try, so that a try that the savepoint rolls back leaves none.
-func (f *fakeRepositories) StartProject(ctx context.Context, tx *store.Tx, start projects.AgentProjectStart) (projects.AgentProjectStarted, error) {
-	effort := "default"
-	if start.EffortID != nil {
-		effort = *start.EffortID
-	}
-	if _, err := tx.Exec(ctx, "INSERT INTO started_projects VALUES ($1)", effort); err != nil {
-		return projects.AgentProjectStarted{}, err
-	}
-	// The machine offers only the harness claude, and not the effort that unavailable names.
-	if start.Harness != "claude" || f.unavailable[effort] {
+// StartProject starts the lead that the model policy chose. The machine offers only the harness claude.
+func (f *fakeRepositories) StartProject(_ context.Context, _ *store.Tx, start projects.AgentProjectStart) (projects.AgentProjectStarted, error) {
+	if start.Harness != "claude" {
 		return projects.AgentProjectStarted{}, projects.ErrLeadChoiceUnavailable
 	}
 	f.starts = append(f.starts, start)
-	return projects.AgentProjectStarted{ProjectID: testProject, Name: "Import the data", LeadID: testWorkLead, Branch: "lgtm/import"}, nil
+	return projects.AgentProjectStarted{ProjectID: testProject, Name: "Import the data", LeadID: testWorkLead, Branch: "lgtm/import",
+		Resolution: &webv1.ModelResolution{Selection: &webv1.ModelSelection{Harness: "claude", ModelId: "opus", EffortId: "high"}}}, nil
 }
 
 func (f *fakeRepositories) ListProjects(_ context.Context, _ *store.Tx, _ string, includeArchived bool) ([]projects.AgentProject, error) {
@@ -149,7 +141,6 @@ func TestRepositoryAgentTools(t *testing.T) {
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, kind text, archived boolean NOT NULL, import_status integer DEFAULT 1, lead_agent_id text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, role text NOT NULL,
     state text NOT NULL, permission_level integer NOT NULL, requested_level integer, started_by_agent_id text, session_id text);
-CREATE TABLE started_projects (effort text NOT NULL);
 INSERT INTO projects VALUES ('repo-p', 'r1', 'repository', false), ('work-p', 'r1', 'work', false), ('old-p', 'r1', 'repository', true)`)
 	exec(`
 INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p', $3, 'lead', 'working', 5),
@@ -157,7 +148,7 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 	if err := db.Migrate(t.Context(), teams.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
-	repositories := &fakeRepositories{unavailable: map[string]bool{"xhigh": true}}
+	repositories := &fakeRepositories{}
 	part := teams.NewWithWorkers(&fakeWorkers{})
 	part.SetRepositories(repositories)
 	f := toolsFixture{db: db, part: part}
@@ -187,8 +178,8 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		reply, err := f.call(t, repositoryCall(testLead, 4, start))
 		got := reply.GetStartProject()
 		if err != nil || got.GetProjectId() != testProject || got.GetLeadId() != testWorkLead ||
-			got.GetModelId() != "opus" || got.GetEffortId() != "high" {
-			t.Fatalf("start_project returned %v, %v; want the project with the registry's next choice after the unavailable one.", reply, err)
+			got.GetModelId() != "opus" || got.GetEffortId() != "high" || got.GetModelResolution().GetSelection().GetHarness() != "claude" {
+			t.Fatalf("start_project returned %v, %v; want the project with the model that the policy chose.", reply, err)
 		}
 		if len(repositories.starts) != 1 {
 			t.Fatalf("The project started %d times, want once.", len(repositories.starts))
@@ -197,24 +188,6 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		if started.StartedBy != testLead || started.RepositoryID != "r1" || started.MachineID != testMachine ||
 			started.Permission != webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
 			t.Errorf("The project started as %+v, want the caller's repository and machine and automatic review.", started)
-		}
-		var tries []string
-		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			rows, err := tx.Query(ctx, "SELECT effort FROM started_projects")
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var effort string
-				if err := rows.Scan(&effort); err != nil {
-					return err
-				}
-				tries = append(tries, effort)
-			}
-			return rows.Err()
-		}); err != nil || len(tries) != 1 || tries[0] != "high" {
-			t.Errorf("The write kept the tries %v (%v), want only the choice that started.", tries, err)
 		}
 	})
 
