@@ -6,18 +6,15 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
-	"math"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -43,8 +40,12 @@ const MaxDesignFileBytes = 64 << 20
 const detailDesignLarge = "The design file is larger than 64 MiB."
 
 // ListFolder lists one folder of the checkout: folders first, then the other entries, each by name
-// in byte order, with their Git marks. `.git` is left out. It returns at most 2,000 entries.
-func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListFolderReply, error) {
+// in byte order, with their Git marks. `.git` is left out. It returns at most 2,000 entries. With a
+// commit it lists the folder as the commit holds it.
+func (c *Checkout) ListFolder(ctx context.Context, folder string, commit *string) (*linkv1.ListFolderReply, error) {
+	if commit != nil {
+		return c.listFolderAtCommit(ctx, folder, *commit)
+	}
 	if folder != "" {
 		info, err := c.statFollowing(folder)
 		if err != nil {
@@ -84,6 +85,41 @@ func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListF
 		}
 		reply.Entries = append(reply.Entries, item)
 	}
+	return sortEntries(reply), nil
+}
+
+// listFolderAtCommit lists the folder of a commit's tree. A path that is no folder there is missing.
+func (c *Checkout) listFolderAtCommit(ctx context.Context, folder, commit string) (*linkv1.ListFolderReply, error) {
+	if !validObjectName(commit) {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The commit does not exist.")
+	}
+	data, err := c.gitRead(ctx, "ls-tree", "-z", "--long", commit+":"+folder)
+	if err != nil {
+		return nil, notFound()
+	}
+	reply := &linkv1.ListFolderReply{}
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00") {
+		// "<mode> <type> <object> <size>\t<name>"
+		facts, name, _ := strings.Cut(line, "\t")
+		fields := strings.Fields(facts)
+		if len(fields) != 4 || len(name) > maxNameBytes || !utf8.ValidString(name) {
+			continue
+		}
+		item := &linkv1.FolderEntry{Name: name, Kind: linkv1.EntryKind_ENTRY_KIND_OTHER, Mark: linkv1.GitMark_GIT_MARK_CLEAN}
+		switch {
+		case fields[1] == "tree":
+			item.Kind = linkv1.EntryKind_ENTRY_KIND_FOLDER
+		case fields[0] == "120000":
+			item.Kind = linkv1.EntryKind_ENTRY_KIND_LINK
+		case fields[1] == "blob":
+			item.Kind, item.Size = linkv1.EntryKind_ENTRY_KIND_FILE, parseUint(fields[3])
+		}
+		reply.Entries = append(reply.Entries, item)
+	}
+	return sortEntries(reply), nil
+}
+
+func sortEntries(reply *linkv1.ListFolderReply) *linkv1.ListFolderReply {
 	slices.SortFunc(reply.Entries, func(a, b *linkv1.FolderEntry) int {
 		aFolder, bFolder := a.Kind == linkv1.EntryKind_ENTRY_KIND_FOLDER, b.Kind == linkv1.EntryKind_ENTRY_KIND_FOLDER
 		if aFolder != bFolder {
@@ -100,7 +136,7 @@ func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListF
 	for !fitsMessage(reply) {
 		reply.Entries, reply.Truncated = reply.Entries[:len(reply.Entries)*9/10], true
 	}
-	return reply, nil
+	return reply
 }
 
 // CountEntries counts the entries of a folder that a listing shows, without `.git`.
@@ -667,116 +703,3 @@ func randomSuffix() string {
 	_, _ = rand.Read(raw[:])
 	return hex.EncodeToString(raw[:])
 }
-
-// The codebase map of a checkout (sprint G of part 9 of stage 2): Floorplan's page and its graph.
-const (
-	mapPage  = "floorplan/index.html"
-	mapGraph = "floorplan/graph.json"
-	// maxMapGraph is the largest graph whose counts the runner reads.
-	maxMapGraph = 32 << 20
-)
-
-// StatMap reads the facts of the codebase map: whether its page exists, the page's size and last
-// change, and the counts of its graph when the graph is at most 32 MiB. A page or a graph that is
-// a symbolic link, lies under one, or is not a regular file counts as absent.
-func (c *Checkout) StatMap() (*linkv1.MapStat, error) {
-	page, err := c.regularFile(mapPage)
-	if err != nil {
-		return nil, err
-	}
-	if page == nil {
-		return &linkv1.MapStat{}, nil
-	}
-	stat := &linkv1.MapStat{Exists: true, Size: uint64(max(page.Size(), 0)), ModifiedAt: timestamppb.New(page.ModTime())}
-	stat.Counts = c.mapCounts()
-	return stat, nil
-}
-
-// regularFile returns the facts of a regular file at path, or nil when the path does not exist, an
-// element of it is a symbolic link, or it is not a regular file.
-func (c *Checkout) regularFile(path string) (os.FileInfo, error) {
-	// Each element is read without following it, and a link ends the walk, so nothing outside the
-	// checkout is reached.
-	prefix := ""
-	var info os.FileInfo
-	for element := range strings.SplitSeq(path, "/") {
-		if prefix != "" {
-			prefix += "/"
-		}
-		prefix += element
-		var err error
-		info, err = c.root.Lstat(prefix)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fileError(err)
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			return nil, nil
-		}
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil
-	}
-	return info, nil
-}
-
-// mapCounts reads the counts of Floorplan's graph: meta.generatedAt, meta.counts.files and
-// meta.counts.loc, and the numbers of its nodes and links. It returns nil when the graph is absent,
-// too large or not valid.
-func (c *Checkout) mapCounts() *linkv1.MapCounts {
-	info, err := c.regularFile(mapGraph)
-	if err != nil || info == nil || info.Size() > maxMapGraph {
-		return nil
-	}
-	file, err := c.root.Open(mapGraph)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxMapGraph+1))
-	if err != nil || len(data) > maxMapGraph {
-		return nil
-	}
-	var graph struct {
-		Meta struct {
-			GeneratedAt string `json:"generatedAt"`
-			Counts      struct {
-				Files *float64 `json:"files"`
-				Loc   *float64 `json:"loc"`
-			} `json:"counts"`
-		} `json:"meta"`
-		Nodes []json.RawMessage `json:"nodes"`
-		Links []json.RawMessage `json:"links"`
-	}
-	if err := json.Unmarshal(data, &graph); err != nil {
-		return nil
-	}
-	counts := &linkv1.MapCounts{Files: mapCount(graph.Meta.Counts.Files), Lines: mapCount(graph.Meta.Counts.Loc)}
-	if at, err := time.Parse(time.RFC3339Nano, graph.Meta.GeneratedAt); err == nil {
-		counts.GeneratedAt = timestamppb.New(at)
-	}
-	if graph.Nodes != nil {
-		counts.Parts = mapCount(mapNumber(len(graph.Nodes)))
-	}
-	if graph.Links != nil {
-		counts.Links = mapCount(mapNumber(len(graph.Links)))
-	}
-	return counts
-}
-
-// mapCount turns a number of the graph into a count, or nil when it is not a whole number that fits.
-func mapCount(value *float64) *uint32 {
-	if value == nil || *value < 0 || *value > math.MaxUint32 || *value != math.Trunc(*value) {
-		return nil
-	}
-	n := uint32(*value)
-	return &n
-}
-
-func mapNumber(value int) *float64 { number := float64(value); return &number }

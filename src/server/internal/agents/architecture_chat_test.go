@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // architectureChatFixture is the Agents part on SQLite in the process, with one approved machine
@@ -35,7 +36,7 @@ func newArchitectureChatFixture(t *testing.T) *architectureChatFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations()); err != nil {
+	if err := db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate on SQLite: %v", err)
 	}
 	f := &leadRecordsFixture{db: db, registry: machines.NewRegistry()}

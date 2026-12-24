@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -25,7 +26,7 @@ func TestRecheckScope(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					f = fixtureOn(t, db, workflow.Migrations(), Migrations())
+					f = fixtureOn(t, db, workflow.Migrations(), roles.Migrations(), Migrations())
 				} else {
 					f = newFixture(t)
 				}

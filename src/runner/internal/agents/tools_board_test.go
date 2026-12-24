@@ -145,6 +145,7 @@ func TestToolSetOfStart(t *testing.T) {
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
 	command.GetStartAgent().Harness = codexHarness
 	command.GetStartAgent().ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+	withTools(command.GetStartAgent())
 	f.admit(t, command, nil).require(t, runnerDone)
 
 	f.runner.mu.Lock()
@@ -200,7 +201,7 @@ func TestToolSetLists(t *testing.T) {
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
 		l := newLead("agent-"+start, start, "run-1")
-		l.toolSet = tc.set
+		l.toolScope = testScope{toolSet: tc.set}.scope()
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()
@@ -242,7 +243,7 @@ func TestProjectChatToolRelay(t *testing.T) {
 		r.workers.Wait()
 	}()
 	l := newLead("chat", "start", "run-1")
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT}.scope()
 	r.mu.Lock()
 	r.leads[l.id] = l
 	r.mu.Unlock()
@@ -303,7 +304,7 @@ func TestRepositoryChatToolSet(t *testing.T) {
 		r.workers.Wait()
 	}()
 	l := newLead("chat", "start", "run-1")
-	l.toolScope = startToolScope(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY})
+	l.toolScope = startToolScope(withTools(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}))
 	r.mu.Lock()
 	r.leads[l.id] = l
 	r.mu.Unlock()
@@ -468,7 +469,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, wantUIImportTools, {"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "propose_promotion"}} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, wantUIImportTools, {"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "propose_promotion"}, {"return_result", "decide_step"}} {
 		for _, name := range names {
 			want[name] = true
 		}

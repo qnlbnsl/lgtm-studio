@@ -85,7 +85,7 @@ func (p *Part) checkLeadGrant(ctx context.Context, tx *store.Tx, leadID string, 
 	}
 	if state.Setting == webv1.LeadGrantSetting_LEAD_GRANT_SETTING_DENIED {
 		return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GRANT_DENIED,
-			Sentence: "The owner does not let the leads of this project " + grantNames[kind] + "."}
+			Sentence: "The owner's grant to " + grantNames[kind] + " is off for this project. The workflow is not what refuses. The owner can change the grant in the project's settings."}
 	}
 	var importTeam bool
 	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL AND lead_agent_id<>$2)", projectID, leadID).Scan(&importTeam); err != nil {
@@ -95,11 +95,12 @@ func (p *Part) checkLeadGrant(ctx context.Context, tx *store.Tx, leadID string, 
 		return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GRANT_NEEDED, Sentence: "Post the missing grant to your import lead with a reply needed. Only that lead can request the grant to " + grantNames[kind] + "."}
 	}
 	return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GRANT_NEEDED,
-		Sentence: "The owner must grant this first. Ask with ask_owner and the grant to " + grantNames[kind] + "."}
+		Sentence: "The owner must grant this first, whatever the workflow allows. Ask with ask_owner and the grant to " + grantNames[kind] + "."}
 }
 
-// startGrant returns the grant that a start of start_worker needs: the grant to plan for a team
-// lead, which makes a team, and the grant to start work for every other worker.
+// startGrant returns the owner's grant that a start needs besides the workflow. The start of an agent
+// that starts others makes a team, and needs the grant to plan. Every other start needs the grant to
+// start work. The kind comes from the place in the workflow, for every profile alike.
 func startGrant(request *linkv1.StartWorkerRequest) webv1.LeadGrantKind {
 	if request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD {
 		return webv1.LeadGrantKind_LEAD_GRANT_KIND_PLAN

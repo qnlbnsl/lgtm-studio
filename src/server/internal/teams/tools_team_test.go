@@ -71,7 +71,7 @@ func TestTeamLeadTools(t *testing.T) {
 	workers := &teamWorkers{fakeWorkers: &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 2, Item: 2}}}
 	f := newBoardToolsFixture(t, workers.fakeWorkers)
 	f.part = teams.NewWithWorkers(workers)
-	work := board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))
+	work := board.New(f.db, nil, workflow.NewService(f.db))
 	var told []string
 	work.SetLeadMessages(func(_ context.Context, _ *store.Tx, _, leadID, text string) error {
 		told = append(told, leadID+": "+text)
@@ -127,12 +127,12 @@ func TestTeamLeadTools(t *testing.T) {
 		SprintId: proto.String(two)}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
 
 	// The team lead works on its own sprint only, and the project lead's own tools are refused.
-	refused(teamLead, &linkv1.PlanSprintRequest{Name: "Three", Goal: "Another goal."}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
+	refused(teamLead, &linkv1.PlanSprintRequest{Name: "Three", Goal: "Another goal."}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED)
 	refused(teamLead, &linkv1.AddTasksRequest{SprintId: two, Tasks: []*linkv1.TaskSpec{
 		{Title: "Printer", Brief: "Write the printer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 	}}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
 	refused(teamLead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Text: "A parser exists."}}},
-		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
+		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED)
 	refused(teamLead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD, Harness: "claude", Task: "Lead.",
 		SprintId: proto.String(two)}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
 	own := mustCall(teamLead, &linkv1.AddTasksRequest{SprintId: one, Tasks: []*linkv1.TaskSpec{

@@ -350,6 +350,36 @@ func newSettlementFixture(t *testing.T) *leadReportsFixture {
 	return f
 }
 
+// The server refuses to send the start of a renewal once another secret replaced the one that it was
+// to receive. The start ends as the renewal's own stop and not as a failure of the agent (issue 2577).
+func TestSettlementOfAnOvertakenRenewal(t *testing.T) {
+	t.Parallel()
+	f := newSettlementFixture(t)
+	machine := f.machine(t)
+	for _, test := range []struct {
+		what, set string
+		stops     bool
+	}{
+		{"a renewal on a saved conversation", "sign_in_id='01a2a920-7e6c-7380-b801-cc164ed8bf29', sign_in_revision=1, sign_in_renewal='waiting', start_without_turn=true, session_id='session'", true},
+		{"a start with the current secret", "start_without_turn=true, session_id='session'", false},
+		{"a start with a message", "sign_in_id='01a2a920-7e6c-7380-b801-cc164ed8bf29', sign_in_revision=1, sign_in_renewal='waiting', session_id='session'", false},
+		{"a first start", "sign_in_id='01a2a920-7e6c-7380-b801-cc164ed8bf29', sign_in_revision=1, sign_in_renewal='waiting', start_without_turn=true", false},
+	} {
+		t.Run(test.what, func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
+			lead := f.lead(t, machine, "starting", true)
+			storetest.Exec(t, f.observer, "UPDATE agents SET "+test.set+" WHERE id=$1", lead.agent)
+			settleAgentDouble(t, f, agentSettlement(t, lead, link.CommandStartAgent, link.OutcomeFailed, 0))
+			got := storetest.Scalar[string](t, f.observer, `
+SELECT a.state || ' ' || coalesce(a.sign_in_renewal, 'none') || ' ' || coalesce(i.owner_requested_by, 'none')
+FROM agents a JOIN agent_stop_intents i ON i.agent_id = a.id AND i.start_id = a.start_id WHERE a.id=$1`, lead.agent)
+			if want := "starting stopping " + stopOwnerSignInRenewal; (got == want) != test.stops {
+				t.Fatalf("The refused start left %q; a renewal is %t.", got, test.stops)
+			}
+		})
+	}
+}
+
 func agentSettlement(t *testing.T, lead reportLead, kind link.CommandKind, outcome link.SettlementOutcome, turn uint64) link.Settlement {
 	t.Helper()
 	command := &linkv1.Command{Id: recordsID(t), Attempt: 1}

@@ -253,17 +253,14 @@ func checkBlockedInterfaceTools(t *testing.T, ctx context.Context, tx *store.Tx,
 			t.Fatalf("%T: %v, %v", req.Tool, reply, err)
 		}
 	}
-	if reply, err := checkImportPreview(ctx, tx, c, "builder", calls[0]); err != nil || reply.GetRefusal().GetPreviewFailure() != nil {
-		t.Fatal("unauthorized caller learned launch details", reply, err)
-	}
 	read := &link.CallToolRequest{Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &link.ReadDesignRecordRequest{Kind: "preview"}}}
-	if reply, err := checkImportPreview(ctx, tx, c, "team_lead", read); err != nil || reply != nil {
+	if reply, err := checkImportPreview(ctx, tx, c, read); err != nil || reply != nil {
 		t.Fatal("recovery read blocked", reply, err)
 	}
 	if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0"); err != nil {
 		return err
 	}
-	if reply, err := checkImportPreview(ctx, tx, c, "team_lead", calls[0]); err != nil || reply != nil {
+	if reply, err := checkImportPreview(ctx, tx, c, calls[0]); err != nil || reply != nil {
 		t.Fatal("repaired preview still blocked", reply, err)
 	}
 	return nil

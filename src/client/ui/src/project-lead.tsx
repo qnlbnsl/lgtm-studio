@@ -46,7 +46,7 @@ export function resolveRealLeadChoice(
 
   const description = result.value;
   const model = description.models.find((option) => option.id === modelId);
-  if ((modelId !== undefined || harness === 'opencode') && !model) return undefined;
+  if (modelId !== undefined && !model) return undefined;
   const efforts = model?.efforts ?? description.defaultModelEfforts;
   if (effortId !== undefined && !efforts.some((option) => option.id === effortId)) return undefined;
 

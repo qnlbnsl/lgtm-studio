@@ -2,11 +2,12 @@
 import { clone, create, fromJson, toJson, type JsonValue } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
-import { AgentRole } from '@lgtm/api/agents';
 import { MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowBlockSchema, WorkflowMoveSchema, WorkflowPhaseSchema, WorkflowSchema, type Workflow } from '@lgtm/api/work';
-import { WorkflowScope, WorkflowService } from '@lgtm/api/workflows';
-import shippedFile from '../../../../../server/internal/workflow/build-loop.json' with { type: 'json' };
-import { sampleProjects, sampleRepositories } from './identifiers.ts';
+import {
+  DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowService, type AgentProfile, type DefinitionRef, type WorkflowDiagnostic, type WorkflowRun,
+} from '@lgtm/api/workflows';
+import shippedFile from '../../../../../server/internal/workflow/shipped/build-loop.json' with { type: 'json' };
+import { sampleRepositories } from './identifiers.ts';
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 const line = (text: string) => !!text.trim() && bytes(text) <= 256 && !/[\x00-\x1f\x7f]/.test(text);
@@ -16,13 +17,14 @@ const scopeWords = (scope: PhaseScope) => scope === PhaseScope.PROJECT ? 'the pr
 const gates = new Map([['end_result_agreed', PhaseScope.PROJECT], ['tasks_done', PhaseScope.SPRINT], ['review_closed', PhaseScope.SPRINT], ['fix_users_cannot_see', PhaseScope.SPRINT]]);
 
 /** Mirrors the checks and sentences in the Go workflow and gates packages. */
-export function problemsOf(w: Workflow | undefined): string[] {
+function problemsOf(w: Workflow | undefined): string[] {
   if (!w) return ['The workflow is empty.'];
   const problems: string[] = [];
   const add = (reason: string) => problems.push(reason);
   if (w.version !== 1) add("The workflow's version must be 1.");
   if (!line(w.name)) add("The workflow's name is missing or not valid.");
-  if (!w.phases.length || w.phases.length > 64) add('The workflow must have from 1 to 64 phases.');
+  if (w.phases.length > 64) add('The workflow has more than 64 phases.');
+  if (!w.phases.length && !w.steps.length) add('The workflow has neither a phase nor a step.');
   const phases = new Map<string, PhaseScope>();
   const firsts = new Map<PhaseScope, number>();
   const blocks = new Map<string, string>();
@@ -42,7 +44,7 @@ export function problemsOf(w: Workflow | undefined): string[] {
         if (blocks.has(b.id)) { add(`Block ${j + 1} of the phase "${p.id}" repeats the identifier "${b.id}".`); return; }
         blocks.set(b.id, p.id);
         if (!line(b.name)) add(`The block "${b.id}" has a name that is missing or not valid.`);
-        if (![AgentRole.PROJECT_LEAD, AgentRole.TEAM_LEAD, AgentRole.BUILDER, AgentRole.TEST_WRITER, AgentRole.REVIEWER].includes(b.role)) add(`The block "${b.id}" names no role that does work of a project.`);
+        if (!w.agents.some((a) => a.id === b.agent)) add(`The block "${b.id}" names an agent that the workflow does not have.`);
         if (!text(b.steps)) add(`The steps of the block "${b.id}" are not valid text.`);
       });
       if (p.blocks.length && total > 24 * 1024) add(`The steps of the phase "${p.id}" and its blocks are longer than 24576 bytes together.`);
@@ -52,7 +54,7 @@ export function problemsOf(w: Workflow | undefined): string[] {
   });
   for (const scope of [PhaseScope.PROJECT, PhaseScope.SPRINT]) {
     const has = [...phases.values()].includes(scope);
-    if (!has && scope === PhaseScope.SPRINT) add('The workflow has no phase of a sprint.');
+    if (!has && scope === PhaseScope.SPRINT && w.phases.length) add('The workflow has no phase of a sprint.');
     if (has && firsts.get(scope) !== 1) add(`The phases of ${scopeWords(scope)} must have exactly one first phase.`);
   }
   if (w.moves.length > 256) add('The workflow has more than 256 moves.');
@@ -76,8 +78,8 @@ export function problemsOf(w: Workflow | undefined): string[] {
     if (moves.has(key)) add(`${prefix} repeats an earlier move.`);
     moves.add(key);
   });
-  if (!w.settings) add('The workflow has no settings.');
-  else {
+  if (!w.settings && w.phases.length) add('The workflow has no settings.');
+  else if (w.settings) {
     if (![ReviewVendorRule.OTHER_PREFERRED, ReviewVendorRule.OTHER_REQUIRED, ReviewVendorRule.ANY].includes(w.settings.reviewVendor)) add('The settings name no rule for the vendor of a reviewer.');
     if (w.settings.stuckSharePercent > 100) add("The settings' share of a stuck statement is more than 100 percent.");
   }
@@ -85,43 +87,41 @@ export function problemsOf(w: Workflow | undefined): string[] {
   return problems;
 }
 
-interface Kept { version: number; savedAt: number; workflow: Workflow }
-const INITIAL_FOLDER = '/srv/lgtm/workflows';
-const SERVICE = 'service:';
+export interface Kept { version: number; savedAt: number; workflow?: Workflow; profile?: AgentProfile; state?: DefinitionState; sourceCommit?: string; runningAgents?: number }
+/** The owner's version of the build loop. A repository's own is kept under the repository's identifier. */
+export const SERVICE = 'service';
 
 export function workflowSample(worst = false, now = Date.now()) {
   const shipped = fromJson(WorkflowSchema, shippedFile as JsonValue);
   const edit = (base: Workflow, change: (w: Workflow) => void) => { const w = clone(WorkflowSchema, base); change(w); return w; };
-  const history = (count: number, make: (version: number) => Workflow): Kept[] => Array.from({ length: count }, (_, i) => ({ version: i + 1, savedAt: now - (count - i) * 26 * 3_600_000, workflow: make(i + 1) }));
+  const history = (count: number, make: (version: number) => Workflow): (Kept & { workflow: Workflow })[] => Array.from({ length: count }, (_, i) => ({ version: i + 1, savedAt: now - (count - i) * 26 * 3_600_000, workflow: make(i + 1) }));
   const server = history(4, (version) => edit(shipped, (w) => {
     if (version >= 3) w.settings!.planReview = false;
     if (version >= 4) w.name = 'Build loop (Acme)';
   }));
-  const payments = history(2, (version) => edit(server.at(-1)!.workflow, (w) => {
+  const payments = history(2, (version) => edit(server.at(-1)!.workflow!, (w) => {
     w.name = 'Payments loop';
     w.phases.splice(w.phases.findIndex((p) => p.id === 'handover'), 0, create(WorkflowPhaseSchema, {
       id: 'security', name: 'Security review', scope: PhaseScope.SPRINT, lane: SprintLane.REVIEW,
       steps: 'Read the threat model, review payment changes, and close every finding before handover.',
       blocks: [
-        { id: 'threat-model', name: 'Threat model', role: AgentRole.REVIEWER, steps: 'Check payment boundaries and record security findings.' },
-        { id: 'fix-findings', name: 'Fix findings', role: AgentRole.BUILDER, steps: 'Fix each finding and add a regression check.' },
+        { id: 'threat-model', name: 'Threat model', agent: 'reviewer', steps: 'Check payment boundaries and record security findings.' },
+        { id: 'fix-findings', name: 'Fix findings', agent: 'builder', steps: 'Fix each finding and add a regression check.' },
       ],
     }));
     for (const move of w.moves) if (move.fromPhaseId === 'review' && move.toPhaseId === 'handover') move.toPhaseId = 'security';
     w.moves.push(create(WorkflowMoveSchema, { fromPhaseId: 'security', toPhaseId: 'handover', by: MoveActor.LEAD, label: 'Findings closed', gate: version === 2 ? 'end_result_agreed' : '' }));
   }));
-  const places = new Map<string, Kept[]>([[SERVICE + INITIAL_FOLDER, server], ['billing-api', payments]]);
-  const broken = new Set(['atlas-docs']);
+  const places = new Map<string, (Kept & { workflow: Workflow })[]>([[SERVICE, server], ['billing-api', payments]]);
   const repositories: { id: string; name: string; letters: string; mainBranch: string }[] = Object.values(sampleRepositories).map((r) => ({ ...r }));
-  const projects: { repositoryId: string; archived?: boolean }[] = Object.values(sampleProjects);
   if (worst) {
-    const large = edit(server.at(-1)!.workflow, (w) => {
+    const large = edit(server.at(-1)!.workflow!, (w) => {
       w.name = 'Build loop (Acme)';
       for (let i = 0; w.phases.length < 14; i++) w.phases.push(create(WorkflowPhaseSchema, { id: `extra-${i}`, name: `Integration check ${i + 1}`, scope: PhaseScope.SPRINT, lane: SprintLane.REVIEW }));
       // Pad the brief's example to exercise its stated 82-character limit.
       w.phases[4]!.name = 'Integration and contract verification across every mobile and desktop client'.padEnd(82, '.');
       w.phases[4]!.steps = '';
-      w.phases[4]!.blocks = Array.from({ length: 32 }, (_, i) => create(WorkflowBlockSchema, { id: `check-${i}`, name: i === 0 ? 'Q' : `Contract check ${i + 1}`, role: AgentRole.REVIEWER, steps: 'Check the contract and record the result.' }));
+      w.phases[4]!.blocks = Array.from({ length: 32 }, (_, i) => create(WorkflowBlockSchema, { id: `check-${i}`, name: i === 0 ? 'Q' : `Contract check ${i + 1}`, agent: 'reviewer', steps: 'Check the contract and record the result.' }));
       w.phases[5]!.steps = 'a'.repeat(Math.round(23.9 * 1024));
       w.phases[6]!.steps = 'b'.repeat(Math.round(24.1 * 1024));
       const sprint = w.phases.filter((p) => p.scope === PhaseScope.SPRINT);
@@ -136,92 +136,143 @@ export function workflowSample(worst = false, now = Date.now()) {
         if (w.moves.length === 40) break;
       }
     });
-    places.set(SERVICE + INITIAL_FOLDER, history(20, () => clone(WorkflowSchema, large)));
+    places.set(SERVICE, history(20, () => clone(WorkflowSchema, large)));
     for (let i = 0; i < 58; i++) {
       const id = i === 0 ? 'repository-'.padEnd(64, 'x') : `sample-repository-${String(i + 1).padStart(2, '0')}`;
       repositories.push({ id, name: id, letters: `R${i + 1}`, mainBranch: 'main' });
-      projects.push({ repositoryId: id });
       places.set(id, history(20, () => edit(large, (w) => { w.name = `Build loop (${id})`; })));
     }
   }
-  return { shipped, places, broken, repositories, projects };
+  return { shipped, places, repositories };
+}
+
+const profile = (id: string, name: string, tools: string[], permissions: string[]) => ({ id, name, purpose: `${name} of the sample`, label: name, prompt: `You are the ${name.toLowerCase()}.`, tools, permissions });
+export const sampleProfiles = [
+  profile('lead', 'Project lead', ['start_worker', 'return_result'], ['agents.start', 'repository.read', 'result.return']),
+  profile('builder', 'Builder', ['return_result'], ['repository.read', 'repository.write', 'result.return']),
+  profile('test-writer', 'Test writer', ['return_result'], ['repository.read', 'repository.write', 'result.return']),
+  profile('reviewer', 'Reviewer', ['return_result'], ['repository.read', 'result.return']),
+];
+const sampleActions = [
+  { tool: '', permission: 'repository.read', description: 'Reads the files of its folder' }, { tool: '', permission: 'repository.write', description: 'Changes the files of its folder' },
+  { tool: 'start_worker', permission: 'agents.start', description: 'Starts agents' }, { tool: 'return_result', permission: 'result.return', description: 'Returns the result of its step' },
+  { tool: 'run_tests', permission: 'tests.run', description: 'Runs the tests' },
+];
+
+/** Where the version histories of one definition are kept. */
+export const definitionKey = (ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>): string =>
+  ref.kind === DefinitionKind.WORKFLOW && ref.id === 'build-loop' ? ref.repositoryId || SERVICE : [ref.kind, ref.repositoryId, ref.id].join('/');
+
+export interface DefinitionStore {
+  shipped: () => Workflow; places: Map<string, Kept[]>; repositories: { id: string }[]; now?: () => number; choices?: Map<string, string>;
+  diagnostics?: (w: Workflow) => Partial<WorkflowDiagnostic>[]; proposals?: Map<string, { kept: Kept; ref: Pick<DefinitionRef, 'kind' | 'id'> }>; run?: () => Partial<WorkflowRun> | undefined;
+  called?: (method: string, ctx: HandlerContext, body: Record<string, unknown>) => void;
+}
+
+/** Answers the definitions, their versions and the run from one store, as the server does. */
+export function definitionRoutes(store: DefinitionStore) {
+  const { places } = store;
+  const invalid = () => new ConnectError('The request is not valid.', Code.InvalidArgument);
+  const missing = () => new ConnectError('The definition or this version of it was not found.', Code.NotFound);
+  const latest = (key: string) => [...places.get(key) ?? []].reverse().find((k) => (k.state ?? DefinitionState.APPROVED) === DefinitionState.APPROVED);
+  const wire = (k: Kept) => ({ version: k.version, state: k.state ?? DefinitionState.APPROVED, savedAt: timestampFromMs(k.savedAt), sourceCommit: k.sourceCommit ?? '', runningAgents: k.runningAgents ?? 0 });
+  const refOf = (key: string): Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'> => {
+    const [kind, repositoryId, id] = key === SERVICE ? [2, '', 'build-loop'] : key.includes('/') ? key.split('/') as [string, string, string] : [2, key, 'build-loop'];
+    return { kind: Number(kind), scope: repositoryId ? DefinitionScope.REPOSITORY : DefinitionScope.GLOBAL, repositoryId: repositoryId!, id: id! };
+  };
+  const nameOf = (k: Kept) => (k.workflow ?? k.profile)!.name;
+  const own = (ref: DefinitionRef | undefined): string => {
+    if (!ref) throw invalid();
+    if (ref.scope === DefinitionScope.SHIPPED) throw new ConnectError('A shipped definition cannot be changed. Save a global one with the same identifier.', Code.FailedPrecondition);
+    if ((ref.scope === DefinitionScope.REPOSITORY) !== !!ref.repositoryId) throw invalid();
+    if (ref.repositoryId && !store.repositories.some((r) => r.id === ref.repositoryId)) throw new ConnectError('The repository was not found.', Code.NotFound);
+    return definitionKey(ref);
+  };
+  function register(router: ConnectRouter, needSession: (ctx: HandlerContext) => void = () => {}) {
+    const call = (method: string, ctx: HandlerContext, body: Record<string, unknown>) => { needSession(ctx); store.called?.(method, ctx, body); };
+    router.service(WorkflowService, {
+      listDefinitions(_req, ctx) {
+        call('listDefinitions', ctx, {});
+        const shippedEntry = (kind: DefinitionKind, id: string, name: string, purpose = '') => ({ ref: { kind, scope: DefinitionScope.SHIPPED, id }, name, purpose, runs: 0 });
+        return {
+          entries: [shippedEntry(DefinitionKind.WORKFLOW, 'build-loop', store.shipped().name), ...sampleProfiles.map((p) => shippedEntry(DefinitionKind.AGENT, p.id, p.name, p.purpose)),
+            ...[...places].flatMap(([key, kept]) => {
+              const current = latest(key), proposed = [...kept].reverse().find((k) => k.state === DefinitionState.PROPOSED);
+              return current || proposed ? [{ ref: refOf(key), name: nameOf((current ?? proposed)!), purpose: current?.profile?.purpose ?? '', runs: 0, ...(current && { current: wire(current) }), ...(proposed && { proposed: wire(proposed) }) }] : [];
+            })],
+          choices: [...store.choices ?? []].map(([repositoryId, workflowId]) => ({ repositoryId, workflowId })),
+        };
+      },
+      getDefinition(req, ctx) {
+        needSession(ctx);
+        if (!req.ref) throw invalid();
+        if (req.ref.scope === DefinitionScope.SHIPPED) {
+          const p = sampleProfiles.find((x) => x.id === req.ref!.id);
+          if (req.ref.kind === DefinitionKind.AGENT) { if (!p) throw missing(); return { definition: { case: 'profile' as const, value: p }, version: {}, versions: [] }; }
+          return { definition: { case: 'workflow' as const, value: clone(WorkflowSchema, create(WorkflowSchema, store.shipped())) }, version: {}, versions: [] };
+        }
+        const key = own(req.ref), kept = places.get(key) ?? [];
+        const one = req.version === undefined ? latest(key) : kept.find((k) => k.version === req.version);
+        if (!one) throw missing();
+        return { definition: one.profile ? { case: 'profile' as const, value: one.profile } : { case: 'workflow' as const, value: one.workflow! }, version: wire(one), versions: [...kept].reverse().map(wire) };
+      },
+      checkDefinition(req, ctx) {
+        call('checkDefinition', ctx, { ref: req.ref, [req.definition.case ?? '']: req.definition.value });
+        if (req.definition.case === 'profile') return { problems: req.definition.value.prompt.trim() ? [] : ['The profile has no instructions.'] };
+        return { problems: problemsOf(req.definition.value), diagnostics: req.definition.value ? store.diagnostics?.(req.definition.value) ?? [] : [] };
+      },
+      saveDefinition(req, ctx) {
+        call('saveDefinition', ctx, { ref: req.ref, baseVersion: req.baseVersion, [req.definition.case ?? '']: req.definition.value });
+        const key = own(req.ref);
+        if (req.definition.case === 'workflow' && problemsOf(req.definition.value).length) throw invalid();
+        if ((latest(key)?.version ?? 0) !== req.baseVersion) throw new ConnectError('The definition changed since you opened it. Open it again.', Code.Aborted);
+        const kept = places.get(key) ?? [], version = Math.max(0, ...kept.map((k) => k.version)) + 1;
+        const value = req.definition.case === 'profile' ? { profile: req.definition.value } : { workflow: clone(WorkflowSchema, req.definition.value!) };
+        places.set(key, [...kept, { version, savedAt: store.now?.() ?? Date.now(), ...value }]);
+        return { version };
+      },
+      decideDefinition(req, ctx) {
+        call('decideDefinition', ctx, { ref: req.ref, version: req.version, decision: req.decision });
+        const to = { [DefinitionDecision.APPROVE]: DefinitionState.APPROVED, [DefinitionDecision.REJECT]: DefinitionState.REJECTED, [DefinitionDecision.REVOKE]: DefinitionState.REVOKED, [DefinitionDecision.RETIRE]: DefinitionState.RETIRED } as Record<number, DefinitionState>;
+        const kept = places.get(own(req.ref));
+        if (!kept) throw missing();
+        for (const k of kept) if (!req.version || k.version === req.version) { k.state = to[req.decision]!; if (req.decision === DefinitionDecision.REVOKE) k.runningAgents = 0; }
+        return {};
+      },
+      readRepositoryDefinitions(req, ctx) {
+        call('readRepositoryDefinitions', ctx, { repositoryId: req.repositoryId });
+        const found = store.proposals?.get(req.repositoryId);
+        if (!found) return { commit: '0123456789abcdef0123456789abcdef01234567' };
+        const ref = { ...found.ref, scope: DefinitionScope.REPOSITORY, repositoryId: req.repositoryId };
+        places.set(definitionKey(ref), [...places.get(definitionKey(ref)) ?? [], { ...found.kept, state: DefinitionState.PROPOSED }]);
+        store.proposals!.delete(req.repositoryId);
+        return { commit: found.kept.sourceCommit ?? '', proposed: [{ ref, name: nameOf(found.kept), proposed: wire(found.kept) }] };
+      },
+      listAgentActions(_req, ctx) { needSession(ctx); return { actions: sampleActions }; },
+      chooseWorkflow(req, ctx) { call('chooseWorkflow', ctx, { subject: req.subject, workflowId: req.workflowId }); if (req.subject.case === 'repositoryId') store.choices?.set(req.subject.value, req.workflowId); return {}; },
+      async *watchWorkflowRun(req, ctx) {
+        needSession(ctx);
+        const run = store.run?.();
+        yield { change: { case: 'all' as const, value: { runs: run ? [{ projectId: req.projectId, ...run }] : [] } } };
+        await new Promise<void>((done) => { if (ctx.signal.aborted) done(); else ctx.signal.addEventListener('abort', () => done(), { once: true }); });
+      },
+      getRunProfile(req, ctx) {
+        call('getRunProfile', ctx, { runId: req.runId, agent: req.agent });
+        const place = store.run?.()?.agents?.find((a) => a.id === req.agent);
+        if (!place?.profile) throw missing();
+        const base = sampleProfiles.find((p) => p.id === place.profile!.id) ?? sampleProfiles[0]!;
+        return { ref: place.profile, version: place.profileVersion, profile: { ...base, id: place.profile.id, name: place.profileName, prompt: `The text of ${req.runId} for ${req.agent}.` } };
+      },
+      decideStep(req, ctx) { call('decideStep', ctx, { runId: req.runId, stepId: req.stepId, attempt: req.attempt, approved: req.approved, reason: req.reason }); return {}; },
+      retryStep(req, ctx) { call('retryStep', ctx, { runId: req.runId, stepId: req.stepId, attempt: req.attempt }); return {}; },
+      cancelQueuedStart(req, ctx) { call('cancelQueuedStart', ctx, { id: req.id }); return {}; },
+    });
+  }
+  return { register };
 }
 
 /** Each engine owns its histories; registering its routes again preserves its edits. */
 export function sampleWorkflows(worst = false) {
   const sample = workflowSample(worst);
-  let folder = INITIAL_FOLDER;
-  const latest = (place: string) => sample.places.get(place)?.at(-1);
-  const invalid = () => new ConnectError('The request is not valid.', Code.InvalidArgument);
-  const placeOf = (req: { scope: WorkflowScope; repositoryId?: string; folder?: string }) => {
-    if (req.scope === WorkflowScope.SHIPPED) throw new ConnectError('The default workflow is read-only.', Code.InvalidArgument);
-    if (req.scope === WorkflowScope.SERVICE) {
-      if (req.repositoryId !== undefined) throw invalid();
-      if (req.folder !== undefined && req.folder !== folder) throw new ConnectError('The settings changed since you opened them.', Code.Aborted);
-      return SERVICE + folder;
-    }
-    if (req.scope !== WorkflowScope.REPOSITORY || !req.repositoryId || req.folder !== undefined) throw invalid();
-    if (!sample.repositories.some((r) => r.id === req.repositoryId)) throw new ConnectError('The repository was not found.', Code.NotFound);
-    return req.repositoryId;
-  };
-  function register(router: ConnectRouter, needSession: (ctx: HandlerContext) => void) {
-    router.service(WorkflowService, {
-      listWorkflows(_req, ctx) {
-        needSession(ctx);
-        const service = latest(SERVICE + folder);
-        const active = sample.projects.filter((p) => !p.archived);
-        const own = (id: string) => !!latest(id) && !sample.broken.has(id);
-        const fallback = active.filter((p) => !own(p.repositoryId)).length;
-        const entries = [{ scope: WorkflowScope.SHIPPED, name: sample.shipped.name, projects: service ? 0 : fallback, version: 0 }];
-        const overrides = [
-          ...(service ? [{ scope: WorkflowScope.SERVICE, name: service.workflow.name, projects: fallback, version: service.version, savedAt: timestampFromMs(service.savedAt) }] : []),
-          ...sample.repositories.filter((r) => latest(r.id) || sample.broken.has(r.id)).sort((a, b) => a.id.localeCompare(b.id)).map((r) => {
-            const kept = latest(r.id);
-            return { scope: WorkflowScope.REPOSITORY, repositoryId: r.id, name: sample.broken.has(r.id) ? '' : kept!.workflow.name,
-              projects: own(r.id) ? active.filter((p) => p.repositoryId === r.id).length : 0, version: kept?.version ?? 0,
-              savedAt: timestampFromMs(kept?.savedAt ?? Date.now()) };
-          }),
-        ];
-        return { entries: [...entries, ...overrides], folder };
-      },
-      getWorkflowDefinition(req, ctx) {
-        needSession(ctx);
-        if (req.scope === WorkflowScope.SHIPPED) {
-          if (req.repositoryId !== undefined || req.folder !== undefined || (req.version ?? 0) !== 0) throw invalid();
-          return { workflow: clone(WorkflowSchema, sample.shipped) };
-        }
-        const place = placeOf(req);
-        if (sample.broken.has(place)) throw new ConnectError('The workflow is not valid.', Code.FailedPrecondition);
-        const kept = sample.places.get(place);
-        if (!kept?.length) throw new ConnectError('The workflow was not found.', Code.NotFound);
-        const one = req.version === undefined ? kept.at(-1)! : kept.find((k) => k.version === req.version);
-        if (!one) throw new ConnectError('That version is no longer kept.', Code.NotFound);
-        return { workflow: clone(WorkflowSchema, one.workflow), version: one.version, folder: req.scope === WorkflowScope.SERVICE ? folder : '',
-          versions: [...kept].reverse().map((k) => ({ version: k.version, savedAt: timestampFromMs(k.savedAt) })) };
-      },
-      validateWorkflow(req, ctx) { needSession(ctx); return { problems: problemsOf(req.workflow).map((reason) => ({ reason })) }; },
-      saveWorkflow(req, ctx) {
-        needSession(ctx);
-        const place = placeOf(req);
-        if (problemsOf(req.workflow).length) throw new ConnectError('The workflow is not valid.', Code.InvalidArgument);
-        if ((latest(place)?.version ?? 0) !== req.baseVersion) throw new ConnectError('The workflow changed since you opened it.', Code.Aborted);
-        const version = req.baseVersion + 1;
-        const kept = sample.places.get(place) ?? [];
-        sample.places.set(place, [...kept, { version, savedAt: Date.now(), workflow: clone(WorkflowSchema, req.workflow!) }].slice(-20));
-        sample.broken.delete(place);
-        return { version };
-      },
-      deleteWorkflow(req, ctx) { needSession(ctx); const place = placeOf(req); sample.places.delete(place); sample.broken.delete(place); return {}; },
-      setWorkflowFolder(req, ctx) {
-        needSession(ctx);
-        if (!req.folder.startsWith('/') || bytes(req.folder) > 4096 || /[\x00-\x1f\x7f-\x9f]/.test(req.folder)) throw invalid();
-        if (req.baseFolder !== folder) throw new ConnectError('The settings changed since you opened them.', Code.Aborted);
-        const parts: string[] = [];
-        for (const part of req.folder.split('/')) { if (part === '..') parts.pop(); else if (part && part !== '.') parts.push(part); }
-        folder = '/' + parts.join('/');
-        return { folder };
-      },
-    });
-  }
-  return { register, repositories: sample.repositories };
+  return { ...definitionRoutes({ shipped: () => sample.shipped, places: sample.places, repositories: sample.repositories }), repositories: sample.repositories };
 }

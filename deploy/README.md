@@ -52,7 +52,7 @@ deploy/package-server.sh v1.2.3 "$(git rev-parse HEAD)" LGTM-Studio-server-linux
 ```
 
 The command builds the committed source tree and downloads the pinned dependencies.
-It saves five images and the matching setup guide.
+It saves six images, which include the review browser, and the matching setup guide.
 It never publishes a release.
 Run `deploy/test/package-server.sh` for an offline fixture check with the Compose parser.
 Verify the real archive on a clean host before publication.
@@ -70,10 +70,10 @@ machine, so commit the workflow files before testing them there.
 | [Runner tests](../.github/workflows/runner-tests.yml) | It runs the Go runner test pool with the race detector. The `packages` input can select one package pattern. |
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
-| [Website checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
-| [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
+| [Interface checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
+| [Interface browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
 | [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
-| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, workflow folder, startup, test ports and recovery policy with disposable fixtures. |
+| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. |
 | [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
 
 Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
@@ -287,34 +287,6 @@ Protocol Secure (HTTPS) on separate loopback ports.
 | `LGTM_WEB_PORT` | The port is 8787. | This sets the published HTTP port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
 | `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
 | `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The web server accepts its host name, and the server accepts its origin. See [Reach the server through a proxy](#reach-the-server-through-a-proxy). |
-
-## Replace the build loop with workflow files
-
-The folder `workflows` in the state directory holds the stack's workflow
-files. Each start of the stack makes the folder when it is missing. For the
-everyday stack, the folder is `$HOME/.local/state/lgtm-stack/state/workflows`.
-The server reads the folder as `LGTM_WORKFLOWS_FOLDER`, through a read-write
-bind. A save of the service's override on the Workflows page writes
-`build-loop.json` there, and keeps copies of its last 20 versions in the folder
-`versions`.
-
-| File | Effect |
-| --- | --- |
-| `build-loop.json` | This replaces the shipped build loop for every project of the server. |
-| `repositories/<id>.json` | This replaces the workflow for the projects of one repository. The name is the repository's identifier. |
-
-The server takes the first valid file in the order repository file, server
-file, shipped build loop. It reads the folder at every call, so a changed file
-reaches the next sprint that is planned, with no restart. A sprint that exists
-keeps its copy of the workflow. A file that is not valid is passed over, and
-the project's workflow names the file and the reason.
-
-The server runs as user 10001, so the folder and its files must be readable by
-every user. A start gives the folder to the group 10001 of the server and sets
-its mode to 775, so that the owner and the server can both write it. The
-folder keeps its owner. Write each file with mode
-644, and keep it inside the folder: the server does not follow a link that
-leaves the folder.
 
 ## Start everything and sign in
 
@@ -585,68 +557,47 @@ Pushing to `origin` over SSH needs `SSH_AUTH_SOCK`, as the section above
 says. The check pushed to a repository on the same disk, so it did not
 exercise SSH.
 
-### Upgrade an existing Sprint 3 installation to Sprint 4
+### Update a runner that the server does not manage
 
-Update the server and website together before updating the runners. The
-website can be unavailable during the cutover. After it returns, a runner
-that still uses link revision 1 is refused with `link_revision_mismatch`.
-Its machine may show as offline until the compatible runner reconnects.
+The server updates an enrolled runner when it connects. A runner of an older
+local installation takes its update from `deploy/install-runner.sh`.
 
-1. Run the [Sprint 4 release checks](test/README.md#run-the-sprint-4-release-checks)
-   on a disposable stack before changing the installation.
-2. Record the installed Compose project, PostgreSQL volume, stack state
-   directory, published loopback address, and source of the website password.
-   Record both installed image tags and the tags and image identifiers of the
-   candidate pair. Keep the installed images available through the cutover.
-3. Verify privately that the candidate resolves the same valid website password
-   and the same stores. Build the candidate server and website from the same
-   checkout while the old stack serves. Set `LGTM_IMAGE_TAG` to a separate
-   candidate tag and use the installed Compose settings. From the candidate
-   checkout, run `LGTM_BUILD_REVISION=$(git rev-parse --short=12 HEAD) docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build server web`.
-4. Record the Sprint 3 migration ledger. Take a consistent backup of
-   PostgreSQL and the stack state directory. Stop each installed runner
-   before backing up its state directory. Keep those runners stopped through
-   the cutover. Proceed only when the credentials, backups, and image build
-   have all been verified.
-5. Run the candidate checkout's `deploy/up.sh` with the same project, volume,
-   state directory, address, and password source. Select the candidate image
-   tag. Wait for `phase server done` and `phase web done`. Verify the reported
-   address, the original signed-in session, and that `GetServer` advertises
-   `lgtm.v1.ProjectService` at website contract revision 1.
-6. Run the candidate checkout's `deploy/install-runner.sh` as each installed
-   service user. The installer reuses the state directory recorded in the
-   service and restarts the runner. On the Machines page, verify that the
-   original approved machine comes back online.
-7. Follow the [deployed repository checklist](test/README.md#run-the-deployed-sprint-4-repository-check)
-   on the updated website.
+The server and the runner must speak the same revision of the link, which is
+revision 7 on 2026-12-24. The server refuses another revision with
+`link_revision_mismatch`, and the machine shows as offline until a matching
+runner connects. Update the stack first, and then the runner:
 
-#### Recover from an interrupted cutover
+1. Take a backup with `deploy/stack-service.sh backup`.
+2. Run `deploy/stack-service.sh update`. It also runs the runner's installer
+   for a runner of this computer that joined this stack.
+3. Run `deploy/install-runner.sh --server ADDRESS` as the service user on every
+   other computer with such a runner, where `ADDRESS` is the address of this
+   server. Without `--server`, the installer expects the stack on the same
+   computer. The installer keeps the state folder and restarts the runner.
+4. Read the Machines page, and check that each machine is online again.
 
-If startup leaves the migration outcome unclear, stop the candidate server
-in the selected Compose project. Read the migration ledger in that
-installation's PostgreSQL database.
+#### Recover from an interrupted update
+
+If a start leaves it unclear whether the database changed, stop the new
+server. Read the numbered changes in the installation's PostgreSQL database.
 
 ```sql
 SELECT part, version FROM schema_migrations ORDER BY part;
 ```
 
-Compare the ledger with the record from Sprint 3 and the reviewed candidate
-migration list. If the ledger is verified unchanged, the prior server and
-website can start with the original settings. Once any candidate migration
-commits, preserve both stores and rerun the candidate's `deploy/up.sh` with
-the same settings. Use that recovery path even if only the website failed to
-start. Keep runners stopped while the migration outcome is unknown.
+Compare the list with the migrations of the old and the new checkout. When no
+new change was written, the old images can start with the same settings. When
+one was written, keep the database and the state folder, and run the update
+again with the same settings.
 
-If the installer stops after replacing the binary, check the recorded service
-definition, the installed binary, and the running process before rerunning
-the same candidate installer as the installed service user. Keep using a
-compatible runner with the saved state once it has written revision 2
-receipts.
+If the installer stops after it replaced the program, check the service
+definition, the installed program and the running process, and run the same
+installer again as the service user.
 
-For a revision mismatch, install a compatible runner and keep its state.
-For damaged runner history, recover the complete history from immediately before
-the damage or remove the machine and enroll it again with fresh state. Keep backups
-and credentials private throughout recovery.
+For a revision mismatch, install a matching runner and keep its state. For
+damaged runner history, recover the complete history from immediately before
+the damage, or remove the machine and enroll it again with fresh state. Keep
+backups and credentials private throughout the recovery.
 
 ### Linux service and logs
 
@@ -751,7 +702,7 @@ stack answers every host name over plain HTTP. The server accepts a request
 whose origin names the host that it was sent to, and it sends the
 session cookie without the secure attribute. "Add a machine" there
 gives a join token for that address, and the machine connects there over
-plain HTTP. The previews, the codebase map and the mockups open in frames on
+plain HTTP. The previews and the mockups open in frames on
 the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
 server, so another computer reaches them too. A page over HTTPS keeps its
@@ -829,6 +780,54 @@ refuses every other host name with status 421. The server accepts the public ori
 the loopback origins, and it sends the secure session cookie with
 the strict same-site rule. A request from any other origin is refused. Keep
 the proxy on the same computer, because the stack's ports answer only there.
+
+## Host the interface on your own web server
+
+The interface is a static site, so your own web server can hand it out to a
+browser. The stack needs no change for it. This way works in every deployment
+mode in which a browser reaches the web server. The desktop never needs it,
+because it carries the interface.
+
+1. Build the interface from the commit that the server runs. The interface and
+   the server must speak the same contract revision.
+
+   ```bash
+   pnpm install --frozen-lockfile
+   VITE_LGTM_SERVER=/ pnpm --filter @lgtm/ui build
+   ```
+
+   The value `/` means the address of the page itself, so the page never asks
+   for a server. The files are in `src/client/ui/dist`.
+2. Copy that folder to the web server, such as to `/srv/lgtm-studio`.
+3. Set `LGTM_WEB_PUBLIC_ORIGIN` to the address of the page, as
+   [Reach the server through a proxy](#reach-the-server-through-a-proxy)
+   describes. The server refuses a sign-in from another origin.
+4. Pass the paths of the service to the stack, and serve the folder for every
+   other path. With Caddy, the site reads as follows. Voice has a line of its
+   own because it is a WebSocket, which starts over HTTP/1.1.
+
+   ```text
+   studio.example.net {
+   	handle /lgtm.v1.Voice/Call {
+   		reverse_proxy 127.0.0.1:8790
+   	}
+   	@service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/*
+   	handle @service {
+   		reverse_proxy h2c://127.0.0.1:8790 {
+   			flush_interval -1
+   		}
+   	}
+   	handle {
+   		root * /srv/lgtm-studio
+   		file_server
+   	}
+   }
+   ```
+
+The addresses inside the interface follow a `#`, so the web server needs no
+rule for them. Build and copy the folder again after each update of the stack.
+A page over HTTPS shows a preview only when the browser also reaches the HTTPS
+display ports of the stack.
 
 ## Find the published ports from another tool
 

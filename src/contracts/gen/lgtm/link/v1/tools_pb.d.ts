@@ -591,6 +591,22 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "saveHandoff";
   } | {
     /**
+     * Returns the result of the caller's step. The caller's assignment names the step.
+     *
+     * @generated from field: lgtm.link.v1.ReturnResultRequest return_result = 100;
+     */
+    value: ReturnResultRequest;
+    case: "returnResult";
+  } | {
+    /**
+     * Accepts or refuses the results that the caller's step decides about.
+     *
+     * @generated from field: lgtm.link.v1.DecideStepRequest decide_step = 101;
+     */
+    value: DecideStepRequest;
+    case: "decideStep";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository.
      *
@@ -1116,6 +1132,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "saveHandoff";
   } | {
     /**
+     * What happened to the step whose result was returned.
+     *
+     * @generated from field: lgtm.link.v1.ReturnResultResult return_result = 100;
+     */
+    value: ReturnResultResult;
+    case: "returnResult";
+  } | {
+    /**
+     * What happened to the step that was decided.
+     *
+     * @generated from field: lgtm.link.v1.DecideStepResult decide_step = 101;
+     */
+    value: DecideStepResult;
+    case: "decideStep";
+  } | {
+    /**
      * What the Architecture tool answered.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolResult architecture = 70;
@@ -1536,7 +1568,8 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   reviewedSubjectId: string;
 
   /**
-   * The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+   * The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+   * named harness, model or effort.
    *
    * @generated from field: optional string user_model_grant_id = 18;
    */
@@ -1562,6 +1595,14 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: string team_name = 21;
    */
   teamName: string;
+
+  /**
+   * The place of the workflow whose agent is started. Empty selects the one place of the role that
+   * the caller may start.
+   *
+   * @generated from field: string agent = 100;
+   */
+  agent: string;
 };
 
 /**
@@ -1642,6 +1683,21 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: lgtm.v1.ModelResolution model_resolution = 9;
    */
   modelResolution?: ModelResolution | undefined;
+
+  /**
+   * The waiting start, when no place is free. worker_id is then empty, and the server starts the
+   * worker by itself when a place is free.
+   *
+   * @generated from field: string queued_start_id = 100;
+   */
+  queuedStartId: string;
+
+  /**
+   * Why the start waits.
+   *
+   * @generated from field: string queued_reason = 101;
+   */
+  queuedReason: string;
 };
 
 /**
@@ -3559,6 +3615,23 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
    * @generated from field: optional string tree_id = 10;
    */
   treeId?: string | undefined;
+
+  /**
+   * The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+   * agent. It is the reviewed revision of a task that names no commit. Absent when the
+   * checkout holds uncommitted changes, or when the runner cannot read it.
+   *
+   * @generated from field: optional string head_commit = 150;
+   */
+  headCommit?: string | undefined;
+
+  /**
+   * True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
+   * fills it, never the agent. False also when the runner cannot read the checkout.
+   *
+   * @generated from field: bool uncommitted_changes = 151;
+   */
+  uncommittedChanges: boolean;
 };
 
 /**
@@ -4436,13 +4509,6 @@ export declare type StartProjectRequest = Message<"lgtm.link.v1.StartProjectRequ
    * @generated from field: lgtm.v1.ModelWorkArea work_area = 9;
    */
   workArea: ModelWorkArea;
-
-  /**
-   * The one-start grant. This call cannot save persistent defaults.
-   *
-   * @generated from field: optional string user_model_grant_id = 10;
-   */
-  userModelGrantId?: string | undefined;
 };
 
 /**
@@ -6361,6 +6427,44 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
    * @generated from field: repeated string active_products = 13;
    */
   activeProducts: string[];
+
+  /**
+   * True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
+   * review is the review task of task_id, or the submitted import deliverable of the team in
+   * reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
+   * user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
+   *
+   * @generated from field: bool same_vendor_review = 150;
+   */
+  sameVendorReview: boolean;
+
+  /**
+   * The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+   *
+   * @generated from field: string reviewed_subject_id = 151;
+   */
+  reviewedSubjectId: string;
+
+  /**
+   * The classification of a review without a task, as the lead gives it to start_worker.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 152;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The complexity of that review.
+   *
+   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 153;
+   */
+  complexity: WorkerComplexity;
+
+  /**
+   * The capabilities that that review requires.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 154;
+   */
+  requiredCapabilities: ModelCapability[];
 };
 
 /**
@@ -7582,6 +7686,93 @@ export declare type SaveHandoffResult = Message<"lgtm.link.v1.SaveHandoffResult"
 export declare const SaveHandoffResultSchema: GenMessage<SaveHandoffResult>;
 
 /**
+ * ReturnResultRequest returns the result of the caller's step.
+ *
+ * @generated from message lgtm.link.v1.ReturnResultRequest
+ */
+export declare type ReturnResultRequest = Message<"lgtm.link.v1.ReturnResultRequest"> & {
+  /**
+   * The result, at most 20,480 bytes. The next step receives it.
+   *
+   * @generated from field: string result = 1;
+   */
+  result: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReturnResultRequest.
+ * Use `create(ReturnResultRequestSchema)` to create a new message.
+ */
+export declare const ReturnResultRequestSchema: GenMessage<ReturnResultRequest>;
+
+/**
+ * ReturnResultResult confirms the result.
+ *
+ * @generated from message lgtm.link.v1.ReturnResultResult
+ */
+export declare type ReturnResultResult = Message<"lgtm.link.v1.ReturnResultResult"> & {
+  /**
+   * The step that the result was accepted for.
+   *
+   * @generated from field: string step_id = 1;
+   */
+  stepId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReturnResultResult.
+ * Use `create(ReturnResultResultSchema)` to create a new message.
+ */
+export declare const ReturnResultResultSchema: GenMessage<ReturnResultResult>;
+
+/**
+ * DecideStepRequest decides about the results of the steps before the caller's step.
+ *
+ * @generated from message lgtm.link.v1.DecideStepRequest
+ */
+export declare type DecideStepRequest = Message<"lgtm.link.v1.DecideStepRequest"> & {
+  /**
+   * True to accept.
+   *
+   * @generated from field: bool approved = 1;
+   */
+  approved: boolean;
+
+  /**
+   * The reason, at most 4,096 bytes. Required for a refusal.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideStepRequest.
+ * Use `create(DecideStepRequestSchema)` to create a new message.
+ */
+export declare const DecideStepRequestSchema: GenMessage<DecideStepRequest>;
+
+/**
+ * DecideStepResult confirms the decision.
+ *
+ * @generated from message lgtm.link.v1.DecideStepResult
+ */
+export declare type DecideStepResult = Message<"lgtm.link.v1.DecideStepResult"> & {
+  /**
+   * The step that was decided.
+   *
+   * @generated from field: string step_id = 1;
+   */
+  stepId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideStepResult.
+ * Use `create(DecideStepResultSchema)` to create a new message.
+ */
+export declare const DecideStepResultSchema: GenMessage<DecideStepResult>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -7709,7 +7900,8 @@ export enum WorkerRole {
   REVIEWER = 3,
 
   /**
-   * The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+   * The worker leads a team, with workers of its own. The workflow decides who starts it, and in a
+   * workflow with sprints it leads one sprint.
    *
    * @generated from enum value: WORKER_ROLE_TEAM_LEAD = 4;
    */
@@ -8220,6 +8412,21 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
    */
   REQUEST_FOR_OWNER = 55,
+
+  /**
+   * The caller's assignment does not allow the call: its profile, its place in the workflow, or its
+   * run does not give the tool, the permission or the target.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NOT_ASSIGNED = 100;
+   */
+  NOT_ASSIGNED = 100,
+
+  /**
+   * The caller's step is not at the attempt that the caller was given.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_STEP_NOT_CURRENT = 101;
+   */
+  STEP_NOT_CURRENT = 101,
 }
 
 /**

@@ -752,6 +752,14 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
 					return err
 				}
+				// A later sweep tries again when the check of the sign-in is on its way (issue 2577).
+				if !errors.Is(err, errActionNoAgent) {
+					if waits, err := s.waitsForSignInCheck(ctx, tx, machineID, agent.ID, err, false); err != nil {
+						return err
+					} else if waits {
+						continue
+					}
+				}
 			default:
 				return err
 			}

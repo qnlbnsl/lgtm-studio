@@ -14,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -49,7 +50,7 @@ INSERT INTO review_findings (id, series_id, round, number, review_task_id, state
 VALUES ('a', 'plan1', 2, 1, 't1', 'E1', 2, 'A major.', 2), ('b', 'plan2', 2, 1, 't2', 'E2', 3, 'A blocker.', 3)`)
 		return err
 	})
-	if err := f.db.Migrate(t.Context(), workflow.Migrations(), part); err != nil {
+	if err := f.db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), part); err != nil {
 		t.Fatal(err)
 	}
 	for id, state := range map[string]int32{"plan1": stateClean, "plan2": stateWaiting, "product": stateOpen} {

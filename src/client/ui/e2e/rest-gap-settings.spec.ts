@@ -6,7 +6,6 @@ import { ProjectKind, ProjectService, type ProjectSettings } from '@lgtm/api/pro
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService, SiteApplyState, type ServiceSettings } from '@lgtm/api/settings';
 import { SignInMachineState, SignInService } from '@lgtm/api/signins';
-import { WorkflowScope, WorkflowService } from '@lgtm/api/workflows';
 import { expect } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
@@ -37,20 +36,18 @@ const open = (signal: AbortSignal) => new Promise<void>((resolve) => {
 });
 
 async function peer(pageOrigin: string) {
-  let activeFolder = '/initial/workflows';
   let revision = 1n;
   let settings: ServiceSettings | undefined;
   let projectSettings: ProjectSettings | undefined;
   let signInId = 'main';
   let websiteAddress: string | undefined;
-  const folderChanges: unknown[] = [];
   const choiceChanges: unknown[] = [];
   const server = await serveAgentServer({
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
-        services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, SettingsService.typeName, WorkflowService.typeName],
+        services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, SettingsService.typeName],
       }));
       router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { runners: [desk, other] } } };
@@ -100,26 +97,9 @@ async function peer(pageOrigin: string) {
         settings = { ...req.settings!, revision: ++revision };
         return { settings };
       });
-      router.rpc(WorkflowService.method.listWorkflows, () => ({
-        folder: activeFolder,
-        entries: [
-          { scope: WorkflowScope.SHIPPED, name: 'Build loop' },
-          { scope: WorkflowScope.REPOSITORY, repositoryId: repo.id, name: 'Repository loop', version: 2 },
-          ...(activeFolder === '/saved/workflows' ? [{ scope: WorkflowScope.SERVICE, name: 'Chosen loop', version: 1 }] : []),
-        ],
-      }));
-      router.rpc(WorkflowService.method.getWorkflowDefinition, (req) => ({
-        version: req.scope === WorkflowScope.SERVICE ? 1 : 0, workflow: { name: 'Build loop' },
-      }));
-      router.rpc(WorkflowService.method.setWorkflowFolder, (req, context) => {
-        folderChanges.push({ folder: req.folder, baseFolder: req.baseFolder, key: context.requestHeader.get('Lgtm-Request-Key') });
-        if (!req.folder.startsWith('/')) throw new ConnectError('The request is not valid.', Code.InvalidArgument);
-        activeFolder = req.folder;
-        return { folder: activeFolder };
-      });
     },
   });
-  return { ...server, folderChanges, choiceChanges, settings: () => settings, projectSettings: () => projectSettings,
+  return { ...server, choiceChanges, settings: () => settings, projectSettings: () => projectSettings,
     setWebsiteAddress: (address: string) => { websiteAddress = address; } };
 }
 
@@ -188,21 +168,7 @@ settingsTest('project agent settings choose an eligible subscription with the di
   await expect(subscription).toHaveValue('spare');
 });
 
-settingsTest('workflow settings retain their folder and Git messages links to Models', async ({ page, site }) => {
-  await page.goto(`${site.website}/#/settings?section=workflow`);
-  const workflowFolder = page.getByRole('textbox', { name: 'Your overrides', ...exact });
-  await expect(workflowFolder).toHaveValue('/initial/workflows');
-  await workflowFolder.fill('relative');
-  await page.getByRole('button', { name: 'Check again', ...exact }).click();
-  await expect(page.getByRole('alert')).toHaveText('The request is not valid.');
-  await workflowFolder.fill('/saved/workflows');
-  await workflowFolder.press('Enter');
-  await expect.poll(() => site.folderChanges.at(-1)).toMatchObject({ folder: '/saved/workflows',
-    baseFolder: '/initial/workflows', key: expect.stringMatching(/^[0-9a-f]{32}$/) });
-  await expect(page.getByRole('list', { name: 'Your overrides', ...exact })).toContainText('Version 1');
-  await expect(page.getByRole('list', { name: 'One repository', ...exact })).toContainText('.lgtm/build-loop.json');
-  await page.reload();
-  await expect(workflowFolder).toHaveValue('/saved/workflows');
+settingsTest('Git messages links to Models', async ({ page, site }) => {
   await page.goto(`${site.website}/#/settings?section=git`);
   await expect(page.getByRole('link', { name: 'Small jobs ladder', ...exact })).toHaveAttribute('href', '#/settings?section=models');
   await expect(page.getByRole('combobox', { name: 'Model', ...exact })).toHaveCount(0);

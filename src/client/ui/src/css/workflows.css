@@ -396,3 +396,39 @@
   .wfb-next-sheet .wfb-next-list { max-height: min(calc(var(--space-10) * 9), 55dvh); }
   .wfb-after-phase { min-height: var(--space-11); }
 }
+/* The agents and the steps of a workflow, and an agent profile. */
+.wfb-pane { flex: 1; min-height: 0; overflow: auto; padding: var(--gap-group); display: grid; gap: var(--space-4); align-content: start; }
+.wfb-pane > * { max-width: calc(var(--space-12) * 24); min-width: 0; }
+.wfb-pane h2, .wfb-list-section > h2 { font-size: var(--text-md); font-weight: var(--weight-strong); }
+.wfb-agent { display: grid; gap: var(--space-3); padding-block: var(--space-4); border-top: 1px solid var(--color-line); }
+.wfb-agent > header, .wfb-proposal > header { display: flex; align-items: center; gap: var(--space-2); }
+.wfb-agent > header .input { max-width: calc(var(--space-12) * 6); font-weight: var(--weight-strong); }
+.wfb-agent-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-12) * 3.5), 1fr)); gap: var(--space-3) var(--space-4); }
+.wfb-agent-rights { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-12) * 4), 1fr)); gap: var(--space-3) var(--space-4); }
+.wfb-checks { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-content: start; min-width: 0; list-style: none; }
+.wfb-checks legend { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-muted); margin-bottom: var(--space-1); }
+.wfb-checks label { display: flex; align-items: center; gap: var(--space-1); overflow-wrap: anywhere; }
+.wfb-requires { display: grid; gap: var(--space-2); justify-items: start; }
+.wfb-requires .input { min-width: 0; }
+.wfb-limit .input { width: calc(var(--space-12) * 2); }
+.wfb-step-text { white-space: pre-wrap; margin: 0; }
+.wfb-actions-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-12) * 5), 1fr)); gap: var(--space-2) var(--space-4); }
+.wfb-actions-grid label { display: flex; align-items: start; gap: var(--space-2); min-width: 0; }
+.wfb-actions-grid label > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.wfb-proposal { border-bottom: 1px solid var(--color-line); padding: var(--space-3) var(--inset); display: grid; gap: var(--space-2); }
+.wfb-proposal-diff { max-height: 40vh; overflow: auto; }
+.wfb-list-section { margin-top: var(--gap-group); }
+.wfb-list-section > h2 { margin-bottom: var(--space-2); }
+.wfb-proposals { list-style: none; margin: 0; padding: 0; }
+.wfb-proposals li { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row); padding-block: var(--space-2); border-top: 1px solid var(--color-line); }
+.wfb-read { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.wfb-read small { flex-basis: 100%; }
+/* The run of a project's workflow. */
+.wfb-run { display: grid; gap: var(--space-3); padding: var(--gap-group); border-bottom: 1px solid var(--color-line); }
+.wfb-run > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-3); }
+.wfb-run h2, .wfb-run h3 { font-size: var(--text-md); font-weight: var(--weight-strong); }
+.wfb-run .callout { margin: 0; }
+.wfb-run-steps { list-style: none; margin: 0; padding: 0; }
+.wfb-run-steps li { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr) auto; gap: var(--space-3); padding-block: var(--space-3); border-top: 1px solid var(--color-line); }
+.wfb-run-steps p { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.wfb-run-agents { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }

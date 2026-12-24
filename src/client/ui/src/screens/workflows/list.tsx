@@ -1,115 +1,111 @@
+// The workflows and the agent profiles: the shipped ones, the owner's, and those of each repository.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { go, href, Icon } from '../../lib';
-import { confirm, toast } from '../../actions';
+import { toast } from '../../actions';
 import { Dialog, Empty, Menu } from '../../ui';
-import { ProjectSettingRow } from '../service';
 import { captureSession } from '../../server/sync';
 import * as wf from '../../server/workflows';
 import { t } from '../../texts';
 import type { State } from '../../types';
-import { placeName, placeOf, placePath, savedAgo, workflowProblems } from './shared';
+import { decide, ProposalButtons } from './history';
+import { placeName, placePath, savedAgo } from './shared';
 
-export function removeWorkflow(entry: wf.WorkflowEntry, entries: wf.WorkflowEntry[], folder: string, s: State, done: () => void) {
-  const fallback = entry.scope === wf.WorkflowScope.REPOSITORY && entries.some((e) => e.scope === wf.WorkflowScope.SERVICE) ? t('workflows.place.server') : t('workflows.place.shipped');
-  confirm({ title: t('workflows.list.delete_title', { name: entry.name }), body: entry.scope === wf.WorkflowScope.REPOSITORY ? t('workflows.list.delete_repo', { repository: placeName(placeOf(entry), s), fallback }) : t('workflows.list.delete_server', { fallback }), action: t('workflows.list.delete'), danger: true, waitForReply: true,
-    onConfirm: async () => { try { await wf.deleteWorkflow(placeOf(entry, folder)); toast(t('workflows.list.deleted', { name: entry.name })); done(); return true; } catch (e) { toast(wf.failure(e), 'error'); return false; } } });
-}
+const isAgent = (kind: wf.DefinitionKind) => kind === wf.DefinitionKind.AGENT;
+const nameOf = (e: wf.DefinitionEntry) => e.name || e.ref!.id;
 
-export function CopyDialog({ s, entries, folder, source, close }: { s: State; entries: wf.WorkflowEntry[]; folder: string; source?: wf.WorkflowPlace | undefined; close: () => void }) {
+/** Saves a copy of a definition as a global one or as a repository's own. */
+export function CopyDialog({ s, kind, source, close }: { s: State; kind: wf.DefinitionKind; source?: wf.Ref | undefined; close: () => void }) {
   const [session] = useState(captureSession);
-  const sources = entries.filter((e) => e.name);
-  const [from, setFrom] = useState(source ? placePath(source) : placePath(placeOf(sources.find((e) => e.scope === wf.WorkflowScope.SERVICE) ?? sources.find((e) => e.scope === wf.WorkflowScope.SHIPPED)!)));
-  const hasServer = entries.some((e) => e.scope === wf.WorkflowScope.SERVICE);
-  const [target, setTarget] = useState(hasServer ? 'repository' : 'server');
-  const takenRepo = (id: string) => entries.some((e) => e.scope === wf.WorkflowScope.REPOSITORY && e.repositoryId === id);
-  const [repo, setRepo] = useState(s.repos.find((r) => !takenRepo(r.id))?.id ?? '');
-  const chosen = sources.find((e) => placePath(placeOf(e)) === from);
-  const [name, setName] = useState(chosen?.name ?? '');
+  const [entries, setEntries] = useState<wf.DefinitionEntry[]>([]);
+  const [from, setFrom] = useState(source ? placePath(source) : ''), [name, setName] = useState('');
+  const [target, setTarget] = useState(''), [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => {
+    wf.listDefinitions().then((r) => {
+      if (!session?.isCurrent()) return;
+      const all = r.entries.filter((e) => e.ref!.kind === kind && (e.current || e.ref!.scope === wf.DefinitionScope.SHIPPED));
+      setEntries(all);
+      const first = all.find((e) => placePath(wf.refOf(e)) === from) ?? all.find((e) => e.ref!.id === (isAgent(kind) ? 'builder' : 'one-writer')) ?? all[0];
+      if (first) { setFrom(placePath(wf.refOf(first))); setName((n) => n || t('workflows.list.copy_of', { name: nameOf(first) })); }
+    }, (e) => { if (session?.isCurrent()) setError(wf.failure(e)); });
+  }, []);
+  const chosen = entries.find((e) => placePath(wf.refOf(e)) === from);
+  const id = replace && chosen ? chosen.ref!.id : wf.idFrom(name);
+  const scope = target ? wf.DefinitionScope.REPOSITORY : wf.DefinitionScope.GLOBAL;
+  const taken = entries.some((e) => e.ref!.scope === scope && e.ref!.repositoryId === target && e.ref!.id === id);
   const create = async () => {
-    if (!chosen || busy) return;
+    if (!chosen || busy || !id || taken) return;
     setBusy(true); setError('');
     try {
-      const read = await wf.readWorkflow(placeOf(chosen, folder));
+      const read = await wf.readDefinition(wf.refOf(chosen));
+      const ref: wf.Ref = { kind, scope, repositoryId: target, id };
+      const value = read.value.case === 'profile' ? { case: 'profile' as const, value: wf.copyProfile(read.value.value) } : { case: 'workflow' as const, value: wf.copyWorkflow(read.value.value) };
+      value.value.id = id; value.value.name = name.trim();
+      await wf.saveDefinition(ref, 0, value);
       if (!session?.isCurrent()) return;
-      const draft = wf.copyWorkflow(read.workflow!); draft.name = name.trim();
-      const place: wf.WorkflowPlace = target === 'server' ? { scope: wf.WorkflowScope.SERVICE, folder } : { scope: wf.WorkflowScope.REPOSITORY, repositoryId: repo };
-      await wf.saveWorkflow(place, 0, draft);
-      if (!session.isCurrent()) return;
-      close(); go(placePath(place) + '/diagram');
+      close(); go(placePath(ref));
     } catch (e) { if (session?.isCurrent()) setError(wf.failure(e)); } finally { if (session?.isCurrent()) setBusy(false); }
   };
-  return <Dialog title={source ? t('workflows.list.copy') : t('workflows.list.new')} onClose={() => !busy && close()} onSubmit={create} foot={<>
+  return <Dialog title={isAgent(kind) ? t('workflows.list.new_agent') : t('workflows.list.new')} onClose={() => !busy && close()} onSubmit={create} foot={<>
     <button type="button" class="btn" disabled={busy} onClick={close}>{t('workflows.common.cancel')}</button>
-    <button type="submit" class="btn primary" disabled={busy || !name.trim() || !chosen || (target === 'server' ? hasServer : !repo || takenRepo(repo))}>{t('workflows.list.create')}</button>
-  </>}>
-    <div class="field"><label for="wfb-source">{t('workflows.list.start')}</label><select id="wfb-source" class="input" value={from} disabled={!!source || busy} onChange={(e) => { setFrom(e.currentTarget.value); setName(sources.find((x) => placePath(placeOf(x)) === e.currentTarget.value)?.name ?? ''); }}>{sources.map((e) => <option value={placePath(placeOf(e))} key={placePath(placeOf(e))}>{e.name} · {placeName(placeOf(e), s)}</option>)}</select></div>
-    <div class="field"><label>{t('workflows.list.for')}</label><div class="seg" role="group" aria-label={t('workflows.list.for')}><button type="button" aria-pressed={target === 'server'} disabled={hasServer || busy} onClick={() => setTarget('server')}>{t('workflows.place.server')}</button><button type="button" aria-pressed={target === 'repository'} disabled={busy} onClick={() => setTarget('repository')}>{t('workflows.list.repository')}</button></div>
-      {hasServer && <small class="muted">{t('workflows.list.server_taken')}</small>}
-      {target === 'repository' && <select class="input" aria-label={t('workflows.list.repository')} disabled={busy} value={repo} onChange={(e) => setRepo(e.currentTarget.value)}><option value="">{t('workflows.list.choose_repository')}</option>{s.repos.map((r) => <option value={r.id} key={r.id} disabled={takenRepo(r.id)}>{r.name}{takenRepo(r.id) ? ' · ' + t('workflows.list.has_own') : ''}</option>)}</select>}
-    </div>
-    <div class="field"><label for="wfb-copy-name">{t('workflows.list.name')}</label><input id="wfb-copy-name" class="input" value={name} disabled={busy} onInput={(e) => setName(e.currentTarget.value)} /></div>
+    <button type="submit" class="btn primary" disabled={busy || !name.trim() || !chosen || !id || taken}>{t('workflows.list.create')}</button></>}>
+    <div class="field"><label for="wfb-source">{t('workflows.list.start')}</label><select id="wfb-source" class="input" value={from} disabled={!!source || busy} onChange={(e) => { const next = e.currentTarget.value; setFrom(next); const entry = entries.find((x) => placePath(wf.refOf(x)) === next); if (entry) setName(replace ? nameOf(entry) : t('workflows.list.copy_of', { name: nameOf(entry) })); }}>{entries.map((e) => <option value={placePath(wf.refOf(e))} key={placePath(wf.refOf(e))}>{nameOf(e)} · {placeName(wf.refOf(e), s)}</option>)}</select></div>
+    <div class="field"><label for="wfb-target">{t('workflows.list.for')}</label><select id="wfb-target" class="input" value={target} disabled={busy} onChange={(e) => setTarget(e.currentTarget.value)}><option value="">{t('workflows.place.global')}</option>{s.repos.map((r) => <option value={r.id} key={r.id}>{r.name}</option>)}</select></div>
+    <div class="field"><label for="wfb-copy-name">{t('workflows.list.name')}</label><input id="wfb-copy-name" class="input" value={name} disabled={busy || !chosen} onInput={(e) => setName(e.currentTarget.value)} /></div>
+    <label class="row"><input type="checkbox" checked={replace} disabled={busy || !chosen} onChange={(e) => { const on = e.currentTarget.checked; setReplace(on); if (chosen) setName(on ? nameOf(chosen) : t('workflows.list.copy_of', { name: nameOf(chosen) })); }} />{t('workflows.list.replace', { name: chosen ? nameOf(chosen) : '' })}</label>
+    <div class="field"><span class="label">{t('workflows.agents.id')}</span><code>{id || '—'}</code></div>
+    {taken && <p role="alert" class="error-text">{t('workflows.list.taken', { id })}</p>}
     {error && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
 }
 
-type Health = { problems: string[]; error?: string };
 export function WorkflowList({ s }: { s: State }) {
   const [session] = useState(captureSession);
-  const [entries, setEntries] = useState<wf.WorkflowEntry[]>([]), [folder, setFolder] = useState('');
-  const [health, setHealth] = useState<Record<string, Health>>({});
+  const [entries, setEntries] = useState<wf.DefinitionEntry[]>([]), [choices, setChoices] = useState<Record<string, string>>({});
   const [error, setError] = useState(''), [loading, setLoading] = useState(true), [filter, setFilter] = useState('');
-  const [copy, setCopy] = useState<wf.WorkflowPlace | null | false>(false), [changing, setChanging] = useState(false), [path, setPath] = useState(''), [busy, setBusy] = useState(false);
-  const [revision, refresh] = useState(0);
+  const [copy, setCopy] = useState<{ kind: wf.DefinitionKind; source?: wf.Ref } | null>(null), [revision, setRevision] = useState(0);
+  const [reading, setReading] = useState(''), [read, setRead] = useState<Record<string, { commit: string; changes: number; problems: string[] }>>({});
+  const refresh = () => setRevision((n) => n + 1);
   useEffect(() => {
-    let active = true; const current = () => active && !!session?.isCurrent(); setLoading(true); setError('');
-    wf.listWorkflowSettings().then(async (list) => {
-      if (!current()) return;
-      setEntries(list.entries); setFolder(list.folder); setLoading(false);
-      // A bounded queue keeps a long repository list from issuing all reads at once.
-      let index = 0; const found: Record<string, Health> = {};
-      await Promise.all(Array.from({ length: Math.min(4, list.entries.length) }, async () => {
-        while (index < list.entries.length && current()) {
-          const entry = list.entries[index++]!; const place = placeOf(entry, list.folder); const key = placePath(place);
-          if (entry.scope === wf.WorkflowScope.SHIPPED) { found[key] = { problems: [] }; continue; }
-          try { const read = await wf.readWorkflow(place); const problems = workflowProblems(read.workflow!, await wf.validateWorkflow(read.workflow!)).map((p) => p.reason); found[key] = { problems }; }
-          catch (e) { found[key] = { problems: [], error: wf.failure(e) }; }
-          if (current()) setHealth({ ...found });
-        }
-      }));
-    }).catch((e) => { if (current()) { setError(wf.failure(e)); setLoading(false); } });
+    let active = true; const live = () => active && !!session?.isCurrent();
+    wf.listDefinitions().then((r) => { if (!live()) return; setEntries(r.entries); setChoices(Object.fromEntries(r.choices.map((c) => [c.repositoryId, c.workflowId]))); setError(''); }, (e) => { if (live()) setError(wf.failure(e)); }).finally(() => { if (live()) setLoading(false); });
     return () => { active = false; };
   }, [revision]);
-  const ordered = [...entries].sort((a, b) => b.scope - a.scope);
-  const shown = ordered.filter((e) => (e.name + ' ' + placeName(placeOf(e), s)).toLowerCase().includes(filter.toLowerCase()));
-  const changeFolder = async () => {
-    if (busy) return; setBusy(true);
-    try { await wf.setWorkflowFolder(path.trim(), folder); if (session?.isCurrent()) { setChanging(false); refresh(revision + 1); } }
-    catch (e) { if (session?.isCurrent()) setError(wf.failure(e)); } finally { if (session?.isCurrent()) setBusy(false); }
+  const readFiles = async (id: string) => {
+    if (reading) return; setReading(id);
+    try { const r = await wf.readRepositoryDefinitions(id); if (session?.isCurrent()) { setRead({ ...read, [id]: { commit: r.commit, changes: r.proposed.length, problems: r.problems } }); refresh(); } }
+    catch (e) { if (session?.isCurrent()) toast(wf.failure(e), 'error'); } finally { if (session?.isCurrent()) setReading(''); }
   };
-  const state = (e: wf.WorkflowEntry) => {
-    const h = health[placePath(placeOf(e))];
-    const failed = h?.error;
-    return <div class="wfb-file-state"><span class={failed ? 'wfb-health wfb-error' : h?.problems.length ? 'wfb-health wfb-warn' : e.scope === wf.WorkflowScope.SHIPPED ? 'wfb-health muted' : 'wfb-health wfb-valid'} title={failed || h?.problems.join('\n')}><Icon size={14} name={failed ? 'circle-x' : h?.problems.length ? 'triangle-alert' : e.scope === wf.WorkflowScope.SHIPPED ? 'lock' : h ? 'circle-check' : 'ellipsis'} />{failed ? <><span class="wfb-invalid-desktop">{t('workflows.list.invalid')}</span><span class="wfb-invalid-phone">{t('workflows.list.invalid')}</span></> : h?.problems.length ? t('workflows.common.problems', { count: h.problems.length }) : e.scope === wf.WorkflowScope.SHIPPED ? t('workflows.common.read_only') : h ? t('workflows.common.valid') : t('workflows.editor.checking')}</span>{failed && <small class="wfb-invalid-phone wfb-error">{failed.split('\n')[0]}</small>}</div>;
+  const choose = async (repositoryId: string, workflowId: string) => {
+    const before = choices; setChoices({ ...choices, [repositoryId]: workflowId });
+    try { await wf.chooseWorkflow({ repositoryId }, workflowId); } catch (e) { if (session?.isCurrent()) { setChoices(before); toast(wf.failure(e), 'error'); } }
   };
-  const used = (e: wf.WorkflowEntry) => !health[placePath(placeOf(e))]?.error && e.projects ? t('workflows.list.projects', { count: e.projects }) : t('workflows.list.unused');
-  const saved = (e: wf.WorkflowEntry) => e.scope === wf.WorkflowScope.SHIPPED ? t('workflows.list.shipped') : e.savedAt ? savedAgo(timestampMs(e.savedAt)) : '—';
+  const proposals = entries.filter((e) => e.proposed);
+  const table = (kind: wf.DefinitionKind) => {
+    const shown = entries.filter((e) => e.ref!.kind === kind && (nameOf(e) + ' ' + placeName(wf.refOf(e), s)).toLowerCase().includes(filter.toLowerCase()));
+    return <table class="table wfb-table" data-main aria-label={isAgent(kind) ? t('workflows.list.agents') : t('workflows.list.title')}><thead><tr><th>{isAgent(kind) ? t('workflows.list.agent') : t('workflows.list.workflow')}</th><th class="wfb-secondary">{t('workflows.list.where')}</th><th class="wfb-secondary">{t('workflows.list.used')}</th><th class="wfb-secondary">{t('workflows.list.version')}</th><th class="wfb-secondary">{t('workflows.list.saved')}</th><th aria-label={t('workflows.common.actions')} /></tr></thead><tbody>
+      {shown.map((e) => { const ref = wf.refOf(e), url = placePath(ref) + (e.current || ref.scope === wf.DefinitionScope.SHIPPED ? '' : `?version=${e.proposed?.version ?? 0}`), shipped = ref.scope === wf.DefinitionScope.SHIPPED;
+        return <tr key={url} class="wfb-place-row" onClick={() => go(url)}><td><div class="wfb-workflow-name"><Icon name={shipped ? 'lock' : isAgent(kind) ? 'bot' : 'workflow'} size={16} /><div><a href={href(url)} onClick={(ev) => ev.stopPropagation()}>{nameOf(e)}</a>{e.purpose ? <small class="muted">{e.purpose}</small> : nameOf(e) !== ref.id && <small class="mono muted">{ref.id}</small>}</div></div></td>
+          <td class="wfb-secondary">{placeName(ref, s)}</td><td class="wfb-secondary">{e.runs ? t('workflows.list.runs', { count: e.runs }) : t('workflows.list.unused')}</td><td class="wfb-secondary num">{shipped ? '—' : e.current ? t('workflows.list.short_version', { version: e.current.version }) : <span class="badge warn">{t('workflows.state.proposed')}</span>}</td>
+          <td class="wfb-secondary">{shipped ? t('workflows.list.shipped') : e.current?.savedAt ? savedAgo(timestampMs(e.current.savedAt)) : '—'}</td>
+          <td onClick={(ev) => ev.stopPropagation()}><div class="wfb-row-actions"><Menu class="btn icon" label={t('workflows.common.actions')} align="end" trigger={<Icon name="ellipsis" size={15} />} items={[{ label: t('workflows.list.open'), onSelect: () => go(url) }, { label: t('workflows.list.copy'), onSelect: () => setCopy({ kind, source: ref }) },
+            ...(!shipped ? [{ sep: true }, { label: t('workflows.list.delete'), danger: true, onSelect: () => decide(ref, nameOf(e), { version: 0, runningAgents: 0 }, wf.DefinitionDecision.RETIRE, refresh) }] : [])]} /></div></td></tr>; })}
+      {!shown.length && <tr data-empty><td colSpan={6}>{t('workflows.list.no_matches')}</td></tr>}</tbody></table>;
+  };
   return <div class="svc-pane wfb-list">
-    <div class="page-head"><h1 class="page-title">{t('workflows.list.title')}</h1><span class="grow" /><button type="button" class="btn primary" disabled={loading || !entries.length} onClick={() => setCopy(null)}><Icon name="plus" size={14} />{t('workflows.list.new')}</button></div>
-    <p class="wfb-precedence muted">{t('workflows.list.precedence')}</p>
-    {error && <Empty title={error}><button type="button" class="btn" onClick={() => refresh(revision + 1)}>{t('workflows.common.retry')}</button></Empty>}
-    {loading ? <div class="wfb-skeleton" aria-label={t('workflows.common.loading')} aria-busy="true">{[0, 1, 2].map((n) => <div key={n} />)}</div> : <>
-
-      <table class="table wfb-table" data-main aria-label={t('workflows.list.title')}><caption class="wfb-filter-caption">{entries.length > 12 && <label class="wfb-filter"><span>{t('workflows.list.filter_label')}</span><input class="input" type="search" aria-label={t('workflows.list.filter')} placeholder={t('workflows.list.filter')} value={filter} onInput={(e) => setFilter(e.currentTarget.value)} /></label>}</caption><thead><tr><th>{t('workflows.list.workflow')}</th><th class="wfb-secondary">{t('workflows.list.used')}</th><th class="wfb-secondary">{t('workflows.list.version')}</th><th class="wfb-secondary">{t('workflows.list.saved')}</th><th>{t('workflows.list.state')}</th><th aria-label={t('workflows.common.actions')} /></tr></thead><tbody>
-        {shown.map((e) => { const place = placeOf(e, folder), url = placePath(place); return [<tr key={url} class="wfb-place-row" onClick={() => go(url + '/diagram')}><td><div class="wfb-workflow-name"><Icon name={e.scope === wf.WorkflowScope.SHIPPED ? 'lock' : 'workflow'} size={16} /><div><a href={href(url + '/diagram')} onClick={(ev) => ev.stopPropagation()}>{e.name || placeName(place, s)}</a>{e.name && e.name !== placeName(place, s) && <small class={e.scope === wf.WorkflowScope.REPOSITORY ? 'mono muted' : 'muted'}>{placeName(place, s)}</small>}<small class="wfb-phone-meta muted">{used(e)} · {e.version ? t('workflows.list.short_version', { version: e.version }) + ' · ' : ''}{saved(e)}</small>{health[url]?.error && <small class="wfb-phone-file-reason wfb-error">{health[url]!.error!.split('\n')[0]}</small>}</div></div></td>
-          <td class="wfb-secondary">{used(e)}{e.scope === wf.WorkflowScope.SERVICE && <small class="muted">{t('workflows.list.other')}</small>}</td><td class="wfb-secondary num">{e.version ? t('workflows.list.short_version', { version: e.version }) : '—'}</td><td class="wfb-secondary" title={e.savedAt ? new Date(timestampMs(e.savedAt)).toLocaleString() : undefined}>{saved(e)}</td><td>{state(e)}</td><td><div class="wfb-row-actions"><Menu class="btn icon" label={t('workflows.common.actions')} align="end" trigger={<Icon name="ellipsis" size={15} />} items={[{ label: t('workflows.list.open'), onSelect: () => go(url + '/diagram') }, { label: t('workflows.list.copy'), onSelect: () => setCopy(place) }, { label: t('workflows.editor.history'), onSelect: () => go(url + '/history') }, ...(e.scope !== wf.WorkflowScope.SHIPPED ? [{ sep: true }, { label: t('workflows.list.delete'), danger: true, onSelect: () => removeWorkflow(e, entries, folder, s, () => refresh(revision + 1)) }] : [])]} /><Icon name="chevron-right" size={14} /></div></td></tr>, ...(health[url]?.error ? [<tr key={url + '-problem'} class="wfb-file-problem"><td colSpan={6}><span class="wfb-error">{t('workflows.list.file_invalid', { reason: health[url]!.error!.split('\n')[0]! })}</span></td></tr>] : [])]; })}
-        {!shown.length && <tr data-empty><td colSpan={6}>{t('workflows.list.no_matches')}</td></tr>}
-        {!filter && !entries.some((e) => e.scope === wf.WorkflowScope.SERVICE) && <tr><td colSpan={6}><span class="muted">{t('workflows.list.no_server')}</span> <button type="button" class="link" onClick={() => setCopy({ scope: wf.WorkflowScope.SHIPPED })}>{t('workflows.list.make_server')}</button></td></tr>}
-      </tbody></table>
-      <div class="wfb-folder"><ProjectSettingRow label={t('workflows.list.folder')}><div class="wfb-folder-control"><code>{folder || '—'}</code><button type="button" class="btn" onClick={() => { setPath(folder); setChanging(true); }}>{t('workflows.list.change')}</button></div></ProjectSettingRow></div>
+    <div class="page-head"><h1 class="page-title">{t('workflows.list.title')}</h1><span class="grow" />{entries.length > 12 && <input class="input wfb-filter" type="search" aria-label={t('workflows.list.filter')} placeholder={t('workflows.list.filter')} value={filter} onInput={(e) => setFilter(e.currentTarget.value)} />}
+      <button type="button" class="btn" disabled={loading || !entries.length} onClick={() => setCopy({ kind: wf.DefinitionKind.AGENT })}><Icon name="plus" size={14} />{t('workflows.list.new_agent')}</button><button type="button" class="btn primary" disabled={loading || !entries.length} onClick={() => setCopy({ kind: wf.DefinitionKind.WORKFLOW })}><Icon name="plus" size={14} />{t('workflows.list.new')}</button></div>
+    {error && <Empty title={error}><button type="button" class="btn" onClick={refresh}>{t('workflows.common.retry')}</button></Empty>}
+    {loading ? <div class="wfb-skeleton" aria-label={t('workflows.common.loading')} aria-busy="true">{[0, 1, 2].map((n) => <div key={n} />)}</div> : entries.length > 0 && <>
+      {proposals.length > 0 && <section class="wfb-list-section" aria-label={t('workflows.list.waiting')}><h2>{t('workflows.list.waiting')}</h2><ul class="wfb-proposals">{proposals.map((e) => { const ref = wf.refOf(e); return <li key={placePath(ref)}><Icon name={isAgent(ref.kind) ? 'bot' : 'workflow'} size={16} /><a href={href(`${placePath(ref)}?version=${e.proposed!.version}`)}>{nameOf(e)}</a><span class="muted">{placeName(ref, s)} · {t('workflows.list.short_version', { version: e.proposed!.version })}{e.proposed!.sourceCommit && <> · <code>{e.proposed!.sourceCommit.slice(0, 9)}</code></>}</span><span class="grow" />
+        <ProposalButtons place={ref} name={nameOf(e)} version={e.proposed!} done={refresh} /></li>; })}</ul></section>}
+      <section class="wfb-list-section">{table(wf.DefinitionKind.WORKFLOW)}</section>
+      <section class="wfb-list-section"><h2>{t('workflows.list.agents')}</h2>{table(wf.DefinitionKind.AGENT)}</section>
+      <section class="wfb-list-section"><h2>{t('workflows.list.repositories')}</h2><table class="table wfb-repositories" aria-label={t('workflows.list.repositories')}><thead><tr><th>{t('workflows.list.repository')}</th><th>{t('workflows.list.for_projects')}</th><th>{t('workflows.list.files')}</th></tr></thead><tbody>
+        {s.repos.map((r) => <tr key={r.id}><td>{r.name}</td><td><select class="input" aria-label={t('workflows.list.choice', { name: r.name })} value={choices[r.id] || 'build-loop'} onChange={(e) => void choose(r.id, e.currentTarget.value)}>{wf.workflowsFor(entries, r.id).map((e) => <option key={e.ref!.id} value={e.ref!.id}>{nameOf(e)}</option>)}</select></td>
+          <td>{<div class="wfb-read"><button type="button" class="btn" disabled={!!reading} aria-busy={reading === r.id} onClick={() => void readFiles(r.id)}>{t('workflows.list.read')}</button>{read[r.id] && <span role="status">{read[r.id]!.changes ? t('workflows.list.read_changes', { count: read[r.id]!.changes }) : t('workflows.list.read_same')} · <code>{read[r.id]!.commit.slice(0, 9)}</code></span>}{read[r.id]?.problems.map((p) => <small class="wfb-error" role="alert" key={p}>{p}</small>)}</div>}</td></tr>)}</tbody></table></section>
     </>}
-    {copy !== false && <CopyDialog s={s} entries={entries} folder={folder} source={copy ?? undefined} close={() => setCopy(false)} />}
-    {changing && <Dialog title={t('workflows.list.folder')} onClose={() => !busy && setChanging(false)} onSubmit={changeFolder} foot={<><button type="button" class="btn" disabled={busy} onClick={() => setChanging(false)}>{t('workflows.common.cancel')}</button><button type="submit" class="btn primary" disabled={busy || !path.trim()}>{t('workflows.list.change_folder')}</button></>}><label class="field">{t('workflows.list.folder')}<input class="input" value={path} onInput={(e) => setPath(e.currentTarget.value)} /></label>{error && <p role="alert">{error}</p>}</Dialog>}
+    {copy && <CopyDialog s={s} kind={copy.kind} source={copy.source} close={() => setCopy(null)} />}
   </div>;
 }

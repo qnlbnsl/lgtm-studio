@@ -3,9 +3,9 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import * as calls from './calls.mjs';
 import { checkContract } from './contract.mjs';
 
-const service = '/lgtm.v1.SessionService/';
 const name = 'lgtm_session';
 
 export function localSessions({ url, data, password, cookies }) {
@@ -23,15 +23,15 @@ export function localSessions({ url, data, password, cookies }) {
     });
   }
 
-  function call(method, token, signal, body = {}) {
-    return send(new URL(service + method, url), token, {
+  function call(path, token, signal, body = {}) {
+    return send(new URL(path, url), token, {
       method: 'POST', signal, body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'connect-protocol-version': '1' },
     });
   }
 
   async function issue(signal) {
-    const reply = await call('SignIn', null, signal, { password });
+    const reply = await call(calls.signIn, null, signal, { password });
     const token = /^lgtm_session=([^;\s]+)/.exec(reply.headers.get('set-cookie'))?.[1];
     if (!reply.ok || !token || (await reply.json()).result !== 'SIGN_IN_RESULT_SIGNED_IN') {
       throw new Error('The local server could not sign in to the Studio website.');
@@ -41,7 +41,7 @@ export function localSessions({ url, data, password, cookies }) {
 
   async function revoke(token) {
     if (!token || lifetime.signal.aborted) return;
-    const reply = await call('SignOut', token, AbortSignal.timeout(3000));
+    const reply = await call(calls.signOut, token, AbortSignal.timeout(3000));
     await reply.body?.cancel();
     if (!reply.ok && reply.status !== 401) throw new Error('Studio could not confirm sign-out.');
   }
@@ -49,7 +49,7 @@ export function localSessions({ url, data, password, cookies }) {
   // Check before a batch of management calls. A streaming watch can report
   // expiration in its final frame even when its HTTP status was successful.
   async function check(signal) {
-    const reply = await call('GetServer', management, signal);
+    const reply = await call(calls.getServer, management, signal);
     if (!reply.ok) throw unavailable;
     if (!(await reply.json()).signedIn) management = await issue(signal);
   }
@@ -69,7 +69,7 @@ export function localSessions({ url, data, password, cookies }) {
     const previous = windowSession;
     let token;
     if (previous) {
-      const reply = await call('GetServer', previous.token, signal);
+      const reply = await call(calls.getServer, previous.token, signal);
       if (!reply.ok) throw unavailable;
       if ((await reply.json()).signedIn) {
         const saved = await cookies.get({ url: url.origin, name });
@@ -124,7 +124,7 @@ export function localSessions({ url, data, password, cookies }) {
     const index = pairs.findIndex(pair => pair.trimStart() === name + '=' + current.handle);
     if (index < 0) return forward();
     if (closing) return;
-    const logout = path === service + 'SignOut';
+    const logout = path === calls.signOut;
     // Only a same-origin window action can change the saved login choice.
     if (logout && (method !== 'POST' || headers.origin !== url.origin)) return forward();
     pairs[index] = name + '=' + current.token;
@@ -142,7 +142,7 @@ export function localSessions({ url, data, password, cookies }) {
   return {
     request, authorize, signIn,
     async start(signal) {
-      const reply = await call('GetServer', null, signal);
+      const reply = await call(calls.getServer, null, signal);
       if (!reply.ok) throw unavailable;
       checkContract(await reply.json());
       management = await issue(signal);
@@ -175,7 +175,7 @@ const SESSION_COOKIE = /^\s*(?:__Host-)?lgtm_(?:cross_site_)?session\s*=/;
 export function limitLocalCookie(webRequest, url) {
   webRequest.onBeforeSendHeaders(({ url: address, requestHeaders }, done) => {
     const target = new URL(address);
-    const voice = target.href === url.origin.replace(/^http/, 'ws') + '/lgtm.v1.Voice/Call';
+    const voice = target.href === url.origin.replace(/^http/, 'ws') + calls.voiceCall;
     if (target.hostname === url.hostname && target.origin !== url.origin && !voice) {
       for (const key of Object.keys(requestHeaders)) {
         if (key.toLowerCase() !== 'cookie') continue;

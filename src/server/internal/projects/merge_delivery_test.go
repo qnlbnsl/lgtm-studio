@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
@@ -43,7 +44,7 @@ func TestDirectImportReplacementDelivery(t *testing.T) {
 func testDelivery(t *testing.T, direct, auto, replacement bool) {
 	f := newMergeFixture(t)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), notify.Migrations(), settings.Migrations(), connections.Migrations()); err != nil {
+		projects.Migrations(), workflow.Migrations(), notify.Migrations(), settings.Migrations(), connections.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.exec(t, `UPDATE repositories SET remote = 'https://github.com/Octo/shop.git' WHERE id = $1`, f.repository)

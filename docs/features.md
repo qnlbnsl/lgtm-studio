@@ -412,13 +412,12 @@ This check is deferred in both modes.
 
 ## The next piece: installation and configuration
 
-- **A desktop app containing the Personal installation** (agreed, 2026-12-08).
+- **A desktop app containing the Personal installation** (agreed, 2026-12-08, built).
   Single node local mode (SNLM) puts the server and its only client on the person's computer.
   The desktop app contains everything needed for that Personal installation.
   It starts the local server and client itself.
   It opens the website and uses the local server secret so the person needs no Studio password.
-  Packaging covers macOS, Windows and Linux, as listed under “What comes later” in [the desktop README](../src/client/electron/README.md#what-comes-later).
-  The current development window does not provide that lifecycle.
+  Packaging covers macOS, Windows and Linux. [The desktop README](../src/client/electron/README.md) describes what it does today.
   The separate [desktop app design](specs/2026-12-08-snlm-desktop-app-design.md) defines the implementation.
   See [the deployment modes](modes.md) for the distinction from a server with separately joined clients.
 - **Standalone installer and startup at login** (agreed, 2026-11-05).

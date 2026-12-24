@@ -22,12 +22,12 @@ func TestMainCheckoutWritesOnlyItsLgtmFolder(t *testing.T) {
 	readOnlyKind := linkv1.CallErrorKind_CALL_ERROR_KIND_READ_ONLY
 
 	// The server's steps of a save: the folders, the file, its content, and a deletion.
-	for _, folder := range []string{".lgtm", ".lgtm/versions"} {
+	for _, folder := range []string{".lgtm", ".lgtm/versions", ".lgtm/workflows"} {
 		if err := main.CreateEntry(&linkv1.CreateEntry{Path: folder, Kind: linkv1.EntryKind_ENTRY_KIND_FOLDER}); err != nil {
 			t.Fatalf("create the folder %s: %v", folder, err)
 		}
 	}
-	file := ".lgtm/build-loop.json"
+	file := ".lgtm/workflows/review.json"
 	if err := main.CreateEntry(&linkv1.CreateEntry{Path: file, Kind: linkv1.EntryKind_ENTRY_KIND_FILE}); err != nil {
 		t.Fatalf("create %s: %v", file, err)
 	}
@@ -42,8 +42,10 @@ func TestMainCheckoutWritesOnlyItsLgtmFolder(t *testing.T) {
 	if err := main.DeleteEntry(&linkv1.DeleteEntry{Path: file}); err != nil {
 		t.Fatalf("delete %s: %v", file, err)
 	}
-	if err := main.DeleteEntry(&linkv1.DeleteEntry{Path: ".lgtm/versions", ExpectedEntries: 0}); err != nil {
-		t.Fatalf("delete the folder of versions: %v", err)
+	for _, folder := range []string{".lgtm/versions", ".lgtm/workflows"} {
+		if err := main.DeleteEntry(&linkv1.DeleteEntry{Path: folder, ExpectedEntries: 0}); err != nil {
+			t.Fatalf("delete the folder %s: %v", folder, err)
+		}
 	}
 
 	// Writes outside .lgtm are refused as before.
@@ -97,10 +99,13 @@ func TestMainCheckoutWritesOnlyItsLgtmFolder(t *testing.T) {
 	}
 
 	// The facts of a file under .lgtm say that it is writable, and of any other file that it is not.
-	write(t, filepath.Join(f.main, ".lgtm", "build-loop.json"), "{}\n")
-	read, err := main.ReadFile(t.Context(), &linkv1.ReadFile{Path: ".lgtm/build-loop.json", Length: 10})
+	if err := os.Mkdir(filepath.Join(f.main, ".lgtm", "workflows"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(f.main, ".lgtm", "workflows", "review.json"), "{}\n")
+	read, err := main.ReadFile(t.Context(), &linkv1.ReadFile{Path: ".lgtm/workflows/review.json", Length: 10})
 	if err != nil || read.Info.GetReadOnly() {
-		t.Errorf("the facts of .lgtm/build-loop.json: %v, %v", read, err)
+		t.Errorf("the facts of .lgtm/workflows/review.json: %v, %v", read, err)
 	}
 	read, err = main.ReadFile(t.Context(), &linkv1.ReadFile{Path: "README.md", Length: 10})
 	if err != nil || !read.Info.GetReadOnly() {

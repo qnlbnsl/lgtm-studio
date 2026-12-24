@@ -15,13 +15,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestSessionReportsCaptureAcceptedOutcomes(t *testing.T) {
 	t.Parallel()
 	f := newLeadReportsFixture(t)
 	ctx := t.Context()
-	if err := f.db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations()); err != nil {
+	if err := f.db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.service.RecordSessionReport = settings.RecordAgentOutcome

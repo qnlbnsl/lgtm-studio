@@ -106,9 +106,7 @@ type toolSocketReply struct {
 	ToolSet        string          `json:"tool_set,omitempty"`
 	RepositoryChat bool            `json:"repository_chat,omitempty"`
 	ImportLead     bool            `json:"import_lead,omitempty"`
-	TeamLead       bool            `json:"team_lead,omitempty"`
-	ImportWorker   bool            `json:"import_worker,omitempty"`
-	MapTools       bool            `json:"map_tools,omitempty"`
+	Tools          []string        `json:"tools,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
 
@@ -300,9 +298,7 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 			reply.ToolSet = set.toolSet.String()
 			reply.RepositoryChat = set.repositoryChat
 			reply.ImportLead = set.importLead
-			reply.TeamLead = set.teamLead
-			reply.ImportWorker = set.importWorker
-			reply.MapTools = set.mapTools
+			reply.Tools = set.tools
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
@@ -364,7 +360,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		return nil, errToolsEnded
 	}
 	// Refuse unlisted calls before performing local work such as packing and
-	// sending a checkout for run_tests. The server checks the stored role too.
+	// sending a checkout for run_tests. The server checks the assignment too.
 	if call.GetArchitecture() == nil && scope.toolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
@@ -374,9 +370,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// The dedicated Architecture agent reaches its own tools and no other, and no other start
 	// reaches them (decision of 2026-12-15). The server checks the same at its route.
-	// A lead or a builder with the map tools sends only their three lookups (2026-12-18).
+	// A start with map tools sends only the lookups of the tools that it offers, because a profile can
+	// have one of the three (2026-12-24).
 	architecture := scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
-	mapLookup := !architecture && scope.mapTools && slices.Contains(scope.names(), mapFindTool) && mapToolLookup(call.GetArchitecture())
+	mapTool := mapToolOf(call.GetArchitecture())
+	mapLookup := !architecture && mapTool != "" && slices.Contains(scope.names(), mapTool)
 	if architecture != (call.GetArchitecture() != nil) && !mapLookup {
 		return nil, errToolsRefused
 	}
@@ -386,6 +384,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	request := &linkv1.CallToolRequest{AgentId: agent, StartId: start, RunId: run, CallId: call.GetCallId()}
 	switch tool := call.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
+		request.Tool = tool
+	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
@@ -489,10 +489,13 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 }
 
+var errFinishCheckout = errors.New("The runner could not read your checkout. Finish the task again. If it is refused again, finish it as blocked and say why.")
+
 // Observe the worktree even if the agent left out both optional fields.
 // A keeper without Git forwards the request to the runner for this check.
 func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
+	finish.HeadCommit, finish.UncommittedChanges = finishHead(ctx, folder)
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
 		finish.GetCommit() != "" || len(finish.FilesChanged) > 0 || finish.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES {
 		return nil
@@ -500,11 +503,35 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 	if git := findWorktreeGit(); git != "" {
 		files, err := testsource.UnreportedChanges(ctx, folder, testsource.Options{Git: git})
 		if err != nil {
-			return err
+			return errFinishCheckout
 		}
 		finish.FilesChanged = files
 	}
 	return nil
+}
+
+// finishHead returns the commit at the head of the worker's checkout, and whether the checkout holds
+// uncommitted changes. The commit is nil with such changes, because it does not contain the work, and
+// when the checkout cannot be read. A review of a task that names no commit reads exactly this one.
+func finishHead(ctx context.Context, folder string) (commit *string, uncommitted bool) {
+	git := findWorktreeGit()
+	if folder == "" || git == "" {
+		return nil, false
+	}
+	status, err := finishStatus(ctx, git, folder)
+	if err != nil || status != "" {
+		return nil, err == nil
+	}
+	head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil || !fullCommitName(head) {
+		return nil, false
+	}
+	return &head, false
+}
+
+// finishStatus lists the staged, unstaged and new files of a checkout. It is empty for a clean one.
+func finishStatus(ctx context.Context, git, folder string) (string, error) {
+	return worktreeGitOutput(ctx, git, folder, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
 }
 
 // finishTree returns the tree of a finish's commit, which the server's gate looks up among the
@@ -523,7 +550,7 @@ func finishTree(ctx context.Context, folder, commit string) *string {
 	}
 	// A tested commit ceases to describe the checkout after even an unstaged
 	// edit. Include new files as well as staged and tracked changes.
-	status, err := worktreeGitOutput(ctx, git, folder, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
+	status, err := finishStatus(ctx, git, folder)
 	if err != nil || status != "" {
 		return nil
 	}
@@ -717,7 +744,7 @@ func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) 
 			if !known {
 				return toolScope{}, errToolsRefused
 			}
-			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead, teamLead: reply.TeamLead, importWorker: reply.ImportWorker, mapTools: reply.MapTools}, nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), tools: reply.Tools, repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {

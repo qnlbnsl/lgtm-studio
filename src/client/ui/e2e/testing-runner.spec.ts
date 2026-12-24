@@ -106,7 +106,7 @@ async function peer(pageOrigin: string) {
   const bell = controlledWatch<MessageInitShape<typeof WatchTestBellResponseSchema>>();
   const calls = {
     approve: [] as ApproveRunnerRequest[], roles: [] as SetRunnerRolesRequest[], watchRuns: [] as WatchTestRunsRequest[],
-    stop: [] as { body: StopTestRunRequest; key: string | null }[], getRun: [] as string[], settings: 0,
+    stop: [] as { body: StopTestRunRequest; key: string | null }[], getRun: [] as string[], results: [] as string[], settings: 0,
     decide: [] as { body: DecideTestProposalRequest; key: string | null }[], budgets: [] as { body: SetTestBudgetsRequest; key: string | null }[],
   };
   const key = (header: Headers) => header.get('Lgtm-Request-Key');
@@ -131,6 +131,16 @@ async function peer(pageOrigin: string) {
       router.rpc(TestService.method.watchTestRuns, (body, { signal }) => { calls.watchRuns.push(body); return runs.read(signal); });
       router.rpc(TestService.method.watchTestBell, (_, { signal }) => bell.read(signal));
       router.rpc(TestService.method.getTestRun, (body) => { calls.getRun.push(body.runId); return runPage; });
+      router.rpc(TestService.method.listTestResults, (body) => {
+        calls.results.push(body.pageToken);
+        const start = Number(body.pageToken || 0);
+        return {
+          results: Array.from({ length: Math.min(200, 250 - start) }, (_, i) => ({
+            suiteKey: 'go', os: 'linux', item: `example.com/app/all Test${start + i + 1}`, outcome: TestResultOutcome.PASSED, durationMilliseconds: 10, runnerId: runner.id,
+          })),
+          nextPageToken: start === 0 ? '200' : '',
+        };
+      });
       router.rpc(TestService.method.stopTestRun, (body, context) => { calls.stop.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(TestService.method.getTestSettings, () => { calls.settings++; return settings; });
       router.rpc(TestService.method.decideTestProposal, (body, context) => { calls.decide.push({ body, key: key(context.requestHeader) }); return {}; });
@@ -306,6 +316,20 @@ testingTest('the Actions tab shows a builder\'s run as it runs, its builder wait
   await expect(slowest.getByRole('listitem').first()).toContainText('24.5 s');
   if (!phone) await expect(builderState).toHaveText('Idle');
 
+  // All results are read page by page, and only after the owner opens them.
+  expect(rig.calls.results).toEqual([]);
+  await detail.getByText('All results', exact).click();
+  await expect(detail.getByRole('region', { name: 'Page 1', ...exact }).getByRole('listitem')).toHaveCount(200);
+  const pages = detail.getByRole('navigation', { name: 'Pages of results', ...exact });
+  await expect(pages.getByRole('button', { name: 'Previous', ...exact })).toBeDisabled();
+  await pages.getByRole('button', { name: 'Next', ...exact }).click();
+  const second = detail.getByRole('region', { name: 'Page 2', ...exact });
+  await expect(second.getByRole('listitem')).toHaveCount(50);
+  await expect(second).toContainText('example.com/app/all Test250');
+  await expect(pages.getByRole('button', { name: 'Next', ...exact })).toBeDisabled();
+  await pages.getByRole('button', { name: 'Previous', ...exact }).click();
+  await expect(detail.getByRole('region', { name: 'Page 1', ...exact })).toContainText('example.com/app/all Test1');
+  expect(rig.calls.results).toEqual(['', '200', '']);
 });
 
 testingTest('the repository\'s Tests view shows the approved definition, decides proposals and saves budgets', async ({ page, rig }) => {

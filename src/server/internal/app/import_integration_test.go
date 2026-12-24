@@ -476,6 +476,10 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 				t.Fatal(page)
 			}
 		}
+		if check.revision == 0 && !check.ordinary {
+			// The assignment of a worker refuses the call before it reaches this part.
+			continue
+		}
 		if check.ordinary {
 			if _, err := tx.Exec(ctx, "UPDATE projects SET kind='work',import_request_id=NULL WHERE id=$1", project); err != nil {
 				t.Fatal(err)
@@ -511,7 +515,7 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 		}
 		if check.revision == 0 {
 			if reply.GetRefusal() == nil {
-				t.Fatal("A worker or ordinary lead registered a design.")
+				t.Fatal("An ordinary lead registered a design.")
 			}
 			continue
 		}

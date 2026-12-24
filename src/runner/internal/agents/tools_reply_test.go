@@ -31,7 +31,7 @@ func TestReplyOnMockupRelaysOverRunnerSocket(t *testing.T) {
 		r.workers.Wait()
 	})
 	l := newLead(agent, start, run)
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD}.scope()
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()

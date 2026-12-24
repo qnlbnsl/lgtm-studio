@@ -5985,8 +5985,13 @@ type RepositorySetupResponse struct {
 	DirectImport          bool   `protobuf:"varint,11,opt,name=direct_import,json=directImport,proto3" json:"direct_import,omitempty"`
 	// Partial or Needs refresh on this checkout and branch.
 	ResumableImportProjectId string `protobuf:"bytes,18,opt,name=resumable_import_project_id,json=resumableImportProjectId,proto3" json:"resumable_import_project_id,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// The agent profiles and workflows of the .lgtm folder that differ, at the commit of the import, from
+	// the versions that the owner approved. They wait for the owner under Workflows, and none is in use.
+	ProposedDefinitions uint32 `protobuf:"varint,100,opt,name=proposed_definitions,json=proposedDefinitions,proto3" json:"proposed_definitions,omitempty"`
+	// The files of the .lgtm folder that are not valid at that commit, each with its reason.
+	DefinitionProblems []string `protobuf:"bytes,101,rep,name=definition_problems,json=definitionProblems,proto3" json:"definition_problems,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *RepositorySetupResponse) Reset() {
@@ -6108,6 +6113,20 @@ func (x *RepositorySetupResponse) GetResumableImportProjectId() string {
 		return x.ResumableImportProjectId
 	}
 	return ""
+}
+
+func (x *RepositorySetupResponse) GetProposedDefinitions() uint32 {
+	if x != nil {
+		return x.ProposedDefinitions
+	}
+	return 0
+}
+
+func (x *RepositorySetupResponse) GetDefinitionProblems() []string {
+	if x != nil {
+		return x.DefinitionProblems
+	}
+	return nil
 }
 
 // A product may occupy only one folder inside a scanner group.
@@ -6572,7 +6591,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fimport_parts\x18\x0f \x03(\tR\vimportParts\x127\n" +
 	"\x18resume_import_project_id\x18\x10 \x01(\tR\x15resumeImportProjectIdB\x12\n" +
 	"\x10_expected_branchJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\x89\x05\n" +
+	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xed\x05\n" +
 	"\x17RepositorySetupResponse\x12L\n" +
 	"\x11approved_triggers\x18\x82\x01 \x03(\v2\x1e.lgtm.v1.StudioTriggerApprovalR\x10approvedTriggers\x12$\n" +
 	"\rmain_checkout\x18\x83\x01 \x01(\bR\fmainCheckout\x12:\n" +
@@ -6588,7 +6607,9 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\ascreens\x18\b \x03(\tR\ascreens\x127\n" +
 	"\x18active_import_project_id\x18\t \x01(\tR\x15activeImportProjectId\x12#\n" +
 	"\rdirect_import\x18\v \x01(\bR\fdirectImport\x12=\n" +
-	"\x1bresumable_import_project_id\x18\x12 \x01(\tR\x18resumableImportProjectIdJ\x04\b\n" +
+	"\x1bresumable_import_project_id\x18\x12 \x01(\tR\x18resumableImportProjectId\x121\n" +
+	"\x14proposed_definitions\x18d \x01(\rR\x13proposedDefinitions\x12/\n" +
+	"\x13definition_problems\x18e \x03(\tR\x12definitionProblemsJ\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\x12R\n" +
 	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb4\x01\n" +
 	"\rImportSubpath\x12\x12\n" +

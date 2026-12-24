@@ -6,9 +6,8 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { MapFrame } from "./map_pb.js";
-import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { FeedPosition } from "./common_pb.js";
 
 /**
  * Describes the file lgtm/v1/mockups.proto.
@@ -72,9 +71,9 @@ export declare type OpenDesignFlowFrameResponse = Message<"lgtm.v1.OpenDesignFlo
   /**
    * The frame. The owner may release it with ReleaseMockFrame.
    *
-   * @generated from field: lgtm.v1.MapFrame frame = 1;
+   * @generated from field: lgtm.v1.MockupFrame frame = 1;
    */
-  frame?: MapFrame | undefined;
+  frame?: MockupFrame | undefined;
 };
 
 /**
@@ -82,6 +81,44 @@ export declare type OpenDesignFlowFrameResponse = Message<"lgtm.v1.OpenDesignFlo
  * Use `create(OpenDesignFlowFrameResponseSchema)` to create a new message.
  */
 export declare const OpenDesignFlowFrameResponseSchema: GenMessage<OpenDesignFlowFrameResponse>;
+
+/**
+ * MockupFrame is a short-lived address of a page that an agent made.
+ *
+ * @generated from message lgtm.v1.MockupFrame
+ */
+export declare type MockupFrame = Message<"lgtm.v1.MockupFrame"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The address of the page. The server gives each open frame a display port of its own, from the
+   * range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default. The address is
+   * <scheme>://<display host>:<port>/lgtm-frame/<key>/ for a mockup or a flow, because its sandbox
+   * sends no cookie with the page's assets, and <scheme>://<display host>:<port>/?lgtm_frame=<key>
+   * for the design editor. The display host is the host of the public address, or 127.0.0.1
+   * without one. A page of an agent must be shown in a frame with
+   * `sandbox="allow-scripts allow-popups"`.
+   *
+   * @generated from field: string url = 2;
+   */
+  url: string;
+
+  /**
+   * When the address stops working. A page that is already open keeps working.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 3;
+   */
+  expiresAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.MockupFrame.
+ * Use `create(MockupFrameSchema)` to create a new message.
+ */
+export declare const MockupFrameSchema: GenMessage<MockupFrame>;
 
 /**
  * WatchMockupsRequest names a project or a repository.
@@ -665,9 +702,9 @@ export declare type OpenMockFrameResponse = Message<"lgtm.v1.OpenMockFrameRespon
   /**
    * The frame.
    *
-   * @generated from field: lgtm.v1.MapFrame frame = 1;
+   * @generated from field: lgtm.v1.MockupFrame frame = 1;
    */
-  frame?: MapFrame | undefined;
+  frame?: MockupFrame | undefined;
 };
 
 /**
@@ -1277,9 +1314,9 @@ export declare type OpenDesignEditorResponse = Message<"lgtm.v1.OpenDesignEditor
   /**
    * The frame of the editor.
    *
-   * @generated from field: lgtm.v1.MapFrame frame = 1;
+   * @generated from field: lgtm.v1.MockupFrame frame = 1;
    */
-  frame?: MapFrame | undefined;
+  frame?: MockupFrame | undefined;
 };
 
 /**

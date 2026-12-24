@@ -1,28 +1,38 @@
-// The workflows of the build loop on the server (sprint D of the rest of the website).
+// Agent profiles and workflows on the server.
 //
-// The server keeps one override for the service and one for each repository, beside the workflow that LGTM Studio
-// ships. Each save is a version: a save names the version it edited, and a newer version gets `aborted`. The page reads
-// the list, a workflow at a version, and the problems of a draft, and it saves and deletes overrides through here.
-import { clone, create, equals } from '@bufbuild/protobuf';
+// Studio ships profiles and workflows. The owner's global versions and a repository's own files come before them, by
+// the same identifier. Each save is a version: a save names the version it edited, and a newer version gets `aborted`.
+// The run of a project shows its steps, its limits and the starts that wait.
+import { clone, create, equals, toJson } from '@bufbuild/protobuf';
 import { randomId } from '../secure-context';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
-import { AgentRole } from '@lgtm/api/agents';
 import {
-  MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowBlockSchema, WorkflowMoveSchema, WorkflowPhaseSchema, WorkflowSchema, WorkflowSettingsSchema,
-  type Workflow, type WorkflowBlock, type WorkflowMove, type WorkflowPhase,
+  AgentFolder, AgentWork, MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowAgentSchema, WorkflowBlockSchema, WorkflowMoveSchema, WorkflowPhaseSchema,
+  WorkflowRequirementSchema, WorkflowSchema, WorkflowSettingsSchema, WorkflowStepSchema,
+  type Workflow, type WorkflowAgent, type WorkflowBlock, type WorkflowMove, type WorkflowPhase, type WorkflowRequirement, type WorkflowStep,
 } from '@lgtm/api/work';
+import { ModelWorkArea } from '@lgtm/api/model_defaults';
 import {
-  WorkflowScope, WorkflowService, type GetWorkflowDefinitionResponse, type ListWorkflowsResponse, type WorkflowEntry,
+  AgentProfileSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowService, WorkflowStepState,
+  type AgentAction, type AgentProfile, type CheckDefinitionResponse, type DefinitionEntry, type DefinitionVersion, type ListDefinitionsResponse,
+  type ReadRepositoryDefinitionsResponse, type WorkflowDiagnostic, type WorkflowRun, type WorkflowRunList,
 } from '@lgtm/api/workflows';
 import { t } from '../texts';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
 import { captureSession, expireSession, reason, type SessionScope } from './sync';
+import { feeds, mapFrames } from './tests';
 
-export { AgentRole, MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowScope };
-export type { GetWorkflowDefinitionResponse, Workflow, WorkflowBlock, WorkflowEntry, WorkflowMove, WorkflowPhase };
+export {
+  AgentFolder, AgentWork, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, ModelWorkArea, MoveActor, PhaseScope, ReviewVendorRule, SprintLane,
+  WorkflowRunState, WorkflowStepState,
+};
+export type {
+  AgentAction, AgentProfile, DefinitionEntry, DefinitionVersion, Workflow, WorkflowAgent, WorkflowBlock, WorkflowDiagnostic, WorkflowMove, WorkflowPhase,
+  WorkflowRequirement, WorkflowRun, WorkflowStep,
+};
 
-/** True when the server answers the workflows of the build loop. */
+/** True when the server answers profiles and workflows. */
 export const workflowsOffered = (): boolean => offers(WorkflowService.typeName);
 
 /** The sentence of a failed call. */
@@ -67,40 +77,88 @@ async function read<T>(call: (scope: SessionScope, options: CallOptions) => Prom
   }
 }
 
-/** A place of a workflow: the shipped one, the service's override, or a repository's. */
-export interface WorkflowPlace { scope: WorkflowScope; repositoryId?: string | undefined; folder?: string | undefined }
-const placeOf = (p: WorkflowPlace) => ({ scope: p.scope, ...(p.scope === WorkflowScope.REPOSITORY ? { repositoryId: p.repositoryId } :
-  p.scope === WorkflowScope.SERVICE && p.folder !== undefined ? { folder: p.folder } : {}) });
-const placeKey = (p: WorkflowPlace) => JSON.stringify(placeOf(p));
+/** The name of a definition: its kind, where it is kept, and its identifier. */
+export interface Ref { kind: DefinitionKind; scope: DefinitionScope; repositoryId: string; id: string }
+export const refOf = (e: { ref?: { kind: DefinitionKind; scope: DefinitionScope; repositoryId: string; id: string } | undefined }): Ref =>
+  ({ kind: e.ref!.kind, scope: e.ref!.scope, repositoryId: e.ref!.repositoryId, id: e.ref!.id });
+const refKey = (r: Ref) => [r.kind, r.scope, r.repositoryId, r.id].join('/');
 
-/** The workflows and the folder of service overrides, after the server checks the files. */
-export const listWorkflowSettings = (): Promise<ListWorkflowsResponse> =>
-  read((scope, options) => scope.clients.workflows.listWorkflows({}, options));
+/** A definition at one version, with its other versions. */
+export interface Opened<T> { value: T; version: number; versions: DefinitionVersion[] }
+export type Definition = { case: 'profile'; value: AgentProfile } | { case: 'workflow'; value: Workflow };
 
-/** Saves the folder of service overrides on the server. */
-export async function setWorkflowFolder(folder: string, baseFolder: string): Promise<void> {
-  await change(JSON.stringify(['folder', baseFolder, folder]),
-    (scope, options) => scope.clients.workflows.setWorkflowFolder({ folder, baseFolder }, options));
+/** The workflows that a project of a repository can take: the repository's own before the global and the shipped one with the same identifier. */
+export const workflowsFor = (entries: DefinitionEntry[], repositoryId: string): DefinitionEntry[] =>
+  [...new Map(entries.filter((e) => e.ref!.kind === DefinitionKind.WORKFLOW && (e.current || e.ref!.scope === DefinitionScope.SHIPPED) && e.ref!.id !== 'repository-import' && (!e.ref!.repositoryId || e.ref!.repositoryId === repositoryId))
+    .sort((a, b) => a.ref!.scope - b.ref!.scope).map((e) => [e.ref!.id, e])).values()];
+
+/** Every profile and workflow, and the workflow that each repository chose. */
+export const listDefinitions = (): Promise<ListDefinitionsResponse> =>
+  read((scope, options) => scope.clients.workflows.listDefinitions({}, options));
+
+/** A definition at a version, or at the one that new runs use. */
+export async function readDefinition(ref: Ref, version?: number): Promise<Opened<Definition>> {
+  const reply = await read((scope, options) => scope.clients.workflows.getDefinition({ ref, ...(version !== undefined ? { version } : {}) }, options));
+  if (!reply.definition.case) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Internal);
+  return { value: reply.definition, version: reply.version?.version ?? 0, versions: reply.versions };
 }
 
-/** A workflow at a version, or at its latest, with every kept version. */
-export const readWorkflow = (place: WorkflowPlace, version?: number): Promise<GetWorkflowDefinitionResponse> =>
-  read((scope, options) => scope.clients.workflows.getWorkflowDefinition({ ...placeOf(place), ...(version !== undefined ? { version } : {}) }, options));
-
-/** Every problem of a draft, each naming its place. Empty for a valid workflow. */
-export const validateWorkflow = (workflow: Workflow): Promise<string[]> =>
-  read((scope, options) => scope.clients.workflows.validateWorkflow({ workflow }, options)).then((r) => r.problems.map((p) => p.reason));
-
-/** Saves a workflow as the next version of its place. `baseVersion` is the version that the page read, 0 for a new override. */
-export async function saveWorkflow(place: WorkflowPlace, baseVersion: number, workflow: Workflow): Promise<number> {
-  const intent = `save:${placeKey(place)}:${baseVersion}:${fingerprint(workflow)}`;
-  const reply = await change(intent, (scope, options) => scope.clients.workflows.saveWorkflow({ ...placeOf(place), baseVersion, workflow }, options));
-  return reply.version;
+/** The profile that a run keeps for one of its agents, with the prompt that its agents get. */
+export async function readRunProfile(runId: string, agent: string): Promise<Opened<Definition>> {
+  const reply = await read((scope, options) => scope.clients.workflows.getRunProfile({ runId, agent }, options));
+  if (!reply.profile) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Internal);
+  return { value: { case: 'profile', value: reply.profile }, version: reply.version, versions: [] };
 }
 
-/** Deletes the override of a place. Its projects use the next workflow in the order. */
-export async function deleteWorkflow(place: WorkflowPlace): Promise<void> {
-  await change('delete:' + placeKey(place), (scope, options) => scope.clients.workflows.deleteWorkflow(placeOf(place), options));
+/** The rules that a draft breaks, and the actions that a step's profile lacks. */
+export const checkDefinition = (ref: Ref, definition: Definition): Promise<CheckDefinitionResponse> =>
+  read((scope, options) => scope.clients.workflows.checkDefinition({ ref, definition }, options));
+
+/** Saves the next version. `baseVersion` is the version that the page read, 0 for a new definition. */
+export async function saveDefinition(ref: Ref, baseVersion: number, definition: Definition): Promise<number> {
+  const intent = `save:${refKey(ref)}:${baseVersion}:${fingerprint(definition.value)}`;
+  return (await change(intent, (scope, options) => scope.clients.workflows.saveDefinition({ ref, baseVersion, definition }, options))).version;
+}
+
+/** The owner's decision of a version. Retiring version 0 retires every version of a definition. */
+export async function decideDefinition(ref: Ref, version: number, decision: DefinitionDecision): Promise<void> {
+  await change(`decide:${refKey(ref)}:${version}:${decision}`, (scope, options) => scope.clients.workflows.decideDefinition({ ref, version, decision }, options));
+}
+
+/** Reads the profiles and workflows at the commit of a repository's main checkout. */
+export const readRepositoryDefinitions = (repositoryId: string): Promise<ReadRepositoryDefinitionsResponse> =>
+  change('read:' + repositoryId, (scope, options) => scope.clients.workflows.readRepositoryDefinitions({ repositoryId }, options));
+
+/** The Studio tools and permissions that a profile can have. */
+export const listAgentActions = (): Promise<AgentAction[]> =>
+  read((scope, options) => scope.clients.workflows.listAgentActions({}, options)).then((r) => r.actions);
+
+/** The workflow of the new projects of a repository, or of the next run of a project. */
+export async function chooseWorkflow(subject: { repositoryId: string } | { projectId: string }, workflowId: string): Promise<void> {
+  const of = 'projectId' in subject ? { case: 'projectId' as const, value: subject.projectId } : { case: 'repositoryId' as const, value: subject.repositoryId };
+  await change(`choose:${of.case}:${of.value}:${workflowId}`, (scope, options) => scope.clients.workflows.chooseWorkflow({ subject: of, workflowId }, options));
+}
+
+// A project has one row: its newest run.
+const runFeeds = feeds<WorkflowRun>((scope, projectId, signal) =>
+  mapFrames<WorkflowRunList, WorkflowRun>(scope.clients.workflows.watchWorkflowRun({ projectId }, { signal }), (all) => all.runs), (run) => run.projectId, undefined, workflowsOffered);
+/** The newest run of a project, while the calling component is mounted. */
+export function useRun(scope: SessionScope | null, projectId: string): { run: WorkflowRun | undefined; ready: boolean } {
+  const { rows, ready } = runFeeds.use(scope, projectId);
+  return { run: rows[0], ready };
+}
+
+/** The owner's decision of a step. */
+export async function decideStep(runId: string, stepId: string, attempt: number, approved: boolean, why: string): Promise<void> {
+  await change(`step:${runId}:${stepId}:${attempt}:${approved}:${why}`, (scope, options) => scope.clients.workflows.decideStep({ runId, stepId, attempt, approved, reason: why }, options));
+}
+/** Starts a step again after its last attempt. */
+export async function retryStep(runId: string, stepId: string, attempt: number): Promise<void> {
+  await change(`retry:${runId}:${stepId}:${attempt}`, (scope, options) => scope.clients.workflows.retryStep({ runId, stepId, attempt }, options));
+}
+/** Takes a start out of the queue. */
+export async function cancelQueuedStart(id: string): Promise<void> {
+  await change('cancel:' + id, (scope, options) => scope.clients.workflows.cancelQueuedStart({ id }, options));
 }
 
 // ---- the draft of the editor -------------------------------------------------------------------
@@ -109,24 +167,23 @@ export const copyWorkflow = (w: Workflow): Workflow => clone(WorkflowSchema, w);
 /** True when two workflows hold the same content. */
 export const sameWorkflow = (a: Workflow, b: Workflow): boolean => equals(WorkflowSchema, a, b);
 // A short mark of a draft's content, so that a save of the same draft keeps its request key.
-function fingerprint(w: Workflow): string {
+function fingerprint(w: Workflow | AgentProfile): string {
   const text = JSON.stringify(w, (_k, v: unknown) => typeof v === 'bigint' ? String(v) : v);
   let h = 0;
   for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36) + ':' + text.length;
 }
 
-/** The roles that may do a block: a lead or a worker. */
-export const BLOCK_ROLES: AgentRole[] = [AgentRole.PROJECT_LEAD, AgentRole.TEAM_LEAD, AgentRole.BUILDER, AgentRole.TEST_WRITER, AgentRole.REVIEWER];
 /** The gate words of the server's fixed list. */
 export const GATES = ['end_result_agreed', 'tasks_done', 'review_closed', 'fix_users_cannot_see'] as const;
 
-/** The lead of a phase: the project lead for a phase of the project, the team lead for a phase of a sprint. */
-export const leadOf = (phase: WorkflowPhase): AgentRole => phase.scope === PhaseScope.PROJECT ? AgentRole.PROJECT_LEAD : AgentRole.TEAM_LEAD;
-
+/** The place whose agent does a phase's own steps and moves work out of it. */
+export const leadOf = (w: Workflow, phase: WorkflowPhase): string => phase.agent || w.agents[0]?.id || '';
+/** The place that a new block starts with: the first one that builds. */
+const builderOf = (w: Workflow): string => (w.agents.find((a) => a.work === AgentWork.BUILD) ?? w.agents[0])?.id ?? '';
 
 /** A new identifier of the form of a phase's: a lower-case letter, then letters, digits, dashes or underscores. */
-export function newId(prefix: 'phase' | 'block', taken: Set<string>): string {
+export function newId(prefix: 'phase' | 'block' | 'step' | 'agent', taken: Set<string>): string {
   for (;;) {
     const id = `${prefix}-${randomId().replace(/-/g, '').slice(0, 8)}`;
     if (!taken.has(id)) return id;
@@ -134,20 +191,20 @@ export function newId(prefix: 'phase' | 'block', taken: Set<string>): string {
 }
 
 /** Every identifier of the phases and blocks of a workflow. */
-export const identifiers = (w: Workflow): Set<string> => new Set(w.phases.flatMap((p) => [p.id, ...p.blocks.map((b) => b.id)]));
+export const identifiers = (w: Workflow): Set<string> => new Set([...w.phases.flatMap((p) => [p.id, ...p.blocks.map((b) => b.id)]), ...w.steps.map((x) => x.id)]);
 
-/** A new phase after `after`, in its scope and lane, with one block of a builder. */
+/** A new phase after `after`, in its scope and lane, with one block. */
 export function newPhase(w: Workflow, after: WorkflowPhase | undefined, name: string, blockName: string): WorkflowPhase {
   const taken = identifiers(w);
   const id = newId('phase', taken); taken.add(id);
   return create(WorkflowPhaseSchema, {
-    id, name, scope: after?.scope ?? PhaseScope.SPRINT, lane: after?.lane ?? SprintLane.PLANNED, steps: '', first: false,
-    blocks: [create(WorkflowBlockSchema, { id: newId('block', taken), name: blockName, role: AgentRole.BUILDER, steps: '' })],
+    id, name, scope: after?.scope ?? PhaseScope.SPRINT, lane: after?.lane ?? SprintLane.PLANNED, steps: '', first: false, agent: after?.agent ?? w.agents[0]?.id ?? '',
+    blocks: [create(WorkflowBlockSchema, { id: newId('block', taken), name: blockName, agent: builderOf(w), steps: '' })],
   });
 }
 
-/** A new block of a builder. */
-export const newBlock = (w: Workflow, name: string): WorkflowBlock => create(WorkflowBlockSchema, { id: newId('block', identifiers(w)), name, role: AgentRole.BUILDER, steps: '' });
+/** A new block. */
+export const newBlock = (w: Workflow, name: string): WorkflowBlock => create(WorkflowBlockSchema, { id: newId('block', identifiers(w)), name, agent: builderOf(w), steps: '' });
 
 /** A new move. A side names a phase, and a block of it or the phase as a whole. */
 export const newMove = (from: { phase: string; block: string }, to: { phase: string; block: string }, label: string, by: MoveActor, gate: string): WorkflowMove =>
@@ -155,3 +212,23 @@ export const newMove = (from: { phase: string; block: string }, to: { phase: str
 
 /** The settings of a workflow, with the shipped values' shape when the workflow has none. */
 export const settingsOf = (w: Workflow) => w.settings ?? create(WorkflowSettingsSchema, {});
+
+/** A new step, which the first agent does after the last step. */
+export const newStep = (w: Workflow, name: string): WorkflowStep => create(WorkflowStepSchema, { id: newId('step', identifiers(w)), name, agent: w.agents[0]?.id ?? '',
+  after: w.steps.length ? [w.steps[w.steps.length - 1]!.id] : [] });
+/** A new place for an agent. */
+export const newAgent = (w: Workflow, profile: string): WorkflowAgent => {
+  const taken = new Set(w.agents.map((a) => a.id));
+  return create(WorkflowAgentSchema, { id: taken.has(profile) ? newId('agent', taken) : profile, profile, folder: AgentFolder.OWN, work: AgentWork.BUILD, workArea: ModelWorkArea.BACKEND });
+};
+export const newRequirement = (action: string): WorkflowRequirement => create(WorkflowRequirementSchema, { action });
+/** An identifier from a name: lower-case letters, digits and dashes. */
+export const idFrom = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+export const copyProfile = (p: AgentProfile): AgentProfile => clone(AgentProfileSchema, p);
+export const sameProfile = (a: AgentProfile, b: AgentProfile): boolean => equals(AgentProfileSchema, a, b);
+/** A definition as lines, for a comparison of two versions. */
+export function textOf(d: Definition): string {
+  if (d.case === 'workflow') return JSON.stringify(toJson(WorkflowSchema, d.value), null, 2);
+  const p = d.value;
+  return [`name: ${p.name}`, `purpose: ${p.purpose}`, `label: ${p.label}`, 'tools:', ...p.tools.map((x) => '  - ' + x), 'permissions:', ...p.permissions.map((x) => '  - ' + x), '', p.prompt].join('\n');
+}

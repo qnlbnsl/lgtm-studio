@@ -21,7 +21,7 @@ var errServerStopping = errors.New("The server is stopping.")
 // listRepositories reads every repository that was not removed, with its folders and its plan.
 func listRepositories(ctx context.Context, q machines.Querier) ([]*webv1.Repository, error) {
 	repositories, err := queryRepositories(ctx, q, repositoryColumns+`
-WHERE NOT r.removed
+WHERE NOT r.removed AND NOT r.scratch
 ORDER BY r.id, f.id`)
 	if err != nil {
 		return nil, err

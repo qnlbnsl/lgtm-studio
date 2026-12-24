@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
@@ -57,7 +58,7 @@ INSERT INTO agents VALUES
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	policy := modelpolicy.New(modelpolicy.Options{Store: f.db,
@@ -70,7 +71,7 @@ INSERT INTO agents VALUES
 			}}}, nil
 		},
 	})
-	work := board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))
+	work := board.New(f.db, nil, workflow.NewService(f.db))
 	work.SetModelPolicy(policy)
 	var wakes []string
 	work.SetWake(func(_ context.Context, _ *store.Tx, _, agent, _, _, _ string) (bool, error) {
@@ -191,7 +192,7 @@ func TestPassiveAndCompetingReplies(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations()); err != nil {
+	if err = db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	work := board.New(db, nil, nil)

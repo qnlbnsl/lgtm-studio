@@ -20,13 +20,14 @@ var _ projects.AgentLifecycle = (*Service)(nil)
 
 var errLeadStartBinding = store.NewDomainError("The lead's start could not be bound.")
 
-// CountHeldLeads counts a machine's live leads and final leads still holding a folder.
+// CountHeldLeads counts a machine's live leads and final leads still holding a folder. The lead of a
+// project whose first start waits for a place holds none.
 // The caller holds the machine row lock.
 func (s *Service) CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error) {
 	var count uint32
 	err := tx.QueryRow(ctx, `
 SELECT count(*) FROM agents WHERE machine_id = $1
-    AND (state NOT IN ('failed', 'stopped') OR holds_folder)`, machineID).Scan(&count)
+    AND (state NOT IN ('failed', 'stopped') AND start_id IS NOT NULL OR holds_folder)`, machineID).Scan(&count)
 	return count, err
 }
 
@@ -114,28 +115,16 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
 			return projects.ErrLeadChoiceUnavailable
 		}
-		defaults, err := harnesssettings.Defaults(ctx, tx, lead.GetHarness())
-		if err != nil {
-			return err
-		}
 		candidates := []selection.Candidate{{Harness: lead.GetHarness(), Model: lead.GetModelId(), Effort: lead.GetEffortId()}}
 		if ctx.Value(leadChoiceSelected{}) == nil {
-			registry, err := selection.ForProject(ctx, tx, lead.GetProjectId())
-			if err != nil {
-				return err
-			}
-			candidates = registry.StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
+			candidates = selection.Shipped().StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
 		}
 		supports := func(model, effort string) bool {
 			return supportsLeadSelection(lead.GetHarness(), description, model, effort)
 		}
-		signInModelID := ""
-		if signIn != nil {
-			signInModelID = signIn.DefaultModel
-		}
 		found := false
 		for _, candidate := range candidates {
-			choice := resolveLaunchDefaults(candidate, signInModelID, defaults, description, supports)
+			choice := resolveLaunchDefaults(candidate, description, supports)
 			if supports(choice.Model, choice.Effort) {
 				lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
 				found = true

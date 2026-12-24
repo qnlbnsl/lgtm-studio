@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 )
@@ -25,7 +26,7 @@ import (
 func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations()); err != nil {
 		t.Fatalf("The model policy schema could not be installed: %v", err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -190,7 +191,7 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 func TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -261,7 +262,7 @@ func TestRefusedWorktreeReleasesItsAssignment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newWorkersFixture(t, 16)
-			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 				t.Fatal(err)
 			}
 			f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -295,7 +296,7 @@ func TestRefusedWorktreeReleasesItsAssignment(t *testing.T) {
 func TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}, "gpt-6-luna": {"medium", "high"}}, "gpt-6.1-sol")
@@ -365,7 +366,7 @@ func TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement(t *testing.T) {
 	f.send(t, lead, "Start the work.", 2, 2)
 	f.send(t, lead, "Keep the owner's queued follow-up.", 2, 3)
 	f.settleSteer(t, lead, 0, link.OutcomeUnsupported)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true}))
@@ -391,7 +392,7 @@ func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
 			t.Parallel()
 			f := newSteerFixture(t)
 			lead := f.idleLead(t, f.connected)
-			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 				t.Fatal(err)
 			}
 			if selected {
@@ -429,7 +430,7 @@ func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
 func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -486,7 +487,7 @@ func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 func TestGovernedReviewerRepair(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}, "gpt-6-luna": {"medium", "high"}}, "gpt-6.1-sol")

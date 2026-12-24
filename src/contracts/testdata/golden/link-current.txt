@@ -104,6 +104,8 @@ message lgtm.link.v1.CallToolRequest
   71 add_ui_flow lgtm.link.v1.AddUiFlowRequest oneof=tool
   80 finish_import lgtm.link.v1.FinishImportRequest oneof=tool
   81 save_handoff lgtm.link.v1.SaveHandoffRequest oneof=tool
+  100 return_result lgtm.link.v1.ReturnResultRequest oneof=tool
+  101 decide_step lgtm.link.v1.DecideStepRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
   reserved 45-45
   reserved propose_models
@@ -170,6 +172,8 @@ message lgtm.link.v1.CallToolResponse
   71 add_ui_flow lgtm.link.v1.AddUiFlowResult oneof=result
   80 finish_import lgtm.link.v1.FinishImportResult oneof=result
   81 save_handoff lgtm.link.v1.SaveHandoffResult oneof=result
+  100 return_result lgtm.link.v1.ReturnResultResult oneof=result
+  101 decide_step lgtm.link.v1.DecideStepResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
   reserved 45-45
@@ -229,6 +233,7 @@ message lgtm.link.v1.StartWorkerRequest
   19 read_only_boundary bool
   20 discovery_part string
   21 team_name string
+  100 agent string
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string
@@ -239,6 +244,8 @@ message lgtm.link.v1.StartWorkerResult
   7 harness string
   8 same_vendor bool
   9 model_resolution lgtm.v1.ModelResolution
+  100 queued_start_id string
+  101 queued_reason string
 message lgtm.link.v1.MessageWorkerRequest
   1 worker_id string
   2 text string
@@ -395,6 +402,8 @@ enum lgtm.link.v1.ToolRefusalKind
   53 TOOL_REFUSAL_KIND_UNKNOWN_REQUEST
   54 TOOL_REFUSAL_KIND_REQUEST_CLOSED
   55 TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER
+  100 TOOL_REFUSAL_KIND_NOT_ASSIGNED
+  101 TOOL_REFUSAL_KIND_STEP_NOT_CURRENT
   reserved 33-33
   reserved TOOL_REFUSAL_KIND_POINTS_CAP
 message lgtm.link.v1.ProposePromotionRequest

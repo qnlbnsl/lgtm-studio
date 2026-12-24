@@ -22,12 +22,13 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestChatServiceAcrossAgentLifecycle(t *testing.T) {
 	t.Parallel()
 	f, account := chatFixture(t, 8)
-	err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations())
+	err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestChatServiceAcrossAgentLifecycle(t *testing.T) {
 func newRepositoryChatService(t *testing.T, machine *promotionMachine) (*workersFixture, *chats.Service, *projects.Service) {
 	t.Helper()
 	f, _ := chatFixture(t, 8)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	parent := f.leadReport

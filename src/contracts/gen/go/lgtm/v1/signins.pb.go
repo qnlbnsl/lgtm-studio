@@ -550,8 +550,6 @@ type SignIn struct {
 	Enabled bool `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	// Its place in the order of its harness, from 0.
 	Position uint32 `protobuf:"varint,5,opt,name=position,proto3" json:"position,omitempty"`
-	// The model for new agents that name none. Absent for the harness's default.
-	DefaultModelId *string `protobuf:"bytes,6,opt,name=default_model_id,json=defaultModelId,proto3,oneof" json:"default_model_id,omitempty"`
 	// When it was added.
 	AddedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=added_at,json=addedAt,proto3" json:"added_at,omitempty"`
 	// When its secret last changed.
@@ -635,13 +633,6 @@ func (x *SignIn) GetPosition() uint32 {
 		return x.Position
 	}
 	return 0
-}
-
-func (x *SignIn) GetDefaultModelId() string {
-	if x != nil && x.DefaultModelId != nil {
-		return *x.DefaultModelId
-	}
-	return ""
 }
 
 func (x *SignIn) GetAddedAt() *timestamppb.Timestamp {
@@ -1391,11 +1382,9 @@ type UpdateSignInRequest struct {
 	// True to turn it on, false to turn it off.
 	Enabled *bool `protobuf:"varint,3,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	// The new place in the order. A place past the end moves it last.
-	Position *uint32 `protobuf:"varint,4,opt,name=position,proto3,oneof" json:"position,omitempty"`
-	// The model for new agents. A present empty value clears it.
-	DefaultModelId *string `protobuf:"bytes,5,opt,name=default_model_id,json=defaultModelId,proto3,oneof" json:"default_model_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	Position      *uint32 `protobuf:"varint,4,opt,name=position,proto3,oneof" json:"position,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateSignInRequest) Reset() {
@@ -1454,13 +1443,6 @@ func (x *UpdateSignInRequest) GetPosition() uint32 {
 		return *x.Position
 	}
 	return 0
-}
-
-func (x *UpdateSignInRequest) GetDefaultModelId() string {
-	if x != nil && x.DefaultModelId != nil {
-		return *x.DefaultModelId
-	}
-	return ""
 }
 
 // UpdateSignInResponse holds the sign-in after the change.
@@ -2818,28 +2800,26 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x06change\"8\n" +
 	"\n" +
 	"SignInList\x12*\n" +
-	"\bsign_ins\x18\x01 \x03(\v2\x0f.lgtm.v1.SignInR\asignIns\"\xe2\x04\n" +
+	"\bsign_ins\x18\x01 \x03(\v2\x0f.lgtm.v1.SignInR\asignIns\"\xb6\x04\n" +
 	"\x06SignIn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
 	"\aenabled\x18\x04 \x01(\bR\aenabled\x12\x1a\n" +
-	"\bposition\x18\x05 \x01(\rR\bposition\x12-\n" +
-	"\x10default_model_id\x18\x06 \x01(\tH\x00R\x0edefaultModelId\x88\x01\x01\x125\n" +
+	"\bposition\x18\x05 \x01(\rR\bposition\x125\n" +
 	"\badded_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aaddedAt\x12F\n" +
 	"\x11secret_changed_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x0fsecretChangedAt\x122\n" +
 	"\bmachines\x18\t \x03(\v2\x16.lgtm.v1.SignInMachineR\bmachines\x125\n" +
 	"\aattempt\x18\n" +
-	" \x01(\v2\x16.lgtm.v1.SignInAttemptH\x01R\aattempt\x88\x01\x01\x122\n" +
+	" \x01(\v2\x16.lgtm.v1.SignInAttemptH\x00R\aattempt\x88\x01\x01\x122\n" +
 	"\x06limits\x18\v \x03(\v2\x1a.lgtm.v1.AccountUsageLimitR\x06limits\x12'\n" +
 	"\x04kind\x18\f \x01(\x0e2\x13.lgtm.v1.SignInKindR\x04kind\x12\x1f\n" +
-	"\bplatform\x18\r \x01(\tH\x02R\bplatform\x88\x01\x01\x12\x1f\n" +
+	"\bplatform\x18\r \x01(\tH\x01R\bplatform\x88\x01\x01\x12\x1f\n" +
 	"\vregistry_id\x18\x0e \x01(\tR\n" +
-	"registryIdB\x13\n" +
-	"\x11_default_model_idB\n" +
+	"registryIdB\n" +
 	"\n" +
 	"\b_attemptB\v\n" +
-	"\t_platform\"\x8f\x03\n" +
+	"\t_platformJ\x04\b\x06\x10\aR\x10default_model_id\"\x8f\x03\n" +
 	"\rSignInMachine\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.lgtm.v1.SignInMachineStateR\x05state\x129\n" +
@@ -2892,19 +2872,17 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\bplatform\x18\x05 \x01(\v2\x17.lgtm.v1.PlatformSecretH\x00R\bplatformB\b\n" +
 	"\x06secretJ\x04\b\x04\x10\x05\"G\n" +
 	"\x1bReplaceSignInSecretResponse\x12(\n" +
-	"\asign_in\x18\x01 \x01(\v2\x0f.lgtm.v1.SignInR\x06signIn\"\xf2\x01\n" +
+	"\asign_in\x18\x01 \x01(\v2\x0f.lgtm.v1.SignInR\x06signIn\"\xc6\x01\n" +
 	"\x13UpdateSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1d\n" +
 	"\aenabled\x18\x03 \x01(\bH\x01R\aenabled\x88\x01\x01\x12\x1f\n" +
-	"\bposition\x18\x04 \x01(\rH\x02R\bposition\x88\x01\x01\x12-\n" +
-	"\x10default_model_id\x18\x05 \x01(\tH\x03R\x0edefaultModelId\x88\x01\x01B\a\n" +
+	"\bposition\x18\x04 \x01(\rH\x02R\bposition\x88\x01\x01B\a\n" +
 	"\x05_nameB\n" +
 	"\n" +
 	"\b_enabledB\v\n" +
-	"\t_positionB\x13\n" +
-	"\x11_default_model_id\"@\n" +
+	"\t_positionJ\x04\b\x05\x10\x06R\x10default_model_id\"@\n" +
 	"\x14UpdateSignInResponse\x12(\n" +
 	"\asign_in\x18\x01 \x01(\v2\x0f.lgtm.v1.SignInR\x06signIn\"3\n" +
 	"\x13RemoveSignInRequest\x12\x1c\n" +

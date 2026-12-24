@@ -323,6 +323,9 @@ func (s *Service) StopAgent(ctx context.Context, req *connect.Request[webv1.Stop
 
 func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	if lead.final() {
+		if waited, err := s.cancelWaitingRenewal(ctx, tx, lead.agentID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED); err != nil || waited {
+			return err
+		}
 		return errActionEnded
 	}
 	c, err := readModeState(ctx, tx, lead.agentID)
@@ -342,13 +345,26 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 		}
 	}
 	if lead.startID == nil {
+		return s.stopFirstStart(ctx, tx, lead.agentID)
+	}
+	return s.requestStop(ctx, tx, machine, lead)
+}
+
+// stopFirstStart ends a project's lead whose first start still waits for a place.
+func (s *Service) stopFirstStart(ctx context.Context, tx *store.Tx, agentID string) error {
+	if s.Workflows == nil {
 		return errActionInternal
 	}
+	return s.Workflows.CancelFirst(ctx, tx, agentID)
+}
+
+// requestStop stores the owner's stop of a start and sends it when the machine is connected.
+func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	intent, err := readStopIntent(ctx, tx, machine.ID, lead.agentID, *lead.startID)
 	if err != nil {
 		return err
 	}
-	if intent != nil && intent.ownerRequestedBy != nil {
+	if intent != nil && intent.ownerRequestedBy != nil && intent.keepCheckout {
 		return nil
 	}
 	requestedAt, err := stopRequestTime(ctx, tx)
@@ -359,7 +375,26 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 	if err := s.putStopIntent(ctx, tx, machine.ID, lead.agentID, *lead.startID, false, &owner, requestedAt); err != nil {
 		return err
 	}
-	if intent == nil || intent.commandID == nil {
+	keep, err := s.keepStoppedCheckout(ctx, tx, machine.ID, lead.agentID, *lead.startID)
+	if err != nil {
+		return err
+	}
+	// A stop that is on its way may remove the checkout. Another one that keeps it takes its place.
+	// When the machine already has the first one, the second still counts until the removal begins.
+	upgrade := intent != nil && keep && !intent.keepCheckout
+	if intent != nil && intent.ownerRequestedBy != nil && !upgrade {
+		return nil
+	}
+	if upgrade && intent.commandID != nil {
+		if err := s.commands.ReplaceCommand(ctx, tx, machine.ID, *intent.commandID, false); err != nil {
+			return err
+		}
+	}
+	// A stop whose result already waits for its reports is not replaced.
+	if intent, err = readStopIntent(ctx, tx, machine.ID, lead.agentID, *lead.startID); err != nil {
+		return err
+	}
+	if intent.commandID == nil {
 		held, err := s.actionMachineHeld(ctx, tx, machine)
 		if err != nil {
 			return err

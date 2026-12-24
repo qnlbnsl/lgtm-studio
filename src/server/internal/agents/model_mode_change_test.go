@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
@@ -35,7 +36,7 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 				// Sign-ins imports Agents. Load its schema directly so this fixture
 				// can exercise account-specific profile reads without an import cycle.
 				signIns := store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}
-				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations(), signIns); err != nil {
+				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations(), signIns); err != nil {
 					t.Fatal(err)
 				}
 				storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", lead.machine)

@@ -17,7 +17,6 @@ import { RunnerService } from '@lgtm/api/runners';
 import { DiagnosticsService } from '@lgtm/api/diagnostics';
 import { ConnectionService } from '@lgtm/api/connections';
 import { HarnessSettingsService } from '@lgtm/api/harness_settings';
-import { MapService } from '@lgtm/api/map';
 import { MockupService } from '@lgtm/api/mockups';
 import { NotificationService } from '@lgtm/api/notifications';
 import { PreviewService } from '@lgtm/api/preview';
@@ -42,7 +41,6 @@ export interface Api {
   home: Client<typeof HomeService>;
   runners: Client<typeof RunnerService>;
   harnessSettings: Client<typeof HarnessSettingsService>;
-  maps: Client<typeof MapService>;
   architecture: Client<typeof ArchitectureService>;
   mockups: Client<typeof MockupService>;
   notifications: Client<typeof NotificationService>;
@@ -108,7 +106,6 @@ export async function openServer(url: string): Promise<ServerCandidate> {
     home: createClient(HomeService, transport),
     runners: createClient(RunnerService, transport),
     harnessSettings: createClient(HarnessSettingsService, transport),
-    maps: createClient(MapService, transport),
     architecture: createClient(ArchitectureService, transport),
     mockups: createClient(MockupService, transport),
     notifications: createClient(NotificationService, transport),

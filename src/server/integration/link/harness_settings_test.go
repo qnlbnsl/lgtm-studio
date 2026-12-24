@@ -26,31 +26,11 @@ import (
 
 const settingsSonnet = "claude-sonnet-5-5"
 
-// H9 and H11. Model preferences now live in Models, while the harness settings
-// retain the run mode. An explicit lead choice wins over the saved default.
+// H9 and H11. Models holds every model preference. An explicit lead choice wins over the saved default.
 func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	t.Parallel()
 	f := newFilesFixture(t, false)
 	m := f.m
-	settings := harnessSettingsPage(f)
-	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: &webv1.HarnessSettings{
-		LeadHarness: proto.String("claude"), LeadModelId: proto.String(settingsSonnet), LeadEffortId: proto.String("medium"),
-	}})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("Changing a model through the migrated harness settings should return invalid_argument: %v", err)
-	}
-	watch, err := settings.WatchHarnessSettings(t.Context(), connect.NewRequest(&webv1.WatchHarnessSettingsRequest{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Close()
-	if !watch.Receive() {
-		t.Fatalf("Harness settings watch closed before the snapshot: %v.", watch.Err())
-	}
-	if rows := watch.Msg().GetAll().GetSettings(); len(rows) != 1 || rows[0].GetLeadHarness() != "" ||
-		rows[0].GetLeadModelId() != "" || rows[0].GetLeadEffortId() != "" {
-		t.Fatalf("The rejected model preference changed the harness settings: %v", rows)
-	}
-
 	// Capture the preselection, then change the default before submitting it.
 	leadKey := &webv1.ModelWorkKey{
 		WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_PROJECT_LEAD,
@@ -100,10 +80,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	fallback := inherited.Msg.GetLeadAgentId()
-	_, start := requireSettingsStart(t, m, fallback, "claude", accountUsageOpus, "high")
-	if signIn := f.signIn(t, start.GetSignInId()); signIn == nil || signIn.GetDefaultModelId() != "" {
-		t.Fatal("The start must use a sign-in without a default model to prove the Models fallback.")
-	}
+	requireSettingsStart(t, m, fallback, "claude", accountUsageOpus, "high")
 	f.idle(t, fallback, "the lead using the saved default")
 }
 

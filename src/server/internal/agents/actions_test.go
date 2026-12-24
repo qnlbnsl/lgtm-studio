@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -661,7 +662,7 @@ type actionsFixture struct {
 func newActionsFixture(t *testing.T) *actionsFixture {
 	t.Helper()
 	f := newLeadReportsFixture(t)
-	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations()),
+	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations()),
 		"The action fixture could not add the session schema.")
 	sessions := auth.NewSessions(f.db, auth.Password{})
 	credential, err := sessions.Issue(t.Context())

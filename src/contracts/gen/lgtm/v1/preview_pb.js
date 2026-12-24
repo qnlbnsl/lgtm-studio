@@ -175,7 +175,7 @@ export const PreviewFailureReason = /*@__PURE__*/
  * product from any device that reaches the server.
  *
  * The product's pages are code that agents wrote. The server treats them as it treats a
- * codebase map: it serves them at a frame's own address, which is its own key, ends after a
+ * mockup: it serves them at a frame's own address, which is its own key, ends after a
  * short time, and never carries the owner's session. The Go server serves each open frame on a
  * display port of its own, from the range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default,
  * so the port is the frame's own origin, apart from the website's.

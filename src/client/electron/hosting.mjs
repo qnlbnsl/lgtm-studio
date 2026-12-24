@@ -5,6 +5,7 @@ import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import { extname, join, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { voiceCall } from './calls.mjs';
 
 const loopback = '127.0.0.1';
 const types = {
@@ -170,7 +171,7 @@ async function website(root, backend, authorize, path, req, res) {
 async function voice(backend, authorize, url, req, browser, head) {
   const { host, origin } = url;
   const key = req.headers['sec-websocket-key'];
-  if (req.method !== 'GET' || req.url !== '/lgtm.v1.Voice/Call' ||
+  if (req.method !== 'GET' || req.url !== voiceCall ||
       req.headersDistinct.host?.length !== 1 || req.headers.host !== host ||
       req.headers.origin !== origin || req.headers.upgrade?.toLowerCase() !== 'websocket' ||
       req.headers['sec-websocket-version'] !== '13' || !/^[a-z0-9+/]{22}==$/i.test(key) ||

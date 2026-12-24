@@ -135,7 +135,7 @@ func TestRecoverManagedCheckout(t *testing.T) {
 func TestRepairCheckoutScope(t *testing.T) {
 	t.Parallel()
 	for _, role := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT} {
-		scope := startToolScope(&linkv1.StartAgent{ToolSet: role, TeamLead: true, ImportLead: true})
+		scope := startToolScope(withTools(&linkv1.StartAgent{ToolSet: role, TeamLead: true, ImportLead: true}))
 		if slices.Contains(scope.names(), "repair_checkout") != (role == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD) {
 			t.Fatal(role)
 		}

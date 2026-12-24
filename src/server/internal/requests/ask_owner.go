@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -52,6 +54,13 @@ func askRefusal(kind linkv1.ToolRefusalKind, sentence string) error {
 
 func askInvalid(sentence string) error {
 	return askRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, sentence)
+}
+
+// onlyTaskReview reports whether the question asks for nothing but a reviewer of the author's vendor
+// for one review task.
+func onlyTaskReview(req *linkv1.AskOwnerRequest) bool {
+	return req.GetSameVendorReview() && req.GetTaskId() != "" && len(req.GetOptions()) == 0 && !req.GetMultiple() &&
+		req.Recommendation == nil && req.Statement == nil && len(req.GetActiveProducts()) == 0
 }
 
 // cleanText reports whether a text is valid UTF-8 without NUL, within its limit.
@@ -97,6 +106,12 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 	if _, known := linkv1.LeadGrantKind_name[int32(req.GetGrant())]; !known {
 		return askInvalid("The grant is not known.")
 	}
+	if req.GetSameVendorReview() && (req.GetGrant() != 0 || req.ImportChoice != "" || (req.GetTaskId() == "") == (req.GetReviewedSubjectId() == "")) {
+		return askInvalid("A same_vendor_review names the review task in task_id, or the import team in reviewed_subject_id, and no other grant.")
+	}
+	if !req.GetSameVendorReview() && (req.GetReviewedSubjectId() != "" || req.GetWorkArea() != 0 || req.GetComplexity() != 0 || len(req.GetRequiredCapabilities()) > 0) {
+		return askInvalid("Use reviewed_subject_id, work_area, complexity and required_capabilities only with same_vendor_review.")
+	}
 	return nil
 }
 
@@ -119,22 +134,20 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 		return nil, err
 	}
 
-	// An import has one owner-facing lead, even with parallel teams.
+	// An import has one owner-facing lead, even with parallel teams. A team lead asks only to allow
+	// the reviewer of a task of its sprint, which no other lead can start.
 	if role != "lead" {
 		var importing bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)", projectID).Scan(&importing); err != nil {
 			return nil, err
 		}
-		if importing {
-			return nil, askInvalid("Only the import lead asks the owner. Use read_design_record for saved evidence. Report remaining blockers to the lead in your final answer or with post.")
+		if importing && !(role == "team_lead" && onlyTaskReview(req)) {
+			return nil, askInvalid("Only the import lead asks the owner. A team lead asks only with same_vendor_review and the review's task_id. Use read_design_record for saved evidence. Report remaining blockers to the lead in your final answer or with post.")
 		}
 	}
 
 	grant := webv1.LeadGrantKind(req.GetGrant())
 	if grant != webv1.LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED {
-		if role != "lead" && role != "team_lead" {
-			return nil, askInvalid("Only a lead asks for a grant of the project.")
-		}
 		state, err := projects.ReadLeadGrant(ctx, tx, projectID, grant)
 		if err != nil {
 			return nil, err
@@ -158,6 +171,24 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 			return nil, err
 		}
 		sprintID = &sprint
+	}
+	var review *string
+	if req.GetSameVendorReview() {
+		if role != "lead" && role != "team_lead" {
+			return nil, askInvalid("Only a lead asks for a reviewer of the author's vendor.")
+		}
+		if s.reviews == nil {
+			return nil, errInternal
+		}
+		ask, err := s.reviews.AskReview(ctx, tx, agentID, projectID, req)
+		if err != nil {
+			return nil, err
+		}
+		data, err := json.Marshal(ask)
+		if err != nil {
+			return nil, err
+		}
+		review = new(string(data))
 	}
 	var statement *int32
 	if req.Statement != nil {
@@ -219,10 +250,10 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO requests (id, agent_id, project_id, machine_id, start_id, run_id, turn, number, thread_item,
-    asked_at, kind, body, action, by_tool, recommendation, rationale, reference_links, task_id, sprint_id, statement, lead_grant)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, transaction_timestamp(), $9, $10, 0, true, $11, $12, $13, $14, $15, $16, $17)`,
+    asked_at, kind, body, action, by_tool, recommendation, rationale, reference_links, task_id, sprint_id, statement, lead_grant, review_permission)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, transaction_timestamp(), $9, $10, 0, true, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		id, agentID, projectID, machineID, *startID, run, turn, item, questionKind, body,
-		req.Recommendation, req.Rationale, references, req.TaskId, sprintID, statement, int16(grant)); err != nil {
+		req.Recommendation, req.Rationale, references, req.TaskId, sprintID, statement, int16(grant), review); err != nil {
 		return nil, err
 	}
 	return &linkv1.AskOwnerResult{RequestId: id}, recordRequest(ctx, tx, link.UseFeedRefresh(ctx), id)
@@ -275,7 +306,7 @@ func deref(s *string) string {
 // acceptable reports whether "Accept" answers a request: a question of ask_owner with a
 // recommendation or a grant.
 func (s stored) acceptable() bool {
-	return s.byTool && (s.recommendation != nil || s.grant != 0)
+	return s.byTool && (s.recommendation != nil || s.grant != 0 || s.review != nil)
 }
 
 // answeredByTool closes a question of ask_owner with the owner's answer, records an accepted
@@ -308,5 +339,50 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 			return err
 		}
 	}
-	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, toolAnswerText(request, question, msg))
+	text := toolAnswerText(request, question, msg)
+	if msg.GetAccept() && request.review != nil {
+		if text, err = s.allowSameVendorReview(ctx, tx, request); err != nil {
+			return err
+		}
+	}
+	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, text)
+}
+
+// ReviewPermissions checks the same-vendor review that a lead asks for, and gives its permission
+// when the owner accepted. changed reports that the work or the chosen reviewer is another one
+// than the owner saw, and then there is no permission.
+type ReviewPermissions interface {
+	AskReview(ctx context.Context, tx *store.Tx, agentID, projectID string, req *linkv1.AskOwnerRequest) (*modelpolicy.ReviewAsk, error)
+	AllowReview(ctx context.Context, tx *store.Tx, ask *modelpolicy.ReviewAsk, requestID string) (grant string, changed bool, err error)
+}
+
+// SetReviewPermissions installs the same-vendor reviews before the server serves.
+func (s *Service) SetReviewPermissions(reviews ReviewPermissions) { s.reviews = reviews }
+
+// allowSameVendorReview gives the lead the grant that the owner accepted, and returns the message
+// that tells it.
+func (s *Service) allowSameVendorReview(ctx context.Context, tx *store.Tx, request stored) (string, error) {
+	if s.reviews == nil {
+		return "", errInternal
+	}
+	grant, changed, err := s.reviews.AllowReview(ctx, tx, request.review, request.id)
+	if err != nil {
+		return "", err
+	}
+	if changed {
+		return "The owner allowed a reviewer of the author's vendor, but the review or the chosen reviewer changed after your question, " +
+			"so the permission does not count. Start the reviewer again, and ask again when it is refused.", nil
+	}
+	subject, start := "the import deliverable of team "+request.review.Subject, "role reviewer, reviewed_subject_id \""+request.review.Subject+
+		"\", the same work_area, complexity and required_capabilities"
+	if request.review.Task != "" {
+		var label string
+		if err := tx.QueryRow(ctx, "SELECT s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id WHERE t.id = $1",
+			request.review.Task).Scan(&label); err != nil {
+			return "", err
+		}
+		subject, start = "task "+label, "task_id \""+request.review.Task+"\""
+	}
+	return "The owner allowed a reviewer of the author's vendor for " + subject + ". Call start_worker with " + start +
+		" and user_model_grant_id \"" + grant + "\" within an hour. The grant covers one start of this work. Any change of the review ends it.", nil
 }

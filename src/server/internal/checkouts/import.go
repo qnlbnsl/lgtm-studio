@@ -28,6 +28,13 @@ type importAssets func(context.Context, *store.Tx, string, string, string, strin
 
 func (s *Service) SetImportAssets(save importAssets) { s.importAssets = save }
 
+// importDefinitions reads the agent profiles and the workflows of a repository at the commit of an import.
+// It answers how many wait for the owner, and the files that are not valid.
+type importDefinitions func(ctx context.Context, repositoryID, machineID, checkout, commit string) (uint32, []string, error)
+
+// SetImportDefinitions names the reader of a repository's profiles and workflows.
+func (s *Service) SetImportDefinitions(read importDefinitions) { s.importDefinitions = read }
+
 // The Agents service also handles an explicit restart of the same project.
 type importResumer interface {
 	ResumeImportLead(context.Context, *store.Tx, string, string, string, string) (string, error)
@@ -123,7 +130,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
  CASE WHEN ip.import_status=$5 OR ip.folder_id<>f.id OR ip.machine_id<>f.machine_id OR ip.merge_target<>$6 THEN CAST(ip.id AS text) ELSE '' END,
  CASE WHEN ip.import_status IN ($7,$8) AND ip.folder_id=f.id AND ip.machine_id=f.machine_id AND ip.merge_target=$6 THEN CAST(ip.id AS text) ELSE '' END,
  coalesce(r.remote,''),coalesce(r.main_branch,'')
- FROM repository_folders f JOIN repositories r ON r.id=f.repository_id LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
+ FROM repository_folders f JOIN repositories r ON r.id=f.repository_id AND NOT r.scratch LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN projects ip ON ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
  AND NOT ip.deleted AND NOT ip.archived AND ip.import_status IN ($5,$7,$8)
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
@@ -186,6 +193,14 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	}
 	if out.ActiveImportProjectId != "" || !direct && out.ResumableImportProjectId != "" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
+	}
+	// The definitions are read before anything changes, so a machine that cannot answer refuses the
+	// import, and the same request can be sent again.
+	if s.importDefinitions != nil && m.Action != "finish" && m.Action != "register_tests" {
+		out.ProposedDefinitions, out.DefinitionProblems, err = s.importDefinitions(ctx, repo, c.machineID, c.path, inv.Head)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if direct {
 		// A restart keeps the original scope and checkout. Never restage

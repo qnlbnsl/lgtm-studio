@@ -13,6 +13,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -75,7 +77,7 @@ func newArchitectureToolsFixture(t *testing.T) (toolsFixture, *architectureAnswe
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate on SQLite: %v", err)
 	}
 	f := toolsFixture{db: db, part: teams.New(nil)}
@@ -207,8 +209,8 @@ func TestArchitectureToolRoute(t *testing.T) {
 	for name, req := range others {
 		req.AgentId, req.StartId, req.RunId, req.CallId = architectureAgent, architectureStart, testRun, "other-"+name
 		reply, err := f.call(t, req)
-		if err != nil || reply.GetRefusal() == nil || reply.GetRefusal().GetSentence() != "The Architecture agent has only the Architecture tools." {
-			t.Errorf("The Architecture agent's %s returned %v, %v, want the refusal of the route.", name, reply, err)
+		if err != nil || reply.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED {
+			t.Errorf("The Architecture agent's %s returned %v, %v, want the refusal of its assignment.", name, reply, err)
 		}
 	}
 	if n := f.receipts(t, architectureAgent); n != 0 {

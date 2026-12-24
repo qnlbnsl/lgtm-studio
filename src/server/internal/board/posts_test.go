@@ -92,8 +92,7 @@ func TestRepositoryProjectPostAcrossMachines(t *testing.T) {
 	var wakes wakeRecorder
 	wakes.install(f)
 	f.write("Set up a repository chat and remote import", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN kind text;
-ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
 UPDATE projects SET kind='repository' WHERE id='p1';
 UPDATE projects SET kind='import', machine_id='m2', import_request_id='req' WHERE id='p2';
 UPDATE agents SET machine_id='m2' WHERE id='lead-2';

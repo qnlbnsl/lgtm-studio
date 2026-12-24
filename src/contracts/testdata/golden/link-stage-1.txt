@@ -353,6 +353,8 @@ message lgtm.link.v1.FinishTaskRequest
   8 flags lgtm.link.v1.LedgerFlag repeated
   9 findings lgtm.link.v1.Finding repeated
   10 tree_id string optional
+  150 head_commit string optional
+  151 uncommitted_changes bool
 message lgtm.link.v1.FinishTaskResult
   1 state lgtm.link.v1.TaskState
 message lgtm.link.v1.PostRequest
@@ -460,7 +462,8 @@ message lgtm.link.v1.StartProjectRequest
   7 merge_target string optional
   8 plan_goal_id string optional
   9 work_area lgtm.v1.ModelWorkArea
-  10 user_model_grant_id string optional
+  reserved 10-10
+  reserved user_model_grant_id
 message lgtm.link.v1.StartProjectResult
   1 project_id string
   2 name string

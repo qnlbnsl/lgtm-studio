@@ -9,6 +9,7 @@ import { GlobalChat } from './screens/global-chat';
 import { ModelsPage } from './screens/model-defaults';
 import { connectionWord } from './live/startup';
 import { Workflows } from './screens/workflows';
+import { RunView } from './screens/workflows/run';
 // The application shell: sidebar, top bar, the project tab row, the lead panel, and routing.
 import { render, type ComponentChildren, type ComponentType } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
@@ -182,11 +183,13 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   const [everyRepository, setEveryRepository] = useState(false);
   // The filter keeps the projects with open requests.
   const only = s.prefs.onlyNeedingYou;
-  const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || ownerDecisions(s, p.id).length)) })).filter((x) => !only || x.projects.length);
+  const none = s.projects.find((p) => p.withoutRepository && !p.archived);
+  const repos = [...s.repos, ...(none ? [repoOf(s, none)] : [])].map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || ownerDecisions(s, p.id).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
     <strong>{tx('app.project_tree.no_open_requests')}</strong>
   </div>;
   const openRepository = route.parts[0] === 'r' ? route.parts[1] : route.parts[0] === 'p' ? projectOf(s, route.parts[1])?.repo : undefined;
+  // The projects without a repository stand under one row of their own, which has no page.
   const fewer = sidebarRepositories(s, repos, openRepository, activity.repos);
   const shown = everyRepository ? repos : fewer;
   const more = fewer.length < repos.length && <button type="button" class="tree-row more" aria-expanded={everyRepository} onClick={() => setEveryRepository(!everyRepository)}>
@@ -195,11 +198,12 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   </button>;
   return <>{shown.map(({ r, projects }) => {
     const rk = 'repo:' + r.id; const ropen = s.expanded[rk] ?? false;
-    const inChats = ropen && path.startsWith(`/r/${r.id}/chats`) && chatsOffered();
+    const page = r.id ? '/r/' + r.id : '/projects';
+    const inChats = ropen && !!r.id && path.startsWith(`/r/${r.id}/chats`) && chatsOffered();
     const rn = ownerDecisions(s).filter((q) => projectOf(s, q.project)?.repo === r.id).length;
     const hasFolders = !!r.folderRecords?.length;
     return <div key={r.id}>
-      <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
+      <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={page} current={!!r.id && !inChats && (path === page || path.startsWith(page + '/'))} icon={<Icon name={r.id ? 'folder-git-2' : 'folder'} size={14} class="faint" />} label={r.name} state={!ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
           <Icon name="plus" size={13} />
         </button>} />
       {ropen && <div class="tree-children" style="--guide:13px">
@@ -431,7 +435,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     </div>
     {folded
       ? <>
-        {!peek && s.prefs.peek && <div class="peek-hot not-phone" onPointerEnter={() => later(() => setPeek(true), PEEK_DWELL)} onPointerLeave={() => clearTimeout(wait.current)} />}
+        {!peek && <div class="peek-hot not-phone" onPointerEnter={() => later(() => setPeek(true), PEEK_DWELL)} onPointerLeave={() => clearTimeout(wait.current)} />}
         <button type="button" class="resizer right edge not-phone" aria-label={tx('app.sidebar.open_the_sidebar')} onPointerMove={onEdge} onPointerDown={dragOpen} onClick={() => act.setPref('sidebarFolded', false)}>
           {arrow}
         </button>
@@ -563,7 +567,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
   const crumbs: { to?: string; label: ComponentChildren; cls?: string }[] = [];
   if (project) {
     const r = repoOf(s, project);
-    crumbs.push({ ...(project.removedRepositoryName ? {} : { to: '/r/' + r.id }), label: r.name, cls: 'repo' },
+    crumbs.push({ ...(project.removedRepositoryName || !r.id ? {} : { to: '/r/' + r.id }), label: r.name, cls: 'repo' },
       { to: `/p/${project.id}/${homeTab(s, project)}`, label: project.name });
     if (route.parts[2] === 'team') { const t = teamOf(s, route.parts[3]!); if (t) crumbs.push({ to: route.path, label: teamName(t) }); }
     if (route.parts[2] === 'conversation' && route.parts[3]) { const a = agentOf(s, route.parts[3]); if (a) { const t = a.team ? byId(s.teams, a.team) : undefined; if (t) crumbs.push({ to: `/p/${project.id}/team/${t.id}`, label: teamName(t) }); crumbs.push({ to: route.path, label: <><Avatar agent={a} s={s} size="sm" status={false} />{a.name}</>, cls: 'agent' }); } }
@@ -571,7 +575,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
       if (sp) crumbs.push({ to: k ? `/p/${project.id}/sprint/${sp.id}/tasks` : route.path, label: sp.label }); if (sp && k) crumbs.push({ to: route.path, label: k.label }); }
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
   } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || tx('app.top_bar.repository'), cls: 'repo' }); }
-  else if (route.parts[0] === 'workflows' && route.parts[1]) { crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') }, { to: '/workflows', label: tx('workflows.list.title') }, { label: route.parts[1] === 'default' ? tx('workflows.place.shipped') : route.parts[1] === 'server' ? tx('workflows.place.server') : s.repos.find((r) => r.id === route.parts[2])?.name ?? route.parts[2] ?? tx('workflows.list.repository') }); }
+  else if (route.parts[0] === 'workflows' && route.parts[1]) { crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') }, { to: '/workflows', label: tx('workflows.list.title') }, { label: route.parts[3] ?? '' }); }
   else { if (['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') });
     crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
@@ -747,7 +751,6 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   // Closing the filter of the command center lasts until the owner leaves the project.
   useEffect(() => () => resetFilter(), [project.id]);
-  useEffect(() => { }, [project.id, s.boardRevision]);
   const importing = isImportProject(project);
   const home = homeTab(s, project);
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
@@ -888,7 +891,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     </div>
     : realPage && tab === 'status' && (!p3 || p3 === 'overview') && workOffered() ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="overview" />
-      <ServerOverview s={s} p={project} />
+      <RunView project={project} />
+      {projectStage(project.id) && <ServerOverview s={s} p={project} />}
     </div>
     : realPage && tab === 'status' ? <NotConnected what="Status" />
     : realPage && tab === 'team' && workOffered() ? (p3 ? <ServerTeamPage s={s} project={project} teamId={p3} /> : <ServerTeams s={s} project={project} />)
@@ -992,8 +996,6 @@ function App() {
   }, [route.parts[0]]);
   // A server with no repository opens its first run after the sign-in, until the run is finished or skipped.
   useEffect(() => { if (s.session.status === 'in' && s.server.synced && top !== 'setup' && top !== 'harnesses' && serverFirstRunOpens(s)) go('/setup'); });
-  // The live website opens Home once the engine says this browser is signed in.
-  useEffect(() => { }, [s.session.status, s.session.firstRun, route.path]);
   // Every screen that reads a team names it, so a server's teams stay open for every project.
   useWorkspaceTeams(s);
   useEveryStage(s);

@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // usageCommands is the command double of the workers fixture with the Usage part's account binding
@@ -47,7 +48,7 @@ func newUsageWorkersFixture(t *testing.T) *workersFixture {
 	t.Helper()
 	f := newWorkersFixture(t, 32)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")
+		projects.Migrations(), Migrations(), workflow.Migrations(), usage.Migrations()), "The Usage schema could not be added.")
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "CREATE TABLE sign_ins(id text PRIMARY KEY,harness text,kind text)")
 		return err

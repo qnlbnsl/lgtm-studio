@@ -83,6 +83,12 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 		if reason == "" {
 			return nil
 		}
+		if outcome == link.OutcomeFailed && lead.holdsFolder && !cutoff {
+			// The server itself refuses to send a start whose sign-in is being checked again.
+			if overtaken, err := s.stopOvertakenRenewal(ctx, tx, machineID, target.agentID, target.startID); err != nil || overtaken {
+				return err
+			}
+		}
 		return s.failSettledLead(ctx, tx, machineID, target, reason, lead.holdsFolder, cutoff)
 	}
 	if lead.activeTurn == nil || *lead.activeTurn != target.turn {

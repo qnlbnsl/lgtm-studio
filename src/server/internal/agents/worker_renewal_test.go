@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -160,7 +161,7 @@ func idleRegistryTeamLead(t *testing.T) (*workersFixture, StartedWorker, reportL
 	// Load the sign-in schema without importing the package that depends on agents.
 	signIns := store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(),
+		projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(),
 		signIns, harnesssettings.Migrations(), usage.Migrations()); err != nil {
 		t.Fatal(err)
 	}

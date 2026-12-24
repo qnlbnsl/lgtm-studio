@@ -3,12 +3,15 @@ package testruns
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -27,11 +30,10 @@ var lowerUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 // The sizes of the lists of GetTestRun and ListTestResults.
 const (
-	notableLimit     = 200
-	slowestLimit     = 20
-	defaultPageSize  = 200
-	largestPageSize  = 1000
-	largestPageIndex = 1 << 30
+	notableLimit    = 200
+	slowestLimit    = 20
+	defaultPageSize = 200
+	largestPageSize = 1000
 )
 
 // GetTestRun reads one run with its failed, over-budget and slowest results.
@@ -76,7 +78,8 @@ func (p *Part) GetTestRun(ctx context.Context, req *connect.Request[lgtmv1.GetTe
 }
 
 // ListTestResults reads a page of the results of a run, in the order of suite, system and item.
-// The page token is the position of the page's first result.
+// The page token names the last result of the page before, so a result that arrives between two reads
+// moves no other result to another page.
 func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.ListTestResultsRequest]) (*connect.Response[lgtmv1.ListTestResultsResponse], error) {
 	id := req.Msg.GetRunId()
 	if !lowerUUID.MatchString(id) {
@@ -89,13 +92,14 @@ func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.
 	case size > largestPageSize:
 		size = largestPageSize
 	}
-	offset := 0
+	where, after := "true", []any(nil)
 	if token := req.Msg.GetPageToken(); token != "" {
-		value, err := strconv.Atoi(token)
-		if err != nil || value <= 0 || value > largestPageIndex || strconv.Itoa(value) != token {
+		var last [3]string
+		data, err := base64.RawURLEncoding.DecodeString(token)
+		if err != nil || json.Unmarshal(data, &last) != nil || strings.ContainsRune(strings.Join(last[:], ""), 0) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidPage)
 		}
-		offset = value
+		where, after = "(r.suite_key, r.os, r.item) > ($5, $6, $7)", []any{last[0], last[1], last[2]}
 	}
 	response := &lgtmv1.ListTestResultsResponse{}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -106,13 +110,18 @@ func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.
 		if !exists {
 			return errNoRun
 		}
-		results, err := readResults(ctx, tx, id, "true", "suite_key, os, item", size+1, offset)
+		results, err := readResults(ctx, tx, id, where, "r.suite_key, r.os, r.item", size+1, 0, after...)
 		if err != nil {
 			return err
 		}
 		if len(results) > size {
 			results = results[:size]
-			response.NextPageToken = strconv.Itoa(offset + size)
+			last := results[size-1]
+			token, err := json.Marshal([3]string{last.GetSuiteKey(), last.GetOs(), last.GetItem()})
+			if err != nil {
+				return err
+			}
+			response.NextPageToken = base64.RawURLEncoding.EncodeToString(token)
 		}
 		response.Results = results
 		return nil
@@ -124,13 +133,13 @@ func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.
 }
 
 // readResults reads results of a run that match a fixed condition. The condition and the order
-// are constants of this file, never input.
-func readResults(ctx context.Context, q machines.Querier, runID, where, order string, limit, offset int) ([]*lgtmv1.TestResult, error) {
+// are constants of this package, never input. The condition names its own arguments from $5 on.
+func readResults(ctx context.Context, q machines.Querier, runID, where, order string, limit, offset int, args ...any) ([]*lgtmv1.TestResult, error) {
 	rows, err := q.Query(ctx, `
 SELECT r.suite_key, r.os, r.item, r.outcome, r.duration_ms, r.budget_ms, l.test_budget_ms, r.output, r.machine_id
 FROM test_results r JOIN test_legs l USING (run_id, suite_key, os)
 WHERE r.run_id = $1 AND (`+where+`) AND $2::integer[] IS NOT NULL
-ORDER BY `+order+` LIMIT $3 OFFSET $4`, runID, failedOutcomes, limit, offset)
+ORDER BY `+order+` LIMIT $3 OFFSET $4`, append([]any{runID, failedOutcomes, limit, offset}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -235,13 +244,13 @@ FROM test_legs l WHERE l.run_id = $1 AND l.state IN ('waiting', 'listing', 'runn
 // GetTestSettings reads the effective definition, the open proposals and the budgets of a
 // repository. A suite without a budget of its own shows the default.
 func (p *Part) GetTestSettings(ctx context.Context, req *connect.Request[lgtmv1.GetTestSettingsRequest]) (*connect.Response[lgtmv1.GetTestSettingsResponse], error) {
-	repositoryID := req.Msg.GetRepositoryId()
-	if !lowerUUID.MatchString(repositoryID) {
+	if !validPlace(req.Msg.GetRepositoryId(), req.Msg.GetProjectId()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	response := &lgtmv1.GetTestSettingsResponse{FullRun: "request"}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		if err := checkRepository(ctx, tx, repositoryID); err != nil {
+		repositoryID, err := placeOf(ctx, tx, req.Msg.GetRepositoryId(), req.Msg.GetProjectId())
+		if err != nil {
 			return err
 		}
 		effective, found, err := readApproved(ctx, tx, repositoryID)
@@ -320,6 +329,28 @@ WHERE r.id = $1 AND m.branch = r.main_branch AND (p.through_at IS NULL OR m.merg
 		return nil, publicError(err)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// validPlace checks that a request names a repository, or a project alone.
+func validPlace(repositoryID, projectID string) bool {
+	if repositoryID != "" {
+		return lowerUUID.MatchString(repositoryID)
+	}
+	return lowerUUID.MatchString(projectID)
+}
+
+// placeOf returns the repository that the tests of a request belong to. A project without a
+// repository is named by itself, and its tests belong to the row of its private folder.
+func placeOf(ctx context.Context, q machines.Querier, repositoryID, projectID string) (string, error) {
+	if repositoryID != "" {
+		return repositoryID, checkRepository(ctx, q, repositoryID)
+	}
+	err := q.QueryRow(ctx, `
+SELECT r.id FROM projects p JOIN repositories r ON r.id = p.repository_id WHERE p.id = $1 AND r.scratch AND NOT p.deleted`, projectID).Scan(&repositoryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errNoRepository
+	}
+	return repositoryID, err
 }
 
 func checkRepository(ctx context.Context, q machines.Querier, repositoryID string) error {
@@ -457,15 +488,14 @@ func (p *Part) SetTestBudgets(ctx context.Context, req *connect.Request[lgtmv1.S
 	if err != nil {
 		return nil, err
 	}
-	repositoryID := req.Msg.GetRepositoryId()
-	if !lowerUUID.MatchString(repositoryID) {
+	if !validPlace(req.Msg.GetRepositoryId(), req.Msg.GetProjectId()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	budget := req.Msg.GetBudget()
 	if !validBudget(budget) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidBudget)
 	}
-	fields := []string{repositoryID, budget.GetSuiteKey(), strconv.FormatUint(uint64(budget.GetTestBudgetSeconds()), 10)}
+	fields := []string{req.Msg.GetRepositoryId() + req.Msg.GetProjectId(), budget.GetSuiteKey(), strconv.FormatUint(uint64(budget.GetTestBudgetSeconds()), 10)}
 	if budget.SuiteBudgetSeconds != nil {
 		fields = append(fields, "+"+strconv.FormatUint(uint64(budget.GetSuiteBudgetSeconds()), 10))
 	} else {
@@ -475,7 +505,8 @@ func (p *Part) SetTestBudgets(ctx context.Context, req *connect.Request[lgtmv1.S
 		fields = append(fields, exception.GetItem(), strconv.FormatUint(uint64(exception.GetBudgetSeconds()), 10))
 	}
 	_, err = p.store.WriteOnce(ctx, receipt(key, lgtmv1connect.TestServiceSetTestBudgetsProcedure, fields...), func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		if err := checkRepository(ctx, tx, repositoryID); err != nil {
+		repositoryID, err := placeOf(ctx, tx, req.Msg.GetRepositoryId(), req.Msg.GetProjectId())
+		if err != nil {
 			return nil, err
 		}
 		return []byte{}, writeBudget(ctx, tx, repositoryID, budget)

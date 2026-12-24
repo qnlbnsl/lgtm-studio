@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestLeadReportLifecycle(t *testing.T) {
@@ -878,7 +879,7 @@ func newLeadReportsFixture(t *testing.T) *leadReportsFixture {
 	t.Helper()
 	config := storetest.NewDatabase(t, "agents_reports")
 	db := openRecordsStore(t, config)
-	requireRecordsWrite(t, db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations()),
+	requireRecordsWrite(t, db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations()),
 		"The fixture could not migrate Machines, Link, Projects and Agents together.")
 	f := &leadRecordsFixture{config: config, db: db, observer: openRecordsObserver(t, config), registry: machines.NewRegistry()}
 	p := &reportProjectsFault{Service: projects.NewService(f.db, nil, f.registry, nil, nil, t.Context())}
@@ -1222,4 +1223,8 @@ func (f *leadReportsFixture) requireMark(t *testing.T, machine string, mark int6
 	if got := storetest.Scalar[int64](t, f.observer, "SELECT event_mark FROM link_machines WHERE machine_id = $1", machine); got != mark {
 		t.Errorf("The signed stream committed mark %d, want %d.", got, mark)
 	}
+}
+
+func (*runPromotionCommandDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error {
+	return nil
 }

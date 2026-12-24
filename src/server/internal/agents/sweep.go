@@ -79,10 +79,13 @@ SELECT machine_id FROM agents
 WHERE state = 'starting' AND start_id IS NOT NULL AND holds_folder
     AND created_at <= COALESCE($1::timestamptz, statement_timestamp()) - interval '8 minutes'
 UNION
-SELECT machine_id FROM agent_stop_intents WHERE command_id IS NULL
+SELECT machine_id FROM agent_stop_intents
 UNION
 SELECT n.machine_id FROM agent_waiting_notices n JOIN agents l ON l.id = n.lead_id
 WHERE l.state IN ('working', 'idle')
+UNION
+SELECT machine_id FROM agents
+WHERE NOT holds_folder AND (resume_mark IS NOT NULL OR state = 'stopped' AND sign_in_renewal = 'stopping')
 UNION`+closingDeadlineMachines+`
 ORDER BY machine_id`, now)
 		if err != nil {
@@ -194,6 +197,10 @@ ORDER BY id`, machineID, checkedAt)
 			return err
 		}
 		if err := s.sweepClosingChanges(ctx, tx, machineID, checkedAt); err != nil {
+			return err
+		}
+		// A check that expired without an answer settles much later, so it ends the wait here.
+		if err := s.startCheckedAgents(ctx, tx, machineID); err != nil {
 			return err
 		}
 		if err := s.watchStalls(ctx, tx, machine, checkedAt, rules); err != nil {
@@ -504,7 +511,7 @@ func (s *Service) queueHeldStops(ctx context.Context, tx *store.Tx, machine mach
 	if s.commands == nil || machine.Approval != machines.ApprovalApproved {
 		return nil
 	}
-	pending, err := pendingStops(ctx, tx, machine.ID)
+	pending, err := s.pendingStops(ctx, tx, machine.ID)
 	if err != nil || len(pending) == 0 {
 		return err
 	}
@@ -539,15 +546,30 @@ func (s *Service) queueApprovedStops(ctx context.Context, tx *store.Tx, machineI
 	if err != nil || machine.Approval != machines.ApprovalApproved {
 		return err
 	}
-	pending, err := pendingStops(ctx, tx, machineID)
+	pending, err := s.pendingStops(ctx, tx, machineID)
 	if err != nil {
 		return err
 	}
 	return s.queueStopAttempts(ctx, tx, machineID, pending)
 }
 
-func pendingStops(ctx context.Context, tx *store.Tx, machineID string) ([]stopTarget, error) {
-	rows, err := tx.Query(ctx, `
+// pendingStops returns the stops of a machine that need an attempt. An attempt that expired without
+// a result can never be delivered, so it is settled first and no longer blocks the next one.
+func (s *Service) pendingStops(ctx context.Context, tx *store.Tx, machineID string) ([]stopTarget, error) {
+	rows, err := tx.Query(ctx, "SELECT command_id FROM agent_stop_intents WHERE machine_id = $1 AND command_id IS NOT NULL ORDER BY command_id", machineID)
+	if err != nil {
+		return nil, err
+	}
+	queued, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range queued {
+		if err := s.commands.ReplaceCommand(ctx, tx, machineID, id, true); err != nil {
+			return nil, err
+		}
+	}
+	rows, err = tx.Query(ctx, `
 SELECT i.agent_id, i.start_id FROM agent_stop_intents i
 WHERE i.machine_id = $1 AND i.command_id IS NULL
     AND (i.unknown_start OR EXISTS (
@@ -572,8 +594,12 @@ func (s *Service) queueStopAttempts(ctx context.Context, tx *store.Tx, machineID
 }
 
 func (s *Service) queueStopAttempt(ctx context.Context, tx *store.Tx, machineID string, stop stopTarget) error {
+	keep, err := s.keepStoppedCheckout(ctx, tx, machineID, stop.AgentID, stop.StartID)
+	if err != nil {
+		return err
+	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
-		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID}},
+		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep}},
 	}, s.limits.Stop)
 	if err != nil {
 		return err

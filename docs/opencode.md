@@ -32,15 +32,14 @@ Only the authenticated runner for the configured address can fetch it.
 The runner adds it to requests outside the sandbox.
 Keep credentials out of the address and the repository.
 
-## Which work stays local
+## How Studio chooses a model
 
-On 2026-12-24, Studio made the local model choice part of each saved assignment.
-Restarts, resumes and replacement workers recheck the approved local model.
-Changing the order for new work cannot redirect this assignment.
-If the choice is unavailable, the work stops.
-Only the owner can authorize a different choice for a new assignment.
-The choice applies to one assignment.
-Other workers, reviewers and commit messages can use hosted models according to their own settings.
+On 2026-12-24, Studio adopted the same model selection rules for OpenCode as for the other harnesses.
+Studio uses the owner's model order and the available models for each job.
+The next eligible choice can run on a hosted service.
+A restart can use a different model when the owner's settings change.
+Studio reuses a saved conversation when the model and session still match.
+Adding another model to the same server does not change the saved model's identity.
 
 ## What happens during an assignment
 
@@ -70,9 +69,9 @@ The profile disables project configuration, native delegation, updates and sessi
 OpenCode can reach only the local relay inside its network namespace.
 The relay accepts chat completions for the selected model.
 It refuses redirects.
-Before each start and resume, the runner checks the exact model against the saved address.
-An unavailable model stops the start with a reason.
-A different address requires a new selection.
+When Studio selects OpenCode, the runner checks the chosen model against the configured address before launch.
+The runner reports a failed start if that server no longer offers the model.
+Changing the address changes the identifiers of the models on that runner.
 To check the inventory again, use Scan harnesses again.
 
 ## Which machine makes the connection
@@ -81,4 +80,4 @@ In both single node modes, the only runner contacts the local service.
 In both multi node modes, configure the address separately on each participating runner.
 Loopback always refers to that runner.
 In both remote modes, the hosted Studio server receives the assignment records and conversation as usual.
-The model connection stays on the runner side in all [four deployment modes](modes.md).
+The runner connects to the configured OpenCode model server in all [four deployment modes](modes.md).

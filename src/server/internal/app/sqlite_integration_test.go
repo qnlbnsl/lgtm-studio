@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -123,7 +122,6 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 		}
 		return nil
 	}))
-	sqliteCheck(t, modelpolicy.New(modelpolicy.Options{Store: db}).MigrateLegacy(ctx))
 	sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := settings.LockGitHubMode(ctx, tx); err != nil {
 			return err
@@ -169,7 +167,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})
 	repos.SetRoles(library)
 	leads.SetRoles(library)
-	workflows := workflow.NewService(db, workflow.New(t.TempDir(), slog.Default()))
+	workflows := workflow.NewService(db)
 	work := board.New(db, registry, workflows)
 	work.SetModelPolicy(policy)
 	repos.SetProjectStages(work)

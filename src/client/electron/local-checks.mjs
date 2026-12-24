@@ -2,9 +2,10 @@
 // session so reopening a hidden window never signs the user back in.
 import { randomUUID } from 'node:crypto';
 import { watch } from './work.mjs';
+import { getGitStatus, recheckLocalAccounts, watchRepositories } from './calls.mjs';
 
 async function call(request, path, body, signal, key) {
-  const response = await request('/lgtm.v1.' + path, {
+  const response = await request(path, {
     method: 'POST', redirect: 'error', signal,
     headers: { 'content-type': 'application/json', 'connect-protocol-version': '1',
       ...(key && { 'Lgtm-Request-Key': key }) },
@@ -16,7 +17,7 @@ async function call(request, path, body, signal, key) {
 }
 
 export async function checkLocalGit({ request, id, signal, enabled, report }) {
-  const { all } = await watch(request, '/lgtm.v1.ProjectService/WatchRepositories', {},
+  const { all } = await watch(request, watchRepositories, {},
     AbortSignal.any([signal, AbortSignal.timeout(10000)]));
   const folders = new Set();
   for (const repo of all.repositories ?? []) {
@@ -30,7 +31,7 @@ export async function checkLocalGit({ request, id, signal, enabled, report }) {
     if (signal.aborted || !enabled()) return;
     try {
       const check = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
-      if (!await call(request, 'GitService/GetGitStatus', { checkout: { folderId } }, check)) failed++;
+      if (!await call(request, getGitStatus, { checkout: { folderId } }, check)) failed++;
     } catch {
       if (signal.aborted) return;
       failed++;
@@ -58,7 +59,7 @@ export function startLocalChecks({ request, id, signal, enabled, online, power, 
       outstanding = true;
       let success = false;
       try {
-        success = await call(request, 'RunnerService/RecheckLocalAccounts', { id },
+        success = await call(request, recheckLocalAccounts, { id },
           AbortSignal.any([signal, AbortSignal.timeout(10000)]), key);
       } catch { /* Lost replies retry with the same request key. */ }
       outstanding = false;

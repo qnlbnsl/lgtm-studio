@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -27,15 +28,15 @@ func TestWriteEndResultImportScopeReady(t *testing.T) {
 
 func TestImportToolScopeAndResults(t *testing.T) {
 	t.Parallel()
-	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
-	team := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true})
-	worker := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, ImportWorker: true})
+	importing := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true}))
+	team := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true}))
+	worker := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, ImportWorker: true}))
 	for _, tool := range []string{"run_tests", "read_test_run"} {
 		if !slices.Contains(importing.names(), tool) || slices.Contains(team.names(), tool) || slices.Contains(worker.names(), tool) {
 			t.Fatalf("Only the import project lead can use %s", tool)
 		}
 	}
-	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
+	ordinary := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD}))
 	for _, tool := range []string{"write_end_result", "ask_owner", "start_worker", "run_tests"} {
 		if !slices.Contains(importing.names(), tool) {
 			t.Fatal(tool)
@@ -194,7 +195,7 @@ func TestImportLeadProductsChecklistLimit(t *testing.T) {
 		t.Fatal(req, refusal)
 	}
 	for _, importing := range []bool{true, false} {
-		scope := toolScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: importing}
+		scope := testScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: importing}.scope()
 		want := 8
 		if importing {
 			want = 32
@@ -212,9 +213,30 @@ func TestImportLeadProductsChecklistLimit(t *testing.T) {
 	}
 }
 
+// The team lead of an import asks the owner only to allow the reviewer of a review task.
+func TestImportTeamLeadAsksForAReviewer(t *testing.T) {
+	t.Parallel()
+	scope := testScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true, teamLead: true}.scope()
+	for _, tool := range scope.definitions() {
+		if tool["name"] != "ask_owner" {
+			continue
+		}
+		schema := tool["inputSchema"].(map[string]any)
+		properties := slices.Sorted(maps.Keys(schema["properties"].(map[string]any)))
+		if want := []string{"header", "question", "rationale", "references", "same_vendor_review", "task_id"}; !slices.Equal(properties, want) {
+			t.Fatalf("ask_owner offers %v, want %v.", properties, want)
+		}
+		if required := schema["required"].([]string); !slices.Equal(required, []string{"question", "task_id", "same_vendor_review"}) {
+			t.Fatalf("ask_owner requires %v.", required)
+		}
+		return
+	}
+	t.Fatal("The team lead of an import has no ask_owner.")
+}
+
 func TestImportTeamWorkerPolicy(t *testing.T) {
 	t.Parallel()
-	scope := toolScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true, teamLead: true}
+	scope := testScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true, teamLead: true}.scope()
 	for _, tool := range scope.definitions() {
 		if tool["name"] != "start_worker" {
 			continue
@@ -240,7 +262,7 @@ func TestImportTeamWorkerPolicy(t *testing.T) {
 func TestImportInventoryMoveOutput(t *testing.T) {
 	t.Parallel()
 	for _, importing := range []bool{true, false} {
-		scope := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: importing, TeamLead: true})
+		scope := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: importing, TeamLead: true}))
 		found := false
 		for _, def := range scope.definitions() {
 			if def["name"] != "move_sprint" {

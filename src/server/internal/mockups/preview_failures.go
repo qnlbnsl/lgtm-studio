@@ -28,7 +28,7 @@ func previewBlocked(failure *web.ImportPreviewFailure) *linkv1.CallToolResponse 
 
 // Gate the interface work before dispatch. Keep live diagnostic checks available
 // so the caller can demonstrate recovery without changing a saved revision.
-func checkImportPreview(ctx context.Context, q querier, c caller, role string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+func checkImportPreview(ctx context.Context, q querier, c caller, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	if c.kind != "import" {
 		return nil, nil
 	}
@@ -42,9 +42,6 @@ func checkImportPreview(ctx context.Context, q querier, c caller, role string, r
 		}
 	default:
 		return nil, nil
-	}
-	if role != "lead" && role != "team_lead" {
-		return toolRefusal(errDesignRole)
 	}
 	failure, err := previews.AssignmentFailure(ctx, q, c.projectID, c.agent)
 	if err != nil || failure == nil {

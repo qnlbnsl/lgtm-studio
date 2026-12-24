@@ -89,6 +89,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
            SELECT FROM agent_waiting_messages w
            WHERE w.agent_id = a.id AND w.start_id = a.start_id AND w.usage_held AND NOT w.dispatched
        ), a.model_selection, coalesce(a.chat_id,''),
+       EXISTS (SELECT FROM workflow_assignments w WHERE w.agent_id = a.id AND w.read_only),
        -- The last requested handoff and its state.
        coalesce(h.request_id, ''), ` + handoffState + `
 FROM (SELECT a.* FROM agents a WHERE NOT a.chat_retired AND NOT EXISTS (
@@ -205,6 +206,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var contextAt *time.Time
 	var writerFence int64
 	var dialogSince *time.Time
+	var readOnly bool
 	handoff := new(webv1.AgentHandoff)
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.RunnerId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
@@ -213,9 +215,12 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &handoff.RequestId, &handoff.State)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State)
 	if err != nil {
 		return nil, err
+	}
+	if readOnly {
+		agent.HighestLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	}
 	if handoff.RequestId != "" {
 		agent.Handoff = handoff

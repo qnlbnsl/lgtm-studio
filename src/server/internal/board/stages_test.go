@@ -3,19 +3,17 @@ package board
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 func (f *fixture) leadMove(sprintID, to string, usersCannotSee bool) error {
@@ -170,15 +168,8 @@ func TestStepsFollowTheSprintsCopy(t *testing.T) {
 
 	custom := proto.CloneOf(workflow.Shipped().Workflow)
 	workflow.Phase(custom, "build").Steps = "Build it the owner's way.\n"
-	body, err := protojson.Marshal(custom)
-	if err != nil {
-		t.Fatal(err)
-	}
-	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, workflow.ServerFile), body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f.board = New(f.db, nil, workflow.NewService(f.db, workflow.New(folder, nil)))
+	workflowtest.Run(t, f.db, "p1", custom)
+	f.board = New(f.db, nil, workflow.NewService(f.db))
 	f.board.SetLeadMessages(func(_ context.Context, _ *store.Tx, _, leadID, text string) error {
 		f.told = append(f.told, leadID+": "+text)
 		return nil
@@ -216,8 +207,8 @@ func TestProjectMoves(t *testing.T) {
 		})
 		return err
 	}
-	if _, err := moveProject(builder1, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD) {
-		t.Errorf("A builder's move_project returned %v, want \"not a lead\".", err)
+	if _, err := moveProject(builder1, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD) {
+		t.Errorf("A builder's move_project returned %v, want \"not the project lead\".", err)
 	}
 	if _, err := moveProject(lead, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_BY_OWNER) {
 		t.Errorf("The lead's move out of 1 Define returned %v, want \"move by owner\".", err)

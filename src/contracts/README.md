@@ -52,7 +52,6 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `browser.proto` | `BrowserService` | Sharing one desktop browser tab with a running agent |
 | `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
-| `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
 | `architecture.proto` | `ArchitectureService` | The Architecture page of a repository: the estimate, the analysis job and its progress, the saved graphs, their boards, items, connections, search, paths, corrections, questions to the dedicated agent, and the exports |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
 | `requests.proto` | `RequestService` | The requests that agents wait on, their answers, standing rules, and the permission settings |
@@ -65,7 +64,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `checkouts.proto` | `FileService`, `GitService` | The files and the Git state of the checkouts of a project or a repository, and the labels of files |
 | `settings.proto` | `SettingsService` | The settings and the status of the service |
 | `terminals.proto` | `TerminalService` | The terminals that the owner opens on a machine |
-| `workflows.proto` | `WorkflowService` | The workflows of the build loop of the service and of each repository |
+| `workflows.proto` | `WorkflowService` | Agent profiles and workflows with their versions, and the runs of projects |
 | `notifications.proto` | `NotificationService` | The settings of notifications, their carrier, and the list of notifications |
 | `actions.proto` | `ActionService` | The action files of a checkout, their runs, and what the owner sees before a merge |
 | `mockups.proto` | `MockupService` | The mockups that a lead recorded and the design file of a repository |
@@ -213,7 +212,7 @@ Reports and source requests for the interrupted assignment cannot affect its rep
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.
 - Answer a website on another origin only when that origin is allowed, and allow credentials for it.
 - For a call in `lgtm.v1` that requires a session, return `unauthenticated` when the session is absent.
-- Serve the page of a codebase map as untrusted content. The page is an agent's output.
+- Serve the page of a mockup as untrusted content. The page is an agent's output.
 - Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product.
 
 ## Not here yet
@@ -464,3 +463,11 @@ Field 81 of the tool calls is `save_handoff`, which answers a requested handoff.
 `AgentService.RequestHandoff` asks an agent for one, and field 49 of `Agent` tells whether its last turn saved it.
 A turn that was cancelled, refused or signed out never looks like a saved handoff.
 In every deployment mode, a server or a runner of revision 6 is refused before work starts, and a website of revision 2 names the difference instead of connecting.
+
+On 2026-12-24, agent profiles and workflows became versioned data, as [docs/workflows.md](../../docs/workflows.md) describes.
+Field 100 of `StartAgent` names the exact Studio tools of a start, and the runner offers no other.
+Fields 100 and 101 of the tool calls are `return_result` and `decide_step`.
+Field 100 of `StartWorkerRequest` names a place of the workflow, and fields 100 and 101 of its result report a start that waits.
+`CreateProjectRequest.without_repository` makes a project whose files live in a private folder on its machine.
+A response never carries the identifier of that folder, so the test settings take a project instead.
+The rules are the same in every deployment mode.

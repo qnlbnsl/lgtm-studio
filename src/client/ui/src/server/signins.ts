@@ -326,7 +326,7 @@ export async function replaceSignInSecret(scope: SessionScope, signInId: string,
 }
 
 /** The fields of a sign-in that the owner changes. An empty model clears it. */
-export interface SignInPatch { name?: string; enabled?: boolean; position?: number; defaultModelId?: string }
+export interface SignInPatch { name?: string; enabled?: boolean; position?: number }
 export async function updateSignIn(scope: SessionScope, signInId: string, patch: SignInPatch): Promise<SignIn | undefined> {
   const reply = await keyed(scope, JSON.stringify(['update', signInId, patch]), (options) =>
     scope.clients.signIns.updateSignIn({ signInId, ...patch }, options));

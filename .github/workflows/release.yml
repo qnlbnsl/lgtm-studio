@@ -68,10 +68,14 @@ jobs:
       - name: Build the interface that the desktop carries
         shell: bash scripts/ci-shell.sh {0}
         run: bash src/client/packaging/interface.sh "$RUNNER_TEMP/payload/web"
+      - name: Install the contract's runtime for the desktop tests
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/lgtm-pnpm" pnpm@12.16.1
+          "$RUNNER_TEMP/lgtm-pnpm/bin/pnpm" --filter @lgtm/api install --prod --frozen-lockfile --ignore-scripts
       - name: Test native desktop startup with the bundled interface
         shell: bash scripts/ci-shell.sh {0}
         run: |
-          STUDIO_TEST_WEB="$RUNNER_TEMP/payload/web" node --test src/client/electron/{native,hosting,settings,tray,work,sites,desktop,stopping,updates,loopback}.test.mjs
+          STUDIO_TEST_WEB="$RUNNER_TEMP/payload/web" node --test src/client/electron/{native,hosting,settings,tray,work,sites,desktop,stopping,updates,loopback,calls,contract}.test.mjs
       - name: Cross-compile desktop programs and seal the shared resources
         id: bundle
         shell: bash scripts/ci-shell.sh {0}

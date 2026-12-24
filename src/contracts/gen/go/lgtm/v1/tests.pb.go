@@ -555,7 +555,7 @@ func (TestDefinitionSource) EnumDescriptor() ([]byte, []int) {
 // WatchTestRunsRequest names a repository and, optionally, a project.
 type WatchTestRunsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The repository.
+	// The repository. Empty for a project without a repository, which project_id names.
 	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// The project. Absent for every run of the repository.
 	ProjectId     *string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
@@ -1974,6 +1974,8 @@ type TestBellEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The repository.
 	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The project, for a project without a repository. repository_id is then empty.
+	ProjectId string `protobuf:"bytes,100,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The entry. Exactly one is present.
 	//
 	// Types that are valid to be assigned to Entry:
@@ -2018,6 +2020,13 @@ func (*TestBellEntry) Descriptor() ([]byte, []int) {
 func (x *TestBellEntry) GetRepositoryId() string {
 	if x != nil {
 		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *TestBellEntry) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
 	}
 	return ""
 }
@@ -2262,7 +2271,9 @@ func (*StopTestRunResponse) Descriptor() ([]byte, []int) {
 type GetTestSettingsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The repository.
-	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The project, for a project without a repository. repository_id is then empty.
+	ProjectId     string `protobuf:"bytes,100,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2300,6 +2311,13 @@ func (*GetTestSettingsRequest) Descriptor() ([]byte, []int) {
 func (x *GetTestSettingsRequest) GetRepositoryId() string {
 	if x != nil {
 		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *GetTestSettingsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
 	}
 	return ""
 }
@@ -2823,7 +2841,9 @@ type SetTestBudgetsRequest struct {
 	// The repository.
 	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// The budgets.
-	Budget        *TestBudget `protobuf:"bytes,2,opt,name=budget,proto3" json:"budget,omitempty"`
+	Budget *TestBudget `protobuf:"bytes,2,opt,name=budget,proto3" json:"budget,omitempty"`
+	// The project, for a project without a repository. repository_id is then empty.
+	ProjectId     string `protobuf:"bytes,100,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2872,6 +2892,13 @@ func (x *SetTestBudgetsRequest) GetBudget() *TestBudget {
 	return nil
 }
 
+func (x *SetTestBudgetsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
 // SetTestBudgetsResponse is the empty receipt of new budgets.
 type SetTestBudgetsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2915,7 +2942,9 @@ type GetTestTrendRequest struct {
 	// The repository.
 	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// The suite's key.
-	SuiteKey      string `protobuf:"bytes,2,opt,name=suite_key,json=suiteKey,proto3" json:"suite_key,omitempty"`
+	SuiteKey string `protobuf:"bytes,2,opt,name=suite_key,json=suiteKey,proto3" json:"suite_key,omitempty"`
+	// The project, for a project without a repository. repository_id is then empty.
+	ProjectId     string `protobuf:"bytes,100,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2960,6 +2989,13 @@ func (x *GetTestTrendRequest) GetRepositoryId() string {
 func (x *GetTestTrendRequest) GetSuiteKey() string {
 	if x != nil {
 		return x.SuiteKey
+	}
+	return ""
+}
+
+func (x *GetTestTrendRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
 	}
 	return ""
 }
@@ -3219,9 +3255,11 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"E\n" +
 	"\x11TestBellEntryList\x120\n" +
-	"\aentries\x18\x01 \x03(\v2\x16.lgtm.v1.TestBellEntryR\aentries\"\xa5\x01\n" +
+	"\aentries\x18\x01 \x03(\v2\x16.lgtm.v1.TestBellEntryR\aentries\"\xc4\x01\n" +
 	"\rTestBellEntry\x12#\n" +
-	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x123\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18d \x01(\tR\tprojectId\x123\n" +
 	"\bproposal\x18\x02 \x01(\v2\x15.lgtm.v1.TestProposalH\x00R\bproposal\x121\n" +
 	"\n" +
 	"failed_run\x18\x03 \x01(\v2\x10.lgtm.v1.TestRunH\x00R\tfailedRunB\a\n" +
@@ -3236,9 +3274,11 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\x03run\x18\x01 \x01(\v2\x10.lgtm.v1.TestRunR\x03run\"+\n" +
 	"\x12StopTestRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x15\n" +
-	"\x13StopTestRunResponse\"=\n" +
+	"\x13StopTestRunResponse\"\\\n" +
 	"\x16GetTestSettingsRequest\x12#\n" +
-	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\xb3\x03\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18d \x01(\tR\tprojectId\"\xb3\x03\n" +
 	"\x17GetTestSettingsResponse\x12#\n" +
 	"\n" +
 	"definition\x18\x01 \x01(\tH\x00R\n" +
@@ -3286,14 +3326,18 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12\x18\n" +
 	"\aapprove\x18\x02 \x01(\bR\aapproveJ\x04\b\x03\x10\x04\"\x1c\n" +
-	"\x1aDecideTestProposalResponse\"i\n" +
+	"\x1aDecideTestProposalResponse\"\x88\x01\n" +
 	"\x15SetTestBudgetsRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12+\n" +
-	"\x06budget\x18\x02 \x01(\v2\x13.lgtm.v1.TestBudgetR\x06budget\"\x18\n" +
-	"\x16SetTestBudgetsResponse\"W\n" +
+	"\x06budget\x18\x02 \x01(\v2\x13.lgtm.v1.TestBudgetR\x06budget\x12\x1d\n" +
+	"\n" +
+	"project_id\x18d \x01(\tR\tprojectId\"\x18\n" +
+	"\x16SetTestBudgetsResponse\"v\n" +
 	"\x13GetTestTrendRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1b\n" +
-	"\tsuite_key\x18\x02 \x01(\tR\bsuiteKey\"G\n" +
+	"\tsuite_key\x18\x02 \x01(\tR\bsuiteKey\x12\x1d\n" +
+	"\n" +
+	"project_id\x18d \x01(\tR\tprojectId\"G\n" +
 	"\x14GetTestTrendResponse\x12/\n" +
 	"\x06points\x18\x01 \x03(\v2\x17.lgtm.v1.TestTrendPointR\x06points\"\xeb\x01\n" +
 	"\x0eTestTrendPoint\x12\x15\n" +

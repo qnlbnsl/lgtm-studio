@@ -137,7 +137,7 @@ fi
   assert.equal(await readFile(join(dir, 'steps'), 'utf8'), 'start\n'.repeat(6) + 'enroll\n');
 });
 
-test('desktop reuses the pinned editor and refuses a corrupted release download', async t => {
+test('desktop reuses the pinned editor for its own inputs alone and refuses a corrupted release download', async t => {
   const root = await mkdtemp(join(tmpdir(), 'studio image reuse '));
   const here = fileURLToPath(new URL('.', import.meta.url));
   const previousPath = process.env.PATH;
@@ -168,7 +168,23 @@ case "$*" in
   *'--no-build --wait '*) exit 1 ;;
 esac
 `, { mode: 0o700 });
+  // The inputs of the editor come from this fixture, not from the checkout: the ones that the
+  // pinned image was built from, or other ones.
+  const pinned = (await readFile(join(here, 'source-images.sh'), 'utf8')).match(/editor_key == ([0-9a-f]{40})/)[1];
+  const git = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: { ...process.env, PATH: previousPath } }).trim();
+  await writeFile(join(root, 'git'), `#!/bin/sh
+case "$1" in
+  ls-tree) cat '${root}/inputs' ;;
+  status) ;;
+  hash-object) read -r inputs; cat > /dev/null; if [ "$inputs" = pinned ]; then echo ${pinned}; else echo ${'0'.repeat(40)}; fi ;;
+  *) exec '${git}' "$@" ;;
+esac
+`, { mode: 0o700 });
   const start = () => startSingleNode(here, root, new AbortController().signal, () => {});
+  await writeFile(join(root, 'inputs'), 'changed\n');
+  await assert.rejects(start, /waiting for the local services/);
+  assert.match(await readFile(join(root, 'stack/built'), 'utf8'), /--progress plain build server editor\n$/);
+  await writeFile(join(root, 'inputs'), 'pinned\n');
   await assert.rejects(start, /waiting for the local services/);
   assert.match(await readFile(join(root, 'stack/built'), 'utf8'), /--progress plain build server\n$/);
   await writeFile(join(root, 'stack/missing'), '');

@@ -384,13 +384,9 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 	if msg.Name != nil && !validName(msg.GetName()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidName)
 	}
-	if msg.DefaultModelId != nil && msg.GetDefaultModelId() != "" && !validModel(msg.GetDefaultModelId()) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidModel)
-	}
 	id := msg.GetSignInId()
 	write := receipt(key, lgtmv1connect.SignInServiceUpdateSignInProcedure, id,
-		optionalText(msg.Name), optionalText(boolText(msg.Enabled)), optionalText(uintText(msg.Position)),
-		optionalText(msg.DefaultModelId))
+		optionalText(msg.Name), optionalText(boolText(msg.Enabled)), optionalText(uintText(msg.Position)))
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		current, err := readRecord(ctx, tx, id)
 		if err != nil {
@@ -431,16 +427,6 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 				if _, err := tx.Exec(ctx, `UPDATE sign_in_machines SET preferred = false WHERE sign_in_id = $1`, id); err != nil {
 					return nil, err
 				}
-			}
-		}
-		if msg.DefaultModelId != nil {
-			var model *string
-			if msg.GetDefaultModelId() != "" {
-				value := msg.GetDefaultModelId()
-				model = &value
-			}
-			if _, err := tx.Exec(ctx, `UPDATE sign_ins SET default_model_id = $2 WHERE id = $1`, id, model); err != nil {
-				return nil, err
 			}
 		}
 		if msg.Position != nil {

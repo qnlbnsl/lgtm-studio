@@ -7,16 +7,16 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-func TestInteractiveDefaultsKeepModelAndEffort(t *testing.T) {
+func TestInteractiveDefaultIsKept(t *testing.T) {
 	t.Parallel()
 	settings, err := checkSettings(&webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{
-		Harness: "claude", RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE, ModelId: new("fixture-model"), EffortId: new("high"),
+		Harness: "claude", RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE,
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	row := settings.GetHarnesses()[0]
-	if row.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE || row.GetModelId() != "fixture-model" || row.GetEffortId() != "high" {
+	if row.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE {
 		t.Fatalf("Claude default = %v, %v", settings, err)
 	}
 }

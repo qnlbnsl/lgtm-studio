@@ -275,9 +275,6 @@ func callerLead(ctx context.Context, tx *store.Tx, callerID, sprintID string) (b
 	if err != nil {
 		return caller, err
 	}
-	if !caller.IsLead() {
-		return caller, errNotLead
-	}
 	return caller, board.CheckTeamSprint(ctx, tx, callerID, sprintID)
 }
 
@@ -651,9 +648,6 @@ func (r *Reviews) CloseRound(ctx context.Context, tx *store.Tx, callerID string,
 	caller, err := board.ReadAgent(ctx, tx, callerID)
 	if err != nil {
 		return nil, err
-	}
-	if !caller.IsLead() {
-		return nil, errNotLead
 	}
 	if !found || s.ProjectID != caller.ProjectID {
 		return nil, errSeriesUnknown

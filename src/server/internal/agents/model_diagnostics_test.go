@@ -1,8 +1,9 @@
 package agents
 
 import (
-	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"testing"
+
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 func TestWorkerDiagnosticsCoverEveryRejection(t *testing.T) {

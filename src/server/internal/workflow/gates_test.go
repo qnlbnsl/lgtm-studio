@@ -188,7 +188,7 @@ func TestStepsMessage(t *testing.T) {
 
 func TestImportStepsDescribeCurrentDeliveryAndBaseline(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile("repository-import.json")
+	data, err := os.ReadFile("shipped/repository-import.json")
 	if err != nil {
 		t.Fatal(err)
 	}

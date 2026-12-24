@@ -1795,27 +1795,21 @@ function ServerStallWatch(props: ScreenProps) {
     </div>
   </div>;
 }
-// Workflow on a server: the order of the overrides, "Check again", and the defaults of new projects, which are the
-// settings of the service's override. A change clones the shipped workflow as the service's override when none exists.
-function ServerWorkflowDefaults({ s }: ScreenProps) {
-  const [folder, setFolder] = useState('');
-  const [folderDraft, setFolderDraft] = useState<string | null>(null);
-  const [entries, setEntries] = useState<wf.WorkflowEntry[] | null>(null);
+// Workflow on a server: the defaults of new projects, which are the settings of the owner's version of the build loop.
+// A change saves the next version of it, from the shipped one when the owner has none.
+const buildLoop = (scope: wf.DefinitionScope): wf.Ref => ({ kind: wf.DefinitionKind.WORKFLOW, scope, repositoryId: '', id: 'build-loop' });
+function ServerWorkflowDefaults({}: ScreenProps) {
   const [base, setBase] = useState<{ version: number; workflow: wf.Workflow } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [checked, setChecked] = useState<'loading' | { at: number; same: boolean } | null>(null);
   const [scope] = useState(server.captureSession);
-  const mark = (list: wf.WorkflowEntry[]) => list.map((e) => `${e.scope}:${e.repositoryId ?? ''}:${e.version}`).join(',');
   const load = async () => {
-    const { entries: list, folder: activeFolder } = await wf.listWorkflowSettings();
-    const own = list.find((e) => e.scope === wf.WorkflowScope.SERVICE);
-    const r = await wf.readWorkflow(own ? { scope: wf.WorkflowScope.SERVICE, folder: activeFolder } : { scope: wf.WorkflowScope.SHIPPED });
-    if (!scope?.isCurrent()) return list;
-    setEntries(list); setFolder(activeFolder); setBase({ version: own ? r.version : 0, workflow: r.workflow! }); setError('');
-    return list;
+    const { entries } = await wf.listDefinitions();
+    const own = entries.some((e) => e.ref!.kind === wf.DefinitionKind.WORKFLOW && e.ref!.scope === wf.DefinitionScope.GLOBAL && e.ref!.id === 'build-loop' && e.current);
+    const r = await wf.readDefinition(buildLoop(own ? wf.DefinitionScope.GLOBAL : wf.DefinitionScope.SHIPPED));
+    if (!scope?.isCurrent() || r.value.case !== 'workflow') return;
+    setBase({ version: own ? r.version : 0, workflow: r.value.value }); setError('');
   };
   useEffect(() => { load().catch((e) => { if (scope?.isCurrent()) setError(wf.failure(e)); }); }, []);
-  const service = entries?.find((e) => e.scope === wf.WorkflowScope.SERVICE);
   const values = base ? wf.settingsOf(base.workflow) : undefined;
   const change = async (edit: (n: NonNullable<typeof values>) => void) => {
     if (!base || busy) return;
@@ -1823,61 +1817,15 @@ function ServerWorkflowDefaults({ s }: ScreenProps) {
     next.settings = wf.settingsOf(next);
     edit(next.settings);
     setBusy(true);
-    try { await wf.saveWorkflow({ scope: wf.WorkflowScope.SERVICE, folder }, base.version, next); await load(); markSaved(); }
+    try { await wf.saveDefinition(buildLoop(wf.DefinitionScope.GLOBAL), base.version, { case: 'workflow', value: next }); await load(); markSaved(); }
     catch (e) { act.toast(wf.failure(e), 'error'); await load().catch(() => {}); }
     finally { if (scope?.isCurrent()) setBusy(false); }
   };
-  const checkAgain = async () => {
-    if (busy || checked === 'loading') return;
-    const before = entries ? mark(entries) : '';
-    const next = folderDraft?.trim() ?? folder;
-    const changed = next !== folder;
-    setChecked('loading');
-    try {
-      if (changed) {
-        await wf.setWorkflowFolder(next, folder);
-        if (scope?.isCurrent()) setFolderDraft(null);
-      }
-      const list = await load();
-      if (scope?.isCurrent()) {
-        setChecked({ at: Date.now(), same: !changed && mark(list) === before });
-        if (changed) markSaved();
-      }
-    } catch (e) { if (scope?.isCurrent()) { setChecked(null); setError(wf.failure(e)); } }
-  };
-  const disabled = !values || busy || checked === 'loading';
-  return <div class="svc-rows" aria-busy={!entries || busy}>
+  const disabled = !values || busy;
+  return <div class="svc-rows" aria-busy={!base || busy}>
     {error && <p class="error-text" role="alert" style="margin:0">{error}</p>}
-    <Row label={tx('service.workflow_settings.workflow')} hint={tx('service.workflow_settings.lgtm_studio_ships_one_workflow_override')}>
-      <span class="row"><a class="link" href={href('/workflows')} style="font-weight:var(--weight-medium)">{tx('service.workflow_settings.build_loop')}</a><span class="badge outline">{tx('service.workflow_settings.default')}</span></span>
-    </Row>
-    <Row label={tx('service.workflow_settings.your_overrides')} id="wf-path" hint={tx('service.workflow_settings.files_here_replace_the_default_workflow')} top>
-      <form class="row" onSubmit={(e) => { e.preventDefault(); void checkAgain(); }}>
-        <input id="wf-path" class="input mono grow" value={folderDraft ?? folder} spellcheck={false} disabled={disabled}
-          onInput={(e) => setFolderDraft(e.currentTarget.value)} />
-        <button type="submit" class="btn" disabled={busy || checked === 'loading'} aria-busy={checked === 'loading'}>
-          {checked === 'loading' ? tx('service.workflow_settings.checking') : tx('service.workflow_settings.check_again')}
-        </button>
-      </form>
-      <ul class="svc-lines" aria-label={tx('service.workflow_settings.your_overrides')}>
-        <li>
-          <Icon name={service ? 'circle-check' : 'circle'} size={14} class={service ? 'success-text' : 'faint'} />
-          <span class="mono">build-loop.json</span>
-          <span class="muted">{!entries ? '' : service ? tx('workflows.workflows.version', { version: service.version }) : tx('service.workflow_settings.not_found_the_default_is_used')}</span>
-        </li>
-      </ul>
-      {checked && checked !== 'loading' && <span class="svc-hint" role="status">{checked.same ? tx('service.workflow_settings.checked_at_clock_nothing_changed', { clock: clock(checked.at) }) : tx('settings.workflow.checked_at', { clock: clock(checked.at) })}</span>}
-    </Row>
-    <Row label={tx('service.workflow_settings.one_repository')} hint={tx('service.workflow_settings.a_lgtm_folder_in_a_repository')} top>
-      <ul class="svc-lines" aria-label={tx('service.workflow_settings.one_repository')}>
-        {s.repos.map((r) => { const own = entries?.find((e) => e.scope === wf.WorkflowScope.REPOSITORY && e.repositoryId === r.id);
-          return <li key={r.id}>
-            <Icon name="folder-git-2" size={14} class="faint" />
-            <a class="link mono" href={href('/r/' + r.id)}>{r.name}</a>
-            {own ? <><span class="mono">.lgtm/build-loop.json</span><span class="muted">{tx('workflows.workflows.version', { version: own.version })}</span></>
-              : <span class="muted">{entries ? tx('service.workflow_settings.no_lgtm_folder') : ''}</span>}
-          </li>; })}
-      </ul>
+    <Row label={tx('service.workflow_settings.workflow')}>
+      <span class="row"><a class="link" href={href('/workflows')} style="font-weight:var(--weight-medium)">{base?.workflow.name ?? tx('service.workflow_settings.build_loop')}</a><span class="badge outline">{tx('service.workflow_settings.default')}</span></span>
     </Row>
     <Row label={tx('service.workflow_settings.write_tests_first')} hint={tx('service.workflow_settings.new_projects_start_with_tests_on')}>
       <Switch on={values?.testsFirst} label={tx('service.workflow_settings.write_tests_first')} disabled={disabled} onChange={(v) => void change((n) => { n.testsFirst = v; })} />
@@ -2431,7 +2379,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           {interactive ? lead?.permission : <span class="col" style="gap:4px">
             <select id="ps-lead-level" class="select" value={value} disabled={!lead || pending} onChange={(e) => { const mode = e.currentTarget.value; e.currentTarget.value = value; void change(mode); }}>
               {!value && <option value="" disabled />}
-              {permissionModesOf(menus?.levels).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+              {permissionModesOf(menus?.levels, record?.highestLevel).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
             </select>
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
           </span>}
@@ -2834,6 +2782,22 @@ export function ServerProjectGeneral({ s, project: p, code }: { s: State; projec
  * Project Settings → Workflow of a project on a server: review and merging. A value that the project does not set shows
  * the effective workflow's value, and a change stores the project's own value.
  */
+// The workflow of a project. The server refuses another one while an agent of the project works.
+function ProjectWorkflow({ project: p }: { project: Project }) {
+  const [scope] = useState(server.captureSession);
+  const { run } = wf.useRun(scope, p.id);
+  const [entries, setEntries] = useState<wf.DefinitionEntry[]>([]), [busy, setBusy] = useState(false);
+  useEffect(() => { wf.listDefinitions().then((r) => { if (scope?.isCurrent()) setEntries(r.entries); }, () => {}); }, []);
+  const id = run?.workflow?.id ?? '';
+  const choose = async (next: string) => {
+    setBusy(true);
+    try { await wf.chooseWorkflow({ projectId: p.id }, next); markSaved(); } catch (e) { if (scope?.isCurrent()) act.toast(wf.failure(e), 'error'); } finally { if (scope?.isCurrent()) setBusy(false); }
+  };
+  if (!run || p.kind === 'import') return <span>{run?.workflowName}</span>;
+  const list = wf.workflowsFor(entries, p.repo);
+  return <select class="input" aria-label={tx('workflows.run.choose')} value={id} disabled={busy} onChange={(e) => { const next = e.currentTarget.value; e.currentTarget.value = id; void choose(next); }}>
+    {!list.some((x) => x.ref!.id === id) && <option value={id}>{run.workflowName}</option>}{list.map((x) => <option key={x.ref!.id} value={x.ref!.id}>{x.name || x.ref!.id}</option>)}</select>;
+}
 export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; project: Project }) {
   const Row = ProjectSettingRow;
   const record = settings.projectSettings(p.id);
@@ -2853,7 +2817,7 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
   const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <WorkflowStepper value={value} min={lo} max={hi} label={less} less={less} more={more} disabled={busy} unit={unit} onChange={(v) => save((n) => set(n, v))} />;
   return <div class="page svc-project" aria-busy={busy}>
     <dl class="ps-facts">
-      <div><dt>{tx('workflow.settings.workflow')}</dt><dd><a class="link" href={href('/workflows')}>{flow?.name || tx('workflow.settings.build_loop')}</a></dd></div>
+      <div><dt>{tx('workflow.settings.workflow')}</dt><dd>{wf.workflowsOffered() ? <ProjectWorkflow project={p} /> : flow?.name}</dd></div>
       <div><dt>{tx('workflow.settings.on')}</dt><dd class="mono truncate-start" title={p.branch}>{ltr(p.branch)}</dd></div>
     </dl>
     <Section title={tx('workflow.settings.review')}>

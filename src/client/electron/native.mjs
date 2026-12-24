@@ -14,6 +14,7 @@ import { checkContract } from './contract.mjs';
 import { localSessions } from './local-sessions.mjs';
 import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
+import { approveRunner, getServer, watchRunners } from './calls.mjs';
 
 // Pass the exact handle to the bundled runner. Reopening the path to check
 // its owner and grants would let a replacement file pass for the original.
@@ -195,7 +196,7 @@ async function enroll(settings, client, server, request, signal, worker, website
       token = settings.token ?? (await privateFile(settings.tokenFile, 4098, settings.resources)).toString().trim();
       let answer;
       try {
-        const reply = await website(new URL('/lgtm.v1.SessionService/GetServer', settings.url), {
+        const reply = await website(new URL(getServer, settings.url), {
           method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
           headers: { 'content-type': 'application/json', 'connect-protocol-version': '1' }, body: '{}',
         });
@@ -219,7 +220,7 @@ async function enroll(settings, client, server, request, signal, worker, website
   }
   // A crash after join, including one after the server committed approval, is retryable.
   if (server && existsSync(pending)) {
-    const response = await request('/lgtm.v1.RunnerService/ApproveRunner', {
+    const response = await request(approveRunner, {
       method: 'POST', signal, headers: { 'content-type': 'application/json', 'connect-protocol-version': '1',
         'Lgtm-Request-Key': 'desktop-local-' + saved.machineId },
       body: JSON.stringify({ id: saved.machineId, name: 'This computer', runsAgents: true, runsTests: true, runsPreviews: true }),
@@ -251,7 +252,7 @@ export async function enrolledMachine(runnerDir, resources) {
 
 async function waitForRunner(request, id, signal) {
   for (let attempt = 0; attempt < 120; attempt++) {
-    const { all } = await watch(request, '/lgtm.v1.RunnerService/WatchRunners', {}, signal);
+    const { all } = await watch(request, watchRunners, {}, signal);
     if (all.runners?.some(client => client.id === id && client.state === 'RUNNER_STATE_ONLINE')) return;
     await sleep(250, undefined, { signal });
   }

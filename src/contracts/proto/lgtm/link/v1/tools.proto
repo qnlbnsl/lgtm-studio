@@ -195,6 +195,10 @@ message CallToolRequest {
     FinishImportRequest finish_import = 80;
     // Save the handoff that the owner requested before the computer stops.
     SaveHandoffRequest save_handoff = 81;
+    // Returns the result of the caller's step. The caller's assignment names the step.
+    ReturnResultRequest return_result = 100;
+    // Accepts or refuses the results that the caller's step decides about.
+    DecideStepRequest decide_step = 101;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
@@ -335,6 +339,10 @@ message CallToolResponse {
     FinishImportResult finish_import = 80;
     // The handoff was saved.
     SaveHandoffResult save_handoff = 81;
+    // What happened to the step whose result was returned.
+    ReturnResultResult return_result = 100;
+    // What happened to the step that was decided.
+    DecideStepResult decide_step = 101;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -458,7 +466,8 @@ message StartWorkerRequest {
   string paired_assignment_id = 16;
   // The exact reviewed subject.
   string reviewed_subject_id = 17;
-  // The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+  // The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+  // named harness, model or effort.
   optional string user_model_grant_id = 18;
   // An explicit boundary that permits inspection and forbids code changes.
   bool read_only_boundary = 19;
@@ -466,6 +475,9 @@ message StartWorkerRequest {
   string discovery_part = 20;
   // Short name of the team when starting a team lead. A replacement inherits the existing name.
   string team_name = 21;
+  // The place of the workflow whose agent is started. Empty selects the one place of the role that
+  // the caller may start.
+  string agent = 100;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -492,6 +504,11 @@ message StartWorkerResult {
   bool same_vendor = 8;
   // The durable resolution committed with the assignment or start.
   lgtm.v1.ModelResolution model_resolution = 9;
+  // The waiting start, when no place is free. worker_id is then empty, and the server starts the
+  // worker by itself when a place is free.
+  string queued_start_id = 100;
+  // Why the start waits.
+  string queued_reason = 101;
 }
 
 // MessageWorkerRequest is retained for old receipts. New calls must use PostRequest.
@@ -698,7 +715,8 @@ enum WorkerRole {
   WORKER_ROLE_TEST_WRITER = 2;
   // The worker reviews.
   WORKER_ROLE_REVIEWER = 3;
-  // The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+  // The worker leads a team, with workers of its own. The workflow decides who starts it, and in a
+  // workflow with sprints it leads one sprint.
   WORKER_ROLE_TEAM_LEAD = 4;
   // A read-only worker that investigates a discovery assignment and reports findings.
   WORKER_ROLE_EXPLORER = 5;
@@ -864,6 +882,11 @@ enum ToolRefusalKind {
   // personal file, an allow that the lead's own level would not do without asking, or an allow
   // that a denying rule of the project matches. Issue 1904.
   TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
+  // The caller's assignment does not allow the call: its profile, its place in the workflow, or its
+  // run does not give the tool, the permission or the target.
+  TOOL_REFUSAL_KIND_NOT_ASSIGNED = 100;
+  // The caller's step is not at the attempt that the caller was given.
+  TOOL_REFUSAL_KIND_STEP_NOT_CURRENT = 101;
 }
 
 // PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
@@ -1279,6 +1302,13 @@ message FinishTaskRequest {
   // The tree of the checkout that the runner packed for the finish. The runner fills it, never the
   // agent. Stage 2, part 11.
   optional string tree_id = 10;
+  // The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+  // agent. It is the reviewed revision of a task that names no commit. Absent when the
+  // checkout holds uncommitted changes, or when the runner cannot read it.
+  optional string head_commit = 150;
+  // True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
+  // fills it, never the agent. False also when the runner cannot read the checkout.
+  bool uncommitted_changes = 151;
 }
 
 // FinishTaskResult is the task's new state.
@@ -1698,8 +1728,8 @@ message StartProjectRequest {
   optional string plan_goal_id = 8;
   // The lead area. Unspecified explicitly means none.
   lgtm.v1.ModelWorkArea work_area = 9;
-  // The one-start grant. This call cannot save persistent defaults.
-  optional string user_model_grant_id = 10;
+  reserved 10;
+  reserved "user_model_grant_id";
 }
 
 // StartProjectResult names the project and its lead.
@@ -2347,6 +2377,19 @@ message AskOwnerRequest {
   string import_choice = 12;
   // The exact option labels of active products. Never an owner answer.
   repeated string active_products = 13;
+  // True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
+  // review is the review task of task_id, or the submitted import deliverable of the team in
+  // reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
+  // user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
+  bool same_vendor_review = 150;
+  // The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+  string reviewed_subject_id = 151;
+  // The classification of a review without a task, as the lead gives it to start_worker.
+  lgtm.v1.ModelWorkArea work_area = 152;
+  // The complexity of that review.
+  WorkerComplexity complexity = 153;
+  // The capabilities that that review requires.
+  repeated lgtm.v1.ModelCapability required_capabilities = 154;
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
@@ -2719,3 +2762,29 @@ message SaveHandoffRequest {
 
 // SaveHandoffResult acknowledges the saved handoff.
 message SaveHandoffResult {}
+
+// ReturnResultRequest returns the result of the caller's step.
+message ReturnResultRequest {
+  // The result, at most 20,480 bytes. The next step receives it.
+  string result = 1;
+}
+
+// ReturnResultResult confirms the result.
+message ReturnResultResult {
+  // The step that the result was accepted for.
+  string step_id = 1;
+}
+
+// DecideStepRequest decides about the results of the steps before the caller's step.
+message DecideStepRequest {
+  // True to accept.
+  bool approved = 1;
+  // The reason, at most 4,096 bytes. Required for a refusal.
+  string reason = 2;
+}
+
+// DecideStepResult confirms the decision.
+message DecideStepResult {
+  // The step that was decided.
+  string step_id = 1;
+}

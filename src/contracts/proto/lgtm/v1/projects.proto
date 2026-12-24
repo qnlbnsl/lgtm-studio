@@ -10,6 +10,7 @@ import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
 import "lgtm/v1/model_defaults.proto";
+import "lgtm/v1/workflows.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -615,6 +616,24 @@ message Project {
   bool import_scope_ready = 28;
   // Only import projects have a status. Studio derives it from verified work.
   ImportStatus import_status = 29;
+  // True for a project that has no repository. Its agents work in a private folder that the machine
+  // keeps for the project, and repository_id names no repository that a list shows.
+  bool without_repository = 100;
+  // The identifier of the workflow of the project's newest run.
+  string workflow_id = 101;
+  // Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
+  // where the project is.
+  ProjectRun run = 102;
+}
+
+// ProjectRun says where a project is whose workflow has steps and no phases.
+message ProjectRun {
+  // The state of the run.
+  WorkflowRunState state = 1;
+  // The name of the step that the run is at. Empty after the run ended.
+  string step_name = 2;
+  // The state of that step.
+  WorkflowStepState step_state = 3;
 }
 
 // The lifecycle of an import project.
@@ -852,6 +871,12 @@ message CreateProjectRequest {
   // The owner selected an offline source and accepted stopping it on reconnect.
   string recover_disconnected_start_id = 18;
   reserved 19;
+  // The workflow of the project. Empty uses the repository's choice, and then the shipped build
+  // loop. A project without a repository must name one.
+  string workflow_id = 100;
+  // True for a project without a repository. repository_id, merge_target and plan_goal_id are then
+  // absent.
+  bool without_repository = 101;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

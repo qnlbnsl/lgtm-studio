@@ -243,15 +243,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if selection != nil {
-			// An account error cannot turn a local assignment into a hosted retry,
-			// even if the owner changed the model order after dispatch.
-			if selection.Requested.GetSelection().GetHarness() == "opencode" {
-				reason = "other"
-			} else {
-				retryResolution = selection.Requested.Id
-				if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
-					return err
-				}
+			retryResolution = selection.Requested.Id
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+				return err
 			}
 		}
 	}
@@ -520,6 +514,13 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	} else if renewing && !removedSignIn && !lead.final() && !startFailed && intent != nil {
 		return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
 	}
+	if startFailed && !removedSignIn && !lead.final() && intent == nil {
+		if replaced, err := renewalOvertaken(ctx, tx, agentID); err != nil {
+			return err
+		} else if replaced {
+			return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
+		}
+	}
 	if lead.final() {
 		_, err := tx.Exec(ctx, `
 UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision WHERE id = $1`, agentID)
@@ -628,6 +629,12 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	}
 	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
 		return err
+	}
+	if s.Workflows != nil {
+		// The run shows at its step that the agent ended.
+		if err := s.Workflows.AgentChanged(ctx, tx, agentID); err != nil {
+			return err
+		}
 	}
 	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: turn, State: state, FailureReason: reason})
 }

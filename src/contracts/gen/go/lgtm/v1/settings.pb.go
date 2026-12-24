@@ -207,7 +207,8 @@ type ServiceSettings struct {
 	PublicAddress string `protobuf:"bytes,3,opt,name=public_address,json=publicAddress,proto3" json:"public_address,omitempty"`
 	// Whose account pushes and opens pull requests.
 	GithubAs GithubAs `protobuf:"varint,4,opt,name=github_as,json=githubAs,proto3,enum=lgtm.v1.GithubAs" json:"github_as,omitempty"`
-	// The model that writes commit messages. Absent for none.
+	// The model that writes commit messages. Absent for none. The server fills it from the model
+	// defaults, and SetServiceSettings refuses another value.
 	GitMessages *GitMessagesModel `protobuf:"bytes,6,opt,name=git_messages,json=gitMessages,proto3,oneof" json:"git_messages,omitempty"`
 	// True when the owner may open terminals. From sprint C.
 	TerminalsEnabled bool `protobuf:"varint,7,opt,name=terminals_enabled,json=terminalsEnabled,proto3" json:"terminals_enabled,omitempty"`

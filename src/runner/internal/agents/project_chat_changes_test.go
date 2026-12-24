@@ -29,12 +29,12 @@ func TestProjectChatChanges(t *testing.T) {
 	r := &Runner{}
 	l := &lead{checkout: f.openLead(t)}
 	for _, other := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY} {
-		l.toolSet = other
+		l.toolScope = testScope{toolSet: other}.scope()
 		if r.beginProjectChatTurn(t.Context(), l) != nil {
 			t.Fatal("A different agent inspected the worktree for a chat.")
 		}
 	}
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT}.scope()
 	filter := OutputFilter{SafeKey: func(name string) bool { return !strings.Contains(name, "sensitive") }}
 	turn := r.beginProjectChatTurn(t.Context(), l)
 	write("dirty", "changed during this chat")
@@ -63,7 +63,7 @@ func TestProjectChatInteractiveTurnReport(t *testing.T) {
 	t.Parallel()
 	checkout := newWorktreeFixture(t)
 	f := newTranscriptReviewFixture(t)
-	f.l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT
+	f.l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT}.scope()
 	f.l.checkout = checkout.openLead(t)
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Update a file."`)
 	if err := os.WriteFile(filepath.Join(checkout.lead, "written.go"), []byte("test"), 0600); err != nil {

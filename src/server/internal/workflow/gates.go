@@ -168,7 +168,7 @@ func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
 		b.WriteString("\n\n" + name + " runs in " + count(len(blocks), "block", "blocks") + ", in this order.")
 	}
 	for i, block := range blocks {
-		fmt.Fprintf(&b, "\n\nBlock %d, %s, is done by %s.", i+1, block.GetName(), roleWords(block.GetRole()))
+		fmt.Fprintf(&b, "\n\nBlock %d, %s, is done by %s.", i+1, block.GetName(), placeWords(w, block.GetAgent()))
 		if steps := strings.TrimRight(block.GetSteps(), "\n"); steps != "" {
 			b.WriteString(" Its steps:\n" + steps)
 		} else {
@@ -220,21 +220,13 @@ func blockName(w *webv1.Workflow, id string) string {
 	return id
 }
 
-// roleWords names the agent of a block's role.
-func roleWords(role webv1.AgentRole) string {
-	switch role {
-	case webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD:
-		return "the project lead"
-	case webv1.AgentRole_AGENT_ROLE_TEAM_LEAD:
-		return "the team lead"
-	case webv1.AgentRole_AGENT_ROLE_BUILDER:
-		return "a builder"
-	case webv1.AgentRole_AGENT_ROLE_TEST_WRITER:
-		return "a test writer"
-	case webv1.AgentRole_AGENT_ROLE_REVIEWER:
-		return "a reviewer"
+// placeWords names the agent of a place for the lead that starts it. A kept copy from before
+// 2026-12-24 names no place.
+func placeWords(w *webv1.Workflow, id string) string {
+	if Place(w, id) == nil {
+		return "the lead"
 	}
-	return "the lead"
+	return "the agent " + id
 }
 
 func actorWords(by webv1.MoveActor) string {

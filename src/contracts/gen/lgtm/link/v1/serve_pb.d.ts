@@ -411,14 +411,6 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
     case: "httpExchange";
   } | {
     /**
-     * Read the facts of the codebase map. Sprint G.
-     *
-     * @generated from field: lgtm.link.v1.StatMap stat_map = 34;
-     */
-    value: StatMap;
-    case: "statMap";
-  } | {
-    /**
      * Resolve paths at a commit to their objects. Sprint H.
      *
      * @generated from field: lgtm.link.v1.ResolveObjects resolve_objects = 35;
@@ -775,14 +767,6 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
     case: "httpExchange";
   } | {
     /**
-     * The facts of the codebase map.
-     *
-     * @generated from field: lgtm.link.v1.MapStat stat_map = 34;
-     */
-    value: MapStat;
-    case: "statMap";
-  } | {
-    /**
      * The objects of the paths.
      *
      * @generated from field: lgtm.link.v1.ResolvedObjects resolve_objects = 35;
@@ -1044,6 +1028,13 @@ export declare type ListFolder = Message<"lgtm.link.v1.ListFolder"> & {
    * @generated from field: string path = 1;
    */
   path: string;
+
+  /**
+   * A full hexadecimal object name, to list the folder at a commit. Absent for the working tree.
+   *
+   * @generated from field: optional string commit = 100;
+   */
+  commit?: string | undefined;
 };
 
 /**
@@ -3300,109 +3291,6 @@ export declare type HttpHeader = Message<"lgtm.link.v1.HttpHeader"> & {
  * Use `create(HttpHeaderSchema)` to create a new message.
  */
 export declare const HttpHeaderSchema: GenMessage<HttpHeader>;
-
-/**
- * StatMap reads the facts of the codebase map. Sprint G.
- *
- * @generated from message lgtm.link.v1.StatMap
- */
-export declare type StatMap = Message<"lgtm.link.v1.StatMap"> & {
-};
-
-/**
- * Describes the message lgtm.link.v1.StatMap.
- * Use `create(StatMapSchema)` to create a new message.
- */
-export declare const StatMapSchema: GenMessage<StatMap>;
-
-/**
- * MapStat holds the facts of the codebase map. Sprint G.
- *
- * @generated from message lgtm.link.v1.MapStat
- */
-export declare type MapStat = Message<"lgtm.link.v1.MapStat"> & {
-  /**
-   * True when the map's page exists.
-   *
-   * @generated from field: bool exists = 1;
-   */
-  exists: boolean;
-
-  /**
-   * The size of the page in bytes.
-   *
-   * @generated from field: uint64 size = 2;
-   */
-  size: bigint;
-
-  /**
-   * The time the page last changed.
-   *
-   * @generated from field: google.protobuf.Timestamp modified_at = 3;
-   */
-  modifiedAt?: Timestamp | undefined;
-
-  /**
-   * The counts that the map records. Absent when it records none.
-   *
-   * @generated from field: optional lgtm.link.v1.MapCounts counts = 4;
-   */
-  counts?: MapCounts | undefined;
-};
-
-/**
- * Describes the message lgtm.link.v1.MapStat.
- * Use `create(MapStatSchema)` to create a new message.
- */
-export declare const MapStatSchema: GenMessage<MapStat>;
-
-/**
- * MapCounts holds the counts that the codebase map records. Sprint G.
- *
- * @generated from message lgtm.link.v1.MapCounts
- */
-export declare type MapCounts = Message<"lgtm.link.v1.MapCounts"> & {
-  /**
-   * The time the map was made.
-   *
-   * @generated from field: google.protobuf.Timestamp generated_at = 1;
-   */
-  generatedAt?: Timestamp | undefined;
-
-  /**
-   * The files of the map.
-   *
-   * @generated from field: optional uint32 files = 2;
-   */
-  files?: number | undefined;
-
-  /**
-   * The lines of the map.
-   *
-   * @generated from field: optional uint32 lines = 3;
-   */
-  lines?: number | undefined;
-
-  /**
-   * The parts of the map.
-   *
-   * @generated from field: optional uint32 parts = 4;
-   */
-  parts?: number | undefined;
-
-  /**
-   * The links of the map.
-   *
-   * @generated from field: optional uint32 links = 5;
-   */
-  links?: number | undefined;
-};
-
-/**
- * Describes the message lgtm.link.v1.MapCounts.
- * Use `create(MapCountsSchema)` to create a new message.
- */
-export declare const MapCountsSchema: GenMessage<MapCounts>;
 
 /**
  * ResolveObjects resolves paths at a commit to their objects. Sprint H.

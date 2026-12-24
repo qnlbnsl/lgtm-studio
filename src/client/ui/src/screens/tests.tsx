@@ -13,7 +13,7 @@ import type { Machine, Project, Repo, Route, State } from '../types';
 import { t as tx } from '../texts';
 import { captureSession, projectRecord, reason, setRunnerRoles, type RunnerRoles } from '../server/sync';
 import * as tests from '../server/tests';
-import type { GetTestRunResponse, GetTestSettingsResponse, TestLeg, TestResult, TestRun } from '../server/tests';
+import type { GetTestRunResponse, GetTestSettingsResponse, ListTestResultsResponse, TestLeg, TestResult, TestRun } from '../server/tests';
 import '../css/tests.css';
 
 const said = (e: unknown) => act.toast(reason(e), 'error');
@@ -232,8 +232,37 @@ function RunDetail({ s, run }: { s: State; run: TestRun }) {
       <Results label={tx('tests.runs.failed_tests')} rows={page.failed} output />
       <Results label={tx('tests.runs.over_budget')} rows={page.overBudget} budget />
       <Results label={tx('tests.runs.slowest_tests')} rows={page.slowest} ordered />
+      <AllResults run={run} />
     </div>}
   </section>;
+}
+
+/** Every result of a run that ended, one page at a time. The first page is read when the owner opens the section. */
+function AllResults({ run }: { run: TestRun }) {
+  // The tokens of the pages up to the shown one. The first page has the empty token.
+  const [tokens, setTokens] = useState<string[]>([]);
+  const [page, setPage] = useState<ListTestResultsResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const read = (next: string[]) => {
+    const scope = captureSession();
+    if (!scope?.isCurrent() || busy) return;
+    setBusy(true);
+    void tests.listTestResults(scope, run.id, next.at(-1)!).then((reply) => {
+      setPage(reply); setTokens(next); setError(''); setBusy(false);
+    }, (e) => { if (scope.isCurrent()) { setError(reason(e)); setBusy(false); } });
+  };
+  return <details class="ts-all" aria-busy={busy} onToggle={(e) => { if (e.currentTarget.open && !page) read(['']); }}>
+    <summary>{tx('tests.runs.all_results')}</summary>
+    {page && page.results.length === 0 && <p class="muted" data-empty>{tx('tests.runs.no_results')}</p>}
+    {page && <Results label={tx('tests.runs.all_results_page', { page: tokens.length })} rows={page.results} output budget />}
+    {error && <p class="row" role="alert"><span class="error-text">{error}</span>
+      {!page && <button type="button" class="btn sm" disabled={busy} onClick={() => read([''])}>{tx('tests.runs.retry')}</button>}</p>}
+    {page && (tokens.length > 1 || page.nextPageToken) && <nav class="row" aria-label={tx('tests.runs.pages')}>
+      <button type="button" class="btn sm" disabled={busy || tokens.length < 2} onClick={() => read(tokens.slice(0, -1))}>{tx('tests.runs.previous')}</button>
+      <button type="button" class="btn sm" disabled={busy || !page.nextPageToken} onClick={() => read([...tokens, page.nextPageToken])}>{tx('tests.runs.next')}</button>
+    </nav>}
+  </details>;
 }
 
 function LegDetail({ s, leg }: { s: State; leg: TestLeg }) {
@@ -594,18 +623,19 @@ export function useTestBellEntries(s: State): TestBellEntries {
   const entries: TestBellEntries['entries'] = [];
   let proposals = 0; let failed = 0;
   for (const row of rows) {
-    const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? tx('tests.bell.a_repository');
+    const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? s.projects.find((p) => p.id === row.projectId)?.name ?? tx('tests.bell.a_repository');
+    const testsPage = row.repositoryId ? `/r/${row.repositoryId}/tests` : `/p/${row.projectId}/actions`;
     const { entry } = row;
     if (entry.case === 'proposal') {
       proposals++;
       const seen = entry.value.seenAt ? timestampMs(entry.value.seenAt) : 0;
       entries.push({ id: 'test-proposal:' + entry.value.id, label: tx('tests.bell.proposal', { repo }),
-        hint: seen ? tx('workflow.run_detail.ago', { ago: ago(seen, now) }) : '', onSelect: () => go(`/r/${row.repositoryId}/tests`) });
+        hint: seen ? tx('workflow.run_detail.ago', { ago: ago(seen, now) }) : '', onSelect: () => go(testsPage) });
     } else if (entry.case === 'failedRun') {
       failed++;
       const run = entry.value;
       entries.push({ id: 'test-run:' + run.id, label: tx('tests.bell.failed_run', { outcome: tests.runWord(run.state), repo }),
-        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `/r/${row.repositoryId}/tests?run=${run.id}`) });
+        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `${testsPage}?run=${run.id}`) });
     }
   }
   return { entries, proposals, failed };

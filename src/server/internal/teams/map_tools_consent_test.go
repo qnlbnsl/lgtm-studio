@@ -17,6 +17,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -30,7 +32,7 @@ const (
 // Agents, Teams and Architecture parts.
 func mapConsentStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	parts := func() []store.Migrations {
-		return []store.Migrations{machines.Migrations(), projects.Migrations(), agents.Migrations(), teams.Migrations(), architecture.Migrations()}
+		return []store.Migrations{machines.Migrations(), projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), architecture.Migrations()}
 	}
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
@@ -117,7 +119,7 @@ VALUES ($1, 'work', $5, 'Lead', 'claude', 3, 'idle', false, 'start-1', $6, NULL,
 			var ok bool
 			if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 				var err error
-				ok, err = decision.MapToolsAtStart(ctx, tx, projectID, "builder")
+				ok, err = decision.MapToolsAtStart(ctx, tx, projectID)
 				return err
 			}); err != nil {
 				t.Fatal(err)

@@ -430,3 +430,5 @@ ON CONFLICT (machine_id, harness) DO UPDATE SET describe_command_id = EXCLUDED.d
 			account, accountID)
 	}
 }
+
+func (*heldLink) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error { return nil }

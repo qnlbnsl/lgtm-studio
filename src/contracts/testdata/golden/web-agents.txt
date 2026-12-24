@@ -59,6 +59,7 @@ message lgtm.v1.Agent
   42 assignment_sprint_id string optional
   48 context_target lgtm.v1.ContextTarget
   49 handoff lgtm.v1.AgentHandoff
+  100 highest_level lgtm.v1.PermissionLevel
   reserved 32-32
   reserved 33-33
   reserved control
@@ -138,11 +139,12 @@ message lgtm.v1.ThreadItem
   14 post_id string optional
   15 attachments lgtm.v1.Attachment repeated
   16 phase_steps lgtm.v1.PhaseSteps
-  17 model_override_grant lgtm.v1.ModelOverrideGrant
   18 model_resolution lgtm.v1.ModelResolution
   19 continuation_validation lgtm.v1.ModelContinuationValidation
   20 answered_request_id string optional
   21 turn_opened_at google.protobuf.Timestamp
+  reserved 17-17
+  reserved model_override_grant
 message lgtm.v1.PhaseSteps
   1 phase_name string
   2 text string
@@ -198,6 +200,7 @@ enum lgtm.v1.ThreadNoteKind
   29 THREAD_NOTE_KIND_SETUP_RENEWED
   30 THREAD_NOTE_KIND_SIGN_IN_REMOVED
   31 THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES
+  150 THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED
 message lgtm.v1.WatchHarnessChoicesRequest
 message lgtm.v1.WatchHarnessChoicesResponse
   1 all lgtm.v1.HarnessChoiceList oneof=change
@@ -364,13 +367,6 @@ enum lgtm.v1.InteractiveSupport
   2 INTERACTIVE_SUPPORT_HARNESS_UNPROVEN
   3 INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED
   4 INTERACTIVE_SUPPORT_NO_MACHINE
-rpc lgtm.v1.AgentService.CreateModelProjectIntent lgtm.v1.CreateModelProjectIntentRequest lgtm.v1.CreateModelProjectIntentResponse
-message lgtm.v1.CreateModelProjectIntentRequest
-  1 repository_id string
-  2 goal string
-  3 work_area lgtm.v1.ModelWorkArea
-message lgtm.v1.CreateModelProjectIntentResponse
-  1 intent_id string
 rpc lgtm.v1.AgentService.RequestHandoff lgtm.v1.RequestHandoffRequest lgtm.v1.RequestHandoffResponse
 message lgtm.v1.AgentHandoff
   1 request_id string
@@ -397,5 +393,4 @@ connect AgentServiceSetAgentLevelProcedure /lgtm.v1.AgentService/SetAgentLevel
 connect AgentServiceSetAgentChoicesProcedure /lgtm.v1.AgentService/SetAgentChoices
 connect AgentServiceCompactAgentProcedure /lgtm.v1.AgentService/CompactAgent
 connect AgentServiceChangeAgentRunModeProcedure /lgtm.v1.AgentService/ChangeAgentRunMode
-connect AgentServiceCreateModelProjectIntentProcedure /lgtm.v1.AgentService/CreateModelProjectIntent
 connect AgentServiceRequestHandoffProcedure /lgtm.v1.AgentService/RequestHandoff
