@@ -14,6 +14,15 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
+// waitWork waits until the server has the agent's first tool call. Studio refuses the report of an
+// agent whose work it has not seen.
+func (f *lifecycleFixture) waitWork(t *testing.T, agentID string) {
+	t.Helper()
+	waitFor(t, sprintSixWait, "the agent's work", func() bool {
+		return scalar[int](t, f.db, "SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='tools'", agentID) > 0
+	})
+}
+
 // The closing reports, with the real server and the real runner. A lead stops a finished worker, and
 // the worker's session closes only after its report or a recorded reason.
 func TestClosingReports(t *testing.T) {
@@ -81,9 +90,7 @@ func TestClosingReports(t *testing.T) {
 			worker := f.worker(t, lead)
 			workerStart, _ := f.startAgentOf(t, worker.GetId())
 			if test.name == "FiledEarly" {
-				waitFor(t, sprintSixWait, "the worker's edit", func() bool {
-					return scalar[int](t, f.db, "SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='tools'", worker.GetId()) > 0
-				})
+				f.waitWork(t, worker.GetId())
 				f.release(t, workerStart, "file")
 			}
 			f.log.wait(t, sprintSixWait, "the worker to finish its task", worker.GetId(), sprintFiveIdle)

@@ -30,6 +30,8 @@ func TestAppliedChangeReachesTheNextRun(t *testing.T) {
 		switch n {
 		case 0:
 			config.Turns = [][]sprintSevenAction{{
+				{sprintSixAction: sprintSixAction{Tool: &sprintSixTool{ID: "edit-1", Kind: "edit", Title: "Edit a file", Path: "a.txt", Status: "completed"}}},
+				sevenWait("file"),
 				sevenCall(sprintSevenCall{Tool: "submit_session_report", Result: "report",
 					Arguments: map[string]any{"outcome": "The tests failed twice.", "improvement": suggestion, "category": "rule"}}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "second", ArgumentsFile: "second-arguments"}),
@@ -42,6 +44,8 @@ func TestAppliedChangeReachesTheNextRun(t *testing.T) {
 		return config
 	}
 	lead, leadStart, _ := f.createLead(t, "applied change goal")
+	f.waitWork(t, lead)
+	f.release(t, leadStart, "file")
 	if record := f.record(t, leadStart, "report"); !record.succeeded() {
 		t.Fatalf("The report was refused: %s", record.text())
 	}
