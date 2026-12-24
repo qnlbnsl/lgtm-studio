@@ -35,8 +35,12 @@ func TestModelToolsDoNotAdvertiseAgentOverrides(t *testing.T) {
 				t.Fatalf("%s advertises agent-selected %s", d["name"], field)
 			}
 		}
-		if fields["work_area"] == nil || fields["user_model_grant_id"] == nil {
-			t.Fatalf("%s omits governed classification or authority", d["name"])
+		if fields["work_area"] == nil {
+			t.Fatalf("%s omits the governed classification", d["name"])
+		}
+		// The owner's grant allows one reviewer of the author's vendor, so only a worker's start takes it.
+		if (fields["user_model_grant_id"] != nil) != (d["name"] == "start_worker") {
+			t.Fatalf("%s names the owner's grant wrongly", d["name"])
 		}
 	}
 }
