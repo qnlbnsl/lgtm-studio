@@ -290,7 +290,8 @@ func testGovernedRestartQueue(t *testing.T, f interactiveActionsFixture, lead re
 			t.Errorf("Item %d has delivery %q, want %q.", item, got, want)
 		}
 	}
-	if storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id=$1", lead.agent) != 0 {
-		t.Fatal("The restart left a carried or retired message in the queue.")
+	if !storetest.Scalar[bool](t, f.observer, "SELECT count(*) = 1 AND bool_and(item=$2 AND opening=$3) FROM agent_waiting_messages WHERE agent_id=$1",
+		lead.agent, owner.Item, start.GetOpeningTurn()) {
+		t.Fatal("The queue must hold only the carried message until the start has it.")
 	}
 }

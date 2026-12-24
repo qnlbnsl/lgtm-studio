@@ -54,9 +54,12 @@ func TestResumeAfterANewTokenKeepsTheOwnersMessage(t *testing.T) {
 	for _, item := range f.thread(t, lead) {
 		if item.GetText() == message && item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER {
 			shown++
+			if item.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
+				t.Errorf("The thread shows the owner's message as %v, want that it began the turn.", item.GetDelivery())
+			}
 		}
 	}
-	if shown != 2 {
-		t.Fatalf("The thread shows the owner's message %d times, want once for each start.", shown)
+	if shown != 1 {
+		t.Fatalf("The thread shows the owner's message %d times, want once.", shown)
 	}
 }

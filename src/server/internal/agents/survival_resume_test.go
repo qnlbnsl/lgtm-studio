@@ -97,13 +97,16 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND 
     AND text = $3 AND origin = 'lgtm_studio' AND start_id = $4)`, lead.agent, opening, restartMessage, resumedLead.start) {
 			t.Error("The resumed turn does not open with the fixed message of a restart from LGTM Studio.")
 		}
-		if f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
-			"SELECT coalesce(delivery, 'sent') FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "sent" {
-			t.Error("The carried message still waits or was marked as not delivered.")
+		if !f.messageWaits(t, lead, item) {
+			t.Error("The carried message left the queue before the start had it.")
 		}
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.ApplyAgentStarted(ctx, tx, f.connected, resumedLead.started(newRun))
 		})
+		if f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
+			"SELECT delivery FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "steered" {
+			t.Error("The start had the carried message, and the message still waits.")
+		}
 		record := f.record(t, lead.agent)
 		if record.GetState() != webv1.AgentState_AGENT_STATE_WORKING || record.LostAt != nil || f.resumeMark(t, lead) != "" ||
 			!storetest.Scalar[bool](t, f.observer, "SELECT active_turn = $2 FROM agents WHERE id = $1", lead.agent, opening) {

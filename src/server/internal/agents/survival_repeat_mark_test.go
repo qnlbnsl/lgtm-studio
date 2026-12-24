@@ -28,14 +28,14 @@ func TestCarriedMessagesMarkPossibleRepeats(t *testing.T) {
 		_, err := queueUsageMessage(ctx, tx, actionLead{agentID: lead.agent, startID: &lead.start}, ownerMessage, held)
 		return err
 	})
-	var carried, resent []carriedMessage
+	var carried []openingMessage
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		carried, resent, err = readCarriedMessages(ctx, tx, lead.agent, len(restartMessage))
+		carried, err = releaseWaitingRows(ctx, tx, lead.agent, false)
 		return err
 	})
-	if len(carried) != 2 || len(resent) != 0 {
-		t.Fatalf("The resume carries %d messages and resends %d, want two carried.", len(carried), len(resent))
+	if len(carried) != 2 || carried[0].Alone || carried[1].Alone {
+		t.Fatalf("The resume carries %+v, want two messages that can share the opening.", carried)
 	}
 	if got, want := carried[0].Text, repeatLine+"\n"+survivalWaitingMessage; got != want {
 		t.Errorf("The message whose Steer was queued is carried as %q, want %q.", got, want)
@@ -58,15 +58,16 @@ func TestCarriedMessagesKeepAttachmentsForPrompt(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		carried, resent, err := readCarriedMessages(ctx, tx, lead.agent, len(restartMessage))
+		plan, err := readOpeningPlan(ctx, tx, lead.agent, lead.start, "", false, resumeRequest{automatic: true})
 		if err != nil {
 			return err
 		}
-		if len(carried) != 1 || carried[0].Item != first || len(resent) != 0 {
-			t.Error("Only the text before the attachment belongs in the restart goal.")
-		}
-		if err = settleCarriedMessages(ctx, tx, lead.machine, lead.agent, carried, resent); err != nil {
+		goal, err := plan.compose(restartMessage, func(goal string) (string, error) { return goal, nil })
+		if err != nil {
 			return err
+		}
+		if plan.carried != 1 || plan.messages[0].Item != first || goal != restartMessage+"\n\n"+repeatLine+"\n"+survivalWaitingMessage {
+			t.Error("Only the text before the attachment belongs in the restart goal.")
 		}
 		var queued int
 		if err = tx.QueryRow(ctx, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1 AND item IN ($2,$3) AND NOT dispatched", lead.agent, file, last).Scan(&queued); err != nil {

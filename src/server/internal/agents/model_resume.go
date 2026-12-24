@@ -143,6 +143,8 @@ type waitingRetirement struct {
 	// Only direct owner messages and answers can follow this start into recovery.
 	// Even an owner-authored post needs its original wake binding.
 	keepOwnerStart string
+	// An answer belongs to its conversation, so a new one does not take it.
+	newSession bool
 }
 
 func (s *Service) retireWaitingMessages(ctx context.Context, tx *store.Tx, agent string, retire waitingRetirement) error {
@@ -151,11 +153,12 @@ SELECT w.item, w.start_id FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 AND CASE
     WHEN $4 <> '' AND w.start_id = $4 AND t.start_id = $4
-        AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL THEN false
+        AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL
+        AND (t.answered_request_id IS NULL OR NOT $5) THEN false
     WHEN t.answered_request_id IS NOT NULL THEN $2
     ELSE $3
 END
-ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerStart)
+ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerStart, retire.newSession)
 	if err != nil {
 		return err
 	}

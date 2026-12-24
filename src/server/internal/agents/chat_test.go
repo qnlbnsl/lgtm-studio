@@ -508,7 +508,7 @@ func testGovernedChatResume(t *testing.T, managed bool) {
 		if _, err = f.resume(t, id, "Try again."); err != nil {
 			t.Fatal(err)
 		}
-		if retry := f.lastStart(t); retry.GetResumeSessionId() != "scripted-session" || retry.GetSignInId() != account || retry.GetModelId() != model || retry.Goal != "Try again." {
+		if retry := f.lastStart(t); retry.GetResumeSessionId() != "scripted-session" || retry.GetSignInId() != account || retry.GetModelId() != model || retry.Goal != "Continue.\n\nTry again." {
 			t.Fatal("the original chat must remain resumable after a refused retry")
 		}
 	}

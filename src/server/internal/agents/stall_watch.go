@@ -230,7 +230,7 @@ func recentRestarts(at string) string {
 }
 
 func crashCandidates(at string, enabled bool) string {
-	condition := `EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id)`
+	condition := `a.run_id IS NOT NULL AND EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id)`
 	if enabled {
 		condition += " OR " + recentCrash(at)
 	}
@@ -242,15 +242,7 @@ func crashCandidates(at string, enabled bool) string {
 // governed restart on a saved session can rebind individually dispatched
 // messages. The watch rechecks the budget and the assignment before resuming.
 func (s *Service) keepCrashMessages(ctx context.Context, tx *store.Tx, agentID string, beforeStart bool) (bool, error) {
-	// A prompt sent directly to an idle agent has no queue row. Count its
-	// first send, excluding opening goals, terminal input and settled items.
-	if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
-SELECT a.id, t.number, a.start_id, true, 1 FROM agents a
-JOIN thread_items t ON t.agent_id = a.id AND t.number = a.active_turn AND t.start_id = a.start_id
-WHERE a.id = $1 AND t.number <> a.start_turn AND t.turn = t.number AND t.terminal_turn_id IS NULL
-    AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL AND t.delivery = 'sent'
-ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
+	if err := keepUnreadPrompt(ctx, tx, agentID); err != nil {
 		return false, err
 	}
 	if s.commands == nil {

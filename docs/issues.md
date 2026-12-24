@@ -668,11 +668,11 @@ Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 2).
 A lead that opens a fresh session hears its goal, the steps of its project's current phase and the owner's message in one input.
 `validMessageText` in `src/server/internal/agents/resume.go` refuses that input when it exceeds 32,768 bytes, and nothing is cut.
 A goal that fit beside the steps of 1 Define can fail beside the longer steps of a later phase, and the steps come from the kept workflow, so an edit of the override does not help.
-An owner's message can also push an opening that fit over the limit.
-A manual Resume then leaves the lead ended and shows "The goal or message is invalid.", which names neither the steps nor the limit.
+Since 2026-12-24, an owner's message that does not fit beside them is delivered on its own after the opening turn.
+Without room for the goal and the steps, a manual Resume leaves the lead ended and shows "The goal or message is invalid.", which names neither the steps nor the limit.
 By the reviewer's reading, an automatic resume clears its retry mark and keeps the earlier failure reason.
 The builder of issue 1894 listed the same point.
-What must hold: the room for the goal and the steps is reserved when a goal is accepted and when a phase is entered, a message that does not fit is delivered after the start, and the refusal names its cause.
+What must hold: the room for the goal and the steps is reserved when a goal is accepted and when a phase is entered, and the refusal names its cause.
 Where: `resumeFolder` and `validMessageText` in `src/server/internal/agents/resume.go`; `OpeningSteps` in `src/server/internal/board/stages.go`; `src/frontend/src/server/agent-actions.ts`; `src/frontend/src/server/agent-copy.ts`.
 It does not block the move.
 
@@ -1126,17 +1126,6 @@ What must hold: code compares and addresses by identifiers, and catalog texts ar
 Where: `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/design.tsx`.
 It does not block the move.
 
-## 2007. A carried message that an automatic resume queues again as a notice starts a fresh budget of three sends
-
-Found on 2026-12-05 by the second review of the delivery receipt. State: open.
-The server sends a message to an interactive agent at most three times, and it counts the sends in the column `sends` of `agent_waiting_messages`.
-An automatic resume carries a waiting message in the opening goal, or, when the message does not fit beside the restart message, queues it again as a notice in `agent_waiting_notices`.
-That table has no count of sends, and the notice later becomes a new message whose waiting row starts with no send counted.
-A message that went out twice before the client died can therefore go out up to five times.
-What must hold: the budget of three sends holds for a message that an automatic resume queues again as a notice.
-Where: `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `deliverNotice` in `src/server/internal/agents/sweep.go`; `src/server/internal/agents/steer.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
 ## 2008. A delivery whose receipt expired leaves its paste in the program's editor
 
 Found on 2026-12-05 by the second review of the delivery receipt. State: open.
@@ -1262,18 +1251,6 @@ A `WriteTerminal` call that never answers therefore holds the check at that step
 The timer of an attachment's first frame can also run up to one extra window of 10 seconds past the outer polling deadline.
 What must hold: the unary terminal calls of the paired checks use the ordinary bounded client or a short context deadline of their own.
 Where: `wholeModeStreaming` in `src/linktest/interactive_whole_mode_test.go`; `restCPage.write` and `restCPage.connect` in `src/linktest/stage_two_rest_c_terminals_test.go`.
-It does not block the move.
-
-## 2021. Messages carried into the opening goal of an automatic resume keep the delivery "sent"
-
-Found on 2026-12-05 by the second review of item X6 of the interactive parity design. State: open.
-An automatic resume can join older messages into one opening goal, and it removes their waiting rows.
-The receipt of the new start names only the opening item.
-The carried messages therefore keep the delivery `sent`, also when the program answers the joined input.
-This is older than the receipt work of item X6.
-The website shows no delivery today, so the owner does not see the difference.
-What must hold: a carried message that the opening goal delivered gets a final delivery when the opening item's receipt arrives, or the contract says that `sent` also covers a carried message.
-Where: the assembly of the goal and `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `ApplyMessageDelivered` in `src/server/internal/agents/steer.go`; `MessageDelivery` in `src/contracts/proto/lgtm/v1/agents.proto`.
 It does not block the move.
 
 ## 2022. A change of level does not reach an interactive agent, and a lowering stops it
@@ -3369,19 +3346,7 @@ The line is true, because it says "may", but it is avoidable.
 A message whose account ran out of usage at the end of its turn also counts as never sent, although its Steer may have been handed over.
 What must hold: the resume decides the line from the command's own evidence of handoff and delivery, and it keeps that evidence when the command settles before the resume.
 A check restarts the machine before the first handoff and expects the whole message without the line.
-Where: `readCarriedMessages` in `src/server/internal/agents/resume.go`, `deliverWorkingMessage` in `src/server/internal/agents/steer.go`, and the handoff flag of the outbox in `src/server/internal/link/outbox_send.go`.
-It does not block the move.
-
-## 1917. A message to an idle agent is missing from the recovery after a restart
-
-Found on 2026-12-04 by the review of issue 194. State: open.
-A message to an idle agent opens a turn at once, and it writes a Prompt but no waiting message.
-The automatic resume after a restart reads only the waiting messages.
-When the machine restarts after the Prompt may have arrived and before any report of delivery or of a turn, the resume therefore does not carry the message.
-The owner's message is then lost without a note.
-This gap is older than issue 194, and it is wider than the line of a possible repeat.
-What must hold: the Prompt of an idle agent is tracked as a message that waits until the server has a report of its delivery or of its turn, and the resume carries it with the line that the evidence of issue 1916 decides.
-Where: `promptIdleAgent` in `src/server/internal/agents/steer.go`, `readCarriedMessages` in `src/server/internal/agents/resume.go`, and the turn's start in `src/client/internal/runner/turn.go`.
+Where: `releaseWaitingRows` in `src/server/internal/agents/resume_messages.go`, `deliverWorkingMessage` in `src/server/internal/agents/steer.go`, and the handoff flag of the outbox in `src/server/internal/link/outbox_send.go`.
 It does not block the move.
 
 ## 1935. Nothing proves that `CLAUDE.local.md` and `AGENTS.md` stay unread in the Agent Client Protocol mode
