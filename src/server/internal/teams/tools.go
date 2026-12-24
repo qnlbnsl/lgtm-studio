@@ -387,7 +387,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		// A worker started on a task of the board receives the task's brief as its first message,
 		// and a team lead the brief of its sprint.
-		task, err := p.startTask(ctx, tx, leadID, request)
+		task, err := p.startTask(ctx, tx, leadID, caller.HasSprints(), request)
 		if err != nil {
 			return nil, err
 		}
@@ -1177,13 +1177,15 @@ const maxFirstMessageBytes = 32_768
 // for a task of the board, the brief that the server composes, followed by the lead's words when it
 // wrote any. The Board refuses a task that the role cannot take or that is not ready, before the
 // worker exists. A role that is not a worker's role is left to StartWorker's refusal.
-func (p *Part) startTask(ctx context.Context, tx *store.Tx, leadID string, request *linkv1.StartWorkerRequest) (string, error) {
+func (p *Part) startTask(ctx context.Context, tx *store.Tx, leadID string, sprints bool, request *linkv1.StartWorkerRequest) (string, error) {
 	teamLead := request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD
 	switch {
 	case request.GetTeamName() != "" && (!teamLead || len(request.GetTeamName()) > 128 || strings.ContainsAny(request.GetTeamName(), "\r\n\x00")):
 		return "", &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Use team_name only for a team lead. Supply a single line of at most 128 bytes."}
 	case teamLead && request.TaskId != nil:
 		return "", errTeamTask
+	case teamLead && !sprints && request.SprintId == nil:
+		return request.GetTask(), nil
 	case teamLead != (request.SprintId != nil):
 		return "", errTeamSprint
 	case request.TaskId == nil && !teamLead:

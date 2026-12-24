@@ -60,9 +60,12 @@ var errNotRunnerWorktree = errors.New("The folder at this path is not a worktree
 // observed in the source, which the start reports.
 func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason, error) {
 	target := request.GetFolderTarget()
-	source, err := projectPath(ctx, workspace, request.GetResolvedPath())
+	source, err := projectPath(ctx, workspace, request.GetResolvedPath(), true)
 	if err != nil {
-		return nil, startupReason(err), nil
+		if ctx.Err() != nil {
+			return nil, startupReason(ctx.Err()), nil
+		}
+		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, err
 	}
 	lead, reason, err := folders.OpenAttached(ctx, source, target)
 	if lead != nil && target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE && !runnerWorktree(workspace, lead.Path) {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/sessionbackup"
@@ -78,6 +79,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				KeepCheckout: start.KeepCheckout,
 				// The folder in which the start runs (issues 1718 and 2033).
 				FolderTarget: foldertarget.Copy(start.GetFolderTarget()),
+				Tools:        slices.Clone(start.Tools),
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
@@ -349,7 +351,19 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		(start.AccountId == nil || usageAccountID.MatchString(*start.AccountId)) &&
 		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId) &&
 		(len(start.FilesSha256) == 0 || len(start.FilesSha256) == sha256.Size) &&
-		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles) && validStartWriter(start)
+		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles) && validStartWriter(start) && validStartTools(start.Tools)
+}
+
+// validStartTools accepts the names of Studio's tools, each one once.
+func validStartTools(tools []string) bool {
+	seen := map[string]bool{}
+	for _, tool := range tools {
+		if _, known := agentactions.Of(tool); !known || seen[tool] {
+			return false
+		}
+		seen[tool] = true
+	}
+	return true
 }
 
 // Recovery always refers to the starting agent's own saved worktree.

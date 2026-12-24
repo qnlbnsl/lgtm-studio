@@ -48,9 +48,9 @@ func recoverCheckout(ctx context.Context, workspace string, g *linkv1.CheckoutRe
 		!validWorktreeBranch(ctx, git, g.Branch) || len(g.RepositoryTarget.GetRootCommits()) == 0 {
 		return false, errRepairIdentity
 	}
-	source, err := projectPath(ctx, workspace, g.RepositoryPath)
+	source, err := projectPath(ctx, workspace, g.RepositoryPath, false)
 	if err != nil {
-		return false, errRepairIdentity
+		return false, err
 	}
 	repo, _, err := folders.OpenAttached(ctx, source, folders.OnlyAttached(g.RepositoryTarget))
 	if err != nil || repo == nil {

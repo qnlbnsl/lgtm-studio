@@ -420,6 +420,10 @@ func (a *Assignment) Has(permission string) bool {
 	return a != nil && slices.Contains(a.Profile.GetPermissions(), permission)
 }
 
+// HasSprints reports whether the caller's workflow plans its work in phases, which have sprints. A
+// workflow of steps has none, so an agent there leads others without a sprint.
+func (a *Assignment) HasSprints() bool { return a == nil || a.RunID == "" || len(a.run.workflow.GetPhases()) > 0 }
+
 // Starts reports whether the agent may start agents of a place.
 func (a *Assignment) Starts(place string) bool {
 	return a != nil && slices.Contains(a.place.GetStarts(), place)

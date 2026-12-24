@@ -46,9 +46,6 @@ func Equip(ctx context.Context, q RowsQuerier, start *linkv1.StartAgent, sprintI
 	return prompt, nil
 }
 
-// WritesNothing reports whether the profile of an agent lacks the permission to change files.
-func (a *Assignment) WritesNothing() bool { return !a.Has(agentactions.RepositoryWrite) }
-
 // OpeningStep returns the message of the step that an agent works on, or nil.
 func OpeningStep(ctx context.Context, q RowsQuerier, agentID string) (*webv1.PhaseSteps, error) {
 	a, err := ReadAssignment(ctx, q, agentID)
