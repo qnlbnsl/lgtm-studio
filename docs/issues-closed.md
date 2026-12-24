@@ -27283,3 +27283,14 @@ A keeper now also gets a new secret at once instead of within five seconds.
 The checks are `TestKeeperOpenEnds`, `TestKeeperEveryCutHidesANewSecret`, `TestKeeperSecretLearnedInsideAText`,
 `TestKeeperResendHidesTheRestOfASecret` and `TestKeeperHearsASecretBeforeItMasks`.
 Where: `keeper_pieces.go` and `keeper_resend.go` in `src/runner/internal/agents`, which came from issue 1876.
+
+## 2543. The menu that switches the lead scrolls out of view in a wide window
+
+Found on 2026-12-23 by `chosen-lead.spec.ts` once it ran on a full set of views. Closed on 2026-12-23.
+The conversation button at the left end of a project's row of views stays in place while the views scroll.
+The small menu beside it, which chooses the lead, scrolled away with the views at widths above 1100 pixels.
+At 390 pixels the menu also covered eight pixels of the button.
+The menu now stays beside the button at every width, and its place follows the padding of the row and the width of the button.
+Agents of a separate Studio wrote this repair and its tests, and another agent of that Studio reviewed it.
+The checks are `project-view-row.spec.ts` and `chosen-lead.spec.ts`.
+Where: `TalkPick` in `src/client/ui/src/screens/mission.tsx`.

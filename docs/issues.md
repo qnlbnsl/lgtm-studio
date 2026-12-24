@@ -6346,16 +6346,6 @@ What must hold: the check passes, and a pull request runs it.
 Where: `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/website.yml`.
 It does not block the move.
 
-## 2543. The menu that switches the lead scrolls out of view in a wide window
-
-Found on 2026-12-23 by `chosen-lead.spec.ts` once it ran on a full set of views. State: open.
-The conversation button at the left end of a project's row of views stays in place while the views scroll.
-The small menu beside it, which chooses the lead, scrolls away with the views.
-At 1440 pixels the row of views is wider than its space, so the menu can leave the view.
-What must hold: the button and the menu stay in view together at every width.
-Where: `.tabrow .tab-pick` in `src/client/ui/src/css/mission.css`.
-It does not block the split of the client and the server.
-
 ## 2544. The desktop does not reach a server through a system proxy
 
 Found on 2026-12-23 by reading, while the findings of the earlier website download were checked. State: open.

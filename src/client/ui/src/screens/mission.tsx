@@ -388,19 +388,26 @@ export function TalkPick({ s, project, current }: { s: State; project: Project; 
   const lead = leadOf(s, project); const leads = agentsOfProject(s, project.id).filter((a) => a.role === 'team-lead');
   const [selection, setSelection] = useQuery('lead');
   const selected = leads.find((a) => a.id === selection);
-  const narrow = useMedia('(max-width: 1100px)');
   const picker = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (!narrow) return;
     const el = picker.current;
     const toggle = el?.previousElementSibling;
-    if (!el || !toggle) return;
-    const position = () => { el.style.left = toggle.getBoundingClientRect().width + 'px'; };
+    const row = el?.parentElement;
+    const button = el?.querySelector('.tab-pick');
+    if (!el || !toggle || !row || !button) return;
+    const position = () => {
+      // Sticky insets start inside the row's padding. The picker's negative
+      // button margin must also be included to keep its edge beside the toggle.
+      const padding = parseFloat(getComputedStyle(row).paddingLeft);
+      const margin = parseFloat(getComputedStyle(button).marginLeft);
+      el.style.left = toggle.getBoundingClientRect().right - row.getBoundingClientRect().left - row.clientLeft - padding - margin + 'px';
+    };
     position();
     const watch = new ResizeObserver(position);
     watch.observe(toggle);
+    watch.observe(row);
     return () => watch.disconnect();
-  }, [narrow, leads.length > 0]);
+  }, [leads.length > 0]);
 
   // Restore a bookmarked lead through the same panel state used by the two project layouts.
   const restored = useRef<string | undefined>(undefined);
@@ -427,7 +434,7 @@ export function TalkPick({ s, project, current }: { s: State; project: Project; 
     setSelection(id);
     showLead(s, id);
   };
-  return <span ref={picker} style={narrow ? { position: 'sticky', zIndex: 2, alignSelf: 'center', flex: 'none', background: 'var(--color-bg)' } : { display: 'contents' }}>
+  return <span ref={picker} style={{ position: 'sticky', zIndex: 2, alignSelf: 'center', flex: 'none', background: 'var(--color-bg)' }}>
     <Menu class="icon-btn tab-pick" align="start" width={250} label={tx('mission.talk_pick.switch_lead_current_agent_label', { agent_label: agentLabel(s, current, { withTeam: true }) })} trigger={<Icon name="chevron-down" size={14} />}
       items={[lead, ...leads].map((a) => ({ label: agentLabel(s, a, { withTeam: true }), icon: ROLES[a.role]?.icon, checked: a.id === current.id, onSelect: () => choose(a) }))} />
   </span>;

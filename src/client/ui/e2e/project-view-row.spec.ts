@@ -189,3 +189,110 @@ rowTest('a page outside a project names itself in the browser', async ({ page, s
     await expect(page, `The page at ${path} names itself.`).toHaveTitle(`${title} · LGTM Studio`);
   }
 });
+
+const pinnedControlsTest = studioTest(() => {
+  const fixture = workspace();
+  fixture.change(WorkService.method.watchTeams, 'console-threads', { name: 'Team with a Longer Name for Picker Width' });
+  fixture.change(AgentService.method.watchAgents, 'threads-lead', { name: 'Build lead with a Longer Name for Picker Width' });
+  return fixture;
+});
+pinnedControlsTest.use({ ignoreHTTPSErrors: true });
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const width of [1440, 390] as const) {
+    pinnedControlsTest(`conversation and lead picker stay pinned while views scroll at ${width}px in ${theme} mode`, async ({ page, studio }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(({ origin, selectedTheme }) => {
+        if (location.origin === origin) localStorage.setItem('lgtm-mock:theme', JSON.stringify(selectedTheme));
+      }, { origin: studio.origin, selectedTheme: theme });
+      // The center view has the real widget row that overflows at 1440px in the existing lead-switch regression.
+      await openStudio(page, studio, '/p/console/center');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const nav = page.getByRole('navigation', { name: 'Project views' });
+      const conversation = nav.locator('.tab-start');
+      const picker = nav.locator('.tab-pick');
+      const center = nav.getByRole('link', { name: 'Command center', exact: true });
+      await expect(center).toHaveAttribute('aria-current', 'page');
+      await expect(conversation).toBeVisible();
+      await expect(picker).toBeVisible();
+      await nav.evaluate((element) => { element.scrollLeft = 0; });
+      await expect.poll(() => nav.evaluate((element) => element.scrollLeft)).toBe(0);
+
+      const measure = async () => nav.evaluate((element) => {
+        const rect = (selector: string) => {
+          const { left, right, top, bottom, width, height } = element.querySelector(selector)!.getBoundingClientRect();
+          return { left, right, top, bottom, width, height };
+        };
+        const conversation = rect('.tab-start');
+        const picker = rect('.tab-pick');
+        const bounds = element.getBoundingClientRect();
+        return {
+          overflow: element.scrollWidth - element.clientWidth,
+          scrollLeft: element.scrollLeft,
+          bounds: { left: bounds.left, right: bounds.right },
+          conversation,
+          picker,
+          board: element.querySelector('a[aria-current="page"]')!.getBoundingClientRect().left,
+          hitConversation: Boolean(document.elementFromPoint((conversation.left + conversation.right) / 2, (conversation.top + conversation.bottom) / 2)?.closest('.tab-start')),
+          hitPicker: Boolean(document.elementFromPoint((picker.left + picker.right) / 2, (picker.top + picker.bottom) / 2)?.closest('.tab-pick')),
+        };
+      });
+      const initial = await measure();
+      expect(initial.overflow, `${theme} ${width}px initial geometry=${JSON.stringify(initial)}`).toBeGreaterThan(0);
+      expect(initial.scrollLeft, `${theme} ${width}px initial geometry=${JSON.stringify(initial)}`).toBe(0);
+      await nav.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+      const geometry = await measure();
+      const evidence = `${theme} ${width}px before=${JSON.stringify(initial)} after=${JSON.stringify(geometry)}`;
+      expect(geometry.scrollLeft, evidence).toBeGreaterThan(initial.scrollLeft);
+      expect(geometry.board, evidence).not.toBe(initial.board);
+      expect(Math.abs(geometry.conversation.left - initial.conversation.left), evidence).toBeLessThanOrEqual(1);
+      expect(geometry.conversation.left, evidence).toBeGreaterThanOrEqual(geometry.bounds.left);
+      expect(geometry.conversation.right, evidence).toBeLessThanOrEqual(geometry.bounds.right);
+      expect(geometry.picker.left, evidence).toBeGreaterThanOrEqual(geometry.bounds.left);
+      expect(geometry.picker.right, evidence).toBeLessThanOrEqual(geometry.bounds.right);
+      expect(geometry.picker.left - geometry.conversation.right, evidence).toBeGreaterThanOrEqual(0);
+      expect(geometry.picker.left - geometry.conversation.right, evidence).toBeLessThan(16);
+      expect(Math.abs((geometry.picker.top + geometry.picker.bottom) / 2 - (geometry.conversation.top + geometry.conversation.bottom) / 2), evidence).toBeLessThanOrEqual(1);
+      expect(geometry.hitConversation && geometry.hitPicker, evidence).toBe(true);
+
+      const pressed = await conversation.getAttribute('aria-pressed');
+      expect(pressed, evidence).toMatch(/^(true|false)$/);
+      await conversation.click();
+      await expect(conversation).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
+      await conversation.click();
+      await expect(conversation).toHaveAttribute('aria-pressed', pressed!);
+      await picker.click();
+      const longTeamLead = page.getByRole('menuitemradio', { name: /Build lead with a Longer Name for Picker Width.*Team with a Longer Name for Picker Width/i });
+      await expect(longTeamLead).toBeVisible();
+      await longTeamLead.click();
+      await expect(page).toHaveURL(/#\/p\/console\/center\?lead=threads-lead$/);
+      await expect(picker).toHaveAccessibleName(/Team with a Longer Name for Picker Width/i);
+
+      await expect.poll(async () => nav.evaluate((element) => {
+        const conversation = element.querySelector('.tab-start')!.getBoundingClientRect();
+        const picker = element.querySelector('.tab-pick')!.getBoundingClientRect();
+        const gap = picker.left - conversation.right;
+        return gap >= 0 && gap < 16 && Math.abs((picker.top + picker.bottom) / 2 - (conversation.top + conversation.bottom) / 2) <= 1;
+      }), 'The selected lead layout settles with the picker aligned to its conversation control.').toBe(true);
+      await nav.evaluate((element) => { element.scrollLeft = 0; });
+      await expect.poll(() => nav.evaluate((element) => element.scrollLeft)).toBe(0);
+      const selectedInitial = await measure();
+      await nav.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+      const selectedEnd = await measure();
+      const selectedEvidence = `${theme} ${width}px selected lead before=${JSON.stringify(selectedInitial)} after=${JSON.stringify(selectedEnd)}`;
+      expect(selectedEnd.scrollLeft, selectedEvidence).toBeGreaterThan(selectedInitial.scrollLeft);
+      expect(selectedEnd.board, selectedEvidence).not.toBe(selectedInitial.board);
+      expect(Math.abs(selectedEnd.conversation.left - selectedInitial.conversation.left), selectedEvidence).toBeLessThanOrEqual(1);
+      expect(selectedEnd.conversation.left, selectedEvidence).toBeGreaterThanOrEqual(selectedEnd.bounds.left);
+      expect(selectedEnd.conversation.right, selectedEvidence).toBeLessThanOrEqual(selectedEnd.bounds.right);
+      expect(selectedEnd.picker.left, selectedEvidence).toBeGreaterThanOrEqual(selectedEnd.bounds.left);
+      expect(selectedEnd.picker.right, selectedEvidence).toBeLessThanOrEqual(selectedEnd.bounds.right);
+      expect(selectedEnd.picker.left - selectedEnd.conversation.right, selectedEvidence).toBeGreaterThanOrEqual(0);
+      expect(selectedEnd.picker.left - selectedEnd.conversation.right, selectedEvidence).toBeLessThan(16);
+      expect(Math.abs((selectedEnd.picker.top + selectedEnd.picker.bottom) / 2 - (selectedEnd.conversation.top + selectedEnd.conversation.bottom) / 2), selectedEvidence).toBeLessThanOrEqual(1);
+      expect(selectedEnd.hitConversation && selectedEnd.hitPicker, selectedEvidence).toBe(true);
+      await nav.getByRole('link', { name: 'Git', exact: true }).click();
+      await expect(page).toHaveURL(/#\/p\/console\/git\?lead=threads-lead$/);
+    });
+  }
+}
