@@ -52,7 +52,7 @@ deploy/package-server.sh v1.2.3 "$(git rev-parse HEAD)" LGTM-Studio-server-linux
 ```
 
 The command builds the committed source tree and downloads the pinned dependencies.
-It saves five images and the matching setup guide.
+It saves six images, which include the review browser, and the matching setup guide.
 It never publishes a release.
 Run `deploy/test/package-server.sh` for an offline fixture check with the Compose parser.
 Verify the real archive on a clean host before publication.
@@ -564,9 +564,10 @@ runner connects. Update the stack first, and then the runner:
 1. Take a backup with `deploy/stack-service.sh backup`.
 2. Run `deploy/stack-service.sh update`. It also runs the runner's installer
    for a runner of this computer that joined this stack.
-3. Run `deploy/install-runner.sh` as the service user on every other computer
-   with such a runner. The installer keeps the state folder and restarts the
-   runner.
+3. Run `deploy/install-runner.sh --server ADDRESS` as the service user on every
+   other computer with such a runner, where `ADDRESS` is the address of this
+   server. Without `--server`, the installer expects the stack on the same
+   computer. The installer keeps the state folder and restarts the runner.
 4. Read the Machines page, and check that each machine is online again.
 
 #### Recover from an interrupted update

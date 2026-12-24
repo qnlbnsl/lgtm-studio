@@ -100,8 +100,8 @@ These are the intended pieces. Each one is tracked in more detail in
 
 LGTM Studio comes with one default workflow, the build loop.
 Its design is [docs/specs/2026-12-01-teams-tasks-build-loop-design.md](docs/specs/2026-12-01-teams-tasks-build-loop-design.md).
-Particular team shapes, such as which teams exist and what each role is told
-to do, are not part of LGTM Studio. They live elsewhere and are loaded into it.
+It ships the instructions of every role that this workflow uses, in
+[`src/server/internal/teams/roles/shipped`](src/server/internal/teams/roles/shipped).
 
 ## Run LGTM Studio
 
@@ -124,7 +124,7 @@ The [stack guide](deploy/README.md) describes every step.
 
 - The server, its web server, PostgreSQL and OpenBao run as one Docker Compose stack on Linux. The stack serves no page.
 - On Linux, `deploy/stack-service.sh install` installs the stack as a service of your user.
-- `deploy/install-runner.sh` installs the runner on each computer that runs agents, on Linux or macOS.
+- **Add runner** on the page Machines gives the command that installs the runner on another computer that runs agents, on Linux or macOS. `deploy/install-runner.sh` alone installs it on the computer of the stack.
 - You choose **Connect** in the desktop app, enter the address of the stack, and sign in with the password that the stack's settings file holds.
 - To use a browser instead, [host the interface on your own web server](deploy/README.md#host-the-interface-on-your-own-web-server). It is a static site, and a build with `VITE_LGTM_SERVER=/` calls the server at the address of the page.
 
@@ -170,7 +170,7 @@ LGTM_SERVER_BEHIND=http://127.0.0.1:8787 pnpm --filter @lgtm/ui dev
 
 ### Check a change
 
-- `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL.
+- `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL. It needs `LGTM_LINK_BASE`, the commit of the link's freeze. In a full clone, `git log -1 --format=%h -- src/contracts/testdata/link-frozen.json` prints it.
 - `pnpm --filter @lgtm/ui typecheck` checks the types of the interface.
 - `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the browser tests of the interface.
 - `pnpm check:private` refuses private details in tracked files.

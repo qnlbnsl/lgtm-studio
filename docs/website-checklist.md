@@ -21,6 +21,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 
 The lines were counted again on 2026-12-24, after the interface moved into the client.
 Seven lines were removed, because sample mode, its controls and the switch for the folded sidebar are gone.
+Two more lines were removed, because only the page Models sets the models of new agents.
 The older counts and their history are in Git.
 
 | Section | Ticked | Open |
@@ -28,7 +29,7 @@ The older counts and their history are in Git.
 | Signing in and connecting to the server | 8 | 0 |
 | Sidebar and navigation | 12 | 0 |
 | Machines | 19 | 0 |
-| Harnesses, subscriptions, and usage | 29 | 0 |
+| Harnesses, subscriptions, and usage | 27 | 0 |
 | Repositories | 11 | 0 |
 | Projects and the Define stage | 14 | 0 |
 | Conversation with an agent | 22 | 0 |
@@ -47,7 +48,7 @@ The older counts and their history are in Git.
 | Project and service settings | 48 | 0 |
 | Notifications | 7 | 0 |
 | First-run setup | 4 | 0 |
-| Total | 304 | 15 |
+| Total | 302 | 15 |
 
 ## Signing in and connecting to the server
 
@@ -64,7 +65,7 @@ The older counts and their history are in Git.
 - [x] See the connected server and the connection state as the machine watch runs or retries.
       Where: Navigation, Connection. When: real today.
 - [x] Receive live machine updates on a signed-in page opened over plain HTTP at the stack’s local-network address.
-      Where: Navigation, Connection, and Settings → Machines. When: real since 2026-12-06. The shared stream preserves the host of the request that started each watch. The paired check in `src/linktest/lan_http_test.go` covers the initial machine list and its online and offline updates at that address.
+      Where: Navigation, Connection, and Settings → Machines. When: real since 2026-12-06. The shared stream preserves the host of the request that started each watch. The paired check in `src/server/integration/link/lan_http_test.go` covers the initial machine list and its online and offline updates at that address.
 - [x] Mark the connection as restored from the connection menu.
       Where: Connection. When: Real since 2026-12-04. Reconnect now restores the connection after fresh authenticated snapshots arrive.
 
@@ -146,9 +147,7 @@ The older counts and their history are in Git.
       Where: Settings → Harnesses, Add harness. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B. The recipe is shown before the install. The output grows while it runs.
 - [x] Preview the import of the owner’s harness settings after installation and approve the filtered import or skip it.
       Where: Settings → Harnesses → Install on. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
-- [x] Set the starting harness, model, and effort for new project leads.
-      Where: Settings → Harnesses → Defaults for new project leads. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
-- [x] Set the run mode and default model and effort for a harness.
+- [x] Set the run mode for a harness.
       Where: Settings → Harnesses → Defaults for this harness. When: Real since 2026-12-04. Interactive mode is available for Claude Code on a machine that reports support for its keeper.
 - [x] Add an account with a name and login folder and see installation and sign-in instructions.
       Where: Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
@@ -167,8 +166,6 @@ The older counts and their history are in Git.
 - [x] Enable or disable an account for starting agents.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Choose the account preferred for new agents on its machine.
-      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
-- [x] Choose an account’s model for new agents.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Rename or remove an account after seeing its affected agents.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
