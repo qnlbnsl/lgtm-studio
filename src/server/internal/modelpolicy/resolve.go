@@ -27,15 +27,6 @@ type ResolveRequest struct {
 	ComplexityReason                                            string
 }
 
-// KeepLocal carries a previous assignment through a fresh resolution. All
-// availability, capability and review checks still apply.
-func KeepLocal(req *md.Request, previous *v1.ModelResolution) {
-	if previous.GetLocalOnly() {
-		c := previous.GetSelection()
-		req.LocalChoice = &md.Rung{ID: previous.RungId, Harness: c.GetHarness(), ModelID: c.GetModelId(), Canonical: c.GetCanonicalModel(), Effort: c.GetEffortId(), Tier: "standard"}
-	}
-}
-
 // ResolveInTx persists one immutable selection or refusal and its fallback attention history.
 // The caller can queue its command in this same transaction. This method never queues work.
 func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveRequest) (*v1.ModelResolution, error) {
@@ -94,15 +85,6 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 			return nil, invalid
 		}
 		r.Request.ProjectID = project
-		// Replacement workers and new claims carry the task's boundary even
-		// after its old process has stopped or the claim has been released.
-		prior, e := s.TaskResolution(ctx, tx, r.TaskID)
-		if e != nil {
-			return nil, e
-		}
-		if prior.GetLocalOnly() && r.Request.ExactChoice == nil {
-			KeepLocal(&r.Request, prior)
-		}
 	}
 	req, src, err := s.request(ctx, tx, r.Request)
 	if err != nil {
@@ -120,16 +102,10 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	} else {
 		result, err = s.catalog().Resolve(req)
 	}
-	if err != nil && req.LocalChoice != nil {
-		return nil, ErrLocalOnly
-	}
 	if err != nil {
 		return nil, invalid
 	}
 	out := resolutionPB(result, req, src)
-	if req.LocalChoice != nil && !out.LocalOnly {
-		return nil, ErrLocalOnly
-	}
 	out.Id, err = store.NewID()
 	if err != nil {
 		return nil, err

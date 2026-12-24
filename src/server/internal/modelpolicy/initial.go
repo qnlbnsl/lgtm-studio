@@ -43,9 +43,6 @@ func (s *Service) InitializeProject(ctx context.Context, tx *store.Tx, project, 
 			return invalid
 		}
 		e := "medium"
-		if harness == "opencode" {
-			e = "fixed"
-		}
 		if effortID != nil {
 			e = *effortID
 		}
@@ -54,6 +51,9 @@ func (s *Service) InitializeProject(ctx context.Context, tx *store.Tx, project, 
 		for _, h := range s.catalog().HarnessModels {
 			if h.Harness == harness && h.ModelID == modelID {
 				canonical = h.Canonical
+				if effortID == nil && slices.Equal(h.Efforts, []string{"fixed"}) {
+					e = "fixed"
+				}
 				for _, m := range s.catalog().Models {
 					if m.Canonical == canonical {
 						vendor = m.Vendor

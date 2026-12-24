@@ -15,8 +15,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var ErrLocalOnly = store.NewDomainError("This assignment requires its approved local model. Check the OpenCode server and Team models.")
-
 var ErrAssignment = store.NewDomainError("The model assignment is missing, stale, blocked, or incompatible with this process. Start a newly resolved worker.")
 
 // LaunchPolicy exposes only bounded, approved metadata through the contract.
@@ -24,11 +22,8 @@ func (s *Service) LaunchPolicy(r *v1.ModelResolution) (*v1.ModelLaunchPolicy, er
 	if r.GetSelection() == nil || r.Failure != 0 {
 		return nil, ErrAssignment
 	}
-	if r.LocalOnly != (r.Selection.Harness == "opencode") || r.LocalOnly && r.Selection.Vendor != "local" {
-		return nil, ErrLocalOnly
-	}
-	p := &v1.ModelLaunchPolicy{LocalOnly: r.LocalOnly, Version: 1, ResolutionId: r.Id, AttemptId: r.AttemptId, CanonicalModel: r.Selection.CanonicalModel, NormalizedEffort: r.Selection.Effort, RequiredTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD, RequiredCapabilities: slices.Clone(r.RequiredCapabilities), ApprovedPolicyRevision: r.ApprovedPolicyRevision, Placement: proto.CloneOf(r.Placement)}
-	if active := s.active.Load(); active != nil && r.LocalOnly {
+	p := &v1.ModelLaunchPolicy{Version: 1, ResolutionId: r.Id, AttemptId: r.AttemptId, CanonicalModel: r.Selection.CanonicalModel, NormalizedEffort: r.Selection.Effort, RequiredTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD, RequiredCapabilities: slices.Clone(r.RequiredCapabilities), ApprovedPolicyRevision: r.ApprovedPolicyRevision, Placement: proto.CloneOf(r.Placement)}
+	if active := s.active.Load(); active != nil {
 		for _, profile := range active.profiles {
 			if profile.Harness == r.Selection.Harness && profile.ModelId == r.Selection.ModelId {
 				p.ContextWindow = profile.ContextWindow
@@ -73,27 +68,6 @@ func (s *Service) BindAssignment(ctx context.Context, tx *store.Tx, agentID, sta
 	}
 	if r.GetSelection() == nil || r.AssignmentId == "" || agentID == "" || startID == "" {
 		return ErrAssignment
-	}
-	if r.LocalOnly != (r.Selection.Harness == "opencode") {
-		return ErrLocalOnly
-	}
-	if !r.LocalOnly {
-		prior, err := s.Selection(ctx, tx, agentID, "")
-		if err != nil {
-			return err
-		}
-		if prior.GetRequested().GetLocalOnly() {
-			return ErrLocalOnly
-		}
-		if r.TaskId != "" && r.UserModelGrantId == "" {
-			task, err := s.TaskResolution(ctx, tx, r.TaskId)
-			if err != nil {
-				return err
-			}
-			if task.GetLocalOnly() {
-				return ErrLocalOnly
-			}
-		}
 	}
 	var request []byte
 	if err := tx.QueryRow(ctx, `SELECT request FROM model_policy_resolutions WHERE id=$1`, r.Id).Scan(&request); err != nil {
@@ -204,7 +178,6 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	if err = s.bindPairRequest(ctx, tx, r, &req); err != nil {
 		return nil, err
 	}
-	req.LocalChoice = nil
 	req.ExactChoice = &md.Rung{ID: r.RungId, Harness: r.Selection.Harness, ModelID: r.Selection.ModelId, Canonical: r.Selection.CanonicalModel, Effort: r.Selection.EffortId, Tier: "standard"}
 	// The stored assignment, rather than a caller-supplied identifier, is the authority here.
 	req.GrantID = r.Id

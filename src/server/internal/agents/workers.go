@@ -98,9 +98,7 @@ const maxStartPointBytes = 255
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
 type WorkerStart struct {
 	// PreviousReviewer is resolved by the board from the submitted work.
-	PreviousReviewer string
-	// A failed continuation may need a fresh process for the same review.
-	FreshReviewer                                                   bool
+	PreviousReviewer                                                string
 	DiscoveryPart                                                   string
 	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
 	ReadOnlyBoundary                                                bool
@@ -469,22 +467,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 				return StartedWorker{}, errWorkerChoice
 			}
 		}
-		if request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
-			prior, e := s.modelPolicy.Selection(ctx, tx, request.PreviousReviewer, "")
-			if e != nil {
-				return StartedWorker{}, e
-			}
-			if prior.GetRequested().GetLocalOnly() {
-				modelpolicy.KeepLocal(&r.Request, prior.Requested)
-			}
-		}
 		if request.UserModelGrantID != "" {
 			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID)
 		} else {
 			resolution, err = s.modelPolicy.ResolveInTx(ctx, tx, r)
-		}
-		if errors.Is(err, modelpolicy.ErrLocalOnly) {
-			return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, modelpolicy.ErrLocalOnly.Error())
 		}
 		if err != nil {
 			return StartedWorker{}, err
@@ -577,7 +563,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		Resolution: resolution, ID: workerID, Name: name, ProjectID: lead.projectID, Branch: request.Branch,
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
 	}
-	if !request.FreshReviewer && request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.Branch == nil &&
+	if request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.Branch == nil &&
 		(request.InLeadCheckout || request.Review != nil && request.Review.StartPoint != "" && len(request.Review.StartPoint) <= maxStartPointBytes) &&
 		permission == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && request.UserModelGrantID == "" {
 		reused, e := s.reopenReviewer(ctx, tx, machineID, request, worker, launch, held < facts.GetAgentLimit())
