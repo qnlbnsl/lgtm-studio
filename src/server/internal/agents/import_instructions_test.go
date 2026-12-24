@@ -410,6 +410,7 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		t.Helper()
 		setting := levelAutomatic
 		service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return setting, nil }})
+		service.WorkerBoard = board.New(service.store, service.registry, workflow.NewService(service.store))
 		if err := write(func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='import' WHERE id=$1", project); err != nil {
 				return err
@@ -471,6 +472,30 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		}
 		if _, err := start("edit", levelReadOnly, false); err != errImportReadOnly {
 			t.Errorf("A read-only worker started on a task that writes: %v", err)
+		}
+		// The task that a worker holds limits a later change of its level too, until the worker releases it.
+		worker, err := start("inspect", 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raise := func(holder *string, state string) error {
+			var changed error
+			if err := write(func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE tasks SET holder_agent_id=$1,state=$2 WHERE id='inspect'", holder, state); err != nil {
+					return err
+				}
+				changed = service.setAgentLevel(ctx, tx, worker, levelEdit)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return changed
+		}
+		if err := raise(&worker, "claimed"); err == nil || err.Error() != `The task "Commands" only reads, so the agent that holds it works only at the read-only level.` {
+			t.Errorf("The change of the level of a worker with a task that only reads returned %v.", err)
+		}
+		if err := raise(nil, "queued"); err != nil {
+			t.Errorf("The change of the level after the task was released returned %v.", err)
 		}
 	}
 	t.Run("PostgreSQL", func(t *testing.T) {

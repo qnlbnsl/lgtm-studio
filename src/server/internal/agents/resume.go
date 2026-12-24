@@ -257,6 +257,12 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if s.Workflows == nil {
 			return nil
 		}
+		if lead.permission == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			// The task that the agent still holds keeps it there.
+			if only, err := s.readOnlyTask(ctx, tx, agentID); err != nil || only != "" {
+				return err
+			}
+		}
 		fits, err := workflow.FitLevel(ctx, tx, agentID, lead.permission)
 		if err != nil || fits == lead.permission {
 			return workflowRefusal(err)

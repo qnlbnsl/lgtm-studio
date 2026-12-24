@@ -199,6 +199,30 @@ func levelWriteError(err error) error {
 	return agentActionWriteError(err)
 }
 
+// readOnlyReason returns why an agent works only at the read-only level, or an empty text: its profile or its
+// place in the workflow permits no more, or the task that it holds only reads.
+func (s *Service) readOnlyReason(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+	if s.Workflows != nil {
+		if only, err := workflow.LevelCeiling(ctx, tx, agentID); err != nil || only != "" {
+			return only, err
+		}
+	}
+	return s.readOnlyTask(ctx, tx, agentID)
+}
+
+// readOnlyTask returns the reason of a held task that only reads, or an empty text.
+func (s *Service) readOnlyTask(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+	if s.WorkerBoard == nil {
+		return "", nil
+	}
+	var title string
+	err := tx.QueryRow(ctx, "SELECT title FROM tasks WHERE holder_agent_id = $1 AND read_only_boundary ORDER BY id LIMIT 1", agentID).Scan(&title)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return `The task "` + title + `" only reads, so the agent that holds it works only at the read-only level.`, err
+}
+
 // setAgentLevel applies the owner's level in one write under the lock of the agent's machine.
 func (s *Service) setAgentLevel(ctx context.Context, tx *store.Tx, agentID string, level webv1.PermissionLevel) error {
 	var machineID, role string
@@ -234,8 +258,8 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	} else if !offered.Offers(level) {
 		return selection.ErrLevelNotOffered
 	}
-	if s.Workflows != nil && level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-		only, err := workflow.LevelCeiling(ctx, tx, agentID)
+	if level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		only, err := s.readOnlyReason(ctx, tx, agentID)
 		if err != nil {
 			return err
 		}
