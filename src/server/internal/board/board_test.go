@@ -217,6 +217,13 @@ func (f *fixture) finish(workerID string, req *linkv1.FinishTaskRequest) *linkv1
 	if req.Commit != nil && req.TreeId == nil {
 		req.TreeId = proto.String(strings.Repeat("c", 40))
 	}
+	// It also names the head of a clean checkout.
+	if req.HeadCommit == nil {
+		req.HeadCommit = proto.String(strings.Repeat("a", 40))
+		if req.Commit != nil {
+			req.HeadCommit = req.Commit
+		}
+	}
 	return must(f, "finish_task", func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		return f.board.FinishTask(ctx, tx, workerID, req)
 	})

@@ -27310,7 +27310,7 @@ Any other answer issues no grant.
 The question holds the exact version of the work and the reviewer that the owner saw. The brief, the completion checks and the reviewed revision belong to the version.
 A task can finish without a commit. Its runner then reports the head of the checkout at the finish, and the permission and the reviewer use that commit.
 The runner reports this commit only for a checkout without uncommitted changes. A checkout that it cannot read gives none.
-A task of an import with uncommitted changes cannot finish as complete, so that the commit always holds the work.
+A task of an import finishes as complete only when the runner read the head of a clean checkout, and a commit that the agent names must be that head. The agent can finish as blocked otherwise.
 The owner cannot allow a review of work whose commit is unknown.
 A reviewer with a permission works in a checkout of its own and never in the checkout of the lead.
 A change of the work or of the reviewer ends the permission, before the answer and after it, and the lead asks again.
@@ -27320,7 +27320,7 @@ The review of a task in an import belongs to a team lead. That lead asks the own
 The upgrade ends each unused grant of the former mechanism and keeps the used ones as history.
 The three calls that no screen used, `GrantModelOverride`, `RevokeModelOverride` and `CreateModelProjectIntent`, are removed.
 An owner who wants another model for an agent sets it on the Models page.
-The checks are `TestPartThreeBOneVendor`, `TestPartThreeBOneVendorWithoutACommit`, `TestImportReviewWithOneVendor`, `TestImportTeamReviewsWithOneVendor`, `TestImportFinishNeedsCommittedWork`, `TestImportFinishRefusesUncommittedWork`, `TestFinishOfAKeeperWithoutGit`, `TestRoundReviewWorkFollowsTheSprint`, `TestAskOwner`, `TestReviewGrantHoldsTheWorkAndTheReviewer`, `TestUpgradeEndsOpenGrants` and `mock-lines.spec.ts`.
+The checks are `TestPartThreeBOneVendor`, `TestPartThreeBOneVendorWithoutACommit`, `TestImportReviewWithOneVendor`, `TestImportTeamReviewsWithOneVendor`, `TestImportFinishNeedsCommittedWork`, `TestImportFinishInAnUnreadableCheckout`, `TestImportFinishNeedsTheObservedHead`, `TestFinishOfAKeeperWithoutGit`, `TestRoundReviewWorkFollowsTheSprint`, `TestAskOwner`, `TestReviewGrantHoldsTheWorkAndTheReviewer`, `TestUpgradeEndsOpenGrants` and `mock-lines.spec.ts`.
 Where: `ask_owner.go` in `src/server/internal/requests`, `review_permission.go` and `reviews.go` in `src/server/internal/board`, `observeFinish` in `src/runner/internal/agents/tools_socket.go` and `grants.go` in `src/server/internal/modelpolicy`.
 
 ## 2577. Idle agents stay stopped after a refused sign-in token is replaced

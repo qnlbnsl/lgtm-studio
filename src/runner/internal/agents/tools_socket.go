@@ -489,6 +489,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 }
 
+var errFinishCheckout = errors.New("The runner could not read your checkout. Finish the task again. If it is refused again, finish it as blocked and say why.")
+
 // Observe the worktree even if the agent left out both optional fields.
 // A keeper without Git forwards the request to the runner for this check.
 func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
@@ -501,7 +503,7 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 	if git := findWorktreeGit(); git != "" {
 		files, err := testsource.UnreportedChanges(ctx, folder, testsource.Options{Git: git})
 		if err != nil {
-			return err
+			return errFinishCheckout
 		}
 		finish.FilesChanged = files
 	}

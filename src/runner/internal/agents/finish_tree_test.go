@@ -124,6 +124,9 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	if commit, uncommitted := finishHead(t.Context(), root); commit != nil || uncommitted {
 		t.Fatalf("An unreadable checkout gave the head %v and uncommitted changes %t.", commit, uncommitted)
 	}
+	if err := observeFinish(t.Context(), root, &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}); err != errFinishCheckout {
+		t.Fatalf("The finish in an unreadable checkout gave %v, want %v.", err, errFinishCheckout)
+	}
 	if os.WriteFile(index, saved, 0o600) != nil {
 		t.Fatal("could not repair the index of the fixture")
 	}
