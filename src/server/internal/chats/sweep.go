@@ -70,7 +70,7 @@ AND promoted_project_id IS NULL AND promotion_id IS NULL FOR UPDATE`, id.agent).
 			if err != nil {
 				return err
 			}
-			return s.runtime.StopIdleChat(ctx, tx, id.agent, cutoff)
+			return s.runtime.CloseIdleChat(ctx, tx, id.agent, cutoff)
 		})
 		if err != nil {
 			failures = append(failures, err)

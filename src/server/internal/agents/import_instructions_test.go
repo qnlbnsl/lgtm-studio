@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
@@ -32,7 +33,7 @@ func setupImportInstructions(t *testing.T, f *actionsFixture) {
 	// Approval checks outstanding scope questions. Requests itself imports Agents.
 	requests := store.Migrations{Part: "requests", Files: os.DirFS("../requests/migrations")}
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), roles.Migrations(), agentfiles.Migrations(), workflow.Migrations(), board.Migrations(), requests),
+		projects.Migrations(), Migrations(), roles.Migrations(), changes.Migrations(), agentfiles.Migrations(), workflow.Migrations(), board.Migrations(), requests),
 		"migrate agent roles, board and requests")
 	library := &roles.Library{}
 	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})

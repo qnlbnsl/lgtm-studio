@@ -130,7 +130,7 @@ VALUES ($1, 1, 1, transaction_timestamp(), 1, 'user', $2)`, id, req.Text)
 
 func (f *fixture) LockChatMachine(context.Context, *store.Tx, string) error { return nil }
 
-func (f *fixture) StopIdleChat(ctx context.Context, tx *store.Tx, agentID string, cutoff time.Time) error {
+func (f *fixture) CloseIdleChat(ctx context.Context, tx *store.Tx, agentID string, cutoff time.Time) error {
 	f.stops[agentID] = cutoff
 	_, err := tx.Exec(ctx, "UPDATE agents SET state = 'stopped' WHERE id = $1 AND state = 'idle'", agentID)
 	return err

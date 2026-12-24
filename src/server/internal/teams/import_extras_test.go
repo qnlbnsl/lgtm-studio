@@ -237,8 +237,8 @@ func TestFinishImportSettlesTheLesson(t *testing.T) {
 		{name: "another lesson", earlier: []string{"start"}, finish: with(&link.SubmitSessionReportRequest{Outcome: "The map was stale.", Improvement: "Refresh it first."}),
 			outcomes: []string{lesson.Outcome, "The map was stale."}},
 		{name: "a report of an earlier start", earlier: []string{"before"}, finish: silent, refused: "Session recording is on.", outcomes: []string{lesson.Outcome}},
-		{name: "an invalid lesson", finish: with(&link.SubmitSessionReportRequest{Outcome: "The map was stale."}), refused: "The retrospective is invalid."},
-		{name: "an empty reason", finish: without(" "), refused: "The reason in no_lesson"},
+		{name: "an invalid lesson", finish: with(&link.SubmitSessionReportRequest{Outcome: "The map was stale."}), refused: "Give an outcome and an improvement"},
+		{name: "an empty reason", finish: without(" "), refused: "Give an outcome and an improvement"},
 		{name: "recording off", off: true, finish: silent},
 		{name: "a lesson with recording off", off: true, finish: with(lesson)},
 	} {

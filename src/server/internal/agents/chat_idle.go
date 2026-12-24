@@ -22,6 +22,16 @@ func (s *Service) LockChatMachine(ctx context.Context, tx *store.Tx, machineID s
 // earlier. The caller guards promotions. A message or a report can arrive after
 // the sweep selected the chat, so check the current start under its machine lock.
 func (s *Service) StopIdleChat(ctx context.Context, tx *store.Tx, agentID string, cutoff time.Time) error {
+	return s.stopIdleChat(ctx, tx, agentID, cutoff, false)
+}
+
+// CloseIdleChat stops an idle chat as StopIdleChat does, after its closing report. A promotion does
+// not wait for one, because the new project continues the conversation.
+func (s *Service) CloseIdleChat(ctx context.Context, tx *store.Tx, agentID string, cutoff time.Time) error {
+	return s.stopIdleChat(ctx, tx, agentID, cutoff, true)
+}
+
+func (s *Service) stopIdleChat(ctx context.Context, tx *store.Tx, agentID string, cutoff time.Time, report bool) error {
 	var machineID string
 	err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -73,6 +83,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND a.chat_id IS NOT NULL AND NOT a.chat_r
 	}
 	if waiting, err := s.requestWaiting(ctx, tx, agentID, cutoff); err != nil || waiting {
 		return err
+	}
+	if report {
+		if settled, err := s.sessionSettled(ctx, tx, machineID, agentID); err != nil || !settled {
+			return err
+		}
 	}
 	return s.stopAgent(ctx, tx, machine, lead)
 }

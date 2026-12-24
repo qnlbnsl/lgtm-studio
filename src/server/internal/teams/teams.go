@@ -46,7 +46,10 @@ type Workers interface {
 // Part is the Teams part.
 type Part struct {
 	WorkerStatus func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
-	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (bool, error)
+	// SubmitReport saves a report of the calling agent. It returns the sentence of a refusal.
+	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (string, error)
+	// ReportRefused keeps the refusal of a report with the open request of the agent's closing report.
+	ReportRefused func(ctx context.Context, tx *store.Tx, agentID string) error
 	// Stopping says whether a stop of this start of an agent was requested.
 	Stopping func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.
@@ -97,7 +100,7 @@ func (a agentWorkers) LastAnswer(ctx context.Context, tx *store.Tx, workerID str
 }
 
 func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error {
-	return a.service.StopWorker(ctx, tx, machineID, leadID, workerID)
+	return a.service.CloseWorker(ctx, tx, machineID, leadID, workerID)
 }
 
 func (a agentWorkers) ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error) {

@@ -13,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -60,6 +61,8 @@ type Service struct {
 	limits        Limits
 	// RecordSessionReport receives accepted turn outcomes and failures, including those of top-level agents.
 	RecordSessionReport func(context.Context, *store.Tx, string, linkv1.TurnOutcome, string) error
+	// Closings enforces the closing reports. Without it every session closes without one.
+	Closings *settings.Closings
 	// SeedRestoredSession saves the confirmed checkpoint under the new writer's key.
 	SeedRestoredSession func(context.Context, *store.Tx, string, *linkv1.AgentStarted) error
 	// workerChanges hears every change of a worker, for the lead's notices.
@@ -69,6 +72,8 @@ type Service struct {
 	// A board also tracks claims that must survive a stopped worker.
 	WorkerBoard interface {
 		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error
+		RetireWorker(context.Context, *store.Tx, string) (bool, error)
+		CloseLeads(context.Context, func(context.Context, machines.Querier, string) (bool, error), func(context.Context, *store.Tx, string, string) error) error
 		WorkerEvent(context.Context, *store.Tx, string, string, string, string, string, linkv1.PostKind) error
 		AssignmentPost(context.Context, *store.Tx, string, *linkv1.PostRequest) (*linkv1.PostResult, error)
 	}
@@ -103,6 +108,7 @@ func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.Age
 		return roles.Instructions{}, nil, nil
 	}
 	var kept string
+	var keptAt time.Time
 	// The repository agent and the chats belong to no sprint.
 	if s.SprintRoleText != nil && role != webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT {
 		sprint.ProjectID, sprint.Role = projectID, role
@@ -110,8 +116,13 @@ func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.Age
 		if sprint.SprintID, kept, err = s.SprintRoleText(ctx, tx, sprint); err != nil {
 			return roles.Instructions{}, nil, err
 		}
+		if sprint.SprintID != "" {
+			if err := tx.QueryRow(ctx, "SELECT created_at FROM sprints WHERE id=$1", sprint.SprintID).Scan(&keptAt); err != nil {
+				return roles.Instructions{}, nil, err
+			}
+		}
 	}
-	instructions, plan, err := s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start, kept)
+	instructions, plan, err := s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start, kept, keptAt)
 	instructions.Sprint = sprint.SprintID
 	return instructions, plan, err
 }

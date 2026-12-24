@@ -31,12 +31,12 @@ func Migrations() store.Migrations {
 	return store.Migrations{Part: "chats", Files: files}
 }
 
-// Runtime starts the session in the same transaction as the chat. StopIdleChat
+// Runtime starts the session in the same transaction as the chat. CloseIdleChat
 // must recheck the idle cutoff after locking the machine, before queuing a stop.
 type Runtime interface {
 	StartChat(context.Context, *store.Tx, string, *webv1.CreateChatRequest, string) (string, error)
 	LockChatMachine(context.Context, *store.Tx, string) error
-	StopIdleChat(context.Context, *store.Tx, string, time.Time) error
+	CloseIdleChat(context.Context, *store.Tx, string, time.Time) error
 }
 
 // Only StageChatPromotion talks to the runner. The other two methods run

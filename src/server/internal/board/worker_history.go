@@ -36,11 +36,31 @@ func RepairWorker(ctx context.Context, tx *store.Tx, task string) (string, error
 
 func retireWorker(ctx context.Context, tx *store.Tx, worker string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO worker_retirements(agent_id)
- SELECT id FROM agents a WHERE id=$1 AND role IN ('builder','test_writer','reviewer')
+ SELECT id FROM agents a WHERE id=$1 AND role IN ('builder','test_writer','reviewer','team_lead')
  AND state NOT IN ('stopped','failed')
  AND NOT EXISTS (SELECT FROM tasks WHERE holder_agent_id=a.id)
  ON CONFLICT DO NOTHING`, worker)
 	return err
+}
+
+const retirable = ` FROM worker_retirements r JOIN agents a ON a.id=r.agent_id
+ WHERE a.state='idle' AND a.active_turn IS NULL AND a.role IN ('builder','test_writer','reviewer','team_lead')
+ AND NOT EXISTS (SELECT FROM tasks t WHERE t.holder_agent_id=a.id)
+ AND NOT EXISTS (SELECT FROM import_reviews v WHERE v.worker_id=a.id)
+ AND NOT EXISTS (SELECT FROM agent_waiting_messages m WHERE m.agent_id=a.id)
+ AND NOT EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id=a.id)
+ AND NOT EXISTS (SELECT FROM posts p WHERE p.author_agent_id=a.id AND p.status=2 AND NOT p.purged)
+ AND NOT EXISTS (SELECT FROM agent_stop_intents i WHERE i.agent_id=a.id)`
+
+// RetireWorker marks an idle worker that its lead wants stopped. It reports whether RetireCompleted
+// will stop the worker. Otherwise the caller stops it now.
+func (b *Board) RetireWorker(ctx context.Context, tx *store.Tx, worker string) (bool, error) {
+	if err := retireWorker(ctx, tx, worker); err != nil {
+		return false, err
+	}
+	var retires bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1"+retirable+" AND a.id=$1)", worker).Scan(&retires)
+	return retires, err
 }
 
 // RetireCompleted runs outside the transaction accepting a verdict. Take the
@@ -49,16 +69,8 @@ func retireWorker(ctx context.Context, tx *store.Tx, worker string) error {
 func (b *Board) RetireCompleted(ctx context.Context, stop func(context.Context, *store.Tx, string, string, string) error) error {
 	type target struct{ Machine, Lead, ID string }
 	var list []target
-	const eligible = ` FROM worker_retirements r JOIN agents a ON a.id=r.agent_id
- WHERE a.state='idle' AND a.active_turn IS NULL AND a.role IN ('builder','test_writer','reviewer')
- AND NOT EXISTS (SELECT FROM tasks t WHERE t.holder_agent_id=a.id)
- AND NOT EXISTS (SELECT FROM import_reviews v WHERE v.worker_id=a.id)
- AND NOT EXISTS (SELECT FROM agent_waiting_messages m WHERE m.agent_id=a.id)
- AND NOT EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id=a.id)
- AND NOT EXISTS (SELECT FROM posts p WHERE p.author_agent_id=a.id AND p.status=2 AND NOT p.purged)
- AND NOT EXISTS (SELECT FROM agent_stop_intents i WHERE i.agent_id=a.id)`
 	if err := b.db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-		rows, err := q.Query(ctx, "SELECT a.machine_id,a.started_by_agent_id,a.id"+eligible+" ORDER BY a.id LIMIT 32")
+		rows, err := q.Query(ctx, "SELECT a.machine_id,a.started_by_agent_id,a.id"+retirable+" ORDER BY a.id LIMIT 32")
 		if err != nil {
 			return err
 		}
@@ -74,7 +86,7 @@ func (b *Board) RetireCompleted(ctx context.Context, stop func(context.Context, 
 				return err
 			}
 			var id string
-			err := tx.QueryRow(ctx, "SELECT a.id"+eligible+" AND a.id=$1 FOR UPDATE OF r", w.ID).Scan(&id)
+			err := tx.QueryRow(ctx, "SELECT a.id"+retirable+" AND a.id=$1 FOR UPDATE OF r", w.ID).Scan(&id)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}

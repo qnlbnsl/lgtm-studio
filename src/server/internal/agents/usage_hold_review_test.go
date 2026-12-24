@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
@@ -455,7 +456,7 @@ func TestRenewalKeepsWaitingMessages(t *testing.T) {
 	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), roles.Migrations(), agentfiles.Migrations()),
+		projects.Migrations(), Migrations(), roles.Migrations(), changes.Migrations(), agentfiles.Migrations()),
 		"The fixture could not migrate the role texts and agent files.")
 	f.service.commands = resumeCommandFixture{f.commands}
 	library := &roles.Library{}

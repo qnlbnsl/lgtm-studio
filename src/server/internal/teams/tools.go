@@ -148,6 +148,12 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	}
 	var refusal *agents.WorkerRefusal
 	if errors.As(err, &refusal) {
+		// The savepoint of the refused call is undone, so the open request keeps the refusal here.
+		if req.GetSubmitSessionReport() != nil && p.ReportRefused != nil {
+			if err := p.ReportRefused(ctx, tx, req.GetAgentId()); err != nil {
+				return nil, err
+			}
+		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
 			Kind: refusal.Kind, Sentence: refusal.Sentence,
 		}}}, nil
@@ -241,12 +247,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if p.SubmitReport == nil {
 			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Session reporting is unavailable."))
 		}
-		saved, err := p.SubmitReport(ctx, tx, machineID, req)
+		sentence, err := p.SubmitReport(ctx, tx, machineID, req)
 		if err != nil {
 			return nil, err
 		}
-		if !saved {
-			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Session recording is off or this report is invalid. Skip the report and continue."}
+		if sentence != "" {
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}}, nil
 	case *linkv1.CallToolRequest_SaveHandoff:

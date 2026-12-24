@@ -57,6 +57,9 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 	if s.modelPolicy == nil {
 		return true, nil
 	}
+	if allowed, asked, err := s.closingRequestAllowed(ctx, tx, machine, agent, start, item); err != nil || asked {
+		return allowed, err
+	}
 	selection, err := s.modelPolicy.Selection(ctx, tx, agent, start)
 	if err != nil {
 		return false, err
