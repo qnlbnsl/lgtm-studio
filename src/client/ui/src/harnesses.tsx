@@ -1,4 +1,3 @@
-import { LocalModelFailure } from '@lgtm/api/model_defaults';
 import { modelOptions } from './model-options';
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
@@ -13,7 +12,7 @@ import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
 import { runsAgents } from './server/tests';
 import { agentHarnessDescription, currentChoices, currentMachine, harnessMissing } from './server/agent-records';
-import { choiceSignedIn, machineOnlySignIn } from './server/harness-signin';
+import { choiceSignedIn, localModelProblem, machineOnlySignIn } from './server/harness-signin';
 import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
 import { followHarnessInstall, harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
 import { interactiveSupportText } from './server/interactive';
@@ -53,11 +52,7 @@ function signInState(machine: Machine, harness: string, choice: HarnessChoice | 
     if (machine.status !== 'online') return { word: t('signins.state.not_checked'), tone: null };
     const description = choice.result.value;
     if (description.signedIn && description.models.length) return { word: t('harnesses.local.ready'), tone: 'success' };
-    const failure = description.localModelFailure;
-    const word = failure === LocalModelFailure.AUTHORIZATION ? t('harnesses.local.refused')
-      : failure === LocalModelFailure.MODELS_PATH ? t('harnesses.local.path')
-      : failure === LocalModelFailure.EMPTY ? t('harnesses.local.empty') : t('harnesses.local.unavailable');
-    return { word, tone: 'warn' };
+    return { word: localModelProblem(description.localModelFailure), tone: 'warn' };
   }
   if (workingOn(accounts, harness, machine.id)) return { word: t('harnesses.state.signed_in'), tone: 'success', fromAccount: true };
   const problem = registryProblemOn(accounts, harness, machine.id, choice?.signInId);

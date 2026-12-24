@@ -10,7 +10,7 @@ import { HARNESS_ORDER, HARNESSES } from '../data';
 import * as act from '../actions';
 import { GITHUB_MARK } from '../brands';
 import { currentChoices, currentMachine, harnessMissing } from '../server/agent-records';
-import { choiceSignedIn, machineOnlySignIn } from '../server/harness-signin';
+import { choiceSignedIn, localModelProblem, machineOnlySignIn } from '../server/harness-signin';
 import { harnessSettingsOffered } from '../server/harness-settings';
 import { approveRunner, captureSession, reason, type SessionScope } from '../server/sync';
 import { canInstall } from '../harnesses';
@@ -190,7 +190,10 @@ function harnessState(harness: string, machines: Machine[], choices: readonly Ha
   const results = machines.map((m) => choiceOf(choices, m.id, harness)?.result);
   if (harness === 'opencode') {
     if (machines.some(m => m.status === 'online' && choiceSignedIn(choiceOf(choices, m.id, harness)))) return { state: 'ready', signIn: false };
-    return { state: 'error', stateText: t('harnesses.local.unavailable'), signIn: false };
+    const failed = results.find((result, i) => machines[i]?.status === 'online' &&
+      result?.case === 'description' && result.value.localModelFailure);
+    const failure = failed?.case === 'description' ? failed.value.localModelFailure : undefined;
+    return { state: 'error', stateText: localModelProblem(failure), signIn: false };
   }
   if (works) return { state: 'ready', signIn: false };
   if (signIns.some((account) => account.enabled && account.harness === harness &&

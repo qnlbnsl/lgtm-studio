@@ -672,28 +672,34 @@ func (ModelRejectionCode) EnumDescriptor() ([]byte, []int) {
 type LocalModelFailure int32
 
 const (
-	LocalModelFailure_LOCAL_MODEL_FAILURE_UNSPECIFIED   LocalModelFailure = 0
-	LocalModelFailure_LOCAL_MODEL_FAILURE_UNREACHABLE   LocalModelFailure = 1
-	LocalModelFailure_LOCAL_MODEL_FAILURE_AUTHORIZATION LocalModelFailure = 2
-	LocalModelFailure_LOCAL_MODEL_FAILURE_MODELS_PATH   LocalModelFailure = 3
-	LocalModelFailure_LOCAL_MODEL_FAILURE_EMPTY         LocalModelFailure = 4
+	LocalModelFailure_LOCAL_MODEL_FAILURE_UNSPECIFIED    LocalModelFailure = 0
+	LocalModelFailure_LOCAL_MODEL_FAILURE_UNREACHABLE    LocalModelFailure = 1
+	LocalModelFailure_LOCAL_MODEL_FAILURE_AUTHORIZATION  LocalModelFailure = 2
+	LocalModelFailure_LOCAL_MODEL_FAILURE_MODELS_PATH    LocalModelFailure = 3
+	LocalModelFailure_LOCAL_MODEL_FAILURE_EMPTY          LocalModelFailure = 4
+	LocalModelFailure_LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS LocalModelFailure = 180
+	LocalModelFailure_LOCAL_MODEL_FAILURE_LOCAL_NAME     LocalModelFailure = 181
 )
 
 // Enum value maps for LocalModelFailure.
 var (
 	LocalModelFailure_name = map[int32]string{
-		0: "LOCAL_MODEL_FAILURE_UNSPECIFIED",
-		1: "LOCAL_MODEL_FAILURE_UNREACHABLE",
-		2: "LOCAL_MODEL_FAILURE_AUTHORIZATION",
-		3: "LOCAL_MODEL_FAILURE_MODELS_PATH",
-		4: "LOCAL_MODEL_FAILURE_EMPTY",
+		0:   "LOCAL_MODEL_FAILURE_UNSPECIFIED",
+		1:   "LOCAL_MODEL_FAILURE_UNREACHABLE",
+		2:   "LOCAL_MODEL_FAILURE_AUTHORIZATION",
+		3:   "LOCAL_MODEL_FAILURE_MODELS_PATH",
+		4:   "LOCAL_MODEL_FAILURE_EMPTY",
+		180: "LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS",
+		181: "LOCAL_MODEL_FAILURE_LOCAL_NAME",
 	}
 	LocalModelFailure_value = map[string]int32{
-		"LOCAL_MODEL_FAILURE_UNSPECIFIED":   0,
-		"LOCAL_MODEL_FAILURE_UNREACHABLE":   1,
-		"LOCAL_MODEL_FAILURE_AUTHORIZATION": 2,
-		"LOCAL_MODEL_FAILURE_MODELS_PATH":   3,
-		"LOCAL_MODEL_FAILURE_EMPTY":         4,
+		"LOCAL_MODEL_FAILURE_UNSPECIFIED":    0,
+		"LOCAL_MODEL_FAILURE_UNREACHABLE":    1,
+		"LOCAL_MODEL_FAILURE_AUTHORIZATION":  2,
+		"LOCAL_MODEL_FAILURE_MODELS_PATH":    3,
+		"LOCAL_MODEL_FAILURE_EMPTY":          4,
+		"LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS": 180,
+		"LOCAL_MODEL_FAILURE_LOCAL_NAME":     181,
 	}
 )
 
@@ -5053,13 +5059,15 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"&MODEL_REJECTION_CODE_UNAPPROVED_POLICY\x10\x10\x12&\n" +
 	"\"MODEL_REJECTION_CODE_STALE_BINDING\x10\x11\x12*\n" +
 	"&MODEL_REJECTION_CODE_MODEL_DISCREPANCY\x10\x12\x124\n" +
-	"0MODEL_REJECTION_CODE_MISSING_ADDITIONAL_REVIEWER\x10\x13*\xc8\x01\n" +
+	"0MODEL_REJECTION_CODE_MISSING_ADDITIONAL_REVIEWER\x10\x13*\x96\x02\n" +
 	"\x11LocalModelFailure\x12#\n" +
 	"\x1fLOCAL_MODEL_FAILURE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fLOCAL_MODEL_FAILURE_UNREACHABLE\x10\x01\x12%\n" +
 	"!LOCAL_MODEL_FAILURE_AUTHORIZATION\x10\x02\x12#\n" +
 	"\x1fLOCAL_MODEL_FAILURE_MODELS_PATH\x10\x03\x12\x1d\n" +
-	"\x19LOCAL_MODEL_FAILURE_EMPTY\x10\x04BDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\x19LOCAL_MODEL_FAILURE_EMPTY\x10\x04\x12'\n" +
+	"\"LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS\x10\xb4\x01\x12#\n" +
+	"\x1eLOCAL_MODEL_FAILURE_LOCAL_NAME\x10\xb5\x01BDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_model_defaults_proto_rawDescOnce sync.Once

@@ -235,6 +235,17 @@ resumeTest('Repair and resume is available only for a failed managed checkout', 
   await expect(repair).toBeDisabled();
 });
 
+resumeTest('A withdrawn model is visible before anyone tries Resume', async ({ page, peer }) => {
+  const crashed: Agent = {
+    ...lead, state: AgentState.FAILED, threadRevision: 2n,
+    failure: { beforeStart: false, reason: AgentFailureReason.PROCESS_ENDED },
+  };
+  await openLead(page, peer, crashed, [goal, note(2n, 1n, 2n, ThreadNoteKind.AGENT_FAILED)]);
+  saveAgent(peer, { ...crashed, failure: { beforeStart: false, reason: AgentFailureReason.MODEL_UNAVAILABLE } });
+  await expect(region(page).getByText('The saved model assignment is no longer available.', exact)).toBeVisible();
+  expect(peer.resume.calls).toHaveLength(0);
+});
+
 resumeTest('Resume waits for the server and the machine, and names a missing session', async ({ page, peer }) => {
   const { startedAt: _started, ...unstarted } = lead;
   const signedOut: Agent = {

@@ -2295,6 +2295,7 @@
   "mission.lead_failure.history_restored": "The machine's history was restored before the start could be confirmed.",
   "mission.lead_failure.instructions_missing": "The machine could not fetch the role instructions.",
   "mission.lead_failure.isolation_unavailable": "Isolation unavailable on this machine.",
+  "mission.lead_failure.model_unavailable": "The saved model assignment is no longer available.",
   "mission.lead_failure.level_not_offered": "This harness does not offer that permission level.",
   "mission.lead_failure.machine_did_not_answer": "The machine did not answer.",
   "mission.lead_failure.machine_removed": "The machine was removed.",
@@ -4869,6 +4870,8 @@
     "one": "Ready on {count} machine",
     "other": "Ready on {count} machines"
   },
+  "harnesses.local.public_address": "The server name resolves to a non-private address.",
+  "harnesses.local.local_name": "The runner could not resolve the .local name. Release builds do not use multicast DNS.",
   "harnesses.local.unavailable": "Local model server unavailable",
   "harnesses.local.refused": "Server key missing or refused",
   "harnesses.local.path": "No model list at this server path",

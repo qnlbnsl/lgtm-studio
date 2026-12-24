@@ -155,7 +155,9 @@ func OpenCodeMain(ctx context.Context, program, socket, model, limit, attachment
 	if err != nil || window < 1024 || window > 10000000 {
 		return 1
 	}
-	external := map[string]string{"*": "deny"}
+	// Studio answers each request at the current permission level, including
+	// changes during a session. The sandbox still bounds the visible paths.
+	external := map[string]string{"*": "ask"}
 	if attachments != "" {
 		external[attachments+"/*"] = "allow"
 	}
