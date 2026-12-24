@@ -229,7 +229,7 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
               <small class="muted">
                 {ago(at, now) === 'now' ? tx('workflow.runs.tone_word_kind_commit_just_now', values) : tx('workflow.runs.tone_word_kind_commit_ago', { ...values, ago: ago(at, now) })}
                 {r.retryOfRunId && <> · {tx('action_runs.retry')}</>}
-                {r.state === actions.RunState.SKIPPED && r.reason && <> · {r.reason}</>}
+                {(r.state === actions.RunState.SKIPPED || r.state === actions.RunState.QUEUED) && r.reason && <> · {r.reason}</>}
               </small>
             </span>
           </button>

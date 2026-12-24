@@ -14,7 +14,7 @@ import {
 } from '@lgtm/api/work';
 import { ModelWorkArea } from '@lgtm/api/model_defaults';
 import {
-  AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, SuggestedChangeState, WorkflowRunState, WorkflowService, WorkflowStepState,
+  AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, SuggestedChangeState, WorkflowLimitKind, WorkflowRunState, WorkflowService, WorkflowStepState,
   type AgentAction, type AgentProfile, type CheckDefinitionResponse, type DefinitionCause, type DefinitionEntry, type DefinitionFile, type DefinitionOrigin, type DefinitionVersion, type DefinitionVersionRef,
   type GetDefinitionResponse, type ListDefinitionsResponse, type SuggestedChange,
   type ReadRepositoryDefinitionsResponse, type WorkflowDiagnostic, type WorkflowRun, type WorkflowRunList,
@@ -27,7 +27,7 @@ import { feeds, mapFrames } from './tests';
 
 export {
   AgentFolder, AgentWork, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, ModelWorkArea, MoveActor, PhaseScope, ReviewVendorRule, SprintLane,
-  SuggestedChangeState, WorkflowRunState, WorkflowStepState,
+  SuggestedChangeState, WorkflowLimitKind, WorkflowRunState, WorkflowStepState,
 };
 export type {
   AgentAction, AgentProfile, DefinitionCause, DefinitionEntry, DefinitionFile, DefinitionVersion, SuggestedChange, Workflow, WorkflowAgent, WorkflowBlock, WorkflowDiagnostic, WorkflowMove, WorkflowPhase,

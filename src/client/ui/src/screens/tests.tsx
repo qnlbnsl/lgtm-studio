@@ -207,6 +207,7 @@ function RunDetail({ s, run }: { s: State; run: TestRun }) {
       {!open && <span class="muted num">{tx('tests.runs.test_time', { time: tests.duration(run.testMilliseconds) })}</span>}
       {!open && <span class="muted num">{tx('tests.runs.wall_time', { time: tests.duration(run.wallMilliseconds) })}</span>}
       {run.proofStatus && <span>{run.proofStatus}</span>}
+      {open && run.waitsFor && <span class="warn-text">{run.waitsFor}</span>}
     </div>
     <div class="wf-jobs">
       <nav class="wf-joblist" aria-label={tx('tests.runs.suites')}>
