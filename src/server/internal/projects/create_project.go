@@ -656,6 +656,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		if err != nil {
 			return nil, err
 		}
+		if err := workflow.CheckLevel(ctx, tx, id, permission); err != nil {
+			return nil, err
+		}
+		// The lead can have a profile that only reads. The other agents still get up to the level
+		// that the owner chose for the project.
+		if permission, err = workflow.FitLevel(ctx, tx, leadID, permission); err != nil {
+			return nil, err
+		}
 		if steps != nil && kind != projectKindRepository {
 			var fits bool
 			if prompt, fits = workflow.FirstPrompt(prompt, steps.GetText()); !fits {

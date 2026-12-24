@@ -689,7 +689,7 @@ func (s *Service) watchCrashes(ctx context.Context, tx *store.Tx, machineID stri
 	rows, err := tx.Query(ctx, `
 SELECT a.id, a.start_id, a.failure_before_start AND `+restartedStart+`,
     `+recentRestarts("$2::timestamptz")+`, `+recentCrash("$2::timestamptz")+`,
-    a.session_id IS NOT NULL AND NOT a.owner_harness_default
+    a.session_id IS NOT NULL AND NOT a.owner_harness_default, a.last_turn
 FROM agents a
 WHERE a.machine_id = $1 AND `+crashCandidates("$2::timestamptz", enabled)+`
 ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
@@ -702,6 +702,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 		Recent        int64
 		InWindow      bool
 		SavedSession  bool
+		LastTurn      int64
 	}
 	agents, err := pgx.CollectRows(rows, pgx.RowToStructByPos[crashed])
 	if err != nil {
@@ -748,7 +749,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 				}
 				gateClosed = true
 				continue
-			case automaticResumeRefused(err) || errors.Is(err, errActionNoAgent):
+			case failsAlone(ctx, err):
 				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
 					return err
 				}
@@ -758,6 +759,9 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 						return err
 					} else if waits {
 						continue
+					}
+					if err := s.noteNotStarted(ctx, tx, agent.ID, agent.LastTurn, err); err != nil {
+						return err
 					}
 				}
 			default:

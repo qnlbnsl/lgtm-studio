@@ -155,6 +155,16 @@ func (s *Service) AgentChanged(ctx context.Context, tx *store.Tx, agentID string
 	return record(tx, projectID)
 }
 
+// NoteStart keeps at an agent's step why the server did not start the agent again. An empty text takes
+// it back. The run shows it while the step stands still.
+func (s *Service) NoteStart(ctx context.Context, tx *store.Tx, agentID, why string) error {
+	tag, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET result = $2 WHERE agent_id = $1 AND state = 'working' AND result <> $2", agentID, why)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return s.AgentChanged(ctx, tx, agentID)
+}
+
 func limitOr(value uint32, fallback int) int {
 	if value == 0 {
 		return fallback
@@ -370,7 +380,7 @@ func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agen
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := a.checkPart(ctx, tx, step.GetId(), sharesMap); err != nil {
+	if err := a.checkPart(ctx, tx, step.GetId(), sharesMap, false); err != nil {
 		return nil, nil, err
 	}
 	if _, err := s.Reserve(ctx, tx, r.id, place, agentID); err != nil {

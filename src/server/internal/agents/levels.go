@@ -28,12 +28,24 @@ var errExplorerLevel = store.NewDomainError("Explorers are always read-only.")
 var errLevelAboveLead = store.NewDomainError("The level is above the lead's.")
 
 // EffectiveLevel returns the level that judges the agent's requests: the lowest of the agent's
-// level, a level that waits to be applied, and, for a worker, the same two of its lead. A raised
+// level, a level that waits to be applied, and, for a worker, the level that its lead passes on. A raised
 // level that waits does not count until it is applied, because the lowest one wins.
 func EffectiveLevel(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error) {
 	var level webv1.PermissionLevel
 	err := q.QueryRow(ctx, `
-SELECT least(a.permission_level, a.requested_level, l.permission_level, l.requested_level)
+SELECT least(a.permission_level, a.requested_level, `+workflow.PassedLevel("l")+`)
+FROM agents AS a
+LEFT JOIN agents AS l ON a.role <> 'lead' AND l.id = a.started_by_agent_id
+WHERE a.id = $1`, agentID).Scan(&level)
+	return level, err
+}
+
+// passedLevel returns the most that an agent which this one starts can get. It is the level that the
+// owner or a lead gave the agent, also when the agent's own profile permits it only to read.
+func passedLevel(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error) {
+	var level webv1.PermissionLevel
+	err := q.QueryRow(ctx, `
+SELECT least(`+workflow.PassedLevel("a")+`, `+workflow.PassedLevel("l")+`)
 FROM agents AS a
 LEFT JOIN agents AS l ON a.role <> 'lead' AND l.id = a.started_by_agent_id
 WHERE a.id = $1`, agentID).Scan(&level)
@@ -219,7 +231,7 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 		}
 	}
 	if leadID != nil {
-		leadLevel, err := EffectiveLevel(ctx, tx, *leadID)
+		leadLevel, err := passedLevel(ctx, tx, *leadID)
 		if err != nil {
 			return err
 		}
@@ -242,6 +254,9 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 		}
 	}
 	if err := s.changeLevel(ctx, tx, machineID, agent, level); err != nil {
+		return err
+	}
+	if _, err := workflow.LimitGrant(ctx, tx, agentID, level, level); err != nil {
 		return err
 	}
 	// A project lead and a team lead start workers. An agent that started none lowers nothing.
@@ -296,7 +311,11 @@ SELECT `+levelAgentColumns+` FROM agents WHERE started_by_agent_id = $1 AND role
 			if err := s.changeLevel(ctx, tx, worker.machineID, worker, lowered); err != nil {
 				return err
 			}
-			queue = append(queue, parent{worker.id, lowered})
+			passed, err := workflow.LimitGrant(ctx, tx, worker.id, lowered, queue[0].ceiling)
+			if err != nil {
+				return err
+			}
+			queue = append(queue, parent{worker.id, passed})
 		}
 	}
 	return nil

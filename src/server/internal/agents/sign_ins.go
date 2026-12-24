@@ -383,7 +383,7 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 		return err
 	}
 	if session == nil {
-		return s.endRenewal(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+		return s.endRenewal(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
 	}
 	standing, err := s.signInStanding(ctx, tx, machineID, agentID)
 	if err != nil {
@@ -393,7 +393,7 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 		if waits, err := s.awaitsSignInCheck(ctx, tx, machineID, agentID, mayCheck); err != nil || waits {
 			return err
 		}
-		return s.endRenewal(ctx, tx, agentID, lastTurn, standing.stopNote())
+		return s.endRenewal(ctx, tx, agentID, lastTurn, standing.stopNote(), "")
 	}
 	if _, err := tx.Exec(ctx, "SAVEPOINT sign_in_renewal"); err != nil {
 		return err
@@ -404,7 +404,7 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 		if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT sign_in_renewal"); err != nil {
 			return err
 		}
-	case automaticResumeRefused(refusal) || errors.Is(refusal, errResumeNotReady):
+	case failsAlone(ctx, refusal):
 		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT sign_in_renewal"); err != nil {
 			return err
 		}
@@ -414,7 +414,11 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 		if waits, err := s.waitsForSignInCheck(ctx, tx, machineID, agentID, refusal, mayCheck); err != nil || waits {
 			return err
 		}
-		return s.endRenewal(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+		why := truncateSubject(whyNotStarted(ctx, refusal))
+		if err := s.noteAtStep(ctx, tx, agentID, why); err != nil {
+			return err
+		}
+		return s.endRenewal(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, why)
 	default:
 		return refusal
 	}
@@ -440,8 +444,8 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 
 // endRenewal leaves an agent stopped whose renewal cannot start it again, as after the owner's Stop,
 // and a worker's lead hears of its end. The note says why, and names the sign-in when that is the
-// reason.
-func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, lastTurn int64, note webv1.ThreadNoteKind) error {
+// reason, or the refusal of the new start.
+func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, lastTurn int64, note webv1.ThreadNoteKind, why string) error {
 	if _, err := tx.Exec(ctx, "UPDATE agents SET sign_in_renewal = NULL WHERE id = $1", agentID); err != nil {
 		return err
 	}
@@ -452,6 +456,9 @@ func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, 
 		return err
 	}
 	var subject *string
+	if why != "" {
+		subject = &why
+	}
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED {
 		var signInID *string
 		if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&signInID); err != nil {
@@ -507,7 +514,7 @@ WHERE id = $1 AND state = 'stopped' AND sign_in_renewal = 'stopping' AND NOT hol
 	if err != nil {
 		return false, err
 	}
-	return true, s.endRenewal(ctx, tx, agentID, lastTurn, note)
+	return true, s.endRenewal(ctx, tx, agentID, lastTurn, note, "")
 }
 
 // signInStanding is what the machine knows of the secret that an agent's next start receives. It is

@@ -20,6 +20,7 @@ func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	prepare := func(t *testing.T, db *store.Store) {
 		workflowtest.Exec(t, db, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
 		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working')`)
+		workflowtest.Exec(t, db, `CREATE TABLE repositories (id text PRIMARY KEY, scratch boolean NOT NULL DEFAULT false)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_listings (scope text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE test_definitions (repository_id text NOT NULL, definition text)`)
@@ -89,7 +90,7 @@ FROM workflow_runs WHERE parent_run_id IS NULL`
 		}
 		workflowtest.Exec(t, db, "INSERT INTO workflow_run_limits (run_id, resource, place, amount) VALUES ('child', 'agent', '', 9)")
 		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments SELECT 'one', 'child', place, profile_id, profile_scope, profile_repository_id,
-profile_version, body, '', 0, read_only, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
+profile_version, body, '', 0, read_only, granted_level, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
 
 		reserve := func(runID, agent string) (reason string) {
 			t.Helper()
@@ -165,4 +166,76 @@ func TestDiagnose(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A lead that only reads keeps the level that it passes on, gives its place up when its finished step
+// is followed by a start that the full machine holds back, and is known by its private folder.
+func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		const read, given, lower = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+		for _, column := range []string{"created_at timestamptz", "project_id text", "machine_id text", "checkout_folder_id text", "permission_level integer", "requested_level integer"} {
+			workflowtest.Exec(t, db, "ALTER TABLE agents ADD COLUMN "+column)
+		}
+		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN lead_agent_id text")
+		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN folder_id text")
+		workflowtest.Exec(t, db, "CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL)")
+		workflowtest.Exec(t, db, "INSERT INTO repositories (id, scratch) VALUES ('code', false), ('empty', true)")
+		workflowtest.Exec(t, db, "INSERT INTO repository_folders (id, repository_id) VALUES ('checkout', 'code'), ('own', 'empty')")
+		workflowtest.Exec(t, db, `INSERT INTO agents (id, holds_folder, state, project_id, machine_id, checkout_folder_id, permission_level) VALUES ('lead', true, 'idle', 'project', 'desk', 'own', 1)`)
+		workflowtest.Exec(t, db, "UPDATE projects SET lead_agent_id = 'lead', folder_id = 'checkout'")
+		service := workflow.NewService(db)
+		workflowtest.Save(t, db, &webv1.Workflow{Version: 1, Id: "small", Name: "Small", AgentLimit: 2,
+			Agents: []*webv1.WorkflowAgent{{Id: "main", Profile: "writer", Folder: webv1.AgentFolder_AGENT_FOLDER_OWN, Work: webv1.AgentWork_AGENT_WORK_BUILD,
+				WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND}},
+			Steps: []*webv1.WorkflowStep{{Id: "do", Name: "Do", Agent: "main", Instructions: "Do the work."}}})
+		write := func(run func(context.Context, *store.Tx) error) {
+			t.Helper()
+			if err := db.Write(t.Context(), run); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(func(ctx context.Context, tx *store.Tx) error {
+			if err := service.OpenRun(ctx, tx, "project", "small"); err != nil {
+				return err
+			}
+			_, _, err := service.AssignFirst(ctx, tx, "project", "lead")
+			return err
+		})
+		workflowtest.Exec(t, db, "UPDATE workflow_assignments SET body = $1", []byte(`{"id":"writer","permissions":["repository.read"]}`))
+		write(func(ctx context.Context, tx *store.Tx) error {
+			passed := func() (level webv1.PermissionLevel) {
+				if err := tx.QueryRow(ctx, "SELECT "+workflow.PassedLevel("a")+" FROM agents a WHERE a.id = 'lead'").Scan(&level); err != nil {
+					t.Fatal(err)
+				}
+				return level
+			}
+			if own, err := workflow.FitLevel(ctx, tx, "lead", given); err != nil || own != read || passed() != given {
+				t.Fatalf("The lead works at %s and passes on %s: %v", own, passed(), err)
+			}
+			if level, err := workflow.LimitGrant(ctx, tx, "lead", read, lower); err != nil || level != lower || passed() != lower {
+				t.Fatalf("The lowered lead passes on %s: %v", level, err)
+			}
+			var private bool
+			if err := tx.QueryRow(ctx, "SELECT "+workflow.InPrivateFolder+" FROM agents a WHERE a.id = 'lead'").Scan(&private); err != nil || !private {
+				t.Fatalf("The private folder is not known: %v", err)
+			}
+			return service.NoteStart(ctx, tx, "lead", "A reason.")
+		})
+		finished := func(want int) {
+			t.Helper()
+			write(func(ctx context.Context, tx *store.Tx) error {
+				list, err := workflow.Finished(ctx, tx)
+				if err == nil && len(list) != want {
+					t.Fatalf("The agents %q are finished, want %d.", list, want)
+				}
+				return err
+			})
+		}
+		workflowtest.Exec(t, db, "UPDATE workflow_run_steps SET state = 'done' WHERE result = 'A reason.'")
+		finished(0)
+		workflowtest.Exec(t, db, `INSERT INTO workflow_queued_starts (id, run_id, work, place, machine_id, lead_agent_id, request, state, reason, queued_at)
+SELECT 'next', id, 'step:next:1', 'main', 'desk', 'lead', $2, 'waiting', $1, started_at FROM workflow_runs`, workflow.MachineFull, []byte{})
+		finished(1)
+	})
 }

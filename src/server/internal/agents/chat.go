@@ -53,7 +53,16 @@ func checkChatChange(ctx context.Context, tx *store.Tx, agentID, role string) er
 // transaction as the caller's chat record. Only the wire prompt includes the
 // introduction. A normal resume continues the session without repeating it.
 func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest, opening string) (string, error) {
-	return s.startChat(ctx, tx, chatID, req, opening, false)
+	return ownSentence(s.startChat(ctx, tx, chatID, req, opening, false))
+}
+
+// ownSentence keeps the sentence of a refusal of the workflow for the website. The caller's write would
+// remove it otherwise.
+func ownSentence(id string, err error) (string, error) {
+	if refusal := publicRefusal(err); refusal != nil {
+		return "", refusal
+	}
+	return id, err
 }
 
 // startChat starts a chat. architecture is true for the dedicated Architecture agent, which is a
@@ -151,14 +160,37 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		if err != nil {
 			return "", err
 		}
-		agent.PermissionLevel, err = EffectiveLevel(ctx, tx, *c.parent)
+		agent.PermissionLevel, err = passedLevel(ctx, tx, *c.parent)
 		if err != nil {
 			return "", err
+		}
+	}
+	if s.Workflows != nil {
+		profile := workflow.ProfileGlobalChat
+		switch {
+		case architecture:
+			profile = workflow.ProfileArchitecture
+		case c.role == roleRepositoryChat:
+			profile = workflow.ProfileRepositoryChat
+		case c.role == roleProjectChat:
+			profile = workflow.ProfileProjectChat
+		}
+		if _, err = s.Workflows.AssignConversation(ctx, tx, id, req.RepositoryId, profile); err != nil {
+			return "", workflowRefusal(err)
+		}
+		// The chat works at the level of its parent, or below it when its profile permits less.
+		if agent.PermissionLevel, err = workflow.FitLevel(ctx, tx, id, agent.PermissionLevel); err != nil {
+			return "", workflowRefusal(err)
 		}
 	}
 	if req.StudioWorkspace {
 		// The owner picks the account, never a path or a permission override.
 		// Bind the checkout to its canonical lead even when it uses a different harness.
+		if only, err := workflow.LevelCeiling(ctx, tx, id); err != nil {
+			return "", err
+		} else if only != "" {
+			return "", refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, only)
+		}
 		if agent.RunnerId != req.RunnerId || agent.PermissionLevel < webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
 			return "", errChatParent
 		}
@@ -196,20 +228,6 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	}
 	if err = s.createConversation(WithSelectedLeadChoice(ctx), tx, agent, req.Text, nil, c); err != nil {
 		return "", err
-	}
-	if s.Workflows != nil {
-		profile := workflow.ProfileGlobalChat
-		switch {
-		case architecture:
-			profile = workflow.ProfileArchitecture
-		case c.role == roleRepositoryChat:
-			profile = workflow.ProfileRepositoryChat
-		case c.role == roleProjectChat:
-			profile = workflow.ProfileProjectChat
-		}
-		if _, err = s.Workflows.AssignConversation(ctx, tx, id, req.RepositoryId, profile); err != nil {
-			return "", workflowRefusal(err)
-		}
 	}
 	if architecture {
 		// chatFolder reads the mark, here and at every resume.

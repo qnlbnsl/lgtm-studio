@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -353,7 +354,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(db.Close)
 	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), Migrations()); err != nil {
+		workflow.Migrations(), agents.Migrations(), Migrations()); err != nil {
 		t.Fatalf("The Requests fixture could not migrate: %v", err)
 	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())

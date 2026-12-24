@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 type promotionClient interface {
@@ -104,7 +105,7 @@ func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 SELECT a.state, a.holds_folder, a.harness,
        CASE WHEN a.owner_harness_default THEN a.owner_model_id ELSE a.model_id END,
        CASE WHEN a.owner_harness_default THEN a.owner_effort_id ELSE a.effort_id END, a.sign_in_id,
-       least(a.permission_level, a.requested_level, parent.permission_level, parent.requested_level),
+       least(`+workflow.PassedLevel("a")+`, `+workflow.PassedLevel("parent")+`),
        a.run_mode, a.owner_harness_default, coalesce(a.session_id, ''),
        p.folder_id, transaction_timestamp(), coalesce(a.start_id,''), a.thread_revision
 FROM agents a JOIN projects p ON p.id=a.project_id

@@ -63,6 +63,15 @@ func (p *StartedPlace) reads() bool {
 	return slices.Contains(p.Profile.GetPermissions(), agentactions.RepositoryRead)
 }
 
+// checkReads refuses an agent that would get the repository's files without the permission to read them.
+func (p *StartedPlace) checkReads() error {
+	if p.reads() {
+		return nil
+	}
+	return notAssigned("The profile " + p.Profile.GetName() + " lacks the permission " + agentactions.RepositoryRead +
+		", so its agent gets no folder with the repository's files. The owner can add the permission to the profile.")
+}
+
 // unreadable returns why no agent starts at a place that shares its lead's checkout, or an empty text.
 func (p *StartedPlace) unreadable() string {
 	if p.Profile == nil || p.reads() || p.Folder != webv1.AgentFolder_AGENT_FOLDER_LEAD && p.Folder != webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY {
