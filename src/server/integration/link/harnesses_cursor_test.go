@@ -554,6 +554,11 @@ WHERE sign_in_id = $1 AND machine_id = $2 AND session_revision = 1`, terminalID,
 		}
 	}
 	name := cursorToolName(t, home)
+	// The guide to the tools names the server as this program offers it.
+	if prompts := sprintSixCalls(f.machine.journal(t, start), "session/prompt"); len(prompts) == 0 ||
+		!strings.Contains(prompts[0].text(t), "The MCP server `"+name+"` offers these tools") {
+		t.Error("The guide to the tools does not name Cursor's tool server.")
+	}
 	if !slices.Contains(config.Permissions.Allow, "Mcp("+name+":*)") {
 		t.Fatal("The Cursor tool server lacked its matching allow rule.")
 	}

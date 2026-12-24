@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -16,8 +17,9 @@ const toolGuideTitle = "# Your LGTM Studio tools"
 // tool server lists for the same scope, so that the guide never names a tool that the agent does
 // not have and never leaves one out. The runner adds it to the instructions of every start, new or
 // resumed, and every harness keeps those instructions outside the conversation, or receives them
-// again (cursorPromptBlocks). A start without tools has no guide.
-func (s toolScope) guide() string {
+// again (cursorPromptBlocks). server is the name under which the harness offers the tools. A start
+// without tools has no guide.
+func (s toolScope) guide(server string) string {
 	definitions := s.definitions()
 	if len(definitions) == 0 {
 		return ""
@@ -27,14 +29,14 @@ func (s toolScope) guide() string {
 		names = append(names, definition["name"].(string))
 	}
 	var text strings.Builder
-	text.WriteString(toolGuideTitle + "\n\nThe MCP server `" + toolsServerName + "` offers these tools and no other. " +
+	text.WriteString(toolGuideTitle + "\n\nThe MCP server `" + server + "` offers these tools and no other. " +
 		"If your program loads tools on demand, load a tool by its name before you call it.\n\n## Required steps\n\n")
 	if slices.Contains(names, "finish_task") {
 		text.WriteString("- When you hold a task of the board, call `finish_task` before your last answer.\n")
 	}
 	if slices.Contains(names, "submit_session_report") {
-		text.WriteString("- Before your work ends, call `submit_session_report` once with a concrete lesson, or with `no_lesson` and the reason. " +
-			"Studio asks for it when the session closes without one. Skip it when the reply says that recording is off.\n")
+		text.WriteString("- When a message from Studio asks for your closing report, call `submit_session_report` once with a concrete lesson, " +
+			"or with `no_lesson` and the reason, and end the turn. Without that message, do not call it.\n")
 	}
 	text.WriteString("- A refused call returns one sentence with the reason. Change the call to match the reason, and never repeat the same call. " +
 		"When a tool that your work needs stays refused, errors or is missing from the list, name the tool and the reason in your answer, " +
@@ -55,11 +57,15 @@ func (s toolScope) guide() string {
 }
 
 // ToolGuide returns the guide to the tools of a start, or an empty text for a start without tools.
-func ToolGuide(request *linkv1.StartAgent) string { return startToolScope(request).guide() }
+// server is the name of the tool server in the agent's program (acpSessionSetup.toolServer), and an
+// empty one is the name that most harnesses use.
+func ToolGuide(request *linkv1.StartAgent, server string) string {
+	return startToolScope(request).guide(cmp.Or(server, toolsServerName))
+}
 
 // withToolGuide adds the guide to the fetched instructions of a start.
-func withToolGuide(instructions string, request *linkv1.StartAgent) string {
-	return withRepositoryFile(instructions, ToolGuide(request))
+func withToolGuide(instructions string, request *linkv1.StartAgent, server string) string {
+	return withRepositoryFile(instructions, ToolGuide(request, server))
 }
 
 // startReportRoom is the room that a start's report may fill, below the link's limit of 48 KiB for
@@ -69,8 +75,8 @@ const startReportRoom = 46 << 10
 // reportToolGuide puts the guide into the start's report, so that the setup of the agent shows
 // what its session received. A report that also carries the text of a large repository file has no
 // room for it, and that text goes first because the owner decides about it.
-func reportToolGuide(started *linkv1.AgentStarted, request *linkv1.StartAgent) {
-	started.ToolGuide = ToolGuide(request)
+func reportToolGuide(started *linkv1.AgentStarted, request *linkv1.StartAgent, server string) {
+	started.ToolGuide = ToolGuide(request, server)
 	if proto.Size(started) > startReportRoom {
 		started.ToolGuide = ""
 	}

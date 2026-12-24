@@ -2,6 +2,7 @@ package agents
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -226,6 +227,12 @@ type acpRequest struct {
 	Params  any    `json:"params"`
 }
 
+// toolServer returns the name under which the agent's program offers Studio's tools. Cursor and
+// Antigravity get a name of their own for each home, because the owner's servers can stand beside it.
+func (s acpSessionSetup) toolServer() string {
+	return cmp.Or(s.agyServer, s.cursorServer, toolsServerName)
+}
+
 // acpSessionSetup holds what a start gives its session when it opens.
 type acpSessionSetup struct {
 	globalChat      bool
@@ -235,7 +242,7 @@ type acpSessionSetup struct {
 	// ResumeID names a saved session, which the session continues instead of opening a new one.
 	ResumeID  string
 	promotion bool
-	// Instructions are the start's role instructions, an addition to the harness's system prompt.
+	// Instructions are the start's composed instructions, an addition to the harness's system prompt.
 	Instructions             string
 	cursorHome, cursorServer string
 	agyServer                string
