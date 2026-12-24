@@ -826,13 +826,13 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	isolated := selection.IsolationAllows(harness,
 		request.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation())
 	candidates := registry.StartCandidates(harness, role, request.Complexity, request.ModelID, request.EffortID)
-	choices := func(description *webv1.HarnessDescription, signInModel string) ([]selection.Candidate, func(selection.Candidate) bool) {
+	choices := func(description *webv1.HarnessDescription) ([]selection.Candidate, func(selection.Candidate) bool) {
 		supports := func(model, effort string) bool {
 			return isolated && supportsLeadSelection(harness, description, model, effort)
 		}
 		resolved := make([]selection.Candidate, 0, len(candidates))
 		for _, candidate := range candidates {
-			resolved = append(resolved, resolveLaunchDefaults(candidate, signInModel, description, supports))
+			resolved = append(resolved, resolveLaunchDefaults(candidate, description, supports))
 		}
 		return resolved, func(candidate selection.Candidate) bool { return supports(candidate.Model, candidate.Effort) }
 	}
@@ -848,7 +848,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	if harness == "claude" {
 		return workerLaunch{}, "", selection.Unavailable, nil
 	}
-	resolved, offered := choices(description, "")
+	resolved, offered := choices(description)
 	launch, outcome := selection.Choose(resolved, now, offered, limits)
 	if outcome == selection.UsageLimited {
 		launch, _ = selection.Choose(resolved, now, offered, nil)
@@ -859,7 +859,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 // launchWithSignIn tries the choices of each usable sign-in in its preferred order. Each
 // account's usage gate sees the resolved model that the start would actually receive.
 func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, preferredDescription *webv1.HarnessDescription,
-	choices func(*webv1.HarnessDescription, string) ([]selection.Candidate, func(selection.Candidate) bool), now time.Time) (workerLaunch, string, selection.Outcome, error) {
+	choices func(*webv1.HarnessDescription) ([]selection.Candidate, func(selection.Candidate) bool), now time.Time) (workerLaunch, string, selection.Outcome, error) {
 	signIns, err := s.signIns.Candidates(ctx, tx, machineID, harness)
 	if err != nil {
 		return workerLaunch{}, "", 0, err
@@ -867,7 +867,7 @@ func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID,
 	result := selection.Unavailable
 	var blocked workerLaunch
 	if len(signIns) == 0 {
-		resolved, offered := choices(preferredDescription, "")
+		resolved, offered := choices(preferredDescription)
 		if candidate, outcome := selection.Choose(resolved, now, offered, nil); outcome == selection.Chosen {
 			blocked.Candidate, result = candidate, selection.UsageLimited
 		}
@@ -892,7 +892,7 @@ func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID,
 				account = limits
 			}
 		}
-		resolved, offered := choices(description, signIn.DefaultModel)
+		resolved, offered := choices(description)
 		launch, outcome := selection.Choose(resolved, now, offered, account)
 		if outcome == selection.Chosen {
 			return workerLaunch{Candidate: launch, SignInID: signIn.ID, SignInRevision: signIn.Revision}, accountID, outcome, nil

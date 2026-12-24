@@ -143,13 +143,6 @@ export declare type SignIn = Message<"lgtm.v1.SignIn"> & {
   position: number;
 
   /**
-   * The model for new agents that name none. Absent for the harness's default.
-   *
-   * @generated from field: optional string default_model_id = 6;
-   */
-  defaultModelId?: string | undefined;
-
-  /**
    * When it was added.
    *
    * @generated from field: google.protobuf.Timestamp added_at = 7;
@@ -608,13 +601,6 @@ export declare type UpdateSignInRequest = Message<"lgtm.v1.UpdateSignInRequest">
    * @generated from field: optional uint32 position = 4;
    */
   position?: number | undefined;
-
-  /**
-   * The model for new agents. A present empty value clears it.
-   *
-   * @generated from field: optional string default_model_id = 5;
-   */
-  defaultModelId?: string | undefined;
 };
 
 /**

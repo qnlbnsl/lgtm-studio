@@ -80,10 +80,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	fallback := inherited.Msg.GetLeadAgentId()
-	_, start := requireSettingsStart(t, m, fallback, "claude", accountUsageOpus, "high")
-	if signIn := f.signIn(t, start.GetSignInId()); signIn == nil || signIn.GetDefaultModelId() != "" {
-		t.Fatal("The start must use a sign-in without a default model to prove the Models fallback.")
-	}
+	requireSettingsStart(t, m, fallback, "claude", accountUsageOpus, "high")
 	f.idle(t, fallback, "the lead using the saved default")
 }
 

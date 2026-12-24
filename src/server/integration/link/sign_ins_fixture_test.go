@@ -79,8 +79,6 @@ const (
 	signInTokenA     = "sk-ant-oat01-SignInCheckTokenA_0123456789abcdefghijklmnopqrstuv"
 	signInTokenB     = "sk-ant-oat01-SignInCheckTokenB_0123456789abcdefghijklmnopqrstuv"
 	signInOwnerToken = "sk-ant-oat01-OwnersOwnMachineToken_0123456789abcdefghijklmnop"
-	// signInModel is the second model of the stand-in's session, which the harness does not select by default.
-	signInModel = accountUsageOpus
 )
 
 // signInDigest is the SHA-256 digest of a token in lowercase hexadecimal, as the stand-in reports

@@ -101,22 +101,6 @@ func (s *Service) chooseResumeSignIn(ctx context.Context, q machines.Querier, ma
 	return &choice, nil
 }
 
-// signInModel returns the sign-in's model for new agents when the start names no model and the
-// harness's description on the machine lists it (rule 11). Otherwise it returns the start's model.
-func signInModel(harness string, description *webv1.HarnessDescription, choice *SignInChoice, model, effort *string) *string {
-	if model != nil || choice == nil || choice.DefaultModel == "" {
-		return model
-	}
-	effortID := ""
-	if effort != nil {
-		effortID = *effort
-	}
-	if !supportsLeadSelection(harness, description, choice.DefaultModel, effortID) {
-		return model
-	}
-	return proto.String(choice.DefaultModel)
-}
-
 // recordStartSignIn stores the sign-in that the agent's latest start received and the revision of
 // its secret then (rule 21). A start without a sign-in clears both.
 func recordStartSignIn(ctx context.Context, tx *store.Tx, agentID string, choice *SignInChoice) error {

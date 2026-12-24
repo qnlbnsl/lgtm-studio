@@ -332,24 +332,13 @@ func TestUpdateSignInMovesRenamesAndTurnsOff(t *testing.T) {
 	_, err := f.service.UpdateSignIn(t.Context(), request(f, &lgtmv1.UpdateSignInRequest{SignInId: a.GetId(), Name: &taken}))
 	requireCode(t, err, connect.CodeAlreadyExists)
 
-	model := "claude-opus-5-5"
-	reply, err := f.service.UpdateSignIn(t.Context(), request(f, &lgtmv1.UpdateSignInRequest{SignInId: a.GetId(), DefaultModelId: &model}))
-	if err != nil || reply.Msg.GetSignIn().GetDefaultModelId() != model {
-		t.Fatalf("Setting the model returned %v, %v.", reply, err)
-	}
-	empty := ""
-	reply, err = f.service.UpdateSignIn(t.Context(), request(f, &lgtmv1.UpdateSignInRequest{SignInId: a.GetId(), DefaultModelId: &empty}))
-	if err != nil || reply.Msg.GetSignIn().DefaultModelId != nil {
-		t.Fatalf("Clearing the model returned %v, %v.", reply, err)
-	}
-
 	if _, err := f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
 		SignInId: a.GetId(), RunnerId: machine, Preferred: true,
 	})); err != nil {
 		t.Fatalf("Marking A for new agents failed: %v", err)
 	}
 	off := false
-	reply, err = f.service.UpdateSignIn(t.Context(), request(f, &lgtmv1.UpdateSignInRequest{SignInId: a.GetId(), Enabled: &off}))
+	reply, err := f.service.UpdateSignIn(t.Context(), request(f, &lgtmv1.UpdateSignInRequest{SignInId: a.GetId(), Enabled: &off}))
 	if err != nil {
 		t.Fatalf("Turning A off failed: %v", err)
 	}

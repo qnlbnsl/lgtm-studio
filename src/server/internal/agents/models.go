@@ -83,9 +83,8 @@ func antigravityModelAllowed(id, label string) bool {
 // resolveLaunchDefaults names the sole advertised Antigravity model when the
 // registry falls back to the adapter default. The model is then available to
 // review selection before dispatch.
-func resolveLaunchDefaults(candidate selection.Candidate, signInModel string,
+func resolveLaunchDefaults(candidate selection.Candidate,
 	description *webv1.HarnessDescription, supports func(string, string) bool) selection.Candidate {
-	candidate = selection.ResolveStartModel(candidate, signInModel, supports)
 	if candidate.Harness == "antigravity" && candidate.Model == "" && !description.GetCut() && len(description.GetModels()) == 1 {
 		model := description.GetModels()[0].GetId()
 		if supports(model, candidate.Effort) {

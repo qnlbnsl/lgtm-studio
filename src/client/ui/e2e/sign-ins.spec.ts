@@ -506,8 +506,7 @@ signInTest('the row\'s actions reach the server, and a removal names the agents 
   expect((await recorded(rig.calls.preferred, 0, 'The mark for new agents')).body).toMatchObject({ signInId: MAX, runnerId: laptop.id, preferred: true });
   await menu('Move down');
   expect((await recorded(rig.calls.update, 1, 'Move down')).body).toMatchObject({ signInId: MAX, position: 1 });
-  await maxRow.getByRole('combobox', { name: 'Model for new agents on Max', ...exact }).selectOption({ label: 'Opus 5.5' });
-  expect((await recorded(rig.calls.update, 2, 'The model for new agents')).body).toMatchObject({ signInId: MAX, defaultModelId: 'opus' });
+  await expect(maxRow.getByRole('combobox'), 'The models for new agents are chosen in Models alone.').toHaveCount(0);
   await menu('Check sign-in again');
   expect((await recorded(rig.calls.check, 0, 'Check')).body).toMatchObject({ signInId: MAX });
 
@@ -620,7 +619,7 @@ signInTest('closing Claude Code while its start is slow keeps the late attempt a
   expect(rig.calls.cancel, 'The late reply did not cancel the attempt after the dialog closed.').toHaveLength(0);
 });
 
-signInTest('account status, usage, model and actions fit the Harnesses panel as its width changes', async ({ page, rig }, info) => {
+signInTest('account status, usage, agents and actions fit the Harnesses panel as its width changes', async ({ page, rig }, info) => {
   await enter(page, rig, '/harnesses');
   const accounts = claudeCard(page).locator('.svc-subs');
   await expect(accounts).toContainText('67%');

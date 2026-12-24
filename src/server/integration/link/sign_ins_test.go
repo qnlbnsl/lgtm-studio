@@ -372,7 +372,7 @@ func TestSignInRenewalOfAnotherAccount(t *testing.T) {
 
 // G4. The owner manages the sign-ins. With two sign-ins, the first turned off, a new worker gets
 // the second. With the first turned on and above the usage threshold, a worker gets the second. A
-// model for new agents reaches a start that names none. New project starts a lead with the chosen
+// start that names no model gets the one of Models. New project starts a lead with the chosen
 // sign-in. The agents of a sign-in are known for the removal dialog; after the removal they are
 // stopped, and a resume uses the preferred sign-in.
 func TestSignInOwnerManagesSignIns(t *testing.T) {
@@ -384,10 +384,6 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 	first := f.addSignIn(t, "First", signInTokenA)
 	second := f.addSignIn(t, "Second", signInTokenB)
 	f.update(t, &webv1.UpdateSignInRequest{SignInId: first, Enabled: new(false)})
-	f.update(t, &webv1.UpdateSignInRequest{SignInId: second, DefaultModelId: new(signInModel)})
-	if f.signIn(t, second).GetDefaultModelId() != signInModel {
-		t.Fatal("The second account did not retain the selected model.")
-	}
 	f.prefer(t, second, studio.id, true)
 	studio.waitChoiceWithSignIn(t, true, second)
 
@@ -407,8 +403,8 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 	if start.GetSignInId() != second {
 		t.Fatal("The lead did not get the preferred sign-in while the first is turned off.")
 	}
-	if start.GetModelId() != signInModel {
-		t.Fatalf("The lead's start names the model %q, want the sign-in's model for new agents.", start.GetModelId())
+	if start.GetModelId() != accountUsageOpus {
+		t.Fatalf("The lead's start names the model %q, want the model that Models holds for a lead.", start.GetModelId())
 	}
 
 	// The first sign-in is turned off: the worker gets the second.

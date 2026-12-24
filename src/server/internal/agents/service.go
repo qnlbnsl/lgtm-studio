@@ -185,8 +185,6 @@ type SignInChoice struct {
 	ID, Name string
 	// Revision is the revision of the sign-in's secret, which the start records (rule 21).
 	Revision int64
-	// DefaultModel is the sign-in's model for new agents, or empty (rule 11).
-	DefaultModel string
 }
 
 // SignInUsageFunc reads the usage account of a sign-in as a machine sees it (rule 48). accountID is

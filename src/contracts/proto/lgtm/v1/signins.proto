@@ -83,6 +83,9 @@ message SignInList {
 
 // SignIn is one sign-in of a harness.
 message SignIn {
+  reserved 6;
+  reserved "default_model_id";
+
   // The identifier, a lowercase UUID.
   string id = 1;
   // The harness slug, including registered agents without a native Studio profile.
@@ -93,8 +96,6 @@ message SignIn {
   bool enabled = 4;
   // Its place in the order of its harness, from 0.
   uint32 position = 5;
-  // The model for new agents that name none. Absent for the harness's default.
-  optional string default_model_id = 6;
   // When it was added.
   google.protobuf.Timestamp added_at = 7;
   // When its secret last changed.
@@ -302,6 +303,9 @@ message ReplaceSignInSecretResponse {
 
 // UpdateSignInRequest changes a sign-in. An absent field keeps its value.
 message UpdateSignInRequest {
+  reserved 5;
+  reserved "default_model_id";
+
   // The identifier of the sign-in.
   string sign_in_id = 1;
   // The new name.
@@ -310,8 +314,6 @@ message UpdateSignInRequest {
   optional bool enabled = 3;
   // The new place in the order. A place past the end moves it last.
   optional uint32 position = 4;
-  // The model for new agents. A present empty value clears it.
-  optional string default_model_id = 5;
 }
 
 // UpdateSignInResponse holds the sign-in after the change.

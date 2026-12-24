@@ -121,13 +121,9 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		supports := func(model, effort string) bool {
 			return supportsLeadSelection(lead.GetHarness(), description, model, effort)
 		}
-		signInModelID := ""
-		if signIn != nil {
-			signInModelID = signIn.DefaultModel
-		}
 		found := false
 		for _, candidate := range candidates {
-			choice := resolveLaunchDefaults(candidate, signInModelID, description, supports)
+			choice := resolveLaunchDefaults(candidate, description, supports)
 			if supports(choice.Model, choice.Effort) {
 				lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
 				found = true

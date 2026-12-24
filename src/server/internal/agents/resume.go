@@ -551,15 +551,6 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	if ownerDefault && !selection.LevelsOf(description).Offers(lead.permission) {
 		return 0, selection.ErrLevelNotOffered
 	}
-	if !ownerDefault && start.ModelId == nil && lead.resumeOpensNewSession() && signIn != nil {
-		choice := selection.ResolveStartModel(selection.Candidate{Harness: lead.harness,
-			Effort: start.GetEffortId()}, signIn.DefaultModel,
-			func(model, effort string) bool {
-				return supportsLeadSelection(lead.harness, description, model, effort)
-			})
-		start.ModelId = optionalChoice(choice.Model)
-	}
-
 	freshSession := !handoff && lead.resumeOpensNewSession()
 	withoutTurn := handoff || req.automatic && req.withoutTurn && !freshSession
 	// An empty manual retry can recover the owner's last unstarted turn. A

@@ -16,7 +16,7 @@ import (
 const choiceColumns = `s.id, s.name,
     CASE WHEN s.document_revision>0 THEN s.document_revision
          WHEN NOT s.sync_session AND s.harness = 'antigravity' AND s.kind = 'subscription' THEN coalesce(m.session_revision, 0)
-         ELSE s.revision END, s.default_model_id,
+         ELSE s.revision END,
     CASE WHEN s.document_revision>0 AND m.state='signed_out' THEN false
          WHEN s.registry_id <> '' THEN coalesce(s.document_revision>0 AND m.state='works' AND m.session_revision=s.document_revision,false)
          ELSE s.has_token OR coalesce(m.has_session,false) END, coalesce(m.preferred, false)`
@@ -34,11 +34,7 @@ type chosen struct {
 
 func scanChosen(row pgx.Row) (chosen, error) {
 	var c chosen
-	var model *string
-	err := row.Scan(&c.choice.ID, &c.choice.Name, &c.choice.Revision, &model, &c.usable, &c.preferred)
-	if model != nil {
-		c.choice.DefaultModel = *model
-	}
+	err := row.Scan(&c.choice.ID, &c.choice.Name, &c.choice.Revision, &c.usable, &c.preferred)
 	return c, err
 }
 
