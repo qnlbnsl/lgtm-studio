@@ -34,6 +34,13 @@ func EffectiveLevel(ctx context.Context, q machines.Querier, agentID string) (we
 	return levelUnderLeads(ctx, q, agentID, "least(a.permission_level, a.requested_level)")
 }
 
+// HighestLevel returns the highest level that an agent's session has or gets: the applied one, one that waits
+// to be applied, and one that a replaced change may have set.
+func HighestLevel(ctx context.Context, q machines.Querier, agentID string) (level webv1.PermissionLevel, err error) {
+	err = q.QueryRow(ctx, "SELECT greatest(permission_level, requested_level, level_ceiling) FROM agents WHERE id = $1", agentID).Scan(&level)
+	return level, err
+}
+
 // passedLevel returns the most that an agent which this one starts can get. It is the level that the
 // owner or a lead gave the agent, also when the agent's own profile permits it only to read, and no
 // more than what each lead above it passes on now.

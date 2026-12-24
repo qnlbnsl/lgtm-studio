@@ -276,6 +276,34 @@ func TestImportReadOnlyTaskLimitsTheLevel(t *testing.T) {
 	}
 }
 
+// A builder that may edit gets no task that only reads, neither by its own claim nor from its lead. A worker
+// that the lead starts for the task gets it at read only.
+func TestImportReadOnlyTaskNeedsAReadOnlyWorker(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	reads, edits := f.tasks[0], f.tasks[1]
+	f.sql("UPDATE tasks SET read_only_boundary=true WHERE id=$1", reads)
+	builder := f.builder(edits)
+	builder.call("finish_task", uiArgs{"task_id": edits, "outcome": "handoff", "summary": "Another builder describes the stop."})
+	holder := func() string {
+		return scalar[string](t, f.db, "SELECT coalesce((SELECT a.id || ' ' || a.permission_level FROM tasks t JOIN agents a ON a.id=t.holder_agent_id WHERE t.id=$1), '')", reads)
+	}
+	existing := scalar[string](t, f.db, "SELECT id FROM agents WHERE start_id=$1", builder.start)
+	const way = "The lead starts a worker for the task with start_worker."
+	builder.refused("claim_task", uiArgs{"task_id": reads}, way)
+	f.team.refused("assign_task", uiArgs{"task_id": reads, "worker_id": existing}, way)
+	if got := holder(); got != "" {
+		t.Fatalf("The agent %s holds the task that only reads.", got)
+	}
+	if level := scalar[int32](t, f.db, "SELECT permission_level FROM agents WHERE id=$1", existing); web.PermissionLevel(level) <= web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		t.Fatalf("The refusal lowered the builder to %v.", web.PermissionLevel(level))
+	}
+	started := scalar[string](t, f.db, "SELECT id FROM agents WHERE start_id=$1", f.builder(reads).start)
+	if got, want := holder(), fmt.Sprintf("%s %d", started, web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY); got != want {
+		t.Fatalf("The task is held by %q, want %q.", got, want)
+	}
+}
+
 // The runner cannot read the checkout of a builder of an import. The completion is refused, because its
 // review would have no commit, and the builder reports the task as blocked. The finish names its files,
 // because the runner itself refuses one without them (TestFinishTreeOnlyForTheHead).

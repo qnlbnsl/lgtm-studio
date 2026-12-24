@@ -497,6 +497,39 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		if err := raise(nil, "queued"); err != nil {
 			t.Errorf("The change of the level after the task was released returned %v.", err)
 		}
+		// The raise is not applied yet, and the board already counts it.
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			effective, err := EffectiveLevel(ctx, tx, worker)
+			if err != nil {
+				return err
+			}
+			highest, err := HighestLevel(ctx, tx, worker)
+			if effective != levelReadOnly || highest != levelEdit {
+				t.Errorf("With a raise that waits, the levels are %v and %v.", effective, highest)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// Outside an import the saved task decides the level of its worker too.
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL WHERE id=$1", project)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if worker, err = start("inspect", 0, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			level, err := HighestLevel(ctx, tx, worker)
+			if level != levelReadOnly {
+				t.Errorf("The worker of a task that only reads starts at %v.", level)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()
@@ -514,6 +547,9 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		}
 		var project string
 		if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE machines SET owner_agent_limit = 10 WHERE id = $1", f.machine); err != nil {
+				return err
+			}
 			return tx.QueryRow(ctx, "SELECT project_id FROM agents WHERE id=$1", lead).Scan(&project)
 		}); err != nil {
 			t.Fatal(err)

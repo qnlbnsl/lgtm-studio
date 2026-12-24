@@ -972,7 +972,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	agentService.SetStartGit(gitChoice)
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
-	work.SetEffectiveLevel(agents.EffectiveLevel)
+	work.SetLevels(agents.EffectiveLevel, agents.HighestLevel)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
 	work.SetImportSettings(testruns.PromoteImport)

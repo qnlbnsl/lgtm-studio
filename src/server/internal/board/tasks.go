@@ -622,6 +622,13 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 			return nil, err
 		}
 	}
+	if spec.ReadOnlyBoundary && !task.ReadOnlyBoundary && task.Holder != nil {
+		limited := task
+		limited.ReadOnlyBoundary = true
+		if err := b.checkAccess(ctx, tx, limited, *task.Holder); err != nil {
+			return nil, err
+		}
+	}
 	_, err = tx.Exec(ctx, `
 UPDATE tasks SET title = $2, brief = $3, done_when = $4, complexity = $5, plan_section = $6,
     files = $7, depends_on = $8,work_area=$9,complexity_reason=$10,required_capabilities=$11,paired_build_task_id=$12,read_only_boundary=$14,whole_flow_review=$15,classification_revision=classification_revision+CASE WHEN $13 THEN 1 ELSE 0 END

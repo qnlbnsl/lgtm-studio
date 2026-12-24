@@ -89,7 +89,8 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 type Board struct {
 	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
 	registerSuites  func(context.Context, *store.Tx, string, []string) error
-	effectiveLevel  func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error)
+	effectiveLevel  levelReader
+	highestLevel    levelReader
 	beforeEdit      func(context.Context, machines.Querier, string, []string) (string, error)
 	importRounds    ImportRounds
 	importSettings  func(context.Context, *store.Tx, string) error
