@@ -21,3 +21,9 @@
 .rec-list .composer-wrap { padding: 0; }
 .rec-list .studio-setup, .rec-list .studio-setup fieldset { min-width: 0; }
 .cc-w .rec-list { max-height: min(56vh, 480px); overflow: auto; padding-inline: var(--space-1); }
+.rec-applied, .rec-change { display: grid; gap: var(--space-3); min-width: 0; }
+.rec-applied h3 { margin: 0; font-size: var(--text-sm); }
+.rec-change label { display: grid; gap: var(--space-1); min-width: 0; }
+.rec-change textarea { width: 100%; min-width: 0; resize: vertical; }
+.rec-history { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.rec-history li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; overflow-wrap: anywhere; }

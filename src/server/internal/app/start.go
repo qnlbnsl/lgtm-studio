@@ -52,6 +52,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
@@ -310,7 +311,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations(), changes.Migrations())
 	if err == nil {
 		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
 	}
@@ -439,6 +440,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	agentService.SetModelPolicy(modelPolicy)
 	agentService.RecordSessionReport = settings.RecordAgentOutcome
+	closings := &settings.Closings{}
+	agentService.Closings = closings
 	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
 		if allowed, err := agentService.CheckCommandModel(ctx, tx, machineID, command); err != nil || !allowed {
 			return false, err
@@ -512,6 +515,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	projectService.SetSavedReadUp(chats.SavedReadUp)
 	tools.SetRepositoryChats(chatService)
 	tools.SubmitReport = settings.SubmitAgentReport
+	tools.ReportRefused = closings.Refused
 	tools.CloseImportReport = settings.CloseImportReport
 	tools.Stopping = agents.Stopping
 	if err := tools.Register(state); err != nil {

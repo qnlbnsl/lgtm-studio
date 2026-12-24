@@ -312,6 +312,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SettingsServiceReviewSessionReportsProcedure:     true,
 	lgtmv1connect.SettingsServiceApproveSessionSuggestionProcedure: true,
 	lgtmv1connect.SettingsServiceDismissSessionSuggestionProcedure: true,
+	lgtmv1connect.SettingsServiceListInstructionChangesProcedure:   true,
+	lgtmv1connect.SettingsServiceSaveInstructionChangeProcedure:    true,
 	lgtmv1connect.SettingsServiceGetServerStatusProcedure:          true,
 	lgtmv1connect.SettingsServiceCheckForUpdateProcedure:           true,
 	lgtmv1connect.SettingsServiceRestartServerProcedure:            true,
@@ -870,6 +872,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.SettingsServiceReviewSessionReportsProcedure,
 			lgtmv1connect.SettingsServiceApproveSessionSuggestionProcedure,
 			lgtmv1connect.SettingsServiceDismissSessionSuggestionProcedure,
+			lgtmv1connect.SettingsServiceListInstructionChangesProcedure,
+			lgtmv1connect.SettingsServiceSaveInstructionChangeProcedure,
 			lgtmv1connect.SettingsServiceGetServerStatusProcedure,
 			lgtmv1connect.SettingsServiceCheckForUpdateProcedure,
 			lgtmv1connect.SettingsServiceRestartServerProcedure)

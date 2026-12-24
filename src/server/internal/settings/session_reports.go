@@ -15,6 +15,7 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 )
 
 const reportPageSize = 100
@@ -39,6 +40,9 @@ func (s *Service) ListSessionReports(ctx context.Context, req *connect.Request[v
 		}
 		if !req.Msg.SuggestionsOnly {
 			if err := readReports(ctx, tx, req.Msg, result); err != nil {
+				return err
+			}
+			if err := readUnfiled(ctx, tx, req.Msg.RepositoryId, result); err != nil {
 				return err
 			}
 		}
@@ -139,11 +143,10 @@ func (s *Service) changeReports(ctx context.Context, h http.Header, procedure st
 	_, err = s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		return nil, write(ctx, tx)
 	})
-	if errors.Is(err, errRecommendationChanged) {
-		return connect.NewError(connect.CodeFailedPrecondition, errRecommendationChanged)
-	}
-	if errors.Is(err, errReportsDisabled) {
-		return connect.NewError(connect.CodeFailedPrecondition, errReportsDisabled)
+	for _, refusal := range []error{errRecommendationChanged, errReportsDisabled, changes.ErrStale, changes.ErrFull, changes.ErrInvalid} {
+		if errors.Is(err, refusal) {
+			return connect.NewError(connect.CodeFailedPrecondition, refusal)
+		}
 	}
 	if err != nil {
 		return settingsError(err)
@@ -170,10 +173,15 @@ func (s *Service) ConfigureSessionReports(ctx context.Context, req *connect.Requ
 			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE session_report_settings SET enabled = $1, automatic_review = $2,
+			enabled_at=CASE WHEN NOT $1 THEN NULL WHEN enabled THEN enabled_at ELSE CURRENT_TIMESTAMP END,
 			model_review_state=CASE WHEN review_runner_id=$3 THEN model_review_state ELSE '' END, review_runner_id=$3 WHERE id = 1`,
 			req.Msg.Enabled, req.Msg.Enabled && req.Msg.AutomaticReview, client)
 		if err == nil && client == "" {
 			_, err = tx.Exec(ctx, "UPDATE session_reports SET model_pending=false WHERE model_pending")
+		}
+		if err == nil && !req.Msg.Enabled {
+			// Nothing is owed while recording is off, and no list of missing reports stays.
+			_, err = tx.Exec(ctx, "DELETE FROM session_closings WHERE state NOT IN ('reported','no_lesson')")
 		}
 		return err
 	})

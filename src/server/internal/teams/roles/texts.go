@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 )
 
 // The replacing texts of the roles that the owner saves on the page "Agent files". Stage 2, part
@@ -65,8 +66,10 @@ type StartPlan interface {
 // ComposeStart composes the instructions of a start and puts their hash into the start. With the
 // part of agent files, the instructions carry the owner's text of the role and the guardrail text
 // of the project, and the start the hash of its agent files (rules 17, 18 and 21 of part 10).
-// The kept text of a sprint replaces the current text of the role. It is empty outside a sprint.
-func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, kept string) (Instructions, StartPlan, error) {
+// The kept text of a sprint replaces the current text of the role, and keptAt is the moment since
+// when the sprint keeps its texts, so that a running sprint also keeps the owner's applied changes.
+// Both are empty outside a sprint.
+func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, kept string, keptAt time.Time) (Instructions, StartPlan, error) {
 	var instructions Instructions
 	var err error
 	// Import coordination has a separate shipped workflow. The ordinary lead
@@ -93,7 +96,7 @@ func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentR
 			instructions.SHA256 = sha256.Sum256([]byte(shared))
 		}
 	}
-	return l.applyStart(ctx, q, projectID, harness, start, instructions)
+	return l.applyStart(ctx, q, projectID, harness, start, instructions, keptAt)
 }
 
 // ComposeImportWorker keeps the worker's actual role for permissions, files
@@ -118,10 +121,10 @@ func (l *Library) ComposeImportWorker(ctx context.Context, q Querier, role webv1
 	if err != nil {
 		return Instructions{}, nil, err
 	}
-	return l.applyStart(ctx, q, projectID, harness, start, instructions)
+	return l.applyStart(ctx, q, projectID, harness, start, instructions, time.Time{})
 }
 
-func (l *Library) applyStart(ctx context.Context, q Querier, projectID, harness string, start *linkv1.StartAgent, instructions Instructions) (Instructions, StartPlan, error) {
+func (l *Library) applyStart(ctx context.Context, q Querier, projectID, harness string, start *linkv1.StartAgent, instructions Instructions, keptAt time.Time) (Instructions, StartPlan, error) {
 	start.InstructionsSha256 = instructions.Hash()
 	if l.setup == nil {
 		return instructions, nil, nil
@@ -131,16 +134,46 @@ func (l *Library) applyStart(ctx context.Context, q Querier, projectID, harness 
 	if err != nil {
 		return Instructions{}, nil, err
 	}
-	if instructions, err = plan.Apply(start, instructions); err != nil {
+	profile := profileOf(role, start.GetImportLead())
+	if instructions, err = applyPlan(ctx, q, projectID, profile, plan, start, instructions, keptAt); err != nil {
 		return Instructions{}, nil, err
 	}
 	return instructions, plan, nil
+}
+
+// applyPlan puts the owner's applied changes after the role's text, and the plan's guardrail text
+// after them. A change never stops a start: when the whole text would be too long, the start goes
+// without the changes, and its record says so.
+func applyPlan(ctx context.Context, q Querier, projectID, profile string, plan StartPlan, start *linkv1.StartAgent, instructions Instructions, keptAt time.Time) (Instructions, error) {
+	due, err := changes.ForStart(ctx, q, projectID, profile, keptAt)
+	if err != nil {
+		return Instructions{}, err
+	}
+	if len(due) > 0 {
+		extended, err := instructions.with(changes.Section(due))
+		if err == nil {
+			extended, err = plan.Apply(start, extended)
+		}
+		if err == nil {
+			extended.Changes = due
+			return extended, nil
+		}
+		if !errors.Is(err, errInvalidComposition) {
+			return Instructions{}, err
+		}
+	}
+	composed, err := plan.Apply(start, instructions)
+	composed.Changes, composed.ChangesLeftOut = due, true
+	return composed, err
 }
 
 // SaveStart stores the instructions and the plan of a start with the start, after its command.
 // They replace those of the agent's earlier start.
 func SaveStart(ctx context.Context, tx *store.Tx, instructions Instructions, plan StartPlan, machineID, agentID, startID string) error {
 	if err := instructions.Save(ctx, tx, machineID, agentID, startID); err != nil {
+		return err
+	}
+	if err := changes.SaveStart(ctx, tx, agentID, startID, instructions.Changes, instructions.ChangesLeftOut); err != nil {
 		return err
 	}
 	if plan == nil {
@@ -195,7 +228,11 @@ func (i Instructions) WithGuardrail(guardrail string) (Instructions, error) {
 	if guardrail == "" {
 		return i, nil
 	}
-	text := i.Text + "\n\n" + guardrail
+	return i.with(guardrail)
+}
+
+func (i Instructions) with(more string) (Instructions, error) {
+	text := i.Text + "\n\n" + more
 	if len(text) > MaxComposedBytes || !validText(text) {
 		return Instructions{}, errInvalidComposition
 	}
@@ -276,6 +313,6 @@ func (l *Library) ComposeProjectChat(ctx context.Context, q Querier, project str
 	if err != nil {
 		return Instructions{}, nil, err
 	}
-	i, err = plan.Apply(start, i)
+	i, err = applyPlan(ctx, q, project, "project-chat", plan, start, i, time.Time{})
 	return i, plan, err
 }

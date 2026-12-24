@@ -6,7 +6,7 @@ import { ChatService } from '@lgtm/api/chats';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
-import { SettingsService, type AddSessionReportRequest } from '@lgtm/api/settings';
+import { SettingsService, UnfiledReason, type AddSessionReportRequest } from '@lgtm/api/settings';
 import { expect } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
@@ -18,6 +18,10 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function reportsServer(pageOrigin: string, dashboard = false) {
   const approved = new Set<string>();
+  type Content = { text: string; repositoryId: string; profile: string };
+  const revisions: { number: number; content?: Content; received: number; lastAgentId: string }[] = [];
+  const revise = (content?: Content) => revisions.unshift({ number: revisions.length + 1, received: 0, lastAgentId: '',
+    content: content && { text: content.text, repositoryId: content.repositoryId, profile: content.profile } });
   const repos = ['shop', 'studio'].map(id => ({ id, name: id, mainBranch: 'main',
     folders: [{ id: 'folder-' + id, runnerId: 'machine', resolvedPath: '/checkout/' + id }] }));
   const keys: (string | null)[] = [];
@@ -56,9 +60,20 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
         yield { change: { case: 'all', value: { agents: [] } } };
         await untilAborted(signal);
       });
-      router.rpc(SettingsService.method.approveSessionSuggestion, ({ id }, context) => {
+      router.rpc(SettingsService.method.approveSessionSuggestion, ({ id, apply }, context) => {
         record(context);
         approved.add(id);
+        if (apply) revise(apply);
+        return {};
+      });
+      router.rpc(SettingsService.method.listInstructionChanges, () => ({
+        changes: revisions.length ? [{ id: 'change', suggestion: 'Check shop before launch',
+          revisions: revisions.map(r => ({ ...r, savedAt: when, lastReceivedAt: r.received ? when : undefined })) }] : [],
+      }));
+      router.rpc(SettingsService.method.saveInstructionChange, ({ revision, content }, context) => {
+        record(context);
+        expect(revision).toBe(revisions[0]?.number);
+        revise(content);
         return {};
       });
       router.rpc(SettingsService.method.listSessionReports, ({ query, reportId, suggestionOffset, repositoryId, approved: decided }) => {
@@ -77,7 +92,8 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
         const suggestions = reviews && lesson && !deleted.includes('manual') && !dismissed.includes('manual')
           ? [{ id: 'manual', suggestion: lesson.improvement, reportIds: ['manual'] }] : [];
         if (suggestionOffset === 100) return { ...configurations.at(-1), reports, suggestions: [{ id: 'prior', suggestion: 'Check the older step.', reportIds: ['manual'] }] };
-        return { ...configurations.at(-1), reports, suggestions, hasMoreSuggestions: !!suggestions.length, lastReviewAt: reviews ? when : undefined };
+        const unfiled = configurations.at(-1)?.enabled ? [{ agentId: 'builder-1', reason: UnfiledReason.NOT_DELIVERED, pending: true, recordedAt: when }] : [];
+        return { ...configurations.at(-1), reports, suggestions, unfiled, hasMoreSuggestions: !!suggestions.length, lastReviewAt: reviews ? when : undefined };
       });
       router.rpc(SettingsService.method.configureSessionReports, ({ enabled, automaticReview }, context) => {
         record(context);
@@ -106,7 +122,7 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
       });
     },
   });
-  return { ...peer, approved, configurations, reads, lessons, deleted, dismissed, keys, automatic, reviews: () => reviews };
+  return { ...peer, approved, revisions, configurations, reads, lessons, deleted, dismissed, keys, automatic, reviews: () => reviews };
 }
 
 test.use({ ignoreHTTPSErrors: true });
@@ -133,6 +149,10 @@ test('Session reports keep evidence searchable after recording stops and separat
       expect(server.keys).toEqual([]);
       await record.click();
       await expect(record).toBeChecked();
+      const missing = pane.getByRole('listitem').filter({ hasText: 'builder-1' });
+      await expect(missing).toContainText('The machine did not receive the request.');
+      await expect(missing).toContainText('Studio asks again');
+      await fits();
       await expect(daily).toBeEnabled();
       await daily.click();
       await expect(daily).toBeChecked();
@@ -243,8 +263,38 @@ test('Recommendations open evidence and keep repository decisions separate on Ho
       await expect(list.locator('textarea')).toHaveValue(/read-only/);
       await list.getByRole('button', { name: 'Cancel' }).click();
       await list.getByRole('button', { name: 'Approve', exact: true }).click();
+      const form = list.locator('.rec-change');
+      const wording = form.getByLabel('Text for the agents');
+      await expect(wording).toHaveValue('Check shop before launch');
+      await expect(form.getByLabel('Repository', { exact: true })).toHaveValue('shop');
+      await wording.fill('Run the launch check first.');
+      await form.getByLabel('Agents', { exact: true }).selectOption('test-writer');
+      await form.getByRole('button', { name: 'Apply to agents' }).click();
       await expect.poll(() => server.approved.has('shop')).toBe(true);
+      expect(server.revisions).toMatchObject([{ content: { text: 'Run the launch check first.', repositoryId: 'shop', profile: 'test-writer' } }]);
       await list.getByRole('button', { name: 'Approved', exact: true }).click();
+      const applied = list.locator('.rec-applied article');
+      await expect(applied).toContainText('Test writer');
+      await expect(applied).toContainText('No agent has received it yet');
+      await info.attach('applied', { body: await page.screenshot(), contentType: 'image/png' });
+      Object.assign(server.revisions[0]!, { received: 1, lastAgentId: 'tester-1' });
+      await applied.getByRole('button', { name: 'Edit' }).click();
+      await wording.fill('Run the launch check twice.');
+      await form.getByLabel('Repository', { exact: true }).selectOption('');
+      await form.getByRole('button', { name: 'Save revision' }).click();
+      await expect(applied).toContainText('Revision 2');
+      await expect(applied).toContainText('All repositories');
+      await applied.getByRole('button', { name: 'History' }).click();
+      await applied.getByRole('listitem').getByRole('button', { name: 'Restore this revision' }).click();
+      await expect(applied).toContainText('Revision 3');
+      await expect(applied).toContainText('Run the launch check first.');
+      Object.assign(server.revisions[0]!, { received: 1, lastAgentId: 'tester-1' });
+      await list.getByRole('button', { name: 'Pending', exact: true }).click();
+      await list.getByRole('button', { name: 'Approved', exact: true }).click();
+      await expect(applied).toContainText('Received by 1 start, last by tester-1');
+      await applied.getByRole('button', { name: 'Withdraw' }).click();
+      await expect(applied).toContainText('Withdrawn');
+      expect(server.revisions[0]!.content).toBeUndefined();
       await list.getByRole('button', { name: 'Start work' }).click();
       await expect(list.locator('textarea')).toHaveValue(/implement/);
       expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

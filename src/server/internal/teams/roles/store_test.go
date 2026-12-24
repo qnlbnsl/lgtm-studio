@@ -10,6 +10,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
@@ -33,7 +34,7 @@ func TestStoredInstructions(t *testing.T) {
 		_, err := tx.Exec(ctx, "CREATE TABLE agents (id text PRIMARY KEY); INSERT INTO agents VALUES ('agent-1')")
 		return err
 	})
-	if err := db.Migrate(t.Context(), roles.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), roles.Migrations(), changes.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

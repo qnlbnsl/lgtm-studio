@@ -2331,7 +2331,7 @@ The review groups matching recommendations and links to the twenty most recent r
 It uses fixed rules for known failures and the notes that people add.
 The owner can dismiss a suggestion without losing the reports.
 Deleting a report removes its contribution to a suggestion.
-Only the owner applies changes to a skill or a workflow.
+Only the owner applies a change.
 
 ## Recommendations on Home and in the repository Command center
 
@@ -2345,6 +2345,57 @@ Agents with Studio tools can use `submit_session_report` to record a lesson when
 The server identifies the caller and the repository from the current start.
 Reports can suggest changes to rules, skills, workflows, product behavior and reliability.
 An agent cannot approve a proposal through this tool.
+
+## Every eligible session closes with a report or a reason
+
+On 2026-12-24, closing reports became a rule of the server for every harness.
+The rule is the same in all four deployment modes, because the server alone decides and records it.
+It covers project leads, team leads, builders, test writers, reviewers, the repository agent, and repository and project chats.
+Explorers, global chats and the Architecture agent have no part in it.
+A chat that changed nothing owes no report.
+
+Studio asks once for the report when a session is about to close.
+A worker closes when its lead stops it or when its work is done.
+A chat closes when it has been idle for an hour.
+A lead closes when its project is done, or when its team's sprints are done.
+The session stays open until the agent files a lesson, gives the reason that it has none, or ends the turn without either.
+A report that the agent filed earlier in the same work counts, so Studio does not ask for it again.
+The same report sent twice by one start is saved once, so a lost reply makes no duplicate.
+
+A request that fails is tried at most three times, with a longer pause each time.
+A stopped agent is never asked, and a crash marks the request as interrupted.
+After the agent resumes and closes again, Studio asks again.
+Settings, Session reports lists every session that closed without a report, with its reason.
+While recording is off, Studio asks for nothing, stores nothing and lists nothing new.
+
+## The tool guide comes from the tools that an agent has
+
+On 2026-12-24, the hand-written tables of tools left the shipped role texts.
+The runner now writes the guide from the definitions that its tool server offers to the same start.
+The guide holds the required steps, and for each tool its purpose and its required arguments.
+It follows the role text in every start and every resume, on every harness and in all four deployment modes.
+Claude Code, Codex and Antigravity keep it in the system prompt, outside the conversation that a compaction shortens.
+Cursor takes no system prompt, so the guide goes before the first message of each program, and again after a compaction that Cursor reports.
+A role text that the owner replaced gets the same guide.
+The setup of an agent shows the guide with the instructions, as the machine reported it.
+
+## An approved suggestion changes what the next agent is told
+
+On 2026-12-24, approving a suggestion became more than a mark on a row.
+It behaves the same in all four deployment modes, because the server keeps the changes and composes the instructions.
+Approve opens the suggestion's text, which the owner can edit.
+The owner chooses one repository or all of them, and one kind of agent or every agent.
+Apply to agents adds the text to the instructions of the agents that start later.
+Approve without a change keeps the suggestion for follow-up work only.
+
+Each edit, restore and withdrawal is a new revision, and the earlier revisions stay in the history.
+A running agent keeps the text that it started with.
+A sprint in progress keeps the changes that were in force when the sprint was created.
+The page names the last agent that received the current revision, how many starts received it, and when.
+A start counts only after its machine fetched the instructions.
+The changes of one start hold at most 3,500 bytes together, and Studio refuses a longer set when the owner saves it.
+A change never stops a start: when the other instructions leave no room, the agent starts without the changes and the page counts it.
+The change stays in force when its source report is deleted or when recording is switched off, because it is the owner's own text.
 
 The built-in review runs locally.
 The owner can also choose a model review machine in Settings under Session reports.

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CallOptions } from '@connectrpc/connect';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
-import type { ListSessionReportsResponse, SessionReport } from '@lgtm/api/settings';
+import { UnfiledReason, type ListSessionReportsResponse, type SessionReport } from '@lgtm/api/settings';
 import { categoryLabel, categories } from './recommendations';
 import { href } from '../lib';
 import { runsAgents } from '../server/tests';
@@ -19,6 +19,13 @@ const fields = [
   ['outcome', 'reports.outcome'], ['whatWentWrong', 'reports.problem'],
   ['prevention', 'reports.prevention'], ['improvement', 'reports.improvement'],
 ] as const;
+const unfiledWhy = {
+  [UnfiledReason.UNSPECIFIED]: 'reports.why_not_filed', [UnfiledReason.NOT_FILED]: 'reports.why_not_filed',
+  [UnfiledReason.REFUSED]: 'reports.why_refused', [UnfiledReason.TURN_FAILED]: 'reports.why_turn_failed',
+  [UnfiledReason.CANCELLED]: 'reports.why_cancelled', [UnfiledReason.USAGE_LIMIT]: 'reports.why_usage_limit',
+  [UnfiledReason.NOT_DELIVERED]: 'reports.why_not_delivered', [UnfiledReason.STOPPED]: 'reports.why_stopped',
+  [UnfiledReason.FAILED]: 'reports.why_failed',
+} as const;
 const bytes = (v: string) => new TextEncoder().encode(v).length;
 const date = (v: SessionReport['createdAt']) => v ? timestampDate(v).toLocaleString() : '';
 
@@ -135,6 +142,18 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
           {filter.suggestionOffset > 0 && <button type="button" class="btn" onClick={() => setFilter({ ...filter, suggestionOffset: filter.suggestionOffset - 100 })}>{t('reports.newer')}</button>}
           {result.hasMoreSuggestions && <button type="button" class="btn" onClick={() => setFilter({ ...filter, suggestionOffset: filter.suggestionOffset + 100 })}>{t('reports.older')}</button>}
         </div>}
+      </section>}
+      {!filter.reportId && result.unfiled.length > 0 && <section>
+        <h2>{t('reports.unfiled')}</h2>
+        <ul class="unfiled">
+          {result.unfiled.map(item => <li key={item.agentId + (item.recordedAt?.seconds ?? '')}>
+            <strong>{s.agents.find(a => a.id === item.agentId)?.name || item.agentId}</strong>
+            {item.projectId && <span class="muted">{s.projects.find(p => p.id === item.projectId)?.name || item.projectId}</span>}
+            <span>{t(unfiledWhy[item.reason] ?? 'reports.why_not_filed')}</span>
+            {item.pending && <span class="muted">{t('reports.waiting')}</span>}
+            <time class="muted">{date(item.recordedAt)}</time>
+          </li>)}
+        </ul>
       </section>}
       <section>
         <div class="report-actions">
