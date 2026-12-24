@@ -354,11 +354,7 @@ func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Ag
 	if err != nil {
 		return err
 	}
-	registry, err := selection.ForProject(ctx, tx, task.ProjectID)
-	if err != nil {
-		return err
-	}
-	same := selection.SameVendor(registry.Vendor(subjectHolder.Harness, subjectHolder.ModelID), registry.Vendor(worker.Harness, worker.ModelID))
+	same := selection.SameVendor(selection.ShippedVendor(subjectHolder.Harness, subjectHolder.ModelID), selection.ShippedVendor(worker.Harness, worker.ModelID))
 	_, err = tx.Exec(ctx, "UPDATE tasks SET same_vendor = $2 WHERE id = $1", task.ID, same)
 	return err
 }
@@ -403,11 +399,7 @@ func ReviewOf(ctx context.Context, q querier, taskID string) (ReviewStart, bool,
 		if err != nil {
 			return ReviewStart{}, false, err
 		}
-		registry, err := selection.ForProject(ctx, q, task.ProjectID)
-		if err != nil {
-			return ReviewStart{}, false, err
-		}
-		review.SubjectVendor = registry.Vendor(agent.Harness, agent.ModelID)
+		review.SubjectVendor = selection.ShippedVendor(agent.Harness, agent.ModelID)
 		if err := q.QueryRow(ctx, "SELECT branch FROM agents WHERE id = $1", holder).Scan(&branch); err != nil {
 			return ReviewStart{}, false, err
 		}

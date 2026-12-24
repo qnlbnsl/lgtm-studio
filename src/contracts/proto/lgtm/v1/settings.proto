@@ -65,7 +65,8 @@ message ServiceSettings {
   GithubAs github_as = 4;
   // Field 5 is kept free.
   reserved 5;
-  // The model that writes commit messages. Absent for none.
+  // The model that writes commit messages. Absent for none. The server fills it from the model
+  // defaults, and SetServiceSettings refuses another value.
   optional GitMessagesModel git_messages = 6;
   // True when the owner may open terminals. From sprint C.
   bool terminals_enabled = 7;

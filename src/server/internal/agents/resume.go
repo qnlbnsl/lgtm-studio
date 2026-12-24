@@ -551,21 +551,13 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	if ownerDefault && !selection.LevelsOf(description).Offers(lead.permission) {
 		return 0, selection.ErrLevelNotOffered
 	}
-	if !ownerDefault && (start.ModelId == nil || start.EffortId == nil) {
-		defaults, err := harnesssettings.Defaults(ctx, tx, lead.harness)
-		if err != nil {
-			return 0, err
-		}
-		var signInModelID string
-		if lead.resumeOpensNewSession() && signIn != nil {
-			signInModelID = signIn.DefaultModel
-		}
-		choice := selection.ResolveStartDefaults(selection.Candidate{Harness: lead.harness,
-			Model: start.GetModelId(), Effort: start.GetEffortId()}, signInModelID, defaults,
+	if !ownerDefault && start.ModelId == nil && lead.resumeOpensNewSession() && signIn != nil {
+		choice := selection.ResolveStartModel(selection.Candidate{Harness: lead.harness,
+			Effort: start.GetEffortId()}, signIn.DefaultModel,
 			func(model, effort string) bool {
 				return supportsLeadSelection(lead.harness, description, model, effort)
 			})
-		start.ModelId, start.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
+		start.ModelId = optionalChoice(choice.Model)
 	}
 
 	freshSession := !handoff && lead.resumeOpensNewSession()

@@ -69,8 +69,7 @@ async function peer(pageOrigin: string) {
       });
       router.rpc(HarnessSettingsService.method.watchHarnessSettings, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { settings: [{
-          leadHarness: 'codex', leadModelId: 'codex-model', leadEffortId: 'high',
-          harnesses: [{ harness: 'codex', modelId: 'codex-model', effortId: 'high', runMode: RunMode.ACP, interactiveSupport: codexSupport }],
+          harnesses: [{ harness: 'codex', runMode: RunMode.ACP, interactiveSupport: codexSupport }],
         }] } } };
         await untilAborted(signal);
       });
@@ -125,11 +124,11 @@ const harnessTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { orig
 });
 harnessTest.use({ ignoreHTTPSErrors: true });
 
-harnessTest('Harness settings preserve the defaults when an Interactive save uses stale support', async ({ page, rig }) => {
+harnessTest('Harness settings keep the run mode when an Interactive save uses stale support', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/harnesses');
   await expect.poll(() => rig.machines.attempts.length).toBeGreaterThan(0);
   rig.machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [desk, offline] } } });
-  await expect(page.getByRole('heading', { name: 'Defaults for new project leads' })).toBeVisible();
+  await expect(page.getByLabel(/Default (model|effort)/)).toHaveCount(0);
   await expect(page.getByText('/fixture/bin/claude', { exact: true })).toBeVisible();
   const codex = page.getByRole('region', { name: 'Codex', exact: true });
   const mode = codex.getByLabel('Run mode');
@@ -139,11 +138,6 @@ harnessTest('Harness settings preserve the defaults when an Interactive save use
   await mode.selectOption({ label: 'Interactive' });
   await expect(codex.getByRole('alert')).toHaveText(interactiveRefusal);
   await expect(mode).toHaveValue(String(RunMode.ACP));
-  await page.evaluate(() => window.lgtm.act.openDialog({ type: 'new-project', machine: 'desk' }));
-  const lead = page.getByRole('group', { name: 'Project lead' });
-  await expect(lead.getByRole('button', { name: 'Codex (Harness)', exact: true })).toContainText('Codex');
-  await expect(lead.getByRole('button', { name: 'Codex model (Model)', exact: true })).toContainText('Codex model');
-  await expect(lead.getByRole('button', { name: 'High (Effort)', exact: true })).toContainText('High');
   expect(rig.keys).toEqual([expect.stringMatching(/./)]);
 });
 

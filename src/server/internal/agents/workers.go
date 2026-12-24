@@ -17,7 +17,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -503,10 +502,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			launch.SignInRevision = int64(p.CredentialRevision)
 		}
 	} else {
-		registry, err := selection.ForProject(ctx, tx, lead.projectID)
-		if err != nil {
-			return StartedWorker{}, err
-		}
+		registry := selection.Shipped()
 		if serverChoosesReviewer {
 			launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, registry, request, choiceRole, lead.harness)
 		} else {
@@ -818,10 +814,6 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	}
 	isolated := selection.IsolationAllows(harness,
 		request.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation())
-	defaults, err := harnesssettings.Defaults(ctx, tx, harness)
-	if err != nil {
-		return workerLaunch{}, "", 0, err
-	}
 	candidates := registry.StartCandidates(harness, role, request.Complexity, request.ModelID, request.EffortID)
 	choices := func(description *webv1.HarnessDescription, signInModel string) ([]selection.Candidate, func(selection.Candidate) bool) {
 		supports := func(model, effort string) bool {
@@ -829,7 +821,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 		}
 		resolved := make([]selection.Candidate, 0, len(candidates))
 		for _, candidate := range candidates {
-			resolved = append(resolved, resolveLaunchDefaults(candidate, signInModel, defaults, description, supports))
+			resolved = append(resolved, resolveLaunchDefaults(candidate, signInModel, description, supports))
 		}
 		return resolved, func(candidate selection.Candidate) bool { return supports(candidate.Model, candidate.Effort) }
 	}

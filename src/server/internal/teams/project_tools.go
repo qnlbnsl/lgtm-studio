@@ -295,11 +295,7 @@ func startProject(ctx context.Context, tx *store.Tx, repositories Repositories, 
 		}
 		return &linkv1.StartProjectResult{ProjectId: started.ProjectID, Name: started.Name, LeadId: started.LeadID, Branch: started.Branch, ModelId: started.Resolution.GetSelection().GetModelId(), EffortId: started.Resolution.GetSelection().GetEffortId(), ModelResolution: started.Resolution}, nil
 	}
-	registry, err := selection.ForProject(ctx, tx, caller.projectID)
-	if err != nil {
-		return nil, err
-	}
-	candidates := registry.StartCandidates(request.GetHarness(), leadRole, request.GetComplexity(), request.ModelId, request.EffortId)
+	candidates := selection.Shipped().StartCandidates(request.GetHarness(), leadRole, request.GetComplexity(), request.ModelId, request.EffortId)
 	for _, candidate := range candidates {
 		start.ModelID, start.EffortID = optionalText(candidate.Model), optionalText(candidate.Effort)
 		if _, err := tx.Exec(ctx, "SAVEPOINT start_project"); err != nil {

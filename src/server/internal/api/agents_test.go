@@ -74,7 +74,6 @@ type agentRouterProbe struct {
 	calls *agentRouteCalls
 }
 
-
 func (p agentRouterProbe) WatchAgents(ctx context.Context, req *connect.Request[webv1.WatchAgentsRequest], stream *connect.ServerStream[webv1.WatchAgentsResponse]) error {
 	if err := p.calls.enter(ctx, webrpc.AgentServiceWatchAgentsProcedure, req.Msg, ""); err != nil {
 		return err

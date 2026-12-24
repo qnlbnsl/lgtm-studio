@@ -123,7 +123,6 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 		}
 		return nil
 	}))
-	sqliteCheck(t, modelpolicy.New(modelpolicy.Options{Store: db}).MigrateLegacy(ctx))
 	sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := settings.LockGitHubMode(ctx, tx); err != nil {
 			return err

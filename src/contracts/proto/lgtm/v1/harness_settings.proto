@@ -1,5 +1,4 @@
-// The settings of harnesses: the defaults of new leads and of each harness, the run mode, the
-// installation, and the import of the owner's own settings.
+// The settings of harnesses: the run mode, the installation, and the import of the owner's own settings.
 // Stage 2, part 10, sprint B.
 syntax = "proto3";
 
@@ -34,24 +33,20 @@ service HarnessSettingsService {
 
 // HarnessSettings are the settings of harnesses.
 message HarnessSettings {
-  // The harness of a new project lead. Absent for none.
-  optional string lead_harness = 1;
-  // The model of a new project lead. Absent for the harness's default.
-  optional string lead_model_id = 2;
-  // The effort of a new project lead. Absent for the model's default.
-  optional string lead_effort_id = 3;
-  // The defaults of each harness.
+  // The models of agents are in ModelDefaultsService.
+  reserved 1 to 3;
+  reserved "lead_harness", "lead_model_id", "lead_effort_id";
+  // The settings of each harness.
   repeated HarnessDefault harnesses = 4;
 }
 
-// HarnessDefault holds the defaults of one harness.
+// HarnessDefault holds the settings of one harness.
 message HarnessDefault {
   // The harness slug.
   string harness = 1;
-  // The default model. Absent for the harness's default.
-  optional string model_id = 2;
-  // The default effort. Absent for the model's default.
-  optional string effort_id = 3;
+  // The models of agents are in ModelDefaultsService.
+  reserved 2, 3;
+  reserved "model_id", "effort_id";
   // The mode in which new agents of the harness start. Unspecified means ACP. A new agent keeps
   // the mode with its saved session. A new agent in RUN_MODE_INTERACTIVE on a machine whose
   // HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE is refused with
@@ -125,40 +120,6 @@ message SetHarnessSettingsRequest {
 message SetHarnessSettingsResponse {
   // The settings.
   HarnessSettings settings = 1;
-}
-
-// ModelTable decodes existing stored rows during model policy initialization.
-message ModelTable {
-  // The registry of the level after every level above it.
-  repeated ModelRow effective = 1;
-  // Only this level's rows.
-  repeated ModelRow overrides = 2;
-  // The revision of the level, which grows with each change.
-  uint64 revision = 3;
-}
-
-// ModelRow is the models of one kind of work of one harness.
-message ModelRow {
-  // The harness slug.
-  string harness = 1;
-  // The role: builder, test_writer, reviewer or lead.
-  string role = 2;
-  // The complexity: low, medium or high.
-  string complexity = 3;
-  // The choices in order.
-  repeated ModelChoice choices = 4;
-  // True when a lead proposed the row and the owner has not approved it.
-  bool proposed = 5;
-  // The lead that proposed the row. Empty for the owner's row.
-  string proposed_by = 6;
-}
-
-// ModelChoice is one model with its effort.
-message ModelChoice {
-  // The model identifier.
-  string model_id = 1;
-  // The effort identifier.
-  string effort_id = 2;
 }
 
 // InstallHarnessRequest names a machine and a harness to install.

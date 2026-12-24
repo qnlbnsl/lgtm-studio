@@ -48,7 +48,7 @@ func changeError(err error) error {
 		return nil
 	case errors.As(err, &ce):
 		return ce
-	case errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest), errors.Is(err, errMigratedModels):
+	case errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
