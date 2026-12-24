@@ -22,6 +22,5 @@ src/server/integration/**
 !src/contracts/linkrevision/**
 !src/contracts/webaddress/**
 !src/internal/screening/**
-!src/internal/debuglog/**
 **/*_test.go
 !third_party/acp_registry/**

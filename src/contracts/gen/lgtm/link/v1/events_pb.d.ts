@@ -730,6 +730,13 @@ export declare type Heartbeat = Message<"lgtm.link.v1.Heartbeat"> & {
    * @generated from field: optional uint32 memory_percent = 2;
    */
   memoryPercent?: number | undefined;
+
+  /**
+   * Only in response to a diagnostic request on this stream.
+   *
+   * @generated from field: lgtm.link.v1.RunnerDiagnostic diagnostic = 170;
+   */
+  diagnostic?: RunnerDiagnostic | undefined;
 };
 
 /**
@@ -739,6 +746,48 @@ export declare type Heartbeat = Message<"lgtm.link.v1.Heartbeat"> & {
 export declare const HeartbeatSchema: GenMessage<Heartbeat>;
 
 /**
+ * Only these counters and flags may cross the link. No process output,
+ * environment, error text or other free-form data is admitted.
+ *
+ * @generated from message lgtm.link.v1.RunnerDiagnostic
+ */
+export declare type RunnerDiagnostic = Message<"lgtm.link.v1.RunnerDiagnostic"> & {
+  /**
+   * Echo the generation requested on this stream.
+   *
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+
+  /**
+   * Live goroutines in the runner process.
+   *
+   * @generated from field: uint32 goroutines = 2;
+   */
+  goroutines: number;
+
+  /**
+   * Last event handed to the sender.
+   *
+   * @generated from field: uint64 last_sent_event = 3;
+   */
+  lastSentEvent: bigint;
+
+  /**
+   * Credential screening has paused event replay.
+   *
+   * @generated from field: bool replay_held = 4;
+   */
+  replayHeld: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RunnerDiagnostic.
+ * Use `create(RunnerDiagnosticSchema)` to create a new message.
+ */
+export declare const RunnerDiagnosticSchema: GenMessage<RunnerDiagnostic>;
+
+/**
  * HeartbeatAck answers each heartbeat of the current stream, so that traffic moves both ways
  * and a web server in front of the server does not cut the stream.
  * A machine that hears nothing from the server for 30 seconds ends the stream and dials again.
@@ -746,6 +795,12 @@ export declare const HeartbeatSchema: GenMessage<Heartbeat>;
  * @generated from message lgtm.link.v1.HeartbeatAck
  */
 export declare type HeartbeatAck = Message<"lgtm.link.v1.HeartbeatAck"> & {
+  /**
+   * A nonzero value requests one sample on the next approved heartbeat.
+   *
+   * @generated from field: uint64 diagnostic_generation = 170;
+   */
+  diagnosticGeneration: bigint;
 };
 
 /**

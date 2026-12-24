@@ -103,7 +103,8 @@ func TestWritesOfOneMachineFormOneLine(t *testing.T) {
 					}
 					return err
 				}
-				return f.state.Heartbeat(ctx, m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(7)})
+				_, err := f.state.Heartbeat(ctx, m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(7)})
+				return err
 			}
 			if tc.admitFirst {
 				err := checkOneLine(t, f, admission, old, tc.disconnect)
@@ -155,10 +156,10 @@ func TestOldStreamCannotChangeRecord(t *testing.T) {
 		t.Fatal("The fixture row lock did not release.")
 	}
 
-	if err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(101)}); !errors.Is(err, ErrNotCurrent) {
+	if _, err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(101)}); !errors.Is(err, ErrNotCurrent) {
 		t.Error("The late heartbeat's load was checked before the stream identifier.")
 	}
-	if err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(7)}); !errors.Is(err, ErrNotCurrent) {
+	if _, err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(7)}); !errors.Is(err, ErrNotCurrent) {
 		t.Error("A valid heartbeat from the old stream did not return ErrNotCurrent.")
 	}
 	if changed, err := f.state.Disconnect(t.Context(), m.ID, a.ID); err != nil || changed {

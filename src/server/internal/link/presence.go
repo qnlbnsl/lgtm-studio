@@ -233,9 +233,11 @@ func checkCurrentStream(ctx context.Context, q machines.Querier, machineID, stre
 	return nil
 }
 
-func (s *State) Heartbeat(ctx context.Context, machineID, streamID string, hb *linkv1.Heartbeat) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := s.registry.Lock(ctx, tx, machineID)
+// Heartbeat records presence and reports approval from the same locked snapshot.
+func (s *State) Heartbeat(ctx context.Context, machineID, streamID string, hb *linkv1.Heartbeat) (bool, error) {
+	var approved bool
+	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if err == machines.ErrNoMachine {
 			return ErrUnknownMachine
 		}
@@ -246,6 +248,7 @@ func (s *State) Heartbeat(ctx context.Context, machineID, streamID string, hb *l
 		if err := checkCurrentStream(ctx, tx, machineID, streamID); err != nil {
 			return err
 		}
+		approved = machine.Approval == machines.ApprovalApproved
 		if hb == nil || hb.GetCpuPercent() > 100 || hb.GetMemoryPercent() > 100 {
 			return ErrInvalidMessage
 		}
@@ -257,6 +260,7 @@ WHERE machine_id = $1`, machineID, hb.CpuPercent, hb.MemoryPercent, time.Now())
 		}
 		return s.registry.Touch(ctx, tx, machineID)
 	})
+	return approved, err
 }
 
 func (s *State) Disconnect(ctx context.Context, machineID, streamID string) (bool, error) {

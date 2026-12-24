@@ -8,7 +8,7 @@ import { checkContract } from './contract.mjs';
 const service = '/lgtm.v1.SessionService/';
 const name = 'lgtm_session';
 
-export function localSessions({ url, data, password, cookies, registerSecret = () => {} }) {
+export function localSessions({ url, data, password, cookies }) {
   const loggedOut = join(data, 'website.signed-out');
   const lifetime = new AbortController();
   const unavailable = new Error('The local Studio server is unavailable.');
@@ -33,7 +33,6 @@ export function localSessions({ url, data, password, cookies, registerSecret = (
   async function issue(signal) {
     const reply = await call('SignIn', null, signal, { password });
     const token = /^lgtm_session=([^;\s]+)/.exec(reply.headers.get('set-cookie'))?.[1];
-    if (token) registerSecret(token);
     if (!reply.ok || !token || (await reply.json()).result !== 'SIGN_IN_RESULT_SIGNED_IN') {
       throw new Error('The local server could not sign in to the Studio website.');
     }

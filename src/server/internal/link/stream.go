@@ -154,10 +154,15 @@ func (s *Service) dispatchClassified(ctx context.Context, machineID, streamID st
 	}
 	switch kind := frame.request.GetKind().(type) {
 	case *linkv1.OpenRequest_Heartbeat:
-		if err := link.state.Heartbeat(ctx, machineID, streamID, kind.Heartbeat); err != nil {
+		approved, err := link.state.Heartbeat(ctx, machineID, streamID, kind.Heartbeat)
+		if err != nil {
 			return 0, false, err
 		}
-		err := send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_HeartbeatAck{HeartbeatAck: &linkv1.HeartbeatAck{}}})
+		ack := &linkv1.HeartbeatAck{}
+		if approved {
+			ack.DiagnosticGeneration = link.options.Diagnostics.Heartbeat(machineID, kind.Heartbeat.Diagnostic)
+		}
+		err = send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_HeartbeatAck{HeartbeatAck: ack}})
 		return 0, err == nil, err
 	case *linkv1.OpenRequest_Event:
 		result, err := link.state.applyEventClassified(ctx, machineID, streamID, kind.Event, link.options.Seams.BeforeEventCommit)
@@ -168,6 +173,7 @@ func (s *Service) dispatchClassified(ctx context.Context, machineID, streamID st
 			return 0, false, err
 		}
 		if result.Applied {
+			link.options.Diagnostics.Applied(machineID, result.Mark)
 			link.options.Logger.Info("link_event_applied", "machine_id", machineID, "sequence", result.Mark)
 			if hook := link.options.Seams.BeforeEventAck; hook != nil {
 				hook(ctx, machineID, result.Mark)

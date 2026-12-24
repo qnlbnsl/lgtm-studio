@@ -5,7 +5,6 @@ import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem,
 import { attachBrowser, studioDestination } from './browser.mjs';
 import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
-import { debugPanel } from './debug-panel.mjs';
 import { enrolledMachine, privateFile, readComputer, startNative } from './native.mjs';
 import { installedCopy, openAddons } from './addons.mjs';
 import { createDesktop } from './desktop.mjs';
@@ -33,7 +32,7 @@ const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 // `site` is what the window shows. `desktop` exists when the person chooses the installation in the app.
-let addons, debug, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
+let addons, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
 let startup, animated = Promise.resolve();
 
 /** True for an address of the interface that the window shows. */
@@ -70,7 +69,6 @@ async function signIn(contents) {
   let password;
   try { password = (await privateFile(settings.passwordFile, 4096, settings.resources)).toString('utf8').trim(); } catch { return 'the password file could not be read'; }
   if (!password) return 'the password file is empty';
-  debug.registerSecret(password);
   const code = `(async () => {
     const call = (method, body) => fetch('/lgtm.v1.SessionService/' + method, {
       method: 'POST', credentials: 'include',
@@ -140,16 +138,14 @@ function createWindow(show, launch, previous) {
   });
   // The owner may type a password here, so the title names the server and no page can change it.
   if (current.server && desktop) win.on('page-title-updated', event => event.preventDefault());
-  debug.attach(win);
   attachBrowser(win, browser, current.owns, blocked);
   primary = win;
   current.attachMicrophone?.(win.webContents);
   tray.track(win);
   const contents = win.webContents;
   guardStudioNavigation(contents, {
-    ownAddress: current.owns, shell, retry: () => loadStudio(win, current), release: child => debug.release(child),
+    ownAddress: current.owns, shell, retry: () => loadStudio(win, current),
     attachPopup(child) {
-      debug.attach(child);
       loopback?.frames(child.webContents);
       attachBrowser(child, browser, current.owns, blocked);
     },
@@ -157,7 +153,7 @@ function createWindow(show, launch, previous) {
   // The hand-off happens once. A slow website is shown as it is after 30 seconds.
   let handingOff = !launch, handedOff = !launch;
   const shown = Promise.withResolvers();
-  if (handedOff) shown.resolve();
+  if (handedOff) shown.resolve(undefined);
   const watchdog = launch && setTimeout(handOff, 30000);
   function handOff() {
     if (handingOff) return;
@@ -165,7 +161,7 @@ function createWindow(show, launch, previous) {
     clearTimeout(watchdog);
     void animated.then(() => {
       handedOff = true;
-      shown.resolve();
+      shown.resolve(undefined);
       if (win.isDestroyed() || launch.isDestroyed()) return;
       if (launch.isVisible()) win.show();
       launch.destroy();
@@ -263,7 +259,7 @@ async function openLaunch() {
   win.once('ready-to-show', () => win.show());
   // A damaged launch asset must not keep a working website hidden.
   animated = new Promise(resolve => {
-    win.webContents.ipc.once('launch-complete', resolve);
+    win.webContents.ipc.once('launch-complete', () => resolve());
     setTimeout(resolve, 6000);
   });
   await win.loadFile(join(launchFolder, 'index.html')).catch(() => {});
@@ -342,7 +338,7 @@ async function start() {
     } else {
       // Enrollment reads the server's revision through the window's own certificate rule.
       trustOwnCertificate(ses);
-      service = await startNative({ website: (address, options) => ses.fetch(address.href, options), connectivity: { online: () => net.isOnline(), power: powerMonitor }, diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      service = await startNative({ website: (address, options) => ses.fetch(address.href, options), connectivity: { online: () => net.isOnline(), power: powerMonitor }, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }
@@ -387,7 +383,7 @@ function prepareDesktop() {
     computer: () => readComputer({ resources: settings.resources, signal: stopping.signal }),
     enrolled: folder => enrolledMachine(folder, settings.resources),
     startNative: (chosen, onExit, website = fetch) => startNative({ website, settings: chosen, safeStorage, cookies: session.defaultSession.cookies,
-      connectivity: { online: () => net.isOnline(), power: powerMonitor }, diagnostic: debug.service, registerSecret: debug.registerSecret,
+      connectivity: { online: () => net.isOnline(), power: powerMonitor },
       progress, signal: stopping.signal, promptWorker: options => dialog.showMessageBox(options), onExit }),
     async show(next, previous) {
       const old = primary;
@@ -424,7 +420,6 @@ async function launch() {
     if (['client', 'dedicated'].includes(settings.profile)) {
       await openInterface(certificate => Boolean(settings.certificate) && fingerprint(certificate) === settings.certificate);
     } else if (settings.profile === 'local') root = await packagedInterface(settings.resources, app.isPackaged || settings.choose);
-    debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
     addons = await openAddons({ file: join(app.getPath('userData'), 'addons.json'), resources: settings.resources, signal: stopping.signal,
       installed: await installedCopy({ version: app.getVersion(), appPath: app.getAppPath() }) });
     await app.whenReady();

@@ -95,6 +95,7 @@ function inPage(origin, command, expires, limit, grant, guest) {
   const covers = [];
   const elements = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
   for (let el = elements.nextNode(); el; el = elements.nextNode()) {
+    if (!(el instanceof Element)) continue;
     if (Date.now() >= expires) return;
     const css = getComputedStyle(el);
     if (css.pointerEvents !== 'none' || (css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
@@ -114,7 +115,7 @@ function inPage(origin, command, expires, limit, grant, guest) {
   const range = document.createRange();
   function visibleWords(node, el) {
     const css = getComputedStyle(el);
-    if (css.webkitTextSecurity !== 'none' || css.webkitTextFillColor === 'rgba(0, 0, 0, 0)') return '';
+    if (css.getPropertyValue('-webkit-text-security') !== 'none' || css.webkitTextFillColor === 'rgba(0, 0, 0, 0)') return '';
     const words = [];
     for (const part of node.data.slice(0, 512).matchAll(/[^\s\x00-\x1f\u202a-\u202e\u2066-\u2069]+/gu)) {
       if (Date.now() >= expires) break;
@@ -141,7 +142,7 @@ function inPage(origin, command, expires, limit, grant, guest) {
         !['', 'on', 'off'].includes(el.autocomplete)) return false;
     const metadata = ['name', 'id', 'aria-label', 'placeholder', 'autocomplete'].map(key => el.getAttribute(key)).join(' ');
     return !/pass|secret|token|user|login|auth|card|credit|cvv|cvc|code|otp|pin|email|phone|address|account|key|ssn|iban/i.test(metadata) &&
-      getComputedStyle(el).webkitTextSecurity === 'none';
+      getComputedStyle(el).getPropertyValue('-webkit-text-security') === 'none';
   }
 
   function allowed(el) {
@@ -223,7 +224,7 @@ function inPage(origin, command, expires, limit, grant, guest) {
       const el = node.parentElement;
       if (!el || el.closest('form,input,textarea') || !visible(el)) continue;
       line = visibleWords(node, el);
-    } else if (node.matches('button,a[href],input,textarea')) {
+    } else if (node instanceof Element && node.matches('button,a[href],input,textarea')) {
       const kind = allowed(node);
       const target = kind && path(node);
       if (target) {
@@ -334,7 +335,7 @@ export async function watchChrome(address, id, origin, blocked, signal, revoke) 
           if (frame.parentId || page(frame.url, blocked)?.origin !== origin) return stop();
           ready = true;
           clearTimeout(timer);
-          resolve();
+          resolve(undefined);
         }
       } catch { stop(); }
     };

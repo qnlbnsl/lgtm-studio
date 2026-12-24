@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
@@ -843,10 +844,11 @@ func stopForStore(logger *slog.Logger, err error) (RunOutcome, error) {
 }
 
 type liveSession struct {
-	run     *runnerRun
-	replay  *replay
-	results []*linkv1.CommandResult
-	ended   time.Time
+	diagnostic diagnostics.Request
+	run        *runnerRun
+	replay     *replay
+	results    []*linkv1.CommandResult
+	ended      time.Time
 }
 
 type streamReply struct {
@@ -1281,6 +1283,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 				continue
 			case !now.Before(nextBeat):
 				beat := l.run.reports.heartbeat(l.approved())
+				beat.Diagnostic = l.diagnostic.Sample(l.approved(), l.replay.ceiling, warned)
 				unlock := filter.lockSecrets()
 				nextBeat = nextBeat.Add((time.Since(nextBeat)/reportInterval + 1) * reportInterval)
 				send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: beat}}
@@ -1317,6 +1320,7 @@ func (l *liveSession) receive(frame *linkv1.OpenResponse) (bool, error) {
 	switch msg := frame.GetKind().(type) {
 	case *linkv1.OpenResponse_HeartbeatAck:
 		if msg.HeartbeatAck != nil {
+			l.diagnostic = diagnostics.Request(msg.HeartbeatAck.DiagnosticGeneration)
 			return false, nil
 		}
 	case *linkv1.OpenResponse_EventAck:

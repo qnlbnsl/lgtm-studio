@@ -4,15 +4,13 @@ package runnertest
 import (
 	"context"
 	"errors"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 	"io"
 	"os"
 	"path/filepath"
 	"time"
-
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 )
 
 // errNoAdapterArchive refuses every adapter download of a runner in a test.
@@ -27,12 +25,10 @@ var refuseAdapterArchive = func(context.Context, string) (io.ReadCloser, error) 
 
 // Options configures a runner with an explicit disposable state folder.
 type Options struct {
-	// DebugOutput mirrors the temporary observer of app.Options.
-	DebugOutput func(*linkv1.Event, func() ([]string, bool))
-	StateDir    string
-	Version     string
-	Getenv      func(string) string
-	Stderr      io.Writer
+	StateDir string
+	Version  string
+	Getenv   func(string) string
+	Stderr   io.Writer
 	// OnFolderInspectionStart observes a read with its context, operation ID and command ID.
 	OnFolderInspectionStart func(context.Context, string, string)
 	// AfterFolderReport receives the durable event number before handoff or receipt completion.

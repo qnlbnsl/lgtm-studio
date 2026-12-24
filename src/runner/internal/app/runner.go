@@ -18,7 +18,6 @@ import (
 
 	"syscall"
 
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
@@ -39,12 +38,10 @@ import (
 
 // Options configures the runner lifecycle.
 type Options struct {
-	// DebugOutput is a temporary observer of captured agent and adapter reports.
-	DebugOutput func(*linkv1.Event, func() ([]string, bool))
-	StateDir    string
-	Version     string
-	Getenv      func(string) string
-	Stderr      io.Writer
+	StateDir string
+	Version  string
+	Getenv   func(string) string
+	Stderr   io.Writer
 
 	OnFolderInspectionStart func(context.Context, string, string)
 	AfterFolderReport       func(context.Context, uint64) error
@@ -500,8 +497,7 @@ func scanOptions(getenv func(string) string, stateDir string) harness.ScanOption
 func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) agents.Options {
 	filter := linkOptions.Filter
 	settings := agents.Options{
-		DebugOutput: debugObserver(opts.DebugOutput, filter),
-		StateDir:    stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv, linkOptions.Settings.AgentEnvironment),
+		StateDir: stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv, linkOptions.Settings.AgentEnvironment),
 		AntigravityImportXDG: opts.Getenv("XDG_CONFIG_HOME"),
 		Filter: agents.OutputFilter{
 			NewText: func() agents.TextStream { return filter.NewTextStream() },

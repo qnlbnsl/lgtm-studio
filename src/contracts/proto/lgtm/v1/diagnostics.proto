@@ -1,0 +1,54 @@
+// Diagnostics are volatile, local to this installation and private to the
+// website session that started capture. They never contain free-form logs.
+syntax = "proto3";
+
+package lgtm.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+service DiagnosticsService {
+  // Capture expires after thirty minutes. Disabling it erases the history.
+  rpc SetDiagnostics(SetDiagnosticsRequest) returns (SetDiagnosticsResponse);
+  // Query the last 1 to 1800 seconds by the server clock, newest first.
+  rpc QueryDiagnostics(QueryDiagnosticsRequest) returns (QueryDiagnosticsResponse);
+}
+
+message SetDiagnosticsRequest {
+  bool enabled = 1;
+}
+
+message SetDiagnosticsResponse {}
+
+enum DiagnosticComponent {
+  DIAGNOSTIC_COMPONENT_UNSPECIFIED = 0;
+  DIAGNOSTIC_COMPONENT_SERVER = 1;
+  DIAGNOSTIC_COMPONENT_RUNNER = 2;
+}
+
+message QueryDiagnosticsRequest {
+  DiagnosticComponent component = 1;
+  uint32 last_seconds = 2;
+}
+
+message QueryDiagnosticsResponse {
+  bool enabled = 1;
+  repeated DiagnosticRecord records = 2;
+}
+
+enum DiagnosticEvent {
+  DIAGNOSTIC_EVENT_UNSPECIFIED = 0;
+  DIAGNOSTIC_EVENT_CAPTURE_STARTED = 1;
+  DIAGNOSTIC_EVENT_HEARTBEAT_RECEIVED = 2;
+  DIAGNOSTIC_EVENT_REPORT_APPLIED = 3;
+  DIAGNOSTIC_EVENT_RUNNER_SAMPLE = 4;
+  DIAGNOSTIC_EVENT_REPLAY_HELD = 5;
+}
+
+message DiagnosticRecord {
+  int64 unix_millis = 1;
+  DiagnosticEvent event = 2;
+  // The server supplies the authenticated machine identity for link events.
+  string runner_id = 3;
+  uint32 goroutines = 4;
+  uint64 event_number = 5;
+}

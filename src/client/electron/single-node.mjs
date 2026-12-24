@@ -16,6 +16,7 @@ export function desktopURL(configured) {
 
 // Docker output can include credentials and signed download URLs. Only show recognized causes.
 function startupFailure(step, output, code, signal) {
+  /** @type {[RegExp, string][]} */
   const causes = [
     [/editor archive failed its checksum check/i, 'The downloaded editor archive failed its checksum check.'],
     [/This desktop has no packaged runner/, 'This computer has no packaged Studio runner.'],
@@ -43,8 +44,7 @@ function startupFailure(step, output, code, signal) {
   ];
   const cause = causes.find(([pattern]) => pattern.test(output))?.[1] || 'The startup command failed.';
   const summary = `Studio stopped while ${step}. ${cause} ${exitDetail(code, signal)}`;
-  // The debug forwarder captures stderr. Only fixed cause/phase labels and the
-  // OS exit status can cross that boundary, even if Docker prints credentials.
+  // Never print the raw Docker output, which can contain credentials.
   console.error(summary);
   const retry = step === 'checking the PostgreSQL image'
     ? '\nFrom the repository root, run “(cd deploy && unset DOCKER_DEFAULT_PLATFORM && COMPOSE_DISABLE_ENV_FILE=1 docker compose -f compose.yaml -f compose.desktop.yaml pull --policy missing postgres)” to see Docker’s error.' : '';
@@ -98,7 +98,7 @@ function prepareStack(here, data, signal, onProgress, ...action) {
     child.once('error', reject);
     child.once('close', (code, reason) => {
       if (signal.aborted) return reject(signal.reason);
-      if (code === 0) return resolve();
+      if (code === 0) return resolve(undefined);
       reject(startupFailure(step, diagnostic, code, reason));
     });
   });
@@ -112,7 +112,7 @@ function exchange(ca, path, body, cookie, requestKey) {
     if (cookie) headers.cookie = cookie;
     if (requestKey) headers['Lgtm-Request-Key'] = requestKey;
     const req = request(localWebsite + path, { ca, agent: false, headers, method: body ? 'POST' : 'GET', timeout: 10000 }, res => {
-      const fingerprint = new X509Certificate(res.socket.getPeerCertificate().raw).fingerprint256;
+      const fingerprint = new X509Certificate(/** @type {import('node:tls').TLSSocket} */ (res.socket).getPeerCertificate().raw).fingerprint256;
       const chunks = [];
       let size = 0;
       res.on('error', reject);

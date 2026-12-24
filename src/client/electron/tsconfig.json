@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ESNext",
+    "module": "NodeNext",
+    "types": ["node"],
+    "skipLibCheck": true,
+    "strict": false
+  },
+  "include": ["*.mjs", "*.cjs", "launch/*.cjs", "launch/*.js"],
+  "exclude": ["*.test.mjs"]
+}

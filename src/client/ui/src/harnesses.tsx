@@ -531,7 +531,7 @@ const pinFacts = {
   bwrap: ['bubblewrap', '0.172.0 (Codex release)', 'https://github.com/containers/bubblewrap', 'LGPL-2.0-or-later', codexRelease + '/download/rust-v0.172.0/'],
   node: [t('harnesses.pin_display.node_js'), '26.13.1', 'https://nodejs.org/dist/v26.13.1/', 'MIT', 'https://nodejs.org/dist/v26.13.1/'],
   ripgrep: ['ripgrep', '15.2.0', ripgrepRelease + '/tag/15.2.0', 'MIT / Unlicense', ripgrepRelease + '/download/15.2.0/'],
-  cursor: ['Cursor', '2026.12.02-5c6ebdc', 'https://cursor.com/docs/cli/installation', 'Cursor terms', 'https://downloads.cursor.com/lab/2026.12.02-5c6ebdc/'],
+  cursor: [t('harnesses.cursor.name'), '2026.12.02-5c6ebdc', 'https://cursor.com/docs/cli/installation', t('harnesses.cursor.cursor_terms'), 'https://downloads.cursor.com/lab/2026.12.02-5c6ebdc/'],
 } as const;
 
 const installPins: readonly (readonly [string, string, keyof typeof pinFacts, string, string, string?])[] = [

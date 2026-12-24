@@ -129,7 +129,7 @@ function ServerStatement({ s, project, x, agreed, lead, questions, children, sta
         </button>}
         {!x.removed && <button type="button" class="mc-change" onClick={ask}>
           <Icon name="pencil" size={12} />
-          {x.pending ? 'Discuss with the lead' : tx('board.end_result.ask_the_lead')}
+          {x.pending ? tx('mission.server_statement.discuss_with_the_lead') : tx('board.end_result.ask_the_lead')}
         </button>}
       </div>
       {was && x.earlier.map((e) => <p key={e.revision} class="mc-was">
@@ -217,7 +217,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const delivering = work.workBusy('project:' + project.id);
   const merge = importing ? projectRecord(project.id)?.merge : undefined;
   const pull = merge?.delivery?.method.case === 'github' ? merge.delivery.method.value : undefined;
-  const heading = importing ? (agreed ? 'Import deliverables' : 'Import requirements') : tx('mission.end_result.end_result');
+  const heading = importing ? (agreed ? tx('mission.result_revision.import_deliverables') : tx('mission.result_revision.import_requirements')) : tx('mission.end_result.end_result');
   return <aside class="mc-doc" aria-label={heading} aria-busy={!loaded}>
     <header class="mc-doc-head">
       <h2>{heading}</h2>
@@ -230,27 +230,27 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       {importing && <section>
         {(phase === 'delivery' || phase === 'publishing') && merge?.deliveryError && <p role="alert" class="warn-text">{merge.deliveryError}</p>}
         {project.importGithubRepository && phase === 'delivery' ? <>
-          <h3 class="mc-label">GitHub delivery paused</h3>
-          <p>The verified work is safe on the import branch. Delivery requires access to {project.importGithubRepository} and an unchanged base branch.</p>
-          <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Retry GitHub delivery</button>
-        </> : project.importGithubRepository && phase === 'handover' ? <p>GitHub merged the import into {project.importGithubRepository}. Your local checkout was left alone.</p>
+          <h3 class="mc-label">{tx('mission.result_revision.github_delivery_paused')}</h3>
+          <p>{tx('mission.result_revision.the_verified_work_is_safe_on', { import_github_repository: project.importGithubRepository })}</p>
+          <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>{tx('mission.result_revision.retry_github_delivery')}</button>
+        </> : project.importGithubRepository && phase === 'handover' ? <p>{tx('mission.result_revision.github_merged_the_import_into_import', { import_github_repository: project.importGithubRepository })}</p>
         : project.localImportBase && phase === 'delivery' ? <>
-          <h3 class="mc-label">Local merge pending</h3>
-          <p>The verified setup is safe on the import branch. A local merge requires a clean, unchanged {project.localImportBase} checkout on the original machine with no remote.</p>
-          <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Retry local merge</button></div>
-        </> : project.localImportBase && phase === 'handover' ? <p>Studio merged the verified import into {project.localImportBase} on the original machine.</p>
+          <h3 class="mc-label">{tx('mission.result_revision.local_merge_pending')}</h3>
+          <p>{tx('mission.result_revision.the_verified_setup_is_safe_on', { local_import_base: project.localImportBase })}</p>
+          <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>{tx('mission.result_revision.retry_local_merge')}</button></div>
+        </> : project.localImportBase && phase === 'handover' ? <p>{tx('mission.result_revision.studio_merged_the_verified_import_into', { local_import_base: project.localImportBase })}</p>
         : phase === 'delivery' ? <>
-          <h3 class="mc-label">Imported locally</h3>
-          <p>The verified setup is on the import branch. Keeping it there leaves the base branch unchanged.</p>
+          <h3 class="mc-label">{tx('mission.result_revision.imported_locally')}</h3>
+          <p>{tx('mission.result_revision.the_verified_setup_is_on_the')}</p>
           <div class="row" style={{ flexWrap: 'wrap' }}>
-            <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Keep on branch</button>
-            <button type="button" class="btn sm" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
+            <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>{tx('mission.result_revision.keep_on_branch')}</button>
+            <button type="button" class="btn sm" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>{tx('mission.result_revision.push_and_open_pull_request')}</button>
           </div>
-        </> : <p class="muted">{phase === 'publishing' ? (pull ? 'GitHub pull request #' + pull.number + ' is awaiting merge.' : 'Imported locally. Studio is preparing the GitHub pull request.')
-          : phase === 'handover' ? 'The verified import is on its branch. Each deliverable includes its evidence.'
-          : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
-          : 'The import lead is preparing the requirements. After approval, independent deliverables can run together.'}</p>}
-        {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
+        </> : <p class="muted">{phase === 'publishing' ? (pull ? tx('mission.result_revision.github_pull_request_pull_is_awaiting', { pull: pull.number }) : tx('mission.result_revision.imported_locally_studio_is_preparing_the'))
+          : phase === 'handover' ? tx('mission.result_revision.the_verified_import_is_on_its')
+          : agreed ? tx('mission.result_revision.an_independent_reviewer_checks_each_deliverable')
+          : tx('mission.result_revision.the_import_lead_is_preparing_the')}</p>}
+        {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">{tx('mission.result_revision.proposed_deliverables')}</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
       </section>}
       {importing && agreed && <section aria-label={tx('acceptance.title')}>
@@ -259,17 +259,17 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       </section>}
       {importRetries(s, project).map(sp => {
         const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
-        return <section key={sp.id} class="mc-proposals" aria-label={`Review paused for ${sp.name}`}>
-          <h3 class="mc-label">Review paused · {sp.name}</h3>
-          <p>The team needs another attempt. Your agreed requirements stay the same.</p>
-          {finding && <details><summary>Reviewer findings</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{finding}</p></details>}
+        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sp.name })}>
+          <h3 class="mc-label">{tx('mission.result_revision.review_paused_name', { name: sp.name })}</h3>
+          <p>{tx('mission.result_revision.the_team_needs_another_attempt_your')}</p>
+          {finding && <details><summary>{tx('mission.result_revision.reviewer_findings')}</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{finding}</p></details>}
           <button type="button" class="btn sm" disabled={work.workBusy('sprint:' + sp.id)}
-            onClick={() => void work.moveSprint(sp.id, 'execute')}>Allow one more fix and review</button>
+            onClick={() => void work.moveSprint(sp.id, 'execute')}>{tx('mission.result_revision.allow_one_more_fix_and_review')}</button>
         </section>;
       })}
       {proposals.length > 0 && <section ref={pendingPane} class="mc-proposals">
         <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
-        <p class="muted">{agreed ? tx('board.end_result.after_agreement') : importing ? 'Each proposal needs a decision before approval.' : tx('board.end_result.choose')}</p>
+        <p class="muted">{agreed ? tx('board.end_result.after_agreement') : importing ? tx('mission.result_revision.each_proposal_needs_a_decision_before') : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
             <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
@@ -284,7 +284,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       </section>}
       {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><GoalText text={goal} deliverables={importing ? project.importDeliverables : undefined} /></section>}
       <section>
-        <h3 class="mc-label">{importing ? 'Deliverables' : tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
+        <h3 class="mc-label">{importing ? tx('mission.result_revision.deliverables') : tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
           {loaded && statements.length === 0 && <li class="mc-st none" data-empty><span class="n" /><div class="t"><p class="muted">{tx('mission.end_result.no_statements')}</p></div></li>}
           {statements.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={agreed} lead={lead} questions={questionsFor(x.number)} />)}
@@ -303,7 +303,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     </div>
     {written && (agreed || proposals.length > 0 || statements.some((x) => !x.removed)) && <footer class="mc-doc-foot">
       <span class="mc-foot-say" aria-live="polite">
-        {waitingForScope ? 'Discovery and scope decisions are still pending.' : remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
+        {waitingForScope ? tx('mission.result_revision.discovery_and_scope_decisions_are_still') : remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
           <Icon name="arrow-up" size={14} />{tx('board.end_result.remaining', { count: remaining })}
         </button>
           : proposals.length > 0 ? tx('board.end_result.summary', { accept: accept.length, drop: drop.length })
@@ -319,7 +319,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       {(!agreed || proposals.length > 0) &&
         <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining || waitingForScope} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
           <Icon name="check" size={13} />
-          {agreed ? tx('board.end_result.save') : importing ? 'Approve requirements and start import' : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
+          {agreed ? tx('board.end_result.save') : importing ? tx('mission.result_revision.approve_requirements_and_start_import') : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
         </button>}
     </footer>}
   </aside>;

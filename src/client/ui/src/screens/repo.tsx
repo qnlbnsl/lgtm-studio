@@ -154,9 +154,9 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
   const unavailable = terminal && terminalsOffered() ? center : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
   const settingsBody = tab === 'settings' ? <div class="wf" data-main>
     <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
-      {settingsOffered() && <a class="wf-tab" aria-current={p3 === 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/models`)}>Models</a>}
+      {settingsOffered() && <a class="wf-tab" aria-current={p3 === 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/models`)}>{t('repo.repository_page.models')}</a>}
       {agentFiles && folders.length > 0 && <a class="wf-tab" aria-current={p3 !== 'models' && p3 !== 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>}
-      {filesOffered() && folders.length > 0 && <a class="wf-tab" aria-current={p3 === 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/import`)}>Repository setup</a>}
+      {filesOffered() && folders.length > 0 && <a class="wf-tab" aria-current={p3 === 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/import`)}>{t('repo.repository_page.repository_setup')}</a>}
     </nav>
     {p3 === 'import' ? <RepositorySetupSettings s={s} repo={r} start={start} /> : p3 === 'models' && settingsOffered() ? <ModelsPage key={r.id} s={s} repositoryId={r.id} />
       : agentFiles && folders.length > 0 && <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />}
@@ -379,7 +379,7 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
     settings={<>
       {field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}
       {chatSettings}
-      {state.view.kind === 'imported' && state.scan.data?.summary && <details><summary>Repository summary</summary><p style="white-space:pre-wrap">{state.scan.data.summary}</p></details>}
+      {state.view.kind === 'imported' && state.scan.data?.summary && <details><summary>{t('repo.start_repository_agent.repository_summary')}</summary><p style="white-space:pre-wrap">{state.scan.data.summary}</p></details>}
     </>}
     notes={<>
       {setupFailure && <p class="error-text" data-setup-failure>{setupFailure}</p>}

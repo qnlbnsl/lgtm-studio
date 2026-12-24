@@ -807,111 +807,29 @@ address. Compose reads the ports and project name from `deploy/.env` when
 they are set there. If you launched with `COMPOSE_ENV_FILES` set, keep its
 value for both commands.
 
-## Temporary debug log shipping
+## Read server and runner diagnostics
 
-The server and runner can attach to the development desktop's collector session for one launch.
-This is temporary tooling recorded on 2026-12-09.
-The same setting works in every deployment mode.
-An ordinary server or runner invocation creates no sender.
-The health command and the runner's private helpers never attach.
-Supporting pin, credential, and session variables alone do not enable shipping.
+On 2026-12-24, Studio replaced the temporary log collector with an opt-in activity history.
+Capture starts off in every deployment mode.
+Ordinary operational logs continue independently.
 
-Copy the collector's printed session identifier and certificate pin.
-Use the same session identifier for the desktop, server, and runner.
-The collector credential is a private file on each sending computer.
-It is never a command-line credential value.
-The collector accepts only the configured certificate and loopback or private destinations.
-The remote collector destination must be reachable from the server container.
-A loopback destination inside the container names that container.
+Open **Settings → Diagnostics** and turn on **Capture diagnostics for 30 minutes**.
+Only the signed-in session that enabled capture can read or stop it.
+Choose **Server** for heartbeats and accepted reports.
+Choose **Runner** for the last event sent, the number of goroutines and pauses caused by credential screening.
+The time filter uses the server clock.
+The viewer refreshes every five seconds during capture.
+An approved runner answers on its next heartbeat after receiving a request, so the first sample can take twenty seconds.
 
-The stack launcher enables the temporary Compose override only when its invoking shell sets `LGTM_DEBUG_DESTINATION`.
-Do not save these settings in `deploy/.env` or the installed service.
-Prepare a separate credential copy owned by user and group 10001, with mode 0600, for the server container.
-The existing deployment already uses that identity for its server credential files.
-Then run this command in the repository root:
+Personal mode uses the local server.
+Connect and the browser use the selected server and its approved runners.
+No deployment needs a separate listener or an additional credential.
+The runner sends only numbers and a flag through the authenticated link.
+The server adds the runner identifier from that connection.
+The history excludes free-form output, prompts, arguments and credentials.
+Agents have no access to the owner's diagnostic history.
 
-```sh
-LGTM_DEBUG_DESTINATION='<collector-host>:<port>' \
-LGTM_DEBUG_PIN='sha256/<certificate-fingerprint>' \
-LGTM_DEBUG_CREDENTIAL_FILE='<absolute-private-server-credential-file>' \
-LGTM_DEBUG_SESSION='<32-lowercase-hex-session-identifier>' \
-deploy/up.sh
-```
-
-The override mounts that one credential file read-only.
-The server also screens its website password, database password, and vault credential fields before enqueueing output.
-Starting the stack again without the destination removes the override and recreates the server with shipping off.
-A debug container retains its launch configuration across a container restart.
-It remains a debug launch until it is recreated without the setting.
-This command does not configure the runner or the desktop.
-
-Run the test runner binary in the foreground on its own machine:
-
-```sh
-lgtm-runner run \
-  --debug='<collector-host>:<port>' \
-  --debug-pin='sha256/<certificate-fingerprint>' \
-  --debug-credential-file='<private-runner-credential-file>' \
-  --debug-session='<32-lowercase-hex-session-identifier>'
-```
-
-The runner credential file must be owned by the invoking user, with mode 0600.
-Keep one runner process per runner state directory.
-The normal runner service must be stopped before that same enrolled runner is run in the foreground.
-The runner forwards its normal log bytes, captured adapter reports, and captured agent and tool text.
-It registers the runner's current secret set before shipping those reports.
-Agent records carry `agent_id` and `start_id` correlation fields.
-The temporary code does not make a surviving keeper depend on a collector.
-
-### Attach existing service and keeper logs explicitly
-
-The development app does not own the Compose database, vault, editor, or existing keepers.
-The temporary capture command can attach their existing output streams to the same session.
-Build it with `go build -o <capture-binary> ./src/server/cmd/lgtm-log-capture`.
-Set the four debug variables above in that capture command's environment.
-Use a collector credential file owned by the user running the capture command.
-Supply private secret files before reading the stream when those processes can print their credentials.
-
-```sh
-docker compose -f deploy/compose.yaml logs --follow --no-log-prefix postgres |
-  <capture-binary> --component=database --secret-file='<private-database-password-file>'
-docker compose -f deploy/compose.yaml logs --follow --no-log-prefix openbao |
-  <capture-binary> --component=vault --secret-file='<private-vault-secret-file>'
-docker compose -f deploy/compose.yaml logs --follow --no-log-prefix editor |
-  <capture-binary> --component=editor
-tail -n 0 -F '<runner-state-directory>/keepers.log' |
-  <capture-binary> --component=adapter --agent='<agent-identifier>' --start='<start-identifier>'
-```
-
-For a shared keeper file, omit the agent flags rather than assigning every line to one agent.
-Its normal structured lines retain their own `start_id` field.
-Use a separate invocation for each source stream.
-The capture command labels the arrival time and preserves any original timestamp in the log text.
-An attachment starts shipping only while that command is running.
-It never starts or stops the source process.
-
-### Read and remove the temporary shipping code
-
-The collector writes component files under `development/<session>/`.
-The server, runner, adapter, and agent files share the desktop session when their launch identifiers match.
-Compare the Coordinated Universal Time (UTC) in `time`, the collector's `receivedAt`, and each process's monotonic `elapsedMs`.
-Clock disagreement does not change sequence ordering within a process.
-Reassemble messages by process identifier, message identifier, and fragment index.
-A missing fragment identifies an incomplete message.
-
-Each producer retains at most 8 mebibytes in total or 10,000 encoded records.
-The server and runner process producers split that byte budget evenly between the raw input queue and the encoded queue.
-The server capture shortens native string values to 311,296 bytes before JavaScript Object Notation (JSON) formatting.
-For errors, stringers, maps, structs, and other opaque values, capture formatting has the same standard structured-logger cost that the server's normal handler pays for the same record.
-Matcher suffixes share a 64-kibibyte limit.
-The source and process tables each have 256 entries.
-Every fragment expires after sixty seconds.
-A stalled collector never makes an application log call wait for network or sender admission.
-Contention, capacity, expiry, and shutdown losses are counted.
-A recovery and periodic summary reports the cumulative counters.
-Shipping adds at most two seconds to graceful shutdown.
-
-Delete the `debug_shipping.go` modules from the server command and the runner command, application, link, and runner packages, their installation and observation calls, and the `DebugOutput` option fields, including the test-runner facade to remove the product integration.
-Remove the temporary override branch in `deploy/up.sh` and `deploy/compose.debug.yaml` to remove deployment attachment.
-The producer and the transport are in `src/internal/debuglog/`. The collector is in `src/server/internal/diagnostics/`, and its two commands are in `src/server/cmd/`.
-See its stage 2 acceptance evidence for the tested source matrix and limits.
+The server keeps the latest 512 records per component in memory.
+Turning off capture clears both histories and stops new sample requests.
+The server rejects late samples from earlier captures.
+Capture also ends when the session expires or signs out, when the server stops, or after thirty minutes.

@@ -32,6 +32,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
@@ -858,7 +859,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		artifactSum = installer.Sum
 	}
+	capture := diagnostics.New(st.life, sessions, api.SessionVerifier)
 	streamService := link.NewStreamingService(st.life, s, tokens, registry, state, hub, identity.SigningKey, link.Options{
+		Diagnostics:       capture,
 		SessionBackupKeys: client,
 		RunnerArtifactSum: artifactSum,
 		PrivateStack:      cfg.AllowPrivateStack,
@@ -1089,7 +1092,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	addonService := addons.New(s, sessions, follower, st.life, machineCalls, st.vault)
 	st.workers.Go(func() { addonService.Run(st.life) })
 	handler := api.NewHandler(api.Options{
-		Addons: addonService, Home: addonService, MCP: addonService,
+		Diagnostics: capture,
+		Addons:      addonService, Home: addonService, MCP: addonService,
 		Voice:       voice.New(s, sessions, addonService, st.life),
 		Sessions:    sessions,
 		Origins:     origins,

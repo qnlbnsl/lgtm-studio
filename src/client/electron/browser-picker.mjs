@@ -68,7 +68,7 @@ function pick() {
         page: location.origin + location.pathname.slice(0, 512),
         viewport: [innerWidth, innerHeight], selector: selector(node), tag: node.localName,
         role: clean(node.getAttribute('role')), label: clean(node.getAttribute('aria-label')),
-        text: privateText ? '' : clean(node.innerText, 160),
+        text: privateText ? '' : clean(node instanceof HTMLElement ? node.innerText : undefined, 160),
         classes: clean(node.getAttribute('class'), 160),
         bounds: [r.x, r.y, r.width, r.height].map(Math.round),
       });

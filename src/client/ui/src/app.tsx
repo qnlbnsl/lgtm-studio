@@ -699,7 +699,7 @@ function RealProjectGeneral({ s, project }: { s: State; project: Project }) {
 // project's settings.
 function RealProjectSettingsPages({ s, project, page }: { s: State; project: Project; page: string }) {
   const pages: [id: string, label: string, path: string][] = [['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'],
-    ...(settingsOffered() ? [['models', 'Models', '/models'] as [string, string, string]] : []),
+    ...(settingsOffered() ? [['models', tx('model_defaults.models_page.models'), '/models'] as [string, string, string]] : []),
     ...(settingsOffered() ? [['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'] as [string, string, string]] : []),
     ...(previewsOffered() ? [['previews', tx('app.project_settings_tabs.previews'), '/previews'] as [string, string, string]] : []),
     ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), '/agent-files'] as [string, string, string]] : [])];

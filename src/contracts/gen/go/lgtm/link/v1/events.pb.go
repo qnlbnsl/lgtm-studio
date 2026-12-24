@@ -1421,6 +1421,8 @@ type Heartbeat struct {
 	CpuPercent *uint32 `protobuf:"varint,1,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
 	// The memory in use, from 0 to 100. Absent when the machine could not measure it.
 	MemoryPercent *uint32 `protobuf:"varint,2,opt,name=memory_percent,json=memoryPercent,proto3,oneof" json:"memory_percent,omitempty"`
+	// Only in response to a diagnostic request on this stream.
+	Diagnostic    *RunnerDiagnostic `protobuf:"bytes,170,opt,name=diagnostic,proto3" json:"diagnostic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1469,18 +1471,101 @@ func (x *Heartbeat) GetMemoryPercent() uint32 {
 	return 0
 }
 
-// HeartbeatAck answers each heartbeat of the current stream, so that traffic moves both ways
-// and a web server in front of the server does not cut the stream.
-// A machine that hears nothing from the server for 30 seconds ends the stream and dials again.
-type HeartbeatAck struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+func (x *Heartbeat) GetDiagnostic() *RunnerDiagnostic {
+	if x != nil {
+		return x.Diagnostic
+	}
+	return nil
+}
+
+// Only these counters and flags may cross the link. No process output,
+// environment, error text or other free-form data is admitted.
+type RunnerDiagnostic struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Echo the generation requested on this stream.
+	Generation uint64 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	// Live goroutines in the runner process.
+	Goroutines uint32 `protobuf:"varint,2,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
+	// Last event handed to the sender.
+	LastSentEvent uint64 `protobuf:"varint,3,opt,name=last_sent_event,json=lastSentEvent,proto3" json:"last_sent_event,omitempty"`
+	// Credential screening has paused event replay.
+	ReplayHeld    bool `protobuf:"varint,4,opt,name=replay_held,json=replayHeld,proto3" json:"replay_held,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *RunnerDiagnostic) Reset() {
+	*x = RunnerDiagnostic{}
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunnerDiagnostic) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunnerDiagnostic) ProtoMessage() {}
+
+func (x *RunnerDiagnostic) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunnerDiagnostic.ProtoReflect.Descriptor instead.
+func (*RunnerDiagnostic) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RunnerDiagnostic) GetGeneration() uint64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *RunnerDiagnostic) GetGoroutines() uint32 {
+	if x != nil {
+		return x.Goroutines
+	}
+	return 0
+}
+
+func (x *RunnerDiagnostic) GetLastSentEvent() uint64 {
+	if x != nil {
+		return x.LastSentEvent
+	}
+	return 0
+}
+
+func (x *RunnerDiagnostic) GetReplayHeld() bool {
+	if x != nil {
+		return x.ReplayHeld
+	}
+	return false
+}
+
+// HeartbeatAck answers each heartbeat of the current stream, so that traffic moves both ways
+// and a web server in front of the server does not cut the stream.
+// A machine that hears nothing from the server for 30 seconds ends the stream and dials again.
+type HeartbeatAck struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A nonzero value requests one sample on the next approved heartbeat.
+	DiagnosticGeneration uint64 `protobuf:"varint,170,opt,name=diagnostic_generation,json=diagnosticGeneration,proto3" json:"diagnostic_generation,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
 func (x *HeartbeatAck) Reset() {
 	*x = HeartbeatAck{}
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[9]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1492,7 +1577,7 @@ func (x *HeartbeatAck) String() string {
 func (*HeartbeatAck) ProtoMessage() {}
 
 func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[9]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1505,7 +1590,14 @@ func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatAck.ProtoReflect.Descriptor instead.
 func (*HeartbeatAck) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *HeartbeatAck) GetDiagnosticGeneration() uint64 {
+	if x != nil {
+		return x.DiagnosticGeneration
+	}
+	return 0
 }
 
 var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
@@ -1606,14 +1698,28 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\vinteractive\x18\x04 \x01(\bR\vinteractiveB\n" +
 	"\n" +
 	"\b_versionB\a\n" +
-	"\x05_path\"\x80\x01\n" +
+	"\x05_path\"\xc1\x01\n" +
 	"\tHeartbeat\x12$\n" +
 	"\vcpu_percent\x18\x01 \x01(\rH\x00R\n" +
 	"cpuPercent\x88\x01\x01\x12*\n" +
-	"\x0ememory_percent\x18\x02 \x01(\rH\x01R\rmemoryPercent\x88\x01\x01B\x0e\n" +
+	"\x0ememory_percent\x18\x02 \x01(\rH\x01R\rmemoryPercent\x88\x01\x01\x12?\n" +
+	"\n" +
+	"diagnostic\x18\xaa\x01 \x01(\v2\x1e.lgtm.link.v1.RunnerDiagnosticR\n" +
+	"diagnosticB\x0e\n" +
 	"\f_cpu_percentB\x11\n" +
-	"\x0f_memory_percent\"\x0e\n" +
-	"\fHeartbeatAck*k\n" +
+	"\x0f_memory_percent\"\x9b\x01\n" +
+	"\x10RunnerDiagnostic\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x01 \x01(\x04R\n" +
+	"generation\x12\x1e\n" +
+	"\n" +
+	"goroutines\x18\x02 \x01(\rR\n" +
+	"goroutines\x12&\n" +
+	"\x0flast_sent_event\x18\x03 \x01(\x04R\rlastSentEvent\x12\x1f\n" +
+	"\vreplay_held\x18\x04 \x01(\bR\n" +
+	"replayHeld\"D\n" +
+	"\fHeartbeatAck\x124\n" +
+	"\x15diagnostic_generation\x18\xaa\x01 \x01(\x04R\x14diagnosticGeneration*k\n" +
 	"\rIsolationKind\x12\x1e\n" +
 	"\x1aISOLATION_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19ISOLATION_KIND_BUBBLEWRAP\x10\x01\x12\x1b\n" +
@@ -1637,7 +1743,7 @@ func file_lgtm_link_v1_events_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_events_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_lgtm_link_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_lgtm_link_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(IsolationKind)(0),            // 0: lgtm.link.v1.IsolationKind
 	(IsolationState)(0),           // 1: lgtm.link.v1.IsolationState
@@ -1650,93 +1756,95 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*HarnessesFound)(nil),        // 8: lgtm.link.v1.HarnessesFound
 	(*Harness)(nil),               // 9: lgtm.link.v1.Harness
 	(*Heartbeat)(nil),             // 10: lgtm.link.v1.Heartbeat
-	(*HeartbeatAck)(nil),          // 11: lgtm.link.v1.HeartbeatAck
-	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
-	(*FolderSeen)(nil),            // 13: lgtm.link.v1.FolderSeen
-	(*AgentStarted)(nil),          // 14: lgtm.link.v1.AgentStarted
-	(*AgentStartFailed)(nil),      // 15: lgtm.link.v1.AgentStartFailed
-	(*ThreadOutput)(nil),          // 16: lgtm.link.v1.ThreadOutput
-	(*TurnEnded)(nil),             // 17: lgtm.link.v1.TurnEnded
-	(*AgentEnded)(nil),            // 18: lgtm.link.v1.AgentEnded
-	(*HarnessDescribed)(nil),      // 19: lgtm.link.v1.HarnessDescribed
-	(*RepositoryMade)(nil),        // 20: lgtm.link.v1.RepositoryMade
-	(*AgentStarts)(nil),           // 21: lgtm.link.v1.AgentStarts
-	(*MessageDelivered)(nil),      // 22: lgtm.link.v1.MessageDelivered
-	(*RequestAsked)(nil),          // 23: lgtm.link.v1.RequestAsked
-	(*RequestClosed)(nil),         // 24: lgtm.link.v1.RequestClosed
-	(*AccountUsageObserved)(nil),  // 25: lgtm.link.v1.AccountUsageObserved
-	(*RepositoryCloned)(nil),      // 26: lgtm.link.v1.RepositoryCloned
-	(*BranchMerged)(nil),          // 27: lgtm.link.v1.BranchMerged
-	(*BranchLogSeen)(nil),         // 28: lgtm.link.v1.BranchLogSeen
-	(*SignInCode)(nil),            // 29: lgtm.link.v1.SignInCode
-	(*SignInFinished)(nil),        // 30: lgtm.link.v1.SignInFinished
-	(*SignInOutput)(nil),          // 31: lgtm.link.v1.SignInOutput
-	(*ContextObserved)(nil),       // 32: lgtm.link.v1.ContextObserved
-	(*ActionRunStarted)(nil),      // 33: lgtm.link.v1.ActionRunStarted
-	(*ActionStepChanged)(nil),     // 34: lgtm.link.v1.ActionStepChanged
-	(*ActionRunEnded)(nil),        // 35: lgtm.link.v1.ActionRunEnded
-	(*PreviewObserved)(nil),       // 36: lgtm.link.v1.PreviewObserved
-	(*TestToolsFound)(nil),        // 37: lgtm.link.v1.TestToolsFound
-	(*TestsListed)(nil),           // 38: lgtm.link.v1.TestsListed
-	(*TestResults)(nil),           // 39: lgtm.link.v1.TestResults
-	(*TestPartEnded)(nil),         // 40: lgtm.link.v1.TestPartEnded
-	(*TestSourcePacked)(nil),      // 41: lgtm.link.v1.TestSourcePacked
-	(*AgentTerminalReport)(nil),   // 42: lgtm.link.v1.AgentTerminalReport
-	(*AgentIdleClose)(nil),        // 43: lgtm.link.v1.AgentIdleClose
-	(*FolderScanned)(nil),         // 44: lgtm.link.v1.FolderScanned
-	(*ChildrenListed)(nil),        // 45: lgtm.link.v1.ChildrenListed
-	(*SigningKeyMade)(nil),        // 46: lgtm.link.v1.SigningKeyMade
+	(*RunnerDiagnostic)(nil),      // 11: lgtm.link.v1.RunnerDiagnostic
+	(*HeartbeatAck)(nil),          // 12: lgtm.link.v1.HeartbeatAck
+	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*FolderSeen)(nil),            // 14: lgtm.link.v1.FolderSeen
+	(*AgentStarted)(nil),          // 15: lgtm.link.v1.AgentStarted
+	(*AgentStartFailed)(nil),      // 16: lgtm.link.v1.AgentStartFailed
+	(*ThreadOutput)(nil),          // 17: lgtm.link.v1.ThreadOutput
+	(*TurnEnded)(nil),             // 18: lgtm.link.v1.TurnEnded
+	(*AgentEnded)(nil),            // 19: lgtm.link.v1.AgentEnded
+	(*HarnessDescribed)(nil),      // 20: lgtm.link.v1.HarnessDescribed
+	(*RepositoryMade)(nil),        // 21: lgtm.link.v1.RepositoryMade
+	(*AgentStarts)(nil),           // 22: lgtm.link.v1.AgentStarts
+	(*MessageDelivered)(nil),      // 23: lgtm.link.v1.MessageDelivered
+	(*RequestAsked)(nil),          // 24: lgtm.link.v1.RequestAsked
+	(*RequestClosed)(nil),         // 25: lgtm.link.v1.RequestClosed
+	(*AccountUsageObserved)(nil),  // 26: lgtm.link.v1.AccountUsageObserved
+	(*RepositoryCloned)(nil),      // 27: lgtm.link.v1.RepositoryCloned
+	(*BranchMerged)(nil),          // 28: lgtm.link.v1.BranchMerged
+	(*BranchLogSeen)(nil),         // 29: lgtm.link.v1.BranchLogSeen
+	(*SignInCode)(nil),            // 30: lgtm.link.v1.SignInCode
+	(*SignInFinished)(nil),        // 31: lgtm.link.v1.SignInFinished
+	(*SignInOutput)(nil),          // 32: lgtm.link.v1.SignInOutput
+	(*ContextObserved)(nil),       // 33: lgtm.link.v1.ContextObserved
+	(*ActionRunStarted)(nil),      // 34: lgtm.link.v1.ActionRunStarted
+	(*ActionStepChanged)(nil),     // 35: lgtm.link.v1.ActionStepChanged
+	(*ActionRunEnded)(nil),        // 36: lgtm.link.v1.ActionRunEnded
+	(*PreviewObserved)(nil),       // 37: lgtm.link.v1.PreviewObserved
+	(*TestToolsFound)(nil),        // 38: lgtm.link.v1.TestToolsFound
+	(*TestsListed)(nil),           // 39: lgtm.link.v1.TestsListed
+	(*TestResults)(nil),           // 40: lgtm.link.v1.TestResults
+	(*TestPartEnded)(nil),         // 41: lgtm.link.v1.TestPartEnded
+	(*TestSourcePacked)(nil),      // 42: lgtm.link.v1.TestSourcePacked
+	(*AgentTerminalReport)(nil),   // 43: lgtm.link.v1.AgentTerminalReport
+	(*AgentIdleClose)(nil),        // 44: lgtm.link.v1.AgentIdleClose
+	(*FolderScanned)(nil),         // 45: lgtm.link.v1.FolderScanned
+	(*ChildrenListed)(nil),        // 46: lgtm.link.v1.ChildrenListed
+	(*SigningKeyMade)(nil),        // 47: lgtm.link.v1.SigningKeyMade
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
-	12, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
+	13, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
 	4,  // 1: lgtm.link.v1.Event.facts:type_name -> lgtm.link.v1.Facts
 	8,  // 2: lgtm.link.v1.Event.harnesses_found:type_name -> lgtm.link.v1.HarnessesFound
-	13, // 3: lgtm.link.v1.Event.folder_seen:type_name -> lgtm.link.v1.FolderSeen
-	14, // 4: lgtm.link.v1.Event.agent_started:type_name -> lgtm.link.v1.AgentStarted
-	15, // 5: lgtm.link.v1.Event.agent_start_failed:type_name -> lgtm.link.v1.AgentStartFailed
-	16, // 6: lgtm.link.v1.Event.thread_output:type_name -> lgtm.link.v1.ThreadOutput
-	17, // 7: lgtm.link.v1.Event.turn_ended:type_name -> lgtm.link.v1.TurnEnded
-	18, // 8: lgtm.link.v1.Event.agent_ended:type_name -> lgtm.link.v1.AgentEnded
-	19, // 9: lgtm.link.v1.Event.harness_described:type_name -> lgtm.link.v1.HarnessDescribed
-	20, // 10: lgtm.link.v1.Event.repository_made:type_name -> lgtm.link.v1.RepositoryMade
-	21, // 11: lgtm.link.v1.Event.agent_starts:type_name -> lgtm.link.v1.AgentStarts
-	22, // 12: lgtm.link.v1.Event.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
-	23, // 13: lgtm.link.v1.Event.request_asked:type_name -> lgtm.link.v1.RequestAsked
-	24, // 14: lgtm.link.v1.Event.request_closed:type_name -> lgtm.link.v1.RequestClosed
-	25, // 15: lgtm.link.v1.Event.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
-	26, // 16: lgtm.link.v1.Event.repository_cloned:type_name -> lgtm.link.v1.RepositoryCloned
-	27, // 17: lgtm.link.v1.Event.branch_merged:type_name -> lgtm.link.v1.BranchMerged
-	28, // 18: lgtm.link.v1.Event.branch_log_seen:type_name -> lgtm.link.v1.BranchLogSeen
-	29, // 19: lgtm.link.v1.Event.sign_in_code:type_name -> lgtm.link.v1.SignInCode
-	30, // 20: lgtm.link.v1.Event.sign_in_finished:type_name -> lgtm.link.v1.SignInFinished
-	31, // 21: lgtm.link.v1.Event.sign_in_output:type_name -> lgtm.link.v1.SignInOutput
-	32, // 22: lgtm.link.v1.Event.context_observed:type_name -> lgtm.link.v1.ContextObserved
-	33, // 23: lgtm.link.v1.Event.action_run_started:type_name -> lgtm.link.v1.ActionRunStarted
-	34, // 24: lgtm.link.v1.Event.action_step_changed:type_name -> lgtm.link.v1.ActionStepChanged
-	35, // 25: lgtm.link.v1.Event.action_run_ended:type_name -> lgtm.link.v1.ActionRunEnded
-	36, // 26: lgtm.link.v1.Event.preview_observed:type_name -> lgtm.link.v1.PreviewObserved
+	14, // 3: lgtm.link.v1.Event.folder_seen:type_name -> lgtm.link.v1.FolderSeen
+	15, // 4: lgtm.link.v1.Event.agent_started:type_name -> lgtm.link.v1.AgentStarted
+	16, // 5: lgtm.link.v1.Event.agent_start_failed:type_name -> lgtm.link.v1.AgentStartFailed
+	17, // 6: lgtm.link.v1.Event.thread_output:type_name -> lgtm.link.v1.ThreadOutput
+	18, // 7: lgtm.link.v1.Event.turn_ended:type_name -> lgtm.link.v1.TurnEnded
+	19, // 8: lgtm.link.v1.Event.agent_ended:type_name -> lgtm.link.v1.AgentEnded
+	20, // 9: lgtm.link.v1.Event.harness_described:type_name -> lgtm.link.v1.HarnessDescribed
+	21, // 10: lgtm.link.v1.Event.repository_made:type_name -> lgtm.link.v1.RepositoryMade
+	22, // 11: lgtm.link.v1.Event.agent_starts:type_name -> lgtm.link.v1.AgentStarts
+	23, // 12: lgtm.link.v1.Event.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
+	24, // 13: lgtm.link.v1.Event.request_asked:type_name -> lgtm.link.v1.RequestAsked
+	25, // 14: lgtm.link.v1.Event.request_closed:type_name -> lgtm.link.v1.RequestClosed
+	26, // 15: lgtm.link.v1.Event.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
+	27, // 16: lgtm.link.v1.Event.repository_cloned:type_name -> lgtm.link.v1.RepositoryCloned
+	28, // 17: lgtm.link.v1.Event.branch_merged:type_name -> lgtm.link.v1.BranchMerged
+	29, // 18: lgtm.link.v1.Event.branch_log_seen:type_name -> lgtm.link.v1.BranchLogSeen
+	30, // 19: lgtm.link.v1.Event.sign_in_code:type_name -> lgtm.link.v1.SignInCode
+	31, // 20: lgtm.link.v1.Event.sign_in_finished:type_name -> lgtm.link.v1.SignInFinished
+	32, // 21: lgtm.link.v1.Event.sign_in_output:type_name -> lgtm.link.v1.SignInOutput
+	33, // 22: lgtm.link.v1.Event.context_observed:type_name -> lgtm.link.v1.ContextObserved
+	34, // 23: lgtm.link.v1.Event.action_run_started:type_name -> lgtm.link.v1.ActionRunStarted
+	35, // 24: lgtm.link.v1.Event.action_step_changed:type_name -> lgtm.link.v1.ActionStepChanged
+	36, // 25: lgtm.link.v1.Event.action_run_ended:type_name -> lgtm.link.v1.ActionRunEnded
+	37, // 26: lgtm.link.v1.Event.preview_observed:type_name -> lgtm.link.v1.PreviewObserved
 	7,  // 27: lgtm.link.v1.Event.harness_install_output:type_name -> lgtm.link.v1.HarnessInstallOutput
-	37, // 28: lgtm.link.v1.Event.test_tools_found:type_name -> lgtm.link.v1.TestToolsFound
-	38, // 29: lgtm.link.v1.Event.tests_listed:type_name -> lgtm.link.v1.TestsListed
-	39, // 30: lgtm.link.v1.Event.test_results:type_name -> lgtm.link.v1.TestResults
-	40, // 31: lgtm.link.v1.Event.test_part_ended:type_name -> lgtm.link.v1.TestPartEnded
-	41, // 32: lgtm.link.v1.Event.test_source_packed:type_name -> lgtm.link.v1.TestSourcePacked
-	42, // 33: lgtm.link.v1.Event.agent_terminal:type_name -> lgtm.link.v1.AgentTerminalReport
-	43, // 34: lgtm.link.v1.Event.agent_idle_close:type_name -> lgtm.link.v1.AgentIdleClose
-	44, // 35: lgtm.link.v1.Event.folder_scanned:type_name -> lgtm.link.v1.FolderScanned
-	45, // 36: lgtm.link.v1.Event.children_listed:type_name -> lgtm.link.v1.ChildrenListed
-	46, // 37: lgtm.link.v1.Event.signing_key_made:type_name -> lgtm.link.v1.SigningKeyMade
+	38, // 28: lgtm.link.v1.Event.test_tools_found:type_name -> lgtm.link.v1.TestToolsFound
+	39, // 29: lgtm.link.v1.Event.tests_listed:type_name -> lgtm.link.v1.TestsListed
+	40, // 30: lgtm.link.v1.Event.test_results:type_name -> lgtm.link.v1.TestResults
+	41, // 31: lgtm.link.v1.Event.test_part_ended:type_name -> lgtm.link.v1.TestPartEnded
+	42, // 32: lgtm.link.v1.Event.test_source_packed:type_name -> lgtm.link.v1.TestSourcePacked
+	43, // 33: lgtm.link.v1.Event.agent_terminal:type_name -> lgtm.link.v1.AgentTerminalReport
+	44, // 34: lgtm.link.v1.Event.agent_idle_close:type_name -> lgtm.link.v1.AgentIdleClose
+	45, // 35: lgtm.link.v1.Event.folder_scanned:type_name -> lgtm.link.v1.FolderScanned
+	46, // 36: lgtm.link.v1.Event.children_listed:type_name -> lgtm.link.v1.ChildrenListed
+	47, // 37: lgtm.link.v1.Event.signing_key_made:type_name -> lgtm.link.v1.SigningKeyMade
 	5,  // 38: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
 	0,  // 39: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
 	1,  // 40: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
 	6,  // 41: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
 	1,  // 42: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
 	9,  // 43: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	11, // 44: lgtm.link.v1.Heartbeat.diagnostic:type_name -> lgtm.link.v1.RunnerDiagnostic
+	45, // [45:45] is the sub-list for method output_type
+	45, // [45:45] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -1801,7 +1909,7 @@ func file_lgtm_link_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_events_proto_rawDesc), len(file_lgtm_link_v1_events_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

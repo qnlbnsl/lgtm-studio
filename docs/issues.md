@@ -6336,15 +6336,14 @@ Where: `prepare_source_images` in `src/client/electron/source-images.sh`.
 A new pin needs a published image, so it belongs to the next release.
 It does not block the move.
 
-## 2542. The check of the text catalog fails, and no workflow run reports it
+## 2542. The check of the text catalog failed without a pull request check
 
-Found on 2026-12-23 by `node scripts/texts-extract.mjs --verify`. State: open.
-The check reports 464 texts that are written in the code and not in the catalog, and 111 strings it cannot classify.
-It reported 469 and 112 before the split of the client and the runner.
-The website workflow runs this check, and that workflow has no recorded run on `dev`.
-What must hold: the check passes, and a pull request runs it.
-Where: `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/website.yml`.
-It does not block the move.
+Found on 2026-12-23. Fixed on 2026-12-24.
+The website now reads its screen texts from the catalog.
+The extractor records why literal protocol values, keyboard keys, drawing instructions and shell commands stay in the code.
+The verification command reports no pending conversions, unexplained strings or edge whitespace.
+The pull request workflow checks the catalog on changes into `dev`.
+See `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/pull-request.yml`.
 
 ## 2544. The desktop does not reach a server through a system proxy
 

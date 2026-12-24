@@ -110,7 +110,7 @@ async function relay(scope: SessionScope, lifetime: AbortSignal, agentId: string
       if (!lease) return { error: t('browser.tool.denied') };
       return browserCommand('run', { agentId, lease, action: { action, selector, text, url, delta } });
     }
-    if (!listener || document.visibilityState !== 'visible') return { error: 'Open the lead conversation in Studio first.' };
+    if (!listener || document.visibilityState !== 'visible') return { error: t('server.browser.relay.open_the_lead_conversation_in_studio') };
     const focus = command.focus !== false;
     opening = requestId;
     if (focus) listener.focus();
@@ -122,7 +122,7 @@ async function relay(scope: SessionScope, lifetime: AbortSignal, agentId: string
       return {};
     }
     listener.changed(lease ? { id: 'studio', title: '', url } : undefined);
-    return lease ? { result: 'The Studio browser is ready. Read the visible page before interacting.' } : reply;
+    return lease ? { result: t('server.browser.relay.the_studio_browser_is_ready_read') } : reply;
   }
 
   try {
@@ -149,7 +149,7 @@ async function relay(scope: SessionScope, lifetime: AbortSignal, agentId: string
       if (signal.aborted) break;
       const failed = response.error || response.result == null || new TextEncoder().encode(response.result).length > 48 * 1024;
       await browser.answerBrowser({
-        token, requestId, ...(failed ? { error: listener ? response.error || 'The browser action failed.' : 'The browser action failed.' } : { result: response.result }),
+        token, requestId, ...(failed ? { error: listener ? response.error || t('server.browser.relay.the_browser_action_failed') : t('server.browser.relay.the_browser_action_failed') } : { result: response.result }),
       }, options);
     }
     return t('browser.tool.ended');

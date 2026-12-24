@@ -123,19 +123,19 @@ export function AgentsStep({ where, rows, registry, onCustom, customSoon, busy, 
     {above}
     <p class="gs-sect">{summary.filter(Boolean).join(' · ')}</p>
     <div class="agent-filters">
-      <input type="search" class="input" placeholder="Search agents" aria-label="Search agents" value={search} onInput={e => filter(e.currentTarget.value)} />
-      <select class="select" aria-label="Sort agents" value={sort} onChange={e => order(e.currentTarget.value)}>
-        <option value="name">Name</option>
-        <option value="recommended">Recommended</option>
-        <option value="popular">Popular here</option>
-        <option value="trending">Trending here</option>
+      <input type="search" class="input" placeholder={t('agents_step.agents_step.search_agents')} aria-label={t('agents_step.agents_step.search_agents')} value={search} onInput={e => filter(e.currentTarget.value)} />
+      <select class="select" aria-label={t('agents_step.agents_step.sort_agents')} value={sort} onChange={e => order(e.currentTarget.value)}>
+        <option value="name">{t('agents_step.agents_step.name')}</option>
+        <option value="recommended">{t('agents_step.agents_step.recommended')}</option>
+        <option value="popular">{t('agents_step.agents_step.popular_here')}</option>
+        <option value="trending">{t('agents_step.agents_step.trending_here')}</option>
       </select>
     </div>
-    {sort !== 'name' && <p class="gs-hint">{sort === 'recommended' ? 'Ready agents first, then agents available for sign-in or installation.'
-      : sort === 'popular' ? 'Ranked by agent sessions in this Studio workspace. Ties sort by name.'
-      : 'Change in session starts over the last seven days compared with the previous seven. Ties sort by name.'}</p>}
+    {sort !== 'name' && <p class="gs-hint">{sort === 'recommended' ? t('agents_step.agents_step.ready_agents_first_then_agents_available')
+      : sort === 'popular' ? t('agents_step.agents_step.ranked_by_agent_sessions_in_this')
+      : t('agents_step.agents_step.change_in_session_starts_over_the')}</p>}
     {!rows.length && empty && <div class="gs-hint">{empty}</div>}
-    <ul class="gs-rows" aria-label="Agents">
+    <ul class="gs-rows" aria-label={t('agents_step.agents_step.agents')}>
       {results.map(r => 'state' in r ? <li key={r.id} class="gs-row" data-installed>
         <span class="gs-tile"><AgentMark id={r.id} /></span>
         <span><b>{r.name}</b>{r.line && <small class={cx(r.mono && 'mono')}>{r.line}</small>}</span>
@@ -150,7 +150,7 @@ export function AgentsStep({ where, rows, registry, onCustom, customSoon, busy, 
         </button>
       </li>)}
     </ul>
-    {!results.length && needle && <p role="status">No matching agents. <button type="button" class="link" onClick={() => filter('')}>Clear search</button></p>}
+    {!results.length && needle && <p role="status">{t('agents_step.agents_step.no_matching_agents') + ' '}<button type="button" class="link" onClick={() => filter('')}>{t('agents_step.agents_step.clear_search')}</button></p>}
     <div class="gs-agents-foot">
       <button type="button" class="btn ghost sm" disabled={!onCustom || busy || customSoon} onClick={onCustom}>
         <Icon name="plus" size={14} /><span>{t('harness_catalog.custom.title')}</span>

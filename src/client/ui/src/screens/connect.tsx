@@ -30,14 +30,14 @@ export function Connect({ s }: { s: State }) {
     try {
       const url = serverUrl(address);
       if (new URL(url).origin === location.origin) {
-        setFailure('Enter another Studio server address, or choose Personal on this computer.');
+        setFailure(t('connect.connect.enter_another_studio_server_address_or'));
         return;
       }
       // The window already shows this server when the desktop leaves it open.
       const { error, open } = await desktop('server', url);
       if (error) setFailure(error);
       else if (open) void connect('/');
-    } catch { setFailure('Enter the full server address, including the protocol and port.'); }
+    } catch { setFailure(t('connect.connect.enter_the_full_server_address_including')); }
     finally { setOpening(false); }
   };
   const personal = async () => {
@@ -63,7 +63,7 @@ export function Connect({ s }: { s: State }) {
           {busy ? <><Icon name="loader-circle" size={14} class="auth-spin" /><span>{t('connect.connect.connecting')}</span></> : <span>{fixed ? t('connect.connect.try_again') : t('connect.connect.connect')}</span>}
         </button>
         {!fixed && (desktopSite() || window.studioBrowser) && isLoopbackHost(location.hostname) && <button class="btn lg block" type="button" disabled={busy}
-          onClick={() => void personal()}>Personal on this computer</button>}
+          onClick={() => void personal()}>{t('connect.connect.personal_on_this_computer')}</button>}
       </form>
     </div>
   </main>;

@@ -1,7 +1,7 @@
 import { chooseCheckout } from './start-state';
 import { AddonsPage } from './addons-page';
 import { ExternalChrome } from './browser-tool';
-import { DesktopDebug } from './desktop-debug';
+import { Diagnostics, diagnosticsOffered } from './diagnostics';
 import { SessionReports } from './session-reports';
 import { PortableBackup } from './portable-backup';
 import { WorkflowStepper } from './workflows/stepper';
@@ -2241,7 +2241,7 @@ function RealConnections({ s }: ScreenProps) {
   </div>;
 }
 function GitModelLink() {
-  return <p>Choose one writer for commit and pull request messages in the <a class="link" href={href('/settings?section=models')}>Small jobs ladder</a>.</p>;
+  return <p>{tx('service.git_model_link.choose_one_writer_for_commit_and', { a: (children) => <a class="link" href={href('/settings?section=models')}>{children}</a> })}</p>;
 }
 
 const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<ScreenProps> | undefined, sub: string][] = [
@@ -2256,10 +2256,10 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
   ['reports', tx('reports.title'), 'file-text', undefined, tx('reports.subtitle')],
   ['backup', tx('backup.title'), 'archive-restore', undefined, tx('backup.subtitle')],
   ['chrome', tx('browser.chrome.title'), 'monitor', ExternalChrome, tx('browser.chrome.subtitle')],
-  ['debug', tx('debug.title'), 'terminal', DesktopDebug, tx('debug.subtitle')],
+  ['debug', tx('debug.title'), 'terminal', Diagnostics, tx('debug.subtitle')],
   ['about', 'About', 'info', undefined, 'Version and service status.'],
 ];
-const sectionAvailable = (id: string) => (id !== 'debug' || !!window.studioDebug) && (id !== 'chrome' || !!window.studioBrowserAgent);
+const sectionAvailable = (id: string) => (id !== 'debug' || diagnosticsOffered()) && (id !== 'chrome' || !!window.studioBrowserAgent);
 // The owner asked on 2026-11-24 to move Machines, Harnesses, Notifications and Workflows into Settings.
 // Each keeps its own address and opens beside the same list as the sections of the service's settings.
 const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['addons', tx('addons.page.title'), 'package'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
@@ -2424,7 +2424,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
       </div>
       {!interactive && menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
     </Section>
-    {settings.settingsOffered() && <a class="link" href={href(`/p/${p.id}/settings/models`)}>Models for this project</a>}
+    {settings.settingsOffered() && <a class="link" href={href(`/p/${p.id}/settings/models`)}>{tx('service.real_project_settings.models_for_this_project')}</a>}
     <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
         <ProjectSettingRow label={tx('permissions.settings.project_lead')} id={interactive ? undefined : "ps-lead-level"} hint={tx('permissions.settings.project_lead_hint')}>

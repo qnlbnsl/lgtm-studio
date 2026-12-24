@@ -6,6 +6,7 @@ import { desktop, desktopSite, type DesktopComputer } from '../desktop';
 import { store, update } from '../lib';
 import type { ComputerRequest } from '../types';
 import { captureSession, machineCall, reason, type RunnerRoles, type SessionScope } from './sync';
+import { t } from '../texts';
 
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const toRequest = (record: RunnerInvitation): ComputerRequest => ({
@@ -32,7 +33,7 @@ async function readComputer(scope: SessionScope): Promise<DesktopComputer> {
 export async function requestComputer(scope: SessionScope, again = false): Promise<ComputerRequest | undefined> {
   const computer = await readComputer(scope);
   if (!scope.isCurrent()) return;
-  if (!computer.hostName || !computer.hostKey) throw new Error(computer.error || 'This computer has no identity of its own.');
+  if (!computer.hostName || !computer.hostKey) throw new Error(computer.error || t('server.invitations.request_computer.this_computer_has_no_identity_of'));
   const reply = await machineCall(scope, (clients) => clients.requestRunnerInvitation({
     hostName: computer.hostName, again, hostKey: Uint8Array.from(atob(computer.hostKey!), (c) => c.charCodeAt(0)),
   }, { signal: scope.signal }));

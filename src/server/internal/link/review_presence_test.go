@@ -114,7 +114,7 @@ func TestCurrentHeartbeatRejectsCPUAboveLimit(t *testing.T) {
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{7}, 32), "station reporting load")
 	stream := f.admit(t, m.ID, 1)
-	if err := f.state.Heartbeat(t.Context(), m.ID, stream.ID, &linkv1.Heartbeat{
+	if _, err := f.state.Heartbeat(t.Context(), m.ID, stream.ID, &linkv1.Heartbeat{
 		CpuPercent: proto.Uint32(100), MemoryPercent: proto.Uint32(27),
 	}); err != nil {
 		t.Fatal("The current heartbeat could not store the baseline loads, including the inclusive CPU limit.")
@@ -126,7 +126,7 @@ func TestCurrentHeartbeatRejectsCPUAboveLimit(t *testing.T) {
 	const readConnection = "SELECT to_jsonb(c)::text FROM link_connections c WHERE machine_id = $1"
 	before := storetest.Scalar[string](t, f.obs, readConnection, m.ID)
 	head := f.head(t)
-	err := f.state.Heartbeat(t.Context(), m.ID, stream.ID, &linkv1.Heartbeat{
+	_, err := f.state.Heartbeat(t.Context(), m.ID, stream.ID, &linkv1.Heartbeat{
 		CpuPercent: proto.Uint32(101), MemoryPercent: proto.Uint32(28),
 	})
 	if code := connect.CodeOf(openStatus(err)); code != connect.CodeInvalidArgument {

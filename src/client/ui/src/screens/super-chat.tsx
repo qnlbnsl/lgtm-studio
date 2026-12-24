@@ -131,7 +131,7 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
       </label>
       <label class="field"><span class="label">{t('repositories.page.harness')}</span>
         <select class="select" value={claude ? 'claude' : 'codex'} onChange={(e) => { setClaude(e.currentTarget.value === 'claude'); setSession(''); }}>
-          <option value="codex">Codex</option><option value="claude">Claude Code</option>
+          <option value="codex">{t('super_chat.super_chat.codex')}</option><option value="claude">{t('super_chat.super_chat.claude_code')}</option>
         </select>
       </label>
       <label class="field"><span class="label">{t('super.action')}</span>

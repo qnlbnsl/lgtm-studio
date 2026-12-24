@@ -10,11 +10,13 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 type Options struct {
+	Diagnostics       *diagnostics.Service
 	SessionBackupKeys SessionBackupKeys
 	RunnerArtifactSum func(string) (string, bool)
 	PrivateStack      bool
