@@ -427,6 +427,7 @@ message lgtm.link.v1.SubmitSessionReportRequest
   3 prevention string
   4 improvement string
   5 category string
+  140 no_lesson string
 message lgtm.link.v1.SubmitSessionReportResult
 message lgtm.link.v1.RepairCheckoutRequest
   1 worker_id string
