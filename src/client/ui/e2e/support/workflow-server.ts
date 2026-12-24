@@ -8,7 +8,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
-import { GithubAs, ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { GithubAs, ProjectKind, ProjectService, type Project } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowSchema, WorkService, type Workflow } from '@lgtm/api/work';
@@ -90,7 +90,7 @@ function fixture() {
     // The overrides by their place: 'service', or the identifier of a repository.
     overrides: new Map<string, Kept[]>(),
     choices: new Map<string, string>(), proposals: new Map() as NonNullable<DefinitionStore['proposals']>,
-    diagnostics: [] as Partial<WorkflowDiagnostic>[], run: undefined as Partial<WorkflowRun> | undefined, stage: true,
+    diagnostics: [] as Partial<WorkflowDiagnostic>[], run: undefined as Partial<WorkflowRun> | undefined, projectRun: undefined as Partial<NonNullable<Project['run']>> | undefined, stage: true,
     clock: Date.parse('2026-12-02T09:00:00Z'),
   };
   const settingsFeed = feed<object>();
@@ -111,7 +111,7 @@ function fixture() {
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { projects: [project] } } };
+      yield { change: { case: 'all', value: { projects: [{ ...project, run: state.projectRun }] } } };
       await untilAborted(signal);
     });
     router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {

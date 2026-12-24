@@ -100,7 +100,8 @@ test('The run of a project shows its steps and its queue, and takes the owner\'s
   site.server.state.run = { id: 'run-1', number: 1, workflowName: 'Write and check', workflow: { kind: DefinitionKind.WORKFLOW, scope: DefinitionScope.GLOBAL, repositoryId: '', id: 'check' }, workflowVersion: 3, state: WorkflowRunState.OPEN, agentLimit: 2, agentsNow: 2,
     agents: [{ id: 'writer', profile: { kind: DefinitionKind.AGENT, scope: DefinitionScope.GLOBAL, repositoryId: '', id: 'writer' }, profileVersion: 1, profileName: 'Writer', limit: 1, now: 1, revoked: false }],
     steps: [{ id: 'write', name: 'Write', state: WorkflowStepState.DONE, attempt: 1, agentId: '', result: 'The page is written.', ownerDecides: false }, { id: 'accept', name: 'Accept the page', state: WorkflowStepState.DECISION, attempt: 1, agentId: '', result: '', ownerDecides: true },
-      { id: 'send', name: 'Send', state: WorkflowStepState.BLOCKED, attempt: 1, agentId: '', result: '', ownerDecides: false }],
+      { id: 'send', name: 'Send', state: WorkflowStepState.BLOCKED, attempt: 1, agentId: '', result: '', ownerDecides: false, canStartAgain: true },
+      { id: 'file', name: 'File', state: WorkflowStepState.BLOCKED, attempt: 1, agentId: '', result: 'The owner revoked the profile.', ownerDecides: false }],
     diagnostics: [{ stepId: 'send', stepName: 'Send', agent: 'writer', profileId: 'writer', action: 'send_mail', target: '', resolver: '', sentence: 'The step "Send" needs send_mail.' }],
     queue: [{ id: 'queued-1', agent: 'writer', profileName: 'Writer', work: 'Send', reason: 'The run has 2 of its 2 agents.' }] } as never;
   await page.goto(`${site.origin}/#/p/wf-project/status`);
@@ -115,8 +116,27 @@ test('The run of a project shows its steps and its queue, and takes the owner\'s
   await dialog.getByRole('button', { name: 'Refuse', ...exact }).click();
   await expect.poll(() => site.server.callsOf('decideStep').length).toBe(1);
   expect(site.server.callsOf('decideStep')[0]!.body).toEqual({ runId: 'run-1', stepId: 'accept', attempt: 1, approved: false, reason: 'The title is wrong.' });
-  await run.getByRole('button', { name: 'Start again', ...exact }).click();
+  // Only the step that the server lets begin again has the button, although two are blocked.
+  await expect(run.getByRole('button', { name: 'Start again', ...exact })).toHaveCount(1);
+  await run.getByRole('listitem').filter({ hasText: 'Send' }).getByRole('button', { name: 'Start again', ...exact }).click();
   await expect.poll(() => site.server.callsOf('retryStep').length).toBe(1);
   await run.getByRole('button', { name: 'Cancel start', ...exact }).click();
   await expect.poll(() => site.server.callsOf('cancelQueuedStart')[0]?.body).toEqual({ id: 'queued-1' });
+  // The link of an agent opens the text that this run uses, which nobody edits.
+  await run.getByRole('link', { name: 'Writer', ...exact }).click();
+  await expect(page.locator('main')).toContainText('The text of run-1 for writer.');
+  expect(site.server.callsOf('getRunProfile')[0]?.body).toEqual({ runId: 'run-1', agent: 'writer' });
+  await expect(page.getByRole('button', { name: 'Save', ...exact })).toHaveCount(0);
+});
+
+for (const [name, run, stage, status] of [
+  ['a finished run', { state: WorkflowRunState.FINISHED }, 'Finished', 'Finished'],
+  ['a step whose agent ended', { state: WorkflowRunState.OPEN, stepName: 'Write the page', stepState: WorkflowStepState.BLOCKED }, 'Write the page', 'Blocked'],
+] as const) test(`The list of projects shows ${name} of a workflow without phases`, async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'This check reads the columns of the desktop table.');
+  site.server.state.projectRun = run;
+  await page.goto(`${site.origin}/#/projects`);
+  const row = page.getByRole('row').filter({ hasText: 'Workflow project' });
+  await expect(row.getByRole('cell').nth(2)).toHaveText(stage);
+  await expect(row.getByRole('cell').nth(3)).toHaveText(status);
 });

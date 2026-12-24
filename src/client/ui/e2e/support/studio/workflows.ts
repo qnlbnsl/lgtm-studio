@@ -256,6 +256,13 @@ export function definitionRoutes(store: DefinitionStore) {
         yield { change: { case: 'all' as const, value: { runs: run ? [{ projectId: req.projectId, ...run }] : [] } } };
         await new Promise<void>((done) => { if (ctx.signal.aborted) done(); else ctx.signal.addEventListener('abort', () => done(), { once: true }); });
       },
+      getRunProfile(req, ctx) {
+        call('getRunProfile', ctx, { runId: req.runId, agent: req.agent });
+        const place = store.run?.()?.agents?.find((a) => a.id === req.agent);
+        if (!place?.profile) throw missing();
+        const base = sampleProfiles.find((p) => p.id === place.profile!.id) ?? sampleProfiles[0]!;
+        return { ref: place.profile, version: place.profileVersion, profile: { ...base, id: place.profile.id, name: place.profileName, prompt: `The text of ${req.runId} for ${req.agent}.` } };
+      },
       decideStep(req, ctx) { call('decideStep', ctx, { runId: req.runId, stepId: req.stepId, attempt: req.attempt, approved: req.approved, reason: req.reason }); return {}; },
       retryStep(req, ctx) { call('retryStep', ctx, { runId: req.runId, stepId: req.stepId, attempt: req.attempt }); return {}; },
       cancelQueuedStart(req, ctx) { call('cancelQueuedStart', ctx, { id: req.id }); return {}; },
