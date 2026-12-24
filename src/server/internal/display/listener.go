@@ -61,6 +61,11 @@ func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now ti
 	if upgrade(r) {
 		if f.kind == KindPreview && own == nil && !f.keyInPath && len(r.Header.Values("Origin")) == 1 && strings.EqualFold(r.Header.Get("Origin"), f.origin) && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 			f.mu.Lock()
+			if f.ended {
+				f.mu.Unlock()
+				http.NotFound(w, r)
+				return
+			}
 			if f.sockets >= maxFrameSockets {
 				f.mu.Unlock()
 				http.Error(w, "This frame has reached its preview socket limit.", http.StatusTooManyRequests)
@@ -69,6 +74,7 @@ func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now ti
 			// A socket consumes a slot until its handler returns. Only a page in
 			// a tab of its own lives by its socket.
 			f.sockets++
+			f.released = false
 			f.mu.Unlock()
 			defer func() {
 				f.mu.Lock()

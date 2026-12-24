@@ -128,6 +128,8 @@ type Listener struct {
 	// busy holds the configured ports that serve a frame.
 	busy   map[int]bool
 	closed bool
+	// beforeReclaim lets a test act between the choice of a released tab and its end.
+	beforeReclaim func(*frame)
 }
 
 // frame is one open frame on its own port.
@@ -152,7 +154,8 @@ type frame struct {
 	mu       sync.Mutex
 	deadline time.Time
 	sockets  int
-	// released offers the port of an own tab to the next viewer. A request takes it back.
+	// released offers the port of an own tab to the next viewer. A request, a
+	// socket or a renewal takes it back.
 	released bool
 	ended    bool
 }
@@ -405,7 +408,7 @@ func (l *Listener) RenewPreview(ctx context.Context, id, owner string) (Frame, b
 	if f.ended || f.expiredLocked(now) {
 		return Frame{}, false
 	}
-	f.deadline = now.Add(l.options.PreviewIdle)
+	f.deadline, f.released = now.Add(l.options.PreviewIdle), false
 	return Frame{ID: f.id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, true
 }
 
@@ -426,21 +429,34 @@ func (l *Listener) ReleasePreview(ctx context.Context, id string) {
 	f.mu.Unlock()
 }
 
-// reclaim ends the released tab without a socket whose lease ends first.
+// reclaim ends the released tab without a socket whose lease ends first. A
+// tab that comes back before its end is kept, and the next one is tried.
 func (l *Listener) reclaim() bool {
-	l.mu.Lock()
-	var oldest *frame
-	var ends time.Time
-	for _, f := range l.frames {
-		f.mu.Lock()
-		if f.released && !f.ended && f.sockets == 0 && (oldest == nil || f.deadline.Before(ends)) {
-			oldest, ends = f, f.deadline
+	for {
+		l.mu.Lock()
+		var oldest *frame
+		var ends time.Time
+		for _, f := range l.frames {
+			f.mu.Lock()
+			if f.abandonedLocked() && !f.ended && (oldest == nil || f.deadline.Before(ends)) {
+				oldest, ends = f, f.deadline
+			}
+			f.mu.Unlock()
 		}
-		f.mu.Unlock()
+		l.mu.Unlock()
+		if oldest == nil {
+			return false
+		}
+		if l.beforeReclaim != nil {
+			l.beforeReclaim(oldest)
+		}
+		if l.endWhen(oldest, (*frame).abandonedLocked) {
+			return true
+		}
 	}
-	l.mu.Unlock()
-	return oldest != nil && l.end(oldest)
 }
+
+func (f *frame) abandonedLocked() bool { return f.released && f.sockets == 0 }
 
 // Release ends one frame. It reports whether the frame was open.
 func (l *Listener) Release(id string) bool {
@@ -490,8 +506,14 @@ func (l *Listener) Owner(id string) (string, bool) {
 
 // end closes a frame's port. It reports whether this call ended it.
 func (l *Listener) end(f *frame) bool {
+	return l.endWhen(f, func(*frame) bool { return true })
+}
+
+// endWhen decides and ends in one step under the frame's lock, so a sign of
+// life either comes before the decision or finds the frame ended.
+func (l *Listener) endWhen(f *frame, due func(*frame) bool) bool {
 	f.mu.Lock()
-	if f.ended {
+	if f.ended || !due(f) {
 		f.mu.Unlock()
 		return false
 	}
@@ -533,7 +555,7 @@ func (l *Listener) sweep() {
 	}
 	l.mu.Unlock()
 	for _, f := range ending {
-		l.end(f)
+		l.endWhen(f, func(f *frame) bool { return f.expiredLocked(now) })
 	}
 }
 

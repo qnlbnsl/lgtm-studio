@@ -178,3 +178,70 @@ func TestReleasedTabOffersItsPort(t *testing.T) {
 		t.Fatal("a released tab outlived its lease")
 	}
 }
+
+// A released tab that comes back between the choice and the end keeps its
+// page, and the other released tab gives its port instead.
+func TestReturningTabIsNotReclaimed(t *testing.T) {
+	t.Parallel()
+	for name, comeBack := range map[string]func(*testing.T, *Listener, Frame) func(){
+		"renewal": func(t *testing.T, l *Listener, f Frame) func() {
+			if _, ok := l.RenewPreview(t.Context(), f.ID, "site"); !ok {
+				t.Error("the renewal was refused")
+			}
+			return func() {}
+		},
+		"request": func(t *testing.T, _ *Listener, f Frame) func() {
+			res, err := http.Get(f.URL)
+			if err != nil {
+				t.Error(err)
+				return func() {}
+			}
+			res.Body.Close()
+			return func() {}
+		},
+		"socket": func(t *testing.T, _ *Listener, f Frame) func() {
+			ws := dialFrame(t, f)
+			return func() { ws.Close() }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := &clock{now: time.Now()}
+			l := newListener(t, 2, c)
+			spec := Spec{Kind: KindPreview, OwnTab: true, Owner: "site", Handler: echoHandler()}
+			var frames [2]Frame
+			for i := range frames {
+				var err error
+				if frames[i], err = l.Open(t.Context(), spec); err != nil {
+					t.Fatal(err)
+				}
+				c.add(time.Minute)
+				l.ReleasePreview(t.Context(), frames[i].ID)
+			}
+			var chosen []string
+			leave := func() {}
+			l.beforeReclaim = func(f *frame) {
+				if chosen = append(chosen, f.id); len(chosen) == 1 {
+					leave = comeBack(t, l, frames[0])
+				}
+			}
+			if _, err := l.Open(t.Context(), spec); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { leave() }()
+			if len(chosen) != 2 || chosen[0] != frames[0].ID || chosen[1] != frames[1].ID {
+				t.Fatalf("tried %v, want both tabs in the order of their leases", chosen)
+			}
+			if _, ok := l.Owner(frames[0].ID); !ok {
+				t.Error("the tab that came back was closed")
+			}
+			if _, ok := l.Owner(frames[1].ID); ok {
+				t.Error("the abandoned tab kept its port")
+			}
+			// Nobody is left to give a port away.
+			if _, err := l.Open(t.Context(), spec); err == nil {
+				t.Error("a live tab lost its port")
+			}
+		})
+	}
+}
