@@ -1639,6 +1639,9 @@ type lifecycleFixture struct {
 	scenario     func(string, *linkv1.StartAgent) []byte
 	written      map[string]bool
 	scriptFailed bool
+
+	// loseStop cuts the link when the next StopAgent is on its way, and blocks the runner's return.
+	loseStop atomic.Bool
 }
 
 func newLifecycleFixture(t *testing.T, options lifecycleOptions) *lifecycleFixture {
@@ -1809,6 +1812,10 @@ func (f *lifecycleFixture) beforeReply(_ context.Context, frame *linkv1.OpenResp
 	command := frame.GetCommand()
 	if start := command.GetStartAgent(); start != nil {
 		f.writeScript(command.GetId(), start)
+	}
+	if command.GetStopAgent() != nil && f.loseStop.Load() {
+		f.relay.blockNew.Store(true)
+		return false
 	}
 	return true
 }

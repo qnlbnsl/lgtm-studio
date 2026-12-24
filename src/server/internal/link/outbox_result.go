@@ -239,3 +239,16 @@ func commandOutcome(outcome linkv1.CommandOutcome) SettlementOutcome {
 		return OutcomeFailed
 	}
 }
+
+// ReplaceCommand settles one action that has no result yet as timed out, so that its owner can
+// queue another in its place. With expiredOnly, it leaves an action that a stream can still
+// deliver. A later result of the settled action changes nothing. The caller holds the machine lock.
+func (s *State) ReplaceCommand(ctx context.Context, tx *store.Tx, machineID, id string, expiredOnly bool) error {
+	commands, err := readCommandsToSettle(ctx, tx, `
+WHERE machine_id = $1 AND id = $2 AND outcome IS NULL AND staged_outcome IS NULL AND (NOT $3 OR expires_at <= clock_timestamp())`,
+		machineID, id, expiredOnly)
+	if err != nil || len(commands) == 0 {
+		return err
+	}
+	return s.finishCommand(ctx, tx, machineID, commands[0], OutcomeTimedOut, nil, "")
+}

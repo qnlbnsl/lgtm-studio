@@ -336,3 +336,5 @@ func TestAskOwnerSurvivesModeChangeAfterRestart(t *testing.T) {
 	f.requireClosed(t, current, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED)
 	f.requireRefused(t, current, accept, errNotWaiting)
 }
+
+func (*commandsDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error { return nil }

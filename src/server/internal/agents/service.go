@@ -23,6 +23,7 @@ import (
 // CommandLink provides command admission and machine presence for Agents.
 type CommandLink interface {
 	EnqueueCommand(context.Context, *store.Tx, string, *linkv1.Command, time.Duration) (string, error)
+	ReplaceCommand(ctx context.Context, tx *store.Tx, machineID, id string, expiredOnly bool) error
 	Presence(context.Context, machines.Querier, []string) (map[string]machines.Presence, error)
 }
 

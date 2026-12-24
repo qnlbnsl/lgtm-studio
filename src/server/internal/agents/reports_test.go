@@ -1223,3 +1223,5 @@ func (f *leadReportsFixture) requireMark(t *testing.T, machine string, mark int6
 		t.Errorf("The signed stream committed mark %d, want %d.", got, mark)
 	}
 }
+
+func (*runPromotionCommandDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error { return nil }

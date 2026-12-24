@@ -1390,10 +1390,13 @@ func waitRelease(ctx context.Context, job *releaseJob) error {
 // place, and sets evidence.WorktreeRemoved. A release that was sealed before keeps the earlier
 // answer.
 func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
+	if evidence.Reason == reasonStopped {
+		// A stop that meets a start ends the agent. The report of a failed start has no reason for it.
+		evidence.BeforeStart = false
+	}
 	r.mu.Lock()
 	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
-	keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 	r.mu.Unlock()
 	// A keeper ends its agent and lets go of the lease before its proof can be read.
 	limit := acpCleanupLimit
@@ -1474,16 +1477,20 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 				evidence.ErrorMessage = saved.ErrorMessage
 				evidence.AdapterRefusal = saved.AdapterRefusal
 			}
-		} else if record.GlobalChatID == "" && !evidence.Unheld && r.opts.keeperCheckout == nil && !keepCheckout {
+		} else if record.GlobalChatID == "" && !evidence.Unheld && r.opts.keeperCheckout == nil {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
-			// other start can claim the folder during the removal.
+			// other start can claim the folder during the removal. The decision to keep the checkout
+			// is read now, so a stop that asks for it while the agent ends still counts.
 			path := record.CheckoutPath
 			r.mu.Lock()
 			if l.worktree {
 				path = ownWorktreePath(r.opts.Workspace, l.agent)
 			}
+			keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 			r.mu.Unlock()
-			evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
+			if !keepCheckout {
+				evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
+			}
 		}
 	}
 	record.Phase, record.GroupGone = guardCleanupPending, true

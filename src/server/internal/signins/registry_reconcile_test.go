@@ -254,7 +254,7 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 		recheck := func(revision int64) string {
 			t.Helper()
 			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
-				handled, err := AgentHooks(nil).RecheckRegistry(ctx, tx, f.service.commands, f.peer, id, revision)
+				handled, err := AgentHooks(nil).RecheckRegistry(ctx, tx, f.service.commands.(agents.CommandLink), f.peer, id, revision)
 				if !handled {
 					t.Fatal("Fell back to generic harness discovery for a registry account.")
 				}

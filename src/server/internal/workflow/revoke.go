@@ -26,11 +26,12 @@ func Revoked(ctx context.Context, q Querier, agentID string) (bool, error) {
 	return revoked, err
 }
 
-// RevokedAgents returns the agents that still work under a revoked version and were not told to stop.
+// RevokedAgents returns the agents that still work under a revoked version and were not told to
+// stop with their checkout kept.
 // The stop of an agent is stored, so a machine that is away gets it when it connects.
 func RevokedAgents(ctx context.Context, q RowsQuerier) ([]string, error) {
 	rows, err := q.Query(ctx, "SELECT DISTINCT a.id FROM "+under+` AND d.state = 'revoked' AND NOT EXISTS (
-    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.owner_requested_by IS NOT NULL)
+    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.owner_requested_by IS NOT NULL AND i.keep_checkout)
 ORDER BY a.id LIMIT 100`)
 	if err != nil {
 		return nil, err
