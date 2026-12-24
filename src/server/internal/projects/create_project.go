@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -138,7 +139,7 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 	governed, _ := s.agents.(interface{ ModelPolicyEnabled() bool })
 	defaultsAvailable := governed != nil && governed.ModelPolicyEnabled()
 	permission := msg.GetPermissionLevel()
-	if msg == nil || !projectID.MatchString(msg.RunnerId) || !projectID.MatchString(msg.RepositoryId) ||
+	if msg == nil || !projectID.MatchString(msg.RunnerId) || !validProjectRepository(msg) ||
 		(msg.Harness == "" && !defaultsAvailable) ||
 		len(msg.Harness) > 32 || (msg.Harness != "" && !validFolderFactText(msg.Harness)) ||
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
@@ -217,6 +218,15 @@ func settingsLeadLevel(ctx context.Context, tx *store.Tx) (webv1.PermissionLevel
 		return 0, err
 	}
 	return webv1.PermissionLevel(level), nil
+}
+
+// validProjectRepository accepts a repository, or a work project that says that it has none.
+func validProjectRepository(msg *webv1.CreateProjectRequest) bool {
+	if !msg.WithoutRepository {
+		return projectID.MatchString(msg.RepositoryId)
+	}
+	return msg.RepositoryId == "" && projectKind(msg.Kind) == projectKindWork && msg.MergeTarget == nil && msg.PlanGoalId == nil &&
+		msg.RecoverAgentId == nil && msg.WorkflowId != ""
 }
 
 // validProjectKindChoices accepts a known kind. A repository project carries neither a merge target
@@ -345,6 +355,21 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	// A work project takes a key lock on its repository, so a removal of the repository waits for
 	// this start, or this start finds no repository. A repository project locks the row below.
 	kind := projectKind(msg.Kind)
+	var newProject string
+	var private projectFolder
+	if msg.WithoutRepository {
+		if newProject, err = store.NewID(); err != nil {
+			return nil, err
+		}
+		_, commit := projectfolder.FirstCommit()
+		private.firstCommit, private.roots = &commit, []string{commit}
+		// The request is changed on a copy, so that a repeated attempt of this write starts from it again.
+		msg = proto.CloneOf(msg)
+		private.id, msg.RepositoryId, private.resolvedPath, err = AddPrivateFolder(ctx, tx, machine.ID, newProject, newProject, nameFromProjectGoal(msg.Goal))
+		if err != nil {
+			return nil, err
+		}
+	}
 	read := "SELECT name, main_branch FROM repositories WHERE id = $1 AND NOT removed"
 	if kind != projectKindRepository {
 		read += " FOR KEY SHARE"
@@ -383,9 +408,11 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 			return nil, err
 		}
 	}
-	folder, err := selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind)
-	if err != nil {
-		return nil, err
+	folder := private
+	if !msg.WithoutRepository {
+		if folder, err = selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind); err != nil {
+			return nil, err
+		}
 	}
 	var facts linkv1.Facts
 	if err := proto.Unmarshal(machine.Facts, &facts); err != nil {
@@ -428,7 +455,7 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	if !machine.IsolationWorks() {
 		return nil, isolationUnavailable(machine.Name)
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine, promotion, handoff)
+	return s.saveProjectAndStart(ctx, tx, newProject, msg, repository, kind, folder, permission, machine, promotion, handoff)
 }
 
 // Keep the owner's goal and phase steps intact, even at the prompt limit.
@@ -529,17 +556,19 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // saveProjectAndStart stores the project and its lead, and stages the lead's start. A work project
 // gets the server's branch and its merge target, and its lead starts in a new worktree on that
 // branch, made from the merge target's head. A repository project carries the repository's name,
-// and its lead, the repository agent, reserves the folder and works in it.
-func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
+// and its lead, the repository agent, reserves the folder and works in it. newProject is the
+// identifier of a project whose private folder exists already, and otherwise empty.
+func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, newProject string, msg *webv1.CreateProjectRequest,
 	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion, handoff *importHandoff) ([]byte, error) {
 	var id, leadID string
 	var err error
 	if promotion != nil {
 		id, leadID = promotion.stage.ProjectID, promotion.stage.LeadID
 	} else {
-		id, err = store.NewID()
-		if err != nil {
-			return nil, err
+		if id = newProject; id == "" {
+			if id, err = store.NewID(); err != nil {
+				return nil, err
+			}
 		}
 		leadID, err = store.NewID()
 		if err != nil {

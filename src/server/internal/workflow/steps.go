@@ -75,11 +75,6 @@ func (s *Service) ownStep(ctx context.Context, tx *store.Tx, agentID string, dec
 	return a, step, attempts, a.CheckStep(ctx, tx, a.StepID)
 }
 
-func lockRun(ctx context.Context, tx *store.Tx, runID string) error {
-	var state string
-	return tx.QueryRow(ctx, "SELECT state FROM workflow_runs WHERE id = $1 FOR UPDATE", runID).Scan(&state)
-}
-
 // ReturnResult accepts the result of the caller's step and starts what follows it. A second result,
 // and the result of an earlier attempt, change nothing.
 func (s *Service) ReturnResult(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.ReturnResultRequest) (*linkv1.ReturnResultResult, error) {
@@ -291,6 +286,10 @@ func stepMessage(ctx context.Context, q RowsQuerier, r run, step *webv1.Workflow
 	if err != nil {
 		return "", err
 	}
+	branches, err := stepBranches(ctx, q, r.id)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	b.WriteString("Your step is " + step.GetName() + ".\n\n" + step.GetInstructions())
 	for _, other := range r.workflow.GetSteps() {
@@ -300,7 +299,11 @@ func stepMessage(ctx context.Context, q RowsQuerier, r run, step *webv1.Workflow
 	}
 	b.WriteString("\n\nThe goal of the project:\n" + goal)
 	for _, id := range step.GetAfter() {
-		b.WriteString("\n\nThe result of the step " + Step(r.workflow, id).GetName() + ":\n" + attempts[id].result)
+		b.WriteString("\n\nThe result of the step " + Step(r.workflow, id).GetName())
+		if branches[id] != "" {
+			b.WriteString(", with its work on the branch " + branches[id])
+		}
+		b.WriteString(":\n" + attempts[id].result)
 	}
 	return cutText(b.String(), maxStepMessageBytes), nil
 }

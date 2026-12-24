@@ -59,7 +59,7 @@ func newCreateProjectFixture(t *testing.T, f *operationFixture) *createProjectFi
 	// CreateProject reads the owner's permission settings, which the Requests part stores. A
 	// migration names every part that the database already holds.
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), requests.Migrations()); err != nil {
+		projects.Migrations(), workflow.Migrations(), requests.Migrations()); err != nil {
 		t.Fatal("The create project fixture could not apply the migration of the Requests part.")
 	}
 	// These fixture tables model the joined Agents writes until Agents item 1 is built.
@@ -1257,12 +1257,13 @@ func firstPhaseFixture(t *testing.T, steps string) (*createProjectFixture, *proj
 	f.addFolder(t, f.machine, repo, "/work/first-phase", nil)
 	s := f.projectService(t, f.db, f.commands)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), requests.Migrations(), workflow.Migrations()); err != nil {
+		projects.Migrations(), workflow.Migrations(), requests.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	workflowtest.RoleTexts(t, f.db)
 	workflowtest.Exec(t, f.db, `CREATE TABLE sprints (id text PRIMARY KEY, phase_id text);
-CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text)`)
+CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text);
+CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL)`)
 	stages := &createStagesDouble{t: t, workflows: workflow.NewService(f.db), steps: steps}
 	s.SetProjectStages(stages)
 	return f, s, repo, stages

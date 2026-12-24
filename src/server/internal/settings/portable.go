@@ -86,7 +86,7 @@ UNION SELECT harness FROM sign_ins ORDER BY harness`)
 			return err
 		}
 		repos, err := tx.Query(ctx, `
-SELECT letters, tracked FROM repositories WHERE NOT removed ORDER BY letters LIMIT $1`, maxPortableRepositories+1)
+SELECT letters, tracked FROM repositories WHERE NOT removed AND NOT scratch ORDER BY letters LIMIT $1`, maxPortableRepositories+1)
 		if err != nil {
 			return err
 		}

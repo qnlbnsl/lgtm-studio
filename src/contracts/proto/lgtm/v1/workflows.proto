@@ -122,9 +122,9 @@ message AgentProfile {
   string name = 2;
   // One line that says what the agent is for.
   string purpose = 3;
-  // The kind of work, which chooses the default model and the kind of task that the agent takes. It
-  // grants nothing.
-  AgentRole role = 4;
+  // A word for display and grouping, such as "Reviewer". Studio decides nothing by it. The place in a
+  // workflow states the work, the folder and the authority.
+  string label = 4;
   // The instructions, at most 32,768 bytes. The server adds its own mandatory rules after them.
   string prompt = 5;
   // The names of the Studio tools that the agent is given.
@@ -155,6 +155,8 @@ message DefinitionVersion {
   string source_commit = 4;
   // The SHA-256 of the version's content.
   bytes sha256 = 5;
+  // The agents that work under this version now. Revoking the version stops them.
+  uint32 running_agents = 6;
 }
 
 // DefinitionEntry is one line of the list of definitions.
@@ -288,9 +290,11 @@ enum DefinitionDecision {
   DEFINITION_DECISION_APPROVE = 1;
   // Refuse the proposed version.
   DEFINITION_DECISION_REJECT = 2;
-  // Revoke the approved version, also for the runs that keep it.
+  // Revoke the version at once. The runs that keep it get no further call, start or resume, their
+  // waiting starts are cancelled, and every agent that works under it is stopped.
   DEFINITION_DECISION_REVOKE = 3;
-  // Retire every version of a global definition.
+  // Retire a version, or every version. Later runs use the version before it, or the shipped
+  // definition. A run that keeps the version goes on.
   DEFINITION_DECISION_RETIRE = 4;
 }
 
@@ -298,7 +302,7 @@ enum DefinitionDecision {
 message DecideDefinitionRequest {
   // The definition.
   DefinitionRef ref = 1;
-  // The version that is decided. Zero for DEFINITION_DECISION_RETIRE.
+  // The version that is decided. With DEFINITION_DECISION_RETIRE zero means every version.
   uint32 version = 2;
   // The decision.
   DefinitionDecision decision = 3;
@@ -414,6 +418,9 @@ message WorkflowRun {
   google.protobuf.Timestamp started_at = 16;
   // When the run ended. Absent while it is open.
   google.protobuf.Timestamp ended_at = 17;
+  // The attempt of the parent's step that started this run. Zero for a run without a parent. A result
+  // of a run whose parent has a later attempt changes nothing.
+  uint32 parent_attempt = 18;
 }
 
 // WorkflowRunAgent is one place of the run's workflow.

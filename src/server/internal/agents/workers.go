@@ -12,9 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
@@ -79,7 +79,8 @@ var (
 	errWorkerLeadWorktree    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
 	errWorkerFallbacks       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The fallback harnesses must be at most 8 "+
 		"supported harnesses without repeats and without the named harness, and cannot come with a model or an effort.")
-	errWorkerTeamLead = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead starts a team lead, "+
+	errWorkerNoCheckout = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The workflow gives this agent no checkout, so it takes no branch and no lead's checkout.")
+	errWorkerTeamLead   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead starts a team lead, "+
 		"so a project has at most two levels below its project lead.")
 	errWorkerTeamCheckout = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A team lead works in a worktree of its own, "+
 		"not in the lead's checkout.")
@@ -115,6 +116,8 @@ type WorkerStart struct {
 	// Step and Attempt name the step of the workflow that the server starts the agent for.
 	Step    string
 	Attempt int
+	// StartPoint is the branch that the new branch of a step's agent starts from.
+	StartPoint string
 	// Queued marks a start that waited for a place, so its lead can be idle now.
 	Queued bool
 	// Role is explorer, builder, test writer, reviewer or team lead.
@@ -201,7 +204,7 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 }
 
 func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (StartedWorker, error) {
-	caller, profile, err := s.startPlace(ctx, tx, &request)
+	caller, place, err := s.startPlace(ctx, tx, &request)
 	if err != nil {
 		return StartedWorker{}, err
 	}
@@ -358,10 +361,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	if profile != nil && !slices.Contains(profile.GetPermissions(), agentactions.RepositoryWrite) {
+	if only := place.ReadOnly(); only != "" {
 		if request.PermissionLevel > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-			return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH,
-				"The profile "+profile.GetName()+" lacks the permission "+agentactions.RepositoryWrite+", so its agents start only at the read-only level.")
+			return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH, only)
 		}
 		request.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	}
@@ -392,6 +394,16 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	workerID, err := store.NewID()
 	if err != nil {
 		return StartedWorker{}, err
+	}
+	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
+	if private {
+		// The agent gets no checkout. Its machine makes an empty folder for it alone.
+		var name string
+		if folderID, _, name, err = projects.AddPrivateFolder(ctx, tx, machineID, lead.projectID, workerID, "Studio"); err != nil {
+			return StartedWorker{}, err
+		}
+		_, commit := projectfolder.FirstCommit()
+		resolvedPath, firstCommit, roots = name, &commit, []string{commit}
 	}
 	var resolution *webv1.ModelResolution
 	var launch workerLaunch
@@ -560,7 +572,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	// A lead that works in a worktree of its own starts its workers from that worktree. A worker's
 	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
 	// lead's worktree.
-	leadInWorktree := onLeadMachine && lead.branch != nil
+	leadInWorktree := onLeadMachine && lead.branch != nil && !private
 	folderTarget := foldertarget.Attached(folderID, roots)
 	if leadInWorktree {
 		if lead.worktree == nil {
@@ -583,7 +595,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		wait = errWorkerMachineFull.Error()
 	}
 	if caller != nil {
-		full, err := workflow.Admit(ctx, tx, caller.RunID, request.Agent, "")
+		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "")
 		if err != nil {
 			return StartedWorker{}, err
 		}
@@ -667,11 +679,16 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		// A reviewer's new branch starts from the subject's commit, or from its holder's branch.
 		if review := request.Review; review != nil && review.StartPoint != "" && len(review.StartPoint) <= maxStartPointBytes {
 			start.WorktreeStartPoint = proto.String(review.StartPoint)
+		} else if request.StartPoint != "" && !private {
+			start.WorktreeStartPoint = proto.String(request.StartPoint)
 		}
 	} else {
 		start.SharedClaimAgentId = proto.String(request.LeadID)
 	}
 	if caller != nil {
+		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID); err != nil {
+			return StartedWorker{}, err
+		}
 		if _, err := s.Workflows.Assign(ctx, tx, lead.projectID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
 			return StartedWorker{}, workflowRefusal(err)
 		}
@@ -1523,7 +1540,7 @@ SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p
            AND (a.session_id IS NOT NULL OR a.started_at IS NOT NULL OR p.import_session IS NOT NULL)
 FROM agents a
 JOIN projects p ON p.id = a.project_id
-JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
+JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND (f.repository_id = p.repository_id OR a.checkout_folder_id IS NOT NULL)
 LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
@@ -1711,7 +1728,7 @@ func (e *NoPlace) Error() string { return e.Reason }
 // startPlace checks the start against the caller's assignment, and gives the request the place and
 // the kind of work of the new agent. The server starts the agent of a step for the project's lead,
 // so its place needs no permission of the lead.
-func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerStart) (*workflow.Assignment, *webv1.AgentProfile, error) {
+func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerStart) (*workflow.Assignment, *workflow.StartedPlace, error) {
 	if s.Workflows == nil {
 		return nil, nil, nil
 	}
@@ -1719,28 +1736,28 @@ func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerS
 	if err != nil {
 		return nil, nil, err
 	}
+	var place *workflow.StartedPlace
 	if request.Step != "" {
-		profile, err := caller.PlaceProfile(ctx, tx, request.Agent)
-		if err != nil {
-			return nil, nil, workflowRefusal(err)
-		}
-		request.Role = profile.GetRole()
-		if request.Role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
-			request.Role = webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
-		}
-		request.InLeadCheckout = request.Role != webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
-		request.WorkArea = webv1.ModelWorkArea_MODEL_WORK_AREA_ANY
-		if request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER {
-			request.WorkArea = webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND
-		}
+		place, err = caller.PlaceOfStep(ctx, tx, request.Agent)
 		request.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM
 		request.ComplexityReason = "The workflow names no complexity for its steps."
-		return caller, profile, nil
+	} else {
+		place, err = caller.StartPlace(ctx, tx, request.Agent, request.Role)
 	}
-	place, profile, err := caller.StartPlace(ctx, tx, request.Agent, request.Role)
 	if err != nil {
 		return nil, nil, workflowRefusal(err)
 	}
-	request.Agent, request.Role = place, profile.GetRole()
-	return caller, profile, nil
+	request.Agent, request.Role = place.ID, place.Kind
+	if request.WorkArea == 0 && request.TaskID == "" && place.Kind != webv1.AgentRole_AGENT_ROLE_TEAM_LEAD {
+		request.WorkArea = place.Area
+	}
+	switch place.Folder {
+	case webv1.AgentFolder_AGENT_FOLDER_LEAD, webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY:
+		request.InLeadCheckout, request.Branch = true, nil
+	case webv1.AgentFolder_AGENT_FOLDER_NONE:
+		if request.InLeadCheckout || request.Branch != nil {
+			return nil, nil, errWorkerNoCheckout
+		}
+	}
+	return caller, place, nil
 }

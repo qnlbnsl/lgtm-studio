@@ -2568,6 +2568,29 @@ export declare type WorkflowAgent = Message<"lgtm.v1.WorkflowAgent"> & {
    * @generated from field: uint32 limit = 7;
    */
   limit: number;
+
+  /**
+   * Where the agent works.
+   *
+   * @generated from field: lgtm.v1.AgentFolder folder = 8;
+   */
+  folder: AgentFolder;
+
+  /**
+   * What the agent does: the list of models that it is chosen from, and the kind of board task that
+   * it takes. It grants nothing. The first place, and a place that starts others, is chosen from the
+   * models of leads.
+   *
+   * @generated from field: lgtm.v1.AgentWork work = 9;
+   */
+  work: AgentWork;
+
+  /**
+   * The work area that chooses the model when the start of an agent names none.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 10;
+   */
+  workArea: ModelWorkArea;
 };
 
 /**
@@ -4460,6 +4483,100 @@ export enum PostStatus {
  * Describes the enum lgtm.v1.PostStatus.
  */
 export declare const PostStatusSchema: GenEnum<PostStatus>;
+
+/**
+ * AgentFolder says where an agent of a workflow works.
+ *
+ * @generated from enum lgtm.v1.AgentFolder
+ */
+export enum AgentFolder {
+  /**
+   * No value was set.
+   *
+   * @generated from enum value: AGENT_FOLDER_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * In a worktree of its own, on its own branch.
+   *
+   * @generated from enum value: AGENT_FOLDER_OWN = 1;
+   */
+  OWN = 1,
+
+  /**
+   * In its lead's checkout, at the read-only level.
+   *
+   * @generated from enum value: AGENT_FOLDER_LEAD_READ_ONLY = 2;
+   */
+  LEAD_READ_ONLY = 2,
+
+  /**
+   * In its lead's checkout, with the permissions of its profile.
+   *
+   * @generated from enum value: AGENT_FOLDER_LEAD = 3;
+   */
+  LEAD = 3,
+
+  /**
+   * In an empty private folder, without the files of the repository.
+   *
+   * @generated from enum value: AGENT_FOLDER_NONE = 4;
+   */
+  NONE = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.AgentFolder.
+ */
+export declare const AgentFolderSchema: GenEnum<AgentFolder>;
+
+/**
+ * AgentWork says what an agent of a workflow does.
+ *
+ * @generated from enum lgtm.v1.AgentWork
+ */
+export enum AgentWork {
+  /**
+   * No value was set.
+   *
+   * @generated from enum value: AGENT_WORK_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * It makes something. It takes build tasks and other tasks.
+   *
+   * @generated from enum value: AGENT_WORK_BUILD = 1;
+   */
+  BUILD = 1,
+
+  /**
+   * It writes tests. It takes test tasks.
+   *
+   * @generated from enum value: AGENT_WORK_TESTS = 2;
+   */
+  TESTS = 2,
+
+  /**
+   * It reviews the work of another agent. It takes review tasks.
+   *
+   * @generated from enum value: AGENT_WORK_REVIEW = 3;
+   */
+  REVIEW = 3,
+
+  /**
+   * It reads one part of a repository for an import. Only Studio's import uses it.
+   *
+   * @generated from enum value: AGENT_WORK_EXPLORE = 4;
+   */
+  EXPLORE = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.AgentWork.
+ */
+export declare const AgentWorkSchema: GenEnum<AgentWork>;
 
 /**
  * PhaseScope is whether a phase belongs to the project or to a sprint.

@@ -115,14 +115,6 @@ func permissionTools(permission string) []string {
 }
 
 var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
-	const (
-		lead     = webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
-		teamLead = webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
-		builder  = webv1.AgentRole_AGENT_ROLE_BUILDER
-		tester   = webv1.AgentRole_AGENT_ROLE_TEST_WRITER
-		reviewer = webv1.AgentRole_AGENT_ROLE_REVIEWER
-		explorer = webv1.AgentRole_AGENT_ROLE_EXPLORER
-	)
 	text := func(role webv1.AgentRole) string {
 		body, err := roles.ShippedText(role)
 		if err != nil {
@@ -135,27 +127,27 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 		"set_read_up", "defer_import_baseline", "read_import_extras", "finish_import")
 	importTeamLead := append(without(teamLeadTools, "start_review_round", "close_review_round", "browser_tab", "ask_owner", "run_tests", "read_test_run"), inventoryTools...)
 	list := []*webv1.AgentProfile{
-		{Id: "lead", Name: "Project lead", Purpose: "Plans a project, starts its teams and moves it to its end", Role: lead, Prompt: text(lead), Tools: append(slices.Clone(leadTools), mapTools...)},
-		{Id: "team-lead", Name: "Team lead", Purpose: "Leads one sprint and its workers", Role: teamLead, Prompt: text(teamLead), Tools: append(slices.Clone(teamLeadTools), mapTools...)},
-		{Id: "builder", Name: "Builder", Purpose: "Builds one task of a sprint", Role: builder, Prompt: text(builder), Tools: append(slices.Clone(workerTools), mapTools...)},
-		{Id: "test-writer", Name: "Test writer", Purpose: "Writes the tests of one task", Role: tester, Prompt: text(tester), Tools: workerTools},
-		{Id: "reviewer", Name: "Reviewer", Purpose: "Reviews finished work", Role: reviewer, Prompt: text(reviewer), Tools: workerTools},
-		{Id: "writer", Name: "Writer", Purpose: "Writes one result alone", Role: builder, Prompt: roles.WriterText, Tools: []string{"return_result", "save_handoff", "submit_session_report"}},
-		{Id: repositoryAgent, Name: "Repository agent", Purpose: "Looks after one repository and its projects", Role: lead, Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT), Tools: repositoryTools},
-		{Id: "import-lead", Name: "Import lead", Purpose: "Leads the import of a repository", Role: lead, Prompt: roles.ImportLeadText(), Tools: append(importLead, mapTools...)},
-		{Id: "import-team-lead", Name: "Import team lead", Purpose: "Leads one part of an import", Role: teamLead, Prompt: text(teamLead), Tools: append(importTeamLead, mapTools...)},
-		{Id: "import-builder", Name: "Import builder", Purpose: "Makes one asset of an import", Role: builder, Prompt: text(builder), Tools: append(slices.Clone(importWorker), mapTools...)},
-		{Id: "import-test-writer", Name: "Import checker", Purpose: "Checks the assets of an import", Role: tester, Prompt: roles.ImportCheckerText, Tools: importWorker},
-		{Id: "import-reviewer", Name: "Import reviewer", Purpose: "Reviews an import", Role: reviewer, Prompt: text(reviewer), Tools: importWorker},
-		{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads one part of a repository for its import", Role: explorer, Prompt: roles.ImportExplorerText},
-		{Id: ProfileProjectChat, Name: "Project chat", Purpose: "Talks with the owner beside a project", Role: builder, Prompt: roles.ProjectChatText, Tools: []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "save_handoff", "browser_tab"}},
-		{Id: ProfileRepositoryChat, Name: "Repository chat", Purpose: "Talks with the owner about a repository", Role: lead, Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT),
+		{Id: "lead", Name: "Project lead", Purpose: "Plans a project, starts its teams and moves it to its end", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD), Tools: append(slices.Clone(leadTools), mapTools...)},
+		{Id: "team-lead", Name: "Team lead", Purpose: "Leads one sprint and its workers", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_TEAM_LEAD), Tools: append(slices.Clone(teamLeadTools), mapTools...)},
+		{Id: "builder", Name: "Builder", Purpose: "Builds one task of a sprint", Label: "Builder", Prompt: text(webv1.AgentRole_AGENT_ROLE_BUILDER), Tools: append(slices.Clone(workerTools), mapTools...)},
+		{Id: "test-writer", Name: "Test writer", Purpose: "Writes the tests of one task", Label: "Test writer", Prompt: text(webv1.AgentRole_AGENT_ROLE_TEST_WRITER), Tools: workerTools},
+		{Id: "reviewer", Name: "Reviewer", Purpose: "Reviews finished work", Label: "Reviewer", Prompt: text(webv1.AgentRole_AGENT_ROLE_REVIEWER), Tools: workerTools},
+		{Id: "writer", Name: "Writer", Purpose: "Writes one result alone", Label: "Builder", Prompt: roles.WriterText, Tools: []string{"return_result", "save_handoff", "submit_session_report"}},
+		{Id: repositoryAgent, Name: "Repository agent", Purpose: "Looks after one repository and its projects", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT), Tools: repositoryTools},
+		{Id: "import-lead", Name: "Import lead", Purpose: "Leads the import of a repository", Label: "Lead", Prompt: roles.ImportLeadText(), Tools: append(importLead, mapTools...)},
+		{Id: "import-team-lead", Name: "Import team lead", Purpose: "Leads one part of an import", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_TEAM_LEAD), Tools: append(importTeamLead, mapTools...)},
+		{Id: "import-builder", Name: "Import builder", Purpose: "Makes one asset of an import", Label: "Builder", Prompt: text(webv1.AgentRole_AGENT_ROLE_BUILDER), Tools: append(slices.Clone(importWorker), mapTools...)},
+		{Id: "import-test-writer", Name: "Import checker", Purpose: "Checks the assets of an import", Label: "Test writer", Prompt: roles.ImportCheckerText, Tools: importWorker},
+		{Id: "import-reviewer", Name: "Import reviewer", Purpose: "Reviews an import", Label: "Reviewer", Prompt: text(webv1.AgentRole_AGENT_ROLE_REVIEWER), Tools: importWorker},
+		{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads one part of a repository for its import", Label: "Explorer", Prompt: roles.ImportExplorerText},
+		{Id: ProfileProjectChat, Name: "Project chat", Purpose: "Talks with the owner beside a project", Label: "Builder", Prompt: roles.ProjectChatText, Tools: []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "save_handoff", "browser_tab"}},
+		{Id: ProfileRepositoryChat, Name: "Repository chat", Purpose: "Talks with the owner about a repository", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT),
 			Tools: append(slices.DeleteFunc(slices.Clone(repositoryTools), func(tool string) bool {
 				of, _ := agentactions.Of(tool)
 				return of == agentactions.AgentsStart || of == agentactions.BoardPlan || of == agentactions.ProjectDefine
 			}), "propose_promotion")},
-		{Id: ProfileGlobalChat, Name: "Global chat", Purpose: "Talks with the owner about anything", Role: builder, Prompt: roles.GlobalChatText},
-		{Id: ProfileArchitecture, Name: "Architecture agent", Purpose: "Writes and explains the architecture map", Role: builder, Prompt: roles.GlobalChatText, Tools: permissionTools(agentactions.MapPlan)},
+		{Id: ProfileGlobalChat, Name: "Global chat", Purpose: "Talks with the owner about anything", Label: "Builder", Prompt: roles.GlobalChatText},
+		{Id: ProfileArchitecture, Name: "Architecture agent", Purpose: "Writes and explains the architecture map", Label: "Builder", Prompt: roles.GlobalChatText, Tools: permissionTools(agentactions.MapPlan)},
 	}
 	for _, p := range list {
 		p.Permissions = append([]string{agentactions.RepositoryRead}, agentactions.Needs(p.Tools)...)
@@ -169,6 +161,16 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 	}
 	return list
 })
+
+// ownerTexts names the shipped profiles whose prompt the owner can replace in the settings of the role
+// texts. The import's lead and the import's checker and explorer have texts of their own.
+var ownerTexts = map[string]webv1.AgentRole{
+	"lead": webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, "team-lead": webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
+	"builder": webv1.AgentRole_AGENT_ROLE_BUILDER, "test-writer": webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
+	"reviewer": webv1.AgentRole_AGENT_ROLE_REVIEWER, "import-team-lead": webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
+	"import-builder": webv1.AgentRole_AGENT_ROLE_BUILDER, "import-reviewer": webv1.AgentRole_AGENT_ROLE_REVIEWER,
+	repositoryAgent: webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, ProfileRepositoryChat: webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT,
+}
 
 func shippedProfile(id string) *webv1.AgentProfile {
 	for _, p := range shippedProfiles() {

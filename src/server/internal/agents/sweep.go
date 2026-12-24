@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -572,8 +573,16 @@ func (s *Service) queueStopAttempts(ctx context.Context, tx *store.Tx, machineID
 }
 
 func (s *Service) queueStopAttempt(ctx context.Context, tx *store.Tx, machineID string, stop stopTarget) error {
+	var keep bool
+	if s.Workflows != nil {
+		var err error
+		// The owner looks at what an agent under a revoked version did, so its worktree stays.
+		if keep, err = workflow.Revoked(ctx, tx, stop.AgentID); err != nil {
+			return err
+		}
+	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
-		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID}},
+		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep}},
 	}, s.limits.Stop)
 	if err != nil {
 		return err

@@ -45,22 +45,17 @@ func notAssigned(sentence string) error {
 var errStepNotCurrent = &Refusal{linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_STEP_NOT_CURRENT,
 	"This attempt of the step is over. Its result was given or refused before, and nothing changed."}
 
-// withOwnerText gives a shipped profile the owner's text of its role. The import's lead and the
-// import's own workers have texts that the owner does not replace.
+// withOwnerText gives a shipped profile the owner's text of it.
 func withOwnerText(ctx context.Context, q RowsQuerier, p *webv1.AgentProfile) (*webv1.AgentProfile, error) {
-	role := p.GetRole()
-	switch p.GetId() {
-	case "lead", "team-lead", "builder", "test-writer", "reviewer", "import-team-lead", "import-builder", "import-reviewer":
-	case repositoryAgent, ProfileRepositoryChat:
-		role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
-	default:
+	role, ok := ownerTexts[p.GetId()]
+	if !ok {
 		return p, nil
 	}
 	text, err := roles.Replacing(ctx, q, role)
 	if err != nil || text == "" {
 		return p, err
 	}
-	own := &webv1.AgentProfile{Id: p.Id, Name: p.Name, Purpose: p.Purpose, Role: p.Role, Prompt: text, Tools: p.Tools, Permissions: p.Permissions}
+	own := &webv1.AgentProfile{Id: p.Id, Name: p.Name, Purpose: p.Purpose, Label: p.Label, Prompt: text, Tools: p.Tools, Permissions: p.Permissions}
 	return own, nil
 }
 
@@ -85,23 +80,23 @@ type run struct {
 	id, projectID, state      string
 	number                    int
 	sum                       []byte
-	limit                     int
 	workflowID, scope, repoID string
 	version                   uint32
 	parentRun, parentStep     string
+	parentAttempt             int
 	startedAt                 time.Time
 	endedAt                   *time.Time
 	workflow                  *webv1.Workflow
 }
 
-const runColumns = `id, project_id, state, number, workflow_sha256, agent_limit, workflow_id, workflow_scope, workflow_repository_id,
-    workflow_version, coalesce(parent_run_id, ''), coalesce(parent_step_id, ''), started_at, ended_at`
+const runColumns = `id, project_id, state, number, workflow_sha256, workflow_id, workflow_scope, workflow_repository_id,
+    workflow_version, coalesce(parent_run_id, ''), coalesce(parent_step_id, ''), coalesce(parent_attempt, 0), started_at, ended_at`
 
 func scanRun(ctx context.Context, q Querier, row pgx.Row) (run, bool, error) {
 	var r run
 	var version int32
-	err := row.Scan(&r.id, &r.projectID, &r.state, &r.number, &r.sum, &r.limit, &r.workflowID, &r.scope, &r.repoID, &version,
-		&r.parentRun, &r.parentStep, &r.startedAt, &r.endedAt)
+	err := row.Scan(&r.id, &r.projectID, &r.state, &r.number, &r.sum, &r.workflowID, &r.scope, &r.repoID, &version,
+		&r.parentRun, &r.parentStep, &r.parentAttempt, &r.startedAt, &r.endedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return run{}, false, nil
 	}
@@ -159,10 +154,12 @@ func (s *Service) OpenRunOf(ctx context.Context, tx *store.Tx, projectID, reposi
 	at := s.now()
 	if _, err := tx.Exec(ctx, `
 INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version,
-    workflow_sha256, agent_limit, state, started_at)
-VALUES ($1, $2, coalesce((SELECT max(number) FROM workflow_runs WHERE project_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, 'open', $9)`,
-		id, projectID, e.Ref.GetId(), scopeColumn(e.Ref.GetScope()), e.Ref.GetRepositoryId(), int32(e.Version), sum,
-		limitOr(e.Workflow.GetAgentLimit(), DefaultAgentLimit), at); err != nil {
+    workflow_sha256, state, started_at)
+VALUES ($1, $2, coalesce((SELECT max(number) FROM workflow_runs WHERE project_id = $2), 0) + 1, $3, $4, $5, $6, $7, 'open', $8)`,
+		id, projectID, e.Ref.GetId(), scopeColumn(e.Ref.GetScope()), e.Ref.GetRepositoryId(), int32(e.Version), sum, at); err != nil {
+		return err
+	}
+	if err := saveLimits(ctx, tx, id, e.Workflow); err != nil {
 		return err
 	}
 	for i, place := range e.Workflow.GetAgents() {
@@ -178,9 +175,8 @@ VALUES ($1, $2, coalesce((SELECT max(number) FROM workflow_runs WHERE project_id
 			continue
 		}
 		if _, err := tx.Exec(ctx, `
-INSERT INTO workflow_run_agents (run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, agent_limit)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, place.GetId(), p.profile.GetId(), p.scope, p.repo, int32(p.version), p.body,
-			limitOr(place.GetLimit(), DefaultPlaceLimit)); err != nil {
+INSERT INTO workflow_run_agents (run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, place.GetId(), p.profile.GetId(), p.scope, p.repo, int32(p.version), p.body); err != nil {
 			return err
 		}
 	}
@@ -267,6 +263,11 @@ type Assignment struct {
 	place   *webv1.WorkflowAgent
 	run     run
 	revoked string
+	// workflowRevoked is true when the version of the run's workflow is revoked, and not only that of
+	// the agent's profile.
+	workflowRevoked bool
+	// over refuses an agent of a run whose parent went on without it.
+	over error
 }
 
 // Assign gives an agent a place of its project's newest run. It replaces the agent's earlier
@@ -319,6 +320,9 @@ func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agen
 	place := r.workflow.GetAgents()[0].GetId()
 	if len(r.workflow.GetSteps()) == 0 {
 		a, err := s.Assign(ctx, tx, projectID, agentID, place, "", 0)
+		if err == nil {
+			_, err = s.Reserve(ctx, tx, r.id, place, agentID)
+		}
 		return a, nil, err
 	}
 	step := r.workflow.GetSteps()[0]
@@ -327,6 +331,9 @@ func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agen
 		return nil, nil, err
 	}
 	if err := a.CheckStep(ctx, tx, step.GetId()); err != nil {
+		return nil, nil, err
+	}
+	if _, err := s.Reserve(ctx, tx, r.id, place, agentID); err != nil {
 		return nil, nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, agent_id, started_at) VALUES ($1, $2, 1, 'working', $3, $4)`,
@@ -384,13 +391,16 @@ FROM workflow_assignments a WHERE a.agent_id = $1`, agentID).Scan(&runID, &a.Pla
 	if a.run, found, err = readRun(ctx, q, *runID); err != nil || !found {
 		return nil, err
 	}
+	if a.over = checkParents(ctx, q, a.run); a.over != nil && a.over != error(errStepNotCurrent) {
+		return nil, a.over
+	}
 	a.place = Place(a.run.workflow, a.PlaceID)
 	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM definitions d WHERE d.kind = 'workflow'
     AND d.scope = $1 AND d.repository_id = $2 AND d.id = $3 AND d.version = $4 AND d.state = 'revoked')`,
 		a.run.scope, a.run.repoID, a.run.workflowID, int32(a.run.version)).Scan(&revoked); err != nil {
 		return nil, err
 	}
-	if revoked {
+	if a.workflowRevoked = revoked; revoked {
 		a.revoked = "The owner revoked this version of the workflow " + a.run.workflow.GetName() + "."
 	}
 	return a, nil
@@ -424,20 +434,22 @@ func (a *Assignment) Current() error {
 		return notAssigned(a.revoked)
 	case a.RunID != "" && a.run.state != "open":
 		return notAssigned("The run of this agent's assignment has ended.")
+	case a.over != nil:
+		return a.over
 	}
 	return nil
 }
 
 // StartPlace returns the place of a new agent that the caller asks for: the named one, or the one
 // place of a kind of work that the caller may start. The caller's place must be allowed to start it.
-func (a *Assignment) StartPlace(ctx context.Context, q Querier, place string, role webv1.AgentRole) (string, *webv1.AgentProfile, error) {
+func (a *Assignment) StartPlace(ctx context.Context, q Querier, place string, kind webv1.AgentRole) (*StartedPlace, error) {
 	if err := a.Current(); err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	var candidates []string
 	if place != "" {
 		if !a.Starts(place) {
-			return "", nil, notAssigned("The workflow does not let the agent " + a.PlaceID + " start the agent " + place + ".")
+			return nil, notAssigned("The workflow does not let the agent " + a.PlaceID + " start the agent " + place + ".")
 		}
 		candidates = []string{place}
 	} else {
@@ -450,62 +462,37 @@ func (a *Assignment) StartPlace(ctx context.Context, q Querier, place string, ro
 		err := q.QueryRow(ctx, "SELECT body FROM workflow_run_agents WHERE run_id = $1 AND place = $2", a.RunID, id).Scan(&body)
 		if errors.Is(err, pgx.ErrNoRows) {
 			if place != "" {
-				return "", nil, notAssigned(missingProfile(a.run.workflow, id).GetSentence())
+				return nil, notAssigned(missingProfile(a.run.workflow, id).GetSentence())
 			}
 			continue
 		}
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		p, err := parseProfile(body)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
-		if place == "" && p.GetRole() != role {
+		if place == "" && KindOf(a.run.workflow, id) != kind {
 			continue
 		}
 		if found != "" {
-			return "", nil, notAssigned("The workflow has more than one agent for this role. Name one of " + strings.Join(a.place.GetStarts(), ", ") + " in agent.")
+			return nil, notAssigned("The workflow has more than one agent for this role. Name one of " + strings.Join(a.place.GetStarts(), ", ") + " in agent.")
 		}
 		found, profile = id, p
 	}
 	if found == "" {
-		return "", nil, notAssigned("The workflow does not let the agent " + a.PlaceID + " start an agent for this role.")
+		return nil, notAssigned("The workflow does not let the agent " + a.PlaceID + " start an agent for this role.")
 	}
-	return found, profile, nil
+	return startedPlace(a.run.workflow, found, profile), nil
 }
 
-// Admit decides whether one more agent of a place fits the limits of a run. It locks the run, so of
-// two starts for the last place exactly one fits. It returns the reason of a wait, or an empty text.
-// An agent that is started again does not count itself. An agent whose step is over does no more work
-// of the run and does not count.
-func Admit(ctx context.Context, tx *store.Tx, runID, place, agentID string) (string, error) {
-	var total, ofPlace, held, heldOfPlace int
-	if err := tx.QueryRow(ctx, "SELECT agent_limit FROM workflow_runs WHERE id = $1 FOR UPDATE", runID).Scan(&total); err != nil {
-		return "", err
-	}
-	if err := tx.QueryRow(ctx, "SELECT agent_limit FROM workflow_run_agents WHERE run_id = $1 AND place = $2", runID, place).Scan(&ofPlace); err != nil {
-		return "", err
-	}
-	if err := tx.QueryRow(ctx, `
-SELECT count(*), coalesce(sum(CASE WHEN w.place = $2 THEN 1 ELSE 0 END), 0) FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id
-WHERE w.run_id = $1 AND a.holds_folder AND a.id <> $3 AND NOT EXISTS (SELECT 1 FROM workflow_run_steps s
-    WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed'))`, runID, place, agentID).Scan(&held, &heldOfPlace); err != nil {
-		return "", err
-	}
-	switch {
-	case held >= total:
-		return "The run has " + count(held, "agent", "agents") + ", which is its limit.", nil
-	case heldOfPlace >= ofPlace:
-		return "The run has " + count(heldOfPlace, "agent", "agents") + " of " + place + ", which is the limit.", nil
-	}
-	return "", nil
-}
-
-// PlaceProfile returns the profile that the run of an assignment pinned for a place. The server uses
+// PlaceOfStep returns a place with the profile that the run of an assignment pinned for it. The server uses
 // it to start the agent of a step.
-func (a *Assignment) PlaceProfile(ctx context.Context, q Querier, place string) (*webv1.AgentProfile, error) {
-	if err := a.Current(); err != nil {
+func (a *Assignment) PlaceOfStep(ctx context.Context, q Querier, place string) (*StartedPlace, error) {
+	// The server starts a step, and not the project's lead, so a revoked profile of the lead holds back
+	// only the lead's own steps.
+	if err := a.Current(); err != nil && (a == nil || a.revoked == "" || a.workflowRevoked || a.run.state != "open") {
 		return nil, err
 	}
 	var body []byte
@@ -516,12 +503,16 @@ func (a *Assignment) PlaceProfile(ctx context.Context, q Querier, place string) 
 	if err != nil {
 		return nil, err
 	}
-	return parseProfile(body)
+	profile, err := parseProfile(body)
+	if err != nil {
+		return nil, err
+	}
+	return startedPlace(a.run.workflow, place, profile), nil
 }
 
 // Adopt gives a run to every project without one, and an assignment to every agent without one. The
 // server calls it once at its start, for the projects that were made before runs existed. An agent
-// gets the first place whose profile does its kind of work.
+// gets the first place of its kind.
 func (s *Service) Adopt(ctx context.Context, tx *store.Tx) error {
 	rows, err := tx.Query(ctx, "SELECT p.id FROM projects p WHERE NOT p.deleted AND NOT EXISTS (SELECT 1 FROM workflow_runs r WHERE r.project_id = p.id) ORDER BY p.id")
 	if err != nil {
@@ -576,19 +567,7 @@ WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) 
 			}
 			place := ""
 			for i, candidate := range r.workflow.GetAgents() {
-				var body []byte
-				err := tx.QueryRow(ctx, "SELECT body FROM workflow_run_agents WHERE run_id = $1 AND place = $2", r.id, candidate.GetId()).Scan(&body)
-				if errors.Is(err, pgx.ErrNoRows) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				p, err := parseProfile(body)
-				if err != nil {
-					return err
-				}
-				if a.role == "lead" && i == 0 || a.role != "lead" && strings.EqualFold("AGENT_ROLE_"+a.role, p.GetRole().String()) {
+				if a.role == "lead" && i == 0 || strings.EqualFold("AGENT_ROLE_"+a.role, KindOf(r.workflow, candidate.GetId()).String()) {
 					place = candidate.GetId()
 					break
 				}

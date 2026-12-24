@@ -33,25 +33,9 @@ type profileFile struct {
 	Version     int      `yaml:"version"`
 	Name        string   `yaml:"name"`
 	Purpose     string   `yaml:"purpose"`
-	Work        string   `yaml:"work"`
+	Label       string   `yaml:"label,omitempty"`
 	Tools       []string `yaml:"tools"`
 	Permissions []string `yaml:"permissions"`
-}
-
-// workWords are the words of agent.yaml for the kind of work.
-var workWords = map[string]webv1.AgentRole{
-	"lead": webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, "team-lead": webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
-	"build": webv1.AgentRole_AGENT_ROLE_BUILDER, "test": webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
-	"review": webv1.AgentRole_AGENT_ROLE_REVIEWER,
-}
-
-func workWord(role webv1.AgentRole) string {
-	for word, r := range workWords {
-		if r == role {
-			return word
-		}
-	}
-	return ""
 }
 
 // ParseProfileFiles reads a repository's profile from its two files.
@@ -65,7 +49,7 @@ func ParseProfileFiles(id string, manifest, prompt []byte) (*webv1.AgentProfile,
 	if f.Version != FormatVersion {
 		return nil, fmt.Errorf("The profile's version must be %d.", FormatVersion)
 	}
-	p := &webv1.AgentProfile{Id: id, Name: f.Name, Purpose: f.Purpose, Role: workWords[f.Work], Prompt: string(prompt), Tools: f.Tools, Permissions: f.Permissions}
+	p := &webv1.AgentProfile{Id: id, Name: f.Name, Purpose: f.Purpose, Label: f.Label, Prompt: string(prompt), Tools: f.Tools, Permissions: f.Permissions}
 	if problems := ProfileProblems(p); len(problems) > 0 {
 		return nil, errors.New(problems[0])
 	}
@@ -74,7 +58,7 @@ func ParseProfileFiles(id string, manifest, prompt []byte) (*webv1.AgentProfile,
 
 // ProfileFiles writes a profile as the two files of a repository.
 func ProfileFiles(p *webv1.AgentProfile) (manifest, prompt []byte, err error) {
-	manifest, err = yaml.Marshal(profileFile{Version: FormatVersion, Name: p.GetName(), Purpose: p.GetPurpose(), Work: workWord(p.GetRole()),
+	manifest, err = yaml.Marshal(profileFile{Version: FormatVersion, Name: p.GetName(), Purpose: p.GetPurpose(), Label: p.GetLabel(),
 		Tools: p.GetTools(), Permissions: p.GetPermissions()})
 	return manifest, []byte(p.GetPrompt()), err
 }
@@ -96,8 +80,8 @@ func ProfileProblems(p *webv1.AgentProfile) []string {
 	if p.GetPurpose() != "" && !validLine(p.GetPurpose(), maxPurposeBytes) {
 		add("The profile's purpose is not one line of at most %d bytes.", maxPurposeBytes)
 	}
-	if workWord(p.GetRole()) == "" {
-		add("The profile names no kind of work.")
+	if p.GetLabel() != "" && !validLine(p.GetLabel(), maxNameBytes) {
+		add("The profile's label is not one line of at most %d bytes.", maxNameBytes)
 	}
 	if strings.TrimSpace(p.GetPrompt()) == "" || len(p.GetPrompt()) > maxPromptBytes || !utf8.ValidString(p.GetPrompt()) || strings.ContainsRune(p.GetPrompt(), 0) {
 		add("The profile's prompt is missing, longer than %d bytes, or not valid text.", maxPromptBytes)

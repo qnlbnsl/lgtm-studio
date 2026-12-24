@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,7 +60,11 @@ var errNotRunnerWorktree = errors.New("The folder at this path is not a worktree
 // observed in the source, which the start reports.
 func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason, error) {
 	target := request.GetFolderTarget()
-	lead, reason, err := folders.OpenAttached(ctx, request.GetResolvedPath(), target)
+	source, err := projectPath(ctx, workspace, request.GetResolvedPath())
+	if err != nil {
+		return nil, startupReason(err), nil
+	}
+	lead, reason, err := folders.OpenAttached(ctx, source, target)
 	if lead != nil && target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE && !runnerWorktree(workspace, lead.Path) {
 		_ = lead.Dir.Close()
 		lead, reason, err = nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, errNotRunnerWorktree
@@ -803,6 +808,15 @@ func worktreeGitOutput(ctx context.Context, git, dir string, args ...string) (st
 
 // worktreeGitOutputLimit is worktreeGitOutput with limit bytes of output at most.
 func worktreeGitOutputLimit(ctx context.Context, git, dir string, limit int, args ...string) (string, error) {
+	return worktreeGitRun(ctx, git, dir, limit, nil, args...)
+}
+
+// worktreeGitInput is worktreeGitOutput with the input of the command.
+func worktreeGitInput(ctx context.Context, git, dir string, input io.Reader, args ...string) (string, error) {
+	return worktreeGitRun(ctx, git, dir, maxWorktreeGitOutput, input, args...)
+}
+
+func worktreeGitRun(ctx context.Context, git, dir string, limit int, input io.Reader, args ...string) (string, error) {
 	prefix := []string{"--no-optional-locks",
 		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + worktreeGitNull,
 		"-c", "core.untrackedCache=false", "-c", "core.commitGraph=false"}
@@ -815,7 +829,7 @@ func worktreeGitOutputLimit(ctx context.Context, git, dir string, limit int, arg
 		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0",
 	}
 	stdout, stderr := limitedWorktreeOutput{limit: limit}, limitedWorktreeOutput{limit: maxWorktreeGitOutput}
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, &stdout, &stderr
 	err := runWorktreeGit(cmd)
 	if ctx.Err() != nil {
 		return "", ctx.Err()

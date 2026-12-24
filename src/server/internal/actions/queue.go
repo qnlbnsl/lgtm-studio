@@ -213,7 +213,7 @@ WHERE NOT p.archived AND NOT p.deleted AND a.worktree_path IS NOT NULL
 AND NOT EXISTS (SELECT FROM action_listings l WHERE l.scope = 'project:' || p.id AND l.listed_at > $1)
 UNION ALL
 SELECT '', r.id FROM repositories r
-WHERE EXISTS (SELECT FROM repository_folders f WHERE f.repository_id = r.id)
+WHERE NOT r.scratch AND EXISTS (SELECT FROM repository_folders f WHERE f.repository_id = r.id)
 AND NOT EXISTS (SELECT FROM action_listings l WHERE l.scope = 'repository:' || r.id AND l.listed_at > $1)`,
 			now.Add(-p.limits.Refresh))
 		if err != nil {

@@ -917,6 +917,42 @@ message WorkflowAgent {
   repeated string approves = 6;
   // The most agents of this place at one time in a run. Zero uses the server's default.
   uint32 limit = 7;
+  // Where the agent works.
+  AgentFolder folder = 8;
+  // What the agent does: the list of models that it is chosen from, and the kind of board task that
+  // it takes. It grants nothing. The first place, and a place that starts others, is chosen from the
+  // models of leads.
+  AgentWork work = 9;
+  // The work area that chooses the model when the start of an agent names none.
+  ModelWorkArea work_area = 10;
+}
+
+// AgentFolder says where an agent of a workflow works.
+enum AgentFolder {
+  // No value was set.
+  AGENT_FOLDER_UNSPECIFIED = 0;
+  // In a worktree of its own, on its own branch.
+  AGENT_FOLDER_OWN = 1;
+  // In its lead's checkout, at the read-only level.
+  AGENT_FOLDER_LEAD_READ_ONLY = 2;
+  // In its lead's checkout, with the permissions of its profile.
+  AGENT_FOLDER_LEAD = 3;
+  // In an empty private folder, without the files of the repository.
+  AGENT_FOLDER_NONE = 4;
+}
+
+// AgentWork says what an agent of a workflow does.
+enum AgentWork {
+  // No value was set.
+  AGENT_WORK_UNSPECIFIED = 0;
+  // It makes something. It takes build tasks and other tasks.
+  AGENT_WORK_BUILD = 1;
+  // It writes tests. It takes test tasks.
+  AGENT_WORK_TESTS = 2;
+  // It reviews the work of another agent. It takes review tasks.
+  AGENT_WORK_REVIEW = 3;
+  // It reads one part of a repository for an import. Only Studio's import uses it.
+  AGENT_WORK_EXPLORE = 4;
 }
 
 // WorkflowRequirement is an action that a step cannot do without.

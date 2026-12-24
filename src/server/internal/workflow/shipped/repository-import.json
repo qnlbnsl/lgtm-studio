@@ -41,7 +41,10 @@
         "verify",
         "paused",
         "done"
-      ]
+      ],
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
     },
     {
       "id": "team-lead",
@@ -74,27 +77,42 @@
         "paused",
         "done"
       ],
-      "limit": 8
+      "limit": 8,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
     },
     {
       "id": "builder",
       "profile": "import-builder",
-      "limit": 16
+      "limit": 16,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
     },
     {
       "id": "test-writer",
       "profile": "import-test-writer",
-      "limit": 16
+      "limit": 16,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_TESTS",
+      "work_area": "MODEL_WORK_AREA_ANY"
     },
     {
       "id": "reviewer",
       "profile": "import-reviewer",
-      "limit": 16
+      "limit": 16,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_REVIEW",
+      "work_area": "MODEL_WORK_AREA_ANY"
     },
     {
       "id": "explorer",
       "profile": "import-explorer",
-      "limit": 16
+      "limit": 16,
+      "folder": "AGENT_FOLDER_LEAD_READ_ONLY",
+      "work": "AGENT_WORK_EXPLORE",
+      "work_area": "MODEL_WORK_AREA_ANY"
     }
   ],
   "phases": [

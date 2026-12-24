@@ -45,6 +45,16 @@ func (s *Service) LockForStart(ctx context.Context, tx *store.Tx, machineID stri
 
 // StopFinished stops the idle agent of a step that is over.
 func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID string) error {
+	return s.stopForWorkflow(ctx, tx, agentID, func(state string) bool { return state == "idle" })
+}
+
+// StopRevoked stops an agent that works under a revoked version, whatever it does now. The stop is
+// kept for a machine that is away, and it leaves the agent's worktree.
+func (s *Service) StopRevoked(ctx context.Context, tx *store.Tx, agentID string) error {
+	return s.stopForWorkflow(ctx, tx, agentID, func(state string) bool { return state != "failed" && state != "stopped" })
+}
+
+func (s *Service) stopForWorkflow(ctx context.Context, tx *store.Tx, agentID string, stops func(state string) bool) error {
 	var machineID string
 	if err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID); err != nil {
 		return err
@@ -58,7 +68,7 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID string
 		Scan(&target.startID, &target.state, &target.activeTurn); err != nil {
 		return err
 	}
-	if target.state != "idle" {
+	if !stops(target.state) {
 		return nil
 	}
 	return s.stopAgent(ctx, tx, machine, target)

@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -41,23 +40,14 @@ func (p *Part) placeStart(ctx context.Context, tx *store.Tx, callerID string, re
 	if err != nil {
 		return nil, nil, err
 	}
-	place, profile, err := caller.StartPlace(ctx, tx, request.GetAgent(), agentRole(request.GetRole()))
+	place, err := caller.StartPlace(ctx, tx, request.GetAgent(), agentRole(request.GetRole()))
 	if err != nil {
 		return nil, nil, err
 	}
 	request = proto.CloneOf(request)
-	request.Agent = place
-	request.Role = workerRoleOf(profile.GetRole())
+	request.Agent = place.ID
+	request.Role = workerRole(place.Kind)
 	return caller, request, nil
-}
-
-func workerRoleOf(role webv1.AgentRole) linkv1.WorkerRole {
-	for value := range linkv1.WorkerRole_name {
-		if value != 0 && agentRole(linkv1.WorkerRole(value)) == role {
-			return linkv1.WorkerRole(value)
-		}
-	}
-	return linkv1.WorkerRole_WORKER_ROLE_UNSPECIFIED
 }
 
 // startWork names what a start is for. Two starts for the same work are one waiting start.
@@ -130,13 +120,20 @@ func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Se
 	}
 }
 
-// TryQueue tries each waiting start once, oldest first, and stops the agents of steps that are over.
+// TryQueue tries each waiting start once, oldest first. Before that it stops the agents of steps that
+// are over and the agents under a revoked version, and gives back the places of agents that ended.
 func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Service) error {
 	var waiting []workflow.QueuedStart
-	var finished []string
+	var finished, revoked []string
+	if err := p.workflows.ReleaseAgents(ctx); err != nil {
+		return err
+	}
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
 		if finished, err = workflow.Finished(ctx, tx); err != nil {
+			return err
+		}
+		if revoked, err = workflow.RevokedAgents(ctx, tx); err != nil {
 			return err
 		}
 		waiting, err = workflow.Waiting(ctx, tx, "")
@@ -147,6 +144,11 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 	var failed error
 	for _, id := range finished {
 		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return service.StopFinished(ctx, tx, id) }); err != nil {
+			failed = err
+		}
+	}
+	for _, id := range revoked {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return service.StopRevoked(ctx, tx, id) }); err != nil {
 			failed = err
 		}
 	}
@@ -230,7 +232,7 @@ func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.S
 			return "", "", err
 		}
 		started, err := service.StartWorker(ctx, tx, w.MachineID, agents.WorkerStart{LeadID: w.LeadID, Agent: w.Place, Step: step, Attempt: attempt,
-			Task: prepared.Message, ReviewedSubjectID: prepared.Subject, AssignmentLabel: prepared.Name, Queued: true})
+			Task: prepared.Message, ReviewedSubjectID: prepared.Subject, AssignmentLabel: prepared.Name, StartPoint: prepared.Branch, Queued: true})
 		return started.ID, started.Name, err
 	}
 	req := &linkv1.CallToolRequest{}

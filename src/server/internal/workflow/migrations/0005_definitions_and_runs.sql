@@ -31,28 +31,33 @@ CREATE TABLE workflow_choices (
     workflow_id text NOT NULL CHECK (workflow_id <> '')
 );
 
--- A run keeps the version of its workflow. parent_run_id and parent_step_id name the run that
--- started it. They are empty for a run that a project starts.
+-- A run keeps the version of its workflow. A child run is bound to one attempt of one step of its
+-- parent, and to the request that asked for it. A repeated request finds the same child, and a child
+-- of an earlier attempt has no authority and no result. A run that a project starts has no parent.
 CREATE TABLE workflow_runs (
     id text PRIMARY KEY,
     project_id text NOT NULL,
     number integer NOT NULL CHECK (number >= 1),
     parent_run_id text REFERENCES workflow_runs (id) ON DELETE CASCADE,
     parent_step_id text,
+    parent_attempt integer CHECK (parent_attempt >= 1),
+    parent_request text CHECK (parent_request <> ''),
     workflow_id text NOT NULL,
     workflow_scope text NOT NULL CHECK (workflow_scope IN ('shipped', 'global', 'repository')),
     workflow_repository_id text NOT NULL,
     workflow_version integer NOT NULL,
     workflow_sha256 bytea NOT NULL REFERENCES workflow_copies (sha256),
-    -- The limit that the run started with, over all its agents.
-    agent_limit integer NOT NULL CHECK (agent_limit >= 1),
     state text NOT NULL CHECK (state IN ('open', 'finished', 'stopped')),
     started_at timestamptz NOT NULL,
     ended_at timestamptz,
     UNIQUE (project_id, number),
-    CONSTRAINT workflow_runs_parent CHECK ((parent_run_id IS NULL) = (parent_step_id IS NULL))
+    CONSTRAINT workflow_runs_parent CHECK (
+        (parent_run_id IS NULL AND parent_step_id IS NULL AND parent_attempt IS NULL AND parent_request IS NULL)
+        OR (parent_run_id IS NOT NULL AND parent_step_id IS NOT NULL AND parent_attempt IS NOT NULL AND parent_request IS NOT NULL)
+    )
 );
 CREATE UNIQUE INDEX workflow_runs_open ON workflow_runs (project_id) WHERE state = 'open' AND parent_run_id IS NULL;
+CREATE UNIQUE INDEX workflow_runs_child ON workflow_runs (parent_run_id, parent_step_id, parent_attempt, parent_request);
 
 -- The profile that each place of a run keeps.
 CREATE TABLE workflow_run_agents (
@@ -63,7 +68,6 @@ CREATE TABLE workflow_run_agents (
     profile_repository_id text NOT NULL,
     profile_version integer NOT NULL,
     body bytea NOT NULL,
-    agent_limit integer NOT NULL CHECK (agent_limit >= 1),
     PRIMARY KEY (run_id, place)
 );
 
@@ -113,3 +117,27 @@ CREATE TABLE workflow_queued_starts (
     ended_at timestamptz
 );
 CREATE UNIQUE INDEX workflow_queued_starts_work ON workflow_queued_starts (run_id, work) WHERE state = 'waiting';
+
+-- The limits that a run started with, by the kind of what is limited. An empty place is the limit of
+-- the whole run. A run without a row for a kind has no limit of it.
+CREATE TABLE workflow_run_limits (
+    run_id text NOT NULL REFERENCES workflow_runs (id) ON DELETE CASCADE,
+    resource text NOT NULL CHECK (resource IN ('agent', 'test', 'action', 'runner_request')),
+    place text NOT NULL DEFAULT '',
+    amount integer NOT NULL CHECK (amount >= 1),
+    PRIMARY KEY (run_id, resource, place)
+);
+
+-- What a run holds against its limits: one row for one agent, test run, action run or request to a
+-- machine, which holder names. A row counts against its run and against every ancestor of the run.
+-- The row is written with the thing that it counts, so a restart neither loses nor doubles it.
+CREATE TABLE workflow_reservations (
+    resource text NOT NULL CHECK (resource IN ('agent', 'test', 'action', 'runner_request')),
+    holder text NOT NULL CHECK (holder <> ''),
+    run_id text NOT NULL REFERENCES workflow_runs (id) ON DELETE CASCADE,
+    place text NOT NULL DEFAULT '',
+    reserved_at timestamptz NOT NULL,
+    released_at timestamptz,
+    PRIMARY KEY (resource, holder)
+);
+CREATE INDEX workflow_reservations_held ON workflow_reservations (run_id, resource) WHERE released_at IS NULL;

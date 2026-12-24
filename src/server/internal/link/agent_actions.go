@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/sessionbackup"
 	"google.golang.org/protobuf/proto"
@@ -359,7 +360,7 @@ func validCheckoutRecovery(start *linkv1.StartAgent) bool {
 	}
 	return start.ChatId == "" && start.WorktreeBranch == nil && start.SharedClaimAgentId == nil &&
 		g.AgentId == start.AgentId && g.WorktreePath == start.ResolvedPath &&
-		validWorktreeBranch(g.Branch) && validResolvedPath(g.RepositoryPath) &&
+		validWorktreeBranch(g.Branch) && validStartFolder(g.RepositoryPath) &&
 		start.FolderTarget.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE &&
 		g.RepositoryTarget.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED &&
 		g.RepositoryTarget.FolderId != "" && foldertarget.ValidRoots(g.RepositoryTarget.RootCommits) &&
@@ -376,7 +377,7 @@ func validStartScope(start *linkv1.StartAgent) bool {
 	architecture := start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
 	if start.ChatId == "" {
 		return !start.GlobalChat && !architecture && start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT &&
-			validResolvedPath(start.ResolvedPath) &&
+			validStartFolder(start.ResolvedPath) &&
 			(start.PromotionSourceAgentId == "" || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD &&
 				runUUID.MatchString(start.PromotionSourceAgentId) && start.PromotionSourceAgentId != start.AgentId)
 	}
@@ -512,6 +513,12 @@ func validCommandTurn(turn uint64) bool {
 
 func validResolvedPath(value string) bool {
 	return validReportText(value, resolvedPathLimit) && runnerpath.CleanAbsolute(value)
+}
+
+// validStartFolder accepts a path, or the name of a private folder that the machine makes itself.
+func validStartFolder(value string) bool {
+	_, private := projectfolder.Project(value)
+	return private || validResolvedPath(value)
 }
 
 func validRepositoryName(name string) bool {

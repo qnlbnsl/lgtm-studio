@@ -203,9 +203,11 @@ const (
 	DefinitionDecision_DEFINITION_DECISION_APPROVE DefinitionDecision = 1
 	// Refuse the proposed version.
 	DefinitionDecision_DEFINITION_DECISION_REJECT DefinitionDecision = 2
-	// Revoke the approved version, also for the runs that keep it.
+	// Revoke the version at once. The runs that keep it get no further call, start or resume, their
+	// waiting starts are cancelled, and every agent that works under it is stopped.
 	DefinitionDecision_DEFINITION_DECISION_REVOKE DefinitionDecision = 3
-	// Retire every version of a global definition.
+	// Retire a version, or every version. Later runs use the version before it, or the shipped
+	// definition. A run that keeps the version goes on.
 	DefinitionDecision_DEFINITION_DECISION_RETIRE DefinitionDecision = 4
 )
 
@@ -465,9 +467,9 @@ type AgentProfile struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// One line that says what the agent is for.
 	Purpose string `protobuf:"bytes,3,opt,name=purpose,proto3" json:"purpose,omitempty"`
-	// The kind of work, which chooses the default model and the kind of task that the agent takes. It
-	// grants nothing.
-	Role AgentRole `protobuf:"varint,4,opt,name=role,proto3,enum=lgtm.v1.AgentRole" json:"role,omitempty"`
+	// A word for display and grouping, such as "Reviewer". Studio decides nothing by it. The place in a
+	// workflow states the work, the folder and the authority.
+	Label string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
 	// The instructions, at most 32,768 bytes. The server adds its own mandatory rules after them.
 	Prompt string `protobuf:"bytes,5,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	// The names of the Studio tools that the agent is given.
@@ -529,11 +531,11 @@ func (x *AgentProfile) GetPurpose() string {
 	return ""
 }
 
-func (x *AgentProfile) GetRole() AgentRole {
+func (x *AgentProfile) GetLabel() string {
 	if x != nil {
-		return x.Role
+		return x.Label
 	}
-	return AgentRole_AGENT_ROLE_UNSPECIFIED
+	return ""
 }
 
 func (x *AgentProfile) GetPrompt() string {
@@ -633,7 +635,9 @@ type DefinitionVersion struct {
 	// The commit that a repository's version was read at. Empty for a version saved in Studio.
 	SourceCommit string `protobuf:"bytes,4,opt,name=source_commit,json=sourceCommit,proto3" json:"source_commit,omitempty"`
 	// The SHA-256 of the version's content.
-	Sha256        []byte `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Sha256 []byte `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// The agents that work under this version now. Revoking the version stops them.
+	RunningAgents uint32 `protobuf:"varint,6,opt,name=running_agents,json=runningAgents,proto3" json:"running_agents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -701,6 +705,13 @@ func (x *DefinitionVersion) GetSha256() []byte {
 		return x.Sha256
 	}
 	return nil
+}
+
+func (x *DefinitionVersion) GetRunningAgents() uint32 {
+	if x != nil {
+		return x.RunningAgents
+	}
+	return 0
 }
 
 // DefinitionEntry is one line of the list of definitions.
@@ -1527,7 +1538,7 @@ type DecideDefinitionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The definition.
 	Ref *DefinitionRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
-	// The version that is decided. Zero for DEFINITION_DECISION_RETIRE.
+	// The version that is decided. With DEFINITION_DECISION_RETIRE zero means every version.
 	Version uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
 	// The decision.
 	Decision      DefinitionDecision `protobuf:"varint,3,opt,name=decision,proto3,enum=lgtm.v1.DefinitionDecision" json:"decision,omitempty"`
@@ -1985,7 +1996,10 @@ type WorkflowRun struct {
 	// When the run was started.
 	StartedAt *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
 	// When the run ended. Absent while it is open.
-	EndedAt       *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
+	EndedAt *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
+	// The attempt of the parent's step that started this run. Zero for a run without a parent. A result
+	// of a run whose parent has a later attempt changes nothing.
+	ParentAttempt uint32 `protobuf:"varint,18,opt,name=parent_attempt,json=parentAttempt,proto3" json:"parent_attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2137,6 +2151,13 @@ func (x *WorkflowRun) GetEndedAt() *timestamppb.Timestamp {
 		return x.EndedAt
 	}
 	return nil
+}
+
+func (x *WorkflowRun) GetParentAttempt() uint32 {
+	if x != nil {
+		return x.ParentAttempt
+	}
+	return 0
 }
 
 // WorkflowRunAgent is one place of the run's workflow.
@@ -2947,12 +2968,12 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x17.lgtm.v1.DefinitionKindR\x04kind\x12.\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x18.lgtm.v1.DefinitionScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x03 \x01(\tR\frepositoryId\x12\x0e\n" +
-	"\x02id\x18\x04 \x01(\tR\x02id\"\xc4\x01\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id\"\xb2\x01\n" +
 	"\fAgentProfile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\apurpose\x18\x03 \x01(\tR\apurpose\x12&\n" +
-	"\x04role\x18\x04 \x01(\x0e2\x12.lgtm.v1.AgentRoleR\x04role\x12\x16\n" +
+	"\apurpose\x18\x03 \x01(\tR\apurpose\x12\x14\n" +
+	"\x05label\x18\x04 \x01(\tR\x05label\x12\x16\n" +
 	"\x06prompt\x18\x05 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05tools\x18\x06 \x03(\tR\x05tools\x12 \n" +
 	"\vpermissions\x18\a \x03(\tR\vpermissions\"c\n" +
@@ -2961,13 +2982,14 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\n" +
 	"permission\x18\x02 \x01(\tR\n" +
 	"permission\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xd1\x01\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xf8\x01\n" +
 	"\x11DefinitionVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.lgtm.v1.DefinitionStateR\x05state\x125\n" +
 	"\bsaved_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x12#\n" +
 	"\rsource_commit\x18\x04 \x01(\tR\fsourceCommit\x12\x16\n" +
-	"\x06sha256\x18\x05 \x01(\fR\x06sha256\"\xeb\x01\n" +
+	"\x06sha256\x18\x05 \x01(\fR\x06sha256\x12%\n" +
+	"\x0erunning_agents\x18\x06 \x01(\rR\rrunningAgents\"\xeb\x01\n" +
 	"\x0fDefinitionEntry\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x124\n" +
@@ -3045,7 +3067,7 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\vworkflow_id\x18\x03 \x01(\tR\n" +
 	"workflowIdB\t\n" +
 	"\asubject\"\x18\n" +
-	"\x16ChooseWorkflowResponse\"\xd3\x05\n" +
+	"\x16ChooseWorkflowResponse\"\xfa\x05\n" +
 	"\vWorkflowRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3068,7 +3090,8 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"agents_now\x18\x0f \x01(\rR\tagentsNow\x129\n" +
 	"\n" +
 	"started_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
-	"\bended_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\"\xe2\x01\n" +
+	"\bended_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12%\n" +
+	"\x0eparent_attempt\x18\x12 \x01(\rR\rparentAttempt\"\xe2\x01\n" +
 	"\x10WorkflowRunAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
 	"\aprofile\x18\x02 \x01(\v2\x16.lgtm.v1.DefinitionRefR\aprofile\x12'\n" +
@@ -3227,82 +3250,80 @@ var file_lgtm_v1_workflows_proto_goTypes = []any{
 	(*RetryStepResponse)(nil),                 // 39: lgtm.v1.RetryStepResponse
 	(*CancelQueuedStartRequest)(nil),          // 40: lgtm.v1.CancelQueuedStartRequest
 	(*CancelQueuedStartResponse)(nil),         // 41: lgtm.v1.CancelQueuedStartResponse
-	(AgentRole)(0),                            // 42: lgtm.v1.AgentRole
-	(*timestamppb.Timestamp)(nil),             // 43: google.protobuf.Timestamp
-	(*Workflow)(nil),                          // 44: lgtm.v1.Workflow
-	(*FeedPosition)(nil),                      // 45: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),             // 42: google.protobuf.Timestamp
+	(*Workflow)(nil),                          // 43: lgtm.v1.Workflow
+	(*FeedPosition)(nil),                      // 44: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_workflows_proto_depIdxs = []int32{
 	0,  // 0: lgtm.v1.DefinitionRef.kind:type_name -> lgtm.v1.DefinitionKind
 	1,  // 1: lgtm.v1.DefinitionRef.scope:type_name -> lgtm.v1.DefinitionScope
-	42, // 2: lgtm.v1.AgentProfile.role:type_name -> lgtm.v1.AgentRole
-	2,  // 3: lgtm.v1.DefinitionVersion.state:type_name -> lgtm.v1.DefinitionState
-	43, // 4: lgtm.v1.DefinitionVersion.saved_at:type_name -> google.protobuf.Timestamp
-	6,  // 5: lgtm.v1.DefinitionEntry.ref:type_name -> lgtm.v1.DefinitionRef
-	9,  // 6: lgtm.v1.DefinitionEntry.current:type_name -> lgtm.v1.DefinitionVersion
-	9,  // 7: lgtm.v1.DefinitionEntry.proposed:type_name -> lgtm.v1.DefinitionVersion
-	10, // 8: lgtm.v1.ListDefinitionsResponse.entries:type_name -> lgtm.v1.DefinitionEntry
-	13, // 9: lgtm.v1.ListDefinitionsResponse.choices:type_name -> lgtm.v1.WorkflowChoice
-	6,  // 10: lgtm.v1.GetDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	7,  // 11: lgtm.v1.GetDefinitionResponse.profile:type_name -> lgtm.v1.AgentProfile
-	44, // 12: lgtm.v1.GetDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
-	9,  // 13: lgtm.v1.GetDefinitionResponse.version:type_name -> lgtm.v1.DefinitionVersion
-	9,  // 14: lgtm.v1.GetDefinitionResponse.versions:type_name -> lgtm.v1.DefinitionVersion
-	6,  // 15: lgtm.v1.CheckDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	7,  // 16: lgtm.v1.CheckDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
-	44, // 17: lgtm.v1.CheckDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
-	18, // 18: lgtm.v1.CheckDefinitionResponse.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
-	6,  // 19: lgtm.v1.SaveDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	7,  // 20: lgtm.v1.SaveDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
-	44, // 21: lgtm.v1.SaveDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
-	6,  // 22: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	3,  // 23: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
-	10, // 24: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
-	8,  // 25: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
-	6,  // 26: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
-	4,  // 27: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
-	30, // 28: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
-	31, // 29: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
-	32, // 30: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
-	18, // 31: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
-	43, // 32: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
-	43, // 33: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
-	6,  // 34: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
-	5,  // 35: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
-	43, // 36: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
-	35, // 37: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
-	29, // 38: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
-	45, // 39: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
-	29, // 40: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
-	11, // 41: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
-	14, // 42: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
-	16, // 43: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
-	19, // 44: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
-	21, // 45: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
-	23, // 46: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
-	25, // 47: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
-	27, // 48: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
-	33, // 49: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
-	36, // 50: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
-	38, // 51: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
-	40, // 52: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
-	12, // 53: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
-	15, // 54: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
-	17, // 55: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
-	20, // 56: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
-	22, // 57: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
-	24, // 58: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
-	26, // 59: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
-	28, // 60: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
-	34, // 61: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
-	37, // 62: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
-	39, // 63: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
-	41, // 64: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
-	53, // [53:65] is the sub-list for method output_type
-	41, // [41:53] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	2,  // 2: lgtm.v1.DefinitionVersion.state:type_name -> lgtm.v1.DefinitionState
+	42, // 3: lgtm.v1.DefinitionVersion.saved_at:type_name -> google.protobuf.Timestamp
+	6,  // 4: lgtm.v1.DefinitionEntry.ref:type_name -> lgtm.v1.DefinitionRef
+	9,  // 5: lgtm.v1.DefinitionEntry.current:type_name -> lgtm.v1.DefinitionVersion
+	9,  // 6: lgtm.v1.DefinitionEntry.proposed:type_name -> lgtm.v1.DefinitionVersion
+	10, // 7: lgtm.v1.ListDefinitionsResponse.entries:type_name -> lgtm.v1.DefinitionEntry
+	13, // 8: lgtm.v1.ListDefinitionsResponse.choices:type_name -> lgtm.v1.WorkflowChoice
+	6,  // 9: lgtm.v1.GetDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	7,  // 10: lgtm.v1.GetDefinitionResponse.profile:type_name -> lgtm.v1.AgentProfile
+	43, // 11: lgtm.v1.GetDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
+	9,  // 12: lgtm.v1.GetDefinitionResponse.version:type_name -> lgtm.v1.DefinitionVersion
+	9,  // 13: lgtm.v1.GetDefinitionResponse.versions:type_name -> lgtm.v1.DefinitionVersion
+	6,  // 14: lgtm.v1.CheckDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	7,  // 15: lgtm.v1.CheckDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
+	43, // 16: lgtm.v1.CheckDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
+	18, // 17: lgtm.v1.CheckDefinitionResponse.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
+	6,  // 18: lgtm.v1.SaveDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	7,  // 19: lgtm.v1.SaveDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
+	43, // 20: lgtm.v1.SaveDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
+	6,  // 21: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	3,  // 22: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
+	10, // 23: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
+	8,  // 24: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
+	6,  // 25: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
+	4,  // 26: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
+	30, // 27: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
+	31, // 28: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
+	32, // 29: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
+	18, // 30: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
+	42, // 31: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
+	42, // 32: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
+	6,  // 33: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
+	5,  // 34: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
+	42, // 35: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
+	35, // 36: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
+	29, // 37: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
+	44, // 38: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
+	29, // 39: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
+	11, // 40: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
+	14, // 41: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
+	16, // 42: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
+	19, // 43: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
+	21, // 44: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
+	23, // 45: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
+	25, // 46: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
+	27, // 47: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
+	33, // 48: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
+	36, // 49: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
+	38, // 50: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
+	40, // 51: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
+	12, // 52: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
+	15, // 53: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
+	17, // 54: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
+	20, // 55: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
+	22, // 56: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
+	24, // 57: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
+	26, // 58: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
+	28, // 59: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
+	34, // 60: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
+	37, // 61: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
+	39, // 62: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
+	41, // 63: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
+	52, // [52:64] is the sub-list for method output_type
+	40, // [40:52] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_workflows_proto_init() }

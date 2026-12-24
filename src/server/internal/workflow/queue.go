@@ -141,6 +141,9 @@ type StepStart struct {
 	Name, Message string
 	// Subject is the model assignment of the agent whose result the step reviews, or empty.
 	Subject string
+	// Branch holds the work that the step goes on from: the earlier attempt of the step, or the step
+	// before it. It is empty when neither has a branch.
+	Branch string
 }
 
 // PrepareStep returns the first message of the agent of a waiting step.
@@ -154,20 +157,19 @@ func PrepareStep(ctx context.Context, q RowsQuerier, w QueuedStart) (StepStart, 
 	if !found || step == nil {
 		return StepStart{}, notAssigned("The step is not in the run's workflow.")
 	}
-	var body []byte
-	err = q.QueryRow(ctx, "SELECT body FROM workflow_run_agents WHERE run_id = $1 AND place = $2", w.RunID, w.Place).Scan(&body)
+	var kept string
+	err = q.QueryRow(ctx, "SELECT profile_id FROM workflow_run_agents WHERE run_id = $1 AND place = $2", w.RunID, w.Place).Scan(&kept)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StepStart{}, notAssigned(diagnose(r.workflow, work{id: id, name: step.GetName(), place: w.Place}, nil, nil)[0].GetSentence())
 	}
 	if err != nil {
 		return StepStart{}, err
 	}
-	profile, err := parseProfile(body)
-	if err != nil {
-		return StepStart{}, err
-	}
 	start := StepStart{Name: step.GetName()}
-	if start.Message, err = stepMessage(ctx, q, r, step); err != nil || profile.GetRole() != webv1.AgentRole_AGENT_ROLE_REVIEWER {
+	if start.Message, err = stepMessage(ctx, q, r, step); err != nil {
+		return start, err
+	}
+	if start.Branch, err = stepBranch(ctx, q, r, step); err != nil || KindOf(r.workflow, w.Place) != webv1.AgentRole_AGENT_ROLE_REVIEWER {
 		return start, err
 	}
 	// The model of a reviewer depends on the model of the agent whose work it reads.
@@ -183,6 +185,48 @@ func PrepareStep(ctx context.Context, q RowsQuerier, w QueuedStart) (StepStart, 
 		}
 	}
 	return start, nil
+}
+
+// stepBranch returns the branch that the agent of a step starts from.
+func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (string, error) {
+	branches, err := stepBranches(ctx, q, r.id)
+	if err != nil || branches[step.GetId()] != "" {
+		return branches[step.GetId()], err
+	}
+	// A step that decides has no branch, so the search goes on to the steps before it.
+	for before, seen := step.GetAfter(), map[string]bool{}; len(before) > 0; {
+		var earlier []string
+		for _, id := range before {
+			if branches[id] != "" {
+				return branches[id], nil
+			}
+			if !seen[id] {
+				seen[id] = true
+				earlier = append(earlier, Step(r.workflow, id).GetAfter()...)
+			}
+		}
+		before = earlier
+	}
+	return "", nil
+}
+
+// stepBranches returns the branch of the newest agent of each step of a run.
+func stepBranches(ctx context.Context, q RowsQuerier, runID string) (map[string]string, error) {
+	rows, err := q.Query(ctx, `SELECT s.step_id, a.branch FROM workflow_run_steps s JOIN agents a ON a.id = s.agent_id
+WHERE s.run_id = $1 AND a.branch IS NOT NULL ORDER BY s.attempt`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := map[string]string{}
+	for rows.Next() {
+		var id, branch string
+		if err := rows.Scan(&id, &branch); err != nil {
+			return nil, err
+		}
+		list[id] = branch
+	}
+	return list, rows.Err()
 }
 
 // Finished returns the idle agents of steps whose work in a run is over: their step ended, or their

@@ -24,6 +24,8 @@ SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, bran
     ) END,
     coalesce(import_request_id,''),import_deliverables,
     new_agents_machine_id, lead_may_plan, lead_may_plan_granted, lead_may_start, lead_may_start_granted,
+    coalesce((SELECT r.scratch FROM repositories r WHERE r.id = projects.repository_id), false),
+    coalesce((SELECT w.workflow_id FROM workflow_runs w WHERE w.project_id = projects.id AND w.parent_run_id IS NULL ORDER BY w.number DESC LIMIT 1), ''),
     ` + projectSettingsColumns + `
 FROM (SELECT * FROM projects WHERE NOT deleted) AS projects`
 
@@ -106,7 +108,7 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId,
 		&project.ReadOnlyFolders, &project.RemovedMachineName, &project.RemovedRepositoryName,
 		&project.ImportRequestId, &deliverables,
-		&lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted},
+		&lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted, &project.WithoutRepository, &project.WorkflowId},
 		settings.targets()...)...); err != nil {
 		return nil, err
 	}

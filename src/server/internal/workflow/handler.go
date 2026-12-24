@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -156,8 +157,12 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 		return connect.NewResponse(response), nil
 	}
 	var versions []stored
+	var working map[string]int
 	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
+		if working, err = workingUnder(ctx, tx, k); err != nil {
+			return err
+		}
 		versions, err = readVersions(ctx, tx, k)
 		return err
 	}); err != nil {
@@ -165,7 +170,9 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 	}
 	var chosen *stored
 	for i, d := range versions {
-		response.Versions = append(response.Versions, d.wire())
+		wire := d.wire()
+		wire.RunningAgents = uint32(working[strconv.FormatUint(uint64(d.version), 10)])
+		response.Versions = append(response.Versions, wire)
 		if req.Msg.Version != nil && d.version == req.Msg.GetVersion() || req.Msg.Version == nil && chosen == nil && d.state == stateApproved {
 			chosen = &versions[i]
 		}
@@ -405,7 +412,7 @@ func (s *Service) decideDefinition(ctx context.Context, tx *store.Tx, k definiti
 	if err != nil {
 		return err
 	}
-	if decision == webv1.DefinitionDecision_DEFINITION_DECISION_RETIRE {
+	if decision == webv1.DefinitionDecision_DEFINITION_DECISION_RETIRE && version == 0 {
 		if len(versions) == 0 {
 			return refuse(connect.CodeNotFound, sentenceNotFound)
 		}
@@ -414,10 +421,10 @@ func (s *Service) decideDefinition(ctx context.Context, tx *store.Tx, k definiti
 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> 'revoked'`, k.kind, k.scope, k.repositoryID, k.id)
 		return err
 	}
-	var state string
+	var state, name string
 	for _, d := range versions {
 		if d.version == version {
-			state = d.state
+			state, name = d.state, d.name
 		}
 	}
 	next := ""
@@ -429,6 +436,11 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 			return refuse(connect.CodeFailedPrecondition, sentenceNotApproved)
 		}
 		next = stateRevoked
+	case decision == webv1.DefinitionDecision_DEFINITION_DECISION_RETIRE:
+		if state != stateApproved {
+			return refuse(connect.CodeFailedPrecondition, sentenceNotRetirable)
+		}
+		next = stateRetired
 	case decision != webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE && decision != webv1.DefinitionDecision_DEFINITION_DECISION_REJECT:
 		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
 	case state != stateProposed:
@@ -445,34 +457,7 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 	if next != stateRevoked {
 		return nil
 	}
-	// The pages of the runs under the revoked version show it.
-	rows, err := tx.Query(ctx, `
-SELECT DISTINCT r.project_id FROM workflow_runs r LEFT JOIN workflow_run_agents a ON a.run_id = r.id
-WHERE r.state = 'open' AND ($1 = 'workflow' AND r.workflow_scope = $2 AND r.workflow_repository_id = $3 AND r.workflow_id = $4 AND r.workflow_version = $5
-    OR $1 = 'agent' AND a.profile_scope = $2 AND a.profile_repository_id = $3 AND a.profile_id = $4 AND a.profile_version = $5)`,
-		k.kind, k.scope, k.repositoryID, k.id, int32(version))
-	if err != nil {
-		return err
-	}
-	var projects []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		projects = append(projects, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, id := range projects {
-		if err := record(tx, id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.revokeRuns(ctx, tx, k, version, name)
 }
 
 // ReadRepositoryDefinitions reads a repository's definitions at the commit of its main checkout.

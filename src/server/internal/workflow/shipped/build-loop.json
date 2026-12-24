@@ -34,7 +34,10 @@
         "review",
         "handover",
         "done"
-      ]
+      ],
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
     },
     {
       "id": "team-lead",
@@ -62,22 +65,34 @@
         "handover",
         "done"
       ],
-      "limit": 4
+      "limit": 4,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
     },
     {
       "id": "builder",
       "profile": "builder",
-      "limit": 6
+      "limit": 6,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
     },
     {
       "id": "test-writer",
       "profile": "test-writer",
-      "limit": 6
+      "limit": 6,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_TESTS",
+      "work_area": "MODEL_WORK_AREA_ANY"
     },
     {
       "id": "reviewer",
       "profile": "reviewer",
-      "limit": 6
+      "limit": 6,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_REVIEW",
+      "work_area": "MODEL_WORK_AREA_ANY"
     }
   ],
   "phases": [

@@ -4,7 +4,6 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { AgentRole } from "./agents_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { Workflow } from "./work_pb.js";
 import type { FeedPosition } from "./common_pb.js";
@@ -84,12 +83,12 @@ export declare type AgentProfile = Message<"lgtm.v1.AgentProfile"> & {
   purpose: string;
 
   /**
-   * The kind of work, which chooses the default model and the kind of task that the agent takes. It
-   * grants nothing.
+   * A word for display and grouping, such as "Reviewer". Studio decides nothing by it. The place in a
+   * workflow states the work, the folder and the authority.
    *
-   * @generated from field: lgtm.v1.AgentRole role = 4;
+   * @generated from field: string label = 4;
    */
-  role: AgentRole;
+  label: string;
 
   /**
    * The instructions, at most 32,768 bytes. The server adds its own mandatory rules after them.
@@ -193,6 +192,13 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
    * @generated from field: bytes sha256 = 5;
    */
   sha256: Uint8Array;
+
+  /**
+   * The agents that work under this version now. Revoking the version stops them.
+   *
+   * @generated from field: uint32 running_agents = 6;
+   */
+  runningAgents: number;
 };
 
 /**
@@ -631,7 +637,7 @@ export declare type DecideDefinitionRequest = Message<"lgtm.v1.DecideDefinitionR
   ref?: DefinitionRef | undefined;
 
   /**
-   * The version that is decided. Zero for DEFINITION_DECISION_RETIRE.
+   * The version that is decided. With DEFINITION_DECISION_RETIRE zero means every version.
    *
    * @generated from field: uint32 version = 2;
    */
@@ -934,6 +940,14 @@ export declare type WorkflowRun = Message<"lgtm.v1.WorkflowRun"> & {
    * @generated from field: google.protobuf.Timestamp ended_at = 17;
    */
   endedAt?: Timestamp | undefined;
+
+  /**
+   * The attempt of the parent's step that started this run. Zero for a run without a parent. A result
+   * of a run whose parent has a later attempt changes nothing.
+   *
+   * @generated from field: uint32 parent_attempt = 18;
+   */
+  parentAttempt: number;
 };
 
 /**
@@ -1503,14 +1517,16 @@ export enum DefinitionDecision {
   REJECT = 2,
 
   /**
-   * Revoke the approved version, also for the runs that keep it.
+   * Revoke the version at once. The runs that keep it get no further call, start or resume, their
+   * waiting starts are cancelled, and every agent that works under it is stopped.
    *
    * @generated from enum value: DEFINITION_DECISION_REVOKE = 3;
    */
   REVOKE = 3,
 
   /**
-   * Retire every version of a global definition.
+   * Retire a version, or every version. Later runs use the version before it, or the shipped
+   * definition. A run that keeps the version goes on.
    *
    * @generated from enum value: DEFINITION_DECISION_RETIRE = 4;
    */

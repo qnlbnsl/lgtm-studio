@@ -6,7 +6,10 @@
   "agents": [
     {
       "id": "writer",
-      "profile": "writer"
+      "profile": "writer",
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
     }
   ],
   "steps": [

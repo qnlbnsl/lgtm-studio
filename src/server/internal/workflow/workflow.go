@@ -313,6 +313,24 @@ func agentProblems(w *webv1.Workflow, scopes map[string]webv1.PhaseScope, blocks
 		if !definitionID.MatchString(place.GetProfile()) {
 			add("The agent %q names no profile.", id)
 		}
+		if _, ok := webv1.AgentFolder_name[int32(place.GetFolder())]; !ok || place.GetFolder() == 0 {
+			add("The agent %q does not say in which folder it works.", id)
+		} else if i == 0 && place.GetFolder() != webv1.AgentFolder_AGENT_FOLDER_OWN {
+			add("The first agent %q has no lead, so it works in a folder of its own.", id)
+		} else if len(place.GetStarts()) > 0 && place.GetFolder() != webv1.AgentFolder_AGENT_FOLDER_OWN {
+			add("The agent %q starts others, so it works in a folder of its own.", id)
+		}
+		if _, ok := webv1.AgentWork_name[int32(place.GetWork())]; !ok || place.GetWork() == 0 {
+			add("The agent %q does not say what it does.", id)
+		} else if place.GetWork() == webv1.AgentWork_AGENT_WORK_EXPLORE && w.GetId() != RepositoryImport {
+			add("The agent %q explores, which only Studio's import has.", id)
+		}
+		area := place.GetWorkArea()
+		_, valid := webv1.ModelWorkArea_name[int32(area)]
+		if !valid || area <= webv1.ModelWorkArea_MODEL_WORK_AREA_NONE ||
+			area == webv1.ModelWorkArea_MODEL_WORK_AREA_ANY && place.GetWork() == webv1.AgentWork_AGENT_WORK_BUILD {
+			add("The agent %q names no work area for its model.", id)
+		}
 	}
 	steps := map[string]bool{}
 	for _, step := range w.GetSteps() {

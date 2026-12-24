@@ -114,6 +114,9 @@ func (s *Service) equip(ctx context.Context, tx *store.Tx, start *linkv1.StartAg
 		return "", nil
 	}
 	prompt, err := workflow.Equip(ctx, tx, start, sprintID)
+	if err == nil {
+		err = s.Workflows.KeepPlace(ctx, tx, start.GetAgentId())
+	}
 	return prompt, workflowRefusal(err)
 }
 

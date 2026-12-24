@@ -316,6 +316,7 @@ const (
 	sentenceShippedReadOnly = "A shipped definition cannot be changed. Save a global one with the same identifier."
 	sentenceNotProposed     = "The version does not wait for a decision."
 	sentenceNotApproved     = "Only an approved version can be revoked."
+	sentenceNotRetirable    = "Only an approved version can be retired."
 	sentenceNoRepository    = "The repository has no folder on a connected machine."
 	sentenceMachineFailed   = "The machine could not read or write the repository's files."
 	sentenceMachineBusy     = "The machine is busy. Try again."
