@@ -441,3 +441,52 @@ func TestMessageOfAnEndedProgramWaitsOrSaysWhyNot(t *testing.T) {
 		givenUp(item, undeliveredStopped)
 	})
 }
+
+// The owner can write the words that LGTM Studio opened the agent with, and the same words twice. A start that
+// never ran keeps each of these messages for the next one.
+func TestRepeatedInstructionOutlivesAStartThatNeverRan(t *testing.T) {
+	t.Parallel()
+	queueFixtures(t, func(t *testing.T, f *queueFixture) {
+		words := queued[string](f, `
+SELECT coalesce(a.chat_opening, a.task, p.goal) FROM agents a LEFT JOIN projects p ON p.id = a.project_id WHERE a.id = $1`, f.agent.agent)
+		fail := func() {
+			t.Helper()
+			f.do(func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentStartFailed(ctx, tx, f.agent.machine, &linkv1.AgentStartFailed{
+					AgentId: f.agent.agent, StartId: f.agent.start, RunId: recordsID(t), Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED})
+			})
+		}
+		resume := func(text string) *linkv1.StartAgent {
+			t.Helper()
+			f.do(func(ctx context.Context, tx *store.Tx) error {
+				_, err := f.service.resumeAgent(ctx, tx, f.agent.agent, text)
+				return err
+			})
+			return f.next()
+		}
+		f.restart(true)
+		fail()
+		first := resume(words).GetOpeningTurn()
+		fail()
+		second := resume(words)
+		if want := words + "\n\n" + words; second.GetGoal() != want {
+			t.Fatalf("The second start opens with %q.", second.GetGoal())
+		}
+		fail()
+		start := resume("Next instruction.")
+		if want := repeatLine + "\n" + words + "\n\n" + words + "\n\nNext instruction."; start.GetGoal() != want {
+			t.Fatalf("The third start opens with %q.", start.GetGoal())
+		}
+		fail()
+		if start = resume(""); start.GetGoal() != repeatLine+"\n"+words+"\n\n"+repeatLine+"\n"+words+"\n\nNext instruction." {
+			t.Fatalf("The start without a new message opens with %q.", start.GetGoal())
+		}
+		f.started()
+		f.delivered(start.GetOpeningTurn(), beganTurn)
+		for _, item := range []uint64{first, second.GetOpeningTurn()} {
+			if state := f.state(int64(item)); state != "steered" {
+				t.Errorf("The instruction %d is %q.", item, state)
+			}
+		}
+	})
+}

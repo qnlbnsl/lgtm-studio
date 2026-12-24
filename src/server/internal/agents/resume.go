@@ -592,7 +592,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	var plan openingPlan
 	crashed := lead.failureReason == "process_ended" && !lead.beforeStart
 	if !withoutTurn {
-		if plan, err = readOpeningPlan(ctx, tx, agentID, savedStart, originalGoal, crashed, req); err != nil {
+		if plan, err = readOpeningPlan(ctx, tx, agentID, savedStart, crashed, req); err != nil {
 			return 0, err
 		}
 	} else if !handoff {

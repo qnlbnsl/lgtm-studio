@@ -58,7 +58,7 @@ func TestCarriedMessagesKeepAttachmentsForPrompt(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		plan, err := readOpeningPlan(ctx, tx, lead.agent, lead.start, "", false, resumeRequest{automatic: true})
+		plan, err := readOpeningPlan(ctx, tx, lead.agent, lead.start, false, resumeRequest{automatic: true})
 		if err != nil {
 			return err
 		}

@@ -30,10 +30,12 @@ type openingMessage struct {
 
 // failedOpening is the item that opened the last start of an agent, when that start never ran.
 type failedOpening struct {
-	Item                  int64
-	StartID, Text, Origin string
+	Item          int64
+	StartID, Text string
 	// Resumed is false for the first start of the agent.
 	Resumed bool
+	// Owner is true when the owner wrote the item for this start. The goal of an agent is not such a message.
+	Owner bool
 }
 
 // openingPlan decides how a start opens: with Studio's text or with the owner's last message, and with how
@@ -52,7 +54,7 @@ type openingPlan struct {
 
 // readOpeningPlan takes the queue from the writer that ended and lists what the next start has to deliver. The
 // agent's goal is not among the messages, because every fresh conversation gets it.
-func readOpeningPlan(ctx context.Context, tx *store.Tx, agentID, startID, goal string, crashed bool, req resumeRequest) (openingPlan, error) {
+func readOpeningPlan(ctx context.Context, tx *store.Tx, agentID, startID string, crashed bool, req resumeRequest) (openingPlan, error) {
 	p := openingPlan{origin: ownerMessage, studio: MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}}
 	if req.reviewLead != "" {
 		p.origin = MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: req.reviewLead}
@@ -68,7 +70,7 @@ func readOpeningPlan(ctx context.Context, tx *store.Tx, agentID, startID, goal s
 	if p.failed, err = readFailedOpening(ctx, tx, agentID, startID); err != nil {
 		return p, err
 	}
-	if p.failed.Resumed && p.failed.Origin == "owner" && p.failed.Text != goal {
+	if p.failed.Owner {
 		p.messages = append(p.messages, openingMessage{Item: p.failed.Item, Text: p.failed.Text, Unread: true})
 	}
 	if req.message != "" {
@@ -83,7 +85,7 @@ func readOpeningPlan(ctx context.Context, tx *store.Tx, agentID, startID, goal s
 func readFailedOpening(ctx context.Context, tx *store.Tx, agentID, startID string) (failedOpening, error) {
 	f := failedOpening{StartID: startID}
 	err := tx.QueryRow(ctx, `
-SELECT t.number, t.text, t.origin, EXISTS (SELECT FROM thread_items n WHERE n.agent_id = a.id
+SELECT t.number, t.text, a.owner_opening, EXISTS (SELECT FROM thread_items n WHERE n.agent_id = a.id
     AND n.number = t.number - 1 AND n.kind = 'note' AND n.note_kind = $3)
 FROM agents a
 JOIN thread_items t ON t.agent_id = a.id AND t.number = a.start_turn AND t.start_id = a.start_id
@@ -91,7 +93,7 @@ WHERE a.id = $1 AND a.start_id = $2 AND a.run_id IS NULL AND a.started_at IS NUL
     AND t.kind = 'user' AND t.delivery = 'sent' AND t.turn = t.number AND t.turn_opened_at IS NULL
     AND t.answered_request_id IS NULL AND t.post_id IS NULL AND t.terminal_turn_id IS NULL
     AND NOT EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id AND w.item = t.number)`,
-		agentID, startID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED).Scan(&f.Item, &f.Text, &f.Origin, &f.Resumed)
+		agentID, startID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED).Scan(&f.Item, &f.Text, &f.Owner, &f.Resumed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return failedOpening{}, nil
 	}
@@ -204,13 +206,13 @@ func (p *openingPlan) compose(goal string, finish func(string) (string, error)) 
 	}
 }
 
-// openingItem returns the item that opens the start: the item of the message that opened the last start, when
-// that start never ran and the text is the same, or the next one.
+// openingItem returns the item that opens the start: the item that opened the last start, when that start
+// never ran and this one opens with the same message of the owner or the same text of Studio, or the next one.
 func (p *openingPlan) openingItem(studio string, next int64) int64 {
 	switch {
 	case p.owned && p.messages[len(p.messages)-1].Unread:
 		return p.messages[len(p.messages)-1].Item
-	case !p.owned && p.failed.Item != 0 && p.failed.Text == studio:
+	case !p.owned && !p.failed.Owner && p.failed.Item != 0 && p.failed.Text == studio:
 		return p.failed.Item
 	}
 	return next
@@ -223,7 +225,11 @@ func (p *openingPlan) store(ctx context.Context, tx *store.Tx, agentID, startID,
 		last := len(waits) - 1
 		origin, text, waits = p.origin, waits[last].Text, waits[:last]
 	}
-	if p.failed.Resumed && turn != p.failed.Item && !slices.ContainsFunc(p.messages, func(m openingMessage) bool { return m.Unread }) {
+	if _, err := tx.Exec(ctx, "UPDATE agents SET owner_opening = $2 WHERE id = $1", agentID,
+		p.owned && origin.Kind == webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER); err != nil {
+		return err
+	}
+	if p.failed.Resumed && !p.failed.Owner && turn != p.failed.Item {
 		// Nothing sends this text again.
 		if err := settleOwnTurnMessage(ctx, tx, agentID, p.failed.StartID, p.failed.Item, "not_delivered", undeliveredReplaced); err != nil {
 			return err
