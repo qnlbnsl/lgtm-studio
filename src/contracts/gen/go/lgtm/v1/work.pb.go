@@ -5553,9 +5553,17 @@ type Workflow struct {
 	Steps []*WorkflowStep `protobuf:"bytes,102,rep,name=steps,proto3" json:"steps,omitempty"`
 	// The most agents that a run has at one time, over every delegation. Zero uses the server's
 	// default. It is apart from the capacity of a machine.
-	AgentLimit    uint32 `protobuf:"varint,103,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AgentLimit uint32 `protobuf:"varint,103,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`
+	// The most test runs that the agents of a run have at one time. Zero sets no limit. This limit and the
+	// two below hold over the run and every run that its steps started.
+	TestLimit uint32 `protobuf:"varint,200,opt,name=test_limit,json=testLimit,proto3" json:"test_limit,omitempty"`
+	// The most action runs that the agents of a run have at one time. Zero sets no limit.
+	ActionLimit uint32 `protobuf:"varint,201,opt,name=action_limit,json=actionLimit,proto3" json:"action_limit,omitempty"`
+	// The most jobs that the agents of a run have at one time on other machines than their own. Zero sets
+	// no limit.
+	RunnerRequestLimit uint32 `protobuf:"varint,202,opt,name=runner_request_limit,json=runnerRequestLimit,proto3" json:"runner_request_limit,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Workflow) Reset() {
@@ -5647,6 +5655,27 @@ func (x *Workflow) GetSteps() []*WorkflowStep {
 func (x *Workflow) GetAgentLimit() uint32 {
 	if x != nil {
 		return x.AgentLimit
+	}
+	return 0
+}
+
+func (x *Workflow) GetTestLimit() uint32 {
+	if x != nil {
+		return x.TestLimit
+	}
+	return 0
+}
+
+func (x *Workflow) GetActionLimit() uint32 {
+	if x != nil {
+		return x.ActionLimit
+	}
+	return 0
+}
+
+func (x *Workflow) GetRunnerRequestLimit() uint32 {
+	if x != nil {
+		return x.RunnerRequestLimit
 	}
 	return 0
 }
@@ -5843,7 +5872,8 @@ type WorkflowStep struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The step's name.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// The place whose agent does the step. Empty for a step that the owner decides.
+	// The place whose agent does the step. Empty for a step that the owner decides, and for a step that
+	// starts a workflow.
 	Agent string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
 	// What the agent does in this step, at most 11 kibibytes.
 	Instructions string `protobuf:"bytes,4,opt,name=instructions,proto3" json:"instructions,omitempty"`
@@ -5855,7 +5885,11 @@ type WorkflowStep struct {
 	// allowed to approve the step. A refusal starts those steps again.
 	Decision bool `protobuf:"varint,7,opt,name=decision,proto3" json:"decision,omitempty"`
 	// The most attempts of the step. Zero means three.
-	MaxAttempts   uint32 `protobuf:"varint,8,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
+	MaxAttempts uint32 `protobuf:"varint,8,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
+	// The identifier of the workflow that the step starts. It is found in the order repository, global,
+	// shipped when the step begins. Its run works for the same project, and its result is the result of
+	// the step. Empty for a step of an agent or of the owner.
+	Workflow      string `protobuf:"bytes,200,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5944,6 +5978,13 @@ func (x *WorkflowStep) GetMaxAttempts() uint32 {
 		return x.MaxAttempts
 	}
 	return 0
+}
+
+func (x *WorkflowStep) GetWorkflow() string {
+	if x != nil {
+		return x.Workflow
+	}
+	return ""
 }
 
 // WorkflowPhase is one phase of a workflow.
@@ -9313,7 +9354,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x0fWorkflowProblem\x12/\n" +
 	"\x06source\x18\x01 \x01(\x0e2\x17.lgtm.v1.WorkflowSourceR\x06source\x12\x12\n" +
 	"\x04file\x18\x02 \x01(\tR\x04file\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xda\x02\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xd1\x03\n" +
 	"\bWorkflow\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
@@ -9324,7 +9365,11 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x06agents\x18e \x03(\v2\x16.lgtm.v1.WorkflowAgentR\x06agents\x12+\n" +
 	"\x05steps\x18f \x03(\v2\x15.lgtm.v1.WorkflowStepR\x05steps\x12\x1f\n" +
 	"\vagent_limit\x18g \x01(\rR\n" +
-	"agentLimit\"\xd4\x02\n" +
+	"agentLimit\x12\x1e\n" +
+	"\n" +
+	"test_limit\x18\xc8\x01 \x01(\rR\ttestLimit\x12\"\n" +
+	"\faction_limit\x18\xc9\x01 \x01(\rR\vactionLimit\x121\n" +
+	"\x14runner_request_limit\x18\xca\x01 \x01(\rR\x12runnerRequestLimit\"\xd4\x02\n" +
 	"\rWorkflowAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aprofile\x18\x02 \x01(\tR\aprofile\x12\x16\n" +
@@ -9339,7 +9384,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	" \x01(\x0e2\x16.lgtm.v1.ModelWorkAreaR\bworkArea\"E\n" +
 	"\x13WorkflowRequirement\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x16\n" +
-	"\x06target\x18\x02 \x01(\tR\x06target\"\xfb\x01\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\"\x98\x02\n" +
 	"\fWorkflowStep\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -9348,7 +9393,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\brequires\x18\x05 \x03(\v2\x1c.lgtm.v1.WorkflowRequirementR\brequires\x12\x14\n" +
 	"\x05after\x18\x06 \x03(\tR\x05after\x12\x1a\n" +
 	"\bdecision\x18\a \x01(\bR\bdecision\x12!\n" +
-	"\fmax_attempts\x18\b \x01(\rR\vmaxAttempts\"\xb3\x02\n" +
+	"\fmax_attempts\x18\b \x01(\rR\vmaxAttempts\x12\x1b\n" +
+	"\bworkflow\x18\xc8\x01 \x01(\tR\bworkflow\"\xb3\x02\n" +
 	"\rWorkflowPhase\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12)\n" +

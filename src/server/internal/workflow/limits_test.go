@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -31,6 +30,7 @@ func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 			t.Fatal(err)
 		}
 		workflowtest.RoleTexts(t, db)
+		workflowtest.OtherWork(t, db)
 		workflowtest.Exec(t, db, "INSERT INTO projects VALUES ('project', 'repository', false, NULL, NULL)")
 		run(t, db)
 	}
@@ -51,84 +51,6 @@ func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 		}
 		t.Cleanup(db.Close)
 		prepare(t, db)
-	})
-}
-
-// A run that a step of another run started belongs to one attempt of that step. Its agents count
-// against the parent too, one request makes one run, and when the parent's step goes on without it,
-// its agents have no authority. No call starts such a run yet, so the test writes its rows.
-func TestRunUnderAStep(t *testing.T) {
-	t.Parallel()
-	onBothDatabases(t, func(t *testing.T, db *store.Store) {
-		service := workflow.NewService(db)
-		workflowtest.Save(t, db, &webv1.Workflow{Version: 1, Id: "small", Name: "Small", AgentLimit: 2,
-			Agents: []*webv1.WorkflowAgent{{Id: "main", Profile: "writer", Folder: webv1.AgentFolder_AGENT_FOLDER_OWN, Work: webv1.AgentWork_AGENT_WORK_BUILD,
-				WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Limit: 9}},
-			Steps: []*webv1.WorkflowStep{{Id: "do", Name: "Do", Agent: "main", Instructions: "Do the work."}}})
-		write := func(run func(context.Context, *store.Tx) error) {
-			t.Helper()
-			if err := db.Write(t.Context(), run); err != nil {
-				t.Fatal(err)
-			}
-		}
-		workflowtest.Exec(t, db, "INSERT INTO agents (id, holds_folder) VALUES ('parent', true), ('one', true), ('two', true)")
-		write(func(ctx context.Context, tx *store.Tx) error {
-			if err := service.OpenRun(ctx, tx, "project", "small"); err != nil {
-				return err
-			}
-			_, _, err := service.AssignFirst(ctx, tx, "project", "parent")
-			return err
-		})
-		const child = `INSERT INTO workflow_runs (id, project_id, number, parent_run_id, parent_step_id, parent_attempt, parent_request, workflow_id,
-workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at)
-SELECT $1, project_id, $2, id, 'do', 1, 'request', workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, 'open', started_at
-FROM workflow_runs WHERE parent_run_id IS NULL`
-		workflowtest.Exec(t, db, child, "child", 2)
-		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			_, err := tx.Exec(ctx, child, "twin", 3)
-			return err
-		}); err == nil {
-			t.Error("One request of a step made two runs.")
-		}
-		workflowtest.Exec(t, db, "INSERT INTO workflow_run_limits (run_id, resource, place, amount) VALUES ('child', 'agent', '', 9)")
-		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id,
-profile_version, body, assigned_at) SELECT 'one', 'child', place, profile_id, profile_scope, profile_repository_id,
-profile_version, body, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
-
-		reserve := func(runID, agent string) (reason string) {
-			t.Helper()
-			write(func(ctx context.Context, tx *store.Tx) (err error) {
-				reason, err = service.Reserve(ctx, tx, runID, "main", agent)
-				return err
-			})
-			return reason
-		}
-		for range 2 {
-			if reason := reserve("child", "one"); reason != "" {
-				t.Fatalf("The first agent of the child run got no place: %s", reason)
-			}
-		}
-		if reason := reserve("child", "two"); !strings.Contains(reason, "belongs to has 2 agents") {
-			t.Fatalf("The child run went past the limit of its parent: %q", reason)
-		}
-		authorize := func(agent string) error {
-			return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-				return workflow.Authorize(ctx, tx, &linkv1.CallToolRequest{AgentId: agent, Tool: &linkv1.CallToolRequest_ReturnResult{ReturnResult: &linkv1.ReturnResultRequest{}}})
-			})
-		}
-		if err := authorize("one"); err != nil {
-			t.Fatalf("The agent of the child run was refused: %v", err)
-		}
-		workflowtest.Exec(t, db, "UPDATE workflow_run_steps SET state = 'failed' WHERE attempt = 1")
-		workflowtest.Exec(t, db, `INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, agent_id, started_at)
-SELECT run_id, step_id, 2, 'working', 'parent', started_at FROM workflow_run_steps`)
-		if err := authorize("one"); err == nil {
-			t.Fatal("The agent of a run whose step went on kept its authority.")
-		}
-		// The parent's agent was on the first attempt, so its place is free.
-		if reason := reserve("child", "two"); reason != "" {
-			t.Fatalf("The place of the ended attempt was not given back: %s", reason)
-		}
 	})
 }
 

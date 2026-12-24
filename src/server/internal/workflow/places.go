@@ -22,6 +22,14 @@ func KindOf(w *webv1.Workflow, id string) webv1.AgentRole {
 	return kindOfWorker(place)
 }
 
+// kindOf is KindOf for a place of a run. A run that a step started has no lead of the project.
+func (r run) kindOf(id string) webv1.AgentRole {
+	if r.parentRun != "" {
+		return kindOfWorker(Place(r.workflow, id))
+	}
+	return KindOf(r.workflow, id)
+}
+
 // kindOfWorker is KindOf for an agent beside the project's lead. A later step, or another attempt, of
 // the first place starts such an agent.
 func kindOfWorker(place *webv1.WorkflowAgent) webv1.AgentRole {

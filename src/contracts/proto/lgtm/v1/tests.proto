@@ -114,6 +114,8 @@ message TestRun {
   TestRunFailure failure = 20;
   // The server's explanation of its proof that the selected tests can fail.
   string proof_status = 21;
+  // Which limit of the agent's workflow run holds back the next job, as a sentence. Empty without one.
+  string waits_for = 200;
 }
 
 // TestRunFailure is the fixed reason of an errored run.

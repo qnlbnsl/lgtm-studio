@@ -141,6 +141,7 @@ func TestStopFinishedLooksAgainOnBothDatabases(t *testing.T) {
 			mapStartStores(t, func(t *testing.T, db *store.Store) {
 				service := NewService(db, nil, machines.NewRegistry(), awayLink{}, nil, nil, t.Context())
 				service.Workflows = workflow.NewService(db)
+				workflowtest.OtherWork(t, db)
 				change := func(statements []string) {
 					t.Helper()
 					for _, statement := range statements {
@@ -163,9 +164,9 @@ VALUES ('%[1]s', 'project', '01930000-0000-7000-8000-000000000001', '%[1]s', 'cl
 VALUES ('project', 'repo', 'folder', '01930000-0000-7000-8000-000000000001', 'agent', 'Project', 'Goal', false, false)`,
 					fmt.Sprintf(agent, "agent", "idle", true, "lead", "NULL", "NULL"), fmt.Sprintf(agent, "other", "stopped", false, "builder", "'agent'", "'Do it.'"),
 					"INSERT INTO workflow_copies (sha256, body) VALUES ($1, $1)",
-					`INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at, ended_at)
-VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'),
-    ('next', 'project', 2, 'one', 'global', '', 1, $1, 'open', '2026-01-02T00:00:00Z', NULL)`,
+					`INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at, ended_at, root_run_id)
+VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', 'run'),
+    ('next', 'project', 2, 'one', 'global', '', 1, $1, 'open', '2026-01-02T00:00:00Z', NULL, 'next')`,
 					"INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) VALUES ('run', 'do', 1, 'done', '2026-01-01T00:00:00Z'), ('next', 'do', 1, 'working', '2026-01-02T00:00:00Z')",
 					fmt.Sprintf(assignment, "agent"), fmt.Sprintf(assignment, "other"),
 				})

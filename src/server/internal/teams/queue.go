@@ -132,7 +132,7 @@ func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Se
 func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Service) error {
 	var waiting []workflow.QueuedStart
 	var finished, revoked []string
-	if err := p.workflows.ReleaseAgents(ctx); err != nil {
+	if err := p.workflows.Release(ctx); err != nil {
 		return err
 	}
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -268,7 +268,7 @@ func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.S
 		if err != nil {
 			return "", "", err
 		}
-		started, err := service.StartWorker(ctx, tx, w.MachineID, agents.WorkerStart{LeadID: w.LeadID, Agent: w.Place, Step: step, Attempt: attempt,
+		started, err := service.StartWorker(ctx, tx, w.MachineID, agents.WorkerStart{LeadID: w.LeadID, Agent: w.Place, RunID: w.RunID, Step: step, Attempt: attempt,
 			Task: prepared.Message, ReviewedSubjectID: prepared.Subject, AssignmentLabel: prepared.Name, StartPoint: prepared.Branch, Queued: true})
 		return started.ID, started.Name, err
 	}

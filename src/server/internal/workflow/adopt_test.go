@@ -62,6 +62,7 @@ func TestAdoptCountsTheAgentsAtWork(t *testing.T) {
 		if err := db.Migrate(t.Context(), all); err != nil {
 			t.Fatal(err)
 		}
+		workflowtest.OtherWork(t, db)
 		workflowtest.Adopt(t, db)
 
 		room := func() (assigned, held int, reason string) {

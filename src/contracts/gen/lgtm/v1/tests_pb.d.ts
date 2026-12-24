@@ -264,6 +264,13 @@ export declare type TestRun = Message<"lgtm.v1.TestRun"> & {
    * @generated from field: string proof_status = 21;
    */
   proofStatus: string;
+
+  /**
+   * Which limit of the agent's workflow run holds back the next job, as a sentence. Empty without one.
+   *
+   * @generated from field: string waits_for = 200;
+   */
+  waitsFor: string;
 };
 
 /**

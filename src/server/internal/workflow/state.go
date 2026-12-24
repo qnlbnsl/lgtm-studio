@@ -68,13 +68,14 @@ func inputsOf(step *webv1.WorkflowStep, attempts map[string]attempt) (string, bo
 }
 
 // closed returns why nothing changes a run any more, or nil: the run ended, the owner revoked the
-// version of its workflow or archived the project, or the run above it went on without it.
+// version of its workflow or of one above it, or archived the project. A run whose parent went on without
+// it has ended.
 func (r run) closed(ctx context.Context, q Querier) error {
 	switch {
 	case r.state != "open":
 		return notAssigned("The run has ended.")
-	case r.revoked:
-		return notAssigned(revokedSentence("workflow", r.version, r.workflow.GetName()))
+	case r.revoked != "":
+		return notAssigned(r.revoked)
 	}
 	var archived bool
 	if err := q.QueryRow(ctx, "SELECT archived FROM projects WHERE id = $1", r.projectID).Scan(&archived); err != nil {
@@ -83,7 +84,7 @@ func (r run) closed(ctx context.Context, q Querier) error {
 	if archived {
 		return notAssigned("The project is archived.")
 	}
-	return checkParents(ctx, q, r)
+	return nil
 }
 
 // event is what wants to change a step of a run: the result or the decision of its agent, the
@@ -135,14 +136,30 @@ func accept(ctx context.Context, tx *store.Tx, e event) (run, *webv1.WorkflowSte
 
 // beginsAgain returns why the owner cannot begin a step again, or nil. The website offers the action
 // exactly when this returns nil, and retryStep does it only then.
-func (r run) beginsAgain(ctx context.Context, q Querier, step *webv1.WorkflowStep, now attempt) error {
-	if now.state != "blocked" && !now.deserted() {
+func (r run) beginsAgain(ctx context.Context, q RowsQuerier, step *webv1.WorkflowStep, now attempt) error {
+	still := now.state == "blocked" || now.deserted()
+	if !still && now.state == "working" && step.GetWorkflow() != "" {
+		c, found, err := childAt(ctx, q, r.id, step.GetId(), now.number)
+		if err != nil {
+			return err
+		}
+		if found {
+			if still, err = standsStill(ctx, q, c); err != nil {
+				return err
+			}
+		}
+	}
+	if !still {
 		return refuse(connect.CodeAborted, "The step does not stand still.")
 	}
 	if err := r.closed(ctx, q); err != nil {
 		return err
 	}
-	if step.GetAgent() == "" {
+	switch {
+	case step.GetWorkflow() != "":
+		_, err := childOf(ctx, q, r, step)
+		return err
+	case step.GetAgent() == "":
 		return nil
 	}
 	return r.placeStarts(ctx, q, step.GetAgent())
@@ -167,7 +184,7 @@ FROM workflow_run_agents p WHERE p.run_id = $1 AND p.place = $2`, r.id, place).S
 	if err != nil {
 		return err
 	}
-	return notAssigned(revokedSentence("agent", uint32(version), p.GetName()))
+	return notAssigned(revokedSentence("agent", strconv.Itoa(int(version)), p.GetName(), r.parentRun != ""))
 }
 
 // lockedAssignment reads the assignment of an agent under the lock of its run, so what it says holds
@@ -239,5 +256,5 @@ const reportTool = "submit_session_report"
 
 // ended reports whether the agent only closes its session: its step or its run is over.
 func (a *Assignment) ended() bool {
-	return a != nil && a.RunID != "" && a.revoked == "" && (a.run.state != "open" || a.step.over || a.over != nil)
+	return a != nil && a.RunID != "" && a.revoked == "" && (a.run.state != "open" || a.step.over)
 }

@@ -125,11 +125,30 @@ func assign(t testing.TB, db *store.Store, agentID, fallback string) {
 				return err
 			}
 		}
-		_, err := service.Assign(ctx, tx, project, agentID, strings.ReplaceAll(role, "_", "-"), "", 0)
+		run, err := RunOf(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		_, err = service.Assign(ctx, tx, run, agentID, strings.ReplaceAll(role, "_", "-"), "", 0)
 		return err
 	}); err != nil {
 		t.Fatalf("The agent %s got no assignment: %v", agentID, err)
 	}
+}
+
+// RunOf returns the newest run of a project that no step started.
+func RunOf(ctx context.Context, q workflow.Querier, projectID string) (id string, err error) {
+	err = q.QueryRow(ctx, "SELECT id FROM workflow_runs WHERE project_id = $1 AND parent_run_id IS NULL ORDER BY started_at DESC, id DESC LIMIT 1", projectID).Scan(&id)
+	return id, err
+}
+
+// OtherWork makes empty tables for the test runs, the test jobs and the action runs of a test without those
+// parts. A limit counts them by their state there.
+func OtherWork(t testing.TB, db *store.Store) {
+	t.Helper()
+	Exec(t, db, "CREATE TABLE test_runs (id text PRIMARY KEY, finished_at timestamptz)")
+	Exec(t, db, "CREATE TABLE test_jobs (id text PRIMARY KEY, state text NOT NULL, stop_requested boolean NOT NULL DEFAULT false, stop_sent boolean NOT NULL DEFAULT false)")
+	Exec(t, db, "CREATE TABLE action_runs (id text PRIMARY KEY, state smallint NOT NULL)")
 }
 
 // RoleTexts makes the empty table of the owner's role texts, for a test without the Roles part.

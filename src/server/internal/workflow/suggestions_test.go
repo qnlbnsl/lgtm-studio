@@ -158,7 +158,11 @@ func (f *suggestionsFixture) agent(id, project, place string) string {
 	workflowtest.Exec(f.t, f.db, "INSERT INTO agents (id, name, holds_folder) VALUES ($1, $2, true)", id, "Agent "+id)
 	var prompt string
 	f.write(func(ctx context.Context, tx *store.Tx) error {
-		a, err := f.service.Assign(ctx, tx, project, id, place, "", 0)
+		run, err := workflowtest.RunOf(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		a, err := f.service.Assign(ctx, tx, run, id, place, "", 0)
 		if err == nil {
 			prompt = a.Profile.GetPrompt()
 		}

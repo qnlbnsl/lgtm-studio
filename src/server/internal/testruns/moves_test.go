@@ -525,13 +525,13 @@ func TestDispatchRechecksTheSelectedRunner(t *testing.T) {
 	}
 	f.commands.offline[runner] = true
 	for _, machine := range []string{runner, wrongOS, f.agentMachine} {
-		sent, err := f.part.sendJob(t.Context(), job, definition.Suites[0], machine)
+		sent, _, err := f.part.sendJob(t.Context(), job, definition.Suites[0], machine)
 		if err != nil || sent || len(f.commands.take(machine)) != 0 {
 			t.Fatalf("Dispatch to an ineligible machine got sent=%t, err=%v.", sent, err)
 		}
 	}
 	delete(f.commands.offline, runner)
-	if sent, err := f.part.sendJob(t.Context(), job, definition.Suites[0], runner); err != nil || !sent {
+	if sent, _, err := f.part.sendJob(t.Context(), job, definition.Suites[0], runner); err != nil || !sent {
 		t.Fatalf("Dispatch after reconnect got sent=%t, err=%v.", sent, err)
 	}
 }

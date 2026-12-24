@@ -589,7 +589,8 @@ export declare type ActionRun = Message<"lgtm.v1.ActionRun"> & {
   state: RunState;
 
   /**
-   * A fixed sentence about the end. Empty before the end.
+   * A fixed sentence about the end, or before the end the limit of the agent's workflow run that holds the
+   * run back. Empty otherwise.
    *
    * @generated from field: string reason = 9;
    */

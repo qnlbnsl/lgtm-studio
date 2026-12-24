@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -87,10 +88,13 @@ func (s *Service) decideAsOwner(ctx context.Context, tx *store.Tx, req *webv1.De
 	return s.decide(ctx, tx, r, step, attempts, req.GetApproved(), reason)
 }
 
+// endAttempt ends an attempt of a step, and with it the run that the attempt started.
 func (s *Service) endAttempt(ctx context.Context, tx *store.Tx, runID, stepID string, number int, state, result string) error {
-	_, err := tx.Exec(ctx, `UPDATE workflow_run_steps SET state = $4, result = $5, ended_at = $6 WHERE run_id = $1 AND step_id = $2 AND attempt = $3`,
-		runID, stepID, number, state, result, s.now())
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE workflow_run_steps SET state = $4, result = $5, ended_at = $6 WHERE run_id = $1 AND step_id = $2 AND attempt = $3`,
+		runID, stepID, number, state, result, s.now()); err != nil {
+		return err
+	}
+	return s.endBelow(ctx, tx, runID, stepID, "The step above went on without this run.", false)
 }
 
 // decide ends a step that decides. After a refusal the refused steps are done again with the reason,
@@ -110,7 +114,7 @@ func (s *Service) decide(ctx context.Context, tx *store.Tx, r run, step *webv1.W
 	for _, id := range step.GetAfter() {
 		before := Step(r.workflow, id)
 		if attempts[id].number >= limitOr(before.GetMaxAttempts(), DefaultStepAttempts) {
-			return s.endRun(ctx, tx, r, "stopped")
+			return s.endRun(ctx, tx, r, "stopped", "The step "+step.GetName()+" refused the last attempt of the step "+before.GetName()+": "+reason)
 		}
 	}
 	refused := step.GetAfter()
@@ -140,21 +144,6 @@ func (s *Service) decide(ctx context.Context, tx *store.Tx, r run, step *webv1.W
 	return s.advance(ctx, tx, r)
 }
 
-func (s *Service) endRun(ctx context.Context, tx *store.Tx, r run, state string) error {
-	at := s.now()
-	if _, err := tx.Exec(ctx, "UPDATE workflow_runs SET state = $2, ended_at = $3 WHERE id = $1 AND state = 'open'", r.id, state, at); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, "UPDATE workflow_queued_starts SET state = 'cancelled', ended_at = $2, reason = 'The run ended.' WHERE run_id = $1 AND state = 'waiting'", r.id, at); err != nil {
-		return err
-	}
-	// What was not finished counts for nothing now. A blocked step keeps the reason for the owner.
-	if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'void', ended_at = $2 WHERE run_id = $1 AND state IN ('queued', 'working', 'decision')", r.id, at); err != nil {
-		return err
-	}
-	return record(tx, r.projectID)
-}
-
 // retryStep begins a step again that stands still. The new attempt is a new one, so a late result of
 // the ended agent changes nothing.
 func (s *Service) retryStep(ctx context.Context, tx *store.Tx, req *webv1.RetryStepRequest) error {
@@ -172,7 +161,8 @@ func (s *Service) retryStep(ctx context.Context, tx *store.Tx, req *webv1.RetryS
 	return s.advance(ctx, tx, r)
 }
 
-// advance begins every step whose earlier steps are done, and finishes the run after its last one.
+// advance begins every step whose earlier steps are done, and finishes the run after its last one. A step
+// that starts a workflow works without an agent, so it holds no place while its run goes on.
 // The next step is stored in the same write as the result before it.
 func (s *Service) advance(ctx context.Context, tx *store.Tx, r run) error {
 	attempts, err := readAttempts(ctx, tx, r.id)
@@ -189,7 +179,10 @@ func (s *Service) advance(ctx context.Context, tx *store.Tx, r run) error {
 		}
 		next := now.number + 1
 		state := "queued"
-		if step.GetAgent() == "" {
+		switch {
+		case step.GetWorkflow() != "":
+			state = "working"
+		case step.GetAgent() == "":
 			state = "decision"
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, inputs, started_at) VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -197,6 +190,18 @@ func (s *Service) advance(ctx context.Context, tx *store.Tx, r run) error {
 			return err
 		}
 		if state == "decision" {
+			continue
+		}
+		if step.GetWorkflow() != "" {
+			var refusal *Refusal
+			if err := s.startChild(ctx, tx, r, step, next); errors.As(err, &refusal) {
+				if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'blocked', result = $4 WHERE run_id = $1 AND step_id = $2 AND attempt = $3",
+					r.id, step.GetId(), next, refusal.Sentence); err != nil {
+					return err
+				}
+			} else if err != nil {
+				return err
+			}
 			continue
 		}
 		var machineID, leadID string
@@ -209,34 +214,52 @@ func (s *Service) advance(ctx context.Context, tx *store.Tx, r run) error {
 		}
 	}
 	if finished {
-		return s.endRun(ctx, tx, r, "finished")
+		return s.endRun(ctx, tx, r, "finished", "")
 	}
 	return record(tx, r.projectID)
 }
 
 // stepMessage is the first message of a step's agent: the goal, the instructions, the results that
-// the step builds on, and the reason of the last refusal.
+// the step builds on, and the reason of the last refusal. In a run that a step started it also has what
+// that step asks for.
 func stepMessage(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (string, error) {
 	var goal string
 	if err := q.QueryRow(ctx, "SELECT goal FROM projects WHERE id = $1", r.projectID).Scan(&goal); err != nil {
 		return "", err
 	}
-	attempts, err := readAttempts(ctx, q, r.id)
-	if err != nil {
-		return "", err
-	}
-	branches, err := stepBranches(ctx, q, r.id)
+	above, err := asked(ctx, q, r, len(step.GetAfter()) == 0)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(stepHeading(step)))
+	b.WriteString("\n\nThe goal of the project:\n" + goal + above)
+	if err := writeInputs(ctx, q, &b, r, step); err != nil {
+		return "", err
+	}
+	text := b.String()
+	if len(text) > maxStepMessageBytes {
+		const cut = "\n\n[Studio cut the end of this message, because it is longer than 32,768 bytes.]"
+		text = cutText(text, maxStepMessageBytes-len(cut)) + cut
+	}
+	return text, nil
+}
+
+// writeInputs adds the reason of the last refusal of a step, and the results that the step builds on.
+func writeInputs(ctx context.Context, q RowsQuerier, b *strings.Builder, r run, step *webv1.WorkflowStep) error {
+	attempts, err := readAttempts(ctx, q, r.id)
+	if err != nil {
+		return err
+	}
+	branches, err := stepBranches(ctx, q, r)
+	if err != nil {
+		return err
+	}
 	for _, other := range r.workflow.GetSteps() {
 		if slices.Contains(other.GetAfter(), step.GetId()) && other.GetDecision() && attempts[other.GetId()].state == "failed" {
 			b.WriteString("\n\nThe step " + other.GetName() + " refused the last result: " + attempts[other.GetId()].result)
 		}
 	}
-	b.WriteString("\n\nThe goal of the project:\n" + goal)
 	for _, id := range step.GetAfter() {
 		before := Step(r.workflow, id)
 		if !givesResult(r.workflow, before, step) {
@@ -249,16 +272,12 @@ func stepMessage(ctx context.Context, q RowsQuerier, r run, step *webv1.Workflow
 		}
 		b.WriteString(":\n" + attempts[id].result)
 	}
-	text := b.String()
-	if len(text) > maxStepMessageBytes {
-		const cut = "\n\n[Studio cut the end of this message, because it is longer than 32,768 bytes.]"
-		text = cutText(text, maxStepMessageBytes-len(cut)) + cut
-	}
-	return text, nil
+	return nil
 }
 
 // givesResult reports whether the agent of a step may read the result of an earlier one. Everybody may
-// read what the owner decided.
+// read what the owner decided and what a started workflow returned. A step that starts a workflow gives it
+// the results of the steps that it follows.
 func givesResult(w *webv1.Workflow, before, step *webv1.WorkflowStep) bool {
-	return before.GetAgent() == "" || readsResults(Place(w, step.GetAgent()), before.GetAgent())
+	return before.GetAgent() == "" || step.GetWorkflow() != "" || readsResults(Place(w, step.GetAgent()), before.GetAgent())
 }

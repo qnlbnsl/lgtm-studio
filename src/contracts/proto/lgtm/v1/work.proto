@@ -899,6 +899,14 @@ message Workflow {
   // The most agents that a run has at one time, over every delegation. Zero uses the server's
   // default. It is apart from the capacity of a machine.
   uint32 agent_limit = 103;
+  // The most test runs that the agents of a run have at one time. Zero sets no limit. This limit and the
+  // two below hold over the run and every run that its steps started.
+  uint32 test_limit = 200;
+  // The most action runs that the agents of a run have at one time. Zero sets no limit.
+  uint32 action_limit = 201;
+  // The most jobs that the agents of a run have at one time on other machines than their own. Zero sets
+  // no limit.
+  uint32 runner_request_limit = 202;
 }
 
 // WorkflowAgent is one place of a workflow: a profile and its authority in this workflow.
@@ -970,7 +978,8 @@ message WorkflowStep {
   string id = 1;
   // The step's name.
   string name = 2;
-  // The place whose agent does the step. Empty for a step that the owner decides.
+  // The place whose agent does the step. Empty for a step that the owner decides, and for a step that
+  // starts a workflow.
   string agent = 3;
   // What the agent does in this step, at most 11 kibibytes.
   string instructions = 4;
@@ -983,6 +992,10 @@ message WorkflowStep {
   bool decision = 7;
   // The most attempts of the step. Zero means three.
   uint32 max_attempts = 8;
+  // The identifier of the workflow that the step starts. It is found in the order repository, global,
+  // shipped when the step begins. Its run works for the same project, and its result is the result of
+  // the step. Empty for a step of an agent or of the owner.
+  string workflow = 200;
 }
 
 // WorkflowPhase is one phase of a workflow.

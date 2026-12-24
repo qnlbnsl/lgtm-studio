@@ -198,7 +198,8 @@ message ActionRun {
   string branch = 7;
   // The run's state.
   RunState state = 8;
-  // A fixed sentence about the end. Empty before the end.
+  // A fixed sentence about the end, or before the end the limit of the agent's workflow run that holds the
+  // run back. Empty otherwise.
   string reason = 9;
   // When the run was made.
   google.protobuf.Timestamp created_at = 10;

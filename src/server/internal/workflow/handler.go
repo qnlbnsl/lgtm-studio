@@ -91,7 +91,7 @@ FROM workflow_run_agents a JOIN workflow_runs r ON r.id = a.run_id WHERE r.state
 			}
 			version := shippedVersion(e.SHA256[:])
 			response.Entries = append(response.Entries, &webv1.DefinitionEntry{Ref: proto.CloneOf(e.Ref), Name: e.Workflow.GetName(),
-				Current: version, Runs: runs[definitionKey{"workflow", "shipped", "", e.Workflow.GetId()}]})
+				Current: version, Runs: runs[definitionKey{"workflow", "shipped", "", e.Workflow.GetId()}], CanBeStarted: startable(e.Workflow.GetId(), e.Workflow, nil) == ""})
 		}
 		read, err := readCommits(ctx, tx, req.Msg.GetRepositoryId())
 		if err != nil {
@@ -123,6 +123,10 @@ ORDER BY kind, scope, repository_id, id, version DESC`, req.Msg.GetRepositoryId(
 				waiting[last] = d
 			case d.state == stateApproved && last.Current == nil:
 				last.Current = d.wire()
+				if d.kind == "workflow" {
+					w, err := Parse(d.body)
+					last.CanBeStarted = err == nil && startable(d.id, w, nil) == ""
+				}
 			}
 		}
 		if err := kept.Err(); err != nil {
@@ -227,6 +231,8 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 	var working map[string]int
 	var waiting *webv1.DefinitionVersion
 	var active []byte
+	var chosen *stored
+	var starts []*webv1.DefinitionVersionRef
 	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
 		if working, err = workingUnder(ctx, tx, k); err != nil {
@@ -237,6 +243,23 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 		}
 		if response.Base, _, response.BaseSha256, err = saveBase(ctx, tx, k, versions); err != nil {
 			return err
+		}
+		for i, d := range versions {
+			if req.Msg.Version != nil && d.version == req.Msg.GetVersion() || req.Msg.Version == nil && chosen == nil && d.state == stateApproved {
+				chosen = &versions[i]
+			}
+		}
+		if chosen == nil && req.Msg.Version == nil && len(versions) > 0 {
+			chosen = &versions[0]
+		}
+		if chosen != nil && k.kind == "workflow" {
+			t, err := change{versions: []stored{*chosen}}.tree()
+			if err != nil {
+				return err
+			}
+			if starts, err = t.starts(ctx, tx, k.id); err != nil {
+				return err
+			}
 		}
 		d := edited(versions)
 		if d == nil || d.state != stateProposed {
@@ -260,22 +283,18 @@ func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv
 		}
 		return d.wire()
 	}
-	var chosen *stored
-	for i, d := range versions {
+	for _, d := range versions {
 		wire := wireOf(d)
 		wire.RunningAgents = uint32(working[strconv.FormatUint(uint64(d.version), 10)])
 		response.Versions = append(response.Versions, wire)
-		if req.Msg.Version != nil && d.version == req.Msg.GetVersion() || req.Msg.Version == nil && chosen == nil && d.state == stateApproved {
-			chosen = &versions[i]
-		}
-	}
-	if chosen == nil && req.Msg.Version == nil && len(versions) > 0 {
-		chosen = &versions[0]
 	}
 	if chosen == nil {
 		return nil, refuse(connect.CodeNotFound, sentenceNotFound)
 	}
 	response.Version = wireOf(*chosen)
+	if len(response.Version.GetStarts()) == 0 {
+		response.Version.Starts = starts
+	}
 	if k.kind == "agent" {
 		p, err := parseProfile(chosen.body)
 		if err != nil {
@@ -404,8 +423,18 @@ func (w *Workflows) CheckDefinition(ctx context.Context, req *connect.Request[we
 					profiles[place.GetId()] = p.profile
 				}
 			}
-			response.Diagnostics = Diagnose(wf, profiles, nil)
-			return nil
+			t := treeOver(k, wf)
+			problem, err := t.problem(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if problem != "" {
+				response.Problems = append(response.Problems, problem)
+				return nil
+			}
+			below, err := t.diagnose(ctx, tx, wf, profiles, nil, nil, nil)
+			response.Diagnostics = append(Diagnose(wf, profiles, nil), below...)
+			return err
 		}); err != nil {
 			return nil, err
 		}
@@ -492,6 +521,11 @@ func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[web
 			return err
 		}
 		saved = next
+		if problem, err := treeOver(k, wf).problem(ctx, tx); err != nil {
+			return err
+		} else if problem != "" {
+			return refuse(connect.CodeInvalidArgument, problem)
+		}
 		d := stored{definitionKey: k, version: next, name: name, body: body, sum: sum[:], state: stateApproved, saveID: saveID, files: files, savedAt: w.service.now()}
 		if caused {
 			return w.service.saveChange(ctx, tx, k, req.Msg, d, versions)
@@ -816,6 +850,17 @@ func decideProposed(ctx context.Context, tx *store.Tx, k definitionKey, version 
 	if approves && len(all.blockers) > 0 {
 		return refuse(connect.CodeFailedPrecondition, blockedSentence(all.blockers))
 	}
+	if approves {
+		t, err := all.tree()
+		if err != nil {
+			return err
+		}
+		if problem, err := t.problem(ctx, tx); err != nil {
+			return err
+		} else if problem != "" {
+			return refuse(connect.CodeFailedPrecondition, problem)
+		}
+	}
 	now := &webv1.DefinitionVersion{}
 	if err := all.show(ctx, tx, now); err != nil {
 		return err
@@ -1036,7 +1081,7 @@ func choosable(ctx context.Context, q Querier, repositoryID, id string) error {
 	if err != nil {
 		return err
 	}
-	if !found || id == RepositoryImport || id == repositoryAgent {
+	if !found || onlyStudio(id) {
 		return errNoWorkflow
 	}
 	return nil
@@ -1067,7 +1112,7 @@ FROM projects WHERE id = $1 FOR UPDATE`, projectID).Scan(&repositoryID, &leadID,
 		return err
 	}
 	if found && r.state == "open" {
-		if err := s.endRun(ctx, tx, r, "stopped"); err != nil {
+		if err := s.endRun(ctx, tx, r, "stopped", "The owner chose another workflow."); err != nil {
 			return err
 		}
 	}

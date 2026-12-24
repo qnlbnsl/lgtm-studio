@@ -1,0 +1,309 @@
+package linktest
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+// stepAt returns a step of a run or of a run below it: the names lead from the top run down.
+func stepAt(run *webv1.WorkflowRun, names ...string) *webv1.WorkflowRunStep {
+	step := runStep(run, names[0])
+	for _, name := range names[1:] {
+		step = runStep(step.GetRun(), name)
+	}
+	return step
+}
+
+func stepIsAt(state webv1.WorkflowStepState, names ...string) func(*webv1.WorkflowRun) bool {
+	return func(run *webv1.WorkflowRun) bool { return stepAt(run, names...).GetState() == state }
+}
+
+func startsWorkflow(id, name, workflowID string, after ...string) *webv1.WorkflowStep {
+	return &webv1.WorkflowStep{Id: id, Name: name, Workflow: workflowID, Instructions: "Hand it over.", After: after}
+}
+
+func agentStep(id, name, agent string, after ...string) *webv1.WorkflowStep {
+	return &webv1.WorkflowStep{Id: id, Name: name, Agent: agent, Instructions: "Do " + name + ".", After: after}
+}
+
+// saveNested saves the workflow "outer", whose step "make" starts the workflow "inner".
+func (f *workflowsFixture) saveNested(t *testing.T, outer, inner []*webv1.WorkflowStep, more ...*webv1.WorkflowAgent) {
+	t.Helper()
+	f.saveProfile(t, 0, starterProfile("starter", "Do your step."))
+	reads := func(a *webv1.WorkflowAgent) { a.ResultsFrom = []string{"main"} }
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "inner", Name: "Inner", Steps: inner, Agents: append([]*webv1.WorkflowAgent{ownPlace("main", "starter", reads)}, more...)})
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "outer", Name: "Outer", Steps: outer, Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", reads)}})
+}
+
+// The machine runs one agent, and the tree has three levels of steps that need one. The step that starts
+// the workflow holds no place, so the tree finishes, also when the server restarts in the middle. Each step
+// finds the committed work of the one before it across the workflows. A place in the folder of the lead
+// shares the checkout of the first agent of its own workflow, with the draft that it did not commit.
+func TestNestedWorkflowOnAMachineWithOnePlace(t *testing.T) {
+	t.Parallel()
+	for name, childFirst := range map[string]bool{"a later step starts it": false, "the first step starts it": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkflowsFixture(t)
+			f.limitAgents(t, 1)
+			outer := []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft"), agentStep("end", "End", "main", "make")}
+			order := [][]string{{"draft"}, {"make", "build"}, {"make", "polish"}, {"end"}}
+			if childFirst {
+				outer = []*webv1.WorkflowStep{startsWorkflow("make", "Make", "inner"), agentStep("end", "End", "main", "make")}
+				order = order[1:]
+			}
+			f.saveNested(t, outer, []*webv1.WorkflowStep{agentStep("build", "Build", "main"), agentStep("polish", "Polish", "beside", "build")},
+				ownPlace("beside", "starter", func(a *webv1.WorkflowAgent) {
+					a.Folder, a.ResultsFrom = webv1.AgentFolder_AGENT_FOLDER_LEAD, []string{"main"}
+				}))
+			turn := func(result string) []sprintSevenAction {
+				return []sprintSevenAction{{Where: "where"}, sevenWait("go"), returnResult("result", result), sevenText("Finished")}
+			}
+			f.stepTurns(map[string][]sprintSevenAction{"Draft": turn("The draft."), "Build": turn("The build."), "Polish": turn("The polish."), "End": turn("The end.")})
+			project := f.create(t, "outer", "Write a note", true)
+			var before, folder string
+			for i, step := range order {
+				run := f.waitRun(t, project.GetProjectId(), "the step "+strings.Join(step, " "), stepIsAt(stepWorking, step...))
+				start, command := f.startAgentOf(t, stepAt(run, step...).GetAgentId())
+				last := step[len(step)-1]
+				if i == 0 && stepAt(run, step...).GetAgentId() != project.GetLeadAgentId() {
+					t.Fatal("The project's lead does not do the first step.")
+				}
+				if want := map[string]string{"polish": "The build.", "end": "The polish."}[last]; !strings.Contains(command.GetGoal(), want) {
+					t.Errorf("The step %s does not hear %q: %s", last, want, command.GetGoal())
+				}
+				previous := folder
+				folder = f.where(t, start, "where").Folder
+				if before != "" {
+					if text := fileText(filepath.Join(folder, before+".txt")); text != before {
+						t.Fatalf("The step %s finds the committed work of the step %s %s.", last, before, text)
+					}
+				}
+				if shares := folder == previous; shares != (last == "polish") {
+					t.Fatalf("The step %s shares the folder of the step before it: %t.", last, shares)
+				}
+				if last == "polish" && fileText(filepath.Join(folder, "unsaved.txt")) != "build" {
+					t.Error("The agent beside the first one does not see its draft.")
+				}
+				if err := os.WriteFile(filepath.Join(folder, last+".txt"), []byte(last), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				workflowGit(t, folder, "add", last+".txt")
+				workflowGit(t, folder, "commit", "--quiet", "-m", "Do the step "+last)
+				if last == "build" {
+					if err := os.WriteFile(filepath.Join(folder, "unsaved.txt"), []byte("build"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					f.server.Restart(t)
+					f.leg = f.nextWelcomed(t, "the stream after the restart of the server")
+				}
+				f.release(t, start, "go")
+				before = last
+			}
+			run := f.waitRun(t, project.GetProjectId(), "the end of the tree", func(run *webv1.WorkflowRun) bool { return run.GetState() == runFinished })
+			if result := stepAt(run, "make").GetResult(); result != "The polish." {
+				t.Errorf("The step above has the result %q.", result)
+			}
+			if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_runs"); n != 2 {
+				t.Errorf("The tree has %d runs, want one for each workflow.", n)
+			}
+			if n := scalar[int](t, f.db, "SELECT count(*) FROM agents"); n != len(order) {
+				t.Errorf("The tree had %d agents, want one for each step.", n)
+			}
+		})
+	}
+}
+
+// The owner revokes the workflow above while the machine of the agent below is away. The page counts that
+// agent before. The waiting start below is cancelled at once. The machine hears the stop when it connects,
+// the agent's calls are refused, its process ends, and its uncommitted file stays.
+func TestNestedRevocationWithTheMachineAway(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.limitAgents(t, 1)
+	f.saveNested(t, []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft")},
+		[]*webv1.WorkflowStep{agentStep("build", "Build", "main"), agentStep("left", "Left", "main", "build"), agentStep("right", "Right", "main", "build")})
+	hold := []sprintSevenAction{{Where: "where"}, sevenWait("go"), returnResult("result", "Too late."), sevenWait("end")}
+	f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {returnResult("result", "Done."), sevenText("Finished")}, "Left": hold, "Right": hold})
+	project := f.create(t, "outer", "Write a note", true)
+	at := func(run *webv1.WorkflowRun) (working, queued string) {
+		for _, step := range []string{"left", "right"} {
+			switch stepAt(run, "make", step).GetState() {
+			case stepWorking:
+				working = step
+			case webv1.WorkflowStepState_WORKFLOW_STEP_STATE_QUEUED:
+				queued = step
+			}
+		}
+		return working, queued
+	}
+	run := f.waitRun(t, project.GetProjectId(), "one of the two steps to work while the other one waits", func(run *webv1.WorkflowRun) bool {
+		working, queued := at(run)
+		return working != "" && queued != ""
+	})
+	working, _ := at(run)
+	agent := stepAt(run, "make", working).GetAgentId()
+	start, _ := f.startAgentOf(t, agent)
+	folder := f.where(t, start, "where").Folder
+	if err := os.WriteFile(filepath.Join(folder, "unsaved.txt"), []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref := globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, "outer")
+	shown, err := f.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := shown.Msg.GetVersions()[0].GetRunningAgents(); n < 1 {
+		t.Errorf("The page counts %d agents that a revocation stops.", n)
+	}
+	waitFor(t, sprintSixWait, "the run of the agent below", func() bool {
+		return scalar[bool](t, f.db, "SELECT run_id IS NOT NULL FROM agents WHERE id = $1", agent)
+	})
+	late := &linkv1.CallToolRequest{StartId: start, RunId: scalar[string](t, f.db, "SELECT run_id FROM agents WHERE id = $1", agent),
+		Tool: &linkv1.CallToolRequest_ReturnResult{ReturnResult: &linkv1.ReturnResultRequest{Result: "Too late."}}}
+
+	f.cut(t)
+	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
+	f.decide(t, ref, 1, webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE)
+	run = f.runOf(t, project.GetProjectId())
+	if make := stepAt(run, "make"); make.GetState() != stepBlocked || !strings.Contains(make.GetWaitsFor(), "revoked version 1 of the workflow Outer") || make.GetResolver() != "the owner" {
+		t.Errorf("The step above says %q to %q.", make.GetWaitsFor(), make.GetResolver())
+	}
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_queued_starts WHERE state = 'waiting'"); n != 0 {
+		t.Errorf("%d starts still wait.", n)
+	}
+	waitFor(t, sprintSixWait, "the stored stop of the agent below", func() bool { return f.stopIntents(t, agent) == 1 })
+	f.reopen(t)
+	if refusal := f.forge(t, agent, late); !strings.Contains(refusal.GetSentence(), "revoked version 1 of the workflow Outer") {
+		t.Errorf("A call of the agent below was answered with %v.", refusal)
+	}
+	f.log.wait(t, sprintSixWait, "the agent below to stop", agent, func(a *webv1.Agent) bool { return a.GetState() == webv1.AgentState_AGENT_STATE_STOPPED })
+	if text := fileText(filepath.Join(folder, "unsaved.txt")); text != "kept" {
+		t.Fatalf("The checkout of the stopped agent lost its work: %s", text)
+	}
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM agents"); n != 3 {
+		t.Errorf("The project has %d agents. A step began after the revocation.", n)
+	}
+}
+
+// The owner chooses another workflow for the project, refuses the step before, or archives and deletes the
+// project. The run below ends each time, its agent stops, and a file that it did not commit stays.
+func TestNestedRunEndsWithTheStepAbove(t *testing.T) {
+	t.Parallel()
+	for _, cause := range []string{"another workflow", "another attempt", "delete"} {
+		t.Run(cause, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkflowsFixture(t)
+			f.saveNested(t, []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft"), ownerStep("accept", "Accept", "draft")},
+				[]*webv1.WorkflowStep{agentStep("build", "Build", "main"), agentStep("polish", "Polish", "main", "build")})
+			f.saveWorkflow(t, 0, &webv1.Workflow{Id: "one", Name: "One", Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}})
+			f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {{Where: "where"}, sevenWait("end")}})
+			project := f.create(t, "outer", "Write a note", true)
+			run := f.waitRun(t, project.GetProjectId(), "the step below", stepIsAt(stepWorking, "make", "build"))
+			agent := stepAt(run, "make", "build").GetAgentId()
+			start, _ := f.startAgentOf(t, agent)
+			folder := f.where(t, start, "where").Folder
+			if err := os.WriteFile(filepath.Join(folder, "unsaved.txt"), []byte("kept"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if cause != "another attempt" {
+				// Studio asks for a project without working agents. The run below still stands open.
+				for _, id := range []string{agent, project.GetLeadAgentId()} {
+					if _, err := f.agents.StopAgent(t.Context(), s1RepoKeyed(&webv1.StopAgentRequest{AgentId: id})); err != nil {
+						t.Fatal(err)
+					}
+					f.waitStopped(t, id)
+				}
+				f.waitRun(t, project.GetProjectId(), "the step below to stand still", stepIsAt(stepBlocked, "make", "build"))
+			}
+			switch cause {
+			case "another workflow":
+				if _, err := f.flows.ChooseWorkflow(t.Context(), partThreeBKeyed(&webv1.ChooseWorkflowRequest{Subject: &webv1.ChooseWorkflowRequest_ProjectId{ProjectId: project.GetProjectId()}, WorkflowId: "one"})); err != nil {
+					t.Fatal(err)
+				}
+			case "another attempt":
+				// The refusal of the draft makes the step that built on it void.
+				if err := f.decideStep(t, run, "accept", 1, false); err != nil {
+					t.Fatal(err)
+				}
+				f.waitRun(t, project.GetProjectId(), "the second attempt", func(run *webv1.WorkflowRun) bool {
+					return stepAt(run, "make").GetAttempt() == 2 && stepAt(run, "make", "build").GetState() == stepWorking && stepAt(run, "make", "build").GetAgentId() != agent
+				})
+			case "delete":
+				if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: project.GetProjectId()})); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.projects.DeleteProject(t.Context(), partThreeBKeyed(&webv1.DeleteProjectRequest{ProjectId: project.GetProjectId()})); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.waitStopped(t, agent)
+			if text := fileText(filepath.Join(folder, "unsaved.txt")); text != "kept" {
+				t.Fatalf("The checkout of the stopped agent lost its work: %s", text)
+			}
+			if cause == "delete" {
+				// A deleted project counts as ended. The server gives back only a checkout without open work.
+				f.waitFoldersBack(t)
+				time.Sleep(twoPasses)
+				if text := fileText(filepath.Join(folder, "unsaved.txt")); text != "kept" {
+					t.Errorf("The deleted project lost uncommitted work: %s", text)
+				}
+				return
+			}
+			if state := scalar[string](t, f.db, "SELECT r.state FROM workflow_assignments a JOIN workflow_runs r ON r.id = a.run_id WHERE a.agent_id = $1", agent); state != "stopped" {
+				t.Errorf("The run below is %s.", state)
+			}
+		})
+	}
+}
+
+func (f *workflowsFixture) waitStopped(t *testing.T, agent string) {
+	t.Helper()
+	waitFor(t, sprintSixWait, "the agent to stop", func() bool {
+		return scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1", agent) == "stopped"
+	})
+}
+
+// Two started workflows need the last place of the run above them, on a machine with room for both. One
+// waits and names the limit. It begins when the other one is done, and each step ran once.
+func TestNestedWorkflowsShareTheLastPlace(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.saveNested(t, []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("left", "Left", "inner", "draft"), startsWorkflow("right", "Right", "inner", "draft")},
+		[]*webv1.WorkflowStep{agentStep("build", "Build", "main")})
+	f.saveWorkflow(t, 1, &webv1.Workflow{Id: "outer", Name: "Outer", AgentLimit: 1, Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)},
+		Steps: []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("left", "Left", "inner", "draft"), startsWorkflow("right", "Right", "inner", "draft")}})
+	f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {sevenWait("go"), returnResult("result", "Built."), sevenText("Finished")}})
+	project := f.create(t, "outer", "Write a note", true)
+	state := func(run *webv1.WorkflowRun, side string) webv1.WorkflowStepState {
+		return stepAt(run, side, "build").GetState()
+	}
+	sides := []string{"left", "right"}
+	run := f.waitRun(t, project.GetProjectId(), "one workflow to wait for the other", func(run *webv1.WorkflowRun) bool {
+		return slices.ContainsFunc(sides, func(s string) bool { return state(run, s) == stepWorking }) &&
+			slices.ContainsFunc(sides, func(s string) bool {
+				return strings.Contains(stepAt(run, s, "build").GetWaitsFor(), "The run above this run has 1 agent, which is its limit.")
+			})
+	})
+	if state(run, sides[0]) != stepWorking {
+		slices.Reverse(sides)
+	}
+	for _, side := range sides {
+		run = f.waitRun(t, project.GetProjectId(), "the workflow "+side, stepIsAt(stepWorking, side, "build"))
+		start, _ := f.startAgentOf(t, stepAt(run, side, "build").GetAgentId())
+		f.release(t, start, "go")
+	}
+	f.waitRun(t, project.GetProjectId(), "the end of the tree", func(run *webv1.WorkflowRun) bool { return run.GetState() == runFinished })
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM agents"); n != 3 {
+		t.Errorf("The tree had %d agents, want 3.", n)
+	}
+}

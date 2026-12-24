@@ -12,25 +12,34 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// under joins an assignment w to the definition d whose version it works under: the version of its
-// profile, or the version of its run's workflow.
-const under = `workflow_assignments w JOIN agents a ON a.id = w.agent_id LEFT JOIN workflow_runs r ON r.id = w.run_id
+// under joins every agent that still works or holds its folder to each definition d whose version it works
+// under: the version of its profile, of its run's workflow, and of the workflow of every run above.
+const under = `(WITH RECURSIVE line (agent_id, run_id) AS (
+        SELECT a.id, w.run_id FROM agents a JOIN workflow_assignments w ON w.agent_id = a.id WHERE a.state NOT IN ('failed', 'stopped') OR a.holds_folder
+        UNION ALL SELECT line.agent_id, r.parent_run_id FROM line JOIN workflow_runs r ON r.id = line.run_id WHERE r.parent_run_id IS NOT NULL
+    ) SELECT agent_id, run_id FROM line) AS l JOIN agents a ON a.id = l.agent_id JOIN workflow_assignments w ON w.agent_id = a.id
+LEFT JOIN workflow_runs r ON r.id = l.run_id
 JOIN definitions d ON (d.kind = 'agent' AND d.scope = w.profile_scope AND d.repository_id = w.profile_repository_id AND d.id = w.profile_id AND d.version = w.profile_version)
-    OR (d.kind = 'workflow' AND d.scope = r.workflow_scope AND d.repository_id = r.workflow_repository_id AND d.id = r.workflow_id AND d.version = r.workflow_version)
-WHERE (a.state NOT IN ('failed', 'stopped') OR a.holds_folder)`
+    OR (d.kind = 'workflow' AND d.scope = r.workflow_scope AND d.repository_id = r.workflow_repository_id AND d.id = r.workflow_id AND d.version = r.workflow_version)`
 
-// Revoked reports whether an agent works under a revoked version.
+// cutOff are the agents of the runs that ended because the step above went on without them. An agent that
+// the owner started again after that stays for the owner.
+const cutOff = `SELECT a.id FROM agents a JOIN workflow_assignments w ON w.agent_id = a.id JOIN workflow_runs r ON r.id = w.run_id
+WHERE r.ended_above AND a.created_at <= r.ended_at AND (a.state NOT IN ('failed', 'stopped') OR a.holds_folder)`
+
+// Revoked reports whether an agent lost its work from above: it works under a revoked version, or the step
+// above its run went on without it.
 func Revoked(ctx context.Context, q Querier, agentID string) (bool, error) {
 	var revoked bool
-	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+under+" AND d.state = 'revoked' AND a.id = $1)", agentID).Scan(&revoked)
+	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+under+" WHERE d.state = 'revoked' AND a.id = $1) OR EXISTS ("+cutOff+" AND a.id = $1)", agentID).Scan(&revoked)
 	return revoked, err
 }
 
-// RevokedAgents returns every agent under a revoked version that still works or holds its folder, and
-// whose stop does not keep the checkout yet.
+// RevokedAgents returns every agent that lost its work from above, as Revoked says it, still works or
+// holds its folder, and whose stop does not keep the checkout yet.
 // The stop of an agent is stored, so a machine that is away gets it when it connects.
 func RevokedAgents(ctx context.Context, q RowsQuerier) ([]string, error) {
-	rows, err := q.Query(ctx, "SELECT DISTINCT a.id FROM "+under+` AND d.state = 'revoked' AND NOT EXISTS (
+	rows, err := q.Query(ctx, "SELECT a.id FROM agents a WHERE a.id IN (SELECT a.id FROM "+under+" WHERE d.state = 'revoked' UNION "+cutOff+`) AND NOT EXISTS (
     SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.keep_checkout)
 ORDER BY a.id`)
 	if err != nil {
@@ -39,14 +48,17 @@ ORDER BY a.id`)
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// workingUnder counts the agents that work under each version of a definition.
+// workingUnder counts the agents that work under each version of a definition, those of the runs that a
+// step started included.
 func workingUnder(ctx context.Context, q RowsQuerier, k definitionKey) (map[string]int, error) {
 	return amounts(ctx, q, "SELECT CAST(d.version AS text), count(DISTINCT a.id) FROM "+under+
-		" AND d.kind = $1 AND d.scope = $2 AND d.repository_id = $3 AND d.id = $4 GROUP BY d.version", k.kind, k.scope, k.repositoryID, k.id)
+		" WHERE d.kind = $1 AND d.scope = $2 AND d.repository_id = $3 AND d.id = $4 GROUP BY d.version", k.kind, k.scope, k.repositoryID, k.id)
 }
 
 // revokeRuns ends what the open runs do under a version that was revoked: their waiting starts are
-// cancelled, and their steps are blocked. The agents are stopped by their own list, RevokedAgents.
+// cancelled, and their steps are blocked. A run that a step started has no owner to choose another
+// workflow, so it ends and blocks that step. Every run below ends too. The agents are stopped by their own
+// list, RevokedAgents.
 func (s *Service) revokeRuns(ctx context.Context, tx *store.Tx, k definitionKey, version uint32, name string) error {
 	rows, err := tx.Query(ctx, `
 SELECT r.id, coalesce(a.place, '') FROM workflow_runs r LEFT JOIN workflow_run_agents a ON a.run_id = r.id
@@ -74,7 +86,6 @@ ORDER BY r.id`, k.kind, k.scope, k.repositoryID, k.id, int32(version))
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	reason := revokedSentence(k.kind, version, name)
 	for _, id := range runs {
 		if err := lockRun(ctx, tx, id); err != nil {
 			return err
@@ -82,6 +93,22 @@ ORDER BY r.id`, k.kind, k.scope, k.repositoryID, k.id, int32(version))
 		r, _, err := readRun(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if r.state != "open" {
+			// It ended with a run above it.
+			continue
+		}
+		reason := revokedSentence(k.kind, strconv.FormatUint(uint64(version), 10), name, r.parentRun != "")
+		if k.kind == "workflow" {
+			if err := s.endBelow(ctx, tx, id, "", reason, true); err != nil {
+				return err
+			}
+			if r.parentRun != "" {
+				if err := s.endRun(ctx, tx, r, "stopped", reason); err != nil {
+					return err
+				}
+				continue
+			}
 		}
 		affected := func(place string) bool { return k.kind == "workflow" || slices.Contains(places[id], place) }
 		waiting, err := Waiting(ctx, tx, id)
@@ -117,13 +144,17 @@ ORDER BY r.id`, k.kind, k.scope, k.repositoryID, k.id, int32(version))
 	return nil
 }
 
-func revokedSentence(kind string, version uint32, name string) string {
-	what := "profile"
+// revokedSentence says what the owner revoked, and what the owner can do for the run that kept it. A run
+// that a step started gets another version when that step begins again.
+func revokedSentence(kind, version, name string, below bool) string {
+	what, again := "profile", "choose the workflow of the project again."
 	if kind == "workflow" {
 		what = "workflow"
 	}
-	return "The owner revoked version " + strconv.FormatUint(uint64(version), 10) + " of the " + what + " " + name +
-		". The owner can approve another version and choose the workflow of the project again."
+	if below {
+		again = "begin the step of the workflow above again."
+	}
+	return "The owner revoked version " + version + " of the " + what + " " + name + ". The owner can approve another version and " + again
 }
 
 // grantDiagnostics names the starts that the owner's grants of a project hold back. A grant only
@@ -176,14 +207,13 @@ func grantDiagnostics(ctx context.Context, q Querier, w *webv1.Workflow, project
 // revokedDiagnostics names what a run can no longer do because the owner revoked a version it keeps.
 func revokedDiagnostics(r run, agents map[string]*webv1.WorkflowRunAgent) []*webv1.WorkflowDiagnostic {
 	var list []*webv1.WorkflowDiagnostic
-	if r.revoked {
-		list = append(list, &webv1.WorkflowDiagnostic{Action: "workflow", Target: r.workflowID, Resolver: resolverOwner,
-			Sentence: revokedSentence("workflow", r.version, r.workflow.GetName())})
+	if r.revoked != "" {
+		list = append(list, &webv1.WorkflowDiagnostic{Action: "workflow", Target: r.workflowID, Resolver: resolverOwner, Sentence: r.revoked})
 	}
 	for _, place := range r.workflow.GetAgents() {
 		if a := agents[place.GetId()]; a.GetRevoked() {
 			list = append(list, &webv1.WorkflowDiagnostic{Agent: place.GetId(), ProfileId: place.GetProfile(), Action: "profile", Target: place.GetProfile(),
-				Resolver: resolverOwner, Sentence: revokedSentence("agent", a.GetProfileVersion(), a.GetProfileName())})
+				Resolver: resolverOwner, Sentence: revokedSentence("agent", strconv.FormatUint(uint64(a.GetProfileVersion()), 10), a.GetProfileName(), r.parentRun != "")})
 		}
 	}
 	return list

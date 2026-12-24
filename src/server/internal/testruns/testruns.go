@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // Commands is the part of the link that the runs use: the presence of machines and the queue of
@@ -84,6 +85,8 @@ type Options struct {
 	Registry *machines.Registry
 	Commands Commands
 	Follower *store.Follower
+	// Workflows holds the limits of the workflow runs. Without it no run has a limit.
+	Workflows *workflow.Service
 	// Shutdown ends every watch with `unavailable` when it ends. Nil never ends.
 	Shutdown context.Context
 	Limits   Limits
@@ -101,10 +104,12 @@ type Part struct {
 	registry *machines.Registry
 	commands Commands
 	follower *store.Follower
-	shutdown context.Context
-	limits   Limits
-	notice   NoticeFunc
-	wake     chan struct{}
+	// workflows is nil in an installation without workflow runs.
+	workflows *workflow.Service
+	shutdown  context.Context
+	limits    Limits
+	notice    NoticeFunc
+	wake      chan struct{}
 }
 
 var (
@@ -116,7 +121,7 @@ var (
 func New(options Options) *Part {
 	return &Part{
 		store: options.Store, sessions: options.Sessions, registry: options.Registry, commands: options.Commands,
-		follower: options.Follower, shutdown: options.Shutdown, limits: options.Limits.withDefaults(),
+		follower: options.Follower, workflows: options.Workflows, shutdown: options.Shutdown, limits: options.Limits.withDefaults(),
 		wake: make(chan struct{}, 1),
 	}
 }

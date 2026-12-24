@@ -110,6 +110,14 @@ export declare type AgentProfile = Message<"lgtm.v1.AgentProfile"> & {
    * @generated from field: repeated string permissions = 7;
    */
   permissions: string[];
+
+  /**
+   * The permissions that the profile asks for and that a run withholds, because no agent of the workflow
+   * above has them. Only the profile that a run keeps has any.
+   *
+   * @generated from field: repeated string withheld_permissions = 200;
+   */
+  withheldPermissions: string[];
 };
 
 /**
@@ -224,6 +232,14 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
    * @generated from field: lgtm.v1.DefinitionCause cause = 140;
    */
   cause?: DefinitionCause | undefined;
+
+  /**
+   * The versions of the workflows that a run of this proposed workflow would start now, over every
+   * level. Empty for a version that is not proposed.
+   *
+   * @generated from field: repeated lgtm.v1.DefinitionVersionRef starts = 200;
+   */
+  starts: DefinitionVersionRef[];
 };
 
 /**
@@ -546,6 +562,14 @@ export declare type DefinitionEntry = Message<"lgtm.v1.DefinitionEntry"> & {
    * @generated from field: uint32 runs = 6;
    */
   runs: number;
+
+  /**
+   * Whether a step of another workflow can start the current version. Only a workflow with steps can be
+   * started, and not one that Studio alone gives to a project.
+   *
+   * @generated from field: bool can_be_started = 200;
+   */
+  canBeStarted: boolean;
 };
 
 /**
@@ -1593,6 +1617,13 @@ export declare type WorkflowRun = Message<"lgtm.v1.WorkflowRun"> & {
    * @generated from field: uint32 parent_attempt = 18;
    */
   parentAttempt: number;
+
+  /**
+   * The limits of the run for other work than agents. A kind without a limit is absent.
+   *
+   * @generated from field: repeated lgtm.v1.WorkflowRunLimit limits = 200;
+   */
+  limits: WorkflowRunLimit[];
 };
 
 /**
@@ -1600,6 +1631,40 @@ export declare type WorkflowRun = Message<"lgtm.v1.WorkflowRun"> & {
  * Use `create(WorkflowRunSchema)` to create a new message.
  */
 export declare const WorkflowRunSchema: GenMessage<WorkflowRun>;
+
+/**
+ * WorkflowRunLimit is one limit of a run, over the run and every run that its steps started.
+ *
+ * @generated from message lgtm.v1.WorkflowRunLimit
+ */
+export declare type WorkflowRunLimit = Message<"lgtm.v1.WorkflowRunLimit"> & {
+  /**
+   * What the limit counts.
+   *
+   * @generated from field: lgtm.v1.WorkflowLimitKind kind = 1;
+   */
+  kind: WorkflowLimitKind;
+
+  /**
+   * The most at one time.
+   *
+   * @generated from field: uint32 limit = 2;
+   */
+  limit: number;
+
+  /**
+   * What there is now.
+   *
+   * @generated from field: uint32 now = 3;
+   */
+  now: number;
+};
+
+/**
+ * Describes the message lgtm.v1.WorkflowRunLimit.
+ * Use `create(WorkflowRunLimitSchema)` to create a new message.
+ */
+export declare const WorkflowRunLimitSchema: GenMessage<WorkflowRunLimit>;
 
 /**
  * WorkflowRunAgent is one place of the run's workflow.
@@ -1725,6 +1790,35 @@ export declare type WorkflowRunStep = Message<"lgtm.v1.WorkflowRunStep"> & {
    * @generated from field: bool can_start_again = 8;
    */
   canStartAgain: boolean;
+
+  /**
+   * The name of the workflow that the step starts, or its identifier while no version is in force. Empty
+   * for another step.
+   *
+   * @generated from field: string workflow_name = 200;
+   */
+  workflowName: string;
+
+  /**
+   * The run that this attempt started. Its steps can start runs too.
+   *
+   * @generated from field: lgtm.v1.WorkflowRun run = 201;
+   */
+  run?: WorkflowRun | undefined;
+
+  /**
+   * What the step waits for, or what blocks it. Empty for a step that works or is over.
+   *
+   * @generated from field: string waits_for = 202;
+   */
+  waitsFor: string;
+
+  /**
+   * Who can end the wait. Empty when it ends without a person.
+   *
+   * @generated from field: string resolver = 203;
+   */
+  resolver: string;
 };
 
 /**
@@ -2393,6 +2487,46 @@ export enum WorkflowStepState {
  * Describes the enum lgtm.v1.WorkflowStepState.
  */
 export declare const WorkflowStepStateSchema: GenEnum<WorkflowStepState>;
+
+/**
+ * WorkflowLimitKind is a kind of work that a run has a limit for.
+ *
+ * @generated from enum lgtm.v1.WorkflowLimitKind
+ */
+export enum WorkflowLimitKind {
+  /**
+   * No value was set.
+   *
+   * @generated from enum value: WORKFLOW_LIMIT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The test runs of agents.
+   *
+   * @generated from enum value: WORKFLOW_LIMIT_KIND_TEST = 1;
+   */
+  TEST = 1,
+
+  /**
+   * The action runs of agents.
+   *
+   * @generated from enum value: WORKFLOW_LIMIT_KIND_ACTION = 2;
+   */
+  ACTION = 2,
+
+  /**
+   * The jobs of agents on other machines than their own.
+   *
+   * @generated from enum value: WORKFLOW_LIMIT_KIND_RUNNER_REQUEST = 3;
+   */
+  RUNNER_REQUEST = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.WorkflowLimitKind.
+ */
+export declare const WorkflowLimitKindSchema: GenEnum<WorkflowLimitKind>;
 
 /**
  * WorkflowService holds the agent profiles and the workflows as data, and shows the runs of

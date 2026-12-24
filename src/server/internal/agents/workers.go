@@ -133,9 +133,10 @@ type WorkerStart struct {
 	// Agent is the place of the new agent in the workflow. When it is empty, the workflow must have
 	// one place of the role that the caller can start.
 	Agent string
-	// Step and Attempt name the step of the workflow that the server starts the agent for.
-	Step    string
-	Attempt int
+	// RunID, Step and Attempt name the step of a workflow run that the server starts the agent for. The run
+	// is the one of the project, or one that a step started.
+	RunID, Step string
+	Attempt     int
 	// StartPoint is the branch that the new branch of a step's agent starts from.
 	StartPoint string
 	// Queued marks a start that waited for a place, so its lead can be idle now.
@@ -353,14 +354,20 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 	// An agent that gets no checkout needs no folder of the repository. Its own folder follows below.
 	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
 	var from leadCheckout
+	folderLead := request.LeadID
 	var folderID, resolvedPath string
 	var firstCommit *string
 	var roots []string
 	if !private {
-		if from, err = readLeadCheckout(ctx, tx, request.LeadID, machineID); err != nil {
+		if request.Step != "" {
+			if folderLead, err = workflow.FolderLead(ctx, tx, request.RunID, request.Step, request.LeadID); err != nil {
+				return StartedWorker{}, err
+			}
+		}
+		if from, err = readLeadCheckout(ctx, tx, folderLead, machineID); err != nil {
 			return StartedWorker{}, err
 		}
-		if from.agentID != request.LeadID && request.InLeadCheckout {
+		if from.agentID != folderLead && request.InLeadCheckout {
 			return StartedWorker{}, errWorkerLeadPrivate
 		}
 		checkoutID := from.folderID
@@ -749,13 +756,13 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			start.WorktreeStartPoint = proto.String(request.StartPoint)
 		}
 	} else {
-		start.SharedClaimAgentId = proto.String(request.LeadID)
+		start.SharedClaimAgentId = proto.String(folderLead)
 	}
 	if caller != nil {
 		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID); err != nil {
 			return StartedWorker{}, err
 		}
-		if _, err := s.Workflows.Assign(ctx, tx, lead.projectID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
+		if _, err := s.Workflows.Assign(ctx, tx, caller.RunID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
 			return StartedWorker{}, workflowRefusal(err)
 		}
 		if _, err := workflow.FitLevel(ctx, tx, workerID, max(permission, granted)); err != nil {
@@ -1671,7 +1678,16 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		return folder, nil
 	}
 	if folder.worker {
-		start.SharedClaimAgentId = proto.String(*startedBy)
+		folderLead, err := workflow.FolderLeadOf(ctx, tx, agentID, *startedBy)
+		if err != nil {
+			return resumedFolder{}, err
+		}
+		if folderLead != *startedBy {
+			if err := tx.QueryRow(ctx, "SELECT branch, worktree_path FROM agents WHERE id = $1", folderLead).Scan(&leadBranch, &leadWorktree); err != nil {
+				return resumedFolder{}, err
+			}
+		}
+		start.SharedClaimAgentId = proto.String(folderLead)
 		if leadBranch != nil {
 			if leadWorktree == nil {
 				return resumedFolder{}, errResumeLeadWorktree
@@ -1830,7 +1846,13 @@ func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerS
 	if s.Workflows == nil {
 		return nil, nil, nil
 	}
-	caller, err := workflow.ReadAssignment(ctx, tx, request.LeadID)
+	var caller *workflow.Assignment
+	var err error
+	if request.Step != "" {
+		caller, err = workflow.RunOfStep(ctx, tx, request.RunID)
+	} else {
+		caller, err = workflow.ReadAssignment(ctx, tx, request.LeadID)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

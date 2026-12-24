@@ -53,6 +53,7 @@ func (f *workersFixture) withWorkflows(t *testing.T) {
 	}
 	workflowtest.Exec(t, f.db, `CREATE TABLE sprints (id text PRIMARY KEY, phase_id text);
 CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text);`+actionTables)
+	workflowtest.OtherWork(t, f.db)
 	f.service.Workflows = workflow.NewService(f.db)
 	workflowtest.Adopt(t, f.db)
 }

@@ -705,7 +705,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Tests part keeps test definitions, budgets, sources and runs, spreads each run over the
 	// machines with the role "Tests", and tells the agent of a run its end. Stage 2, part 11.
 	testService := testruns.New(testruns.Options{
-		Store: s, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Shutdown: st.life,
+		Store: s, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Workflows: workflows, Shutdown: st.life,
 	})
 	if err := testService.Register(state); err != nil {
 		return nil, []string{err.Error()}
@@ -777,7 +777,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
 	// machines, one at a time on each machine, started by the owner, an agent or a trigger.
 	actionService := actions.New(actions.Options{
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state, Workflows: workflows,
 		Lock: func(ctx context.Context, tx *store.Tx, machineID string) error {
 			_, err := registry.Lock(ctx, tx, machineID)
 			if errors.Is(err, machines.ErrNoMachine) {

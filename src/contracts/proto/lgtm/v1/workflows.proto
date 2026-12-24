@@ -145,6 +145,9 @@ message AgentProfile {
   repeated string tools = 6;
   // The permissions that the agent asks for. A tool whose permission is missing is refused.
   repeated string permissions = 7;
+  // The permissions that the profile asks for and that a run withholds, because no agent of the workflow
+  // above has them. Only the profile that a run keeps has any.
+  repeated string withheld_permissions = 200;
 }
 
 // AgentAction is one tool that a profile can name, with the permission that it needs.
@@ -181,6 +184,9 @@ message DefinitionVersion {
   repeated DefinitionBlocker blockers = 101;
   // Why the version was saved. Absent for a version that the owner edited or that a file brought.
   DefinitionCause cause = 140;
+  // The versions of the workflows that a run of this proposed workflow would start now, over every
+  // level. Empty for a version that is not proposed.
+  repeated DefinitionVersionRef starts = 200;
 }
 
 // DefinitionVersionRef names one version of one definition.
@@ -279,6 +285,9 @@ message DefinitionEntry {
   string purpose = 5;
   // The open runs that keep a version of this definition.
   uint32 runs = 6;
+  // Whether a step of another workflow can start the current version. Only a workflow with steps can be
+  // started, and not one that Studio alone gives to a project.
+  bool can_be_started = 200;
 }
 
 // ListDefinitionsRequest selects the definitions.
@@ -654,6 +663,30 @@ message WorkflowRun {
   // The attempt of the parent's step that started this run. Zero for a run without a parent. A result
   // of a run whose parent has a later attempt changes nothing.
   uint32 parent_attempt = 18;
+  // The limits of the run for other work than agents. A kind without a limit is absent.
+  repeated WorkflowRunLimit limits = 200;
+}
+
+// WorkflowLimitKind is a kind of work that a run has a limit for.
+enum WorkflowLimitKind {
+  // No value was set.
+  WORKFLOW_LIMIT_KIND_UNSPECIFIED = 0;
+  // The test runs of agents.
+  WORKFLOW_LIMIT_KIND_TEST = 1;
+  // The action runs of agents.
+  WORKFLOW_LIMIT_KIND_ACTION = 2;
+  // The jobs of agents on other machines than their own.
+  WORKFLOW_LIMIT_KIND_RUNNER_REQUEST = 3;
+}
+
+// WorkflowRunLimit is one limit of a run, over the run and every run that its steps started.
+message WorkflowRunLimit {
+  // What the limit counts.
+  WorkflowLimitKind kind = 1;
+  // The most at one time.
+  uint32 limit = 2;
+  // What there is now.
+  uint32 now = 3;
 }
 
 // WorkflowRunAgent is one place of the run's workflow.
@@ -693,6 +726,15 @@ message WorkflowRunStep {
   // True exactly when RetryStep would accept this attempt now: the step stands still, because its start
   // was refused or its agent ended without a result.
   bool can_start_again = 8;
+  // The name of the workflow that the step starts, or its identifier while no version is in force. Empty
+  // for another step.
+  string workflow_name = 200;
+  // The run that this attempt started. Its steps can start runs too.
+  WorkflowRun run = 201;
+  // What the step waits for, or what blocks it. Empty for a step that works or is over.
+  string waits_for = 202;
+  // Who can end the wait. Empty when it ends without a person.
+  string resolver = 203;
 }
 
 // QueuedStart is a start that waits for a place.

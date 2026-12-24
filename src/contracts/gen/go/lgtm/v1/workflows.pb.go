@@ -440,6 +440,63 @@ func (WorkflowStepState) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{6}
 }
 
+// WorkflowLimitKind is a kind of work that a run has a limit for.
+type WorkflowLimitKind int32
+
+const (
+	// No value was set.
+	WorkflowLimitKind_WORKFLOW_LIMIT_KIND_UNSPECIFIED WorkflowLimitKind = 0
+	// The test runs of agents.
+	WorkflowLimitKind_WORKFLOW_LIMIT_KIND_TEST WorkflowLimitKind = 1
+	// The action runs of agents.
+	WorkflowLimitKind_WORKFLOW_LIMIT_KIND_ACTION WorkflowLimitKind = 2
+	// The jobs of agents on other machines than their own.
+	WorkflowLimitKind_WORKFLOW_LIMIT_KIND_RUNNER_REQUEST WorkflowLimitKind = 3
+)
+
+// Enum value maps for WorkflowLimitKind.
+var (
+	WorkflowLimitKind_name = map[int32]string{
+		0: "WORKFLOW_LIMIT_KIND_UNSPECIFIED",
+		1: "WORKFLOW_LIMIT_KIND_TEST",
+		2: "WORKFLOW_LIMIT_KIND_ACTION",
+		3: "WORKFLOW_LIMIT_KIND_RUNNER_REQUEST",
+	}
+	WorkflowLimitKind_value = map[string]int32{
+		"WORKFLOW_LIMIT_KIND_UNSPECIFIED":    0,
+		"WORKFLOW_LIMIT_KIND_TEST":           1,
+		"WORKFLOW_LIMIT_KIND_ACTION":         2,
+		"WORKFLOW_LIMIT_KIND_RUNNER_REQUEST": 3,
+	}
+)
+
+func (x WorkflowLimitKind) Enum() *WorkflowLimitKind {
+	p := new(WorkflowLimitKind)
+	*p = x
+	return p
+}
+
+func (x WorkflowLimitKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WorkflowLimitKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_workflows_proto_enumTypes[7].Descriptor()
+}
+
+func (WorkflowLimitKind) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_workflows_proto_enumTypes[7]
+}
+
+func (x WorkflowLimitKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WorkflowLimitKind.Descriptor instead.
+func (WorkflowLimitKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{7}
+}
+
 // DefinitionRef names one definition.
 type DefinitionRef struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -531,9 +588,12 @@ type AgentProfile struct {
 	// The names of the Studio tools that the agent is given.
 	Tools []string `protobuf:"bytes,6,rep,name=tools,proto3" json:"tools,omitempty"`
 	// The permissions that the agent asks for. A tool whose permission is missing is refused.
-	Permissions   []string `protobuf:"bytes,7,rep,name=permissions,proto3" json:"permissions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Permissions []string `protobuf:"bytes,7,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	// The permissions that the profile asks for and that a run withholds, because no agent of the workflow
+	// above has them. Only the profile that a run keeps has any.
+	WithheldPermissions []string `protobuf:"bytes,200,rep,name=withheld_permissions,json=withheldPermissions,proto3" json:"withheld_permissions,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *AgentProfile) Reset() {
@@ -611,6 +671,13 @@ func (x *AgentProfile) GetTools() []string {
 func (x *AgentProfile) GetPermissions() []string {
 	if x != nil {
 		return x.Permissions
+	}
+	return nil
+}
+
+func (x *AgentProfile) GetWithheldPermissions() []string {
+	if x != nil {
+		return x.WithheldPermissions
 	}
 	return nil
 }
@@ -703,7 +770,10 @@ type DefinitionVersion struct {
 	// workflows that name its profile, which its commit has in a version that is not in force.
 	Blockers []*DefinitionBlocker `protobuf:"bytes,101,rep,name=blockers,proto3" json:"blockers,omitempty"`
 	// Why the version was saved. Absent for a version that the owner edited or that a file brought.
-	Cause         *DefinitionCause `protobuf:"bytes,140,opt,name=cause,proto3" json:"cause,omitempty"`
+	Cause *DefinitionCause `protobuf:"bytes,140,opt,name=cause,proto3" json:"cause,omitempty"`
+	// The versions of the workflows that a run of this proposed workflow would start now, over every
+	// level. Empty for a version that is not proposed.
+	Starts        []*DefinitionVersionRef `protobuf:"bytes,200,rep,name=starts,proto3" json:"starts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -797,6 +867,13 @@ func (x *DefinitionVersion) GetBlockers() []*DefinitionBlocker {
 func (x *DefinitionVersion) GetCause() *DefinitionCause {
 	if x != nil {
 		return x.Cause
+	}
+	return nil
+}
+
+func (x *DefinitionVersion) GetStarts() []*DefinitionVersionRef {
+	if x != nil {
+		return x.Starts
 	}
 	return nil
 }
@@ -1326,7 +1403,10 @@ type DefinitionEntry struct {
 	// One line of a profile. Empty for a workflow.
 	Purpose string `protobuf:"bytes,5,opt,name=purpose,proto3" json:"purpose,omitempty"`
 	// The open runs that keep a version of this definition.
-	Runs          uint32 `protobuf:"varint,6,opt,name=runs,proto3" json:"runs,omitempty"`
+	Runs uint32 `protobuf:"varint,6,opt,name=runs,proto3" json:"runs,omitempty"`
+	// Whether a step of another workflow can start the current version. Only a workflow with steps can be
+	// started, and not one that Studio alone gives to a project.
+	CanBeStarted  bool `protobuf:"varint,200,opt,name=can_be_started,json=canBeStarted,proto3" json:"can_be_started,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1401,6 +1481,13 @@ func (x *DefinitionEntry) GetRuns() uint32 {
 		return x.Runs
 	}
 	return 0
+}
+
+func (x *DefinitionEntry) GetCanBeStarted() bool {
+	if x != nil {
+		return x.CanBeStarted
+	}
+	return false
 }
 
 // ListDefinitionsRequest selects the definitions.
@@ -3187,6 +3274,8 @@ type WorkflowRun struct {
 	// The attempt of the parent's step that started this run. Zero for a run without a parent. A result
 	// of a run whose parent has a later attempt changes nothing.
 	ParentAttempt uint32 `protobuf:"varint,18,opt,name=parent_attempt,json=parentAttempt,proto3" json:"parent_attempt,omitempty"`
+	// The limits of the run for other work than agents. A kind without a limit is absent.
+	Limits        []*WorkflowRunLimit `protobuf:"bytes,200,rep,name=limits,proto3" json:"limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3347,6 +3436,77 @@ func (x *WorkflowRun) GetParentAttempt() uint32 {
 	return 0
 }
 
+func (x *WorkflowRun) GetLimits() []*WorkflowRunLimit {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+// WorkflowRunLimit is one limit of a run, over the run and every run that its steps started.
+type WorkflowRunLimit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What the limit counts.
+	Kind WorkflowLimitKind `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.v1.WorkflowLimitKind" json:"kind,omitempty"`
+	// The most at one time.
+	Limit uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// What there is now.
+	Now           uint32 `protobuf:"varint,3,opt,name=now,proto3" json:"now,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkflowRunLimit) Reset() {
+	*x = WorkflowRunLimit{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkflowRunLimit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkflowRunLimit) ProtoMessage() {}
+
+func (x *WorkflowRunLimit) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkflowRunLimit.ProtoReflect.Descriptor instead.
+func (*WorkflowRunLimit) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *WorkflowRunLimit) GetKind() WorkflowLimitKind {
+	if x != nil {
+		return x.Kind
+	}
+	return WorkflowLimitKind_WORKFLOW_LIMIT_KIND_UNSPECIFIED
+}
+
+func (x *WorkflowRunLimit) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *WorkflowRunLimit) GetNow() uint32 {
+	if x != nil {
+		return x.Now
+	}
+	return 0
+}
+
 // WorkflowRunAgent is one place of the run's workflow.
 type WorkflowRunAgent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3370,7 +3530,7 @@ type WorkflowRunAgent struct {
 
 func (x *WorkflowRunAgent) Reset() {
 	*x = WorkflowRunAgent{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3382,7 +3542,7 @@ func (x *WorkflowRunAgent) String() string {
 func (*WorkflowRunAgent) ProtoMessage() {}
 
 func (x *WorkflowRunAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[37]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3395,7 +3555,7 @@ func (x *WorkflowRunAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunAgent.ProtoReflect.Descriptor instead.
 func (*WorkflowRunAgent) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{37}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *WorkflowRunAgent) GetId() string {
@@ -3467,13 +3627,22 @@ type WorkflowRunStep struct {
 	// True exactly when RetryStep would accept this attempt now: the step stands still, because its start
 	// was refused or its agent ended without a result.
 	CanStartAgain bool `protobuf:"varint,8,opt,name=can_start_again,json=canStartAgain,proto3" json:"can_start_again,omitempty"`
+	// The name of the workflow that the step starts, or its identifier while no version is in force. Empty
+	// for another step.
+	WorkflowName string `protobuf:"bytes,200,opt,name=workflow_name,json=workflowName,proto3" json:"workflow_name,omitempty"`
+	// The run that this attempt started. Its steps can start runs too.
+	Run *WorkflowRun `protobuf:"bytes,201,opt,name=run,proto3" json:"run,omitempty"`
+	// What the step waits for, or what blocks it. Empty for a step that works or is over.
+	WaitsFor string `protobuf:"bytes,202,opt,name=waits_for,json=waitsFor,proto3" json:"waits_for,omitempty"`
+	// Who can end the wait. Empty when it ends without a person.
+	Resolver      string `protobuf:"bytes,203,opt,name=resolver,proto3" json:"resolver,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkflowRunStep) Reset() {
 	*x = WorkflowRunStep{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[38]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3485,7 +3654,7 @@ func (x *WorkflowRunStep) String() string {
 func (*WorkflowRunStep) ProtoMessage() {}
 
 func (x *WorkflowRunStep) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[38]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3498,7 +3667,7 @@ func (x *WorkflowRunStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunStep.ProtoReflect.Descriptor instead.
 func (*WorkflowRunStep) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{38}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *WorkflowRunStep) GetId() string {
@@ -3557,6 +3726,34 @@ func (x *WorkflowRunStep) GetCanStartAgain() bool {
 	return false
 }
 
+func (x *WorkflowRunStep) GetWorkflowName() string {
+	if x != nil {
+		return x.WorkflowName
+	}
+	return ""
+}
+
+func (x *WorkflowRunStep) GetRun() *WorkflowRun {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+func (x *WorkflowRunStep) GetWaitsFor() string {
+	if x != nil {
+		return x.WaitsFor
+	}
+	return ""
+}
+
+func (x *WorkflowRunStep) GetResolver() string {
+	if x != nil {
+		return x.Resolver
+	}
+	return ""
+}
+
 // QueuedStart is a start that waits for a place.
 type QueuedStart struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3578,7 +3775,7 @@ type QueuedStart struct {
 
 func (x *QueuedStart) Reset() {
 	*x = QueuedStart{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[39]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3590,7 +3787,7 @@ func (x *QueuedStart) String() string {
 func (*QueuedStart) ProtoMessage() {}
 
 func (x *QueuedStart) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[39]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3603,7 +3800,7 @@ func (x *QueuedStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedStart.ProtoReflect.Descriptor instead.
 func (*QueuedStart) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{39}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *QueuedStart) GetId() string {
@@ -3661,7 +3858,7 @@ type GetRunProfileRequest struct {
 
 func (x *GetRunProfileRequest) Reset() {
 	*x = GetRunProfileRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[40]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3673,7 +3870,7 @@ func (x *GetRunProfileRequest) String() string {
 func (*GetRunProfileRequest) ProtoMessage() {}
 
 func (x *GetRunProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[40]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3686,7 +3883,7 @@ func (x *GetRunProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunProfileRequest.ProtoReflect.Descriptor instead.
 func (*GetRunProfileRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{40}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *GetRunProfileRequest) GetRunId() string {
@@ -3718,7 +3915,7 @@ type GetRunProfileResponse struct {
 
 func (x *GetRunProfileResponse) Reset() {
 	*x = GetRunProfileResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[41]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3730,7 +3927,7 @@ func (x *GetRunProfileResponse) String() string {
 func (*GetRunProfileResponse) ProtoMessage() {}
 
 func (x *GetRunProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[41]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3743,7 +3940,7 @@ func (x *GetRunProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunProfileResponse.ProtoReflect.Descriptor instead.
 func (*GetRunProfileResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{41}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *GetRunProfileResponse) GetProfile() *AgentProfile {
@@ -3778,7 +3975,7 @@ type WatchWorkflowRunRequest struct {
 
 func (x *WatchWorkflowRunRequest) Reset() {
 	*x = WatchWorkflowRunRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[42]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3790,7 +3987,7 @@ func (x *WatchWorkflowRunRequest) String() string {
 func (*WatchWorkflowRunRequest) ProtoMessage() {}
 
 func (x *WatchWorkflowRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[42]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3803,7 +4000,7 @@ func (x *WatchWorkflowRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchWorkflowRunRequest.ProtoReflect.Descriptor instead.
 func (*WatchWorkflowRunRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{42}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *WatchWorkflowRunRequest) GetProjectId() string {
@@ -3832,7 +4029,7 @@ type WatchWorkflowRunResponse struct {
 
 func (x *WatchWorkflowRunResponse) Reset() {
 	*x = WatchWorkflowRunResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[43]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3844,7 +4041,7 @@ func (x *WatchWorkflowRunResponse) String() string {
 func (*WatchWorkflowRunResponse) ProtoMessage() {}
 
 func (x *WatchWorkflowRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[43]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3857,7 +4054,7 @@ func (x *WatchWorkflowRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchWorkflowRunResponse.ProtoReflect.Descriptor instead.
 func (*WatchWorkflowRunResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{43}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *WatchWorkflowRunResponse) GetChange() isWatchWorkflowRunResponse_Change {
@@ -3937,7 +4134,7 @@ type WorkflowRunList struct {
 
 func (x *WorkflowRunList) Reset() {
 	*x = WorkflowRunList{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[44]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3949,7 +4146,7 @@ func (x *WorkflowRunList) String() string {
 func (*WorkflowRunList) ProtoMessage() {}
 
 func (x *WorkflowRunList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[44]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3962,7 +4159,7 @@ func (x *WorkflowRunList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunList.ProtoReflect.Descriptor instead.
 func (*WorkflowRunList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{44}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *WorkflowRunList) GetRuns() []*WorkflowRun {
@@ -3991,7 +4188,7 @@ type DecideStepRequest struct {
 
 func (x *DecideStepRequest) Reset() {
 	*x = DecideStepRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[45]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4003,7 +4200,7 @@ func (x *DecideStepRequest) String() string {
 func (*DecideStepRequest) ProtoMessage() {}
 
 func (x *DecideStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[45]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4016,7 +4213,7 @@ func (x *DecideStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideStepRequest.ProtoReflect.Descriptor instead.
 func (*DecideStepRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{45}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *DecideStepRequest) GetRunId() string {
@@ -4063,7 +4260,7 @@ type DecideStepResponse struct {
 
 func (x *DecideStepResponse) Reset() {
 	*x = DecideStepResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[46]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4075,7 +4272,7 @@ func (x *DecideStepResponse) String() string {
 func (*DecideStepResponse) ProtoMessage() {}
 
 func (x *DecideStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[46]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4088,7 +4285,7 @@ func (x *DecideStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideStepResponse.ProtoReflect.Descriptor instead.
 func (*DecideStepResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{46}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{47}
 }
 
 // RetryStepRequest names the attempt of a step that stands still.
@@ -4106,7 +4303,7 @@ type RetryStepRequest struct {
 
 func (x *RetryStepRequest) Reset() {
 	*x = RetryStepRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[47]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4118,7 +4315,7 @@ func (x *RetryStepRequest) String() string {
 func (*RetryStepRequest) ProtoMessage() {}
 
 func (x *RetryStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[47]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4131,7 +4328,7 @@ func (x *RetryStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryStepRequest.ProtoReflect.Descriptor instead.
 func (*RetryStepRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{47}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *RetryStepRequest) GetRunId() string {
@@ -4164,7 +4361,7 @@ type RetryStepResponse struct {
 
 func (x *RetryStepResponse) Reset() {
 	*x = RetryStepResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[48]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4176,7 +4373,7 @@ func (x *RetryStepResponse) String() string {
 func (*RetryStepResponse) ProtoMessage() {}
 
 func (x *RetryStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[48]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4189,7 +4386,7 @@ func (x *RetryStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryStepResponse.ProtoReflect.Descriptor instead.
 func (*RetryStepResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{48}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{49}
 }
 
 // CancelQueuedStartRequest names a waiting start.
@@ -4203,7 +4400,7 @@ type CancelQueuedStartRequest struct {
 
 func (x *CancelQueuedStartRequest) Reset() {
 	*x = CancelQueuedStartRequest{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[49]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4215,7 +4412,7 @@ func (x *CancelQueuedStartRequest) String() string {
 func (*CancelQueuedStartRequest) ProtoMessage() {}
 
 func (x *CancelQueuedStartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[49]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4228,7 +4425,7 @@ func (x *CancelQueuedStartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelQueuedStartRequest.ProtoReflect.Descriptor instead.
 func (*CancelQueuedStartRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{49}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *CancelQueuedStartRequest) GetId() string {
@@ -4247,7 +4444,7 @@ type CancelQueuedStartResponse struct {
 
 func (x *CancelQueuedStartResponse) Reset() {
 	*x = CancelQueuedStartResponse{}
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[50]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4259,7 +4456,7 @@ func (x *CancelQueuedStartResponse) String() string {
 func (*CancelQueuedStartResponse) ProtoMessage() {}
 
 func (x *CancelQueuedStartResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_workflows_proto_msgTypes[50]
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4272,7 +4469,7 @@ func (x *CancelQueuedStartResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelQueuedStartResponse.ProtoReflect.Descriptor instead.
 func (*CancelQueuedStartResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{50}
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{51}
 }
 
 var File_lgtm_v1_workflows_proto protoreflect.FileDescriptor
@@ -4284,7 +4481,7 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x17.lgtm.v1.DefinitionKindR\x04kind\x12.\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x18.lgtm.v1.DefinitionScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x03 \x01(\tR\frepositoryId\x12\x0e\n" +
-	"\x02id\x18\x04 \x01(\tR\x02id\"\xb2\x01\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id\"\xe6\x01\n" +
 	"\fAgentProfile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -4292,13 +4489,14 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x05label\x18\x04 \x01(\tR\x05label\x12\x16\n" +
 	"\x06prompt\x18\x05 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05tools\x18\x06 \x03(\tR\x05tools\x12 \n" +
-	"\vpermissions\x18\a \x03(\tR\vpermissions\"c\n" +
+	"\vpermissions\x18\a \x03(\tR\vpermissions\x122\n" +
+	"\x14withheld_permissions\x18\xc8\x01 \x03(\tR\x13withheldPermissions\"c\n" +
 	"\vAgentAction\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x1e\n" +
 	"\n" +
 	"permission\x18\x02 \x01(\tR\n" +
 	"permission\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\x9d\x03\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xd5\x03\n" +
 	"\x11DefinitionVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.lgtm.v1.DefinitionStateR\x05state\x125\n" +
@@ -4308,7 +4506,8 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x0erunning_agents\x18\x06 \x01(\rR\rrunningAgents\x12:\n" +
 	"\breplaces\x18d \x03(\v2\x1e.lgtm.v1.DefinitionReplacementR\breplaces\x126\n" +
 	"\bblockers\x18e \x03(\v2\x1a.lgtm.v1.DefinitionBlockerR\bblockers\x12/\n" +
-	"\x05cause\x18\x8c\x01 \x01(\v2\x18.lgtm.v1.DefinitionCauseR\x05cause\"Z\n" +
+	"\x05cause\x18\x8c\x01 \x01(\v2\x18.lgtm.v1.DefinitionCauseR\x05cause\x126\n" +
+	"\x06starts\x18\xc8\x01 \x03(\v2\x1d.lgtm.v1.DefinitionVersionRefR\x06starts\"Z\n" +
 	"\x14DefinitionVersionRef\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\"\xa7\x02\n" +
@@ -4344,14 +4543,15 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1b\n" +
 	"\x06before\x18\x03 \x01(\tH\x00R\x06before\x88\x01\x01B\t\n" +
-	"\a_before\"\xeb\x01\n" +
+	"\a_before\"\x92\x02\n" +
 	"\x0fDefinitionEntry\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.lgtm.v1.DefinitionRefR\x03ref\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x124\n" +
 	"\acurrent\x18\x03 \x01(\v2\x1a.lgtm.v1.DefinitionVersionR\acurrent\x126\n" +
 	"\bproposed\x18\x04 \x01(\v2\x1a.lgtm.v1.DefinitionVersionR\bproposed\x12\x18\n" +
 	"\apurpose\x18\x05 \x01(\tR\apurpose\x12\x12\n" +
-	"\x04runs\x18\x06 \x01(\rR\x04runs\"=\n" +
+	"\x04runs\x18\x06 \x01(\rR\x04runs\x12%\n" +
+	"\x0ecan_be_started\x18\xc8\x01 \x01(\bR\fcanBeStarted\"=\n" +
 	"\x16ListDefinitionsRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\x80\x01\n" +
 	"\x17ListDefinitionsResponse\x122\n" +
@@ -4471,7 +4671,7 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\vworkflow_id\x18\x03 \x01(\tR\n" +
 	"workflowIdB\t\n" +
 	"\asubject\"\x18\n" +
-	"\x16ChooseWorkflowResponse\"\xfa\x05\n" +
+	"\x16ChooseWorkflowResponse\"\xae\x06\n" +
 	"\vWorkflowRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4495,7 +4695,12 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
 	"\bended_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12%\n" +
-	"\x0eparent_attempt\x18\x12 \x01(\rR\rparentAttempt\"\xe2\x01\n" +
+	"\x0eparent_attempt\x18\x12 \x01(\rR\rparentAttempt\x122\n" +
+	"\x06limits\x18\xc8\x01 \x03(\v2\x19.lgtm.v1.WorkflowRunLimitR\x06limits\"j\n" +
+	"\x10WorkflowRunLimit\x12.\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1a.lgtm.v1.WorkflowLimitKindR\x04kind\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x10\n" +
+	"\x03now\x18\x03 \x01(\rR\x03now\"\xe2\x01\n" +
 	"\x10WorkflowRunAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
 	"\aprofile\x18\x02 \x01(\v2\x16.lgtm.v1.DefinitionRefR\aprofile\x12'\n" +
@@ -4503,7 +4708,7 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\fprofile_name\x18\x04 \x01(\tR\vprofileName\x12\x14\n" +
 	"\x05limit\x18\x05 \x01(\rR\x05limit\x12\x10\n" +
 	"\x03now\x18\x06 \x01(\rR\x03now\x12\x18\n" +
-	"\arevoked\x18\a \x01(\bR\arevoked\"\x81\x02\n" +
+	"\arevoked\x18\a \x01(\bR\arevoked\"\x8b\x03\n" +
 	"\x0fWorkflowRunStep\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x120\n" +
@@ -4512,7 +4717,11 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\bagent_id\x18\x05 \x01(\tR\aagentId\x12\x16\n" +
 	"\x06result\x18\x06 \x01(\tR\x06result\x12#\n" +
 	"\rowner_decides\x18\a \x01(\bR\fownerDecides\x12&\n" +
-	"\x0fcan_start_again\x18\b \x01(\bR\rcanStartAgain\"\xbb\x01\n" +
+	"\x0fcan_start_again\x18\b \x01(\bR\rcanStartAgain\x12$\n" +
+	"\rworkflow_name\x18\xc8\x01 \x01(\tR\fworkflowName\x12'\n" +
+	"\x03run\x18\xc9\x01 \x01(\v2\x14.lgtm.v1.WorkflowRunR\x03run\x12\x1c\n" +
+	"\twaits_for\x18\xca\x01 \x01(\tR\bwaitsFor\x12\x1b\n" +
+	"\bresolver\x18\xcb\x01 \x01(\tR\bresolver\"\xbb\x01\n" +
 	"\vQueuedStart\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12!\n" +
@@ -4594,7 +4803,12 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\x1cWORKFLOW_STEP_STATE_DECISION\x10\x04\x12\x1c\n" +
 	"\x18WORKFLOW_STEP_STATE_DONE\x10\x05\x12\x1f\n" +
 	"\x1bWORKFLOW_STEP_STATE_BLOCKED\x10\x06\x12\x1e\n" +
-	"\x1aWORKFLOW_STEP_STATE_FAILED\x10\a2\xb5\n" +
+	"\x1aWORKFLOW_STEP_STATE_FAILED\x10\a*\x9e\x01\n" +
+	"\x11WorkflowLimitKind\x12#\n" +
+	"\x1fWORKFLOW_LIMIT_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18WORKFLOW_LIMIT_KIND_TEST\x10\x01\x12\x1e\n" +
+	"\x1aWORKFLOW_LIMIT_KIND_ACTION\x10\x02\x12&\n" +
+	"\"WORKFLOW_LIMIT_KIND_RUNNER_REQUEST\x10\x032\xb5\n" +
 	"\n" +
 	"\x0fWorkflowService\x12T\n" +
 	"\x0fListDefinitions\x12\x1f.lgtm.v1.ListDefinitionsRequest\x1a .lgtm.v1.ListDefinitionsResponse\x12N\n" +
@@ -4626,8 +4840,8 @@ func file_lgtm_v1_workflows_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_workflows_proto_rawDescData
 }
 
-var file_lgtm_v1_workflows_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_lgtm_v1_workflows_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
+var file_lgtm_v1_workflows_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_lgtm_v1_workflows_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
 var file_lgtm_v1_workflows_proto_goTypes = []any{
 	(DefinitionKind)(0),                       // 0: lgtm.v1.DefinitionKind
 	(DefinitionScope)(0),                      // 1: lgtm.v1.DefinitionScope
@@ -4636,171 +4850,177 @@ var file_lgtm_v1_workflows_proto_goTypes = []any{
 	(DefinitionDecision)(0),                   // 4: lgtm.v1.DefinitionDecision
 	(WorkflowRunState)(0),                     // 5: lgtm.v1.WorkflowRunState
 	(WorkflowStepState)(0),                    // 6: lgtm.v1.WorkflowStepState
-	(*DefinitionRef)(nil),                     // 7: lgtm.v1.DefinitionRef
-	(*AgentProfile)(nil),                      // 8: lgtm.v1.AgentProfile
-	(*AgentAction)(nil),                       // 9: lgtm.v1.AgentAction
-	(*DefinitionVersion)(nil),                 // 10: lgtm.v1.DefinitionVersion
-	(*DefinitionVersionRef)(nil),              // 11: lgtm.v1.DefinitionVersionRef
-	(*DefinitionReplacement)(nil),             // 12: lgtm.v1.DefinitionReplacement
-	(*DefinitionBlocker)(nil),                 // 13: lgtm.v1.DefinitionBlocker
-	(*AppliedSuggestion)(nil),                 // 14: lgtm.v1.AppliedSuggestion
-	(*DefinitionCause)(nil),                   // 15: lgtm.v1.DefinitionCause
-	(*DefinitionOrigin)(nil),                  // 16: lgtm.v1.DefinitionOrigin
-	(*DefinitionFile)(nil),                    // 17: lgtm.v1.DefinitionFile
-	(*DefinitionEntry)(nil),                   // 18: lgtm.v1.DefinitionEntry
-	(*ListDefinitionsRequest)(nil),            // 19: lgtm.v1.ListDefinitionsRequest
-	(*ListDefinitionsResponse)(nil),           // 20: lgtm.v1.ListDefinitionsResponse
-	(*WorkflowChoice)(nil),                    // 21: lgtm.v1.WorkflowChoice
-	(*GetDefinitionRequest)(nil),              // 22: lgtm.v1.GetDefinitionRequest
-	(*GetDefinitionResponse)(nil),             // 23: lgtm.v1.GetDefinitionResponse
-	(*CheckDefinitionRequest)(nil),            // 24: lgtm.v1.CheckDefinitionRequest
-	(*CheckDefinitionResponse)(nil),           // 25: lgtm.v1.CheckDefinitionResponse
-	(*WorkflowDiagnostic)(nil),                // 26: lgtm.v1.WorkflowDiagnostic
-	(*SaveDefinitionRequest)(nil),             // 27: lgtm.v1.SaveDefinitionRequest
-	(*SaveDefinitionResponse)(nil),            // 28: lgtm.v1.SaveDefinitionResponse
-	(*WriteDefinitionFilesRequest)(nil),       // 29: lgtm.v1.WriteDefinitionFilesRequest
-	(*WriteDefinitionFilesResponse)(nil),      // 30: lgtm.v1.WriteDefinitionFilesResponse
-	(*ListSuggestedChangesRequest)(nil),       // 31: lgtm.v1.ListSuggestedChangesRequest
-	(*ListSuggestedChangesResponse)(nil),      // 32: lgtm.v1.ListSuggestedChangesResponse
-	(*SuggestedChange)(nil),                   // 33: lgtm.v1.SuggestedChange
-	(*SuggestedChangeReceiver)(nil),           // 34: lgtm.v1.SuggestedChangeReceiver
-	(*DecideDefinitionRequest)(nil),           // 35: lgtm.v1.DecideDefinitionRequest
-	(*DecideDefinitionResponse)(nil),          // 36: lgtm.v1.DecideDefinitionResponse
-	(*ReadRepositoryDefinitionsRequest)(nil),  // 37: lgtm.v1.ReadRepositoryDefinitionsRequest
-	(*ReadRepositoryDefinitionsResponse)(nil), // 38: lgtm.v1.ReadRepositoryDefinitionsResponse
-	(*ListAgentActionsRequest)(nil),           // 39: lgtm.v1.ListAgentActionsRequest
-	(*ListAgentActionsResponse)(nil),          // 40: lgtm.v1.ListAgentActionsResponse
-	(*ChooseWorkflowRequest)(nil),             // 41: lgtm.v1.ChooseWorkflowRequest
-	(*ChooseWorkflowResponse)(nil),            // 42: lgtm.v1.ChooseWorkflowResponse
-	(*WorkflowRun)(nil),                       // 43: lgtm.v1.WorkflowRun
-	(*WorkflowRunAgent)(nil),                  // 44: lgtm.v1.WorkflowRunAgent
-	(*WorkflowRunStep)(nil),                   // 45: lgtm.v1.WorkflowRunStep
-	(*QueuedStart)(nil),                       // 46: lgtm.v1.QueuedStart
-	(*GetRunProfileRequest)(nil),              // 47: lgtm.v1.GetRunProfileRequest
-	(*GetRunProfileResponse)(nil),             // 48: lgtm.v1.GetRunProfileResponse
-	(*WatchWorkflowRunRequest)(nil),           // 49: lgtm.v1.WatchWorkflowRunRequest
-	(*WatchWorkflowRunResponse)(nil),          // 50: lgtm.v1.WatchWorkflowRunResponse
-	(*WorkflowRunList)(nil),                   // 51: lgtm.v1.WorkflowRunList
-	(*DecideStepRequest)(nil),                 // 52: lgtm.v1.DecideStepRequest
-	(*DecideStepResponse)(nil),                // 53: lgtm.v1.DecideStepResponse
-	(*RetryStepRequest)(nil),                  // 54: lgtm.v1.RetryStepRequest
-	(*RetryStepResponse)(nil),                 // 55: lgtm.v1.RetryStepResponse
-	(*CancelQueuedStartRequest)(nil),          // 56: lgtm.v1.CancelQueuedStartRequest
-	(*CancelQueuedStartResponse)(nil),         // 57: lgtm.v1.CancelQueuedStartResponse
-	(*timestamppb.Timestamp)(nil),             // 58: google.protobuf.Timestamp
-	(*Workflow)(nil),                          // 59: lgtm.v1.Workflow
-	(*FeedPosition)(nil),                      // 60: lgtm.v1.FeedPosition
+	(WorkflowLimitKind)(0),                    // 7: lgtm.v1.WorkflowLimitKind
+	(*DefinitionRef)(nil),                     // 8: lgtm.v1.DefinitionRef
+	(*AgentProfile)(nil),                      // 9: lgtm.v1.AgentProfile
+	(*AgentAction)(nil),                       // 10: lgtm.v1.AgentAction
+	(*DefinitionVersion)(nil),                 // 11: lgtm.v1.DefinitionVersion
+	(*DefinitionVersionRef)(nil),              // 12: lgtm.v1.DefinitionVersionRef
+	(*DefinitionReplacement)(nil),             // 13: lgtm.v1.DefinitionReplacement
+	(*DefinitionBlocker)(nil),                 // 14: lgtm.v1.DefinitionBlocker
+	(*AppliedSuggestion)(nil),                 // 15: lgtm.v1.AppliedSuggestion
+	(*DefinitionCause)(nil),                   // 16: lgtm.v1.DefinitionCause
+	(*DefinitionOrigin)(nil),                  // 17: lgtm.v1.DefinitionOrigin
+	(*DefinitionFile)(nil),                    // 18: lgtm.v1.DefinitionFile
+	(*DefinitionEntry)(nil),                   // 19: lgtm.v1.DefinitionEntry
+	(*ListDefinitionsRequest)(nil),            // 20: lgtm.v1.ListDefinitionsRequest
+	(*ListDefinitionsResponse)(nil),           // 21: lgtm.v1.ListDefinitionsResponse
+	(*WorkflowChoice)(nil),                    // 22: lgtm.v1.WorkflowChoice
+	(*GetDefinitionRequest)(nil),              // 23: lgtm.v1.GetDefinitionRequest
+	(*GetDefinitionResponse)(nil),             // 24: lgtm.v1.GetDefinitionResponse
+	(*CheckDefinitionRequest)(nil),            // 25: lgtm.v1.CheckDefinitionRequest
+	(*CheckDefinitionResponse)(nil),           // 26: lgtm.v1.CheckDefinitionResponse
+	(*WorkflowDiagnostic)(nil),                // 27: lgtm.v1.WorkflowDiagnostic
+	(*SaveDefinitionRequest)(nil),             // 28: lgtm.v1.SaveDefinitionRequest
+	(*SaveDefinitionResponse)(nil),            // 29: lgtm.v1.SaveDefinitionResponse
+	(*WriteDefinitionFilesRequest)(nil),       // 30: lgtm.v1.WriteDefinitionFilesRequest
+	(*WriteDefinitionFilesResponse)(nil),      // 31: lgtm.v1.WriteDefinitionFilesResponse
+	(*ListSuggestedChangesRequest)(nil),       // 32: lgtm.v1.ListSuggestedChangesRequest
+	(*ListSuggestedChangesResponse)(nil),      // 33: lgtm.v1.ListSuggestedChangesResponse
+	(*SuggestedChange)(nil),                   // 34: lgtm.v1.SuggestedChange
+	(*SuggestedChangeReceiver)(nil),           // 35: lgtm.v1.SuggestedChangeReceiver
+	(*DecideDefinitionRequest)(nil),           // 36: lgtm.v1.DecideDefinitionRequest
+	(*DecideDefinitionResponse)(nil),          // 37: lgtm.v1.DecideDefinitionResponse
+	(*ReadRepositoryDefinitionsRequest)(nil),  // 38: lgtm.v1.ReadRepositoryDefinitionsRequest
+	(*ReadRepositoryDefinitionsResponse)(nil), // 39: lgtm.v1.ReadRepositoryDefinitionsResponse
+	(*ListAgentActionsRequest)(nil),           // 40: lgtm.v1.ListAgentActionsRequest
+	(*ListAgentActionsResponse)(nil),          // 41: lgtm.v1.ListAgentActionsResponse
+	(*ChooseWorkflowRequest)(nil),             // 42: lgtm.v1.ChooseWorkflowRequest
+	(*ChooseWorkflowResponse)(nil),            // 43: lgtm.v1.ChooseWorkflowResponse
+	(*WorkflowRun)(nil),                       // 44: lgtm.v1.WorkflowRun
+	(*WorkflowRunLimit)(nil),                  // 45: lgtm.v1.WorkflowRunLimit
+	(*WorkflowRunAgent)(nil),                  // 46: lgtm.v1.WorkflowRunAgent
+	(*WorkflowRunStep)(nil),                   // 47: lgtm.v1.WorkflowRunStep
+	(*QueuedStart)(nil),                       // 48: lgtm.v1.QueuedStart
+	(*GetRunProfileRequest)(nil),              // 49: lgtm.v1.GetRunProfileRequest
+	(*GetRunProfileResponse)(nil),             // 50: lgtm.v1.GetRunProfileResponse
+	(*WatchWorkflowRunRequest)(nil),           // 51: lgtm.v1.WatchWorkflowRunRequest
+	(*WatchWorkflowRunResponse)(nil),          // 52: lgtm.v1.WatchWorkflowRunResponse
+	(*WorkflowRunList)(nil),                   // 53: lgtm.v1.WorkflowRunList
+	(*DecideStepRequest)(nil),                 // 54: lgtm.v1.DecideStepRequest
+	(*DecideStepResponse)(nil),                // 55: lgtm.v1.DecideStepResponse
+	(*RetryStepRequest)(nil),                  // 56: lgtm.v1.RetryStepRequest
+	(*RetryStepResponse)(nil),                 // 57: lgtm.v1.RetryStepResponse
+	(*CancelQueuedStartRequest)(nil),          // 58: lgtm.v1.CancelQueuedStartRequest
+	(*CancelQueuedStartResponse)(nil),         // 59: lgtm.v1.CancelQueuedStartResponse
+	(*timestamppb.Timestamp)(nil),             // 60: google.protobuf.Timestamp
+	(*Workflow)(nil),                          // 61: lgtm.v1.Workflow
+	(*FeedPosition)(nil),                      // 62: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_workflows_proto_depIdxs = []int32{
 	0,  // 0: lgtm.v1.DefinitionRef.kind:type_name -> lgtm.v1.DefinitionKind
 	1,  // 1: lgtm.v1.DefinitionRef.scope:type_name -> lgtm.v1.DefinitionScope
 	2,  // 2: lgtm.v1.DefinitionVersion.state:type_name -> lgtm.v1.DefinitionState
-	58, // 3: lgtm.v1.DefinitionVersion.saved_at:type_name -> google.protobuf.Timestamp
-	12, // 4: lgtm.v1.DefinitionVersion.replaces:type_name -> lgtm.v1.DefinitionReplacement
-	13, // 5: lgtm.v1.DefinitionVersion.blockers:type_name -> lgtm.v1.DefinitionBlocker
-	15, // 6: lgtm.v1.DefinitionVersion.cause:type_name -> lgtm.v1.DefinitionCause
-	7,  // 7: lgtm.v1.DefinitionVersionRef.ref:type_name -> lgtm.v1.DefinitionRef
-	11, // 8: lgtm.v1.DefinitionReplacement.version:type_name -> lgtm.v1.DefinitionVersionRef
-	11, // 9: lgtm.v1.DefinitionReplacement.active:type_name -> lgtm.v1.DefinitionVersionRef
-	11, // 10: lgtm.v1.DefinitionReplacement.uses:type_name -> lgtm.v1.DefinitionVersionRef
-	11, // 11: lgtm.v1.DefinitionBlocker.version:type_name -> lgtm.v1.DefinitionVersionRef
-	2,  // 12: lgtm.v1.DefinitionBlocker.state:type_name -> lgtm.v1.DefinitionState
-	14, // 13: lgtm.v1.DefinitionCause.suggestion:type_name -> lgtm.v1.AppliedSuggestion
-	11, // 14: lgtm.v1.DefinitionCause.withdraws:type_name -> lgtm.v1.DefinitionVersionRef
-	15, // 15: lgtm.v1.DefinitionOrigin.cause:type_name -> lgtm.v1.DefinitionCause
-	11, // 16: lgtm.v1.DefinitionOrigin.base:type_name -> lgtm.v1.DefinitionVersionRef
-	8,  // 17: lgtm.v1.DefinitionOrigin.before:type_name -> lgtm.v1.AgentProfile
-	7,  // 18: lgtm.v1.DefinitionEntry.ref:type_name -> lgtm.v1.DefinitionRef
-	10, // 19: lgtm.v1.DefinitionEntry.current:type_name -> lgtm.v1.DefinitionVersion
-	10, // 20: lgtm.v1.DefinitionEntry.proposed:type_name -> lgtm.v1.DefinitionVersion
-	18, // 21: lgtm.v1.ListDefinitionsResponse.entries:type_name -> lgtm.v1.DefinitionEntry
-	21, // 22: lgtm.v1.ListDefinitionsResponse.choices:type_name -> lgtm.v1.WorkflowChoice
-	7,  // 23: lgtm.v1.GetDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	8,  // 24: lgtm.v1.GetDefinitionResponse.profile:type_name -> lgtm.v1.AgentProfile
-	59, // 25: lgtm.v1.GetDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
-	10, // 26: lgtm.v1.GetDefinitionResponse.version:type_name -> lgtm.v1.DefinitionVersion
-	10, // 27: lgtm.v1.GetDefinitionResponse.versions:type_name -> lgtm.v1.DefinitionVersion
-	16, // 28: lgtm.v1.GetDefinitionResponse.origin:type_name -> lgtm.v1.DefinitionOrigin
-	11, // 29: lgtm.v1.GetDefinitionResponse.base:type_name -> lgtm.v1.DefinitionVersionRef
-	17, // 30: lgtm.v1.GetDefinitionResponse.files:type_name -> lgtm.v1.DefinitionFile
-	8,  // 31: lgtm.v1.GetDefinitionResponse.active_profile:type_name -> lgtm.v1.AgentProfile
-	59, // 32: lgtm.v1.GetDefinitionResponse.active_workflow:type_name -> lgtm.v1.Workflow
-	7,  // 33: lgtm.v1.CheckDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	8,  // 34: lgtm.v1.CheckDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
-	59, // 35: lgtm.v1.CheckDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
-	26, // 36: lgtm.v1.CheckDefinitionResponse.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
-	17, // 37: lgtm.v1.CheckDefinitionResponse.files:type_name -> lgtm.v1.DefinitionFile
-	7,  // 38: lgtm.v1.SaveDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	8,  // 39: lgtm.v1.SaveDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
-	59, // 40: lgtm.v1.SaveDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
-	11, // 41: lgtm.v1.SaveDefinitionRequest.base:type_name -> lgtm.v1.DefinitionVersionRef
-	15, // 42: lgtm.v1.SaveDefinitionRequest.cause:type_name -> lgtm.v1.DefinitionCause
-	7,  // 43: lgtm.v1.WriteDefinitionFilesRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	33, // 44: lgtm.v1.ListSuggestedChangesResponse.changes:type_name -> lgtm.v1.SuggestedChange
-	7,  // 45: lgtm.v1.SuggestedChange.ref:type_name -> lgtm.v1.DefinitionRef
-	11, // 46: lgtm.v1.SuggestedChange.change:type_name -> lgtm.v1.DefinitionVersionRef
-	14, // 47: lgtm.v1.SuggestedChange.suggestion:type_name -> lgtm.v1.AppliedSuggestion
-	58, // 48: lgtm.v1.SuggestedChange.saved_at:type_name -> google.protobuf.Timestamp
-	3,  // 49: lgtm.v1.SuggestedChange.state:type_name -> lgtm.v1.SuggestedChangeState
-	34, // 50: lgtm.v1.SuggestedChange.receivers:type_name -> lgtm.v1.SuggestedChangeReceiver
-	58, // 51: lgtm.v1.SuggestedChangeReceiver.received_at:type_name -> google.protobuf.Timestamp
-	7,  // 52: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
-	4,  // 53: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
-	12, // 54: lgtm.v1.DecideDefinitionRequest.replaces:type_name -> lgtm.v1.DefinitionReplacement
-	18, // 55: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
-	9,  // 56: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
-	7,  // 57: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
-	5,  // 58: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
-	44, // 59: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
-	45, // 60: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
-	46, // 61: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
-	26, // 62: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
-	58, // 63: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
-	58, // 64: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
-	7,  // 65: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
-	6,  // 66: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
-	58, // 67: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
-	8,  // 68: lgtm.v1.GetRunProfileResponse.profile:type_name -> lgtm.v1.AgentProfile
-	7,  // 69: lgtm.v1.GetRunProfileResponse.ref:type_name -> lgtm.v1.DefinitionRef
-	51, // 70: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
-	43, // 71: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
-	60, // 72: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
-	43, // 73: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
-	19, // 74: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
-	22, // 75: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
-	24, // 76: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
-	27, // 77: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
-	29, // 78: lgtm.v1.WorkflowService.WriteDefinitionFiles:input_type -> lgtm.v1.WriteDefinitionFilesRequest
-	31, // 79: lgtm.v1.WorkflowService.ListSuggestedChanges:input_type -> lgtm.v1.ListSuggestedChangesRequest
-	35, // 80: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
-	37, // 81: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
-	39, // 82: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
-	41, // 83: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
-	47, // 84: lgtm.v1.WorkflowService.GetRunProfile:input_type -> lgtm.v1.GetRunProfileRequest
-	49, // 85: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
-	52, // 86: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
-	54, // 87: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
-	56, // 88: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
-	20, // 89: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
-	23, // 90: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
-	25, // 91: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
-	28, // 92: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
-	30, // 93: lgtm.v1.WorkflowService.WriteDefinitionFiles:output_type -> lgtm.v1.WriteDefinitionFilesResponse
-	32, // 94: lgtm.v1.WorkflowService.ListSuggestedChanges:output_type -> lgtm.v1.ListSuggestedChangesResponse
-	36, // 95: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
-	38, // 96: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
-	40, // 97: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
-	42, // 98: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
-	48, // 99: lgtm.v1.WorkflowService.GetRunProfile:output_type -> lgtm.v1.GetRunProfileResponse
-	50, // 100: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
-	53, // 101: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
-	55, // 102: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
-	57, // 103: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
-	89, // [89:104] is the sub-list for method output_type
-	74, // [74:89] is the sub-list for method input_type
-	74, // [74:74] is the sub-list for extension type_name
-	74, // [74:74] is the sub-list for extension extendee
-	0,  // [0:74] is the sub-list for field type_name
+	60, // 3: lgtm.v1.DefinitionVersion.saved_at:type_name -> google.protobuf.Timestamp
+	13, // 4: lgtm.v1.DefinitionVersion.replaces:type_name -> lgtm.v1.DefinitionReplacement
+	14, // 5: lgtm.v1.DefinitionVersion.blockers:type_name -> lgtm.v1.DefinitionBlocker
+	16, // 6: lgtm.v1.DefinitionVersion.cause:type_name -> lgtm.v1.DefinitionCause
+	12, // 7: lgtm.v1.DefinitionVersion.starts:type_name -> lgtm.v1.DefinitionVersionRef
+	8,  // 8: lgtm.v1.DefinitionVersionRef.ref:type_name -> lgtm.v1.DefinitionRef
+	12, // 9: lgtm.v1.DefinitionReplacement.version:type_name -> lgtm.v1.DefinitionVersionRef
+	12, // 10: lgtm.v1.DefinitionReplacement.active:type_name -> lgtm.v1.DefinitionVersionRef
+	12, // 11: lgtm.v1.DefinitionReplacement.uses:type_name -> lgtm.v1.DefinitionVersionRef
+	12, // 12: lgtm.v1.DefinitionBlocker.version:type_name -> lgtm.v1.DefinitionVersionRef
+	2,  // 13: lgtm.v1.DefinitionBlocker.state:type_name -> lgtm.v1.DefinitionState
+	15, // 14: lgtm.v1.DefinitionCause.suggestion:type_name -> lgtm.v1.AppliedSuggestion
+	12, // 15: lgtm.v1.DefinitionCause.withdraws:type_name -> lgtm.v1.DefinitionVersionRef
+	16, // 16: lgtm.v1.DefinitionOrigin.cause:type_name -> lgtm.v1.DefinitionCause
+	12, // 17: lgtm.v1.DefinitionOrigin.base:type_name -> lgtm.v1.DefinitionVersionRef
+	9,  // 18: lgtm.v1.DefinitionOrigin.before:type_name -> lgtm.v1.AgentProfile
+	8,  // 19: lgtm.v1.DefinitionEntry.ref:type_name -> lgtm.v1.DefinitionRef
+	11, // 20: lgtm.v1.DefinitionEntry.current:type_name -> lgtm.v1.DefinitionVersion
+	11, // 21: lgtm.v1.DefinitionEntry.proposed:type_name -> lgtm.v1.DefinitionVersion
+	19, // 22: lgtm.v1.ListDefinitionsResponse.entries:type_name -> lgtm.v1.DefinitionEntry
+	22, // 23: lgtm.v1.ListDefinitionsResponse.choices:type_name -> lgtm.v1.WorkflowChoice
+	8,  // 24: lgtm.v1.GetDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	9,  // 25: lgtm.v1.GetDefinitionResponse.profile:type_name -> lgtm.v1.AgentProfile
+	61, // 26: lgtm.v1.GetDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
+	11, // 27: lgtm.v1.GetDefinitionResponse.version:type_name -> lgtm.v1.DefinitionVersion
+	11, // 28: lgtm.v1.GetDefinitionResponse.versions:type_name -> lgtm.v1.DefinitionVersion
+	17, // 29: lgtm.v1.GetDefinitionResponse.origin:type_name -> lgtm.v1.DefinitionOrigin
+	12, // 30: lgtm.v1.GetDefinitionResponse.base:type_name -> lgtm.v1.DefinitionVersionRef
+	18, // 31: lgtm.v1.GetDefinitionResponse.files:type_name -> lgtm.v1.DefinitionFile
+	9,  // 32: lgtm.v1.GetDefinitionResponse.active_profile:type_name -> lgtm.v1.AgentProfile
+	61, // 33: lgtm.v1.GetDefinitionResponse.active_workflow:type_name -> lgtm.v1.Workflow
+	8,  // 34: lgtm.v1.CheckDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	9,  // 35: lgtm.v1.CheckDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
+	61, // 36: lgtm.v1.CheckDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
+	27, // 37: lgtm.v1.CheckDefinitionResponse.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
+	18, // 38: lgtm.v1.CheckDefinitionResponse.files:type_name -> lgtm.v1.DefinitionFile
+	8,  // 39: lgtm.v1.SaveDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	9,  // 40: lgtm.v1.SaveDefinitionRequest.profile:type_name -> lgtm.v1.AgentProfile
+	61, // 41: lgtm.v1.SaveDefinitionRequest.workflow:type_name -> lgtm.v1.Workflow
+	12, // 42: lgtm.v1.SaveDefinitionRequest.base:type_name -> lgtm.v1.DefinitionVersionRef
+	16, // 43: lgtm.v1.SaveDefinitionRequest.cause:type_name -> lgtm.v1.DefinitionCause
+	8,  // 44: lgtm.v1.WriteDefinitionFilesRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	34, // 45: lgtm.v1.ListSuggestedChangesResponse.changes:type_name -> lgtm.v1.SuggestedChange
+	8,  // 46: lgtm.v1.SuggestedChange.ref:type_name -> lgtm.v1.DefinitionRef
+	12, // 47: lgtm.v1.SuggestedChange.change:type_name -> lgtm.v1.DefinitionVersionRef
+	15, // 48: lgtm.v1.SuggestedChange.suggestion:type_name -> lgtm.v1.AppliedSuggestion
+	60, // 49: lgtm.v1.SuggestedChange.saved_at:type_name -> google.protobuf.Timestamp
+	3,  // 50: lgtm.v1.SuggestedChange.state:type_name -> lgtm.v1.SuggestedChangeState
+	35, // 51: lgtm.v1.SuggestedChange.receivers:type_name -> lgtm.v1.SuggestedChangeReceiver
+	60, // 52: lgtm.v1.SuggestedChangeReceiver.received_at:type_name -> google.protobuf.Timestamp
+	8,  // 53: lgtm.v1.DecideDefinitionRequest.ref:type_name -> lgtm.v1.DefinitionRef
+	4,  // 54: lgtm.v1.DecideDefinitionRequest.decision:type_name -> lgtm.v1.DefinitionDecision
+	13, // 55: lgtm.v1.DecideDefinitionRequest.replaces:type_name -> lgtm.v1.DefinitionReplacement
+	19, // 56: lgtm.v1.ReadRepositoryDefinitionsResponse.proposed:type_name -> lgtm.v1.DefinitionEntry
+	10, // 57: lgtm.v1.ListAgentActionsResponse.actions:type_name -> lgtm.v1.AgentAction
+	8,  // 58: lgtm.v1.WorkflowRun.workflow:type_name -> lgtm.v1.DefinitionRef
+	5,  // 59: lgtm.v1.WorkflowRun.state:type_name -> lgtm.v1.WorkflowRunState
+	46, // 60: lgtm.v1.WorkflowRun.agents:type_name -> lgtm.v1.WorkflowRunAgent
+	47, // 61: lgtm.v1.WorkflowRun.steps:type_name -> lgtm.v1.WorkflowRunStep
+	48, // 62: lgtm.v1.WorkflowRun.queue:type_name -> lgtm.v1.QueuedStart
+	27, // 63: lgtm.v1.WorkflowRun.diagnostics:type_name -> lgtm.v1.WorkflowDiagnostic
+	60, // 64: lgtm.v1.WorkflowRun.started_at:type_name -> google.protobuf.Timestamp
+	60, // 65: lgtm.v1.WorkflowRun.ended_at:type_name -> google.protobuf.Timestamp
+	45, // 66: lgtm.v1.WorkflowRun.limits:type_name -> lgtm.v1.WorkflowRunLimit
+	7,  // 67: lgtm.v1.WorkflowRunLimit.kind:type_name -> lgtm.v1.WorkflowLimitKind
+	8,  // 68: lgtm.v1.WorkflowRunAgent.profile:type_name -> lgtm.v1.DefinitionRef
+	6,  // 69: lgtm.v1.WorkflowRunStep.state:type_name -> lgtm.v1.WorkflowStepState
+	44, // 70: lgtm.v1.WorkflowRunStep.run:type_name -> lgtm.v1.WorkflowRun
+	60, // 71: lgtm.v1.QueuedStart.queued_at:type_name -> google.protobuf.Timestamp
+	9,  // 72: lgtm.v1.GetRunProfileResponse.profile:type_name -> lgtm.v1.AgentProfile
+	8,  // 73: lgtm.v1.GetRunProfileResponse.ref:type_name -> lgtm.v1.DefinitionRef
+	53, // 74: lgtm.v1.WatchWorkflowRunResponse.all:type_name -> lgtm.v1.WorkflowRunList
+	44, // 75: lgtm.v1.WatchWorkflowRunResponse.saved:type_name -> lgtm.v1.WorkflowRun
+	62, // 76: lgtm.v1.WatchWorkflowRunResponse.position:type_name -> lgtm.v1.FeedPosition
+	44, // 77: lgtm.v1.WorkflowRunList.runs:type_name -> lgtm.v1.WorkflowRun
+	20, // 78: lgtm.v1.WorkflowService.ListDefinitions:input_type -> lgtm.v1.ListDefinitionsRequest
+	23, // 79: lgtm.v1.WorkflowService.GetDefinition:input_type -> lgtm.v1.GetDefinitionRequest
+	25, // 80: lgtm.v1.WorkflowService.CheckDefinition:input_type -> lgtm.v1.CheckDefinitionRequest
+	28, // 81: lgtm.v1.WorkflowService.SaveDefinition:input_type -> lgtm.v1.SaveDefinitionRequest
+	30, // 82: lgtm.v1.WorkflowService.WriteDefinitionFiles:input_type -> lgtm.v1.WriteDefinitionFilesRequest
+	32, // 83: lgtm.v1.WorkflowService.ListSuggestedChanges:input_type -> lgtm.v1.ListSuggestedChangesRequest
+	36, // 84: lgtm.v1.WorkflowService.DecideDefinition:input_type -> lgtm.v1.DecideDefinitionRequest
+	38, // 85: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:input_type -> lgtm.v1.ReadRepositoryDefinitionsRequest
+	40, // 86: lgtm.v1.WorkflowService.ListAgentActions:input_type -> lgtm.v1.ListAgentActionsRequest
+	42, // 87: lgtm.v1.WorkflowService.ChooseWorkflow:input_type -> lgtm.v1.ChooseWorkflowRequest
+	49, // 88: lgtm.v1.WorkflowService.GetRunProfile:input_type -> lgtm.v1.GetRunProfileRequest
+	51, // 89: lgtm.v1.WorkflowService.WatchWorkflowRun:input_type -> lgtm.v1.WatchWorkflowRunRequest
+	54, // 90: lgtm.v1.WorkflowService.DecideStep:input_type -> lgtm.v1.DecideStepRequest
+	56, // 91: lgtm.v1.WorkflowService.RetryStep:input_type -> lgtm.v1.RetryStepRequest
+	58, // 92: lgtm.v1.WorkflowService.CancelQueuedStart:input_type -> lgtm.v1.CancelQueuedStartRequest
+	21, // 93: lgtm.v1.WorkflowService.ListDefinitions:output_type -> lgtm.v1.ListDefinitionsResponse
+	24, // 94: lgtm.v1.WorkflowService.GetDefinition:output_type -> lgtm.v1.GetDefinitionResponse
+	26, // 95: lgtm.v1.WorkflowService.CheckDefinition:output_type -> lgtm.v1.CheckDefinitionResponse
+	29, // 96: lgtm.v1.WorkflowService.SaveDefinition:output_type -> lgtm.v1.SaveDefinitionResponse
+	31, // 97: lgtm.v1.WorkflowService.WriteDefinitionFiles:output_type -> lgtm.v1.WriteDefinitionFilesResponse
+	33, // 98: lgtm.v1.WorkflowService.ListSuggestedChanges:output_type -> lgtm.v1.ListSuggestedChangesResponse
+	37, // 99: lgtm.v1.WorkflowService.DecideDefinition:output_type -> lgtm.v1.DecideDefinitionResponse
+	39, // 100: lgtm.v1.WorkflowService.ReadRepositoryDefinitions:output_type -> lgtm.v1.ReadRepositoryDefinitionsResponse
+	41, // 101: lgtm.v1.WorkflowService.ListAgentActions:output_type -> lgtm.v1.ListAgentActionsResponse
+	43, // 102: lgtm.v1.WorkflowService.ChooseWorkflow:output_type -> lgtm.v1.ChooseWorkflowResponse
+	50, // 103: lgtm.v1.WorkflowService.GetRunProfile:output_type -> lgtm.v1.GetRunProfileResponse
+	52, // 104: lgtm.v1.WorkflowService.WatchWorkflowRun:output_type -> lgtm.v1.WatchWorkflowRunResponse
+	55, // 105: lgtm.v1.WorkflowService.DecideStep:output_type -> lgtm.v1.DecideStepResponse
+	57, // 106: lgtm.v1.WorkflowService.RetryStep:output_type -> lgtm.v1.RetryStepResponse
+	59, // 107: lgtm.v1.WorkflowService.CancelQueuedStart:output_type -> lgtm.v1.CancelQueuedStartResponse
+	93, // [93:108] is the sub-list for method output_type
+	78, // [78:93] is the sub-list for method input_type
+	78, // [78:78] is the sub-list for extension type_name
+	78, // [78:78] is the sub-list for extension extendee
+	0,  // [0:78] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_workflows_proto_init() }
@@ -4835,7 +5055,7 @@ func file_lgtm_v1_workflows_proto_init() {
 		(*ChooseWorkflowRequest_RepositoryId)(nil),
 		(*ChooseWorkflowRequest_ProjectId)(nil),
 	}
-	file_lgtm_v1_workflows_proto_msgTypes[43].OneofWrappers = []any{
+	file_lgtm_v1_workflows_proto_msgTypes[44].OneofWrappers = []any{
 		(*WatchWorkflowRunResponse_All)(nil),
 		(*WatchWorkflowRunResponse_Saved)(nil),
 		(*WatchWorkflowRunResponse_RemovedId)(nil),
@@ -4845,8 +5065,8 @@ func file_lgtm_v1_workflows_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_workflows_proto_rawDesc), len(file_lgtm_v1_workflows_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   51,
+			NumEnums:      8,
+			NumMessages:   52,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

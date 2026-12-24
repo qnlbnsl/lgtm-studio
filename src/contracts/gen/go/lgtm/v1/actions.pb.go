@@ -1128,7 +1128,8 @@ type ActionRun struct {
 	Branch string `protobuf:"bytes,7,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The run's state.
 	State RunState `protobuf:"varint,8,opt,name=state,proto3,enum=lgtm.v1.RunState" json:"state,omitempty"`
-	// A fixed sentence about the end. Empty before the end.
+	// A fixed sentence about the end, or before the end the limit of the agent's workflow run that holds the
+	// run back. Empty otherwise.
 	Reason string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
 	// When the run was made.
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`

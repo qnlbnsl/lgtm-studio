@@ -88,7 +88,7 @@ func StartProblem(ctx context.Context, q Querier, w QueuedStart, cause string) (
 // FirstStartProblem is StartProblem for the first start of a new project. It is empty for a workflow
 // without steps.
 func FirstStartProblem(ctx context.Context, q Querier, projectID, machine, cause string) (string, error) {
-	r, found, err := newestRun(ctx, q, projectID)
+	r, found, err := newestFirstRun(ctx, q, projectID)
 	if err != nil || !found || len(r.workflow.GetSteps()) == 0 {
 		return "", err
 	}
@@ -196,13 +196,13 @@ func diagnose(w *webv1.Workflow, part work, profile *webv1.AgentProfile, project
 		permission, tool := agentactions.Of(action)
 		switch {
 		case !tool && !slices.Contains(profile.GetPermissions(), action):
-			add(action, target, "the profile "+profile.GetName()+" lacks the permission "+action+of+". The owner can add it to the profile.", resolverOwner)
+			add(action, target, "the profile "+profile.GetName()+" lacks the permission"+lacksPermission(profile, action, of), resolverOwner)
 			continue
 		case tool && !slices.Contains(profile.GetTools(), action):
 			add(action, target, "the profile "+profile.GetName()+" lacks the tool "+action+of+". The owner can add it to the profile.", resolverOwner)
 			continue
 		case tool && !slices.Contains(profile.GetPermissions(), permission):
-			add(permission, target, "the profile "+profile.GetName()+" has the tool "+action+" and lacks its permission "+permission+of+". The owner can add it to the profile.", resolverOwner)
+			add(permission, target, "the profile "+profile.GetName()+" has the tool "+action+" and lacks its permission"+lacksPermission(profile, permission, of), resolverOwner)
 			continue
 		}
 		if !tool {
@@ -338,7 +338,7 @@ SELECT coalesce((SELECT phase_id FROM sprints WHERE id = $1), (SELECT phase_id F
 // CheckLevel refuses a workflow for a project whose level does not let a step do what the step
 // requires. The level that the owner chooses for a project is the most that an agent of its run gets.
 func CheckLevel(ctx context.Context, q Querier, projectID string, level webv1.PermissionLevel) error {
-	r, found, err := newestRun(ctx, q, projectID)
+	r, found, err := newestFirstRun(ctx, q, projectID)
 	if err != nil || !found || level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 		return err
 	}
