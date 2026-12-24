@@ -97,6 +97,8 @@ message lgtm.v1.Project
   27 import_choices lgtm.v1.ImportScopeChoice repeated
   28 import_scope_ready bool
   29 import_status lgtm.v1.ImportStatus
+  100 without_repository bool
+  101 workflow_id string
   reserved 21-21
 enum lgtm.v1.ImportStatus
   0 IMPORT_STATUS_UNSPECIFIED
@@ -136,6 +138,8 @@ message lgtm.v1.CreateProjectRequest
   16 recover_agent_id string optional
   17 recover_backup_id string
   18 recover_disconnected_start_id string
+  100 workflow_id string
+  101 without_repository bool
   reserved 19-19
 message lgtm.v1.CreateProjectResponse
   1 project_id string

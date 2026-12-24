@@ -339,7 +339,9 @@ message CallToolResponse {
     FinishImportResult finish_import = 80;
     // The handoff was saved.
     SaveHandoffResult save_handoff = 81;
+    // What happened to the step whose result was returned.
     ReturnResultResult return_result = 100;
+    // What happened to the step that was decided.
     DecideStepResult decide_step = 101;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;

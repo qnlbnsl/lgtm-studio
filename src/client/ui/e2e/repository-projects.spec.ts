@@ -10,6 +10,7 @@ import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectMergeState, ProjectService, type ProjectSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInService } from '@lgtm/api/signins';
+import { DefinitionKind, DefinitionScope, DefinitionState, WorkflowService } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
 import { verifiedClaude } from './fixtures/verified-claude';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -47,6 +48,10 @@ const agents = [
 ];
 const claude = verifiedClaude(machine.id, 'Worktree Claude', { cut: true });
 
+const workflows = [['build-loop', 'Build loop'], ['one-writer', 'One writer']].map(([id, name]) => ({
+  ref: { kind: DefinitionKind.WORKFLOW, scope: DefinitionScope.SHIPPED, id: id! }, name: name!, state: DefinitionState.APPROVED,
+}));
+
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
   else signal.addEventListener('abort', () => done(), { once: true });
@@ -62,8 +67,9 @@ async function servePeer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, WorkflowService.typeName],
       }));
+      router.rpc(WorkflowService.method.listDefinitions, () => ({ entries: workflows }));
       router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { runners: [machine] } } };
         await untilAborted(signal);
@@ -238,4 +244,33 @@ projectsTest('New project leaves the merge target out when the field is empty', 
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
   expect(peer.createProject.calls[0]!.body.signInId).toBe(claude.signIn.id);
   expect(peer.createProject.calls[0]!.body.mergeTarget, 'An empty field means the main branch.').toBeUndefined();
+});
+
+projectsTest('New project without a repository asks for one writer and names no repository', async ({ page, peer }) => {
+  await open(page, peer, '/projects', [], []);
+  await page.getByRole('button', { name: 'New project', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'New project' });
+  await dialog.getByLabel('Goal', exact).fill('Write a report.');
+  const workflow = dialog.getByLabel('Workflow', exact);
+  await expect(workflow).toHaveValue('build-loop');
+  await dialog.getByLabel('Repository', exact).selectOption({ label: 'No repository' });
+  await expect(workflow).toHaveValue('one-writer');
+  await expect(dialog.getByLabel('Merge into', exact)).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: `${claude.signIn.name} (Account)`, ...exact })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
+
+  await expect.poll(() => peer.createProject.calls.length).toBe(1);
+  const call = peer.createProject.calls[0]!;
+  expect(call.body).toMatchObject({ runnerId: machine.id, withoutRepository: true, workflowId: 'one-writer', goal: 'Write a report.' });
+  expect(call.body.repositoryId, 'A project without a repository names none.').toBe('');
+  const project: ProjectRecord = {
+    ...base, id: 'report-project', repositoryId: '', folderId: '', mergeTarget: '', name: 'Write a report', goal: 'Write a report.',
+    leadAgentId: 'report-lead', withoutRepository: true, workflowId: 'one-writer',
+  };
+  call.reply({ projectId: project.id!, leadAgentId: project.leadAgentId! });
+  saveProject(peer, project);
+  peer.agents.attempts.at(-1)!.send({ change: { case: 'saved', value: lead(project, AgentState.STARTING) } });
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}`));
+  await expect(page.getByText('Write a report', exact).first()).toBeVisible();
 });

@@ -21,6 +21,8 @@ src/server/integration/**
 !src/contracts/importpaths/**
 !src/contracts/linkrevision/**
 !src/contracts/webaddress/**
+!src/contracts/agentactions/**
+!src/contracts/projectfolder/**
 !src/internal/screening/**
 !src/internal/debuglog/**
 **/*_test.go

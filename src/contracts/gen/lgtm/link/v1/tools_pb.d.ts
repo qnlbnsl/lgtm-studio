@@ -1132,12 +1132,16 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "saveHandoff";
   } | {
     /**
+     * What happened to the step whose result was returned.
+     *
      * @generated from field: lgtm.link.v1.ReturnResultResult return_result = 100;
      */
     value: ReturnResultResult;
     case: "returnResult";
   } | {
     /**
+     * What happened to the step that was decided.
+     *
      * @generated from field: lgtm.link.v1.DecideStepResult decide_step = 101;
      */
     value: DecideStepResult;

@@ -4121,10 +4121,12 @@ type CallToolResponse_SaveHandoff struct {
 }
 
 type CallToolResponse_ReturnResult struct {
+	// What happened to the step whose result was returned.
 	ReturnResult *ReturnResultResult `protobuf:"bytes,100,opt,name=return_result,json=returnResult,proto3,oneof"`
 }
 
 type CallToolResponse_DecideStep struct {
+	// What happened to the step that was decided.
 	DecideStep *DecideStepResult `protobuf:"bytes,101,opt,name=decide_step,json=decideStep,proto3,oneof"`
 }
 
