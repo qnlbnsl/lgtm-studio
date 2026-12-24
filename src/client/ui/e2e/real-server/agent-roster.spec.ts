@@ -182,4 +182,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await release(request, 'team-done');
   await expect(projects).toContainText('Idle');
   await expect(repo.locator('.dot.working')).toHaveCount(0);
+  // The finished answer is whole, with the character that the running one may hold back.
+  await page.goto(`/#${root}/conversation/${teamLeadId}`);
+  await expect(page.getByText('Team 1 is on the roster sprint.', exact)).toBeVisible();
 });
