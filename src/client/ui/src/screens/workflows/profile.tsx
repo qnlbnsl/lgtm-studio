@@ -11,40 +11,45 @@ import type { Route, State } from '../../types';
 import * as wf from '../../server/workflows';
 import { useActions } from './agents';
 import { CopyDialog } from './list';
-import { History, Proposal } from './history';
+import { FilesToWrite, History, Proposal } from './history';
 import { placeName, placePath } from './shared';
 
 const list = (items: string[], id: string, on: boolean) => on ? [...items, id] : items.filter((x) => x !== id);
+
+/** The profile of a run has no other version, no base and no files. */
+type Page = Pick<wf.Opened<wf.AgentProfile>, 'value' | 'version' | 'versions'> & { stored?: wf.Opened<wf.Definition> };
 
 export function ProfileEditor({ s, route, place }: { s: State; route: Route; place: wf.Ref }) {
   const [session] = useState(captureSession);
   const current = () => !!session?.isCurrent();
   const actions = useActions();
-  const [opened, setOpened] = useState<wf.Opened<wf.AgentProfile> | null>(null), [draft, setDraft] = useState<wf.AgentProfile | null>(null);
-  const [approved, setApproved] = useState<wf.Definition | null>(null);
+  const [opened, setOpened] = useState<Page | null>(null), [draft, setDraft] = useState<wf.AgentProfile | null>(null);
   const [error, setError] = useState(''), [problems, setProblems] = useState<string[]>([]), [checking, setChecking] = useState(false);
   const [pending, setPending] = useState(false), [status, setStatus] = useState(''), [copying, setCopying] = useState(false), [reads, setReads] = useState(0);
-  const [editorKey, setEditorKey] = useState(0);
+  const [editorKey, setEditorKey] = useState(0), [writes, setWrites] = useState<wf.Writes | null>(null), [checks, setChecks] = useState(0);
   // The earlier version in the editor, and what the return to it starts from.
   const [restored, setRestored] = useState<{ version: number; value: wf.AgentProfile; base: wf.Draft } | null>(null);
-  const permitLeave = useRef(false), generation = useRef(0);
+  const permitLeave = useRef(false), generation = useRef(0), unsaved = useRef(false), replace = useRef(false);
   const asked = route.query.get('version'), wanted = asked && /^\d+$/.test(asked) ? Number(asked) : undefined;
   // The link of a run opens the text that this run uses, which no later version changes.
   const run = route.query.get('run'), runAgent = route.query.get('agent') ?? '';
   const shown = opened?.versions.find((v) => v.version === opened.version);
   const proposed = shown?.state === wf.DefinitionState.PROPOSED;
-  const readOnly = place.scope === wf.DefinitionScope.SHIPPED || proposed || !!run;
+  const readOnly = place.scope === wf.DefinitionScope.SHIPPED || !!run;
   const dirty = !!opened && !!draft && !wf.sameProfile(opened.value, draft);
+  unsaved.current = dirty;
   const reverts = !!restored && !!draft && wf.sameProfile(restored.value, draft);
   const base = placePath(place);
   useEffect(() => {
     let active = true; const live = () => active && current(); setPending(true); setError('');
     void (async () => {
       try {
-        const read = run ? await wf.readRunProfile(run, runAgent) : await wf.readDefinition(place, wanted);
-        const own = read.versions.find((v) => v.version === read.version)?.state === wf.DefinitionState.PROPOSED ? await wf.readDefinition(place).then((r) => r.value, () => null) : null;
+        const stored = run ? undefined : await wf.openDefinition(place, wanted), read = stored ?? await wf.readRunProfile(run!, runAgent);
         if (!live() || read.value.case !== 'profile') return;
-        setOpened({ ...read, value: read.value.value }); setDraft(wf.copyProfile(read.value.value)); setApproved(own); setRestored(null); setProblems([]); setEditorKey((n) => n + 1);
+        setOpened({ value: read.value.value, version: read.version, versions: read.versions, ...(stored && { stored }) });
+        // A reading never takes the text that the owner has not saved.
+        if (unsaved.current && !replace.current) return;
+        replace.current = false; setDraft(wf.copyProfile(read.value.value)); setRestored(null); setProblems([]); setEditorKey((n) => n + 1);
       } catch (e) { if (live()) setError(wf.failure(e)); } finally { if (live()) setPending(false); }
     })();
     return () => { active = false; };
@@ -52,10 +57,10 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
   useEffect(() => {
     if (!draft || readOnly) return;
     let active = true; const gen = ++generation.current; setChecking(true);
-    const timer = setTimeout(() => wf.checkDefinition(place, { case: 'profile', value: draft }).then((r) => { if (active && current() && gen === generation.current) setProblems(r.problems); }, (e) => { if (active && current()) setProblems([wf.failure(e)]); })
+    const timer = setTimeout(() => wf.checkDefinition(place, { case: 'profile', value: draft }).then((r) => { if (active && current() && gen === generation.current) { setProblems(r.problems); setWrites(r); } }, (e) => { if (active && current()) setProblems([wf.failure(e)]); })
       .finally(() => { if (active && current() && gen === generation.current) setChecking(false); }), 200);
     return () => { active = false; clearTimeout(timer); };
-  }, [draft]);
+  }, [draft, checks]);
   useEffect(() => {
     const here = location.hash, state = history.state;
     const remove = beforeRouteChange(() => {
@@ -72,20 +77,23 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
     if (!opened || !draft || pending || checking || problems.length || readOnly || !dirty) return;
     setPending(true); setError('');
     try {
-      const version = reverts ? await wf.saveCaused(place, restored.base, draft, { case: 'revertsTo', value: restored.version }) : await wf.saveDefinition(place, opened.version, { case: 'profile', value: draft });
+      const value = { case: 'profile' as const, value: draft };
+      const version = reverts ? await wf.saveDefinition(place, restored.base.base, value, undefined, { case: 'revertsTo', value: restored.version }) : await wf.saveDefinition(place, opened.stored?.base, value, writes ?? undefined);
       if (!current()) return;
       setStatus(t('workflows.editor.saved', { version }));
-      // A repository's version is proposed, and its page has the files that the owner commits.
-      const next = reverts && place.scope === wf.DefinitionScope.REPOSITORY ? `${base}?version=${version}` : base;
-      if (wanted !== undefined || next !== base) { permitLeave.current = true; go(next); permitLeave.current = false; }
+      // The page opens the new version, which a repository only has as a proposal.
+      replace.current = true;
+      if (wanted !== undefined) { permitLeave.current = true; go(base); permitLeave.current = false; }
       setReads((n) => n + 1);
     } catch (e) {
-      if (current()) setError(e instanceof ConnectError && e.code === Code.Aborted ? e.rawMessage : wf.failure(e));
+      // The checkout may have changed, so the page shows again what a save writes.
+      if (current()) { setError(e instanceof ConnectError && e.code === Code.Aborted ? e.rawMessage : wf.failure(e)); setChecks((n) => n + 1); }
     } finally { if (current()) setPending(false); }
   };
+  const leave = (open: () => void) => dirty ? confirm({ title: t('workflows.editor.discard_title'), body: t('workflows.editor.discard_body'), action: t('workflows.editor.discard'), onConfirm: open }) : open();
   const restore = (version: number) => {
     const load = () => Promise.all([wf.readDefinition(place, version), wf.readDraft(place)]).then(([r, from]) => { if (current() && r.value.case === 'profile') { setDraft(wf.copyProfile(r.value.value)); setRestored({ version, value: r.value.value, base: from }); setStatus(t('workflows.editor.restored', { version })); setEditorKey((n) => n + 1); } }, (e) => current() && setError(wf.failure(e)));
-    if (dirty) confirm({ title: t('workflows.editor.discard_title'), body: t('workflows.editor.discard_body'), action: t('workflows.editor.discard'), onConfirm: () => { void load(); } }); else void load();
+    leave(() => void load());
   };
   const changed = () => { permitLeave.current = true; go(base); permitLeave.current = false; setReads((n) => n + 1); };
   const tools = actions.filter((a) => a.tool), permissions = [...new Map(actions.map((a) => [a.permission, a])).values()].filter((a) => a.permission);
@@ -99,9 +107,10 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
         <span class="wfb-save-reason" title={reason}><button type="button" class="btn primary" disabled={!!reason} onClick={() => void save()}>{t('workflows.editor.save_version', { version: Math.max(0, ...(opened?.versions.map((v) => v.version) ?? [])) + 1 })}</button></span></>}
         {opened && !run && <button type="button" class="btn" onClick={() => setCopying(true)}>{t('workflows.list.copy')}</button>}</div></header>
     {error && <div class="wfb-error-banner" role="alert">{error}<button type="button" class="btn" onClick={() => setReads((n) => n + 1)}>{t('workflows.common.retry')}</button></div>}
-    {proposed && draft && opened && <Proposal place={place} name={draft.name} version={shown!} before={approved} after={{ case: 'profile', value: draft }} files={opened.files} reread={() => setReads((n) => n + 1)} done={changed} />}
-    {reverts && dirty && <section class="wfb-proposal" aria-label={t('workflows.decision.changes')}><span class="muted">{t('workflows.change.base', { place: placeName(restored.base.base, s) })}{restored.base.version > 0 && ' · ' + t('workflows.history.version', { version: restored.base.version })}</span>
+    {proposed && draft && opened?.stored && <Proposal s={s} place={place} name={opened.value.name} version={shown!} before={opened.stored.active} after={{ case: 'profile', value: opened.value }} writes={opened.stored} held={dirty || pending} reread={() => setReads((n) => n + 1)} done={changed} />}
+    {reverts && dirty && <section class="wfb-proposal" aria-label={t('workflows.decision.changes')}><span class="muted">{t('workflows.change.base', { place: placeName(restored.base.base.ref, s) })}{restored.base.base.version > 0 && ' · ' + t('workflows.history.version', { version: restored.base.base.version })}</span>
       <div class="wfb-proposal-diff"><DiffView before={wf.textOf({ case: 'profile', value: restored.base.profile })} after={wf.textOf({ case: 'profile', value: draft })} label={t('workflows.decision.changes')} /></div></section>}
+    {dirty && !reverts && !readOnly && <FilesToWrite writes={writes} open />}
     {draft && opened && <div class="wfb-pane">
       {problems.map((p) => <p class="wfb-error" role="alert" key={p}><Icon name="triangle-alert" size={14} /> {p}</p>)}
       <div class="wfb-agent-fields">{text('wfb-p-name', t('workflows.list.name'), draft.name, (d, v) => { d.name = v; })}{text('wfb-p-label', t('workflows.profile.label'), draft.label, (d, v) => { d.label = v; })}</div>
@@ -111,7 +120,7 @@ export function ProfileEditor({ s, route, place }: { s: State; route: Route; pla
       <section class="wfb-section"><div class="wfb-section-head"><h2>{t('workflows.profile.tools')}</h2></div>
         {lacks.map((a) => <p class="wfb-warn" key={a.tool}><Icon name="triangle-alert" size={14} /> {t('workflows.profile.lacks', { tool: a.tool, permission: a.permission })}</p>)}
         <div class="wfb-actions-grid">{tools.map((a) => <label key={a.tool}><input type="checkbox" disabled={readOnly} checked={draft.tools.includes(a.tool)} onChange={(e) => { const on = e.currentTarget.checked; edit((d) => { d.tools = list(d.tools, a.tool, on); }); }} /><span><code>{a.tool}</code>{a.permission && <small class="muted">{a.permission}</small>}</span></label>)}</div></section>
-      {!run && <section class="wfb-section"><div class="wfb-section-head"><h2>{t('workflows.editor.history')}</h2></div><History place={place} name={draft.name} opened={opened} restore={restore} readOnly={readOnly} pending={pending} changed={changed} /></section>}
+      {!run && <section class="wfb-section"><div class="wfb-section-head"><h2>{t('workflows.editor.history')}</h2></div><History place={place} name={draft.name} opened={opened} restore={restore} readOnly={readOnly} pending={pending} held={dirty} leave={(open) => leave(() => { replace.current = true; open(); })} changed={changed} /></section>}
     </div>}
     {copying && opened && <CopyDialog s={s} kind={wf.DefinitionKind.AGENT} source={place} close={() => setCopying(false)} />}
   </div>;

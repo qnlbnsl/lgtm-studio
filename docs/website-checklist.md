@@ -434,6 +434,8 @@ The older counts and their history are in Git.
 - [x] Add and edit an agent profile: its purpose, prompt, tools and permissions.
       Where: Workflows → Agents. Since 2026-12-24.
 - [x] Approve or reject a definition that a repository's commit changes, with the difference shown.
+- [x] See the active and the proposed version of a repository's definition, and whether the commit or the approval is missing.
+- [x] Approve a workflow and the agents that changed with it in one commit together.
       Where: Workflows → Waiting for you. Since 2026-12-24.
 - [x] Revoke a version, with the number of agents that stop shown first.
       Where: Workflows → History. Since 2026-12-24.

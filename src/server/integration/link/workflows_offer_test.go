@@ -229,13 +229,11 @@ func TestWorkflowPromptReachesTheAgentWhole(t *testing.T) {
 		t.Fatal("The start lost the end of the prompt or of the step.")
 	}
 	profile.Prompt += "a"
-	if _, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{BaseVersion: 1, Ref: globalRef(webv1.DefinitionKind_DEFINITION_KIND_AGENT, "long"),
-		Definition: &webv1.SaveDefinitionRequest_Profile{Profile: profile}})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+	if _, err := f.save(t, globalRef(webv1.DefinitionKind_DEFINITION_KIND_AGENT, "long"), 1, profile, nil); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("A prompt over the limit was answered with %v.", err)
 	}
 	steps[0].Instructions += "a"
-	if _, err := f.flows.SaveDefinition(t.Context(), partThreeBKeyed(&webv1.SaveDefinitionRequest{BaseVersion: 1, Ref: globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, "long"),
-		Definition: &webv1.SaveDefinitionRequest_Workflow{Workflow: flow}})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+	if _, err := f.save(t, globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, "long"), 1, nil, flow); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("Instructions over the limit were answered with %v.", err)
 	}
 }

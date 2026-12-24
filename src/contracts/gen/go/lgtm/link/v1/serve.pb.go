@@ -2606,7 +2606,10 @@ type CallError struct {
 	// The fixed kind of the failure.
 	Kind CallErrorKind `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.link.v1.CallErrorKind" json:"kind,omitempty"`
 	// A fixed sentence of at most 256 bytes.
-	Detail        string `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	Detail string `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	// The name of a file that the runner left beside the target of a refused write. It holds an edit that
+	// another program saved during the write. Empty otherwise.
+	KeptFile      string `protobuf:"bytes,200,opt,name=kept_file,json=keptFile,proto3" json:"kept_file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2651,6 +2654,13 @@ func (x *CallError) GetKind() CallErrorKind {
 func (x *CallError) GetDetail() string {
 	if x != nil {
 		return x.Detail
+	}
+	return ""
+}
+
+func (x *CallError) GetKeptFile() string {
+	if x != nil {
+		return x.KeptFile
 	}
 	return ""
 }
@@ -8718,10 +8728,11 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x0eterminal_image\x181 \x01(\v2 .lgtm.link.v1.TerminalImageReplyH\x00R\rterminalImage\x12J\n" +
 	"\rterminal_view\x182 \x01(\v2#.lgtm.v1.ReportTerminalViewResponseH\x00R\fterminalView\x12I\n" +
 	"\farchitecture\x18< \x01(\v2#.lgtm.link.v1.ArchitectureCallReplyH\x00R\farchitectureB\b\n" +
-	"\x06resultJ\x04\b\"\x10#R\bstat_map\"T\n" +
+	"\x06resultJ\x04\b\"\x10#R\bstat_map\"r\n" +
 	"\tCallError\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.CallErrorKindR\x04kind\x12\x16\n" +
-	"\x06detail\x18\x02 \x01(\tR\x06detail\"P\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x1c\n" +
+	"\tkept_file\x18\xc8\x01 \x01(\tR\bkeptFile\"P\n" +
 	"\tCallBytes\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +

@@ -1799,7 +1799,7 @@ function ServerStallWatch(props: ScreenProps) {
 // A change saves the next version of it, from the shipped one when the owner has none.
 const buildLoop = (scope: wf.DefinitionScope): wf.Ref => ({ kind: wf.DefinitionKind.WORKFLOW, scope, repositoryId: '', id: 'build-loop' });
 function ServerWorkflowDefaults({}: ScreenProps) {
-  const [base, setBase] = useState<{ version: number; workflow: wf.Workflow } | null>(null);
+  const [base, setBase] = useState<{ from: wf.Base | undefined; workflow: wf.Workflow } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [scope] = useState(server.captureSession);
   const load = async () => {
@@ -1807,7 +1807,7 @@ function ServerWorkflowDefaults({}: ScreenProps) {
     const own = entries.some((e) => e.ref!.kind === wf.DefinitionKind.WORKFLOW && e.ref!.scope === wf.DefinitionScope.GLOBAL && e.ref!.id === 'build-loop' && e.current);
     const r = await wf.readDefinition(buildLoop(own ? wf.DefinitionScope.GLOBAL : wf.DefinitionScope.SHIPPED));
     if (!scope?.isCurrent() || r.value.case !== 'workflow') return;
-    setBase({ version: own ? r.version : 0, workflow: r.value.value }); setError('');
+    setBase({ from: r.base, workflow: r.value.value }); setError('');
   };
   useEffect(() => { load().catch((e) => { if (scope?.isCurrent()) setError(wf.failure(e)); }); }, []);
   const values = base ? wf.settingsOf(base.workflow) : undefined;
@@ -1817,7 +1817,7 @@ function ServerWorkflowDefaults({}: ScreenProps) {
     next.settings = wf.settingsOf(next);
     edit(next.settings);
     setBusy(true);
-    try { await wf.saveDefinition(buildLoop(wf.DefinitionScope.GLOBAL), base.version, { case: 'workflow', value: next }); await load(); markSaved(); }
+    try { await wf.saveDefinition(buildLoop(wf.DefinitionScope.GLOBAL), base.from, { case: 'workflow', value: next }); await load(); markSaved(); }
     catch (e) { act.toast(wf.failure(e), 'error'); await load().catch(() => {}); }
     finally { if (scope?.isCurrent()) setBusy(false); }
   };

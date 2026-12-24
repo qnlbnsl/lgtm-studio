@@ -24,9 +24,23 @@ CREATE TABLE definitions (
     origin BLOB,
     -- The content before a version with such a cause.
     before_body BLOB,
+    -- The exact files of a repository's version, as the commit or the save has them.
+    files BLOB,
     saved_at TEXT NOT NULL,
     PRIMARY KEY (kind, scope, repository_id, id, version),
     CONSTRAINT definitions_repository CHECK ((scope = 'repository') = (repository_id <> ''))
+) STRICT;
+
+-- The definitions of the commit that Studio read last from a repository, also those that no version
+-- waits for. A definition whose files are not valid has the reason in place of its content.
+CREATE TABLE definition_commits (
+    repository_id TEXT NOT NULL CHECK (repository_id <> ''),
+    kind TEXT NOT NULL CHECK (kind IN ('agent', 'workflow')),
+    id TEXT NOT NULL,
+    sha256 BLOB CHECK (octet_length(sha256) = 32),
+    problem TEXT NOT NULL,
+    PRIMARY KEY (repository_id, kind, id),
+    CONSTRAINT definition_commits_content CHECK ((sha256 IS NULL) = (problem <> ''))
 ) STRICT;
 
 -- The workflow of a repository's later projects. A repository without a row uses the build loop.

@@ -24,9 +24,23 @@ CREATE TABLE definitions (
     origin bytea,
     -- The content before a version with such a cause.
     before_body bytea,
+    -- The exact files of a repository's version, as the commit or the save has them.
+    files bytea,
     saved_at timestamptz NOT NULL,
     PRIMARY KEY (kind, scope, repository_id, id, version),
     CONSTRAINT definitions_repository CHECK ((scope = 'repository') = (repository_id <> ''))
+);
+
+-- The definitions of the commit that Studio read last from a repository, also those that no version
+-- waits for. A definition whose files are not valid has the reason in place of its content.
+CREATE TABLE definition_commits (
+    repository_id text NOT NULL CHECK (repository_id <> ''),
+    kind text NOT NULL CHECK (kind IN ('agent', 'workflow')),
+    id text NOT NULL,
+    sha256 bytea CHECK (octet_length(sha256) = 32),
+    problem text NOT NULL,
+    PRIMARY KEY (repository_id, kind, id),
+    CONSTRAINT definition_commits_content CHECK ((sha256 IS NULL) = (problem <> ''))
 );
 
 -- The workflow of a repository's later projects. A repository without a row uses the build loop.

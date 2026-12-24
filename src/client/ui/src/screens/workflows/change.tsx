@@ -25,7 +25,7 @@ export function ChangeEditor({ s, place, cause, revise, action, saved, children 
 }) {
   const [session] = useState(captureSession);
   const [base, setBase] = useState<wf.Draft | null>(null), [profile, setProfile] = useState<wf.AgentProfile | null>(null);
-  const [check, setCheck] = useState<{ of: wf.AgentProfile; problems: string[]; files: wf.DefinitionFile[] } | null>(null);
+  const [check, setCheck] = useState<{ of: wf.AgentProfile; problems: string[]; writes: wf.Writes } | null>(null);
   const [error, setError] = useState(''), [pending, setPending] = useState(false), [reads, setReads] = useState(0);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
@@ -42,7 +42,7 @@ export function ChangeEditor({ s, place, cause, revise, action, saved, children 
     if (!profile) return;
     let active = true;
     const timer = setTimeout(() => wf.checkDefinition(place, { case: 'profile', value: profile }).then(
-      (r) => { if (active && live()) setCheck({ of: profile, problems: r.problems, files: r.files }); },
+      (r) => { if (active && live()) setCheck({ of: profile, problems: r.problems, writes: r }); },
       (e) => { if (active && live()) setError(wf.failure(e)); }), 200);
     return () => { active = false; clearTimeout(timer); };
   }, [profile]);
@@ -52,7 +52,7 @@ export function ChangeEditor({ s, place, cause, revise, action, saved, children 
     if (!base || !profile || pending) return;
     setPending(true); setError('');
     try {
-      const version = await wf.saveCaused(place, base, profile, cause);
+      const version = await wf.saveDefinition(place, base.base, { case: 'profile', value: profile }, undefined, cause);
       if (live()) saved(version);
     } catch (e) {
       if (!live()) return;
@@ -63,11 +63,12 @@ export function ChangeEditor({ s, place, cause, revise, action, saved, children 
   return <form class="rec-change" aria-busy={pending} onSubmit={(e) => { e.preventDefault(); void save(); }}>
     {error && <p role="alert">{error}</p>}
     {base && profile && <>
-      <p class="rec-meta"><strong>{placeName(place, s)}</strong><span>{t('workflows.change.base', { place: placeName(base.base, s) })}{base.version > 0 && ' · ' + t('workflows.history.version', { version: base.version })}</span></p>
+      <p class="rec-meta"><strong>{placeName(place, s)}</strong><span>{t('workflows.change.base', { place: placeName(base.base.ref, s) })}{base.base.version > 0 && ' · ' + t('workflows.history.version', { version: base.base.version })}</span></p>
       <label>{t('workflows.agents.instructions')}<textarea class="input" rows={8} value={profile.prompt} disabled={pending}
         onInput={(e) => { const next = wf.copyProfile(profile); next.prompt = e.currentTarget.value; setProfile(next); }} /></label>
-      {!same && <div class="wfb-proposal-diff">{place.scope === wf.DefinitionScope.REPOSITORY ? <FileEdits files={check?.files ?? []} />
+      {!same && <div class="wfb-proposal-diff">{place.scope === wf.DefinitionScope.REPOSITORY ? <FileEdits files={check?.writes.files ?? []} />
         : <DiffView before={wf.textOf({ case: 'profile', value: base.profile })} after={wf.textOf({ case: 'profile', value: profile })} label={t('workflows.decision.changes')} />}</div>}
+      {checked?.writes.filesProblem && <p class="wfb-warn" role="alert">{checked.writes.filesProblem}</p>}
       {checked?.problems.map((p) => <p role="alert" key={p}>{p}</p>)}
     </>}
     <div class="rec-buttons">

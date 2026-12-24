@@ -129,7 +129,7 @@ func callError(failure *linkv1.CallError, own overrides) error {
 		linkv1.CallErrorKind_CALL_ERROR_KIND_NO_MERGE:
 		return refuse(connect.CodeFailedPrecondition, detail)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED:
-		return refuse(connect.CodeAborted, detail)
+		return refuse(connect.CodeAborted, detail+machinecalls.KeptFile(failure))
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:
 		return refuse(connect.CodeResourceExhausted, detail)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_EXISTS:
