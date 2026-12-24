@@ -67,11 +67,10 @@ WHERE agent_stop_intents.owner_requested_by IS NULL AND EXCLUDED.owner_requested
 }
 
 // keepStoppedCheckout says whether the stop of a start leaves its checkout, and saves a yes. The
-// owner looks at what an agent under a revoked version did, so its checkout stays. A yes is never
-// taken back.
-func (s *Service) keepStoppedCheckout(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error) {
-	var keep bool
-	if s.Workflows != nil {
+// owner looks at what an agent under a revoked version did, so its checkout stays, as it does when the
+// caller asks for it. A yes is never taken back.
+func (s *Service) keepStoppedCheckout(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, keep bool) (bool, error) {
+	if !keep && s.Workflows != nil {
 		var err error
 		if keep, err = workflow.Revoked(ctx, tx, agentID); err != nil {
 			return false, err

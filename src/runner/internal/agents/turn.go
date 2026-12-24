@@ -713,6 +713,7 @@ func (r *Runner) stopAgent(ctx context.Context, request *linkv1.StopAgent, canSt
 		case err == nil && record.AgentID == request.AgentId && record.StartID == request.StartId:
 			l = newLead(record.AgentID, record.StartID, record.RunID)
 			l.record = record
+			l.worktree, l.giveBack = record.Worktree, record.Phase == guardRefused && !request.GetKeepCheckout()
 		default:
 			r.mu.Unlock()
 			return actionFailed, errGuardJournal

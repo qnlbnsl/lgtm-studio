@@ -303,6 +303,8 @@ type lead struct {
 	// keepCheckout says that the start's release keeps its worktree as it is, because a change of
 	// run mode stopped it (native_close.go). Runner.mu guards it.
 	keepCheckout bool
+	// giveBack says that a stop asks for the worktree of a start that was released with its checkout kept.
+	giveBack bool
 }
 
 type releaseEvidence struct {
@@ -1496,13 +1498,13 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 		}
 	}
 	if evidence.Reason != 0 {
-		if sealed {
+		if sealed && (saved.WorktreeRemoved || !l.giveBack) {
 			evidence.WorktreeRemoved = saved.WorktreeRemoved
 			if evidence.BeforeStart && saved.BeforeStart && evidence.Reason == saved.Reason {
 				evidence.ErrorMessage = saved.ErrorMessage
 				evidence.AdapterRefusal = saved.AdapterRefusal
 			}
-		} else if record.GlobalChatID == "" && !evidence.Unheld && r.opts.keeperCheckout == nil {
+		} else if record.GlobalChatID == "" && (!evidence.Unheld || l.giveBack) && r.opts.keeperCheckout == nil {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
 			// other start can claim the folder during the removal. The decision to keep the checkout
 			// is read now, so a stop that asks for it while the agent ends still counts.

@@ -68,15 +68,90 @@ func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, _
 	return s.finishLeadState(ctx, tx, agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
 }
 
-// StopFinished stops the idle agent of a step that is over, and the lead of a run that ended. It is the
-// one point where the server ends an agent whose work is done, so anything that such an agent still
-// has to do goes before the stop here.
-func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID string) error {
-	machine, target, _, err := s.lockedTarget(ctx, tx, agentID)
-	if err != nil || target.state != "idle" {
-		return err
+// MakeRoom ends the finished agents of a run, its lead among them, for a start of the run that nothing but
+// the full machine refuses now. It returns why the start still waits. The caller tried the start in this
+// write and holds the lock of the machine.
+func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID string) (string, error) {
+	ids, err := workflow.Finished(ctx, tx, runID, machineID)
+	if err != nil {
+		return "", err
 	}
-	return s.stopAgent(ctx, tx, machine, target)
+	reason := workflow.MachineFull
+	for _, id := range ids {
+		if keeps, err := s.StopFinished(ctx, tx, id); err != nil {
+			return "", err
+		} else if keeps != "" {
+			reason = keeps
+		}
+	}
+	return reason, nil
+}
+
+// StopFinished stops an idle agent whose work is over, and returns why it keeps its place when it does. It
+// is the one point where the server ends such an agent, so anything that the agent still has to do goes
+// before the stop here. The stop leaves the folder as it is while the run goes on. After the run,
+// StopFinished gives back the folder of an agent that ended before.
+func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+	machine, target, holds, err := s.lockedTarget(ctx, tx, agentID)
+	if errors.Is(err, machines.ErrNoMachine) {
+		_, err = workflow.KeepFolder(ctx, tx, agentID)
+		return "", err
+	}
+	if err != nil || target.startID == nil {
+		return "", err
+	}
+	switch {
+	case target.state == "idle":
+		if stopping, err := Stopping(ctx, tx, machine.ID, agentID, *target.startID); err != nil || stopping {
+			return "", err
+		}
+		if keeps, err := s.unfinished(ctx, tx, agentID); err != nil || keeps != "" {
+			return keeps, err
+		}
+	case !target.final() || holds:
+		return "", nil
+	}
+	if target.keepCheckout, err = workflow.KeepFolder(ctx, tx, agentID); err != nil {
+		return "", err
+	}
+	if !target.final() {
+		return "", s.stopAgent(ctx, tx, machine, target)
+	}
+	if target.keepCheckout {
+		return "", nil
+	}
+	// The agent holds its folder again until the machine reports that the folder is released.
+	if _, err := tx.Exec(ctx, "UPDATE agents SET holds_folder = true WHERE id = $1", agentID); err != nil {
+		return "", err
+	}
+	return "", s.requestStop(ctx, tx, machine, target)
+}
+
+// unfinished says what an idle agent still has open that its stop would end: a request or a dialog that
+// waits for the owner, a message or an answer of the owner that it has not read, or a change of its run
+// mode or its sign-in that is under way.
+func (s *Service) unfinished(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+	var name string
+	var unread, changing bool
+	if err := tx.QueryRow(ctx, `
+SELECT a.name, EXISTS (SELECT 1 FROM agent_waiting_messages m WHERE m.agent_id = a.id)
+    OR EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id = a.id AND n.origin = 'owner'),
+    a.handoff_mode IS NOT NULL OR a.sign_in_renewal IS NOT NULL
+FROM agents a WHERE a.id = $1`, agentID).Scan(&name, &unread, &changing); err != nil {
+		return "", err
+	}
+	waits, err := s.waitsOf(ctx, tx, []string{agentID}, []string{agentID})
+	switch {
+	case err != nil:
+		return "", err
+	case len(waits[agentID]) > 0:
+		return "The machine is full, and " + name + " waits for the owner's answer.", nil
+	case unread:
+		return "The machine is full, and " + name + " has a message of the owner to answer.", nil
+	case changing:
+		return workflow.MachineFull, nil
+	}
+	return "", nil
 }
 
 // lockedTarget locks the machine of an agent and reads the agent under it.

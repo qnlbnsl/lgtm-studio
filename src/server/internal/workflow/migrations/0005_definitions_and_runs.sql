@@ -88,6 +88,8 @@ CREATE TABLE workflow_assignments (
     -- The level that such an agent was given and does not use. The agents that it starts, and the later
     -- steps when it leads the project, get at most this level. Null for an agent at the level it was given.
     granted_level integer,
+    -- True when the server ended the agent and kept its folder for the rest of the run.
+    folder_kept boolean NOT NULL DEFAULT false,
     assigned_at timestamptz NOT NULL
 );
 CREATE INDEX workflow_assignments_run ON workflow_assignments (run_id);

@@ -89,8 +89,9 @@ FROM workflow_runs WHERE parent_run_id IS NULL`
 			t.Error("One request of a step made two runs.")
 		}
 		workflowtest.Exec(t, db, "INSERT INTO workflow_run_limits (run_id, resource, place, amount) VALUES ('child', 'agent', '', 9)")
-		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments SELECT 'one', 'child', place, profile_id, profile_scope, profile_repository_id,
-profile_version, body, '', 0, read_only, granted_level, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
+		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id,
+profile_version, body, assigned_at) SELECT 'one', 'child', place, profile_id, profile_scope, profile_repository_id,
+profile_version, body, assigned_at FROM workflow_assignments WHERE agent_id = 'parent'`)
 
 		reserve := func(runID, agent string) (reason string) {
 			t.Helper()
@@ -168,13 +169,13 @@ func TestDiagnose(t *testing.T) {
 	}
 }
 
-// A lead that only reads keeps the level that it passes on, gives its place up when its finished step
-// is followed by a start that the full machine holds back, and is known by its private folder.
+// A lead that only reads keeps the level that it passes on, gives its place up for a start that needs it
+// once its step is over, gives its kept folder back after the run, and is known by its private folder.
 func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(t *testing.T, db *store.Store) {
 		const read, given, lower = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
-		for _, column := range []string{"created_at timestamptz", "project_id text", "machine_id text", "checkout_folder_id text", "permission_level integer", "requested_level integer"} {
+		for _, column := range []string{"created_at timestamptz", "project_id text", "machine_id text", "checkout_folder_id text", "permission_level integer", "requested_level integer", "worktree_path text"} {
 			workflowtest.Exec(t, db, "ALTER TABLE agents ADD COLUMN "+column)
 		}
 		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN lead_agent_id text")
@@ -222,20 +223,46 @@ func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
 			}
 			return service.NoteStart(ctx, tx, "lead", "A reason.")
 		})
-		finished := func(want int) {
+		var run string
+		write(func(ctx context.Context, tx *store.Tx) error {
+			return tx.QueryRow(ctx, "SELECT id FROM workflow_runs").Scan(&run)
+		})
+		finished := func(what, runID, machineID string, want int) {
 			t.Helper()
 			write(func(ctx context.Context, tx *store.Tx) error {
-				list, err := workflow.Finished(ctx, tx)
+				list, err := workflow.Finished(ctx, tx, runID, machineID)
 				if err == nil && len(list) != want {
-					t.Fatalf("The agents %q are finished, want %d.", list, want)
+					t.Fatalf("%s: the agents %q are finished, want %d.", what, list, want)
 				}
 				return err
 			})
 		}
+		keeps := func(want bool) {
+			t.Helper()
+			write(func(ctx context.Context, tx *store.Tx) error {
+				keep, err := workflow.KeepFolder(ctx, tx, "lead")
+				if err == nil && keep != want {
+					t.Fatalf("The folder stays: %t, want %t.", keep, want)
+				}
+				return err
+			})
+		}
+		finished("The step goes on", run, "desk", 0)
 		workflowtest.Exec(t, db, "UPDATE workflow_run_steps SET state = 'done' WHERE result = 'A reason.'")
-		finished(0)
-		workflowtest.Exec(t, db, `INSERT INTO workflow_queued_starts (id, run_id, work, place, machine_id, lead_agent_id, request, state, reason, queued_at)
-SELECT 'next', id, 'step:next:1', 'main', 'desk', 'lead', $2, 'waiting', $1, started_at FROM workflow_runs`, workflow.MachineFull, []byte{})
-		finished(1)
+		finished("The step is over", "", "", 0)
+		finished("A start of the run needs the place", run, "desk", 1)
+		finished("A start on another machine needs a place", run, "laptop", 0)
+		keeps(true)
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false, worktree_path = 'tree'")
+		finished("The run goes on", "", "", 0)
+		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'finished', ended_at = started_at")
+		workflowtest.Exec(t, db, "INSERT INTO agents (id, state, holds_folder) VALUES ('guest', 'working', true)")
+		workflowtest.Exec(t, db, `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, assigned_at)
+SELECT 'guest', run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, assigned_at FROM workflow_assignments`)
+		finished("Another agent of the run works", "", "", 0)
+		workflowtest.Exec(t, db, "UPDATE agents SET holds_folder = false")
+		finished("Every agent of the run ended", "", "", 1)
+		keeps(false)
+		finished("The folder was given back", "", "", 0)
 	})
 }

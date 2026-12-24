@@ -2524,9 +2524,11 @@ type StopAgent struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The start to refuse and clean up.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// True for a stop that belongs to a change of run mode. The release then keeps the checkout as
-	// it is, a clean linked worktree with ignored files included, and AgentEnded reports no removed
-	// worktree. The interactive parity design, rule 5.
+	// True for a stop that belongs to a change of run mode, for the stop of an agent under a revoked
+	// version, and for the stop of a finished agent while its run goes on. The release then keeps the
+	// checkout as it is, a clean linked worktree with ignored files included, and AgentEnded reports
+	// no removed worktree. A later stop of the same start without this field releases the checkout as
+	// an ordinary stop does, and AgentEnded is reported again.
 	KeepCheckout  bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

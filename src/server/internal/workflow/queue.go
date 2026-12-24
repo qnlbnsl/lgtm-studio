@@ -281,24 +281,38 @@ WHERE s.run_id = $1 AND a.branch IS NOT NULL AND NOT `+InPrivateFolder+` ORDER B
 // MachineFull is the reason of a start that waits for a place on its machine.
 const MachineFull = "The machine already runs as many agents as its limit allows."
 
-// Finished returns the idle agents of steps whose work in a run is over. The server stops them, so
-// their places on the machine are free. The project's lead stays while the run goes on, because the
-// owner talks to it and the later steps use its checkout. It goes too when a start of its run waits for
-// a place on its machine, because nothing else would free the place. The lead of a workflow with phases
-// has no step and stays. An agent that the owner started again after the end stays for the owner.
-func Finished(ctx context.Context, q RowsQuerier) ([]string, error) {
+// Finished returns the agents that the server ends because their work in a run is over: the idle agents
+// of steps that are over and of runs that ended. An agent that the owner started again after the end of
+// its run stays for the owner. The list also has each ended agent whose folder was kept for its run, when
+// the run is over and all of its agents ended, because one of them can work in that folder.
+//
+// The project's lead stays while its run goes on, because the owner talks to it. For a run and a machine,
+// the list has the idle agents of that run there whose steps are over, the lead included. The lead of a
+// workflow with phases has no step and stays.
+func Finished(ctx context.Context, q RowsQuerier, runID, machineID string) ([]string, error) {
 	rows, err := q.Query(ctx, `
 SELECT a.id FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id JOIN workflow_runs r ON r.id = w.run_id
     JOIN projects p ON p.id = r.project_id
 WHERE a.state = 'idle' AND w.step_id <> '' AND (r.state <> 'open' AND a.created_at <= r.ended_at OR EXISTS (
     SELECT 1 FROM workflow_run_steps s WHERE s.run_id = w.run_id AND s.step_id = w.step_id AND s.attempt = w.attempt AND s.state IN ('done', 'failed', 'void')
-) AND (p.lead_agent_id <> a.id OR EXISTS (
-    SELECT 1 FROM workflow_queued_starts q WHERE q.run_id = w.run_id AND q.machine_id = a.machine_id AND q.state = 'waiting' AND q.reason = $1)))
-ORDER BY a.id`, MachineFull)
+) AND (p.lead_agent_id <> a.id OR $1 <> '')) AND ($1 = '' OR r.id = $1 AND a.machine_id = $2)
+    OR $1 = '' AND w.folder_kept AND r.state <> 'open' AND a.state IN ('stopped', 'failed') AND NOT a.holds_folder
+    AND a.worktree_path IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM workflow_assignments v JOIN agents b ON b.id = v.agent_id WHERE v.run_id = w.run_id AND b.holds_folder)
+ORDER BY a.id`, runID, machineID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// KeepFolder reports whether an agent that ends leaves its folder as it is, and stores the answer. The
+// folder stays while the run goes on, for the next steps. It is given back after the run.
+func KeepFolder(ctx context.Context, tx *store.Tx, agentID string) (keep bool, err error) {
+	err = tx.QueryRow(ctx, `
+UPDATE workflow_assignments SET folder_kept = EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id = workflow_assignments.run_id AND r.state = 'open')
+WHERE agent_id = $1 RETURNING folder_kept`, agentID).Scan(&keep)
+	return keep, err
 }
 
 // CancelWaiting ends every waiting start of a project that the owner stops or archives. The steps among
