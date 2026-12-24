@@ -104,7 +104,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
  CASE WHEN ip.import_status=$5 OR ip.folder_id<>f.id OR ip.machine_id<>f.machine_id OR ip.merge_target<>$6 THEN CAST(ip.id AS text) ELSE '' END,
  CASE WHEN ip.import_status IN ($7,$8) AND ip.folder_id=f.id AND ip.machine_id=f.machine_id AND ip.merge_target=$6 THEN CAST(ip.id AS text) ELSE '' END,
  coalesce(r.remote,''),coalesce(r.main_branch,'')
- FROM repository_folders f JOIN repositories r ON r.id=f.repository_id LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
+ FROM repository_folders f JOIN repositories r ON r.id=f.repository_id AND NOT r.scratch LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN projects ip ON ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
  AND NOT ip.deleted AND NOT ip.archived AND ip.import_status IN ($5,$7,$8)
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id

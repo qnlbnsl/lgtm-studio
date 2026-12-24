@@ -188,13 +188,14 @@ func TestWorkflowOneWriterWithoutARepository(t *testing.T) {
 	if !shown.GetWithoutRepository() || shown.GetWorkflowId() != "one-writer" {
 		t.Fatalf("The project shows no repository %t and the workflow %q.", shown.GetWithoutRepository(), shown.GetWorkflowId())
 	}
-	if n := scalar[int](t, f.db, "SELECT count(*) FROM repositories WHERE scratch"); n != 1 {
-		t.Fatalf("The project has %d scratch rows, want one.", n)
+	private := scalar[string](t, f.db, "SELECT string_agg(id, ' ') FROM repositories WHERE scratch")
+	if shown.GetRepositoryId() != "" || shown.GetFolderId() != "" {
+		t.Fatalf("The project shows the row %q and the folder %q of its private folder.", shown.GetRepositoryId(), shown.GetFolderId())
 	}
 	repositories := partThreeASnapshot(t, "repositories", func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchRepositoriesResponse], error) {
 		return f.projects.WatchRepositories(ctx, connect.NewRequest(&webv1.WatchRepositoriesRequest{}))
 	}).GetAll().GetRepositories()
-	if slices.ContainsFunc(repositories, func(r *webv1.Repository) bool { return r.GetId() == shown.GetRepositoryId() }) {
+	if slices.ContainsFunc(repositories, func(r *webv1.Repository) bool { return r.GetId() == private }) {
 		t.Fatal("The list of repositories shows the private folder of the project.")
 	}
 }

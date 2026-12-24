@@ -58,14 +58,16 @@ type Options struct {
 	Session     lgtmv1connect.SessionServiceHandler
 	Clients     lgtmv1connect.RunnerServiceHandler
 	Projects    lgtmv1connect.ProjectServiceHandler
-	Agents      lgtmv1connect.AgentServiceHandler
-	MCP         http.Handler
-	Voice       http.Handler
-	Addons      lgtmv1connect.AddonServiceHandler
-	Home        lgtmv1connect.HomeServiceHandler
-	Chats       lgtmv1connect.ChatServiceHandler
-	Browser     lgtmv1connect.BrowserServiceHandler
-	Link        linkv1connect.LinkServiceHandler
+	// PrivateRepositories keeps the private folders of projects without a repository off the website.
+	PrivateRepositories PrivateRepositoriesFunc
+	Agents              lgtmv1connect.AgentServiceHandler
+	MCP                 http.Handler
+	Voice               http.Handler
+	Addons              lgtmv1connect.AddonServiceHandler
+	Home                lgtmv1connect.HomeServiceHandler
+	Chats               lgtmv1connect.ChatServiceHandler
+	Browser             lgtmv1connect.BrowserServiceHandler
+	Link                linkv1connect.LinkServiceHandler
 
 	BrowserPages lgtmv1connect.BrowserForwardServiceHandler
 
@@ -681,6 +683,9 @@ func NewHandler(options Options) http.Handler {
 	readLimit := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
 		return []connect.HandlerOption{connect.WithReadMaxBytes(webReadMaxBytes(spec.Procedure))}
 	})
+	if options.PrivateRepositories != nil {
+		guard = connect.WithHandlerOptions(guard, connect.WithInterceptors(privateRepositories{options.PrivateRepositories}))
+	}
 	if options.Session != nil {
 		_, handler := lgtmv1connect.NewSessionServiceHandler(options.Session,
 			protocol, guard, readLimit, redactMalformedJSON(messageMalformed))

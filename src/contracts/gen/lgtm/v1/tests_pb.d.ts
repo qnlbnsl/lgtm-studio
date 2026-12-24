@@ -21,7 +21,7 @@ export declare const file_lgtm_v1_tests: GenFile;
  */
 export declare type WatchTestRunsRequest = Message<"lgtm.v1.WatchTestRunsRequest"> & {
   /**
-   * The repository.
+   * The repository. Empty for a project without a repository, which project_id names.
    *
    * @generated from field: string repository_id = 1;
    */
@@ -817,6 +817,13 @@ export declare type TestBellEntry = Message<"lgtm.v1.TestBellEntry"> & {
   repositoryId: string;
 
   /**
+   * The project, for a project without a repository. repository_id is then empty.
+   *
+   * @generated from field: string project_id = 100;
+   */
+  projectId: string;
+
+  /**
    * The entry. Exactly one is present.
    *
    * @generated from oneof lgtm.v1.TestBellEntry.entry
@@ -946,6 +953,13 @@ export declare type GetTestSettingsRequest = Message<"lgtm.v1.GetTestSettingsReq
    * @generated from field: string repository_id = 1;
    */
   repositoryId: string;
+
+  /**
+   * The project, for a project without a repository. repository_id is then empty.
+   *
+   * @generated from field: string project_id = 100;
+   */
+  projectId: string;
 };
 
 /**
@@ -1263,6 +1277,13 @@ export declare type SetTestBudgetsRequest = Message<"lgtm.v1.SetTestBudgetsReque
    * @generated from field: lgtm.v1.TestBudget budget = 2;
    */
   budget?: TestBudget | undefined;
+
+  /**
+   * The project, for a project without a repository. repository_id is then empty.
+   *
+   * @generated from field: string project_id = 100;
+   */
+  projectId: string;
 };
 
 /**
@@ -1304,6 +1325,13 @@ export declare type GetTestTrendRequest = Message<"lgtm.v1.GetTestTrendRequest">
    * @generated from field: string suite_key = 2;
    */
   suiteKey: string;
+
+  /**
+   * The project, for a project without a repository. repository_id is then empty.
+   *
+   * @generated from field: string project_id = 100;
+   */
+  projectId: string;
 };
 
 /**

@@ -3,11 +3,11 @@ package projects
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -42,9 +42,62 @@ INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, fi
 	return folderID, repositoryID, folder, err
 }
 
-// WithoutRepository reports whether a project works in a private folder of its machine.
-func WithoutRepository(ctx context.Context, q machines.Querier, projectID string) (bool, error) {
-	var scratch bool
-	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM projects p JOIN repositories r ON r.id = p.repository_id WHERE p.id = $1 AND r.scratch)", projectID).Scan(&scratch)
-	return scratch, err
+// PrivateRepositories tells which identifiers of repositories belong to private folders. An answer
+// about a stored repository never changes, so it is kept.
+type PrivateRepositories struct {
+	db    *store.Store
+	mu    sync.RWMutex
+	known map[string]bool
+}
+
+// NewPrivateRepositories reads the identifiers from the database.
+func NewPrivateRepositories(db *store.Store) *PrivateRepositories {
+	return &PrivateRepositories{db: db, known: map[string]bool{}}
+}
+
+// Private returns the identifiers among ids that belong to private folders.
+func (p *PrivateRepositories) Private(ctx context.Context, ids []string) (map[string]bool, error) {
+	private := map[string]bool{}
+	var unknown []string
+	p.mu.RLock()
+	for _, id := range ids {
+		if scratch, ok := p.known[id]; !ok {
+			unknown = append(unknown, id)
+		} else if scratch {
+			private[id] = true
+		}
+	}
+	p.mu.RUnlock()
+	if len(unknown) == 0 {
+		return private, nil
+	}
+	read := map[string]bool{}
+	err := p.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, "SELECT id, scratch FROM repositories WHERE id = ANY($1)", unknown)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var scratch bool
+			if err := rows.Scan(&id, &scratch); err != nil {
+				return err
+			}
+			read[id] = scratch
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id, scratch := range read {
+		p.known[id] = scratch
+		if scratch {
+			private[id] = true
+		}
+	}
+	return private, nil
 }

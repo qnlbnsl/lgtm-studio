@@ -112,6 +112,10 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 		settings.targets()...)...); err != nil {
 		return nil, err
 	}
+	// The row and the folder of a project without a repository stay inside the server.
+	if project.WithoutRepository {
+		project.RepositoryId, project.FolderId = "", ""
+	}
 	// The settings of a project of sprint B, with the machine for new agents and the grants of the
 	// leads of sprint I. Stage 2, part 9. A deleted project is in no list.
 	if kind != nil && *kind == projectKindImport {
