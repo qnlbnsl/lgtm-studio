@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -506,10 +507,12 @@ func TestSuggestionChangesOnlyTheInstructions(t *testing.T) {
 }
 
 // A suggestion can only take text out. It holds while that text is absent, its receivers are the runs
-// that did not have the text, and its withdrawal brings the text back.
+// that did not have the text, and its withdrawal brings the text back. The text of the suggestion can be
+// what the instructions then say, which changes none of this.
 func TestSuggestionThatTakesTextOut(t *testing.T) {
 	t.Parallel()
 	const before = "Build well.\n\n- Be brief and polite.\n- Ask first.\n\nKeep the tests. Never push."
+	texts := map[string]string{"some words": "Be brief.", "a word before a dot": "Ask.", "everything": "Go."}
 	for what, after := range map[string]string{
 		"one sentence":        "Build well.\n\n- Be brief and polite.\n- Ask first.\n\nKeep the tests.",
 		"some words":          "Build well.\n\n- Be brief.\n- Ask first.\n\nKeep the tests. Never push.",
@@ -552,11 +555,16 @@ func TestSuggestionThatTakesTextOut(t *testing.T) {
 					}
 				}
 				open("older")
-				f.save(builder, suggestion("one"), func(string) string { return after })
+				cause := suggestion("one")
+				cause.GetSuggestion().Text = cmp.Or(texts[what], cause.GetSuggestion().Text)
+				f.save(builder, cause, func(string) string { return after })
 				open("first")
 				is("After the save", active, 1)
 				refused("With another text", after+"\n\nMine.")
 				refused("Without a change", after)
+				if text := texts[what]; text != "" {
+					refused("Without the suggested words", strings.Replace(after, text, "", 1)+"\n\nMine.")
+				}
 
 				// An ordinary edit keeps the change while the text is absent, and ends it with the text.
 				edit(after + "\n\nMine.")
