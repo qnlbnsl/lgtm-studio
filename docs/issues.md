@@ -1213,6 +1213,7 @@ The owner decided on 2026-11-28 that an unanswered sent command errors and shows
 That entry exists only for a machine's scan and restart commands, through `FailedClientRequestKind` in `src/contracts/proto/lgtm/v1/clients.proto`.
 A message to an interactive agent whose three sends are spent is settled as not delivered, and the thread shows the note "This message did not reach the agent."
 Nothing reaches the bell, and the owner cannot send the message again from there.
+Since 2026-12-24 the thread shows at every undelivered message of the owner why it did not reach the agent, with a button that puts it back into the message box.
 The missing piece is a kind of failed request for a message, which the server records when it settles a message as not delivered, and which the bell's existing retry sends again as a new message with the same text.
 What must hold: a message that the server settles as not delivered shows on the bell as errored, with a retry that sends its text again.
 Where: `FailedClientRequestKind` in `src/contracts/proto/lgtm/v1/clients.proto`; the settlement as not delivered in `src/server/internal/agents/steer.go`; the bell in `src/frontend/src/app.tsx`; `docs/specs/2026-11-28-server-authority-on-history-design.md`.

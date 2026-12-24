@@ -23,6 +23,7 @@ import {
   type FindingRecord, type ReviewRound as WireReviewRound, type ReviewSeries as WireReviewSeries, type StuckStatement as WireStuckStatement,
   type WatchReviewsResponse,
 } from '@lgtm/api/work';
+import type { ThreadItem } from '@lgtm/api/agents';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
 import type { Agent, Channel, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
@@ -155,6 +156,7 @@ export function stopWorkRecords(): void {
   for (const watch of [...teamWatches.values()]) closeTeams(watch);
   for (const watch of [...reviewWatches.values()]) closeReviews(watch);
   askedStatements.clear();
+  returnedMessages.clear();
   workflows.clear();
   pending.clear();
   intents.clear();
@@ -864,6 +866,18 @@ export function takeAskedStatements(agentId: Id): number[] {
   askedStatements.delete(agentId);
   return list;
 }
+
+// ---- a message that goes back into a composer ---------------------------------------------------
+const returnedMessages = new Map<Id, ThreadItem>();
+
+/** Puts a message that did not reach an agent back into its composer. */
+export const returnMessage = (agentId: Id, item: ThreadItem): void => update(() => { returnedMessages.set(agentId, item); });
+
+/** The message that waits for the composer of an agent. */
+export const returnedMessageOf = (agentId: Id): ThreadItem | undefined => returnedMessages.get(agentId);
+
+/** Takes the message that waits for the composer of an agent. */
+export const takeReturnedMessage = (agentId: Id): void => { returnedMessages.delete(agentId); };
 
 // ---- the phases of a project and of its sprints ----------------------------------------------
 /** The phases of a project's workflow of one scope, in the order of their numbers. Done comes last. */

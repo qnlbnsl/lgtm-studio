@@ -230,7 +230,9 @@ func recentRestarts(at string) string {
 }
 
 func crashCandidates(at string, enabled bool) string {
-	condition := `a.run_id IS NOT NULL AND EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id)`
+	condition := `a.run_id IS NOT NULL AND EXISTS (
+        SELECT FROM agent_waiting_messages w JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
+        WHERE w.agent_id = a.id AND NOT (` + ownersOwnMessage + `))`
 	if enabled {
 		condition += " OR " + recentCrash(at)
 	}
@@ -705,12 +707,12 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 	}
 	gateClosed := false
 	return sweepEach(ctx, tx, "crashed program", agents, func(a crashed) string { return a.ID }, func(tx *store.Tx, agent crashed) error {
-		// A saved session may have disappeared since the crash report.
-		// Only a governed restart can rebind dispatched items to a new start.
+		// A saved session may have disappeared since the crash report. The owner's messages wait for
+		// the next start in every case. What Studio or another agent sent is given up.
 		canRestart := enabled && agent.InWindow
 		canCarry := canRestart && agent.SavedSession && s.modelPolicy != nil
 		if !canCarry {
-			if err := withholdWaitingMessages(ctx, tx, agent.ID); err != nil {
+			if err := withholdWaitingMessages(ctx, tx, agent.ID, false); err != nil {
 				return err
 			}
 		}
@@ -765,7 +767,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 		}
 		if resumed == nil && canCarry {
 			// Settle after rolling back a refusal, so the receipts survive it.
-			if err := withholdWaitingMessages(ctx, tx, agent.ID); err != nil {
+			if err := withholdWaitingMessages(ctx, tx, agent.ID, false); err != nil {
 				return err
 			}
 		}

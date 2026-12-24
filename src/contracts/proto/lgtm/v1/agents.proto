@@ -532,6 +532,8 @@ message ThreadItem {
   // When a queued message most recently opened its own turn. Its original
   // began_at still records when it joined the thread. This is not a receipt.
   google.protobuf.Timestamp turn_opened_at = 21;
+  // Why a user item was not delivered. Unspecified for every other delivery.
+  MessageUndeliveredReason undelivered_reason = 180;
 }
 
 // PhaseSteps is the message with the steps of one phase of a project's workflow that a lead
@@ -614,8 +616,26 @@ enum MessageDelivery {
   MESSAGE_DELIVERY_STEERED = 2;
   // The message began its own turn.
   MESSAGE_DELIVERY_BEGAN_TURN = 3;
-  // The message did not reach the agent. Its note says so.
+  // The message did not reach the agent. ThreadItem.undelivered_reason says why.
   MESSAGE_DELIVERY_NOT_DELIVERED = 4;
+}
+
+// MessageUndeliveredReason says why the server gave a message up. Until then a message waits, also
+// across a restart, a crash and a resume of its agent.
+enum MessageUndeliveredReason {
+  MESSAGE_UNDELIVERED_REASON_UNSPECIFIED = 0;
+  // The agent was stopped before it read the message.
+  MESSAGE_UNDELIVERED_REASON_AGENT_STOPPED = 1;
+  // The agent's process died with the message as often as the server sends one message.
+  MESSAGE_UNDELIVERED_REASON_SEND_LIMIT = 2;
+  // The message belonged to an earlier conversation or model assignment of the agent.
+  MESSAGE_UNDELIVERED_REASON_REPLACED = 3;
+  // The machine did not hand the message to the agent.
+  MESSAGE_UNDELIVERED_REASON_MACHINE_REFUSED = 4;
+  // The agent's program or its machine did not confirm the message.
+  MESSAGE_UNDELIVERED_REASON_UNCONFIRMED = 5;
+  // The agent's machine was removed.
+  MESSAGE_UNDELIVERED_REASON_MACHINE_REMOVED = 6;
 }
 
 // ThreadTool is the display record for one tool call.

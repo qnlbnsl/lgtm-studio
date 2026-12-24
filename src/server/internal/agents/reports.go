@@ -689,7 +689,7 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
-	if marked {
+	if state == "failed" {
 		if err := keepUnreadPrompt(ctx, tx, agentID); err != nil {
 			return err
 		}
@@ -710,7 +710,12 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 		}
 	}
 	if (state == "failed" || state == "stopped") && !marked && !keepWaiting {
-		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+		if reason == "process_ended" {
+			if err := settleExhaustedMessages(ctx, tx, agentID); err != nil {
+				return err
+			}
+		}
+		if err := withholdWaitingMessages(ctx, tx, agentID, state == "stopped"); err != nil {
 			return err
 		}
 	}

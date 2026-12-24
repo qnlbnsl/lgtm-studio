@@ -371,3 +371,73 @@ func TestAMessageToAnIdleAgentOutlivesARestart(t *testing.T) {
 		}
 	})
 }
+
+// A crash that LGTM Studio does not repair leaves the owner's message in the queue, and the owner's Resume
+// delivers it. The server gives a message up only when the program crashed with it as often as one message is
+// sent, or when the agent was stopped, and the thread says which one it was.
+func TestMessageOfAnEndedProgramWaitsOrSaysWhyNot(t *testing.T) {
+	t.Parallel()
+	queueFixtures(t, func(t *testing.T, f *queueFixture) {
+		end := func(reason linkv1.AgentReportReason) {
+			t.Helper()
+			f.do(func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentEnded(ctx, tx, f.agent.machine, f.agent.ended(f.agent.run, reason))
+			})
+		}
+		resume := func() *linkv1.StartAgent {
+			t.Helper()
+			f.do(func(ctx context.Context, tx *store.Tx) error {
+				_, err := f.service.resumeAgent(ctx, tx, f.agent.agent, "")
+				return err
+			})
+			return f.next()
+		}
+		givenUp := func(item int64, want webv1.MessageUndeliveredReason) {
+			t.Helper()
+			if state := f.state(item); state != "not_delivered" {
+				t.Fatalf("The message is %q.", state)
+			}
+			f.do(func(ctx context.Context, tx *store.Tx) error {
+				shown, err := scanDetailedThreadItem(tx.QueryRow(ctx, "SELECT "+detailedThreadItemColumns+" FROM thread_items WHERE agent_id = $1 AND number = $2", f.agent.agent, item))
+				if err == nil && shown.GetUndeliveredReason() != want {
+					t.Errorf("The thread names the reason %v, want %v.", shown.GetUndeliveredReason(), want)
+				}
+				return err
+			})
+		}
+		const crashed = linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED
+		item := f.say("Also close the task.")
+		end(crashed)
+		if state := f.state(item); state != "sent waits" {
+			t.Fatalf("After the crash the message is %q.", state)
+		}
+		start := resume()
+		if start.GetGoal() != carryOnMessage+"\n\n"+repeatLine+"\nAlso close the task." {
+			t.Fatalf("The owner's Resume opens with %q.", start.GetGoal())
+		}
+		f.started()
+		f.delivered(start.GetOpeningTurn(), beganTurn)
+		if state := f.state(item); state != "steered" {
+			t.Fatalf("With the start the message is %q.", state)
+		}
+
+		item = f.say("Try it once more.")
+		f.do(func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE agent_waiting_messages SET dispatched = true, sends = $3 WHERE agent_id = $1 AND item = $2", f.agent.agent, item, messageSendLimit)
+			return err
+		})
+		end(crashed)
+		givenUp(item, undeliveredSendLimit)
+
+		if start = resume(); start.GetGoal() != carryOnMessage {
+			t.Fatalf("The Resume after the last crash opens with %q.", start.GetGoal())
+		}
+		f.started()
+		f.delivered(start.GetOpeningTurn(), beganTurn)
+		item = f.say("One more thing.")
+		f.do(func(ctx context.Context, tx *store.Tx) error {
+			return f.service.finishLeadState(ctx, tx, f.agent.agent, "stopped", "", false, false, int64(start.GetOpeningTurn()), webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
+		})
+		givenUp(item, undeliveredStopped)
+	})
+}

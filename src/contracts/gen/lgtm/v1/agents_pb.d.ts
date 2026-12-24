@@ -827,6 +827,13 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: google.protobuf.Timestamp turn_opened_at = 21;
    */
   turnOpenedAt?: Timestamp | undefined;
+
+  /**
+   * Why a user item was not delivered. Unspecified for every other delivery.
+   *
+   * @generated from field: lgtm.v1.MessageUndeliveredReason undelivered_reason = 180;
+   */
+  undeliveredReason: MessageUndeliveredReason;
 };
 
 /**
@@ -2389,7 +2396,7 @@ export enum MessageDelivery {
   BEGAN_TURN = 3,
 
   /**
-   * The message did not reach the agent. Its note says so.
+   * The message did not reach the agent. ThreadItem.undelivered_reason says why.
    *
    * @generated from enum value: MESSAGE_DELIVERY_NOT_DELIVERED = 4;
    */
@@ -2400,6 +2407,66 @@ export enum MessageDelivery {
  * Describes the enum lgtm.v1.MessageDelivery.
  */
 export declare const MessageDeliverySchema: GenEnum<MessageDelivery>;
+
+/**
+ * MessageUndeliveredReason says why the server gave a message up. Until then a message waits, also
+ * across a restart, a crash and a resume of its agent.
+ *
+ * @generated from enum lgtm.v1.MessageUndeliveredReason
+ */
+export enum MessageUndeliveredReason {
+  /**
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent was stopped before it read the message.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_AGENT_STOPPED = 1;
+   */
+  AGENT_STOPPED = 1,
+
+  /**
+   * The agent's process died with the message as often as the server sends one message.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_SEND_LIMIT = 2;
+   */
+  SEND_LIMIT = 2,
+
+  /**
+   * The message belonged to an earlier conversation or model assignment of the agent.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_REPLACED = 3;
+   */
+  REPLACED = 3,
+
+  /**
+   * The machine did not hand the message to the agent.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_MACHINE_REFUSED = 4;
+   */
+  MACHINE_REFUSED = 4,
+
+  /**
+   * The agent's program or its machine did not confirm the message.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_UNCONFIRMED = 5;
+   */
+  UNCONFIRMED = 5,
+
+  /**
+   * The agent's machine was removed.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_MACHINE_REMOVED = 6;
+   */
+  MACHINE_REMOVED = 6,
+}
+
+/**
+ * Describes the enum lgtm.v1.MessageUndeliveredReason.
+ */
+export declare const MessageUndeliveredReasonSchema: GenEnum<MessageUndeliveredReason>;
 
 /**
  * ToolKind is the kind of a tool call.

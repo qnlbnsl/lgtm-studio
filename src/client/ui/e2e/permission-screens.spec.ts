@@ -8,7 +8,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentRole, AgentService, AgentState, MessageDelivery, MessageOrigin, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
+import { AgentRole, AgentService, AgentState, MessageDelivery, MessageOrigin, MessageUndeliveredReason, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import {
@@ -432,22 +432,31 @@ cardTest('an owner answer follows its request identifier through sending and del
 
   const thread = rig.thread.attempts[rig.thread.calls.findLastIndex(({ body }) => body.agentId === lead.id)]!;
   let revision = 4n;
-  const save = (number: bigint, answeredRequestId: string | undefined, delivery: MessageDelivery, origin = MessageOrigin.OWNER) =>
+  const save = (number: bigint, answeredRequestId: string | undefined, delivery: MessageDelivery, origin = MessageOrigin.OWNER, undeliveredReason = MessageUndeliveredReason.UNSPECIFIED) =>
     thread.send({ change: { case: 'saved', value: {
-      ...text(number, ThreadItemKind.USER, 'Blue'), threadRevision: ++revision, origin, answeredRequestId, delivery,
+      ...text(number, ThreadItemKind.USER, 'Blue'), threadRevision: ++revision, origin, answeredRequestId, delivery, undeliveredReason,
     } } });
-  save(5n, undefined, MessageDelivery.NOT_DELIVERED);
+  save(5n, undefined, MessageDelivery.NOT_DELIVERED, MessageOrigin.OWNER, MessageUndeliveredReason.AGENT_STOPPED);
   save(6n, question.id, MessageDelivery.NOT_DELIVERED, MessageOrigin.AGENT);
   save(7n, 'another-question', MessageDelivery.BEGAN_TURN);
   await expect(page.locator('.mine').getByText('Your answer started a new turn.', exact)).toBeVisible();
   await expect(card.getByRole('status')).toHaveText(/unconfirmed/);
-  await expect(page.locator('[data-thread-layout]').getByRole('alert')).toHaveCount(0);
+  // An ordinary message says too that it did not reach the agent, and it goes back into the message box.
+  const alerts = page.locator('[data-thread-layout]').getByRole('alert');
+  await expect(alerts).toHaveText(['Not delivered. The agent stopped before it read this message.']);
+  const box = page.getByRole('textbox', { name: 'Message', ...exact });
+  await box.fill('First, check this.');
+  await page.locator('[data-message-item="5"]').getByRole('button', { name: 'Put back in the message box' }).click();
+  await expect(box).toHaveValue('First, check this.\n\nBlue');
+  await expect(box).toBeFocused();
   save(8n, question.id, MessageDelivery.SENT);
   await expect(card.getByRole('status')).toHaveText('Sending your answer to the agent…');
   save(8n, question.id, MessageDelivery.STEERED);
   await expect(card.getByRole('status')).toHaveText('The agent received your answer in the current turn.');
-  save(9n, 'another-question-2', MessageDelivery.NOT_DELIVERED);
-  await expect(page.locator('.mine').getByRole('alert')).toHaveText(/did not reach the agent.*manually/);
+  save(9n, 'another-question-2', MessageDelivery.NOT_DELIVERED, MessageOrigin.OWNER, MessageUndeliveredReason.SEND_LIMIT);
+  const answer = page.locator('[data-message-item="9"]');
+  await expect(answer.getByRole('alert')).toHaveText('Not delivered. The agent’s process died each time it received this message.');
+  await expect(answer.getByRole('button', { name: 'Put back in the message box' })).toBeVisible();
   await expect(card.getByRole('status')).toHaveText(/current turn/);
   expect(rig.answer.calls).toHaveLength(1);
 });

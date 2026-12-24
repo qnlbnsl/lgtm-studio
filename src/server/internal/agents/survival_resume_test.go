@@ -205,9 +205,9 @@ func TestAutomaticResumeRefused(t *testing.T) {
 			t.Errorf("The %s is not failed with machine restarted and its loss, without a mark.", name)
 		}
 	}
-	if f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
-		"SELECT delivery FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "not_delivered" {
-		t.Error("The waiting message of a lead whose resume was refused was not marked as not delivered.")
+	if !f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
+		"SELECT delivery FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "sent" {
+		t.Error("The waiting message of a lead whose resume was refused does not wait for the owner's Resume.")
 	}
 	if notices.Load() != 1 {
 		t.Errorf("The lead heard of %d ends of workers, want the one worker whose resume was refused.", notices.Load())

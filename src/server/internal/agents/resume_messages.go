@@ -225,7 +225,7 @@ func (p *openingPlan) store(ctx context.Context, tx *store.Tx, agentID, startID,
 	}
 	if p.failed.Resumed && turn != p.failed.Item && !slices.ContainsFunc(p.messages, func(m openingMessage) bool { return m.Unread }) {
 		// Nothing sends this text again.
-		if err := settleOwnTurnMessage(ctx, tx, agentID, p.failed.StartID, p.failed.Item, "not_delivered"); err != nil {
+		if err := settleOwnTurnMessage(ctx, tx, agentID, p.failed.StartID, p.failed.Item, "not_delivered", undeliveredReplaced); err != nil {
 			return err
 		}
 	}
@@ -303,7 +303,7 @@ SELECT item FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2 AN
 		return err
 	}
 	for _, item := range items {
-		if _, _, err := settleWaitingMessage(ctx, tx, agentID, startID, item, "steered", false); err != nil {
+		if _, _, err := settleWaitingMessage(ctx, tx, agentID, startID, item, "steered", false, 0); err != nil {
 			return err
 		}
 	}
@@ -328,12 +328,12 @@ ON CONFLICT (agent_id, item) DO NOTHING`, agentID, modeInteractive)
 // messageSendLimit allows as not delivered, with the note that says so. A message that a program could not
 // take three times is not sent into another one after a crash.
 func settleExhaustedMessages(ctx context.Context, tx *store.Tx, agentID string) error {
-	return withholdWaiting(ctx, tx, agentID, "sends >= $2", messageSendLimit)
+	return withholdWaiting(ctx, tx, agentID, undeliveredSendLimit, "sends >= $2", messageSendLimit)
 }
 
 // withholdWaiting settles the waiting messages of an agent that the condition selects as not delivered, and
 // adds a note for each.
-func withholdWaiting(ctx context.Context, tx *store.Tx, agentID, condition string, args ...any) error {
+func withholdWaiting(ctx context.Context, tx *store.Tx, agentID string, why webv1.MessageUndeliveredReason, condition string, args ...any) error {
 	rows, err := tx.Query(ctx, "SELECT item, start_id FROM agent_waiting_messages w WHERE agent_id = $1 AND "+condition+" ORDER BY item",
 		append([]any{agentID}, args...)...)
 	if err != nil {
@@ -348,7 +348,7 @@ func withholdWaiting(ctx context.Context, tx *store.Tx, agentID, condition strin
 		return err
 	}
 	for _, message := range waiting {
-		turn, found, err := settleWaitingMessage(ctx, tx, agentID, message.StartID, message.Item, "not_delivered", false)
+		turn, found, err := giveUpMessage(ctx, tx, agentID, message.StartID, message.Item, false, why)
 		if err != nil {
 			return err
 		}

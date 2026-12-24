@@ -140,7 +140,7 @@ func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 
 type waitingRetirement struct {
 	answers, otherMessages bool
-	// Only direct owner messages and answers can follow this start into recovery.
+	// Only direct owner messages and answers of this start can follow it into the next one.
 	// Even an owner-authored post needs its original wake binding.
 	keepOwnerStart string
 	// An answer belongs to its conversation, so a new one does not take it.
@@ -153,7 +153,7 @@ SELECT w.item, w.start_id FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 AND CASE
     WHEN $4 <> '' AND w.start_id = $4 AND t.start_id = $4
-        AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL
+        AND t.kind = 'user' AND `+ownersOwnMessage+`
         AND (t.answered_request_id IS NULL OR NOT $5) THEN false
     WHEN t.answered_request_id IS NOT NULL THEN $2
     ELSE $3
@@ -178,7 +178,7 @@ ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerS
 		if err = s.refuseQueuedWake(ctx, tx, agent, w.item); err != nil {
 			return err
 		}
-		if _, _, err = settleWaitingMessage(ctx, tx, agent, w.start, w.item, "not_delivered", false); err != nil {
+		if _, _, err = giveUpMessage(ctx, tx, agent, w.start, w.item, false, undeliveredReplaced); err != nil {
 			return err
 		}
 	}

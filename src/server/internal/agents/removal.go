@@ -35,7 +35,7 @@ SELECT id, active_turn, terminal_id FROM agents a WHERE machine_id = $1 AND (
 		return err
 	}
 	for _, lead := range active {
-		if err := withholdWaiting(ctx, tx, lead.ID, "true"); err != nil {
+		if err := withholdWaiting(ctx, tx, lead.ID, undeliveredRemoved, "true"); err != nil {
 			return err
 		}
 		if lead.Turn != nil {

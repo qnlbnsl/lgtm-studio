@@ -205,7 +205,7 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var savedMode webv1.RunMode
 	var writerRevision int64
 	var savedSignIn, savedStart, role, chatID, chatOpening, name string
-	var retired, unconfirmed bool
+	var retired bool
 	var ownerDefault bool
 	var ownerModel, ownerEffort *string
 	if err := tx.QueryRow(ctx, `
@@ -215,13 +215,12 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
        run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, role,
-       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, ''),
-       run_id IS NULL AND started_at IS NULL OR resume_mark IS NOT NULL
+       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
 		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &role,
-		&chatID, &chatOpening, &retired, &name, &savedStart, &unconfirmed); err != nil {
+		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
 	hadSession := lead.sessionID != nil
@@ -579,18 +578,14 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	// separate from the owner's follow-up in the visible thread.
 	var openingSteps *webv1.PhaseSteps
 	if resolution != nil || freshSession {
-		// A writer handoff keeps answers. Unattended recovery, and a start after one that never
-		// ran or that a restart ended, also keep the owner's direct messages, but only when both
-		// rows belong to the saved start.
-		retire := waitingRetirement{
-			answers:       !handoff,
-			otherMessages: resolution != nil,
-			newSession:    freshSession,
-		}
-		if !handoff && (recovering || unconfirmed) {
-			retire.keepOwnerStart = savedStart
-		}
-		if err := s.retireWaitingMessages(ctx, tx, agentID, retire); err != nil {
+		// The owner's direct messages of the last start go on to this one. What Studio or another agent
+		// sent belonged to the earlier assignment.
+		if err := s.retireWaitingMessages(ctx, tx, agentID, waitingRetirement{
+			answers:        !handoff,
+			otherMessages:  resolution != nil,
+			keepOwnerStart: savedStart,
+			newSession:     freshSession,
+		}); err != nil {
 			return 0, err
 		}
 	}
@@ -1010,8 +1005,8 @@ func automaticResumeRefused(err error) bool {
 }
 
 // refuseAutomaticResume clears the mark of an agent whose automatic resume was refused. The agent
-// stays failed with its loss marked, so the bell names it. Its waiting messages are marked as not
-// delivered, and its lead hears of its end, as in sprint 9. Its thread and its step name the refusal.
+// stays failed with its loss marked, so the bell names it. The owner's waiting messages stay for
+// the next Resume, and its lead hears of its end, as in sprint 9. Its thread and its step name the refusal.
 // A resume refused for a level that the
 // harness does not offer stores that as the agent's failure reason, so the owner sees the fixed
 // refusal (issue 272, review M6).
@@ -1034,7 +1029,7 @@ RETURNING failure_reason, last_turn, machine_id`, agentID, restartReason).Scan(&
 	if err != nil {
 		return err
 	}
-	if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+	if err := withholdWaitingMessages(ctx, tx, agentID, false); err != nil {
 		return err
 	}
 	if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
