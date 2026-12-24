@@ -133,7 +133,7 @@ func (m *ocModel) last(text string) (found ocSeen) {
 	return found
 }
 
-func ocReview(t *testing.T, m *ocModel) (*filesFixture, map[string]*webv1.TeamModelProfile) {
+func ocReview(t *testing.T, m *ocModel, capabilities ...webv1.ModelCapability) (*filesFixture, map[string]*webv1.TeamModelProfile) {
 	t.Helper()
 	if os.Getenv("LGTM_TEST_OPENCODE_ARCHIVE") == "" {
 		t.Skip("Set LGTM_TEST_OPENCODE_ARCHIVE to the pinned Linux package.")
@@ -144,7 +144,7 @@ func ocReview(t *testing.T, m *ocModel) (*filesFixture, map[string]*webv1.TeamMo
 	}
 	waitInstalledHarness(t, f, "opencode", "1.19.6", "")
 	waitInstalledChoice(t, f, "opencode")
-	return f, ocApprove(t, f)
+	return f, ocApprove(t, f, capabilities...)
 }
 
 func ocView(t *testing.T, f *filesFixture) *webv1.ResolvedModelDefaults {
@@ -163,10 +163,13 @@ func ocView(t *testing.T, f *filesFixture) *webv1.ResolvedModelDefaults {
 	return watch.Msg().GetAll().GetViews()[0]
 }
 
-func ocApprove(t *testing.T, f *filesFixture) map[string]*webv1.TeamModelProfile {
+func ocApprove(t *testing.T, f *filesFixture, capabilities ...webv1.ModelCapability) map[string]*webv1.TeamModelProfile {
 	t.Helper()
 	service := lgtmv1connect.NewSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	scope := &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ServiceId{ServiceId: "service"}}
+	if len(capabilities) == 0 {
+		capabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_COORDINATES, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}
+	}
 	profiles := map[string]*webv1.TeamModelProfile{}
 	for _, label := range []string{"qwen", "other"} {
 		view := ocView(t, f)
@@ -174,7 +177,7 @@ func ocApprove(t *testing.T, f *filesFixture) map[string]*webv1.TeamModelProfile
 			if p.Harness != "opencode" || p.Label != label {
 				continue
 			}
-			p.Capabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_COORDINATES, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}
+			p.Capabilities = capabilities
 			if _, err := service.SetModelDefaults(t.Context(), keyed(&webv1.SetModelDefaultsRequest{Scope: scope, BaseRevision: view.Local.GetRevision(), PreviewSources: view.Sources, TeamModel: p})); err != nil {
 				t.Fatal(label, err)
 			}
@@ -228,13 +231,16 @@ func ocAllowAll(t *testing.T, f *filesFixture) func() []ocAsked {
 	return func() []ocAsked { mu.Lock(); defer mu.Unlock(); return append([]ocAsked(nil), asked...) }
 }
 
-func ocBuilders(t *testing.T, f *filesFixture, p *webv1.TeamModelProfile) {
+func ocOrder(t *testing.T, f *filesFixture, key *webv1.ModelWorkKey, profiles ...*webv1.TeamModelProfile) {
 	t.Helper()
 	service := lgtmv1connect.NewSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	view := ocView(t, f)
-	key := &webv1.ModelWorkKey{WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_BUILDER, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_MEDIUM}
-	choice := &webv1.ModelSelection{Harness: "opencode", ModelId: p.ModelId, CanonicalModel: p.CanonicalModel, Vendor: "local", EffortId: "fixed", Effort: webv1.ModelEffort(webv1.ModelEffort_value["MODEL_EFFORT_FIXED"]), LaunchTier: webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}
-	ladder := &webv1.ModelLadder{Rungs: []*webv1.ModelLadderRung{{RungId: "owner-choice", Selection: choice, Origin: webv1.ModelOrigin_MODEL_ORIGIN_USER_EDIT}}}
+	ladder := &webv1.ModelLadder{}
+	for _, p := range profiles {
+		choice := &webv1.ModelSelection{Harness: p.Harness, ModelId: p.ModelId, CanonicalModel: p.CanonicalModel, Vendor: p.Vendor,
+			EffortId: "fixed", Effort: webv1.ModelEffort_MODEL_EFFORT_FIXED, LaunchTier: webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}
+		ladder.Rungs = append(ladder.Rungs, &webv1.ModelLadderRung{RungId: p.Label, Selection: choice, Origin: webv1.ModelOrigin_MODEL_ORIGIN_USER_EDIT})
+	}
 	if _, err := service.SetModelDefaults(t.Context(), keyed(&webv1.SetModelDefaultsRequest{Scope: &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ServiceId{ServiceId: "service"}},
 		BaseRevision: view.GetLocal().GetRevision(), PreviewSources: view.GetSources(), Edits: []*webv1.ModelDefaultsEdit{{Change: &webv1.ModelDefaultsEdit_WorkOverride{WorkOverride: &webv1.ModelWorkOverride{Key: key, Ladder: ladder}}}}})); err != nil {
 		t.Fatal(err)
@@ -258,7 +264,8 @@ func TestOpenCodeResumeAfterReorder(t *testing.T) {
 		t.Fatal(err)
 	}
 	qwen := ocApprove(t, f)["qwen"]
-	ocBuilders(t, f, qwen)
+	key := &webv1.ModelWorkKey{WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_BUILDER, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_MEDIUM}
+	ocOrder(t, f, key, qwen)
 	f.m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
 		if openingGoal(start) == "Start a local builder" {
 			return [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "start_worker", Result: "w", Arguments: modelPolicyWorkerArguments("builder", "Build the settings panel")}), sevenText("Started.")}}

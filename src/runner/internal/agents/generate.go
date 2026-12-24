@@ -108,7 +108,14 @@ func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText)
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED, "The provider refused this attempt because its quota is exhausted.")
 	case errors.Is(err, acpAccountBlocked):
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED, "The provider blocked this attempt's account.")
-	case errors.Is(err, errGenerateUnavailable), errors.Is(err, acpChoiceRefused), errors.Is(err, errGuardAdapter):
+	case errors.Is(err, localUnavailable), errors.Is(err, errGenerateUnavailable):
+		// The model or adapter disappeared before launch. No prompt was sent.
+		// Keep this distinct from a policy mismatch or an uncertain outcome.
+		if request.LaunchPolicy != nil {
+			return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, generateUnavailable)
+		}
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, generateUnavailable)
+	case errors.Is(err, acpChoiceRefused), errors.Is(err, errGuardAdapter):
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, generateUnavailable)
 	case errors.Is(err, context.DeadlineExceeded):
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateLate)
