@@ -772,3 +772,18 @@ func TestImportLeadUsesPlanningOrderAndCoordinates(t *testing.T) {
 		t.Fatalf("wrong import lead resolution: %v", result.Selection.Source)
 	}
 }
+
+func TestOpenCodeUnavailableStopsHostedFallback(t *testing.T) {
+	l := shipped(t)
+	key := Key{Builder, "backend", Medium}
+	req := request(l, key)
+	if r := resolve(t, l, req); r.Selection == nil {
+		t.Fatal("fixture needs an eligible hosted model")
+	}
+	local := l.Seed(key).Rungs[0]
+	local.Harness, local.ModelID = "opencode", "local-missing/qwen"
+	req.Scopes = []Scope{workScope("project", key, Ladder{Rungs: []Rung{local, l.Seed(key).Rungs[1]}})}
+	if r := resolve(t, l, req); r.Selection != nil || len(r.Rejections) == 0 {
+		t.Fatalf("local model fell back or lacked a refusal: %+v", r)
+	}
+}

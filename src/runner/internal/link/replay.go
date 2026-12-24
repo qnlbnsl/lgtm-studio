@@ -272,7 +272,7 @@ func isUnnumberedReport(event *linkv1.Event) bool {
 		}
 		for _, row := range rows {
 			switch row.GetName() {
-			case "claude", "codex", "antigravity", "cursor":
+			case "claude", "codex", "antigravity", "cursor", "opencode":
 			default:
 				return false
 			}

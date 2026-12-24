@@ -11,6 +11,7 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/localmodel"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
@@ -22,7 +23,7 @@ type Options struct {
 	Sessions *auth.Sessions
 	Follower *store.Follower
 	Shutdown context.Context
-	Install  func(context.Context, *store.Tx, string, string, bool) (string, error)
+	Install  func(context.Context, *store.Tx, string, string, bool, string) (string, error)
 	Machines interface {
 		Call(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	}
@@ -109,6 +110,9 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 	if s.options.Install == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Harness installation is unavailable."))
 	}
+	if req.Msg.Harness == "opencode" && !localmodel.ValidURL(req.Msg.LocalModelUrl) || req.Msg.Harness != "opencode" && req.Msg.LocalModelUrl != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("OpenCode needs a local model server address with a loopback or private IP address."))
+	}
 	response := &webv1.InstallHarnessResponse{}
 	// Only a store domain error survives a transaction rollback. Preserve the
 	// public refusal separately, without exposing arbitrary database errors.
@@ -116,7 +120,7 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 	err := s.write(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure, req.Msg, response,
 		func(ctx context.Context, tx *store.Tx) error {
 			machine, harness := req.Msg.GetRunnerId(), req.Msg.GetHarness()
-			id, err := s.options.Install(ctx, tx, machine, harness, req.Msg.Update)
+			id, err := s.options.Install(ctx, tx, machine, harness, req.Msg.Update, req.Msg.LocalModelUrl)
 			if errors.As(err, &refusal) && refusal.Code() == connect.CodeFailedPrecondition {
 				return errInstallRefused
 			}

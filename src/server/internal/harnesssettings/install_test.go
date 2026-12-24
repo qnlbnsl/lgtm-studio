@@ -55,7 +55,7 @@ VALUES ($1, 'fixture-machine', 'describe_harness', ''::bytea, clock_timestamp(),
 	if err := db.Migrate(t.Context(), current); err != nil {
 		t.Fatal(err)
 	}
-	for _, harness := range []string{"claude", "antigravity", "cursor"} {
+	for _, harness := range []string{"claude", "antigravity", "cursor", "opencode"} {
 		if err := insert(harness); err != nil {
 			t.Fatalf("The upgraded schema refused %s: %v.", harness, err)
 		}
@@ -96,7 +96,7 @@ func TestInstallReceiptOutputAndSettlement(t *testing.T) {
 	})
 
 	queued := 0
-	service := New(Options{Store: db, Install: func(ctx context.Context, tx *store.Tx, machine, harness string, update bool) (string, error) {
+	service := New(Options{Store: db, Install: func(ctx context.Context, tx *store.Tx, machine, harness string, update bool, localURL string) (string, error) {
 		queued++
 		_, err := tx.Exec(ctx, `
 INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at, sent_stream_id, dispatched)

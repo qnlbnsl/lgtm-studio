@@ -48,13 +48,14 @@ export const ROLES: Record<string, { label: string; icon: string }> = {
 };
 export const TASK_STATES: Record<string, string> = { queue: tx('data.task_state.queued'), active: tx('data.task_state.active'), review: tx('data.task_state.in_review'), blocked: tx('data.task_state.blocked'), done: tx('data.task_state.done') };
 export const KIND_LABEL: Record<string, string> = { question: tx('data.request_kind.question'), approval: tx('data.request_kind.approval'), merge: tx('data.request_kind.merge'), failed: tx('data.request_kind.errored_start') };
-export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
+export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor', 'opencode'];
 
 function createHarnessCatalog(): Record<string, Harness> {
   return {
     claude: { name: 'Claude Code', models: ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'], efforts: ['Low', 'Medium', 'High', 'Max'], noEffort: ['Haiku 5.5'], runMode: 'ACP' },
     codex: { name: 'Codex', models: ['GPT-6.1 Sol', 'GPT-6 Luna'], efforts: ['Low', 'Medium', 'High'], noEffort: [], runMode: 'ACP', levels: [1, 3, 4, 5] },
     antigravity: { name: 'Antigravity CLI', models: ['Gemini 4 Hydrogen'], efforts: ['Low', 'Medium', 'High', 'Extra high'], noEffort: [], runMode: 'ACP' },
+    opencode: { name: 'OpenCode', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
     cursor: { name: 'Cursor', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
   };
 }

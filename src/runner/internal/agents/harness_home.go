@@ -81,11 +81,10 @@ type SignInFetcher interface {
 	GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error)
 }
 
-// signInHarness reports whether starts and descriptions of a harness run with a sign-in of the
-// server and a harness folder of their own. Sprint A covers Claude Code, and sprint B Codex with its
-// sessions (signin_codex.go). Part 7 adds Cursor.
+// signInHarness reports whether the harness needs its own private home.
+// OpenCode uses that home for session history without a service sign-in.
 func signInHarness(harness string) bool {
-	return harness == claudeHarness || harness == codexHarness || harness == cursorHarness || harness == antigravityHarness
+	return harness == claudeHarness || harness == codexHarness || harness == cursorHarness || harness == antigravityHarness || harness == openCodeHarness
 }
 
 // validClaudeToken accepts one to 4,096 bytes of printable ASCII without spaces.

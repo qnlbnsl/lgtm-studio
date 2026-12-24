@@ -14,6 +14,9 @@ import (
 // The server supplies approved permissions; adapter output only establishes availability.
 func validateModelPolicy(s *linkv1.StartAgent) error {
 	p := s.GetLaunchPolicy()
+	if s.GetHarness() == openCodeHarness && (p == nil || s.SignInId != nil || interactiveStart(s) || p.GetApprovedModel().GetModel().GetVendor() != "local") {
+		return acpChoiceRefused
+	}
 	if s.GetOwnerAccountRevision() != 0 && (p != nil || !validSignInID(s.GetSignInId()) ||
 		s.ModelId != nil && (!acpIdentifier(s.GetModelId(), 128) || !HarnessModelAllowed(s.Harness, s.GetModelId())) ||
 		s.EffortId != nil && !acpIdentifier(s.GetEffortId(), 128) || s.GetRunMode() == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) {
@@ -117,6 +120,9 @@ func generationStart(q *linkv1.GenerateText) *linkv1.StartAgent {
 
 func validateGenerationPolicy(q *linkv1.GenerateText) error {
 	if q.GetLaunchPolicy() == nil {
+		if q.GetHarness() == openCodeHarness {
+			return acpChoiceRefused
+		}
 		return nil
 	}
 	if !slices.Contains(q.LaunchPolicy.RequiredCapabilities, v1.ModelCapability_MODEL_CAPABILITY_WRITES_MESSAGES) || q.LaunchPolicy.Placement.GetRunMode() != "acp" {

@@ -377,6 +377,13 @@ export declare type InstallHarnessRequest = Message<"lgtm.v1.InstallHarnessReque
    * @generated from field: bool update = 3;
    */
   update: boolean;
+
+  /**
+   * Only an explicit OpenCode installation can change the runner's local model server.
+   *
+   * @generated from field: string local_model_url = 160;
+   */
+  localModelUrl: string;
 };
 
 /**

@@ -150,6 +150,15 @@ func (d *describer) generateObserved(ctx context.Context, request *linkv1.Genera
 		}
 		return "", nil, err
 	}
+	if d.harness == openCodeHarness {
+		path, closeRelay, err := prepareOpenCode(ctx, d.stateDir, d.stateDir, request.GetModelId())
+		if err != nil {
+			return "", nil, err
+		}
+		defer closeRelay()
+		launch.LocalModel = request.GetModelId()
+		launch.LocalSocket = path
+	}
 	if signInHarness(d.harness) && request.SignInId != nil {
 		signIn, err := fetchHarnessSignIn(ctx, d.signIns, d.stateDir, d.harness, request.GetSignInId())
 		if err != nil {

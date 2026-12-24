@@ -63,6 +63,8 @@ type Options struct {
 // RunnerFixture supplies the built runner for private helpers, the scripted adapter and its
 // required Secure Hash Algorithm digest, and scratch inputs.
 type RunnerFixture struct {
+	// Archive supplies a real pinned runtime from a local test archive instead of a scripted adapter.
+	Archive          func(context.Context, string) (io.ReadCloser, error)
 	HelperExecutable string
 	AdapterPath      string
 	AdapterSHA256    [32]byte
@@ -561,7 +563,11 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 	settings := runnerOptions(linkOptions, opts, stateDir)
 	if fixture := opts.Runner; fixture != nil {
 		settings.HelperExecutable = fixture.HelperExecutable
-		settings.Launch = agents.ScriptedLaunch(fixture.AdapterPath, fixture.AdapterSHA256, fixture.ScriptDirectory)
+		if fixture.Archive != nil {
+			settings.AdapterCacheDir = filepath.Join(stateDir, "adapter")
+		} else {
+			settings.Launch = agents.ScriptedLaunch(fixture.AdapterPath, fixture.AdapterSHA256, fixture.ScriptDirectory)
+		}
 		settings.Checkpoint = fixture.Checkpoint
 		// A keeper of a scripted test runner ends within minutes when its test is gone.
 		settings.KeeperClientWait = fixtureKeeperClientWait

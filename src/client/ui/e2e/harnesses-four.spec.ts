@@ -15,8 +15,8 @@ import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const harnesses = ['cursor', 'antigravity', 'codex', 'claude'];
-const names = ['Claude Code', 'Codex', 'Antigravity CLI', 'Cursor'];
+const harnesses = ['opencode', 'cursor', 'antigravity', 'codex', 'claude'];
+const names = ['Claude Code', 'Codex', 'Antigravity CLI', 'Cursor', 'OpenCode'];
 const desk = { id: 'desk', name: 'Desk', os: 'Linux', arch: 'amd64', state: RunnerState.ONLINE, harnessesScanned: true,
   harnesses: harnesses.map((harness) => ({ harness, version: 'fixture' })) };
 const laptop = { ...desk, id: 'laptop', name: 'Laptop', harnesses: desk.harnesses.filter(({ harness }) => harness !== 'antigravity') };
@@ -113,7 +113,7 @@ async function peer(pageOrigin: string) {
     router.rpc(SignInService.method.cancelMachineSignIn, () => ({}));
     router.rpc(SignInService.method.checkSignIn, (body) => { calls.check.push(body.signInId); return {}; });
     router.rpc(HarnessSettingsService.method.installHarness, (body) => {
-      calls.install.push([body.runnerId, body.harness]);
+      calls.install.push([body.runnerId, body.harness, ...(body.localModelUrl ? [body.localModelUrl] : [])]);
       return { installId: 'install-antigravity' };
     });
     router.rpc(HarnessSettingsService.method.followHarnessInstall, async function* () {
@@ -168,6 +168,12 @@ harnessTest('the harnesses appear in order on the page and in New project', asyn
   await dialog.getByRole('button', { name: /\(Harness\)$/ }).click();
   // Claude Code's machine login is visible on Settings, but cannot launch a lead.
   await expect(page.getByRole('menuitemradio')).toHaveText(names.slice(1));
+  await page.getByRole('menuitemradio', { name: 'OpenCode', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: /\(Account\)$/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
+  await expect(page.getByRole('menuitemradio')).toHaveText(['opencode model']);
+  await page.getByRole('menuitemradio', { name: 'opencode model', ...exact }).click();
+  await dialog.getByRole('button', { name: /\(Harness\)$/ }).click();
   await page.getByRole('menuitemradio', { name: 'Antigravity CLI', ...exact }).click();
   await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact })).toBeVisible();
@@ -199,13 +205,27 @@ harnessTest('machine details and search find the selected harness on narrow scre
   const switcher = page.getByRole('dialog', { name: 'Find project or agent', ...exact });
   const search = switcher.getByRole('textbox');
   await search.fill('harnesses');
-  const results = switcher.getByRole('option').getByText(/^(Claude Code|Codex|Antigravity CLI|Cursor)$/);
+  const results = switcher.getByRole('option').getByText(/^(Claude Code|Codex|Antigravity CLI|Cursor|OpenCode)$/);
   await expect(results).toHaveText(names);
   await search.fill('cursor');
   await expect(switcher.getByRole('option', { name: /^Cursor\b/ })).toBeVisible();
   await search.press('Enter');
   await expect(switcher).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Cursor', ...exact })).toBeInViewport();
+});
+
+harnessTest('OpenCode configures a local model server without a sign-in', async ({ page, rig }) => {
+  const card = page.getByRole('region', { name: 'OpenCode', ...exact });
+  await expect(card.getByText('Models available', exact)).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Add account', ...exact })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Install on Office', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Install OpenCode', ...exact });
+  const url = rig.origin + '/v1';
+  await dialog.getByLabel('Local model base URL', { exact: false }).fill(url);
+  await dialog.getByRole('button', { name: 'Configure and test', ...exact }).click();
+  await expect.poll(() => rig.calls.install).toEqual([[office.id, 'opencode', url]]);
+  await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
+  expect(rig.calls.start).toHaveLength(0);
 });
 
 harnessTest('Antigravity installs the pinned release on the chosen machine', async ({ page, rig }) => {

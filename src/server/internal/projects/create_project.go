@@ -436,7 +436,7 @@ func withRepositoryGuide(prompt, guide string) string {
 
 func projectHarness(harness string) bool {
 	switch harness {
-	case "claude", "codex", "antigravity", "cursor":
+	case "claude", "codex", "antigravity", "cursor", "opencode":
 		return true
 	}
 	return false

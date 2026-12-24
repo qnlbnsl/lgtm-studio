@@ -11,7 +11,7 @@ export interface SetupFile {
   };
 }
 
-const builtins = new Set(['claude', 'codex', 'cursor', 'antigravity']);
+const builtins = new Set(['claude', 'codex', 'cursor', 'antigravity', 'opencode']);
 const invalid = () => new Error('Invalid portable setup');
 
 function project(setup: SetupFile | PortableSetup): SetupFile {

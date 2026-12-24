@@ -32,7 +32,7 @@ func hasHarnessOption(options []*webv1.HarnessOption, id string) bool {
 }
 
 // leadHarnesses are the harnesses that a lead can run on, in the order of the scan.
-var leadHarnesses = []string{"claude", "codex", "antigravity", "cursor"}
+var leadHarnesses = []string{"claude", "codex", "antigravity", "cursor", "opencode"}
 
 func leadHarness(name string) bool {
 	return slices.Contains(leadHarnesses, name)
@@ -44,6 +44,8 @@ func defaultLeadMode(harness string) string {
 	switch harness {
 	case "codex", "cursor":
 		return "agent"
+	case "opencode":
+		return "build"
 	case "antigravity":
 		return "accept-edits"
 	default:

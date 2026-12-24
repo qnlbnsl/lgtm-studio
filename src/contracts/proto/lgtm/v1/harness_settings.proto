@@ -169,6 +169,8 @@ message InstallHarnessRequest {
   string harness = 2;
   // Verify or install the current Studio bundle for a harness the machine already has.
   bool update = 3;
+  // Only an explicit OpenCode installation can change the runner's local model server.
+  string local_model_url = 160;
 }
 
 // InstallHarnessResponse identifies the queued installation.

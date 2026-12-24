@@ -49,7 +49,11 @@ func (d *describer) Describe(ctx context.Context, commandID string, command *lin
 		probe := *d
 		probe.signIn, probe.signInID = signIn, command.GetSignInId()
 		probe.installing(ctx, command)
-		description, err = probe.probe(ctx)
+		if d.harness == openCodeHarness {
+			description, err = probe.describeOpenCode(ctx, command)
+		} else {
+			description, err = probe.probe(ctx)
+		}
 	}
 	if errors.Is(err, errGuardUnproved) {
 		return nil, errGuardUnproved
@@ -438,6 +442,10 @@ func pinnedCaches(harness string) ([]*adapterCache, string) {
 		if part, target, ok := antigravityPin(platform); ok && antigravityPinAdmitted(part, target) {
 			return []*adapterCache{{root: antigravityHarness, part: &part}}, antigravityVersion
 		}
+	case openCodeHarness:
+		if part, ok := openCodePin(platform); ok {
+			return []*adapterCache{{root: openCodeHarness, part: &part}}, openCodeVersion
+		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {
 			return []*adapterCache{{root: cursorHarness, part: &part}}, cursorRelease
@@ -529,6 +537,10 @@ func PinnedParts(harness string) []PinnedPart {
 		if part, _, ok := antigravityPin(platform); ok {
 			return []PinnedPart{{Name: "Antigravity CLI", Version: antigravityVersion, Publisher: "https://antigravity.google/cli/", Licence: "Google Antigravity Terms of Service",
 				Asset: part.Asset, URL: part.URL, SHA512: hex.EncodeToString(part.ArchiveSHA512[:])}}
+		}
+	case openCodeHarness:
+		if part, ok := openCodePin(platform); ok {
+			return []PinnedPart{pinnedPart(pinnedFact{"OpenCode", openCodeVersion, "https://opencode.ai", "MIT"}, part.Asset, part.URL, part.ArchiveSHA256)}
 		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {

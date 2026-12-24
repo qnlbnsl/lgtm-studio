@@ -32,7 +32,7 @@ export interface AgentRowView {
   state: 'ready' | 'signin' | 'waiting' | 'installing' | 'checking' | 'preparing' | 'error';
   /** The word of an error, such as "Adapter missing". */
   stateText?: string;
-  onSignIn?: () => void; onCancel?: () => void;
+  onConfigure?: () => void; onSignIn?: () => void; onCancel?: () => void;
   /** Adds another account of a ready agent, such as a second subscription. */
   onAddAccount?: () => void;
   /** What shows under the row while a sign-in waits, such as a one-time code. */
@@ -139,7 +139,7 @@ export function AgentsStep({ where, rows, registry, onCustom, customSoon, busy, 
       {results.map(r => 'state' in r ? <li key={r.id} class="gs-row" data-installed>
         <span class="gs-tile"><AgentMark id={r.id} /></span>
         <span><b>{r.name}</b>{r.line && <small class={cx(r.mono && 'mono')}>{r.line}</small>}</span>
-        <span class="gs-end"><RowEnd r={r} /></span>
+        <span class="gs-end"><RowEnd r={r} />{r.onConfigure && <button type="button" class="btn sm" onClick={r.onConfigure}>{t('harnesses.local.configure')}</button>}</span>
         {r.body && <div class="gs-row-body">{r.body}</div>}
       </li> : <li key={r.id} class="gs-row" data-available>
         <span class="gs-tile"><AgentMark id={r.id} /></span>
@@ -188,6 +188,10 @@ function hasHarness(m: Machine, harness: string, choices: readonly HarnessChoice
 function harnessState(harness: string, machines: Machine[], choices: readonly HarnessChoice[], signIns: readonly SignIn[], works: boolean):
   Pick<AgentRowView, 'state' | 'stateText'> & { signIn: boolean } {
   const results = machines.map((m) => choiceOf(choices, m.id, harness)?.result);
+  if (harness === 'opencode') {
+    if (machines.some(m => m.status === 'online' && choiceSignedIn(choiceOf(choices, m.id, harness)))) return { state: 'ready', signIn: false };
+    return { state: 'error', stateText: t('harnesses.local.unavailable'), signIn: false };
+  }
   if (works) return { state: 'ready', signIn: false };
   if (signIns.some((account) => account.enabled && account.harness === harness &&
     machines.some((m) => registryIssue(account, m.id) === 'preparing'))) {
@@ -255,7 +259,9 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
       line: on.length > 1 && line ? line + ' · ' + t('setup.agents.on_machines', { count: on.length }) : line,
       // The step signs the agent in on the machine that it names: this computer on the Personal path.
       onSignIn: signIn ? () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer }) : undefined,
-      onAddAccount: signIn ? undefined : () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer, another: true }),
+      onConfigure: harness === 'opencode' && harnessSettingsOffered() && on.some(m => m.status === 'online')
+        ? () => act.openDialog({ type: 'real-harness-install', harness, machine: signer, update: true }) : undefined,
+      onAddAccount: signIn || harness === 'opencode' ? undefined : () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer, another: true }),
       body: signIn && on.some((m) => machineOnlySignIn(choiceOf(choices, m.id, harness))) ? <p>{t('signins.machine_only')}</p> : undefined,
     });
   }

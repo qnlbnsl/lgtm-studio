@@ -20,7 +20,7 @@ var portableLetters = regexp.MustCompile(`^[A-Z0-9]{2}[A-Z]{0,4}$`)
 
 func portableHarness(id string) bool {
 	switch id {
-	case "claude", "codex", "antigravity", "cursor":
+	case "claude", "codex", "antigravity", "cursor", "opencode":
 		return true
 	}
 	return false
@@ -33,7 +33,7 @@ func validPortableSetup(setup *v1.PortableSetup) bool {
 	}
 	list := setup.Checklist
 	if list == nil || len(list.ProtoReflect().GetUnknown()) != 0 ||
-		len(list.Harnesses) > 4 || len(list.Repositories) > maxPortableRepositories {
+		len(list.Harnesses) > 5 || len(list.Repositories) > maxPortableRepositories {
 		return false
 	}
 	harnesses := make(map[string]bool)

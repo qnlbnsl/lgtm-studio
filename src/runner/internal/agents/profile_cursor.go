@@ -26,6 +26,7 @@ const (
 
 var cursorProfile = &harnessProfile{
 	name:                    cursorHarness,
+	promptRole:              true,
 	levelModes:              [5]string{"ask", "agent", "agent", "agent", "agent"},
 	allowOnceMode:           "ask",
 	setModelMethod:          "session/set_model",
@@ -306,12 +307,4 @@ func permittedModelOptions(harness string, config acpConfig) acpConfig {
 	})
 	config.Options = allowed
 	return config
-}
-
-func (s *acpSession) cursorPromptBlocks(blocks []map[string]string) []map[string]string {
-	if s.harness != cursorHarness || s.cursorRoleSent || s.setup.ResumeID != "" || s.setup.Instructions == "" {
-		return blocks
-	}
-	role := map[string]string{"type": "text", "text": "[Role instructions] " + s.setup.Instructions}
-	return slices.Insert(blocks, 0, role)
 }

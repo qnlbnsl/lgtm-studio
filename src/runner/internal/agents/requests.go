@@ -140,6 +140,9 @@ func (s *acpSession) holdPermission(ctx context.Context, pending *acpPending, id
 	level, turn, call := q.level, q.turn, q.calls[request.callID]
 	full := len(q.held) >= requestHeldLimit
 	q.mu.Unlock()
+	if s.harness == openCodeHarness && level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && classifyPermission(request, call) != linkv1.RequestAction_REQUEST_ACTION_READ {
+		return false
+	}
 	if full || turn.emit == nil || request.allow == "" || !validACPRequestID(id) {
 		return false
 	}

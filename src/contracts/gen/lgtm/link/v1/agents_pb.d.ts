@@ -1240,6 +1240,13 @@ export declare type DescribeHarness = Message<"lgtm.link.v1.DescribeHarness"> & 
    * @generated from field: uint64 account_revision = 5;
    */
   accountRevision: bigint;
+
+  /**
+   * Only an explicit OpenCode installation can change the runner's local model server.
+   *
+   * @generated from field: string local_model_url = 160;
+   */
+  localModelUrl: string;
 };
 
 /**

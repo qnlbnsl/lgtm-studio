@@ -861,7 +861,9 @@ type InstallHarnessRequest struct {
 	// The harness slug.
 	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	// Verify or install the current Studio bundle for a harness the machine already has.
-	Update        bool `protobuf:"varint,3,opt,name=update,proto3" json:"update,omitempty"`
+	Update bool `protobuf:"varint,3,opt,name=update,proto3" json:"update,omitempty"`
+	// Only an explicit OpenCode installation can change the runner's local model server.
+	LocalModelUrl string `protobuf:"bytes,160,opt,name=local_model_url,json=localModelUrl,proto3" json:"local_model_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -915,6 +917,13 @@ func (x *InstallHarnessRequest) GetUpdate() bool {
 		return x.Update
 	}
 	return false
+}
+
+func (x *InstallHarnessRequest) GetLocalModelUrl() string {
+	if x != nil {
+		return x.LocalModelUrl
+	}
+	return ""
 }
 
 // InstallHarnessResponse identifies the queued installation.
@@ -1251,11 +1260,12 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"proposedBy\"E\n" +
 	"\vModelChoice\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\x12\x1b\n" +
-	"\teffort_id\x18\x02 \x01(\tR\beffortId\"f\n" +
+	"\teffort_id\x18\x02 \x01(\tR\beffortId\"\x8f\x01\n" +
 	"\x15InstallHarnessRequest\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\x12\x16\n" +
-	"\x06update\x18\x03 \x01(\bR\x06update\"7\n" +
+	"\x06update\x18\x03 \x01(\bR\x06update\x12'\n" +
+	"\x0flocal_model_url\x18\xa0\x01 \x01(\tR\rlocalModelUrl\"7\n" +
 	"\x16InstallHarnessResponse\x12\x1d\n" +
 	"\n" +
 	"install_id\x18\x01 \x01(\tR\tinstallId\"<\n" +

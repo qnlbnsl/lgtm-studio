@@ -579,6 +579,10 @@ func settingsInstallMachine(t *testing.T, harness string) (*filesFixture, *setti
 	tools := f.tools
 	tools.ScriptDirectory = m.scripts
 	attachSprintFiveRunner(&m.opts, tools)
+	if harness == "opencode" {
+		m.opts.Runner.Archive = openCodeArchive
+		m.opts.Runner.Bubblewrap = "/usr/bin/bwrap"
+	}
 	m.writeDescription(t)
 	approve(t, f.page, m.id, "Studio")
 	m.run = startRunner(t, m.opts)

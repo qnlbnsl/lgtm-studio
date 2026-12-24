@@ -1079,11 +1079,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
 		ImportDocuments: agentfiles.ImportDocuments{},
-		Install: func(ctx context.Context, tx *store.Tx, machineID, harness string, update bool) (string, error) {
+		Install: func(ctx context.Context, tx *store.Tx, machineID, harness string, update bool, localURL string) (string, error) {
 			if err := clients.CheckHarnessInstall(ctx, tx, machineID, harness, update); err != nil {
 				return "", err
 			}
-			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness)
+			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness, localURL)
 		},
 	})
 	addonService := addons.New(s, sessions, follower, st.life, machineCalls, st.vault)

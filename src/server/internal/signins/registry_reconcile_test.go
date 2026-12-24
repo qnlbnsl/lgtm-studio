@@ -156,7 +156,7 @@ func TestRegistryHarnessUpdateRefreshesAccountModels(t *testing.T) {
 		var update string
 		f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			update, err = f.agents.QueueHarnessInstall(ctx, tx, f.peer, HarnessClaude)
+			update, err = f.agents.QueueHarnessInstall(ctx, tx, f.peer, HarnessClaude, "")
 			return err
 		})
 		if update == previous || f.checkID(t, f.peer, id) != update {

@@ -89,6 +89,9 @@ func BubblewrapCommand(program string, plan *Plan, argv []string) (Command, erro
 		// Rules 19 to 22. Without a new session the processes stay in the guard's process group.
 		"--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
 	}
+	if plan.LoopbackOnly {
+		args = append(args, "--unshare-net")
+	}
 	var files []*os.File
 	for _, row := range plan.Rows {
 		switch row.Kind {

@@ -144,7 +144,7 @@ WHERE hc.machine_id = $1 AND hc.harness = $2 AND hc.present`, machineID, harness
 
 // QueueHarnessInstall requests an installation and tracks the resulting description. The caller
 // checked the inventory and holds the machine lock.
-func (s *Service) QueueHarnessInstall(ctx context.Context, tx *store.Tx, machineID, harness string) (string, error) {
+func (s *Service) QueueHarnessInstall(ctx context.Context, tx *store.Tx, machineID, harness, localURL string) (string, error) {
 	var pending bool
 	err := tx.QueryRow(ctx, `
 SELECT EXISTS (
@@ -156,6 +156,9 @@ SELECT EXISTS (
 	}
 	if pending {
 		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("This harness is already being installed on the machine."))
+	}
+	if harness == "opencode" {
+		return s.queueProfileDescription(ctx, tx, machineID, &linkv1.DescribeHarness{Harness: harness, Install: true, LocalModelUrl: localURL})
 	}
 	signIn, err := s.chooseLeadSignIn(ctx, tx, machineID, harness, nil)
 	if err != nil {

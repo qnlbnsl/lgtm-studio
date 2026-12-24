@@ -157,7 +157,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		return string(CommandDescribeHarness), &linkv1.Command{
 			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{
-				Harness:  action.DescribeHarness.Harness,
+				Harness: action.DescribeHarness.Harness, LocalModelUrl: action.DescribeHarness.LocalModelUrl,
 				SignInId: copyOptionalString(action.DescribeHarness.SignInId),
 				Install:  action.DescribeHarness.Install, RegistryId: action.DescribeHarness.RegistryId, AccountRevision: action.DescribeHarness.AccountRevision,
 			}},
@@ -538,7 +538,7 @@ func copyOptionalString(value *string) *string {
 // agentHarness names the harnesses that a runner can describe and start.
 func agentHarness(name string) bool {
 	switch name {
-	case "claude", "codex", "antigravity", "cursor":
+	case "claude", "codex", "antigravity", "cursor", "opencode":
 		return true
 	}
 	return false

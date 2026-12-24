@@ -2743,8 +2743,10 @@ type DescribeHarness struct {
 	RegistryId string `protobuf:"bytes,4,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
 	// The verified revision for which the server needs a runtime description.
 	AccountRevision uint64 `protobuf:"varint,5,opt,name=account_revision,json=accountRevision,proto3" json:"account_revision,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Only an explicit OpenCode installation can change the runner's local model server.
+	LocalModelUrl string `protobuf:"bytes,160,opt,name=local_model_url,json=localModelUrl,proto3" json:"local_model_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DescribeHarness) Reset() {
@@ -2810,6 +2812,13 @@ func (x *DescribeHarness) GetAccountRevision() uint64 {
 		return x.AccountRevision
 	}
 	return 0
+}
+
+func (x *DescribeHarness) GetLocalModelUrl() string {
+	if x != nil {
+		return x.LocalModelUrl
+	}
+	return ""
 }
 
 // HarnessDescribed carries the description or a fixed failure for the named command.
@@ -4741,7 +4750,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12!\n" +
 	"\fwriter_fence\x18\x04 \x01(\x04R\vwriterFence\x128\n" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x1e.lgtm.link.v1.IdleCloseOutcomeR\aoutcome\x12\x14\n" +
-	"\x05cause\x18\x06 \x01(\tR\x05cause\"\xc3\x01\n" +
+	"\x05cause\x18\x06 \x01(\tR\x05cause\"\xec\x01\n" +
 	"\x0fDescribeHarness\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12!\n" +
 	"\n" +
@@ -4749,7 +4758,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\ainstall\x18\x03 \x01(\bR\ainstall\x12\x1f\n" +
 	"\vregistry_id\x18\x04 \x01(\tR\n" +
 	"registryId\x12)\n" +
-	"\x10account_revision\x18\x05 \x01(\x04R\x0faccountRevisionB\r\n" +
+	"\x10account_revision\x18\x05 \x01(\x04R\x0faccountRevision\x12'\n" +
+	"\x0flocal_model_url\x18\xa0\x01 \x01(\tR\rlocalModelUrlB\r\n" +
 	"\v_sign_in_id\"\xda\x02\n" +
 	"\x10HarnessDescribed\x12\x1d\n" +
 	"\n" +

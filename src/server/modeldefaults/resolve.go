@@ -486,7 +486,10 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		slot.Ladder = Ladder{}
 		levels = append(levels, level{ladder: seed, source: Source{Kind: "shipped", ID: l.ListVersion, Group: &slot}})
 	}
+	// A local choice is a privacy boundary, including on retry. Stop here
+	// even if a broader scope or the shipped order has eligible hosted models.
 	anyRungs := false
+	localOnly := false
 	for _, level := range levels {
 		var rejected []Rejection
 		indexes := map[string]int{}
@@ -507,6 +510,10 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		}
 		invalidShape := rungShape(level.ladder) != nil
 		for i, r := range level.ladder.Rungs {
+			if localOnly {
+				break
+			}
+			localOnly = r.Harness == "opencode"
 			anyRungs = true
 			if invalidShape {
 				record(r, i+1, Placement{}, "unapproved_policy")
@@ -551,6 +558,9 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 			}
 		}
 		result.Rejections = rejected
+		if localOnly {
+			break
+		}
 		if level.saved {
 			result.Fallbacks = append(result.Fallbacks, Fallback{Source: level.source, Rejections: rejected})
 		}

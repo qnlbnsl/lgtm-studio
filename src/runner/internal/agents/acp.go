@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -92,8 +93,8 @@ const (
 )
 
 type acpSession struct {
-	// cursorRoleSent is guarded by the writer lane.
-	cursorRoleSent bool
+	// promptRoleSent is guarded by the writer lane.
+	promptRoleSent bool
 	process        *guardProcess
 	dir            *os.File
 	writer         chan struct{}
@@ -824,12 +825,12 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 		if err := s.setPending(pending); err != nil {
 			return err
 		}
-		blocks := s.cursorPromptBlocks(blocks)
+		blocks := s.rolePromptBlocks(blocks)
 		err := s.writeWithHooks(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
 			"sessionId": s.id, "prompt": blocks,
 		}}, hooks)
-		if err == nil && s.harness == cursorHarness {
-			s.cursorRoleSent = true
+		if err == nil {
+			s.promptRoleSent = true
 		}
 		return err
 	})
@@ -1044,4 +1045,12 @@ func (r acpReply) eligibilityRefusal() error {
 		return r.failure(acpAccountBlocked)
 	}
 	return nil
+}
+
+func (s *acpSession) rolePromptBlocks(blocks []map[string]string) []map[string]string {
+	if profile := harnessProfileOf(s.harness); profile == nil || !profile.promptRole || s.promptRoleSent || s.setup.ResumeID != "" || s.setup.Instructions == "" {
+		return blocks
+	}
+	role := map[string]string{"type": "text", "text": "[Role instructions] " + s.setup.Instructions}
+	return slices.Insert(blocks, 0, role)
 }
