@@ -4,7 +4,7 @@ import { AgentFailureReason, AgentState, type MessageReferenceSchema, type Permi
 import { RunnerState } from '@lgtm/api/runners';
 import type { RunMode } from '@lgtm/api/harness_settings';
 import type {
-  CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequest, CreateRepositoryResponse,
+  CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequestSchema, CreateRepositoryResponse,
 } from '@lgtm/api/projects';
 import type { AnswerRequestRequestSchema, PermissionSettingsSchema } from '@lgtm/api/requests';
 import { toast } from '../actions';
@@ -40,7 +40,7 @@ export function actionOptions(scope: SessionScope, key: string, signal: AbortSig
 interface Retained { readonly key: string; readonly firstWall: number; readonly firstElapsed: number }
 
 /** One frozen CreateRepository request and its key. */
-export type RepositoryIntent = Retained & { readonly body: Readonly<Pick<CreateRepositoryRequest, 'runnerId' | 'name'>> };
+export type RepositoryIntent = Retained & { readonly body: Readonly<MessageInitShape<typeof CreateRepositoryRequestSchema> & { runnerId: string; name: string }> };
 /** One frozen CreateProject request and its key. */
 export type ProjectIntent = Retained & { readonly body: Readonly<MessageInitShape<typeof CreateProjectRequestSchema>> };
 
@@ -49,7 +49,7 @@ function retained(): Retained {
 }
 
 export function repositoryIntent(body: RepositoryIntent['body']): RepositoryIntent {
-  return Object.freeze({ ...retained(), body: Object.freeze({ runnerId: body.runnerId, name: body.name }) });
+  return Object.freeze({ ...retained(), body: Object.freeze({ ...body }) });
 }
 
 export function projectIntent(body: ProjectIntent['body']): ProjectIntent {

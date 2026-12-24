@@ -184,19 +184,33 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
 	var refusal *connect.Error
-	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) (_ []byte, err error) {
-		// The store removes the details of a foreign error, so the refusal of the workflow is kept.
-		defer func() { refusal = workflow.Public(err) }()
-		// A request that names no level gives the lead the settings' lead level.
-		level := permission
-		if msg.PermissionLevel == nil {
-			var err error
-			if level, err = settingsLeadLevel(ctx, tx); err != nil {
-				return nil, err
+	var reply []byte
+	check := &firstProjectCheck{}
+	ctx = context.WithValue(ctx, firstProjectCheckKey{}, check)
+	for {
+		reply, err = s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) (_ []byte, err error) {
+			// The store removes the details of a foreign error, so the refusal of the workflow is kept.
+			defer func() { refusal = workflow.Public(err) }()
+			// A request that names no level gives the lead the settings' lead level.
+			level := permission
+			if msg.PermissionLevel == nil {
+				var err error
+				if level, err = settingsLeadLevel(ctx, tx); err != nil {
+					return nil, err
+				}
 			}
+			return s.startProject(ctx, tx, msg, level)
+		})
+		if !errors.Is(err, errInspectFirst) {
+			break
 		}
-		return s.startProject(ctx, tx, msg, level)
-	})
+		// Do not hold a machine lock or a database transaction while the
+		// runner checks a potentially unborn checkout. Replays skip this.
+		if err := s.checkProjectBase(ctx, msg.RunnerId, check.path); err != nil {
+			return nil, err
+		}
+		check.checked = check.path
+	}
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -209,6 +223,34 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 	}
 	return connect.NewResponse(&response), nil
 }
+
+const uncommittedBaseMessage = "The repository has files but no commit. Commit the files or move them out before starting a project."
+
+func (s *Service) inspectProjectBase(ctx context.Context, machine, path string) error {
+	id, idErr := store.NewID()
+	if idErr != nil {
+		return createProjectError(idErr)
+	}
+	query := connect.NewRequest(&webv1.InspectFolderRequest{RunnerId: machine, Path: path})
+	query.Header().Set(store.RequestKeyHeader, id)
+	inspection, readErr := s.InspectFolder(ctx, query)
+	if readErr != nil {
+		return readErr
+	}
+	facts := inspection.Msg.GetFacts()
+	if facts.GetResolvedPath() != path {
+		return createProjectError(errProjectFolderUnusable)
+	}
+	if facts.GetFirstCommit() == "" && !facts.GetClean() {
+		return projectError(connect.CodeFailedPrecondition, uncommittedBaseMessage)
+	}
+	return nil
+}
+
+type firstProjectCheck struct{ path, checked string }
+type firstProjectCheckKey struct{}
+
+var errInspectFirst = store.NewDomainError("The project needs a current folder inspection.")
 
 // settingsLeadLevel returns the lead level of the owner's permission settings, which the Requests
 // part stores. Without a stored row it is the settings' default, automatic review, as
@@ -416,6 +458,10 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 		if folder, err = selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind); err != nil {
 			return nil, err
 		}
+	}
+	if check, _ := ctx.Value(firstProjectCheckKey{}).(*firstProjectCheck); check != nil && kind == projectKindWork && !msg.WithoutRepository && folder.firstCommit == nil && check.checked != folder.resolvedPath {
+		check.path = folder.resolvedPath
+		return nil, errInspectFirst
 	}
 	var facts linkv1.Facts
 	if err := proto.Unmarshal(machine.Facts, &facts); err != nil {

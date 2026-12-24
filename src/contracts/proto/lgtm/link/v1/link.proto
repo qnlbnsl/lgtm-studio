@@ -386,6 +386,8 @@ message GetPushTokenRequest {
   // machine_credentials set to true otherwise. folder_id is empty, because the folder does not
   // exist yet.
   string clone_operation_id = 4;
+  // Only a dispatched MakeRepository with explicit publication permission.
+  string creation_operation_id = 170;
 }
 
 // GetPushTokenResponse holds the account and push method for a repository.

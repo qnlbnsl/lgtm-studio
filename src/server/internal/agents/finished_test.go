@@ -8,6 +8,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The server ends a finished agent only when nothing that a stop would end is open: a request or a
@@ -67,4 +68,42 @@ func TestFinishedAgentKeepsWhatAStopWouldEnd(t *testing.T) {
 	if commands := f.agentCommands(t, lead, "stop_agent"); len(commands) != 1 || !commands[0].GetStopAgent().GetKeepCheckout() {
 		t.Fatalf("The machine got the stops %v, want one that keeps the checkout while the run goes on.", commands)
 	}
+}
+
+// The question whether an agent left something open gives the same answer on SQLite and on PostgreSQL.
+func TestUnfinishedOnBothDatabases(t *testing.T) {
+	t.Parallel()
+	mapStartStores(t, func(t *testing.T, db *store.Store) {
+		service := NewService(db, nil, machines.NewRegistry(), nil, nil, nil, t.Context())
+		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			for _, seed := range []string{
+				"INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Example', 'main', true)",
+				`INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, archived, deleted)
+VALUES ('project', 'repo', 'folder', 'desk', 'agent', 'Project', 'Goal', false, false)`,
+				`INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, holds_folder, start_id, run_id,
+    last_turn, last_item_number, thread_revision, state_thread_revision, role, architecture_chat)
+VALUES ('agent', 'project', 'desk', 'Lead', 'claude', 1, 'idle', false, 'start', 'run', 1, 1, 1, 1, 'lead', false)`,
+			} {
+				if _, err := tx.Exec(ctx, seed); err != nil {
+					return err
+				}
+			}
+			for _, c := range []struct{ change, keeps string }{
+				{"UPDATE agents SET name = 'Lead'", ""},
+				{"UPDATE agents SET handoff_mode = 2", workflow.MachineFull},
+				{"INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text) VALUES ('desk', 'agent', 'owner', 'Yes.')",
+					"The machine is full, and Lead has a message of the owner to answer."},
+			} {
+				if _, err := tx.Exec(ctx, c.change); err != nil {
+					return err
+				}
+				if keeps, err := service.unfinished(ctx, tx, "agent"); err != nil || keeps != c.keeps {
+					t.Errorf("After %q the agent keeps its place with %q, %v, want %q.", c.change, keeps, err, c.keeps)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

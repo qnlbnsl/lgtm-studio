@@ -24,8 +24,8 @@ func TestProjectsMatchItsDescription(t *testing.T) {
 	}
 	// ImportScopeChoice, ImportExtras and ImportExtraChoice describe the wizard decisions.
 	// ProjectRun says where a project of a workflow with steps is.
-	if file.Package() != "lgtm.v1" || file.Messages().Len() != 64 || file.Services().Len() != 1 {
-		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, sixty-four messages and one service",
+	if file.Package() != "lgtm.v1" || file.Messages().Len() != 65 || file.Services().Len() != 1 {
+		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, sixty-five messages and one service",
 			file.Package(), file.Messages().Len(), file.Services().Len())
 	}
 	// Issue 1885 added UpdateRepository, the owner's correction of a repository's main branch.

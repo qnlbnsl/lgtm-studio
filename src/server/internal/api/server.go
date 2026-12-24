@@ -1501,6 +1501,7 @@ func webReadMaxBytes(procedure string) int {
 		lgtmv1connect.ChatServiceProposePromotionProcedure,
 		lgtmv1connect.ChatServiceAnswerPromotionProcedure,
 		lgtmv1connect.ProjectServiceCreateProjectProcedure,
+		lgtmv1connect.ProjectServiceCreateRepositoryProcedure,
 		lgtmv1connect.AgentServiceSendMessageProcedure,
 		lgtmv1connect.AgentServiceResumeAgentProcedure,
 		lgtmv1connect.WorkServiceAddTaskProcedure,

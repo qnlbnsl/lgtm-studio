@@ -159,6 +159,8 @@ message CallToolRequest {
     AnswerWorkerRequest answer_worker = 53;
     // Only the running repository chat can act on its own conversation.
     ProposePromotionRequest propose_promotion = 54;
+    // Offer the starter files for review.
+    ProposeStarterRequest propose_starter = 170;
     // Replace this repository's read-up.
     SetReadUpRequest set_read_up = 55;
     // Read the conversation that became the caller's project. Only its lead can read it.
@@ -307,6 +309,8 @@ message CallToolResponse {
     AnswerWorkerResult answer_worker = 53;
     // Only the running repository chat can act on its own conversation.
     ProposePromotionResult propose_promotion = 54;
+    // The proposal reached its conversation.
+    ProposeStarterResult propose_starter = 170;
     // The read-up was saved.
     SetReadUpResult set_read_up = 55;
     // The earlier messages of the lead's repository chat.
@@ -2798,4 +2802,24 @@ message DecideStepRequest {
 message DecideStepResult {
   // The step that was decided.
   string step_id = 1;
+}
+
+// ProposeStarter replaces the preview proposal. It never writes a file.
+message ProposeStarterRequest {
+  // The entire proposed starter tree.
+  repeated StarterFile files = 1;
+}
+
+// StarterFile holds one relative path and its full text.
+message StarterFile {
+  // A relative path below the proposed root.
+  string path = 1;
+  // The full proposed file contents.
+  string text = 2;
+}
+
+// ProposeStarterResult confirms that the proposal reached the conversation.
+message ProposeStarterResult {
+  // The owner can review the proposal.
+  bool proposed = 1;
 }

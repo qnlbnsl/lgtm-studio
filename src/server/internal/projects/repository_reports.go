@@ -43,12 +43,15 @@ func (s *Service) ApplyRepositoryMade(ctx context.Context, tx *store.Tx, machine
 	}
 
 	var state, name, root string
+	var plan, saved []byte
+	var probe bool
+	var remote int64
 	var retentionStartedAt *time.Time
 	err := tx.QueryRow(ctx, `
-SELECT state, requested_name, expected_root, retention_started_at
+SELECT state, requested_name, expected_root, retention_started_at,creation_plan,creation_probe,creation_remote,creation_saved
 FROM folder_operations
 WHERE id = $1 AND command_id = $2 AND machine_id = $3 AND kind = 'create'
-FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStartedAt)
+FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStartedAt, &plan, &probe, &remote, &saved)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
@@ -72,15 +75,57 @@ FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStar
 	if failure != "" {
 		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
 	}
+	var response webv1.CreateRepositoryResponse
+	var roots []string
 	facts := creationFolderFacts(reported, name, root)
+	if plan != nil {
+		var setup webv1.RepositoryCreation
+		if err := proto.Unmarshal(plan, &setup); err != nil {
+			return err
+		}
+		if !made.Available {
+			// Even an attachment refusal cannot give a created folder's remote away.
+			if _, err := tx.Exec(ctx, "UPDATE folder_operations SET creation_has_folder=true WHERE id=$1", id); err != nil {
+				return err
+			}
+			facts, roots = reviewedCreationFacts(reported, name, root, &setup)
+		}
+		if !probe && (made.Available || setup.CreateRemote != (remote > 0)) || made.PublicationFailed && (!setup.Publish || probe) {
+			facts = nil
+		}
+		if facts != nil {
+			response.Destination = facts.ResolvedPath
+			response.FolderCreated = !made.Available
+			response.PublicationFailed = made.PublicationFailed
+			if remote > 0 {
+				response.RemoteCreated = setup.Owner + "/" + name
+			}
+			if probe {
+				reply, err := proto.Marshal(&response)
+				if err != nil {
+					return err
+				}
+				return finishRepositoryOperation(ctx, tx, id, "succeeded", reply, nil)
+			}
+			response.Published = setup.Publish && !made.PublicationFailed
+		}
+	} else if made.Available || made.PublicationFailed {
+		facts = nil
+	}
 	if facts == nil {
 		failure = "path_not_usable"
 		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
 	}
-	// A new repository has no commit, so the rule of identity accepts a folder that the owner
-	// attached at its path after the creation began, and Make refused a destination that was
-	// attached before (issue 2033).
-	added, err := s.attachRepository(ctx, tx, machineID, nil, facts, nil)
+	if saved != nil {
+		// A publication report can only advance the original receipt.
+		var original webv1.CreateRepositoryResponse
+		if proto.Unmarshal(saved, &original) != nil || original.Repository.GetFirstCommit() != facts.GetFirstCommit() || original.Destination != facts.ResolvedPath {
+			return errInvalidFolderReply
+		}
+		original.Published, original.PublicationFailed = response.Published, response.PublicationFailed
+		return saveCreation(ctx, tx, id, &original)
+	}
+	added, err := s.attachRepository(ctx, tx, machineID, nil, facts, roots)
 	if refusal, ok := err.(attachmentRefusal); ok {
 		failure = string(refusal)
 		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
@@ -88,11 +133,20 @@ FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStar
 	if err != nil {
 		return err
 	}
-	reply, err := proto.Marshal(&webv1.CreateRepositoryResponse{
-		Repository: added.GetRepository(), Folder: added.GetFolder(),
-	})
+	response.Repository = added.GetRepository()
+	response.Folder = added.GetFolder()
+	return saveCreation(ctx, tx, id, &response)
+}
+
+func saveCreation(ctx context.Context, tx *store.Tx, id string, response *webv1.CreateRepositoryResponse) error {
+	reply, err := proto.Marshal(response)
 	if err != nil {
 		return errInvalidFolderReply
+	}
+	if response.PublicationFailed || response.Published {
+		if _, err := tx.Exec(ctx, "UPDATE folder_operations SET creation_saved=$2 WHERE id=$1", id, reply); err != nil {
+			return err
+		}
 	}
 	return finishRepositoryOperation(ctx, tx, id, "succeeded", reply, nil)
 }
@@ -294,4 +348,20 @@ func cloneReportFailure(refusal linkv1.CloneRefusal) string {
 	default:
 		return ""
 	}
+}
+
+func reviewedCreationFacts(f *linkv1.FolderFacts, name, root string, setup *webv1.RepositoryCreation) (*webv1.FolderFacts, []string) {
+	facts, roots := translateFolderFacts(f)
+	if facts == nil || !reportedCreationPath(f.ResolvedPath, root, name) || f.Name != name || f.MainBranch != "main" || f.GetCheckedOutBranch() != "main" ||
+		f.RemoteOmitted || f.RootsUnknown || f.GetRemote() != creationSeed(setup, name, 0, false).Origin || !f.Clean {
+		return nil, nil
+	}
+	if len(setup.Files) > 0 {
+		if len(roots) != 1 || roots[0] != f.GetCurrentCommit() || roots[0] != f.GetFirstCommit() {
+			return nil, nil
+		}
+	} else if len(roots) > 0 || f.FirstCommit != nil || f.CurrentCommit != nil {
+		return nil, nil
+	}
+	return facts, roots
 }

@@ -19,6 +19,7 @@ import (
 
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -347,6 +348,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
 	var agent, start, run, folder, closing string
+	var checkout *folders.Reserved
 	var scope toolScope
 	if l != nil {
 		scope = l.toolScope
@@ -356,6 +358,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		}
 		if l.checkout != nil {
 			folder = l.checkout.Path
+			checkout = l.checkout
 		}
 	}
 	r.mu.Unlock()
@@ -414,11 +417,18 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
 		// The tools of the board. The server refuses a tool of another set than the start's.
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
+	case *linkv1.CallToolRequest_StartProject:
+		// Agent starts run in a server transaction. Check the caller's own
+		// checkout here, before the request can create a lead.
+		if checkout != nil && checkout.Unborn && !folders.EmptyCheckout(folder) && checkout.FirstCommitAtRelease(ctx) == nil {
+			return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, errUncommittedBase), nil
+		}
+		request.Tool = tool
+	case *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
 		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
 		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
 		*linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
-		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
+		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposeStarter, *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		// The server verifies the repository and, for the chat tools, the caller's own chat.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_FinishTask:

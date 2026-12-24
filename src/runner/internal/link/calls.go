@@ -435,8 +435,15 @@ func (c *Calls) GetClonePushToken(ctx context.Context, operationID string) (*lin
 	return c.getPushToken(ctx, &linkv1.GetPushTokenRequest{CloneOperationId: operationID})
 }
 
+func (c *Calls) getCreationToken(ctx context.Context, operation string) (*linkv1.GetPushTokenResponse, error) {
+	if !validLinkCommandID(operation) {
+		return nil, ErrCallRefused
+	}
+	return c.getPushToken(ctx, &linkv1.GetPushTokenRequest{CreationOperationId: operation})
+}
+
 func (c *Calls) getPushToken(ctx context.Context, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
-	clone := request.GetCloneOperationId() != ""
+	clone := request.GetCloneOperationId() != "" || request.GetCreationOperationId() != ""
 	if clone && request.GetFolderId() != "" || !clone && !validCommandID(request.GetFolderId()) {
 		return nil, fmt.Errorf("%w: the folder is not a canonical identifier", ErrCallRefused)
 	}

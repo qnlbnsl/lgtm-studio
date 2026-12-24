@@ -447,6 +447,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "proposePromotion";
   } | {
     /**
+     * Offer the starter files for review.
+     *
+     * @generated from field: lgtm.link.v1.ProposeStarterRequest propose_starter = 170;
+     */
+    value: ProposeStarterRequest;
+    case: "proposeStarter";
+  } | {
+    /**
      * Replace this repository's read-up.
      *
      * @generated from field: lgtm.link.v1.SetReadUpRequest set_read_up = 55;
@@ -995,6 +1003,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: ProposePromotionResult;
     case: "proposePromotion";
+  } | {
+    /**
+     * The proposal reached its conversation.
+     *
+     * @generated from field: lgtm.link.v1.ProposeStarterResult propose_starter = 170;
+     */
+    value: ProposeStarterResult;
+    case: "proposeStarter";
   } | {
     /**
      * The read-up was saved.
@@ -7795,6 +7811,73 @@ export declare type DecideStepResult = Message<"lgtm.link.v1.DecideStepResult"> 
  * Use `create(DecideStepResultSchema)` to create a new message.
  */
 export declare const DecideStepResultSchema: GenMessage<DecideStepResult>;
+
+/**
+ * ProposeStarter replaces the preview proposal. It never writes a file.
+ *
+ * @generated from message lgtm.link.v1.ProposeStarterRequest
+ */
+export declare type ProposeStarterRequest = Message<"lgtm.link.v1.ProposeStarterRequest"> & {
+  /**
+   * The entire proposed starter tree.
+   *
+   * @generated from field: repeated lgtm.link.v1.StarterFile files = 1;
+   */
+  files: StarterFile[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposeStarterRequest.
+ * Use `create(ProposeStarterRequestSchema)` to create a new message.
+ */
+export declare const ProposeStarterRequestSchema: GenMessage<ProposeStarterRequest>;
+
+/**
+ * StarterFile holds one relative path and its full text.
+ *
+ * @generated from message lgtm.link.v1.StarterFile
+ */
+export declare type StarterFile = Message<"lgtm.link.v1.StarterFile"> & {
+  /**
+   * A relative path below the proposed root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The full proposed file contents.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StarterFile.
+ * Use `create(StarterFileSchema)` to create a new message.
+ */
+export declare const StarterFileSchema: GenMessage<StarterFile>;
+
+/**
+ * ProposeStarterResult confirms that the proposal reached the conversation.
+ *
+ * @generated from message lgtm.link.v1.ProposeStarterResult
+ */
+export declare type ProposeStarterResult = Message<"lgtm.link.v1.ProposeStarterResult"> & {
+  /**
+   * The owner can review the proposal.
+   *
+   * @generated from field: bool proposed = 1;
+   */
+  proposed: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposeStarterResult.
+ * Use `create(ProposeStarterResultSchema)` to create a new message.
+ */
+export declare const ProposeStarterResultSchema: GenMessage<ProposeStarterResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

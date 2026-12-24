@@ -323,6 +323,9 @@ func (s *Service) GetPushToken(ctx context.Context, req *connect.Request[linkv1.
 		valid = msg.GetFolderId() == "" && msg.GetMergeCommandId() == "" && msg.GetGitRemoteOperationId() == "" &&
 			runUUID.MatchString(msg.GetCloneOperationId())
 	}
+	if id := msg.GetCreationOperationId(); id != "" {
+		valid = !clone && msg.GetFolderId() == "" && msg.GetMergeCommandId() == "" && msg.GetGitRemoteOperationId() == "" && runUUID.MatchString(id)
+	}
 	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
 		valid && proto.Size(msg) <= unaryLinkLimit,
 		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.GetPushTokenResponse, error) {

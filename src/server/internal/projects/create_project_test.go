@@ -86,6 +86,7 @@ func (f *createProjectFixture) projectService(t *testing.T, db *store.Store, com
 	t.Helper()
 	service := f.service(t, db, commands)
 	service.SetAgentLifecycle(f.agents)
+	service.SetProjectBaseCheckForTest(func(context.Context, string, string) error { return nil })
 	return service
 }
 
@@ -954,11 +955,11 @@ func TestCreateProjectMachineLock(t *testing.T) {
 			f := newCreateProjectFixture(t, base)
 			f.applyLimit(t, f.machine, 1)
 			firstRepository := seedSprintFiveRepository(t, f.observer)
-			firstFolder := f.addFolder(t, f.machine, firstRepository, "/work/first-race", nil)
+			firstFolder := f.addFolder(t, f.machine, firstRepository, "/work/first-race", new("first-root"))
 			secondRepository := firstRepository
 			if tc.different {
 				secondRepository = seedSprintFiveRepository(t, f.observer)
-				f.addFolder(t, f.machine, secondRepository, "/work/second-race", nil)
+				f.addFolder(t, f.machine, secondRepository, "/work/second-race", new("second-root"))
 			}
 
 			gate, release := storetest.Signal(t)

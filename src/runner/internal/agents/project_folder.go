@@ -3,6 +3,7 @@ package agents
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
 // projectsFolder is the folder of the runner's workspace that holds the private folders of projects
@@ -55,7 +57,7 @@ func projectPath(ctx context.Context, workspace, name string, create bool) (stri
 		return "", errProjectFolderNotRead
 	}
 	path := filepath.Join(parent, project)
-	unlock, err := lockWorktreeRepository(ctx, path)
+	unlock, err := folders.LockWorktreeRepository(ctx, path)
 	if err != nil {
 		return "", err
 	}
@@ -144,7 +146,6 @@ func makeProjectFolder(ctx context.Context, git, path string) error {
 	if err := os.RemoveAll(draft); err != nil {
 		return failed()
 	}
-	body, commit := projectfolder.FirstCommit()
 	for _, step := range []func() error{
 		func() error { return os.Mkdir(draft, 0o700) },
 		func() error {
@@ -152,19 +153,7 @@ func makeProjectFolder(ctx context.Context, git, path string) error {
 				"--initial-branch="+projectfolder.MainBranch, draft)
 			return err
 		},
-		func() error {
-			_, err := projectGit(ctx, git, draft, nil, "hash-object", "-w", "-t", "tree", "--stdin")
-			return err
-		},
-		func() error {
-			_, err := projectGit(ctx, git, draft, bytes.NewReader(body), "hash-object", "-w", "-t", "commit", "--stdin")
-			return err
-		},
-		func() error {
-			// The old value of zeros says that the branch must not exist.
-			_, err := projectGit(ctx, git, draft, nil, "update-ref", projectMainRef, commit, strings.Repeat("0", len(commit)))
-			return err
-		},
+		func() error { return firstEmptyCommit(ctx, git, draft, projectMainRef, true) },
 	} {
 		if err := step(); err != nil {
 			return failed()
@@ -175,4 +164,25 @@ func makeProjectFolder(ctx context.Context, git, path string) error {
 		return failed()
 	}
 	return nil
+}
+
+// firstEmptyCommit writes the empty tree directly. It never reads an index,
+// stages a file or runs a hook. The zero old value protects a concurrent commit.
+func firstEmptyCommit(ctx context.Context, git, path, ref string, private bool) error {
+	body, want := projectfolder.FirstCommit()
+	if !private {
+		// Independent user repositories must not acquire a common root.
+		body = append(body, []byte(rand.Text()+"\n")...)
+	}
+	tree, err := projectGit(ctx, git, path, nil, "hash-object", "-w", "-t", "tree", "--stdin")
+	if err != nil {
+		return err
+	}
+	body = append([]byte("tree "+tree), body[bytes.IndexByte(body, '\n'):]...)
+	commit, err := projectGit(ctx, git, path, bytes.NewReader(body), "hash-object", "-w", "-t", "commit", "--stdin")
+	if err != nil || commit == "" || private && commit != want {
+		return errProjectFolderNotMade
+	}
+	_, err = projectGit(ctx, git, path, nil, "update-ref", "--no-deref", ref, commit, strings.Repeat("0", len(commit)))
+	return err
 }

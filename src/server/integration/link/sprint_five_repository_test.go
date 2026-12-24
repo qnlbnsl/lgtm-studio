@@ -562,8 +562,12 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 	if os.WriteFile(filepath.Join(f.outside, "sentinel"), []byte("outside\n"), 0o600) != nil {
 		t.Fatal("Could not write the outside sentinel.")
 	}
-	f.id = join(t, f.page, f.opts, f.relay.address)
-	f.db = openObserver(t, f.server)
+	if serverOptions.Local {
+		f.id = joinWithToken(t, f.opts, f.relay.address, relayToken(t, f.server.LocalJoinToken(t), f.relay.address))
+	} else {
+		f.id = join(t, f.page, f.opts, f.relay.address)
+		f.db = openObserver(t, f.server)
+	}
 	writeItemSevenSettings(t, f.opts.StateDir, f.root, options.limit)
 	f.writeDescribe(t, itemSevenDescribeScenario(options.session, f.marker("describe", "never")))
 	f.wire.mu.Lock()
@@ -580,7 +584,9 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 		return report.facts.RepositoryRoot != nil
 	})
 	f.wire.waitAck(t, facts.number)
-	setupProjectAccounts(t, f.server, f.id, false)
+	if !serverOptions.Local {
+		setupProjectAccounts(t, f.server, f.id, false)
+	}
 	f.appliedRoot = facts.facts.GetRepositoryRoot()
 	if f.appliedRoot != f.root {
 		t.Fatal("The applied Facts did not report the canonical configured repository root.")

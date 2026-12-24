@@ -12,6 +12,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
 // worktreeOf makes the worktree of branch for agent with the checks of a start, and returns its
@@ -143,7 +144,7 @@ func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
 	f := newWorktreeFixture(t)
 	lead := f.openLead(t)
 	common := f.run(t, f.lead, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	unlock, err := lockWorktreeRepository(t.Context(), common)
+	unlock, err := folders.LockWorktreeRepository(t.Context(), common)
 	if err != nil {
 		t.Fatal("take the repository's turn")
 	}
@@ -155,7 +156,7 @@ func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
 	}
 	requireFolder(t, filepath.Join(f.workspace, worktreesFolder, "worker-1"), false)
 
-	other, err := lockWorktreeRepository(t.Context(), common+"-other")
+	other, err := folders.LockWorktreeRepository(t.Context(), common+"-other")
 	if err != nil {
 		t.Fatal("another repository must not wait for this one")
 	}
@@ -166,7 +167,7 @@ func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal("the worktree must be made once the repository's turn is free")
 	}
-	unlock, err = lockWorktreeRepository(t.Context(), common)
+	unlock, err = folders.LockWorktreeRepository(t.Context(), common)
 	if err != nil {
 		t.Fatal("take the repository's turn again")
 	}

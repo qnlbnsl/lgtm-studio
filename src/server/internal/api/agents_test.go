@@ -314,6 +314,9 @@ func TestAgentRouterBodies(t *testing.T) {
 		t.Run(route.name, func(t *testing.T) {
 			// Serial. The cases share the router and its call counters.
 			limit := projectReadLimit
+			if route.procedure == webrpc.ProjectServiceCreateRepositoryProcedure {
+				limit = agentRouterBodyLimit
+			}
 			request := agentRouterTextRequest(route.procedure, "A goal or follow-up")
 			if request != nil {
 				limit = agentRouterBodyLimit

@@ -201,17 +201,20 @@ const (
 	// the plan and answers. The start is a read-only chat without a folder. The numbers 5 to 7 stay
 	// free for other work.
 	AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE AgentToolSet = 8
+	// Only propose a file list in a creation conversation.
+	AgentToolSet_AGENT_TOOL_SET_STARTER AgentToolSet = 170
 )
 
 // Enum value maps for AgentToolSet.
 var (
 	AgentToolSet_name = map[int32]string{
-		0: "AGENT_TOOL_SET_UNSPECIFIED",
-		1: "AGENT_TOOL_SET_LEAD",
-		2: "AGENT_TOOL_SET_WORKER",
-		3: "AGENT_TOOL_SET_REPOSITORY",
-		4: "AGENT_TOOL_SET_PROJECT_CHAT",
-		8: "AGENT_TOOL_SET_ARCHITECTURE",
+		0:   "AGENT_TOOL_SET_UNSPECIFIED",
+		1:   "AGENT_TOOL_SET_LEAD",
+		2:   "AGENT_TOOL_SET_WORKER",
+		3:   "AGENT_TOOL_SET_REPOSITORY",
+		4:   "AGENT_TOOL_SET_PROJECT_CHAT",
+		8:   "AGENT_TOOL_SET_ARCHITECTURE",
+		170: "AGENT_TOOL_SET_STARTER",
 	}
 	AgentToolSet_value = map[string]int32{
 		"AGENT_TOOL_SET_UNSPECIFIED":  0,
@@ -220,6 +223,7 @@ var (
 		"AGENT_TOOL_SET_REPOSITORY":   3,
 		"AGENT_TOOL_SET_PROJECT_CHAT": 4,
 		"AGENT_TOOL_SET_ARCHITECTURE": 8,
+		"AGENT_TOOL_SET_STARTER":      170,
 	}
 )
 
@@ -1340,7 +1344,8 @@ type StartAgent struct {
 	// The stable conversation identifier on a chat's initial start and every resume.
 	ChatId string `protobuf:"bytes,82,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	// A global chat uses an isolated, runner-created scratch directory. There is no
-	// resolved path, folder target, shared claim, repository setup or Studio tool.
+	// resolved path, folder target, shared claim or repository setup. Only
+	// Architecture and starter conversations have dedicated tool sets.
 	GlobalChat bool `protobuf:"varint,83,opt,name=global_chat,json=globalChat,proto3" json:"global_chat,omitempty"`
 	// The repository chat whose edits the runner staged for this new project's lead.
 	PromotionSourceAgentId string `protobuf:"bytes,91,opt,name=promotion_source_agent_id,json=promotionSourceAgentId,proto3" json:"promotion_source_agent_id,omitempty"`
@@ -4983,14 +4988,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x1cAGENT_TERMINAL_STATE_WORKING\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TERMINAL_STATE_IDLE\x10\x03\x12\x1f\n" +
 	"\x1bAGENT_TERMINAL_STATE_EXITED\x10\x04\x12 \n" +
-	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\xc3\x01\n" +
+	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\xe0\x01\n" +
 	"\fAgentToolSet\x12\x1e\n" +
 	"\x1aAGENT_TOOL_SET_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13AGENT_TOOL_SET_LEAD\x10\x01\x12\x19\n" +
 	"\x15AGENT_TOOL_SET_WORKER\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TOOL_SET_REPOSITORY\x10\x03\x12\x1f\n" +
 	"\x1bAGENT_TOOL_SET_PROJECT_CHAT\x10\x04\x12\x1f\n" +
-	"\x1bAGENT_TOOL_SET_ARCHITECTURE\x10\b*f\n" +
+	"\x1bAGENT_TOOL_SET_ARCHITECTURE\x10\b\x12\x1b\n" +
+	"\x16AGENT_TOOL_SET_STARTER\x10\xaa\x01*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +
