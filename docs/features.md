@@ -2457,6 +2457,10 @@ A run counts when an agent opened its session with instructions that have the te
 Every one of these runs and chats can be read, also after a withdrawal.
 An ordinary edit that takes the text out ends the change, and later runs do not count for it.
 A withdrawal is refused while the text is still in the instructions.
+The owner can also carry out a suggestion by only taking text out.
+Such a change counts as present while that text is absent, and its withdrawal brings the text back.
+A suggestion and a withdrawal change the instructions and nothing else, and other white space is no change.
+A tool or a permission changes by an ordinary edit.
 The version keeps the suggestion, the identifiers of its reports, the version it is based on and the profile before the change.
 It stays in force when a report is deleted or when recording is switched off, because it is the owner's own text.
 The profiles of the global chat, of the chat that proposes starter files and of the Architecture agent take no suggestion, because no start of theirs carries the text.

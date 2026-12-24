@@ -5,9 +5,12 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -28,8 +31,10 @@ const (
 	sentenceNotAProfile  = "Only an agent profile takes a suggestion."
 	sentencePromptUnused = "No start of this agent carries the prompt of its profile."
 	sentenceNoChange     = "The profile has no change."
+	sentencePromptOnly   = "A suggestion or its withdrawal changes only the instructions of an agent."
 	sentenceNotCarried   = "The profile does not have this change any more."
 	sentenceStillThere   = "The text of the suggestion is still in the instructions."
+	sentenceStillGone    = "The text that the suggestion took out is still not in the instructions."
 	sentenceNotEarlier   = "The content is not the one of the earlier version."
 	sentenceDecideFirst  = "A proposed version of this profile waits for your decision. Decide it first."
 	sentenceNotCommitted = "The version is not in a commit yet. Commit its files, and read the repository's definitions."
@@ -109,6 +114,19 @@ func (s *Service) saveChange(ctx context.Context, tx *store.Tx, k definitionKey,
 	baseRef := &webv1.DefinitionVersionRef{Ref: base.ref(), Version: base.version}
 	cause := proto.CloneOf(req.GetCause())
 	same := bytes.Equal(next.sum, sum[:])
+	if cause.GetSuggestion() != nil || cause.GetWithdraws() != nil {
+		// The runs that received a suggestion are known by its text, so it changes nothing else.
+		profile, err := parseProfile(next.body)
+		if err != nil {
+			return err
+		}
+		before, after := base.profile.GetPrompt(), profile.GetPrompt()
+		same = plainText(before) == plainText(after)
+		profile.Prompt = before
+		if !proto.Equal(profile, base.profile) {
+			return refuse(connect.CodeInvalidArgument, sentencePromptOnly)
+		}
+	}
 	switch c := cause.GetCause().(type) {
 	case *webv1.DefinitionCause_Suggestion:
 		if same {
@@ -149,8 +167,9 @@ func (s *Service) saveChange(ctx context.Context, tx *store.Tx, k definitionKey,
 	return insertVersion(ctx, tx, next)
 }
 
-// checkWithdrawal refuses the withdrawal of a change that the base does not have, and one whose text
-// is still in the next version.
+// checkWithdrawal refuses the withdrawal of a change that the base does not have, and one that leaves
+// the change in the next version: the text that it added is still there, or the text that it took out
+// is still gone.
 func checkWithdrawal(ctx context.Context, q RowsQuerier, withdraws *webv1.DefinitionVersionRef, base versionKey, body []byte) error {
 	all, err := readLineage(ctx, q)
 	if err != nil {
@@ -161,38 +180,38 @@ func checkWithdrawal(ctx context.Context, q RowsQuerier, withdraws *webv1.Defini
 		return err
 	}
 	gone := versionKey{of, withdraws.GetVersion()}
-	carried := all.carried(base)
 	held, err := all.holds(ctx, q, base, gone)
 	if err != nil {
 		return err
 	}
+	carried := all.carried(base)
 	if !held || !slices.Contains(carried, gone) {
 		return refuse(connect.CodeFailedPrecondition, sentenceNotCarried)
 	}
 	change, err := all.read(ctx, q, gone)
-	if err != nil || change.added == "" {
+	if err != nil {
 		return err
-	}
-	// The same words stay when the instructions had them before, or when another change brought them too.
-	stays := strings.Count(change.before, change.added)
-	for _, k := range carried {
-		if k == gone {
-			continue
-		}
-		other, err := all.read(ctx, q, k)
-		if err != nil {
-			return err
-		}
-		stays += strings.Count(other.added, change.added)
 	}
 	next, err := parseProfile(body)
 	if err != nil {
 		return err
 	}
-	if strings.Count(next.GetPrompt(), change.added) > stays {
-		return refuse(connect.CodeFailedPrecondition, sentenceStillThere)
+	prompt := plainText(next.GetPrompt())
+	if change.added != "" {
+		stays, err := all.without(ctx, q, carried, gone, change.added)
+		if err != nil {
+			return err
+		}
+		if occurrences(prompt, change.added) > stays {
+			return refuse(connect.CodeFailedPrecondition, sentenceStillThere)
+		}
+		return nil
 	}
-	return nil
+	back, err := all.hasBack(ctx, q, carried, gone, prompt)
+	if err == nil && !back {
+		err = refuse(connect.CodeFailedPrecondition, sentenceStillGone)
+	}
+	return err
 }
 
 // refuseProposed ends the proposed versions of a repository's definition, because only the newest
@@ -291,9 +310,13 @@ type lineage struct {
 	texts    map[definitionKey]map[uint32]versionText
 }
 
-// versionText holds the instructions of a version. A version that brought a suggestion also has the
-// instructions before it, and the text that it added.
-type versionText struct{ prompt, before, added string }
+// versionText holds the instructions of a version as plain text. A version that brought a suggestion
+// also has the instructions before it, and the text that it added. A suggestion that only took text
+// out has the sentences that it took out instead.
+type versionText struct {
+	prompt, before, added string
+	removed               []string
+}
 
 func readLineage(ctx context.Context, q RowsQuerier) (lineage, error) {
 	l := lineage{versions: map[definitionKey][]lineageVersion{}, known: map[versionKey][]versionKey{}, texts: map[definitionKey]map[uint32]versionText{}}
@@ -350,15 +373,17 @@ WHERE kind = 'agent' AND scope = $1 AND repository_id = $2 AND id = $3`, k.scope
 		if err != nil {
 			return versionText{}, err
 		}
-		text := versionText{prompt: p.GetPrompt()}
+		text := versionText{prompt: plainText(p.GetPrompt())}
 		v := l.find(versionKey{k.definitionKey, uint32(version)})
 		if s := v.origin.GetCause().GetSuggestion(); s != nil && len(before) > 0 {
 			old, err := parseProfile(before)
 			if err != nil {
 				return versionText{}, err
 			}
-			text.before = old.GetPrompt()
-			text.added = addedText(text.before, text.prompt, s.GetText())
+			text.before = plainText(old.GetPrompt())
+			if text.added = addedText(text.before, text.prompt, plainText(s.GetText())); text.added == "" {
+				text.removed = removedText(old.GetPrompt(), text.prompt)
+			}
 		}
 		texts[uint32(version)] = text
 	}
@@ -366,32 +391,146 @@ WHERE kind = 'agent' AND scope = $1 AND repository_id = $2 AND id = $3`, k.scope
 	return texts[k.version], rows.Err()
 }
 
-// addedText returns the text by which later instructions are known to have a suggestion: the
-// suggestion itself, or the part that the owner wrote instead of it. It is empty when the change
-// added nothing to the instructions.
-func addedText(before, after, suggestion string) string {
-	if suggestion = strings.TrimSpace(suggestion); suggestion != "" && strings.Count(after, suggestion) > strings.Count(before, suggestion) {
-		return suggestion
+// plainText returns instructions with one space between two words, because white space alone is no
+// change of them.
+func plainText(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+// occurrences counts the places where a text has a phrase. A part of a longer word is no place, and
+// an empty phrase has none.
+func occurrences(text, phrase string) int {
+	inWord := func(at int) bool {
+		before, _ := utf8.DecodeLastRuneInString(text[:at])
+		after, _ := utf8.DecodeRuneInString(text[at:])
+		word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+		return word(before) && word(after)
 	}
-	start, end := 0, 0
-	for start < min(len(before), len(after)) && before[start] == after[start] {
-		start++
+	n := 0
+	for from := 0; phrase != ""; {
+		i := strings.Index(text[from:], phrase)
+		if i < 0 {
+			break
+		}
+		start, end := from+i, from+i+len(phrase)
+		if inWord(start) || inWord(end) {
+			from = start + 1
+			continue
+		}
+		n, from = n+1, end
 	}
-	for end < min(len(before), len(after))-start && before[len(before)-1-end] == after[len(after)-1-end] {
-		end++
-	}
-	return strings.TrimSpace(after[start : len(after)-end])
+	return n
 }
 
-// holds reports whether the instructions of a version have the text of a change that its lineage has.
-// An ordinary edit can take the text out.
+// addedText returns the text by which later instructions are known to have a suggestion: the
+// suggestion itself, or the part that the owner wrote instead of it. It is empty when the change only
+// took words out. Every argument is plain text.
+func addedText(before, after, suggestion string) string {
+	if occurrences(after, suggestion) > occurrences(before, suggestion) {
+		return suggestion
+	}
+	old, words := strings.Fields(before), strings.Fields(after)
+	kept := 0
+	for _, word := range old {
+		if kept < len(words) && words[kept] == word {
+			kept++
+		}
+	}
+	if kept == len(words) {
+		return ""
+	}
+	start, end := 0, 0
+	for start < min(len(old), len(words)) && old[start] == words[start] {
+		start++
+	}
+	for end < min(len(old), len(words))-start && old[len(old)-1-end] == words[len(words)-1-end] {
+		end++
+	}
+	return strings.Join(words[start:len(words)-end], " ")
+}
+
+// sentenceEnd finds the end of a line and of a sentence.
+var sentenceEnd = regexp.MustCompile(`\n|[.!?][)"'` + "`" + `*_]*\s`)
+
+// removedText returns the sentences of the instructions before a change that lost words by it. after is
+// plain text.
+func removedText(before, after string) []string {
+	plain := plainText(before)
+	if plain == after {
+		return nil
+	}
+	var removed []string
+	from := 0
+	for _, end := range append(sentenceEnd.FindAllStringIndex(before, -1), []int{0, len(before)}) {
+		sentence := plainText(before[from:end[1]])
+		from = end[1]
+		if occurrences(plain, sentence) > occurrences(after, sentence) && !slices.Contains(removed, sentence) {
+			removed = append(removed, sentence)
+		}
+	}
+	if len(removed) == 0 {
+		// The same words repeat, so no sentence tells the difference.
+		return []string{plain}
+	}
+	return removed
+}
+
+// without returns how often instructions with the carried changes have a phrase when they do not have
+// one of the changes: as often as before that change, with what the later changes did to the phrase in
+// the same direction, and without what the earlier changes did that are gone since.
+func (l lineage) without(ctx context.Context, q RowsQuerier, carried []versionKey, change versionKey, phrase string) (int, error) {
+	brought, err := l.read(ctx, q, change)
+	if err != nil {
+		return 0, err
+	}
+	earlier := l.carried(versionKeyOf(l.find(change).origin.GetBase()))
+	count := occurrences(brought.before, phrase)
+	add := func(others, except []versionKey, sign int) error {
+		for _, k := range others {
+			if k == change || slices.Contains(except, k) {
+				continue
+			}
+			other, err := l.read(ctx, q, k)
+			if err != nil {
+				return err
+			}
+			if did := occurrences(other.prompt, phrase) - occurrences(other.before, phrase); (did > 0) == (brought.added != "") {
+				count += sign * did
+			}
+		}
+		return nil
+	}
+	if err := add(carried, earlier, 1); err != nil {
+		return 0, err
+	}
+	return count, add(earlier, carried, -1)
+}
+
+// hasBack reports whether instructions have every sentence again that a change took out.
+func (l lineage) hasBack(ctx context.Context, q RowsQuerier, carried []versionKey, change versionKey, prompt string) (bool, error) {
+	brought, err := l.read(ctx, q, change)
+	if err != nil {
+		return false, err
+	}
+	for _, sentence := range brought.removed {
+		if want, err := l.without(ctx, q, carried, change, sentence); err != nil || occurrences(prompt, sentence) < want {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// holds reports whether the instructions of a version have a change that its lineage has. An ordinary
+// edit can take the text of the change out, or bring the text back that the change took out.
 func (l lineage) holds(ctx context.Context, q RowsQuerier, version, change versionKey) (bool, error) {
 	brought, err := l.read(ctx, q, change)
 	if err != nil {
 		return false, err
 	}
 	text, err := l.read(ctx, q, version)
-	return err == nil && strings.Contains(text.prompt, brought.added), err
+	if err != nil || brought.added != "" {
+		return occurrences(text.prompt, brought.added) > 0, err
+	}
+	back, err := l.hasBack(ctx, q, l.carried(version), change, text.prompt)
+	return !back, err
 }
 
 // carried returns the versions whose suggestions a version still has. A version starts with those of
@@ -474,7 +613,8 @@ func (w *Workflows) ListSuggestedChanges(ctx context.Context, req *connect.Reque
 }
 
 // changesOf returns the changes of one profile, of which versions are all versions, newest first. A
-// version has a change, and its runs received it, only while its instructions have the text.
+// version has a change, and its runs received it, only while its instructions have the text or still
+// lack what the change took out.
 func (l lineage) changesOf(ctx context.Context, q RowsQuerier, versions []lineageVersion, received map[versionKey][]*webv1.SuggestedChangeReceiver) ([]*webv1.SuggestedChange, error) {
 	var changes []*webv1.SuggestedChange
 	byKey := map[versionKey]*webv1.SuggestedChange{}
