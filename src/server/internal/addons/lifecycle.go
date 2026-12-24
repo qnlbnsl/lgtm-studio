@@ -94,10 +94,14 @@ func (d *state) installation(a *web.Addon) *web.Installation {
 		label = "Local folder"
 	}
 	where := "browser"
-	if a.Id == "studio-mcp" || a.Shipped && a.Manifest.Kind == "voice" {
+	if a.Id == "studio-mcp" {
 		where = "server"
 	}
-	return &web.Installation{Origin: origin, SourceLabel: label, MadeByMe: folder, Version: a.Manifest.Version, Desired: "off", RunsOn: &web.AddonLocation{Where: where}}
+	var revision *string
+	if src.Commit != "" {
+		revision = &src.Commit
+	}
+	return &web.Installation{Revision: revision, Origin: origin, SourceLabel: label, MadeByMe: folder, Version: a.Manifest.Version, Desired: "off", RunsOn: &web.AddonLocation{Where: where}}
 }
 
 type activation struct {
@@ -219,22 +223,25 @@ func (d *state) authorize(ctx context.Context, id, action, token string, x *acti
 	return nil
 }
 
-func (s *Service) activate(ctx context.Context, id, action, token string) (*web.Staged, error) {
+// activate returns the plan that needs the owner's approval, or the packages that the desktop must
+// download first. It changes nothing in both cases.
+func (s *Service) activate(ctx context.Context, id, action, token string, packages []*web.AddonPackage) (*web.Staged, []*web.AddonPin, error) {
 	before, err := s.snapshot(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	x, err := before.prepare(id, action)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if token != "" {
 		if err = before.authorize(ctx, id, action, token, x); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	stage := x.prompt && token == ""
 	if !stage {
+		var needed []*web.AddonPin
 		for _, a := range x.order {
 			if before.Sources[a.Id].Origin != "index" || (a.Installed != nil && !(a.Id == id && action == "update")) {
 				continue
@@ -243,9 +250,17 @@ func (s *Service) activate(ctx context.Context, id, action, token string) (*web.
 			if a.Id == id {
 				m = x.manifest
 			}
-			if err := verifyRelease(ctx, before.Sources[a.Id], m); err != nil {
-				return nil, err
+			src := before.Sources[a.Id]
+			missing, err := missingPackage(src, m, packages)
+			if err != nil {
+				return nil, nil, err
 			}
+			if missing {
+				needed = append(needed, &web.AddonPin{GitLink: src.Path, Commit: src.Commit, Sha256: src.Digest})
+			}
+		}
+		if len(needed) > 0 {
+			return nil, needed, nil
 		}
 	}
 	var plan *web.Staged
@@ -274,6 +289,7 @@ func (s *Service) activate(ctx context.Context, id, action, token string) (*web.
 				}
 				a.Manifest = now.manifest
 				a.Installed.Version = a.Manifest.Version
+				a.Installed.Revision = a.Offer.Revision
 				a.Offer = nil
 				src := d.Sources[id]
 				src.Pending = nil
@@ -287,22 +303,22 @@ func (s *Service) activate(ctx context.Context, id, action, token string) (*web.
 		}
 		return nil
 	})
-	return plan, err
+	return plan, nil, err
 }
 
 func (s *Service) AddAddon(ctx context.Context, r *connect.Request[web.AddAddonRequest]) (*connect.Response[web.AddAddonResponse], error) {
-	p, e := s.activate(ctx, r.Msg.Id, "add", r.Msg.GetApprove())
-	return connect.NewResponse(&web.AddAddonResponse{Staged: p}), e
+	p, needed, e := s.activate(ctx, r.Msg.Id, "add", r.Msg.GetApprove(), r.Msg.Packages)
+	return connect.NewResponse(&web.AddAddonResponse{Staged: p, Needed: needed}), e
 }
 func (s *Service) UpdateAddon(ctx context.Context, r *connect.Request[web.UpdateAddonRequest]) (*connect.Response[web.UpdateAddonResponse], error) {
-	p, e := s.activate(ctx, r.Msg.Id, "update", r.Msg.GetApprove())
-	return connect.NewResponse(&web.UpdateAddonResponse{Staged: p}), e
+	p, needed, e := s.activate(ctx, r.Msg.Id, "update", r.Msg.GetApprove(), r.Msg.Packages)
+	return connect.NewResponse(&web.UpdateAddonResponse{Staged: p, Needed: needed}), e
 }
 func (s *Service) SetAddonOn(ctx context.Context, r *connect.Request[web.SetAddonOnRequest]) (*connect.Response[web.SetAddonOnResponse], error) {
 	id := r.Msg.Id
 	if r.Msg.On {
-		p, e := s.activate(ctx, id, "on", r.Msg.GetApprove())
-		return connect.NewResponse(&web.SetAddonOnResponse{Staged: p}), e
+		p, needed, e := s.activate(ctx, id, "on", r.Msg.GetApprove(), r.Msg.Packages)
+		return connect.NewResponse(&web.SetAddonOnResponse{Staged: p, Needed: needed}), e
 	}
 	err := s.change(ctx, func(d *state) error {
 		a := d.find(id)

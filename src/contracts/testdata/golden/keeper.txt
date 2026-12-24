@@ -16,11 +16,12 @@ message lgtm.keeper.v1.KeeperFrame
   21 group_gone lgtm.keeper.v1.GroupGone oneof=frame
   22 checkpoint lgtm.keeper.v1.Checkpoint oneof=frame
   23 checkpoint_passed lgtm.keeper.v1.CheckpointPassed oneof=frame
+  24 secrets_held lgtm.keeper.v1.SecretsHeld oneof=frame
 message lgtm.keeper.v1.Attach
   1 protocol_version uint32
   2 secret bytes
-  3 client_run_id string
-  4 client_program_sha256 bytes
+  3 runner_run_id string
+  4 runner_program_sha256 bytes
   5 reports_taken uint64
   6 secrets lgtm.keeper.v1.FilterSecrets
   7 continues_handoff bool
@@ -81,6 +82,8 @@ message lgtm.keeper.v1.InstructionsUnavailable
 message lgtm.keeper.v1.FilterSecrets
   1 secrets bytes repeated
   2 frame uint64
+message lgtm.keeper.v1.SecretsHeld
+  1 frame uint64
 message lgtm.keeper.v1.HandOver
 message lgtm.keeper.v1.HandedOver
   1 session_id string

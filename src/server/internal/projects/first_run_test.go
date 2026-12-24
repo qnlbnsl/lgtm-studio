@@ -79,13 +79,13 @@ func TestScanFolders(t *testing.T) {
 	f.addFolder(t, f.machine, saved, "/work/tool", nil)
 
 	scan := func(folders ...string) operationResult {
-		return runProjectCall(t.Context(), f.service.ScanFolders, &webv1.ScanFoldersRequest{ClientId: f.machine, Folders: folders})
+		return runProjectCall(t.Context(), f.service.ScanFolders, &webv1.ScanFoldersRequest{RunnerId: f.machine, Folders: folders})
 	}
 	for _, folders := range [][]string{nil, {"relative/path"}, {"~/a", ""}, make([]string, 17)} {
 		requireOperationRefusal(t, scan(folders...), connect.CodeInvalidArgument, operationInvalidInput)
 	}
 	requireOperationRefusal(t, runProjectCall(t.Context(), f.service.ScanFolders,
-		&webv1.ScanFoldersRequest{ClientId: projectMigrationID(t), Folders: []string{"~"}}), connect.CodeNotFound, operationUnknown)
+		&webv1.ScanFoldersRequest{RunnerId: projectMigrationID(t), Folders: []string{"~"}}), connect.CodeNotFound, operationUnknown)
 
 	done := make(chan operationResult, 1)
 	go func() { done <- scan("~/projects", "/missing") }()
@@ -164,7 +164,7 @@ func TestScanFoldersDisagreeingPages(t *testing.T) {
 	f := newSetupFixture(t)
 	done := make(chan operationResult, 1)
 	go func() {
-		done <- runProjectCall(t.Context(), f.service.ScanFolders, &webv1.ScanFoldersRequest{ClientId: f.machine, Folders: []string{"/srv"}})
+		done <- runProjectCall(t.Context(), f.service.ScanFolders, &webv1.ScanFoldersRequest{RunnerId: f.machine, Folders: []string{"/srv"}})
 	}()
 	command := f.awaitFolderCommands(t, "scan_folder", 1)["/srv"]
 	f.applyScanned(t, &linkv1.FolderScanned{OperationId: command.operation, CommandId: command.id, Pages: 3, ResolvedPath: "/srv",
@@ -179,7 +179,7 @@ func TestListFolders(t *testing.T) {
 	t.Parallel()
 	f := newSetupFixture(t)
 	list := func(path string) operationResult {
-		return runProjectCall(t.Context(), f.service.ListFolders, &webv1.ListFoldersRequest{ClientId: f.machine, Path: path})
+		return runProjectCall(t.Context(), f.service.ListFolders, &webv1.ListFoldersRequest{RunnerId: f.machine, Path: path})
 	}
 	requireOperationRefusal(t, list("projects"), connect.CodeInvalidArgument, operationInvalidInput)
 
@@ -228,7 +228,7 @@ func TestSetUpRepositoryNameAndParent(t *testing.T) {
 	repository := f.track(t, setupLink, "track-chosen").GetId()
 	setUp := func(key string, name, parent *string) operationResult {
 		return runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-			RepositoryId: repository, ClientId: f.machine, Harness: new("claude"), ModelId: new("model"), Name: name, ParentFolder: parent,
+			RepositoryId: repository, RunnerId: f.machine, Harness: new("claude"), ModelId: new("model"), Name: name, ParentFolder: parent,
 		}, key)
 	}
 	for _, refused := range []struct{ name, parent *string }{
@@ -275,7 +275,7 @@ func TestSetUpRepositoryNameAndParent(t *testing.T) {
 	// Without a name or a parent folder the clone keeps the repository's name and the root.
 	other := f.track(t, "https://example.test/owner/plain.git", "track-plain").GetId()
 	if result := runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-		RepositoryId: other, ClientId: f.machine, Harness: new("claude"), ModelId: new("model"),
+		RepositoryId: other, RunnerId: f.machine, Harness: new("claude"), ModelId: new("model"),
 	}, "setup-plain"); result.err != nil {
 		t.Fatalf("A plain set-up must start, got %v.", result.err)
 	}

@@ -46,7 +46,7 @@ const changeReleaseStops = 3
 // sweepClosingChanges sends each closing start past its deadline a stop that keeps its checkout, and
 // sets the next deadline. After the deadline of the last stop, the change errors with
 // causeReleaseUnconfirmed and sends nothing more. The writer fence stays, and the start stays the
-// agent's start, so its release is applied whenever the client reports it.
+// agent's start, so its release is applied whenever the runner reports it.
 func (s *Service) sweepClosingChanges(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time) error {
 	rows, err := tx.Query(ctx, `
 SELECT id, start_id, handoff_release_stops FROM agents

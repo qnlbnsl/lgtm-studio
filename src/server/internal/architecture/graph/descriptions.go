@@ -703,7 +703,7 @@ func looksLikeSecret(text string) bool {
 }
 
 // codeInName finds what only code holds: brackets, operators, quotes for strings, and a member
-// such as `client.send`.
+// such as `runner.send`.
 var codeInName = regexp.MustCompile("[(){}\\[\\]<>;=`$|&*#:\"]|[A-Za-z]\\.[A-Za-z]")
 
 // CheckServiceMark returns why the mark of a package as an outside service cannot be saved, or "".

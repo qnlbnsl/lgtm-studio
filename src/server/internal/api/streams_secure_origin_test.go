@@ -15,13 +15,13 @@ import (
 )
 
 type sharedLoopbackOriginProbe struct {
-	webrpc.UnimplementedClientServiceHandler
+	webrpc.UnimplementedRunnerServiceHandler
 }
 
-func (sharedLoopbackOriginProbe) WatchClients(ctx context.Context, _ *connect.Request[webv1.WatchClientsRequest], stream *connect.ServerStream[webv1.WatchClientsResponse]) error {
+func (sharedLoopbackOriginProbe) WatchRunners(ctx context.Context, _ *connect.Request[webv1.WatchRunnersRequest], stream *connect.ServerStream[webv1.WatchRunnersResponse]) error {
 	origin, _ := api.LoopbackPageOrigin(ctx)
 	return transport.Send(ctx, func() error {
-		return stream.Send(&webv1.WatchClientsResponse{Change: &webv1.WatchClientsResponse_RemovedId{RemovedId: origin}})
+		return stream.Send(&webv1.WatchRunnersResponse{Change: &webv1.WatchRunnersResponse_RemovedId{RemovedId: origin}})
 	})
 }
 

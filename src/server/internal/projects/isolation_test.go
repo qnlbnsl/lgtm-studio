@@ -126,7 +126,7 @@ func TestProjectReadOnlyFolders(t *testing.T) {
 	}
 
 	for i, path := range []string{"/", "~/", "~", "relative/folder", "/opt/../etc", "~/.cargo/../.ssh",
-		"~/.local/state/lgtm-client", "~/.local/state/lgtm-client/keys", "/srv/sample/.local/state/lgtm-client/x",
+		"~/.local/state/lgtm-runner", "~/.local/state/lgtm-runner/keys", "/srv/sample/.local/state/lgtm-runner/x",
 		"/opt/" + strings.Repeat("a", 1020), "/opt/\x00"} {
 		refused := update("folders-refused-"+string(rune('a'+i)), &webv1.UpdateProjectRequest{
 			ReadOnlyFolders: &webv1.ReadOnlyFolders{Paths: []string{"/usr/share", path}}})

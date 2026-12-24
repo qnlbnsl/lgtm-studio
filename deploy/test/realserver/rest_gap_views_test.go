@@ -37,7 +37,7 @@ func TestRestGapViewsBrowser(t *testing.T) {
 	}
 	s := startStack(t, buildTools(t, root), site, "rest-gap-views.spec.ts")
 	s.prepareRestGapViews(t)
-	s.runSpec(t, root, "src/frontend/e2e/real-server/views/rest-gap-views.spec.ts")
+	s.runSpec(t, root, "src/client/ui/e2e/real-server/views/rest-gap-views.spec.ts")
 }
 
 // prepareRestGapViews gives the browser real checkouts and recorded rows in the disposable stack.
@@ -63,7 +63,7 @@ JOIN repository_folders f ON f.repository_id = r.id WHERE f.machine_id = $1`, s.
 	if err != nil {
 		t.Fatalf("Could not find the disposable repository: %v.", err)
 	}
-	req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: s.machineID, RepositoryId: repository,
+	req := connect.NewRequest(&webv1.CreateProjectRequest{RunnerId: s.machineID, RepositoryId: repository,
 		Harness: "claude", Goal: "Show the recorded checkout work."})
 	req.Header().Set("Lgtm-Request-Key", requestKey())
 	created, err := s.projects.CreateProject(ctx, req)

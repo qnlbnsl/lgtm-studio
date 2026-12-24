@@ -7,34 +7,34 @@ It uses the versioned images in the archive.
 The existing checkout-based stack keeps its original storage, configuration and startup commands.
 
 A desktop running SQLite can also coordinate other computers.
-In **Machines**, select **Add client**, **This computer**, and **Keep SQLite**.
+In **Machines**, select **Add runner**, **This computer**, and **Keep SQLite**.
 Select a private address on a trusted network.
-Confirm **Enable client access** to open port 18879 on that address.
-The listener uses Transport Layer Security (TLS) for every remote client connection and installer download.
-The website stays on the local computer.
-The desktop and its own client can still connect over loopback.
+Confirm **Enable runner access** to open port 18879 on that address.
+The listener uses Transport Layer Security (TLS) for every remote runner connection and installer download.
+The interface stays on the local computer.
+The desktop and its own runner can still connect over loopback.
 These settings leave dedicated servers and their proxies unchanged.
 
 The installation creates a certificate for the selected address.
 The command from **Machines** supplies the public certificate and a fingerprint of its key to curl.
 Every download must match the certificate, the host, the key fingerprint and the expected checksum.
-Copy the command directly from the local website.
+Copy the command directly from the local Studio window.
 Do not bypass a failed check or add the certificate to the system trust store.
 The invitation pins the same public key for enrollment, account synchronization and subsequent connections.
-A client from the earlier unencrypted preview needs a new enrollment.
+A runner from the earlier unencrypted preview needs a new enrollment.
 
-Keep the private file `client-access.pem` in the server data folder with the rest of the installation.
-Never share it with the client.
+Keep the private file `runner-access.pem` in the server data folder with the rest of the installation.
+Never share it with the runner.
 The certificate survives a restart.
 Studio renews it with the same key when it starts within 30 days of expiry or when you select a different address.
-A client still needs a new invitation to change its saved address.
+A runner still needs a new invitation to change its saved address.
 If the file is damaged, remote access stops.
 Restore the original file from a private backup before retrying.
 
-Check the firewall and network route from the client computer before sharing the invitation.
+Check the firewall and network route from the runner computer before sharing the invitation.
 The server remembers the address across restarts.
 It never selects a replacement if that address disappears.
-Use **Disable client access** to disconnect remote clients and forget the address.
+Use **Disable runner access** to disconnect remote runners and forget the address.
 Approved identities remain in the workspace.
 
 For a different server, use **Another computer**.
@@ -66,25 +66,25 @@ machine, so commit the workflow files before testing them there.
 
 | Workflow | What it checks |
 | --- | --- |
-| [Go formatting and vet](../.github/workflows/go-quality.yml) | It checks Go formatting and vet diagnostics across the module. It also vets the client for macOS from the same machine. |
-| [Client tests](../.github/workflows/client-tests.yml) | It runs the Go client test pool with the race detector. The `packages` input can select one package pattern. |
+| [Go formatting and vet](../.github/workflows/go-quality.yml) | It checks Go formatting and vet diagnostics across the module. It also vets the runner for macOS from the same machine. |
+| [Runner tests](../.github/workflows/runner-tests.yml) | It runs the Go runner test pool with the race detector. The `packages` input can select one package pattern. |
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
-| [Website checks and build](../.github/workflows/website.yml) | It checks the website and mock server types, verifies the text catalog, and uploads the built website. |
+| [Website checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
 | [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
-| [Paired server and client checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the client-server link. |
+| [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
 | [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, workflow folder, startup, test ports and recovery policy with disposable fixtures. |
 | [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
 
 Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
-12.16.1 on the client's search path. The test pools use GNU command-line
+12.16.1 on the runner's search path. The test pools use GNU command-line
 tools and a C compiler for the race detector. The server and paired checks
 use Docker to run the disposable database. The deployment script checks use
 the Docker Compose command and `jq`.
 
 Browser checks need Chromium's system libraries, a writable browser cache,
 `ip` and permission to create a network namespace. The paired checks need
-a private runtime or cache directory for their test clients. Each parent of
+a private runtime or cache directory for their test runners. Each parent of
 that directory must be writable only by its owner. The full paired run also
 uses Bubblewrap for the agent isolation tests.
 
@@ -98,7 +98,7 @@ counts from the reports. GitHub keeps the uploads on the run page.
 On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
-on its own. The everyday stack serves the website over Hypertext Transfer
+on its own. The everyday stack answers over Hypertext Transfer
 Protocol (HTTP) on the loopback port 8790 and over HTTP Secure (HTTPS) on the
 loopback port 8791. The old service keeps the ports 8787 and 8788.
 
@@ -114,24 +114,24 @@ deploy/stack-service.sh install
 deploy/stack-service.sh update
 deploy/stack-service.sh backup
 deploy/stack-service.sh restore "$HOME/.local/state/lgtm-stack/backups/<time>"
-deploy/stack-service.sh client
+deploy/stack-service.sh runner
 ```
 
 - **install**: The first run writes the settings file `stack.env` in the data
   folder and stops. Set `LGTM_WEB_PASSWORD` in that file with a text editor,
   and run the command again. It builds the images, installs and starts the
-  service, and prints the website's addresses.
-- **update**: It builds new server and website images while the old stack
+  service, and prints the server's addresses.
+- **update**: It builds new server and web server images while the old stack
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
-  sign-in stays. A managed client gets its update from the server when
-  it connects. Older local installations use the client installer after the
-  server answers. Pass `--no-backup` to skip the backup. Pass `--no-client`
-  to skip the local installer. The server still manages enrolled clients.
+  sign-in stays. A managed runner gets its update from the server when
+  it connects. Older local installations use the runner installer after the
+  server answers. Pass `--no-backup` to skip the backup. Pass `--no-runner`
+  to skip the local installer. The server still manages enrolled runners.
   An update removes the nightly backup timer that an earlier version installed.
 - **backup**: It stops the service for a moment, copies the volume and the
   state folder into a new folder under `backups/`, and starts the service
-  again. The clients reconnect, and the agents keep running. The folder's
+  again. The runners reconnect, and the agents keep running. The folder's
   name is the time in Coordinated Universal Time (UTC). A backup holds the
   stack's passwords and keys, so keep it private. Remove an old backup
   folder by hand.
@@ -139,17 +139,17 @@ deploy/stack-service.sh client
   starts the service. Use it to recover the matching stack files after a loss.
   See [Recover when saved history has rolled back](#recover-when-saved-history-has-rolled-back)
   if machines have connected since the backup was taken.
-- **client**: It runs `deploy/install-client.sh` against the everyday stack,
-  with any arguments you add. Run it again to update the client. An update
-  keeps the client's state folder, its machine key, its repositories and its
+- **runner**: It runs `deploy/install-runner.sh` against the everyday stack,
+  with any arguments you add. Run it again to update the runner. An update
+  keeps the runner's state folder, its machine key, its repositories and its
   settings.
 
-The update of the client restarts it, and the agents of this machine keep
+The update of the runner restarts it, and the agents of this machine keep
 running. Each agent runs in a keeper process of its own, which outlives the
-client, and the new client attaches to it again. An agent moves onto the new
-client program when its current turn has ended. The local installer updates only a
-client that joined this stack. Updating a second stack on the same computer
-leaves the client alone.
+runner, and the new runner attaches to it again. An agent moves onto the new
+runner program when its current turn has ended. The local installer updates only a
+runner that joined this stack. Updating a second stack on the same computer
+leaves the runner alone.
 
 The service starts the images that exist and builds nothing, so a change in
 the checkout reaches the stack only through an update. The service runs the
@@ -163,8 +163,8 @@ Read the service's starts and stops with
 stop and remove the service; it keeps the data. To reach the everyday stack
 from another computer, forward the ports 8790 and 8791 as described in
 [Reach the stack from another computer](#reach-the-stack-from-another-computer).
-On macOS, only the client runs, as the launch agent that
-`deploy/install-client.sh` installs.
+On macOS, only the runner runs, as the launch agent that
+`deploy/install-runner.sh` installs.
 
 ## Start only PostgreSQL and OpenBao
 
@@ -218,14 +218,14 @@ held data. Deleting either can make the data unusable.
 
 ## Recover when saved history has rolled back
 
-Restoring the server database or a client state folder to an earlier point is unsupported.
-The server and client record the events and commands they have already processed.
+Restoring the server database or a runner state folder to an earlier point is unsupported.
+The server and runner record the events and commands they have already processed.
 Rolling back either history can cause a refusal to connect or repeat work that already ran.
 
 After a server rollback, remove and re-enroll every affected machine.
 Review the restored machine list and remove any enrollment that had already been revoked.
-After a client rollback, remove and re-enroll that machine with fresh state.
-Follow [Remove the client or join again](#remove-the-client-or-join-again) for each affected machine.
+After a runner rollback, remove and re-enroll that machine with fresh state.
+Follow [Remove the runner or join again](#remove-the-runner-or-join-again) for each affected machine.
 
 ## What the host needs
 
@@ -250,10 +250,10 @@ Protocol Secure (HTTPS) on separate loopback ports.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `LGTM_WEB_PASSWORD` | The value is empty. | This is the password you enter on the website. The server refuses to start with an empty password. |
+| `LGTM_WEB_PASSWORD` | The value is empty. | This is the password you enter in Studio. The server refuses to start with an empty password. |
 | `LGTM_WEB_PORT` | The port is 8787. | This sets the published HTTP port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
 | `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
-| `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The website accepts its host name, and the server accepts its origin. See [Reach the website from a phone](#reach-the-website-from-a-phone). |
+| `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The web server accepts its host name, and the server accepts its origin. See [Reach the server through a proxy](#reach-the-server-through-a-proxy). |
 
 ## Replace the build loop with workflow files
 
@@ -306,25 +306,23 @@ After startup it prints `postgres and openbao are healthy`. It then prints
 the HTTPS address, the path to the copied root certificate, and the HTTP
 address.
 
-Open the HTTPS address in your browser. The default is
-`https://127.0.0.1:8788/`. If your browser runs on another computer, follow
-the steps to [reach the stack from another computer](#reach-the-stack-from-another-computer).
-On the first visit, the browser warns that it does not trust the local
-certificate authority. Chrome shows `Your connection is not private` and
-`NET::ERR_CERT_AUTHORITY_INVALID`. If your browser lets you continue past the
-warning, the site uses HTTP/2, version 2 of HTTP. Enter the configured password
-to sign in.
+The stack serves no website. The desktop carries the interface and connects to
+one of these addresses. A browser that opens an address gets status 404.
+Choose **Connect** on the desktop, enter the address and sign in with the
+configured password. If the desktop runs on another computer, follow the steps
+to [reach the stack from another computer](#reach-the-stack-from-another-computer).
 
 ## Trust the local root certificate once
 
-Trusting the root is optional. It removes the certificate warning, including
-after the web server renews its own certificate. Your browser then trusts
-website certificates this root signs for any name.
+The desktop refuses a certificate that its computer does not trust. The HTTPS
+address uses a certificate of the stack's own local authority. Trust that
+authority once, or connect to the HTTP address on the same computer. A trusted
+root can sign a certificate for any name.
 
 Use the `web-root.crt` file at the path printed by the launcher. Its default
-location is `deploy/.state/web-root.crt`. If you browse from another computer,
-run this copy command there first. Replace `stack-host` with the host name
-you use for Secure Shell (SSH). Replace `stack-checkout` with the path to
+location is `deploy/.state/web-root.crt`. If the desktop runs on another
+computer, run this copy command there first. Replace `stack-host` with the host
+name you use for Secure Shell (SSH). Replace `stack-checkout` with the path to
 the checkout on that host. If you set a custom state directory, use the
 certificate path the launcher printed.
 
@@ -332,39 +330,26 @@ certificate path the launcher printed.
 scp stack-host:stack-checkout/deploy/.state/web-root.crt .
 ```
 
-Apply trust on the computer that runs the browser.
-
 On macOS, run this command from the folder containing `web-root.crt` to trust
-it for websites in your login keychain. You can also add it to the login
-keychain in Keychain Access and set its website trust to **Always Trust**.
+it in your login keychain.
 
 ```bash
 security add-trusted-cert -r trustRoot -p ssl \
   -k "$HOME/Library/Keychains/login.keychain-db" web-root.crt
 ```
 
-For Chrome on Linux, use `certutil` from Network Security Services (NSS).
-Install `libnss3-tools` on Debian or Ubuntu. Install `nss-tools` on Fedora.
-Run this command from the folder containing `web-root.crt`. Use
-`$HOME/.pki/nssdb` instead if your browser uses the older database location.
+On Linux, add the file to the certificate authorities of the system. On Debian
+or Ubuntu, copy it to `/usr/local/share/ca-certificates/lgtm-stack.crt` and run
+`update-ca-certificates` as an administrator. Restart the desktop afterwards.
 
-```bash
-certutil -d "sql:$HOME/.local/share/pki/nssdb" -A -t 'C,,' \
-  -n lgtm-loopback -i web-root.crt
-```
+## Installing the runner
 
-In Firefox, open **Settings**, then **Privacy & Security**. Under
-**Certificates**, open **View Certificates** and select **Authorities**.
-Import `web-root.crt` and choose to trust it to identify websites.
-
-## Installing the client
-
-Run `deploy/install-client.sh` from the repository root with the stack
+Run `deploy/install-runner.sh` from the repository root with the stack
 running on this computer. Use one account per computer.
 Run the installer as the user who runs the coding agents. The installer refuses
 to start while another install or removal for the same user holds the lock.
 If an interrupted installer left the lock behind, confirm that no installer
-is running and remove the empty directory `$HOME/.lgtm-client-install.lock`.
+is running and remove the empty directory `$HOME/.lgtm-runner-install.lock`.
 The installation paths must use directories owned by you or root and protected
 from writes by other users. A root-owned sticky directory such as `/tmp` may
 be an ancestor of a protected directory. Use the physical paths of directories
@@ -374,15 +359,15 @@ On macOS, run it from a logged-in desktop session.
 
 The installer needs `go`, `docker`, `curl`, and `jq` on your shell's search
 path. Use the same Docker Compose settings that you used to start the stack.
-The installer builds the client from this checkout. After a fresh install,
+The installer builds the runner from this checkout. After a fresh install,
 approve the waiting machine on the Machines page. The page shows when the
-client comes online.
+runner comes online.
 
-The program is installed at `$HOME/.local/bin/lgtm-client`. The state folder
-defaults to `$HOME/.local/state/lgtm-client`. To use another folder, set
-`LGTM_CLIENT_STATE_DIR` to an absolute path on the first install.
+The program is installed at `$HOME/.local/bin/lgtm-runner`. The state folder
+defaults to `$HOME/.local/state/lgtm-runner`. To use another folder, set
+`LGTM_RUNNER_STATE_DIR` to an absolute path on the first install.
 A later install uses the folder recorded in the installed service.
-The client creates `~/studio-test` for working checkouts in the home folder of the user running the client. An earlier install whose
+The runner creates `~/studio-test` for working checkouts in the home folder of the user running the runner. An earlier install whose
 `~/lgtm/repositories` folder exists keeps that folder. To use another location, pass `--repositories-folder PATH`
 with an absolute path or a path that starts with `~/`. Create the custom
 folder before installing. Later installs keep the saved location unless
@@ -395,8 +380,8 @@ the installer again so the service can find it.
 
 ### What a machine needs to run agents in a sandbox
 
-Every agent runs in a sandbox that the client puts around its harness. The
-sandbox hides the owner's home folder, the client's state folder and the
+Every agent runs in a sandbox that the runner puts around its harness. The
+sandbox hides the owner's home folder, the runner's state folder and the
 other checkouts, and it lets the agent write only its own folders. A machine
 whose sandbox does not work runs no agent. Its details on the Machines page
 show "Isolation" with "Missing" or "Refused", and New project on it is
@@ -404,34 +389,34 @@ refused.
 
 On 2026-12-18, the owner decided to protect environment files at every agent permission level.
 In every deployment mode, keep real secrets outside the checkout.
-The client hides existing `.env` and `.env.*` files at every depth in the project when it starts an agent, a test job, an action or a sandboxed preview.
+The runner hides existing `.env` and `.env.*` files at every depth in the project when it starts an agent, a test job, an action or a sandboxed preview.
 Only `.env.example` and `.env.sample` are public templates.
 Keep placeholders in both.
 A symbolic link with a protected name or a protected file with multiple hard links prevents a start.
 A preview needs a working job sandbox and runs with a private home.
 
 On Linux, stop agents and previews before adding a new environment file.
-Start them again after the change so the client can mask the new name.
-Restarting the client alone leaves running agents in their original sandboxes.
+Start them again after the change so the runner can mask the new name.
+Restarting the runner alone leaves running agents in their original sandboxes.
 On macOS, the sandbox also checks filenames at access time.
 The rule cannot remove a secret from Git history, a copy under an unrelated name or a variable explicitly passed to an agent.
 
 On Linux, the sandbox is bubblewrap, and it needs user namespaces of the
-kernel for the user who runs the client. The client uses `/usr/bin/bwrap`
-when root owns it. Otherwise, the client installs the bubblewrap of the Codex
+kernel for the user who runs the runner. The runner uses `/usr/bin/bwrap`
+when root owns it. Otherwise, the runner installs the bubblewrap of the Codex
 release in its own cache and uses that copy. Ubuntu 24.04 and later allow a
 user namespace only to `/usr/bin/bwrap`, through the AppArmor profile
 `bwrap-userns-restrict`, so install the distribution's `bubblewrap` package
 there. On other distributions, the installed copy works when the kernel
-allows user namespaces, which is the default. The client checks its sandbox
+allows user namespaces, which is the default. The runner checks its sandbox
 at each start and at each scan of the machine's harnesses, and a scan after a
 repair is enough.
 
-On 2026-12-08, the owner decided that the Linux client also installs pasta
+On 2026-12-08, the owner decided that the Linux runner also installs pasta
 when a trusted system copy is absent. Pasta gives each agent a private network.
-The client prefers a trusted `/usr/bin/pasta` and otherwise installs a pinned
+The runner prefers a trusted `/usr/bin/pasta` and otherwise installs a pinned
 static copy in its adapter cache without root or a system package manager.
-The client verifies the archive and executable checksums before use.
+The runner verifies the archive and executable checksums before use.
 The publisher and verification evidence are in
 [the pasta pins](../docs/specs/2026-12-08-pasta-pins.md).
 Pasta also needs the kernel's network tunnel (TUN) device at `/dev/net/tun`.
@@ -442,13 +427,13 @@ a name lookup works. If installation or the probe fails, the machine reports
 its private network as unavailable, and launches share the machine's network.
 
 A Codex agent below "Full access" also needs Codex's own sandbox to start
-inside the client's. The machine's details name the harnesses whose own
+inside the runner's. The machine's details name the harnesses whose own
 sandbox starts there. Where Codex's sandbox does not start, a Codex agent
 runs only at "Full access".
 
 On Linux, the agents of a machine share a part of its memory and processors
 through the systemd user slice `lgtm-agents.slice`. The limits need the
-running systemd user manager that the client's service already needs. Without
+running systemd user manager that the runner's service already needs. Without
 it, the agents run without limits.
 
 On macOS, the sandbox is Seatbelt, which the system's `/usr/bin/sandbox-exec`
@@ -456,7 +441,7 @@ applies. It needs no installation.
 
 ### The agents' limit and environment
 
-In every deployment mode, the client counts complete blocks of 256 mebibytes
+In every deployment mode, the runner counts complete blocks of 256 mebibytes
 of total memory when it starts.
 It reserves the first block and allows two agents for each remaining block.
 For example, a machine with 16 gibibytes allows 126 agents.
@@ -468,7 +453,7 @@ Pass `--agent-limit N` with a number from 1 to 8192 to set a fixed local limit.
 An override on the Machines page takes precedence until you clear it.
 Lowering a limit leaves running agents in place.
 
-An agent receives the client service's search path, home folder, user, shell,
+An agent receives the runner service's search path, home folder, user, shell,
 language, terminal, temporary folder and time zone. The sandbox hides the
 user's runtime folder and session bus. The guard removes `XDG_RUNTIME_DIR`
 and `DBUS_SESSION_BUS_ADDRESS` from the agent's environment. Pass
@@ -479,12 +464,12 @@ of the machine receives these values, so name no secret that an agent should
 not read.
 
 The installer refuses `PATH`, `HOME`, and every name that starts with
-`LGTM_`, `CLAUDE_`, `CODEX_`, `ANTHROPIC_` or `OPENAI_`. The client keeps
-these away from its agents on purpose. The client also keeps
+`LGTM_`, `CLAUDE_`, `CODEX_`, `ANTHROPIC_` or `OPENAI_`. The runner keeps
+these away from its agents on purpose. The runner also keeps
 `APP_SERVER_LOGS` away from a Codex agent, because the Codex adapter's log
 would hold the secret of LGTM Studio's tool server. A run without the options keeps the
 limit and the names saved earlier, and a later `--agent-env` adds a name
-beside them. Both are saved in `settings.json` in the client's state folder,
+beside them. Both are saved in `settings.json` in the runner's state folder,
 as `agent_limit` and `agent_environment`.
 
 An agent that pushes over the Secure Shell (SSH) needs `SSH_AUTH_SOCK`. The
@@ -496,7 +481,7 @@ manager runs.
 systemctl --user enable --now ssh-agent.service
 ssh-add
 SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.socket \
-    deploy/stack-service.sh client --agent-env SSH_AUTH_SOCK --agent-limit 8
+    deploy/stack-service.sh runner --agent-env SSH_AUTH_SOCK --agent-limit 8
 ```
 
 The unit `ssh-agent.service` and the socket's path depend on the system. Use
@@ -519,8 +504,8 @@ lead committed the builder's file and pushed the builder's branch.
   attribution trailer, and the lead's commit without it worked.
 - **Codex at "Automatic review" and "Full access", before a repair.** The lead
   could not start a builder at either level. Its call of the tool
-  `start_worker` failed, because the client did not install Codex's companion
-  program `codex-code-mode-host`. The client now installs it beside Codex
+  `start_worker` failed, because the runner did not install Codex's companion
+  program `codex-code-mode-host`. The runner now installs it beside Codex
   (issue 1852, closed).
 
 A second run on 2026-12-01, after that repair, checked teams that use Codex,
@@ -535,7 +520,7 @@ with every lead at "Full access":
   `codex` and the level "Full access" to `start_worker`. The builder wrote its
   file and ran `git status`, and the lead committed and pushed the branch.
 
-The client now installs the bubblewrap of the Codex release beside Codex on
+The runner now installs the bubblewrap of the Codex release beside Codex on
 Linux (issue 1854, closed). Codex runs a bubblewrap from the search path when
 the machine has one, and otherwise this copy. macOS uses Seatbelt and needs
 none. A third run on 2026-12-01 checked the repair on a machine without
@@ -544,10 +529,10 @@ bubblewrap:
 - **A Claude Code lead at "Full access" with a Codex builder at "Automatic
   review".** The builder wrote its file, ran `git status --short` inside
   Codex's sandbox and answered with its output. The builder's call of `rg`
-  failed, because the client does not install the `rg` of a Codex package
+  failed, because the runner does not install the `rg` of a Codex package
   (issue 1856), and the builder used `find` instead.
 
-The client now installs the ripgrep 15.2.0 that Codex 0.172.0's own package
+The runner now installs the ripgrep 15.2.0 that Codex 0.172.0's own package
 pins, in an entry of its own, and puts that folder first on a Codex agent's
 search path (issue 1856, closed). No run with a real Codex has checked it yet.
 
@@ -568,10 +553,10 @@ exercise SSH.
 
 ### Upgrade an existing Sprint 3 installation to Sprint 4
 
-Update the server and website together before updating the clients. The
-website can be unavailable during the cutover. After it returns, a client
+Update the server and website together before updating the runners. The
+website can be unavailable during the cutover. After it returns, a runner
 that still uses link revision 1 is refused with `link_revision_mismatch`.
-Its machine may show as offline until the compatible client reconnects.
+Its machine may show as offline until the compatible runner reconnects.
 
 1. Run the [Sprint 4 release checks](test/README.md#run-the-sprint-4-release-checks)
    on a disposable stack before changing the installation.
@@ -583,10 +568,10 @@ Its machine may show as offline until the compatible client reconnects.
    and the same stores. Build the candidate server and website from the same
    checkout while the old stack serves. Set `LGTM_IMAGE_TAG` to a separate
    candidate tag and use the installed Compose settings. From the candidate
-   checkout, run `LGTM_BUILD_REVISION=$(git rev-parse --short=12 HEAD) docker compose -f deploy/compose.yaml build server web`.
+   checkout, run `LGTM_BUILD_REVISION=$(git rev-parse --short=12 HEAD) docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build server web`.
 4. Record the Sprint 3 migration ledger. Take a consistent backup of
-   PostgreSQL and the stack state directory. Stop each installed client
-   before backing up its state directory. Keep those clients stopped through
+   PostgreSQL and the stack state directory. Stop each installed runner
+   before backing up its state directory. Keep those runners stopped through
    the cutover. Proceed only when the credentials, backups, and image build
    have all been verified.
 5. Run the candidate checkout's `deploy/up.sh` with the same project, volume,
@@ -594,9 +579,9 @@ Its machine may show as offline until the compatible client reconnects.
    tag. Wait for `phase server done` and `phase web done`. Verify the reported
    address, the original signed-in session, and that `GetServer` advertises
    `lgtm.v1.ProjectService` at website contract revision 1.
-6. Run the candidate checkout's `deploy/install-client.sh` as each installed
+6. Run the candidate checkout's `deploy/install-runner.sh` as each installed
    service user. The installer reuses the state directory recorded in the
-   service and restarts the client. On the Machines page, verify that the
+   service and restarts the runner. On the Machines page, verify that the
    original approved machine comes back online.
 7. Follow the [deployed repository checklist](test/README.md#run-the-deployed-sprint-4-repository-check)
    on the updated website.
@@ -616,60 +601,60 @@ migration list. If the ledger is verified unchanged, the prior server and
 website can start with the original settings. Once any candidate migration
 commits, preserve both stores and rerun the candidate's `deploy/up.sh` with
 the same settings. Use that recovery path even if only the website failed to
-start. Keep clients stopped while the migration outcome is unknown.
+start. Keep runners stopped while the migration outcome is unknown.
 
 If the installer stops after replacing the binary, check the recorded service
 definition, the installed binary, and the running process before rerunning
 the same candidate installer as the installed service user. Keep using a
-compatible client with the saved state once it has written revision 2
+compatible runner with the saved state once it has written revision 2
 receipts.
 
-For a revision mismatch, install a compatible client and keep its state.
-For damaged client history, recover the complete history from immediately before
+For a revision mismatch, install a compatible runner and keep its state.
+For damaged runner history, recover the complete history from immediately before
 the damage or remove the machine and enroll it again with fresh state. Keep backups
 and credentials private throughout recovery.
 
 ### Linux service and logs
 
 The systemd user unit is installed at
-`$HOME/.config/systemd/user/lgtm-client.service` by default.
+`$HOME/.config/systemd/user/lgtm-runner.service` by default.
 If `XDG_CONFIG_HOME` is set to an absolute path, the unit is installed under
-that directory at `systemd/user/lgtm-client.service`. The installer ignores a
+that directory at `systemd/user/lgtm-runner.service`. The installer ignores a
 relative value, as the Base Directory Specification of the X Desktop Group (XDG) asks.
-Read the client's output with `journalctl --user -u lgtm-client.service`.
+Read the runner's output with `journalctl --user -u lgtm-runner.service`.
 
-If the client refuses an unsafe `client.db`, it exits with status 78 and
+If the runner refuses an unsafe `runner.db`, it exits with status 78 and
 systemd leaves it stopped. Repair the file as described in the journal, then
-run `systemctl --user start lgtm-client.service`.
+run `systemctl --user start lgtm-runner.service`.
 
 The unit sets `KillMode=process`, so a stop or a restart of the service ends
-only the client. The agents' keepers keep running, and the next client
+only the runner. The agents' keepers keep running, and the next runner
 attaches to them. Each keeper runs its agent's processes below it, and they
 stay in the service's control group. At a stop, systemd writes a line for
 each process that it left running. At the next start, it writes "Found
 left-over process" for each of them, with a second line about an unclean
 termination. These lines are expected.
 
-The client can reconnect after a reboot before you log in when lingering
+The runner can reconnect after a reboot before you log in when lingering
 is enabled for its user and Docker starts at boot. Lingering lets the
 user's services start at boot. The installer reports an error if it cannot
-enable lingering, even though the client is installed.
+enable lingering, even though the runner is installed.
 
 ### macOS launch agent and logs
 
 The launch agent is installed at
-`$HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist`.
-The agent starts the client when its user logs in.
-Read the client's output in `$HOME/Library/Logs/lgtm-client.log`.
+`$HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist`.
+The agent starts the runner when its user logs in.
+Read the runner's output in `$HOME/Library/Logs/lgtm-runner.log`.
 
-The launch agent sets `AbandonProcessGroup`, so a stop of the client leaves
-the agents' keepers running, and the next client attaches to them.
+The launch agent sets `AbandonProcessGroup`, so a stop of the runner leaves
+the agents' keepers running, and the next runner attaches to them.
 
-### Remove the client or join again
+### Remove the runner or join again
 
-Run `deploy/install-client.sh --remove` to stop the client and remove its
+Run `deploy/install-runner.sh --remove` to stop the runner and remove its
 program and service. This command keeps the state folder.
-The removal ends every agent of this machine. It stops the client first,
+The removal ends every agent of this machine. It stops the runner first,
 and then ends the agents with the installed program's role `end-agents`.
 When an agent cannot be ended, the command exits with an error and keeps the
 program and the service, so that a second run can end the agent. A stop of
@@ -678,18 +663,18 @@ the service by itself ends no agent.
 Join again if the machine was removed on the Machines page, the published
 port changed, or a previous join did not finish.
 
-1. Run `deploy/install-client.sh --remove`.
+1. Run `deploy/install-runner.sh --remove`.
 2. Remove the old machine on the Machines page if it is still listed.
 3. Move the state folder aside by hand. Keep the moved folder's private
    permissions until you delete it, because it contains the machine's
    private key.
-4. Run `deploy/install-client.sh` again. If you used a custom state folder,
-   set `LGTM_CLIENT_STATE_DIR` again when you install.
+4. Run `deploy/install-runner.sh` again. If you used a custom state folder,
+   set `LGTM_RUNNER_STATE_DIR` again when you install.
 
 ### Join token access
 
 Anyone who can run a command inside the server's container can make a
-join token. The installer sends the token to the client on standard input.
+join token. The installer sends the token to the runner on standard input.
 It passes a dash as the token argument. A manual join that supplies the
 token as an argument exposes it in the process list while the command runs.
 
@@ -697,7 +682,7 @@ token as an argument exposes it in the process list while the command runs.
 
 Edit `LGTM_WEB_PASSWORD` in `deploy/.env`. Run `unset LGTM_WEB_PASSWORD`
 in the shell so the file supplies the replacement. Run `deploy/up.sh` again
-to apply the change. The change ends all existing website sessions. Sign in
+to apply the change. The change ends all existing sessions. Sign in
 again with the replacement password.
 
 ## Remove the password
@@ -712,26 +697,26 @@ again before setting a password.
 
 ## Reach the stack from another computer
 
-The stack publishes the website on loopback by default. Pass `--lan` to
+The stack publishes its ports on loopback by default. Pass `--lan` to
 `deploy/stack-service.sh install`, `deploy/stack-service.sh update` or
 `deploy/up.sh`, or set `LGTM_WEB_ADDRESS=0.0.0.0` in the environment or in
-`stack.env`, to publish both website ports and the plain display ports on
+`stack.env`, to publish both server ports and the plain display ports on
 every Internet Protocol version 4 (IPv4) address. The standalone launcher saves
 the address in `deploy/stack.env`, and the installed service uses `stack.env`
 in its data folder. Use `--loopback` to save the loopback address again.
 
-Open one of the website addresses listed by the launcher from another
-computer on the network, or use the stack computer's host name.
-Port 8790 is the everyday stack's website port. If your `stack.env` sets
+Connect the desktop to one of the addresses listed by the launcher, or use the
+stack computer's host name.
+Port 8790 is the everyday stack's HTTP port. If your `stack.env` sets
 another `LGTM_WEB_PORT`, use that number. The
-website answers every host name over plain HTTP. The server accepts a page
-whose origin names the host that the request was sent to, and it sends the
-session cookie without the secure attribute. "Add a machine" on that page
+stack answers every host name over plain HTTP. The server accepts a request
+whose origin names the host that it was sent to, and it sends the
+session cookie without the secure attribute. "Add a machine" there
 gives a join token for that address, and the machine connects there over
 plain HTTP. The previews, the codebase map and the mockups open in frames on
 the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
-website, so another computer reaches them too. A page over HTTPS keeps its
+server, so another computer reaches them too. A page over HTTPS keeps its
 frames on the HTTPS display ports, which stay on the loopback address.
 
 Without that setting, forward both loopback ports with SSH. Replace `stack-host`
@@ -742,18 +727,16 @@ ssh -N -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 stack-host
 ```
 
 If you changed either port, use its configured number at both ends of its
-forward. The server checks the browser's origin against the configured port.
-Open the forwarded HTTPS address in your browser. A phone cannot hold such a
-forward, so it reaches the website through a proxy, as the next section
-describes.
+forward. The server checks the origin against the configured port.
+Connect the desktop to the forwarded address.
 
-## Reach the website from a phone
+## Reach the server through a proxy
 
-A phone reaches the website under a public name, through an HTTPS proxy that
-you run on the computer of the stack. The stack still publishes its two ports
-on the loopback address only, and it never asks for a public certificate. The
-proxy ends the encryption toward the phone with a certificate that the phone
-trusts, and it forwards to one of the stack's loopback ports.
+A desktop or a machine elsewhere reaches the server under a public name,
+through an HTTPS proxy that you run on the computer of the stack. The stack
+still publishes its two ports on the loopback address only, and it never asks
+for a public certificate. The proxy ends the encryption with a certificate that
+the other computers trust, and it forwards to one of the stack's loopback ports.
 
 1. Choose the public name, such as `studio.example.net`, and point it at the
    computer of the stack. Give the proxy a certificate for that name.
@@ -769,7 +752,7 @@ trusts, and it forwards to one of the stack's loopback ports.
 4. Let the proxy forward the public name to the stack's plain loopback port,
    which is 8790 on the everyday stack. The proxy speaks cleartext HTTP/2
    (h2c) to that port, because a machine's link is a stream in both
-   directions, which HTTP/1.1 does not carry. The proxy keeps the browser's
+   directions, which HTTP/1.1 does not carry. The proxy keeps the
    `Host` header and passes a streamed answer on at once. With Caddy as the
    proxy, the site reads as follows.
 
@@ -801,11 +784,11 @@ trusts, and it forwards to one of the stack's loopback ports.
    instead. It then sends no server name, and it trusts the stack's local root
    certificate.
 
-5. Open `https://studio.example.net` on the phone, and sign in.
+5. Connect the desktop to `https://studio.example.net`, and sign in.
 
-Over HTTPS, the website answers the public name and the loopback names. It
+Over HTTPS, the stack answers the public name and the loopback names. It
 refuses every other host name with status 421. The server accepts the public origin beside
-the loopback origins, and it sends the browser the secure session cookie with
+the loopback origins, and it sends the secure session cookie with
 the strict same-site rule. A request from any other origin is refused. Keep
 the proxy on the same computer, because the stack's ports answer only there.
 
@@ -826,15 +809,15 @@ value for both commands.
 
 ## Temporary debug log shipping
 
-The server and client can attach to the development desktop's collector session for one launch.
+The server and runner can attach to the development desktop's collector session for one launch.
 This is temporary tooling recorded on 2026-12-09.
 The same setting works in every deployment mode.
-An ordinary server or client invocation creates no sender.
-The health command and the client's private helpers never attach.
+An ordinary server or runner invocation creates no sender.
+The health command and the runner's private helpers never attach.
 Supporting pin, credential, and session variables alone do not enable shipping.
 
 Copy the collector's printed session identifier and certificate pin.
-Use the same session identifier for the desktop, server, and client.
+Use the same session identifier for the desktop, server, and runner.
 The collector credential is a private file on each sending computer.
 It is never a command-line credential value.
 The collector accepts only the configured certificate and loopback or private destinations.
@@ -860,22 +843,22 @@ The server also screens its website password, database password, and vault crede
 Starting the stack again without the destination removes the override and recreates the server with shipping off.
 A debug container retains its launch configuration across a container restart.
 It remains a debug launch until it is recreated without the setting.
-This command does not configure the client or the desktop.
+This command does not configure the runner or the desktop.
 
-Run the test client binary in the foreground on its own machine:
+Run the test runner binary in the foreground on its own machine:
 
 ```sh
-lgtm-client run \
+lgtm-runner run \
   --debug='<collector-host>:<port>' \
   --debug-pin='sha256/<certificate-fingerprint>' \
-  --debug-credential-file='<private-client-credential-file>' \
+  --debug-credential-file='<private-runner-credential-file>' \
   --debug-session='<32-lowercase-hex-session-identifier>'
 ```
 
-The client credential file must be owned by the invoking user, with mode 0600.
-Keep one client process per client state directory.
-The normal client service must be stopped before that same enrolled client is run in the foreground.
-The client forwards its normal log bytes, captured adapter reports, and captured agent and tool text.
+The runner credential file must be owned by the invoking user, with mode 0600.
+Keep one runner process per runner state directory.
+The normal runner service must be stopped before that same enrolled runner is run in the foreground.
+The runner forwards its normal log bytes, captured adapter reports, and captured agent and tool text.
 It registers the runner's current secret set before shipping those reports.
 Agent records carry `agent_id` and `start_id` correlation fields.
 The temporary code does not make a surviving keeper depend on a collector.
@@ -884,7 +867,7 @@ The temporary code does not make a surviving keeper depend on a collector.
 
 The development app does not own the Compose database, vault, editor, or existing keepers.
 The temporary capture command can attach their existing output streams to the same session.
-Build it with `go build -o <capture-binary> ./src/debuglog/cmd/lgtm-log-capture`.
+Build it with `go build -o <capture-binary> ./src/server/cmd/lgtm-log-capture`.
 Set the four debug variables above in that capture command's environment.
 Use a collector credential file owned by the user running the capture command.
 Supply private secret files before reading the stream when those processes can print their credentials.
@@ -896,7 +879,7 @@ docker compose -f deploy/compose.yaml logs --follow --no-log-prefix openbao |
   <capture-binary> --component=vault --secret-file='<private-vault-secret-file>'
 docker compose -f deploy/compose.yaml logs --follow --no-log-prefix editor |
   <capture-binary> --component=editor
-tail -n 0 -F '<client-state-directory>/keepers.log' |
+tail -n 0 -F '<runner-state-directory>/keepers.log' |
   <capture-binary> --component=adapter --agent='<agent-identifier>' --start='<start-identifier>'
 ```
 
@@ -910,14 +893,14 @@ It never starts or stops the source process.
 ### Read and remove the temporary shipping code
 
 The collector writes component files under `development/<session>/`.
-The server, client, adapter, and agent files share the desktop session when their launch identifiers match.
+The server, runner, adapter, and agent files share the desktop session when their launch identifiers match.
 Compare the Coordinated Universal Time (UTC) in `time`, the collector's `receivedAt`, and each process's monotonic `elapsedMs`.
 Clock disagreement does not change sequence ordering within a process.
 Reassemble messages by process identifier, message identifier, and fragment index.
 A missing fragment identifies an incomplete message.
 
 Each producer retains at most 8 mebibytes in total or 10,000 encoded records.
-The server and client process producers split that byte budget evenly between the raw input queue and the encoded queue.
+The server and runner process producers split that byte budget evenly between the raw input queue and the encoded queue.
 The server capture shortens native string values to 311,296 bytes before JavaScript Object Notation (JSON) formatting.
 For errors, stringers, maps, structs, and other opaque values, capture formatting has the same standard structured-logger cost that the server's normal handler pays for the same record.
 Matcher suffixes share a 64-kibibyte limit.
@@ -928,7 +911,7 @@ Contention, capacity, expiry, and shutdown losses are counted.
 A recovery and periodic summary reports the cumulative counters.
 Shipping adds at most two seconds to graceful shutdown.
 
-Delete the `debug_shipping.go` modules from the server command and the client command, application, link, and runner packages, their installation and observation calls, and the `DebugOutput` option fields, including the test-client facade to remove the product integration.
+Delete the `debug_shipping.go` modules from the server command and the runner command, application, link, and runner packages, their installation and observation calls, and the `DebugOutput` option fields, including the test-runner facade to remove the product integration.
 Remove the temporary override branch in `deploy/up.sh` and `deploy/compose.debug.yaml` to remove deployment attachment.
-The producer, capture command, collector, and transport remain isolated under `src/debuglog/`.
+The producer and the transport are in `src/internal/debuglog/`. The collector is in `src/server/internal/diagnostics/`, and its two commands are in `src/server/cmd/`.
 See its stage 2 acceptance evidence for the tested source matrix and limits.

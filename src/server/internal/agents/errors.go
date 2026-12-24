@@ -12,16 +12,17 @@ import (
 )
 
 var (
-	errActionNoAgent   = store.NewDomainError("The agent was not found.")
-	errActionNoTurn    = store.NewDomainError("The turn was not found.")
-	errActionOffline   = store.NewDomainError("The machine is not connected.")
-	errActionEnded     = store.NewDomainError("The agent has ended.")
-	errActionStopping  = store.NewDomainError("The agent is stopping.")
-	errActionStarting  = store.NewDomainError("The agent is starting.")
-	errActionAnswering = store.NewDomainError("The agent is already answering.")
-	errFileReference   = store.NewDomainError("A file reference must name a valid path in this agent's checkout.")
-	errReferenceLimit  = store.NewDomainError("The message and the lines of its references are longer than 32,768 bytes.")
-	errActionInternal  = store.NewDomainError("The server could not complete the request.")
+	errActionNoAgent      = store.NewDomainError("The agent was not found.")
+	errActionNoTurn       = store.NewDomainError("The turn was not found.")
+	errActionOffline      = store.NewDomainError("The machine is not connected.")
+	errActionEnded        = store.NewDomainError("The agent has ended.")
+	errActionStopping     = store.NewDomainError("The agent is stopping.")
+	errActionStarting     = store.NewDomainError("The agent is starting.")
+	errHandoffUnavailable = store.NewDomainError("The agent has no tool that saves a handoff.")
+	errActionAnswering    = store.NewDomainError("The agent is already answering.")
+	errFileReference      = store.NewDomainError("A file reference must name a valid path in this agent's checkout.")
+	errReferenceLimit     = store.NewDomainError("The message and the lines of its references are longer than 32,768 bytes.")
+	errActionInternal     = store.NewDomainError("The server could not complete the request.")
 )
 
 func invalidActionID() error {
@@ -53,7 +54,7 @@ func agentActionWriteError(err error) error {
 	case errors.Is(err, errChatPromoting), errors.Is(err, errChatMachine), errors.Is(err, errChatCapacity), errors.Is(err, errChatIsolation), errors.Is(err, errGlobalChatAction),
 		errors.Is(err, errResumeSessionChanged), errors.Is(err, errChatParent), errors.Is(err, errChoiceUnavailable),
 		errors.Is(err, errModeChanging), errors.Is(err, errModeSession), errors.Is(err, harnesssettings.ErrInteractiveUnavailable),
-		errors.Is(err, errUsageHeld):
+		errors.Is(err, errUsageHeld), errors.Is(err, errHandoffUnavailable):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errActionEnded):
 		return connect.NewError(connect.CodeFailedPrecondition, errActionEnded)

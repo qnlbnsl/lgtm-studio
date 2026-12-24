@@ -6,7 +6,7 @@ platforms: The desktop website at 1440 × 900 and 1024 × 900 pixels.
 The phone website at 390 × 844 pixels.
 
 status: The owner approved this design on 2026-12-13.
-The [Models page](../../src/frontend/src/screens/model-defaults.tsx) uses the [matrix and side panel](../../src/frontend/src/screens/models/).
+The [Models page](../../src/client/ui/src/screens/model-defaults.tsx) uses the [matrix and side panel](../../src/client/ui/src/screens/models/).
 The [built screens](models-page/built/) show the implementation.
 The [reference list](../references/models-page.md) and pictures below record the original design.
 
@@ -60,7 +60,7 @@ The server decides eligibility. The website only displays it.
 The matrix and the panel sit side by side.
 The panel is 344 pixels wide.
 The row height is `--row`.
-All colours, radii and type sizes come from `src/frontend/src/css/tokens.css`.
+All colours, radii and type sizes come from `src/client/ui/src/css/tokens.css`.
 The page uses no literal colour.
 
 ## The matrix
@@ -310,10 +310,10 @@ The machine and account in “Runs now” come from the preview, as [the design 
 
 | File | Change |
 |---|---|
-| `src/frontend/src/screens/model-defaults.tsx` | Rebuilt. It may be split into files under `src/frontend/src/screens/models/`. |
-| `src/frontend/src/css/models.css` | Rebuilt from tokens. |
-| `src/frontend/src/model-policy.ts` | Gains `modelName` and the pure helpers the matrix needs. |
-| `src/frontend/src/server/model-defaults.ts` | Unchanged unless the draft needs a small addition. |
-| `src/frontend/e2e/model-defaults.spec.ts` and `model-defaults.test.ts` | Rewritten walks and helper tests. |
-| `src/frontend/e2e/real-server/models.spec.ts` | Updated to the new controls. |
+| `src/client/ui/src/screens/model-defaults.tsx` | Rebuilt. It may be split into files under `src/client/ui/src/screens/models/`. |
+| `src/client/ui/src/css/models.css` | Rebuilt from tokens. |
+| `src/client/ui/src/model-policy.ts` | Gains `modelName` and the pure helpers the matrix needs. |
+| `src/client/ui/src/server/model-defaults.ts` | Unchanged unless the draft needs a small addition. |
+| `src/client/ui/e2e/model-defaults.spec.ts` and `model-defaults.test.ts` | Rewritten walks and helper tests. |
+| `src/client/ui/e2e/real-server/models.spec.ts` | Updated to the new controls. |
 | `src/contracts/` and the Go server and client | Not changed. |

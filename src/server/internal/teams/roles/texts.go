@@ -65,13 +65,16 @@ type StartPlan interface {
 // ComposeStart composes the instructions of a start and puts their hash into the start. With the
 // part of agent files, the instructions carry the owner's text of the role and the guardrail text
 // of the project, and the start the hash of its agent files (rules 17, 18 and 21 of part 10).
-func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent) (Instructions, StartPlan, error) {
+// The kept text of a sprint replaces the current text of the role. It is empty outside a sprint.
+func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, kept string) (Instructions, StartPlan, error) {
 	var instructions Instructions
 	var err error
 	// Import coordination has a separate shipped workflow. The ordinary lead
 	// template in Agent files applies only to ordinary projects.
 	if l.setup == nil || start.GetImportLead() && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
 		instructions, err = l.compose(role, name, start.GetImportLead())
+	} else if kept != "" {
+		instructions, err = composeText(role, name, kept)
 	} else {
 		instructions, err = l.ComposeIn(ctx, q, role, name)
 	}
@@ -183,7 +186,7 @@ func (l *Library) ComposeIn(ctx context.Context, q Querier, role webv1.AgentRole
 	if len(composed) > MaxInstructionsBytes || !validText(composed) {
 		return plain, nil
 	}
-	return Instructions{Role: plain.Role, Text: composed, SHA256: sha256.Sum256([]byte(composed))}, nil
+	return Instructions{Role: plain.Role, Text: composed, RoleText: text, SHA256: sha256.Sum256([]byte(composed))}, nil
 }
 
 // WithGuardrail returns the instructions followed by a blank line and the guardrail text of the
@@ -196,7 +199,7 @@ func (i Instructions) WithGuardrail(guardrail string) (Instructions, error) {
 	if len(text) > MaxComposedBytes || !validText(text) {
 		return Instructions{}, errInvalidComposition
 	}
-	return Instructions{Role: i.Role, Text: text, SHA256: sha256.Sum256([]byte(text))}, nil
+	return Instructions{Role: i.Role, Text: text, RoleText: i.RoleText, SHA256: sha256.Sum256([]byte(text))}, nil
 }
 
 func replacingText(ctx context.Context, q Querier, role webv1.AgentRole) (string, bool, error) {

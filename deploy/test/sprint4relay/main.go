@@ -478,7 +478,7 @@ func publicLinkError(err error) *connect.Error {
 			"The server does not know this machine. Join it again.",
 			"The server speaks revision 1 of the link.",
 			"The server speaks revision 2 of the link.",
-			"The server speaks revision 5 of the link.",
+			"The server speaks revision 7 of the link.",
 			"The event leaves a gap after the server's mark.",
 			"The machine's signature did not verify.",
 			"A newer connection of this machine replaced this one.",
@@ -563,7 +563,7 @@ func (r *frameRelay) hold(leg *relayStream, frame relayFrame) (bool, error) {
 	for _, rule := range leg.rules {
 		if rule.held != nil && frame.Frame == "event" && rule.selector.Frame == "event" &&
 			frame.EventNumber > rule.selector.EventNumber {
-			// The client owns delivery of every numbered successor on a fresh stream.
+			// The runner owns delivery of every numbered successor on a fresh stream.
 			return true, nil
 		}
 	}

@@ -75,7 +75,7 @@ type LinkSeams struct {
 	BeforeCommandSend func(context.Context, string, string) error
 }
 
-// Server is a running fixture. Its client speaks cleartext HTTP/2 and keeps its cookies across restarts.
+// Server is a running fixture. Its runner speaks cleartext HTTP/2 and keeps its cookies across restarts.
 // Start, Stop and Restart may run on any goroutine. SigningPublicKey changes only in Start and Restart,
 // so a test reads it on the goroutine that restarts, or after the restart has returned.
 type Server struct {
@@ -102,7 +102,7 @@ type Server struct {
 	app *app.Server
 }
 
-// clientTimeout bounds one request from the fixture's website client. It is a bound for a stuck request, not a
+// clientTimeout bounds one request from the fixture's website runner. It is a bound for a stuck request, not a
 // proof of speed. A sign-in derives a 64-mebibyte scrypt key, which took 1.6 seconds with the race detector on
 // 2026-11-29, and sign-ins of many paired cases side by side ran past ten seconds on a loaded host.
 const clientTimeout = 30 * time.Second
@@ -200,18 +200,18 @@ func Start(t testing.TB, options Options) *Server {
 	return s
 }
 
-// Clients signs in through the fixture's cookie jar and returns the website's client service.
-func (s *Server) Clients(t testing.TB) lgtmv1connect.ClientServiceClient {
+// Runners signs in through the fixture's cookie jar and returns the website's runner service.
+func (s *Server) Clients(t testing.TB) lgtmv1connect.RunnerServiceClient {
 	t.Helper()
 	session := lgtmv1connect.NewSessionServiceClient(s.HTTPClient, s.URL)
 	res, err := session.SignIn(t.Context(), connect.NewRequest(&lgtmv1.SignInRequest{Password: s.cfg.Password}))
 	if err != nil || res.Msg.GetResult() != lgtmv1.SignInResult_SIGN_IN_RESULT_SIGNED_IN {
 		t.Fatal("The fixture could not sign in to the website.")
 	}
-	return lgtmv1connect.NewClientServiceClient(s.HTTPClient, s.URL)
+	return lgtmv1connect.NewRunnerServiceClient(s.HTTPClient, s.URL)
 }
 
-// Link returns a machine-link client that sends no website cookies and uses caller deadlines.
+// Link returns a machine-link runner that sends no website cookies and uses caller deadlines.
 func (s *Server) Link() linkv1connect.LinkServiceClient {
 	client := &http.Client{Transport: s.transport}
 	return linkv1connect.NewLinkServiceClient(client, s.URL)

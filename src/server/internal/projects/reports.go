@@ -11,9 +11,9 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -160,8 +160,8 @@ func translateFolderFacts(facts *linkv1.FolderFacts) (*webv1.FolderFacts, []stri
 		return nil, nil
 	}
 	resolved := facts.GetResolvedPath()
-	if len(resolved) > maxResolvedPathBytes || !clientpath.CleanAbsolute(resolved) || !validFolderFactText(resolved) ||
-		facts.GetName() != clientpath.Base(resolved) || !validFolderFactText(facts.GetMainBranch()) ||
+	if len(resolved) > maxResolvedPathBytes || !runnerpath.CleanAbsolute(resolved) || !validFolderFactText(resolved) ||
+		facts.GetName() != runnerpath.Base(resolved) || !validFolderFactText(facts.GetMainBranch()) ||
 		(facts.CheckedOutBranch != nil && !validFolderFactText(*facts.CheckedOutBranch)) ||
 		(facts.FirstCommit != nil && !validFolderFactText(*facts.FirstCommit)) ||
 		(facts.CurrentCommit != nil && !validFolderFactText(*facts.CurrentCommit)) {
@@ -249,7 +249,7 @@ func validFolderFactText(value string) bool {
 // its repository and adding it. A reused folder records its reported roots and remote. A new path
 // joins a chosen repository under the same rule, compared with the repository's roots.
 func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts, roots []string) (*webv1.AddRepositoryResponse, error) {
-	folder := &webv1.RepositoryFolder{ClientId: machineID, ResolvedPath: facts.GetResolvedPath()}
+	folder := &webv1.RepositoryFolder{RunnerId: machineID, ResolvedPath: facts.GetResolvedPath()}
 	var repositoryID string
 	var stored []string
 	err := tx.QueryRow(ctx, `
@@ -306,7 +306,7 @@ SELECT root_commits FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`,
 		}
 		_, err = tx.Exec(ctx, `
 INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits)
-VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit, rootsColumn(roots))
+VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repositoryID, folder.RunnerId, folder.ResolvedPath, facts.FirstCommit, rootsColumn(roots))
 		if err != nil {
 			return nil, err
 		}

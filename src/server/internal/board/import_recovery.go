@@ -12,7 +12,7 @@ import (
 )
 
 // A failed start can still hold the checkout or be waiting for automatic
-// resume. Keep the claim until the client has released the writer.
+// resume. Keep the claim until the runner has released the writer.
 const importHolderReleased = "a.state IN ('stopped','failed') AND NOT a.holds_folder AND a.resume_mark IS NULL"
 
 func checkImportTransfer(ctx context.Context, q querier, task taskRow, workerID string) error {

@@ -54,7 +54,7 @@ type Options struct {
 	Shutdown            context.Context
 	ServiceID           string
 	Online              func(string) bool
-	RequireClientPolicy bool
+	RequireRunnerPolicy bool
 	ReadUsage           func(context.Context, Querier, string, string, string) (UsageState, bool, error)
 	// Authorize must check current user authority within q's transaction. Nil uses owner sessions.
 	Authorize func(context.Context, Querier, *v1.ModelDefaultsScope, bool) (string, error)

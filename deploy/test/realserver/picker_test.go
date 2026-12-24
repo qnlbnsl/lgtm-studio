@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// pickerControls prepares folders on this fixture's client, and can disconnect only that client.
+// pickerControls prepares folders on this fixture's runner, and can disconnect only that runner.
 func (s *stack) pickerControls(t *testing.T, mux *http.ServeMux) {
 	root := filepath.Join(filepath.Dir(s.checkout), "picker-folders")
 	repo := filepath.Join(root, "nested", "picker-repository")
@@ -31,7 +31,7 @@ func (s *stack) pickerControls(t *testing.T, mux *http.ServeMux) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"root": root})
 	})
 	mux.HandleFunc("POST /picker-disconnect", func(w http.ResponseWriter, _ *http.Request) {
-		s.clientCancel()
+		s.runnerCancel()
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

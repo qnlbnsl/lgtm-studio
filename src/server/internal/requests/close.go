@@ -97,10 +97,10 @@ func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID
 	outcome := webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED
 	condition := `agent_id = $2 AND start_id = $3`
 	switch reason {
-	case clientRestarted:
-		outcome = webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED
+	case runnerRestarted:
+		outcome = webv1.RequestOutcome_REQUEST_OUTCOME_RUNNER_RESTARTED
 		condition += ` AND NOT by_tool`
-	case "machine_restarted", "client_updated", agents.StartEndedForModeChange:
+	case "machine_restarted", "runner_updated", agents.StartEndedForModeChange:
 		condition += ` AND NOT (by_tool AND kind = 'question')`
 	default:
 		condition = `agent_id = $2 AND (start_id = $3 OR (by_tool AND kind = 'question'
@@ -110,7 +110,7 @@ func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID
 }
 
 // StartAdopted keeps open the requests of a kept start that its keeper still holds, and closes the
-// start's other open requests as "client restarted".
+// start's other open requests as "runner restarted".
 func (s *Service) StartAdopted(ctx context.Context, tx *store.Tx, agentID, startID string, open []uint64) error {
 	kept := make([]int64, 0, len(open))
 	for _, number := range open {
@@ -118,7 +118,7 @@ func (s *Service) StartAdopted(ctx context.Context, tx *store.Tx, agentID, start
 			kept = append(kept, int64(number))
 		}
 	}
-	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED,
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_RUNNER_RESTARTED,
 		`agent_id = $2 AND start_id = $3 AND NOT by_tool AND NOT number = ANY($4::bigint[])`, agentID, startID, kept)
 }
 

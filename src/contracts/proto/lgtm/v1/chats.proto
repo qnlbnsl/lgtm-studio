@@ -52,7 +52,7 @@ message Chat {
   google.protobuf.Timestamp created_at = 8;
   google.protobuf.Timestamp updated_at = 9;
   string sign_in_id = 10;
-  string client_id = 11;
+  string runner_id = 11;
   // Present while the owner has a promotion request to answer.
   ChatPromotion promotion = 12;
   // Only for read-only Skills chats. The level identifies their history and grants no access.
@@ -96,7 +96,7 @@ message CreateChatRequest {
   string text = 4;
   string title = 5;
   // Global and explicit Studio workspace chats choose an account. Other chats inherit.
-  string client_id = 6;
+  string runner_id = 6;
   string harness = 7;
   string sign_in_id = 8;
   string model_id = 9;
@@ -107,7 +107,7 @@ message CreateChatRequest {
   // A read-only pull review label. It grants no repository access.
   string pull_review = 12;
   // The owner selected a repository in Studio chat. Require a writable
-  // repository lead on the named client and enforce its permission ceiling.
+  // repository lead on the named runner and enforce its permission ceiling.
   bool studio_workspace = 13;
 }
 

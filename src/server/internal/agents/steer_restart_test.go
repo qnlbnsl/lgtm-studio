@@ -11,10 +11,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-// TestSteerWaitingMessageAfterClientRestart checks that a message still waiting for delivery when
-// the client restarts and its keeper is gone is shown as not delivered, with its note, instead of
-// staying sent. The run change fails nothing; the new client's recovery reports the end.
-func TestSteerWaitingMessageAfterClientRestart(t *testing.T) {
+// TestSteerWaitingMessageAfterRunnerRestart checks that a message still waiting for delivery when
+// the runner restarts and its keeper is gone is shown as not delivered, with its note, instead of
+// staying sent. The run change fails nothing; the new runner's recovery reports the end.
+func TestSteerWaitingMessageAfterRunnerRestart(t *testing.T) {
 	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
@@ -28,12 +28,12 @@ func TestSteerWaitingMessageAfterClientRestart(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED))
+		return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED))
 	})
 
 	if !storetest.Scalar[bool](t, f.observer, `
-SELECT state = 'failed' AND failure_reason = 'client_restarted' FROM agents WHERE id = $1`, lead.agent) {
-		t.Fatal("The recovery's report did not fail the lead with client restarted.")
+SELECT state = 'failed' AND failure_reason = 'runner_restarted' FROM agents WHERE id = $1`, lead.agent) {
+		t.Fatal("The recovery's report did not fail the lead with runner restarted.")
 	}
 	f.requireMessage(t, lead, 3, 2, "owner", "not_delivered")
 	f.requireWaiting(t, lead)

@@ -34,10 +34,10 @@ repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) 2>/dev
 fixture=$HOME/.local/state/lgtm-installer-live
 state=$fixture/state
 identity=$state/identity.json
-unit=lgtm-client.service
+unit=lgtm-runner.service
 unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit
-bin=$HOME/.local/bin/lgtm-client
-installer=$PWD/deploy/install-client.sh
+bin=$HOME/.local/bin/lgtm-runner
+installer=$PWD/deploy/install-runner.sh
 jar='' watch_fd='' watch_pid='' web_url=''
 boot_file=/proc/sys/kernel/random/boot_id
 
@@ -78,12 +78,12 @@ unit_owned_by_fixture() {
     local environment
     if present "$unit_file"; then
         [[ -f $unit_file && ! -L $unit_file ]] &&
-            [[ $(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$unit_file" 2>/dev/null) == "$state" ]] ||
+            [[ $(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$unit_file" 2>/dev/null) == "$state" ]] ||
             return 1
     fi
     if [[ $unit_load != not-found ]]; then
         environment=$(unit_property Environment) || return 1
-        [[ " $environment " == *" LGTM_CLIENT_STATE_DIR=$state "* ]] || return 1
+        [[ " $environment " == *" LGTM_RUNNER_STATE_DIR=$state "* ]] || return 1
     fi
 }
 
@@ -117,7 +117,7 @@ rpc() {
 get_server() {
     rpc SessionService/GetServer "$@" <<< '{}' && [[ $http_code == 200 ]] &&
         jq -e -s 'length == 1 and (.[0] | .product == "lgtm-studio"
-            and (.contract | type == "number" and . > 0) and .sample != true)' \
+            and (.contract | type == "number" and . > 0))' \
             <<< "$body" >/dev/null 2>&1
 }
 
@@ -177,7 +177,7 @@ open_watch() {
     exec {watch_fd}< <(
         exec curl --disable --silent --noproxy '*' --max-time "$remaining" --no-buffer --cookie "$jar" \
             --header 'Content-Type: application/connect+json' --header 'Connect-Protocol-Version: 1' \
-            --data-binary @- "$web_url/lgtm.v1.ClientService/WatchClients" \
+            --data-binary @- "$web_url/lgtm.v1.RunnerService/WatchRunners" \
             < <(printf '\000\000\000\000\002{}') 2>/dev/null
     )
     watch_pid=$!
@@ -213,13 +213,13 @@ snapshot() {
     return "$status"
 }
 
-waiting='(.state == "CLIENT_STATE_WAITING_FOR_APPROVAL" or .state == 1)'
-online='(.state == "CLIENT_STATE_ONLINE" or .state == 3)'
+waiting='(.state == "RUNNER_STATE_WAITING_FOR_APPROVAL" or .state == 1)'
+online='(.state == "RUNNER_STATE_ONLINE" or .state == 3)'
 
 connection_time() {
     local stamp
     stamp=$(jq -er --arg id "$machine_id" \
-        "(.all.clients[]?, .saved) | select(.id == \$id and $online) | .connectedAt | strings" \
+        "(.all.runners[]?, .saved) | select(.id == \$id and $online) | .connectedAt | strings" \
         <<< "$frame" 2>/dev/null) || return 1
     [[ $stamp == *Z ]] || return 1
     date -u -d "$stamp" '+%Y%m%d%H%M%S%N' 2>/dev/null
@@ -230,7 +230,7 @@ wait_online() {
     open_watch "$deadline" || return 1
     while true; do
         if jq -e --arg id "$machine_id" \
-            "any(.all.clients[]?, .saved; .id == \$id and $online and .hostsServer == true)" \
+            "any(.all.runners[]?, .saved; .id == \$id and $online and .hostsServer == true)" \
             <<< "$frame" >/dev/null 2>&1; then
             if [[ -z $previous ]] || { observed=$(connection_time) && [[ $observed > $previous ]]; }; then
                 close_watch
@@ -348,7 +348,7 @@ fixture_owns_program() {
 machine_rpc() {
     local method=$1
     shift
-    rpc "ClientService/$method" --cookie "$jar" < <(
+    rpc "RunnerService/$method" --cookie "$jar" < <(
         jq -nc --arg id "$machine_id" "$@" 2>/dev/null
     )
 }
@@ -365,17 +365,17 @@ live_install_leaves_machine_waiting() {
         bash "$repo/deploy/test/installer.sh" --join-transport >/dev/null 2>&1 ||
         { reject 'The installer must pass the join token on standard input.'; return 1; }
     snapshot "$((SECONDS + 5))" ||
-        { reject 'WatchClients did not send the machine list before installation.'; return 1; }
-    before=$(jq -c '[.all.clients[]?.id]' <<< "$frame" 2>/dev/null) || return 1
+        { reject 'WatchRunners did not send the machine list before installation.'; return 1; }
+    before=$(jq -c '[.all.runners[]?.id]' <<< "$frame" 2>/dev/null) || return 1
 
-    LGTM_CLIENT_STATE_DIR="$state" fixture_install >/dev/null 2>&1 ||
+    LGTM_RUNNER_STATE_DIR="$state" fixture_install >/dev/null 2>&1 ||
         { reject 'The installer exited unsuccessfully.'; return 1; }
-    read_identity || { reject 'The installed client did not write a machine identifier.'; return 1; }
+    read_identity || { reject 'The installed runner did not write a machine identifier.'; return 1; }
     snapshot "$((SECONDS + 5))" ||
-        { reject 'WatchClients did not send the machine list after installation.'; return 1; }
+        { reject 'WatchRunners did not send the machine list after installation.'; return 1; }
     printf '%s\n%s\n' "$before" "$frame" | jq -es --arg id "$machine_id" "
         . as [\$before, \$after] |
-        [\$after.all.clients[]? | select(.id as \$candidate | \$before | index(\$candidate) == null)] |
+        [\$after.all.runners[]? | select(.id as \$candidate | \$before | index(\$candidate) == null)] |
         length == 1 and (.[0] | .id == \$id and $waiting and .hostsServer == true)
     " >/dev/null 2>&1 ||
         reject 'The first machine list after installation did not show exactly one new machine waiting with hostsServer set.'
@@ -414,10 +414,10 @@ live_service_restarts_after_crash() {
 
 live_approved_machine_online() {
     local deadline=$((SECONDS + 35))
-    machine_rpc ApproveClient --arg name "Installer live $machine_id" '{id: $id, name: $name}' &&
-        [[ $http_code == 200 ]] || { reject 'ApproveClient did not approve the fixture machine.'; return 1; }
+    machine_rpc ApproveRunner --arg name "Installer live $machine_id" '{id: $id, name: $name}' &&
+        [[ $http_code == 200 ]] || { reject 'ApproveRunner did not approve the fixture machine.'; return 1; }
     wait_online "$deadline" ||
-        reject 'WatchClients did not show the approved machine online with hostsServer set within 35 seconds.'
+        reject 'WatchRunners did not show the approved machine online with hostsServer set within 35 seconds.'
 }
 
 journal_has() {
@@ -430,22 +430,22 @@ journal_has() {
 live_reconnect_restarts_service() {
     local previous pid restarts expected since deadline
     snapshot "$((SECONDS + 5))" && previous=$(connection_time) ||
-        { reject 'The machine had no online connection timestamp before ReconnectClient.'; return 1; }
+        { reject 'The machine had no online connection timestamp before ReconnectRunner.'; return 1; }
     pid=$(unit_property MainPID) && [[ $pid =~ ^[1-9][0-9]*$ ]] &&
         restarts=$(unit_property NRestarts) && [[ $restarts =~ ^[0-9]+$ ]] ||
         { reject 'The running unit did not expose its main process and automatic restart count.'; return 1; }
     expected=$((restarts + 1))
     since=$(date '+@%s.%6N') || return 1
     deadline=$((SECONDS + 35))
-    machine_rpc ReconnectClient '{id: $id}' && [[ $http_code == 200 ]] ||
-        { reject 'ReconnectClient did not accept the restart.'; return 1; }
+    machine_rpc ReconnectRunner '{id: $id}' && [[ $http_code == 200 ]] ||
+        { reject 'ReconnectRunner did not accept the restart.'; return 1; }
     wait_restarted "$deadline" "$pid" ||
         { reject 'The user unit did not restart with a different main process within 35 seconds.'; return 1; }
     wait_online "$deadline" "$previous" ||
-        { reject 'A new WatchClients stream did not show a later online connection within 35 seconds.'; return 1; }
+        { reject 'A new WatchRunners stream did not show a later online connection within 35 seconds.'; return 1; }
     [[ $(unit_property NRestarts) == "$expected" ]] ||
         { reject 'The automatic restart count did not grow by exactly one.'; return 1; }
-    journal_has "$since" '^lgtm-client\.service: Main process exited, code=exited, status=75(/[^[:space:]]+)?[[:space:]]*$' ||
+    journal_has "$since" '^lgtm-runner\.service: Main process exited, code=exited, status=75(/[^[:space:]]+)?[[:space:]]*$' ||
         reject 'The user journal did not record the ended run exiting with status 75.'
 }
 
@@ -453,16 +453,16 @@ live_rerun_keeps_machine() {
     local previous count digest deadline
     snapshot "$((SECONDS + 5))" && previous=$(connection_time) ||
         { reject 'The fixture machine was not online before the second install.'; return 1; }
-    count=$(jq -e '.all.clients // [] | length' <<< "$frame" 2>/dev/null) &&
+    count=$(jq -e '.all.runners // [] | length' <<< "$frame" 2>/dev/null) &&
         digest=$(sha256sum < "$identity") || return 1
 
-    (unset LGTM_CLIENT_STATE_DIR; fixture_install) >/dev/null 2>&1 ||
+    (unset LGTM_RUNNER_STATE_DIR; fixture_install) >/dev/null 2>&1 ||
         { reject 'The second install exited unsuccessfully.'; return 1; }
     deadline=$((SECONDS + 35))
     wait_online "$deadline" "$previous" ||
         { reject 'The same machine did not come online again within 35 seconds.'; return 1; }
     snapshot "$((SECONDS + 5))" &&
-        jq -e --argjson expected "$count" '(.all.clients // [] | length) == $expected' \
+        jq -e --argjson expected "$count" '(.all.runners // [] | length) == $expected' \
             <<< "$frame" >/dev/null 2>&1 ||
         { reject 'The machine count changed or could not be read after the second install.'; return 1; }
     [[ $(sha256sum < "$identity") == "$digest" ]] || reject 'The second install changed identity.json.'
@@ -484,7 +484,7 @@ live_online_after_reboot() {
     done
     signin || { reject 'The live test could not sign in after reboot.'; return 1; }
     wait_online "$deadline" ||
-        reject 'WatchClients did not show the recorded machine online within 60 seconds.'
+        reject 'WatchRunners did not show the recorded machine online within 60 seconds.'
 }
 
 live_removed_machine_stays_stopped() {
@@ -492,7 +492,7 @@ live_removed_machine_stays_stopped() {
     while ((SECONDS < deadline)); do
         if [[ $(unit_property ActiveState) == inactive && $(unit_property ExecMainCode) == 1 &&
             $(unit_property ExecMainStatus) == 0 ]] &&
-            journal_has "$since" '^lgtm-client\.service: Deactivated successfully\.[[:space:]]*$'; then
+            journal_has "$since" '^lgtm-runner\.service: Deactivated successfully\.[[:space:]]*$'; then
             break
         fi
         sleep 1
@@ -529,7 +529,7 @@ run_default() {
     local status=0
     read_unit_load
     ! present "$fixture" && ! present "$bin" && ! present "$unit_file" && [[ $unit_load == not-found ]] ||
-        fail 'The live fixture, client program or user unit already exists.'
+        fail 'The live fixture, runner program or user unit already exists.'
     need docker curl jq go loginctl sha256sum journalctl flock
     [[ $(systemctl is-enabled docker.service 2>/dev/null) == enabled ]] ||
         fail 'Docker must be enabled at boot.'
@@ -538,7 +538,7 @@ run_default() {
     mkdir -p -- "${fixture%/*}" && mkdir -m 0700 -- "$fixture" ||
         fail 'The live fixture directory could not be created.'
     lock_fixture || fail 'The new fixture was removed before it could be used.'
-    ! present "$bin" && ! present "$unit_file" || fail 'The client program or user unit already exists.'
+    ! present "$bin" && ! present "$unit_file" || fail 'The runner program or user unit already exists.'
     write_record || fail 'The live fixture record could not be written.'
     signin || fail 'The live test could not sign in.'
 
@@ -608,10 +608,10 @@ run_cleanup() {
         fi
         since=$(date '+@%s.%6N') || fail 'The start time of removal could not be read.'
         deadline=$((SECONDS + 35))
-        machine_rpc RemoveClient '{id: $id}' || fail 'RemoveClient could not reach the server.'
+        machine_rpc RemoveRunner '{id: $id}' || fail 'RemoveRunner could not reach the server.'
         if [[ $http_code != 200 ]]; then
             [[ $http_code == 404 ]] && jq -e '.code == "not_found"' <<< "$body" >/dev/null 2>&1 ||
-                fail 'RemoveClient could not remove the fixture machine.'
+                fail 'RemoveRunner could not remove the fixture machine.'
         fi
         if [[ $active == active ]]; then
             reason=''

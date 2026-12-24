@@ -16,8 +16,10 @@ var tools = []struct{ name, permission, description string }{
 	{"list_agents", "agents.read", "List agent names and states, optionally filtered by project ID."},
 }
 
+// mcpService describes a service of the server that the owner can turn off. It is not an add-on, so
+// its manifest names no place to run.
 func mcpService() *web.Addon {
-	m := &web.Manifest{Schema: 1, Id: "studio-mcp", Name: "Studio MCP server", By: "LGTM Studio", Kind: "control", Version: "1.0.0", Studio: ">=0.1.0", Line: "Let approved tools read project names and agent status.", Run: &web.AddonRun{Where: "server"}}
+	m := &web.Manifest{Schema: 1, Id: "studio-mcp", Name: "Studio MCP server", By: "LGTM Studio", Kind: "control", Version: "1.0.0", Studio: ">=0.1.0", Line: "Let approved tools read project names and agent status."}
 	c := &web.ServiceContribution{Id: "studio", Type: "mcp"}
 	for _, t := range tools {
 		c.Tools = append(c.Tools, t.name)

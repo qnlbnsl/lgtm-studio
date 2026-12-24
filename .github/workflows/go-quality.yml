@@ -30,9 +30,9 @@ jobs:
             exit 1
           fi
       - name: Vet Go packages
-        run: go vet ./... ./src/client/clienttest/testdata/scripted-agent
-      - name: Vet the macOS client
+        run: go vet ./... ./src/runner/runnertest/testdata/scripted-agent
+      - name: Vet the macOS runner
         env:
           GOOS: darwin
           CGO_ENABLED: '0'
-        run: go vet ./src/client/...
+        run: go vet ./src/runner/...

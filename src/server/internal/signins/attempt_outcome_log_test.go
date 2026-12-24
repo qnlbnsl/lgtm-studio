@@ -50,7 +50,7 @@ func TestServerLogsOneSafeSignInOutcome(t *testing.T) {
 	}
 }
 
-func TestExpiredAttemptWritesItsOutcomeWithoutClientFinish(t *testing.T) {
+func TestExpiredAttemptWritesItsOutcomeWithoutRunnerFinish(t *testing.T) {
 	t.Parallel()
 	f := newAttemptFixture(t, "signins_expired_attempt_outcome")
 	var output bytes.Buffer

@@ -101,7 +101,7 @@ func (g *Graph) SystemFacts() SystemFacts {
 		switch ep.GetKind() {
 		case http:
 			route := webaddress.NewRoute(ep.GetMethod(), ep.GetAddress())
-			// ASP.NET Core matches addresses without regard to case, as the client's join does.
+			// ASP.NET Core matches addresses without regard to case, as the runner's join does.
 			if fi, ok := g.pathFile[ep.GetPath()]; ok && g.scan.GetFiles()[fi].GetLanguage() == "csharp" {
 				route.Fold = true
 			}

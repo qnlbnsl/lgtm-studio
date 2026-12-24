@@ -20,11 +20,11 @@ import (
 
 func TestKeptGovernedAgentWatchRestoresContinuationAfterRestart(t *testing.T) {
 	t.Parallel()
-	t.Run("same-client-run", func(t *testing.T) {
+	t.Run("same-runner-run", func(t *testing.T) {
 		t.Parallel()
 		testKeptGovernedAgentWatch(t, true)
 	})
-	t.Run("adopted-client-run", func(t *testing.T) {
+	t.Run("adopted-runner-run", func(t *testing.T) {
 		t.Parallel()
 		testKeptGovernedAgentWatch(t, false)
 	})
@@ -37,7 +37,7 @@ func testKeptGovernedAgentWatch(t *testing.T, sameRun bool) {
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
 	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
-	p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+	p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
 		return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{{MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
 	}})
 	f.service.SetModelPolicy(p)

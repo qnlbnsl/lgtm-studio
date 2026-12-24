@@ -304,6 +304,7 @@ Another pool ran on the same machine at the time.
 By the owner's rule of 2026-11-30, a single failure under load is recorded and not chased.
 What must hold: a second failure of this case is examined, and its cause gets an issue of its own.
 Added on 2026-12-04: another case of the same test, `TestSprintFiveTermination/StopOffline`, timed out once while the load average of the host was above 100. By the same rule it was recorded and not examined.
+The cause of `StopOffline` was found and repaired on 2026-12-23 (issue 2551). `CancelIgnoredWhileFull` stays open.
 Where: `src/linktest/sprint_five_lifecycle_test.go`.
 It does not block the move.
 
@@ -1578,7 +1579,7 @@ Found on 2026-12-06 at the merge of the removal of the attachment mark (issue 20
 The paired check `TestSprintFiveHistoryEffects` still races in its case `LostCancellationTerminal/LostEnd`, with "The fresh cancellation result did not name its terminal evidence."
 The paired check `TestStageTwoRestA5MergesAndConflicts` failed once in a full run with "The agent of this checkout is working".
 In the run of every paired check at this merge, four at a time beside the server's pool, `TestIsolationPrivateNetwork` failed once, with the messages that the first agent's fetches were refused and that its resume on the machine without the network helper pasta was refused as unavailable.
-In the same run, the case `StopOffline` of `TestSprintFiveTermination` timed out waiting for the final stopped lead, which is its second such failure after issue 1840.
+In the same run, the case `StopOffline` of `TestSprintFiveTermination` timed out waiting for the final stopped lead, which is its second such failure after issue 1840. Issue 2551 repaired its cause.
 Both passed on their first run alone.
 `TestSprintFiveHistoryEffects` and `TestStageTwoRestA5MergesAndConflicts` passed in that run.
 Issue 1983 holds the runner checks that fail under a long temporary folder.
@@ -2451,7 +2452,7 @@ The collector prints the complete command that provisions the laptop credential 
 `TestFragmentRedactionAndLateSecrets`, `TestInputChunkRedaction`, and the headless desktop acceptance check fail without the shipping implementation.
 The tooling applies to the current development desktop in every deployment mode.
 It does not start or instrument the server, client, or native services.
-Where: `src/desktop/debug-shipping.mjs`, `src/frontend/src/debug-shipping.ts`, `src/debuglog/`, and `src/contracts/proto/lgtm/debug/v1/`.
+Where: `src/desktop/debug-shipping.mjs`, `src/frontend/src/debug-shipping.ts`, `src/internal/debuglog/`, `src/server/internal/diagnostics/`, and `src/contracts/proto/lgtm/debug/v1/`.
 
 ## 2120. Terminal sign-in truncates Claude Code tokens and exposes continuation rows
 
@@ -5730,7 +5731,7 @@ Today only the built-in voice add-ons can run, so the risk is limited to their o
 Outside voice add-ons must stay unavailable until Studio verifies and isolates them, as the voice design requires.
 That work should also decide which tool requests still need a question card in the waiting answers.
 Sharing messages from another chat already needs one.
-Where: `src/server/internal/voice/call.go` and `src/frontend/src/screens/lead-voice.tsx`.
+Where: `src/server/internal/voice/call.go` and `src/client/ui/src/screens/lead-voice.tsx`.
 
 ## 2472. The call no longer shows its warning before it starts
 
@@ -6241,19 +6242,6 @@ The fix is in `deploy/editor/install.mjs`.
 The save and recapture check is in `deploy/openpencil-tools/ui-verify.mjs`.
 It does not block the move.
 
-## 2525. Built-in add-ons can still declare that they run on the server
-
-On 2026-12-20, the owner decided that no add-on executes on the Studio server.
-The rule applies in all four [deployment modes](modes.md).
-
-The [manifest schema](../src/contracts/schemas/addon.schema.json) allows server execution.
-The [voice declarations](../src/server/internal/addons/voice.go) and the [control endpoint](../src/server/internal/addons/callers.go) use it.
-The earlier [add-on design](specs/2026-12-14-addon-interface.md) also allows this for bundled add-ons.
-
-Move [voice calls into the window](specs/2026-12-20-voice-in-the-window.md).
-Keep the authorized Model Context Protocol endpoint as a Studio service with its own switch.
-When those callers move, remove the server execution option from the contract and check that a manifest requesting it is refused.
-
 ## 2526. Open requests can lead to a cancelled question
 
 On 2026-12-20, the dashboard counted three open requests.
@@ -6306,3 +6294,233 @@ Found and fixed on 2026-12-23.
 An update could refresh the machine card while the preferred registry account kept its old model list.
 The server now binds the update to the current account revision on that machine.
 The regression test checks the account after replacing a previously working profile on both database engines.
+
+## 2537. A long phase name is cut off in the workflow diagram
+
+Found on 2026-12-23 by a change of one word in the stress sample of the diagram. State: open.
+A phase card in the diagram has a fixed height and wraps its name.
+A name of 82 characters with slightly wider letters takes one more line, and the card then hides its last line.
+What must hold: a phase card shows its whole name, or ends it with an ellipsis and offers the full name.
+Where: `.wfb-map-node` on the Workflows diagram, and the stress case in `src/frontend/e2e/workflow-builder.spec.ts`.
+It does not block the move.
+
+## 2538. A resume refused for an account at its limit tells the owner to start a new worker
+
+Found on 2026-12-23 by a paired test that removed one of two sign-ins. State: open.
+A lead can only resume on an account below its usage limit.
+When the one remaining account is at the limit, the refusal says that the model assignment is stale and names a new worker.
+The refusal does not name the account or its limit.
+What must hold: the refusal says that the remaining account is at its usage limit.
+Where: `resumeModelRefusal` in `src/server/internal/agents/model_resume.go`.
+It does not block the move.
+
+## 2539. The debug shipping of the desktop drops a message of 96 kibibytes
+
+Found on 2026-12-23 by `src/client/electron/debug/desktop-acceptance.mjs`. State: open.
+The desktop and the page each print one message of 96 kibibytes, and the collector receives neither.
+The window title reports 8 input chunks and 196,643 bytes as lost.
+The loss is the same before the split of the client and the runner.
+What must hold: a message under the input limit reaches a connected collector whole.
+Where: `boundedInput` in `src/client/electron/debug-shipping.mjs`.
+It does not block the move.
+
+## 2541. The desktop rebuilds the editor because its pinned image is older than the editor's files
+
+Found on 2026-12-23 by `src/client/electron/single-node.test.mjs`. State: open.
+The desktop downloads a published editor image when that image was built from the same files.
+The files of the editor changed after the image was published, so the first start builds the editor on the machine.
+The test "desktop reuses the pinned editor and refuses a corrupted release download" fails for the same reason.
+The test fails the same way before the split of the client and the runner.
+What must hold: the pinned image matches the files of the editor in every release.
+Where: `prepare_source_images` in `src/client/electron/source-images.sh`.
+A new pin needs a published image, so it belongs to the next release.
+It does not block the move.
+
+## 2542. The check of the text catalog fails, and no workflow run reports it
+
+Found on 2026-12-23 by `node scripts/texts-extract.mjs --verify`. State: open.
+The check reports 464 texts that are written in the code and not in the catalog, and 111 strings it cannot classify.
+It reported 469 and 112 before the split of the client and the runner.
+The website workflow runs this check, and that workflow has no recorded run on `dev`.
+What must hold: the check passes, and a pull request runs it.
+Where: `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/website.yml`.
+It does not block the move.
+
+## 2544. The desktop does not reach a server through a system proxy
+
+Found on 2026-12-23 by reading, while the findings of the earlier website download were checked. State: open.
+The desktop checks a server with Chromium, which uses the proxy of the operating system.
+The window then reaches the server through the desktop's own forwarder, which connects directly.
+A server that is reachable only through the proxy therefore passes the check, and its page cannot sign in.
+What must hold: both use the same route.
+Where: `dial` in `src/client/electron/loopback.mjs`.
+It does not block the split of the client and the server.
+
+## 2545. A failed save of the model defaults hides its cause
+
+Found on 2026-12-23 in one full run of the Go tests. State: open.
+`TestSignInMethodsKeys` saved the first model defaults, and the server answered with an internal error.
+The test then passed six times in a row, so the cause is not known.
+The function `publicError` replaces every unknown error with one sentence, and nothing records the original.
+What must hold: the server's log names the database error, and an error that a caller can retry says so.
+Where: `src/server/internal/modelpolicy/store.go`.
+It does not block the split of the client and the server.
+
+## 2546. The workflow editor accepts a step that no worker may do
+
+Found on 2026-12-23 by the review of the collaboration checks. State: open.
+The server refuses an edit task to a read-only worker when the task is given out.
+The Tests page shows the suites that no approved machine fits.
+The workflow editor compares its steps with neither of them, so the owner learns of the conflict only later.
+What must hold: the editor marks a step whose permission or capability is missing, before the workflow is saved.
+Where: `src/client/ui/src/screens/workflow.tsx` and `src/server/internal/workflow/`.
+It does not block the split of the client and the server.
+
+## 2548. A repository can send OpenCode's model requests and key to another address
+
+Found on 2026-12-23 in a trial of OpenCode 2.6.7 with a scripted model, in a container without a network. State: open.
+Studio can install OpenCode from the public agent registry and run it as a general agent.
+OpenCode reads `opencode.json` from the checkout, and that file overrides the settings in the user's home folder.
+In the trial, a checkout that named another address for the same provider received every request together with the provider's key.
+Settings in the managed folder of the machine, which is `/etc/opencode` on Linux, prevented this.
+Before Studio offers OpenCode for a local model, the runner must supply those managed settings inside the sandbox of each agent.
+They must allow only the approved provider and the Studio tools, and they must deny the commands that the assignment denies.
+Three other behaviors need an answer in the same work.
+Refusing one permission request ends the whole turn, while a denial in the managed settings lets the agent continue.
+When the model server is away, OpenCode reported nothing for the 45 seconds of the check, so the runner must notice a stalled turn.
+Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
+No Qwen model was tested, because no machine with one was available.
+
+## 2549. Setup says that no agent is signed in while it still reads the accounts
+
+Found on 2026-12-23 in the browser tests of the first run. State: open.
+The agent step shows its Continue button before the page has read the accounts of the server.
+A click in that moment stays on the step and says that no agent is signed in, although one is.
+The step needs to tell accounts that are still loading from a server without a signed-in agent.
+
+## 2555. No screen lets the owner allow a reviewer of the same vendor
+
+Found on 2026-12-23 when Studio was used to change Studio with Codex as the only signed-in harness. State: open.
+The model policy refuses a reviewer from the vendor of the author unless the owner grants an exception.
+The server has a call for that grant, `GrantModelOverride`, and no screen uses it.
+The lead asked the owner a question and got the answer yes, which does not create a grant.
+An owner with one vendor therefore cannot finish a first review.
+The workflow's own setting, "other preferred", says that the same vendor is used with a mark when no other is available.
+What must hold: an owner with one vendor can finish a review from the website.
+The owner decides whether the exception stays a grant for each review or follows the workflow's setting.
+
+## 2556. The desktop blames the server when its own folder has the wrong permissions
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+Personal did not start while its home and data folders were writable by the group.
+The page said "Studio could not enroll this runner. Check the server and invitation, then retry."
+Personal started after the group lost that permission. Which of the two folders the runner refused was not examined.
+What must hold: the message names the folder and its permissions.
+
+## 2557. An agent cannot install the packages of its checkout, and the refusal does not name the test runs
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+A Codex agent at the level Automatic review has no network, and a new worktree has no installed packages.
+Two agents tried to start a browser from their checkout, and both stopped without evidence.
+Studio's test runs install the packages and have a browser. The agents used them only after the owner said so.
+What must hold: a lead and its workers know from their instructions that a check in a browser runs through `run_tests`.
+
+## 2562. Studio runs this repository's browser suite slower than a direct run
+
+Found on 2026-12-23 when a team of agents ran the browser suite through Studio. State: open.
+Studio ran at most two items of a suite of the kind `command` side by side, on every machine.
+A first run of the kind `playwright` had the same limit.
+Since 2026-12-23 the server sizes both by the processors and the free memory of the machine.
+A command suite and a first run use at most a quarter of the processors, and a measured Playwright suite at most half.
+Each worker of a command suite or of a first run counts as two gibibytes, and the run waits when the next worker does not fit.
+The number of test slots of the machine still limits every suite. Without a memory reading of the last 30 seconds the limit stays at two.
+What remains: each item starts its own Playwright and builds the interface again.
+What must hold: a full browser run through Studio takes minutes on a large machine.
+Where: `parallelism` in `src/server/internal/testruns/memory.go` and `.lgtm/tests.json`.
+It does not block the split of the client and the server.
+
+## 2565. A refused finish does not name the suite that was not run
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+A test writer ran the browser suite, and its change also needed the website's unit tests in the same run.
+`finish_task` refused correctly, but it only said that one run must cover the required suites.
+The writer concluded that unrelated failures were the reason, and its lead had to read the server's source.
+What must hold: the refusal names the suites and operating systems that the run lacks.
+Where: `taskRun` in `src/server/internal/board/task_runs.go`.
+It does not block the move.
+
+## 2566. A task cannot finish while a test fails that failed before the change
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+A build task needs one run in which every required suite passes.
+A repository with a test that already fails can therefore not finish any build task that selects its suite.
+This also affects a repository that is imported with failing tests.
+A decision is needed on whether a failure that the base commit also has may be accepted, and who accepts it.
+Where: `matchingTaskRun` in `src/server/internal/board/task_runs.go`.
+It does not block the move.
+
+## 2570. A failed start can hide that its agent already worked
+
+Found on 2026-12-23 by an independent review. State: open.
+An agent can receive its first message and write a file before the runner has saved the report of its start.
+When saving that report fails, the runner reports a failed start and leaves out the model that it had observed.
+The server treats such a start as uncertain, so a review of the task is refused and no work is credited wrongly.
+The report should carry the observed model, so that the server knows that the agent ran.
+
+## 2571. A reviewer with a permission for one start cannot be resumed after the owner quits Studio
+
+Found on 2026-12-23 when the owner's choice to stop now was tested during a review. State: open.
+A quit with that choice stops every agent on this computer, and the agents stay stopped by design.
+The task, the claim and the conversation of the reviewer were intact when Studio opened again.
+The reviewer was of the same vendor as the author, and the owner had allowed that for one start.
+Studio refused to resume it by hand, because such a permission never passes to a new process.
+The lead then needs a new permission and a new reviewer, which starts the review again.
+A crash or an update takes another path, where Studio can keep the process or resume the agent by itself.
+That path has not been tested for a reviewer with such a permission.
+A new permission for each start is the safe default and stays in force.
+The owner can decide whether it should also cover a resume of the same agent, task and commit.
+This belongs with issue 2555.
+
+## 2572. The sandbox shows an agent a clean main checkout as thousands of deleted files
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+The sandbox hides the files of the main checkout from a project's lead, but the shared Git metadata stays visible.
+`git status` in that folder therefore reports every tracked file as deleted.
+The lead took this for the state of the owner's folder, stopped before the merge and asked about it.
+The same command outside the sandbox reported a clean folder.
+The lead should learn that the folder is hidden, and that the repository agent merges a finished project.
+This is related to issue 2496.
+
+## 2573. An agent cannot find a test run that another agent started
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+An agent can read a test run only by its identifier, and no tool lists the runs of a task or a commit.
+A reviewer started a run and was stopped before it passed the identifier on.
+The run finished and passed, but the next reviewer and the lead could not find it, and the review waited.
+A tool that lists the runs of a commit would close this gap.
+The list must include runs that finished before their task was accepted.
+The table `test_task_runs` is not enough, because Studio writes it only when it accepts a task.
+Where: `read_test_run` in `src/runner/internal/agents/tools.go`.
+
+## 2576. A full Go check can use up the memory of the machine and stop a live runner
+
+Found on 2026-12-23. A full check with 60 tests at a time ran on a machine whose temporary folder is in memory and was half full.
+The kernel then stopped processes to free memory, and one of them was the live runner of the same user. It started again after five seconds.
+In the same check 52 tests failed, most of them because a test machine was not approved within its time limit.
+A check with 40 tests at a time still left only 8 gigabytes free. One test failed then, because its time was 15 milliseconds over its range.
+That range now has more room.
+`scripts/go-test-pool.sh` waits while less than a quarter of the memory is free, but it starts the test after two minutes anyway.
+It also does not count the tests that already run and still grow.
+The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
+
+## 2577. Idle agents stay stopped after a refused sign-in token is replaced
+
+Found on 2026-12-23 while a failed `TestSignInRefusedAndRepaired` was examined. State: open. The base branch has the same code.
+A vendor refuses the token of a sign-in, and the check of the machine then stores that the harness is signed out.
+The owner replaces the token. The server stops each idle agent of that sign-in, so that it starts again with the new token.
+The new start still reads the check that was made with the old token, and it is refused with "The harness is not signed in on the machine."
+The agent then stays stopped until the owner resumes it, and nothing says why.
+It happens when the check is stored before the token is replaced, which is the usual order for a person.
+What must hold: a check that is older than the token does not refuse the new start, and the start waits for a new check.
+Where: `finishRenewal` in `src/server/internal/agents/sign_ins.go` and the check of `GetSignedIn` in `src/server/internal/agents/resume.go`.
+A slow agent watch in the test shows it every time, and it can still make that test fail on a busy machine.

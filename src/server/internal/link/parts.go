@@ -173,7 +173,7 @@ type PutSignInHandler func(context.Context, *store.Tx, string, *linkv1.PutSignIn
 // PartHooks run inside the Link write with its context and transaction.
 // An error aborts the write, and a later attempt may call the hook again.
 // Hooks may write part records, record feed changes, and enqueue for the locked machine.
-// Hooks must avoid nested writes, additional machine locks, client waits and external work.
+// Hooks must avoid nested writes, additional machine locks, runner waits and external work.
 type PartHooks struct {
 	CommandSettled map[CommandKind]func(context.Context, *store.Tx, Settlement) error
 	ReportApplied  map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error

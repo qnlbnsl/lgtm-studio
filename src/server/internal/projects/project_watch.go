@@ -101,7 +101,7 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 	var deliverables string
 	var lead leadSettingsRow
 	var settings settingsRow
-	if err := row.Scan(append([]any{&project.Id, &project.RepositoryId, &project.FolderId, &project.ClientId,
+	if err := row.Scan(append([]any{&project.Id, &project.RepositoryId, &project.FolderId, &project.RunnerId,
 		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch, &project.Code,
 		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId,
 		&project.ReadOnlyFolders, &project.RemovedMachineName, &project.RemovedRepositoryName,

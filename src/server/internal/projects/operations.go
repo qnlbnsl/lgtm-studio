@@ -17,8 +17,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -51,7 +51,7 @@ func (s *Service) InspectFolder(ctx context.Context, req *connect.Request[webv1.
 	var response webv1.InspectFolderResponse
 	if err := s.runFolderOperation(ctx, req.Header(), folderRequest{
 		kind: "inspect", procedure: lgtmv1connect.ProjectServiceInspectFolderProcedure,
-		machineID: req.Msg.GetClientId(), typedPath: req.Msg.GetPath(),
+		machineID: req.Msg.GetRunnerId(), typedPath: req.Msg.GetPath(),
 	}, &response); err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (s *Service) AddRepository(ctx context.Context, req *connect.Request[webv1.
 	var response webv1.AddRepositoryResponse
 	if err := s.runFolderOperation(ctx, req.Header(), folderRequest{
 		kind: "add", procedure: lgtmv1connect.ProjectServiceAddRepositoryProcedure,
-		machineID: req.Msg.GetClientId(), typedPath: req.Msg.GetPath(), targetID: req.Msg.RepositoryId,
+		machineID: req.Msg.GetRunnerId(), typedPath: req.Msg.GetPath(), targetID: req.Msg.RepositoryId,
 	}, &response); err != nil {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 
 func validTypedFolderPath(value string) bool {
 	return len(value) <= maxTypedPathBytes && utf8.ValidString(value) && strings.IndexByte(value, 0) < 0 &&
-		(clientpath.Absolute(value) || value == "~" || strings.HasPrefix(value, "~/"))
+		(runnerpath.Absolute(value) || value == "~" || strings.HasPrefix(value, "~/"))
 }
 
 func (r folderRequest) receipt(key string) store.Request {
@@ -271,7 +271,7 @@ func (s *Service) waitFolderOperation(ctx context.Context, id string) (folderRes
 // repository" by mistake then stays no longer than the operation needs it (issue 1677). The
 // operation's row never holds the typed path, the request's receipt keeps only a digest of it, a
 // settled command keeps no payload, and no log or watch carries it. A command that is sent again
-// after a reconnect names no path, and the client refuses it, which no open operation awaits.
+// after a reconnect names no path, and the runner refuses it, which no open operation awaits.
 func forgetTypedPath(ctx context.Context, tx *store.Tx, machineID, commandID string) error {
 	var payload []byte
 	err := tx.QueryRow(ctx, `

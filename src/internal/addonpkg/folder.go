@@ -61,7 +61,7 @@ func open(ctx context.Context, folder string, create bool) (*os.Root, error) {
 }
 
 // Walk in small batches. fs.WalkDir would read a whole untrusted folder before
-// enforcing the entry budget. Only addon.json is needed by the client.
+// enforcing the entry budget. Only addon.json is needed by the runner.
 func LoadFolderBytes(ctx context.Context, folder string) ([]byte, error) {
 	r, err := open(ctx, folder, false)
 	if err != nil {

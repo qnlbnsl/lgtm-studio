@@ -89,7 +89,7 @@ cleanup() {
     for network in edge app data vault; do
         docker network rm "${name}_$network" >/dev/null 2>&1 || :
     done
-    docker image rm "lgtm-server:$name" "lgtm-web:$name" >/dev/null 2>&1 || :
+    docker image rm "lgtm-server:$name" "lgtm-runner-artifacts:$name" "lgtm-web:$name" "lgtm-editor:$name" "lgtm-review-browser:$name" >/dev/null 2>&1 || :
     for image in "${old_images[@]}"; do
         docker image rm "$image" >/dev/null 2>&1 || :
     done
@@ -191,7 +191,7 @@ chmod 0700 "$fixture/restart-server" || exit 1
         LGTM_S5_ORIGIN=$origin LGTM_S5_OWNERSHIP_RECORD=$fixture/objects \
             LGTM_S5_RESTART=$fixture/restart-server LGTM_WEB_PASSWORD=$password \
             LGTM_S5_CANDIDATE_COMMIT=$commit GOPROXY=off GOFLAGS=-mod=readonly \
-            go test -v -count=1 -timeout 15m -run '^TestSprintFiveDeployed$/^Lead$' ./src/linktest
+            go test -v -count=1 -timeout 15m -run '^TestSprintFiveDeployed$/^Lead$' ./src/server/integration/link
 ) || fail 'The link test could not create the records.'
 records=$(api records) || fail 'The records could not be read.'
 jq -e '[.machines, .repositories, .projects, .agents] | all(length > 0)' <<<"$records" >/dev/null ||
@@ -200,7 +200,7 @@ printf 'records: %s\n' "$records"
 
 step 'update with rebuilt images'
 read -r -a old_images <<<"$(image_ids)"
-for file in server.Dockerfile website.Dockerfile; do
+for file in server.Dockerfile web.Dockerfile; do
     printf '\nLABEL dev.lgtmstudio.move-proof="%s"\n' "$name" >>"$copy/deploy/$file" || exit 1
 done
 bash "$copy/deploy/stack-service.sh" update || fail 'The update failed.'

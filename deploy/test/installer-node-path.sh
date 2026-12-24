@@ -9,7 +9,7 @@ printf '#!/bin/sh\nexit 0\n' >"$scratch/version/bin/node"
 chmod 700 -- "$scratch/version/bin/node"
 
 # Source the functions without running the installer or using the machine's service managers.
-source <(sed '$d' "$deploy/install-client.sh")
+source <(sed '$d' "$deploy/install-runner.sh")
 caller_dir=$scratch
 for candidate in version/bin "$scratch/version/bin"; do
     found=$(PATH="$scratch/bin:$candidate" NVM_BIN='' service_path)

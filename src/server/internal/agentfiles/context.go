@@ -50,7 +50,7 @@ func resolveContext(scopes []*v1.ScopedModelOverrides, harness, model, canonical
 
 // Apply the launch-specific target after composing the owner's files. Preserve
 // the base composition fingerprint used by Restart changed agents. The file
-// hash sent to the client always covers the exact bytes that it receives.
+// hash sent to the runner always covers the exact bytes that it receives.
 func (p recordedPlan) Apply(start *linkv1.StartAgent, instructions roles.Instructions) (roles.Instructions, error) {
 	if p.managed {
 		target := resolveContext(p.scopes, p.harness, start.GetModelId(), start.GetLaunchPolicy().GetCanonicalModel())

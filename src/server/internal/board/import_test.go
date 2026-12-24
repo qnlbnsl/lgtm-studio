@@ -56,14 +56,14 @@ UPDATE projects SET import_request_id='import',import_deliverables='["Record des
 		if err != nil {
 			return err
 		}
-		if _, err := prepareImportAssignments(ctx, tx, p, stage); err != nil {
+		if _, err := f.board.prepareImportAssignments(ctx, tx, p, stage); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE sprints SET name='Catalog artwork' WHERE project_id='p1';
 UPDATE end_result_statements SET text='Include the revised artwork and tokens.' WHERE project_id='p1'`); err != nil {
 			return err
 		}
-		summary, err := prepareImportAssignments(ctx, tx, p, stage)
+		summary, err := f.board.prepareImportAssignments(ctx, tx, p, stage)
 		if err != nil {
 			return err
 		}

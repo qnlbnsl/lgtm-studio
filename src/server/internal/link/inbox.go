@@ -19,9 +19,9 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -553,7 +553,7 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
 			len(run.GetWorkflowSha256()) != 64 || !actionCommit.MatchString(run.GetWorkflowSha256()) ||
-			path.IsAbs(run.GetFile()) || clientpath.Windows(run.GetCheckoutPath()) && !validWindowsRepositoryFile(run.GetFile()) ||
+			path.IsAbs(run.GetFile()) || runnerpath.Windows(run.GetCheckoutPath()) && !validWindowsRepositoryFile(run.GetFile()) ||
 			!validReportText(run.GetBranch(), actionNameLimit) ||
 			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
 			(run.GetFolderId() != "" && !runUUID.MatchString(run.GetFolderId())) || !validRunRepository(run.GetRepository()) {
@@ -673,10 +673,10 @@ func validAgentEnded(report *linkv1.AgentEnded) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
-		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
-		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
@@ -893,7 +893,7 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 		return false
 	}
 	resolved := facts.GetResolvedPath()
-	return clientpath.Absolute(resolved) && validReportText(resolved, 8192) && facts.GetName() == clientpath.Base(resolved) &&
+	return runnerpath.Absolute(resolved) && validReportText(resolved, 8192) && facts.GetName() == runnerpath.Base(resolved) &&
 		facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch(), commandEventLimit) &&
 		validOptionalReportText(facts.CheckedOutBranch, commandEventLimit) &&
 		validOptionalReportText(facts.FirstCommit, commandEventLimit) &&
@@ -911,7 +911,7 @@ func validRequiredReportText(text string, limit int) bool {
 
 func validFacts(facts *linkv1.Facts) bool {
 	return facts.GetCores() >= 1 && validReportText(facts.GetOs(), 64) && validOptionalReportText(facts.Arch, 32) &&
-		validReportText(facts.GetClientVersion(), 64) && validReportText(facts.GetWorkspace(), 256) &&
+		validReportText(facts.GetRunnerVersion(), 64) && validReportText(facts.GetWorkspace(), 256) &&
 		(facts.Isolation == nil || validIsolation(facts.Isolation))
 }
 
@@ -998,7 +998,7 @@ func validDescribedAccount(harness string, description *linkv1.HarnessDescriptio
 		reading.GetAccountId() == *description.AccountId && reading.GetComplete() && ValidAccountUsage(reading))
 }
 
-// ValidAccountUsage checks the bounds of a reading of an account's limits: a harness that a client
+// ValidAccountUsage checks the bounds of a reading of an account's limits: a harness that a runner
 // starts, an opaque account identifier, at most 16 distinct windows with allowlist-shaped keys,
 // basis points from 0 through 10,000, and valid times.
 func ValidAccountUsage(reading *linkv1.AccountUsageObserved) bool {
@@ -1149,7 +1149,7 @@ func validRequestFiles(files *linkv1.RequestFiles) bool {
 		return false
 	}
 	for _, resolved := range files.Paths {
-		if !validReportText(resolved, requestPathLimit) || !clientpath.CleanAbsolute(resolved) {
+		if !validReportText(resolved, requestPathLimit) || !runnerpath.CleanAbsolute(resolved) {
 			return false
 		}
 	}

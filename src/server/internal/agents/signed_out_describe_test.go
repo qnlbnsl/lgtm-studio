@@ -11,7 +11,7 @@ import (
 )
 
 // TestSignedOutDescribesAgain checks issue 1724: a description that says signed in is a claim.
-// When the harness refuses a goal with its authentication error, the client ends the start, or a
+// When the harness refuses a goal with its authentication error, the runner ends the start, or a
 // later turn, as signed out, and the server asks that machine to describe the harness again, so
 // that the next description replaces the stale one.
 func TestSignedOutDescribesAgain(t *testing.T) {

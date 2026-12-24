@@ -110,7 +110,7 @@ SELECT letters, tracked FROM repositories WHERE NOT removed ORDER BY letters LIM
 }
 
 // RestorePortableSetup updates only the two portable fields under the settings
-// lock. No repository, sign-in, client or command is created by this operation.
+// lock. No repository, sign-in, runner or command is created by this operation.
 func (s *Service) RestorePortableSetup(ctx context.Context, req *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error) {
 	change := req.Msg
 	if change.BaseRevision == 0 || len(change.ProtoReflect().GetUnknown()) != 0 ||

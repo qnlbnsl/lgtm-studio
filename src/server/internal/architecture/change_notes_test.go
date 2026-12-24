@@ -16,7 +16,7 @@ import (
 // The notes of changed cards hold no job, no import and no coverage. These tests run the describing
 // step with the fake engine, whose files in fakeEngine.changed changed through one task.
 
-// notes calls architecture_describe with notes only, as the agent on the checkout's client.
+// notes calls architecture_describe with notes only, as the agent on the checkout's runner.
 func (f *fixture) notes(agentID string, notes ...*linkv1.ArchitectureChangeNote) *linkv1.ArchitectureToolResult {
 	f.t.Helper()
 	return f.tool(agentID, f.machine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Describe{

@@ -50,13 +50,6 @@ export declare type GetServerResponse = Message<"lgtm.v1.GetServerResponse"> & {
   contract: number;
 
   /**
-   * True for a server that holds sample data only.
-   *
-   * @generated from field: bool sample = 4;
-   */
-  sample: boolean;
-
-  /**
    * True when the caller has a session.
    *
    * @generated from field: bool signed_in = 5;
@@ -65,11 +58,9 @@ export declare type GetServerResponse = Message<"lgtm.v1.GetServerResponse"> & {
 
   /**
    * Each entry is a case-sensitive, fully qualified Protocol Buffers service name without
-   * a slash or method suffix. A real server that advertises lgtm.v1.ProjectService enables
-   * repository mode. The website enables real-agent mode only when a non-sample reply lists
-   * lgtm.v1.ProjectService and lgtm.v1.AgentService. An empty or omitted list advertises no
-   * opt-in service. The website ignores unknown entries. A reply with sample=true still
-   * selects sample mode.
+   * a slash or method suffix, such as lgtm.v1.ProjectService. The interface offers what the
+   * listed services answer. An empty or omitted list advertises no opt-in service. The
+   * interface ignores unknown entries.
    *
    * @generated from field: repeated string services = 6;
    */

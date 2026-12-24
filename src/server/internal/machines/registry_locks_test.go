@@ -159,10 +159,10 @@ func TestRevokeHoldsTheTokenRowLock(t *testing.T) {
 
 	release, first := holdWrite(t, e.s, func(ctx context.Context, tx *store.Tx) error {
 		// This is what a redemption does: lock the row, then bind the token.
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM client_join_tokens WHERE id = $1 FOR UPDATE`, tok.ID); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, tok.ID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE client_join_tokens SET used_at = clock_timestamp(), used_key = $2, used_by = $3 WHERE id = $1`,
+		_, err := tx.Exec(ctx, `UPDATE runner_join_tokens SET used_at = clock_timestamp(), used_key = $2, used_by = $3 WHERE id = $1`,
 			tok.ID, keyOf(0x31), user)
 		return err
 	})

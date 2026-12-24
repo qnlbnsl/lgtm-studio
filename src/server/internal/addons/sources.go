@@ -3,93 +3,120 @@ package addons
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/Masterminds/semver/v3"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/addonpkg"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons/packages"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func (s *Service) Run(ctx context.Context) {
-	tick := time.NewTicker(24 * time.Hour)
-	defer tick.Stop()
-	for {
-		s.collect(ctx)
-		_ = s.refresh(ctx, false)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
+var (
+	revisionID = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	digestID   = regexp.MustCompile(`^[a-f0-9]{64}$`)
+)
+
+// Run removes the keys that no add-on uses any more.
+func (s *Service) Run(ctx context.Context) { s.collect(ctx) }
+
+// received checks a package that the desktop downloaded. It never fetches anything itself.
+func received(p *web.AddonPackage) (*web.Manifest, error) {
+	if _, _, err := addonpkg.Repository(p.GetGitLink()); err != nil || !revisionID.MatchString(p.Commit) || !digestID.MatchString(p.Sha256) {
+		return nil, bad("Choose a public HTTPS repository on github.com or gitlab.com.")
+	}
+	m, err := addonpkg.Parse(p.Manifest)
+	if err != nil || !addonpkg.PublicID(m.Id) {
+		return nil, bad("The repository must contain a valid widget or dashboard manifest.")
+	}
+	return m, nil
+}
+
+// missingPackage reports whether the desktop still has to download the pinned revision.
+// A package that carries the pin with another manifest is refused.
+func missingPackage(src source, m *web.Manifest, packages []*web.AddonPackage) (bool, error) {
+	for _, p := range packages {
+		if p.GetGitLink() != src.Path || p.Commit != src.Commit || p.Sha256 != src.Digest {
+			continue
 		}
+		got, err := received(p)
+		if err != nil || !proto.Equal(got, m) || !addonpkg.Equivalent(src.Raw, p.Manifest) {
+			return false, refused("The downloaded package does not match the reviewed one.")
+		}
+		return false, nil
 	}
+	return true, nil
 }
 
-func verifyRelease(ctx context.Context, src source, m *web.Manifest) error {
-	checked, err := packages.LoadEntry(ctx, packages.Entry{Manifest: m, ManifestJSON: src.Raw, Source: src.Path, Commit: src.Commit, SHA256: src.Digest, Tag: src.Tag, Published: src.Published})
-	if err != nil || !proto.Equal(checked, m) {
-		return refused("Studio could not verify the pinned package and its manifest. Check the release and try again.")
+// ReportAddonCatalog takes the public list and the newer Git packages that the desktop read.
+func (s *Service) ReportAddonCatalog(ctx context.Context, r *connect.Request[web.ReportAddonCatalogRequest]) (*connect.Response[web.ReportAddonCatalogResponse], error) {
+	var index *addonpkg.Index
+	switch r.Msg.State {
+	case "missing", "off":
+	case "current":
+		var err error
+		if index, err = addonpkg.ParseIndex(r.Msg.List); err != nil {
+			return nil, bad("The add-on list is not valid.")
+		}
+	default:
+		return nil, bad("Choose current, missing or off for the add-on list.")
 	}
-	return nil
-}
-
-func (s *Service) refresh(ctx context.Context, manual bool) error {
-	if !s.refreshing.CompareAndSwap(false, true) {
-		return refused("Studio is already checking for updates.")
-	}
-	defer s.refreshing.Store(false)
-	url := strings.TrimSpace(s.indexURL)
-	if url == "" {
-		url = packages.DefaultIndex
-	}
-	var index *packages.Index
-	var fetchErr error
-	if url != "off" {
-		index, fetchErr = packages.FetchIndex(ctx, url)
+	manifests := make([]*web.Manifest, len(r.Msg.Packages))
+	for i, p := range r.Msg.Packages {
+		m, err := received(p)
+		if err != nil {
+			return nil, err
+		}
+		manifests[i] = m
 	}
 	err := s.change(ctx, func(d *state) error {
-		if fetchErr != nil {
+		if r.Msg.State == "missing" {
 			if d.catalog.Index.ReadAt != nil {
 				d.catalog.Index.State = "stale"
-			} else {
-				d.catalog.Index.State = "missing"
 			}
-			return nil
-		}
-		return d.applyIndex(index)
-	})
-	if err != nil {
-		return err
-	}
-	if manual {
-		d, err := s.snapshot(ctx)
-		if err != nil {
+		} else if err := d.applyIndex(index); err != nil {
 			return err
 		}
-		for _, a := range d.catalog.Addons {
-			src := d.Sources[a.Id]
-			if src.Origin != "git" || a.Installed == nil {
+		for i, p := range r.Msg.Packages {
+			m := manifests[i]
+			a, src := d.find(m.Id), d.Sources[m.Id]
+			if a.GetInstalled() == nil || src.Origin != "git" || src.Path != p.GitLink {
 				continue
 			}
-			m, err := packages.LoadGit(ctx, src.Path, "", "")
-			if err != nil || m.Id != a.Id {
-				return refused("Studio could not check a Git add-on. Its installed version is unchanged.")
+			known, err := knownCommit(a, src, p.Commit)
+			if err != nil {
+				return err
 			}
-			if newer(m.Version, a.Manifest.Version) {
-				if err := s.offer(ctx, src, a.Manifest, m); err != nil {
-					return err
-				}
+			if known != nil && !proto.Equal(known, m) {
+				return refused("The downloaded package does not match the known one.")
 			}
+			if known != nil || !newer(m.Version, a.Manifest.Version) {
+				continue
+			}
+			src.Commit, src.Digest = p.Commit, p.Sha256
+			if err := stageOffer(a, &src, m); err != nil {
+				return err
+			}
+			d.Sources[m.Id] = src
 		}
+		return nil
+	})
+	return connect.NewResponse(&web.ReportAddonCatalogResponse{}), err
+}
+
+// knownCommit returns the manifest of a commit that is installed or offered, or nil for another
+// commit. A commit names its content, so its manifest never changes.
+func knownCommit(a *web.Addon, src source, commit string) (*web.Manifest, error) {
+	if commit == a.Installed.GetRevision() {
+		return a.Manifest, nil
 	}
-	if fetchErr != nil {
-		return refused("Studio could not refresh the index. Installed add-ons are still available.")
+	if a.Offer == nil || commit != src.Commit {
+		return nil, nil
 	}
-	return nil
+	m := &web.Manifest{}
+	return m, proto.Unmarshal(src.Pending, m)
 }
 
 func newer(next, prev string) bool {
@@ -97,7 +124,7 @@ func newer(next, prev string) bool {
 	w, f := semver.StrictNewVersion(prev)
 	return e == nil && f == nil && v.GreaterThan(w)
 }
-func (d *state) applyIndex(index *packages.Index) error {
+func (d *state) applyIndex(index *addonpkg.Index) error {
 	// Never let an older or republished snapshot silently clear a stored block.
 	if index != nil {
 		raw, err := json.Marshal(index)
@@ -182,10 +209,6 @@ func (d *state) applyIndex(index *packages.Index) error {
 	}
 	return nil
 }
-func (s *Service) CheckForAddonUpdates(ctx context.Context, _ *connect.Request[web.CheckForAddonUpdatesRequest]) (*connect.Response[web.CheckForAddonUpdatesResponse], error) {
-	return connect.NewResponse(&web.CheckForAddonUpdatesResponse{}), s.refresh(ctx, true)
-}
-
 func stageOffer(a *web.Addon, src *source, m *web.Manifest) error {
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 	if err != nil {
@@ -193,6 +216,9 @@ func stageOffer(a *web.Addon, src *source, m *web.Manifest) error {
 	}
 	src.Pending = data
 	a.Offer = &web.AddonOffer{Version: m.Version, AsksForMore: moreAccess(&web.Staged{}, m, a.Manifest)}
+	if src.Commit != "" {
+		a.Offer.Revision = proto.String(src.Commit)
+	}
 	return nil
 }
 func (s *Service) offer(ctx context.Context, src source, previous, m *web.Manifest) error {
@@ -254,14 +280,13 @@ func (s *Service) AddAddonFromSource(ctx context.Context, r *connect.Request[web
 	src := source{Origin: "folder", Machine: r.Msg.GetMachineId(), Path: r.Msg.GetFolder()}
 	var m *web.Manifest
 	var err error
-	if link := strings.TrimSpace(r.Msg.GetGitLink()); link != "" {
+	if p := r.Msg.Package; p != nil {
 		if src.Machine != "" || src.Path != "" {
 			return nil, bad("Choose one source.")
 		}
-		src = source{Origin: "git", Path: link}
-		m, err = packages.LoadGit(ctx, link, "", "")
-		if err != nil {
-			return nil, bad("Studio could not load a valid widget or dashboard from this public repository.")
+		src = source{Origin: "git", Path: p.GitLink, Commit: p.Commit, Digest: p.Sha256}
+		if m, err = received(p); err != nil {
+			return nil, err
 		}
 	} else {
 		m, err = s.folder(ctx, src, "", "")
@@ -305,6 +330,6 @@ func (s *Service) RefreshFolderAddon(ctx context.Context, r *connect.Request[web
 	if err = s.offer(ctx, src, a.Manifest, m); err != nil {
 		return nil, err
 	}
-	p, err := s.activate(ctx, a.Id, "update", "")
+	p, _, err := s.activate(ctx, a.Id, "update", "", nil)
 	return connect.NewResponse(&web.RefreshFolderAddonResponse{Staged: p}), err
 }

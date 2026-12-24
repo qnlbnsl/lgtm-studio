@@ -160,9 +160,9 @@ func TestWatchingAndUnrelatedCallsStartNoAnalysis(t *testing.T) {
 	}
 }
 
-// A client that no longer holds the files of the graph, such as after an update, cannot count what differs. The state
+// A runner that no longer holds the files of the graph, such as after an update, cannot count what differs. The state
 // says that the checkout moved on, and that nothing was counted, so the page names no count of zero.
-func TestWatchMarksAStaleCheckoutWhoseFilesTheClientCouldNotCount(t *testing.T) {
+func TestWatchMarksAStaleCheckoutWhoseFilesTheRunnerCouldNotCount(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, func(l *Limits) { l.ProbeTTL = time.Millisecond })
 	first := f.startJob(true, false)
@@ -187,7 +187,7 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 	f.planning(first.GetId())
 	f.submit("agent-1", goodPlan())
 	firstJob := f.ended(first.GetId())
-	// The checkout moved on since the scan. The client says so when it is asked.
+	// The checkout moved on since the scan. The runner says so when it is asked.
 	f.hub.set(func(h *fakeHub) {
 		h.probeReply = &linkv1.ArchitectureProbeReply{
 			Revision: "rev2", Fingerprint: "fp-rev2", Files: 5, Compared: true, ChangedFiles: 2, ChangedPaths: []string{"web/app.ts", "web/cart.ts"},
@@ -197,7 +197,7 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 	site := f.serve()
 	next := site.watch(t, f.repo)
 
-	// The first reply does not wait for the client. It shows the saved graph as it was last known.
+	// The first reply does not wait for the runner. It shows the saved graph as it was last known.
 	state := next("the saved graph", func(*lgtmv1.ArchitectureState) bool { return true })
 	if state.GetGraph().GetId() != firstJob.graphID || state.GetFreshness().GetStale() || state.GetJob().GetState() != jobSucceeded ||
 		state.GetChatId() != "chat-1" {
@@ -205,7 +205,7 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 	}
 	state = next("the comparison with the checkout", func(s *lgtmv1.ArchitectureState) bool { return s.GetFreshness().GetStale() })
 	if fresh := state.GetFreshness(); !fresh.GetChecked() || fresh.GetRevision() != "rev2" || !fresh.GetCompared() || fresh.GetChangedFiles() != 2 ||
-		len(fresh.GetPaths()) != 2 || !fresh.GetClientOnline() || fresh.GetCheckedAt() == nil {
+		len(fresh.GetPaths()) != 2 || !fresh.GetRunnerOnline() || fresh.GetCheckedAt() == nil {
 		t.Fatalf("The state does not say what changed in the checkout: %v", fresh)
 	}
 	if f.hub.count("probe") != 1 || f.hub.probes[0].GetFingerprint() != "fp-rev1" {
@@ -230,7 +230,7 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 		t.Fatalf("The state after the refresh does not show the new graph: %v", state)
 	}
 
-	// A correction, an answer and the client's connection each reach the page.
+	// A correction, an answer and the runner's connection each reach the page.
 	if _, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{RepositoryId: f.repo,
 		Correction: &lgtmv1.ArchitectureCorrection{Kind: lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_NOTE, ItemId: "web/cart.ts", Text: "New."}})); err != nil {
 		t.Fatal(err)
@@ -242,22 +242,22 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 		t.Fatalf("The state does not show the answer: %v", state.GetAnswers())
 	}
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
-	state = next("the offline client", func(s *lgtmv1.ArchitectureState) bool { return !s.GetFreshness().GetClientOnline() })
+	state = next("the offline runner", func(s *lgtmv1.ArchitectureState) bool { return !s.GetFreshness().GetRunnerOnline() })
 	if state.GetFreshness().GetChecked() || state.GetGraph().GetRevision() != "rev2" {
-		t.Fatalf("The state of an offline client does not keep the graph: %v", state)
+		t.Fatalf("The state of an offline runner does not keep the graph: %v", state)
 	}
 	probes := f.hub.count("probe")
 	f.hub.set(func(h *fakeHub) {
 		h.offline[f.machine] = false
 		h.probeReply = &linkv1.ArchitectureProbeReply{Revision: "rev2", Fingerprint: "fp-rev2", Files: 5, Compared: true}
 	})
-	state = next("the client that came back", func(s *lgtmv1.ArchitectureState) bool {
-		return s.GetFreshness().GetClientOnline() && s.GetFreshness().GetChecked()
+	state = next("the runner that came back", func(s *lgtmv1.ArchitectureState) bool {
+		return s.GetFreshness().GetRunnerOnline() && s.GetFreshness().GetChecked()
 	})
 	if state.GetFreshness().GetStale() {
 		t.Fatalf("A checkout that matches its graph is shown as stale: %v", state.GetFreshness())
 	}
-	f.until("the client is asked once", func() bool { return f.hub.count("probe") == probes+1 })
+	f.until("the runner is asked once", func() bool { return f.hub.count("probe") == probes+1 })
 	// The watch of another repository heard nothing of all this.
 	if other := f.state(f.other); other.GetGraph() != nil || other.GetJob() != nil {
 		t.Fatalf("Another repository changed: %v", other)
@@ -311,7 +311,7 @@ func TestExportStreamsTheFileInParts(t *testing.T) {
 		t.Fatalf("An export of an unknown graph was not refused: %v", err)
 	}
 	if f.hub.count("probe") != 0 {
-		t.Fatalf("An export called the client.")
+		t.Fatalf("An export called the runner.")
 	}
 }
 

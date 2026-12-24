@@ -34,7 +34,7 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 	if existing {
 		return "", projectError(connect.CodeFailedPrecondition, errImportProjectLive.Error())
 	}
-	msg := &web.CreateProjectRequest{RepositoryId: repo, ClientId: machine, Kind: web.ProjectKind_PROJECT_KIND_IMPORT,
+	msg := &web.CreateProjectRequest{RepositoryId: repo, RunnerId: machine, Kind: web.ProjectKind_PROJECT_KIND_IMPORT,
 		MergeTarget: proto.String(branch), RunMode: web.RunMode_RUN_MODE_ACP.Enum(), Goal: "The import covers the repository at commit " + head + "."}
 	if choice != nil {
 		if !projectHarness(choice.Harness) || !validOptionalProjectText(choice.ModelId, maxProjectChoiceBytes) || !validOptionalProjectText(choice.EffortId, maxProjectChoiceBytes) ||

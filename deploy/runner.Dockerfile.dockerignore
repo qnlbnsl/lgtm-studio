@@ -1,0 +1,37 @@
+# The build context of deploy/runner.Dockerfile is an allow-list. The first line leaves out
+# everything, so the state folder and the settings file never reach the build.
+*
+!go.mod
+!go.sum
+!src/internal/platform/**
+!src/internal/addonpkg/**
+!src/contracts/schemas/**
+!third_party/lgtm-studio-plugins/**
+!src/contracts/gen/go/**
+!src/contracts/registryhome/**
+!src/contracts/sessionbackup/**
+!src/contracts/runnerupdate/**
+!src/contracts/agentcapacity/**
+!src/contracts/commandrole/**
+!src/contracts/browsercommand/**
+!src/contracts/managedfiles/**
+!src/contracts/importdestination/**
+!src/contracts/importpaths/**
+!src/contracts/linkrevision/**
+!src/contracts/webaddress/**
+!src/runner/**
+!src/internal/screening/**
+!src/internal/debuglog/**
+!deploy/install-runner.sh
+!deploy/lgtm-runner.service
+!deploy/dev.lgtmstudio.runner.plist
+!deploy/act.sha256
+**/*_test.go
+!third_party/acp_registry/**
+!tools/ui-capture/embed.go
+!tools/ui-capture/studio.mjs
+!tools/ui-capture/lib/capture.js
+!tools/ui-capture/lib/compare-all.mjs
+!tools/ui-capture/lib/compare-local.mjs
+!tools/ui-capture/lib/png.mjs
+!tools/ui-capture/lib/regions.mjs

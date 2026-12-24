@@ -114,14 +114,14 @@ func TestSprintFiveLinkReportShape(t *testing.T) {
 				}
 			case ReportAgentStartFailed:
 				// Revision 4 adds session missing, instructions missing and worktree refused to a start failure.
-				// Stage 1 adds machine restarted (15) and account changed (17); client updated (16) names only an end.
+				// Stage 1 adds machine restarted (15) and account changed (17); runner updated (16) names only an end.
 				// Stage 2, part 12, adds isolation unavailable (18) and the memory limit (19).
 				// Governed starts add definitive quota and account refusals (21 and 22).
 				shape.enum(t, "reason", 23, 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22)
 				shape.text(t, "first_commit", 128, true)
 			case ReportAgentEnded:
 				// Revision 4 lets an end name adapter missing and folder changed (issue 1815).
-				// Stage 1 adds machine restarted (15) and client updated (16); account changed (17) names only a start failure.
+				// Stage 1 adds machine restarted (15) and runner updated (16); account changed (17) names only a start failure.
 				// Stage 2, part 12, adds the memory limit (19); isolation unavailable (18) names only a start failure.
 				shape.enum(t, "reason", 23, 1, 2, 6, 7, 8, 9, 10, 11, 15, 16, 19, 20)
 				shape.text(t, "first_commit", 128, true)

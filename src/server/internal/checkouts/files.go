@@ -42,7 +42,7 @@ func (s *fileService) ListCheckouts(ctx context.Context, req *connect.Request[lg
 	res := &lgtmv1.ListCheckoutsResponse{}
 	for _, c := range list {
 		out := &lgtmv1.Checkout{
-			Ref: c.ref, Label: c.label, Kind: c.kind, ClientId: c.machineID, ClientName: names[c.machineID],
+			Ref: c.ref, Label: c.label, Kind: c.kind, RunnerId: c.machineID, RunnerName: names[c.machineID],
 			ReadOnly: c.readOnly(), Online: s.machines.Online(c.machineID), ProjectId: c.projectID,
 		}
 		if c.branch != "" {

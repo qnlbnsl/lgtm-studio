@@ -28,14 +28,14 @@ const (
 	contractStreamWatches = 512
 )
 
-// lingeringClientsProbe holds each WatchClients call open, and after its end it lingers a moment
+// lingeringRunnersProbe holds each WatchRunners call open, and after its end it lingers a moment
 // before it returns, as a watch that finishes a read does.
-type lingeringClientsProbe struct {
-	webrpc.UnimplementedClientServiceHandler
+type lingeringRunnersProbe struct {
+	webrpc.UnimplementedRunnerServiceHandler
 	open atomic.Int32
 }
 
-func (p *lingeringClientsProbe) WatchClients(ctx context.Context, _ *connect.Request[webv1.WatchClientsRequest], _ *connect.ServerStream[webv1.WatchClientsResponse]) error {
+func (p *lingeringRunnersProbe) WatchRunners(ctx context.Context, _ *connect.Request[webv1.WatchRunnersRequest], _ *connect.ServerStream[webv1.WatchRunnersResponse]) error {
 	p.open.Add(1)
 	defer p.open.Add(-1)
 	<-ctx.Done()
@@ -145,7 +145,7 @@ func ended(t *testing.T, stream *connect.ServerStreamForClient[webv1.OpenStreams
 // only after the watches that it carries have returned, so the server's join covers them.
 func TestSharedStreamEndsWithTheServer(t *testing.T) {
 	t.Parallel()
-	clients := &lingeringClientsProbe{}
+	clients := &lingeringRunnersProbe{}
 	shutdown, stop := context.WithCancel(t.Context())
 	defer stop()
 	openAtReturn := atomic.Int32{}
@@ -166,7 +166,7 @@ func TestSharedStreamEndsWithTheServer(t *testing.T) {
 	}
 	const watches = 3
 	for watch := uint32(1); watch <= watches; watch++ {
-		if err := b.start(id, watch, webrpc.ClientServiceWatchClientsProcedure, &webv1.WatchClientsRequest{}); err != nil {
+		if err := b.start(id, watch, webrpc.RunnerServiceWatchRunnersProcedure, &webv1.WatchRunnersRequest{}); err != nil {
 			t.Fatalf("StartStream of watch %d failed: %v", watch, err)
 		}
 	}

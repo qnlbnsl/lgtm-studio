@@ -19,7 +19,7 @@ import (
 func requireFixture(t *testing.T, server *servertest.Server) string {
 	t.Helper()
 	if server == nil || server.HTTPClient == nil || server.HTTPClient.Jar == nil {
-		t.Fatal("The fixture did not provide an HTTP client with a cookie jar.")
+		t.Fatal("The fixture did not provide an HTTP runner with a cookie jar.")
 	}
 	address, err := url.Parse(server.URL)
 	if err != nil || address.Scheme != "http" || address.Port() == "" {
@@ -38,7 +38,7 @@ func requireGetServer(t *testing.T, service lgtmv1connect.SessionServiceClient, 
 	defer cancel()
 	res, err := service.GetServer(ctx, connect.NewRequest(&webv1.GetServerRequest{}))
 	if err != nil || res.Msg.GetSignedIn() != signedIn {
-		t.Fatalf("The generated client did not report a signed-in state of %t.", signedIn)
+		t.Fatalf("The generated runner did not report a signed-in state of %t.", signedIn)
 	}
 }
 
@@ -48,7 +48,7 @@ func signInFixture(t *testing.T, service lgtmv1connect.SessionServiceClient, pas
 	defer cancel()
 	res, err := service.SignIn(ctx, connect.NewRequest(&webv1.SignInRequest{Password: password}))
 	if err != nil || res.Msg.GetResult() != webv1.SignInResult_SIGN_IN_RESULT_SIGNED_IN {
-		t.Fatal("The generated client could not sign in to the fixture.")
+		t.Fatal("The generated runner could not sign in to the fixture.")
 	}
 	requireGetServer(t, service, true)
 }
@@ -83,9 +83,9 @@ func TestStartAndRestartServer(t *testing.T) {
 	originalURL := first.URL
 	originalKey := bytes.Clone(first.SigningPublicKey)
 	requireHTTP2(t, first)
-	firstClient := lgtmv1connect.NewSessionServiceClient(first.HTTPClient, first.URL)
-	requireGetServer(t, firstClient, false)
-	signInFixture(t, firstClient, password)
+	firstRunner := lgtmv1connect.NewSessionServiceClient(first.HTTPClient, first.URL)
+	requireGetServer(t, firstRunner, false)
+	signInFixture(t, firstRunner, password)
 
 	first.Stop(t)
 	first.Stop(t)
@@ -99,7 +99,7 @@ func TestStartAndRestartServer(t *testing.T) {
 	if requireFixture(t, first) != address || first.URL != originalURL || !bytes.Equal(first.SigningPublicKey, originalKey) {
 		t.Error("Restart changed the fixture address, URL or public signing key.")
 	}
-	requireGetServer(t, firstClient, true)
+	requireGetServer(t, firstRunner, true)
 	requireHTTP2(t, first)
 	grpcClient := lgtmv1connect.NewSessionServiceClient(first.HTTPClient, first.URL, connect.WithGRPC())
 	requireGetServer(t, grpcClient, true)
@@ -117,7 +117,7 @@ func TestStartAndRestartServer(t *testing.T) {
 		again["LGTM_OPENBAO_ADDR"] == "" || again["LGTM_OPENBAO_ADDR"] == firstEnv["LGTM_OPENBAO_ADDR"] {
 		t.Error("Changing an exported environment map affected a later copy.")
 	}
-	requireGetServer(t, firstClient, true)
+	requireGetServer(t, firstRunner, true)
 
 	second := servertest.Start(t, servertest.Options{Password: password})
 	requireFixture(t, second)
@@ -125,8 +125,8 @@ func TestStartAndRestartServer(t *testing.T) {
 	if secondDatabase == "" || secondDatabase == firstDatabase {
 		t.Error("The second fixture did not receive a separate database.")
 	}
-	secondClient := lgtmv1connect.NewSessionServiceClient(second.HTTPClient, second.URL)
-	requireGetServer(t, secondClient, false)
+	secondRunner := lgtmv1connect.NewSessionServiceClient(second.HTTPClient, second.URL)
+	requireGetServer(t, secondRunner, false)
 	// Use the same password and explicitly send the first fixture's live cookie to the second.
 	// This distinguishes database isolation from separate jars or different password bindings.
 	firstURL, err := url.Parse(first.URL)
@@ -143,11 +143,11 @@ func TestStartAndRestartServer(t *testing.T) {
 	}
 	ctx, cancel := contextWithRequestBudget(t)
 	defer cancel()
-	response, err := secondClient.GetServer(ctx, request)
+	response, err := secondRunner.GetServer(ctx, request)
 	if err != nil || response.Msg.GetSignedIn() {
 		t.Error("The second database accepted the first fixture's live session cookie.")
 	}
 
-	signInFixture(t, secondClient, password)
-	requireGetServer(t, firstClient, true)
+	signInFixture(t, secondRunner, password)
+	requireGetServer(t, firstRunner, true)
 }

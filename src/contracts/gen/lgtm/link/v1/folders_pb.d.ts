@@ -1,7 +1,7 @@
 // Repository and folder operations on a machine.
 //
 // One shared filter covers Facts, HarnessesFound inventory and FolderSeen reports. It screens
-// the client key and connection token in every form the client holds before buffering or
+// the runner key and connection token in every form the runner holds before buffering or
 // logging text. Mask unsafe display text and omit an unsafe Facts workspace or identifier.
 // An unsafe folder path, name, branch or commit yields FOLDER_REFUSAL_PATH_NOT_USABLE.
 // Safe legacy payloads replay unchanged. An unsafe required legacy event stops replay before
@@ -24,7 +24,7 @@ export declare const file_lgtm_link_v1_folders: GenFile;
  * LookAtFolder performs read-only inspection of local repository facts without execution of
  * repository-controlled programs. It writes nothing into the folder. Its only
  * network access is the short lookup of the remote's default branch that FolderFacts.main_branch
- * describes. The client commits FolderSeen before
+ * describes. The runner commits FolderSeen before
  * recording its result.
  * Done means it buffered either the facts or a fixed refusal. Failed without a report means
  * it could not buffer a report and carries the unchanged durable watermark.
@@ -48,7 +48,7 @@ export declare type LookAtFolder = Message<"lgtm.link.v1.LookAtFolder"> & {
   path: string;
 
   /**
-   * AddRepository asks the client to remember the resolved checkout when inspection succeeds.
+   * AddRepository asks the runner to remember the resolved checkout when inspection succeeds.
    *
    * @generated from field: bool save_checkout = 3;
    */
@@ -98,7 +98,7 @@ export declare type FolderSeen = Message<"lgtm.link.v1.FolderSeen"> & {
     case: "facts";
   } | {
     /**
-     * The fixed reason the client could not report facts.
+     * The fixed reason the runner could not report facts.
      *
      * @generated from field: lgtm.link.v1.FolderRefusal refusal = 4;
      */
@@ -141,8 +141,8 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
   /**
    * The main branch is the locally known remote head, the remote's own default branch, the
    * checked-out branch, or main, in that order. The locally known remote head is
-   * refs/remotes/origin/HEAD. Without it, the client asks the configured HTTPS or Secure Shell
-   * origin for its default branch with git ls-remote --symref origin HEAD, under the client's own
+   * refs/remotes/origin/HEAD. Without it, the runner asks the configured HTTPS or Secure Shell
+   * origin for its default branch with git ls-remote --symref origin HEAD, under the runner's own
    * Git settings and keys and a time limit of two seconds. This tells dev from main where both
    * exist on the remote. A lookup that fails, answers no branch or runs out of time is skipped.
    *
@@ -270,7 +270,7 @@ export declare type MakeRepository = Message<"lgtm.link.v1.MakeRepository"> & {
 
   /**
    * Use the owner's workspace as the root for this operation. The expected root is absolute
-   * or starts at the client user's home with "~". If false, compare it to the configured root.
+   * or starts at the runner user's home with "~". If false, compare it to the configured root.
    *
    * @generated from field: bool use_workspace = 4;
    */
@@ -353,13 +353,13 @@ export declare const RepositoryMadeSchema: GenMessage<RepositoryMade>;
 /**
  * CloneRepository clones a tracked repository into a folder named after it in the repository
  * folder, as MakeRepository uses that folder, or in the parent folder that the person chose.
- * Stage 1. It follows the clocks of a folder operation, except that the client may run it for 30
+ * Stage 1. It follows the clocks of a folder operation, except that the runner may run it for 30
  * minutes after it took it. Done means RepositoryCloned was buffered.
  *
- * The client clones into a temporary folder beside the target and renames it into place when the
+ * The runner clones into a temporary folder beside the target and renames it into place when the
  * clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
  * at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
- * never asks a question. For a link on GitHub, the client first calls GetPushToken with this
+ * never asks a question. For a link on GitHub, the runner first calls GetPushToken with this
  * operation as clone_operation_id, and clones with the token that it returns, or with the machine's
  * own keys when the reply sets machine_credentials. A clone that takes longer than 30 minutes is stopped and refused. Git's
  * standard error output stays on the machine. The outcomes without a report are those of
@@ -405,8 +405,8 @@ export declare type CloneRepository = Message<"lgtm.link.v1.CloneRepository"> & 
 
   /**
    * The folder that the person chose for the clone, at most 4,096 bytes. It is absolute, or starts
-   * at the client user's home with "~/". When present, the client clones into it and ignores
-   * expected_root and use_workspace. The parent must exist, be a folder that the client's user can
+   * at the runner user's home with "~/". When present, the runner clones into it and ignores
+   * expected_root and use_workspace. The parent must exist, be a folder that the runner's user can
    * write to, and not already hold the name. Absent for the repository folder, as before. The owner
    * decided on 2026-12-07 that a clone may go outside the repository folder.
    *
@@ -477,7 +477,7 @@ export declare const RepositoryClonedSchema: GenMessage<RepositoryCloned>;
  * checkout. Stage 1. It is a folder operation that expires after 20 seconds. Done means
  * BranchMerged was buffered.
  *
- * The client opens the main checkout with the checks of StartAgent. When the target is checked out
+ * The runner opens the main checkout with the checks of StartAgent. When the target is checked out
  * there, it merges there and refuses when the checkout holds a change. When the target is checked
  * out in another worktree, it refuses. Otherwise it merges in a temporary worktree of the target in
  * the folder merges/<operation> of its workspace, which it removes in every case without force. It
@@ -554,7 +554,7 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
   githubSync?: GitHubMergeSync | undefined;
 
   /**
-   * The attached folder at resolved_path. The client checks it before the merge and before a
+   * The attached folder at resolved_path. The runner checks it before the merge and before a
    * GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
    *
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 10;
@@ -570,7 +570,7 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
 
   /**
    * A guarded command carries the project branch only here. The ordinary branch
-   * field stays empty so a client that cannot check expected_head refuses it.
+   * field stays empty so a runner that cannot check expected_head refuses it.
    *
    * @generated from field: string tested_branch = 12;
    */
@@ -691,7 +691,7 @@ export declare type BranchMerged = Message<"lgtm.link.v1.BranchMerged"> & {
 export declare const BranchMergedSchema: GenMessage<BranchMerged>;
 
 /**
- * MergeDone describes a merge that the client made, or found already made.
+ * MergeDone describes a merge that the runner made, or found already made.
  *
  * @generated from message lgtm.link.v1.MergeDone
  */
@@ -774,7 +774,7 @@ export declare type ReadBranchLog = Message<"lgtm.link.v1.ReadBranchLog"> & {
   limit: number;
 
   /**
-   * The attached folder at resolved_path, with its whole set of roots. The client opens the main
+   * The attached folder at resolved_path, with its whole set of roots. The runner opens the main
    * checkout only when it passes the rule of identity for it (review 2 of issue 2033).
    *
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 6;
@@ -908,7 +908,7 @@ export declare type BranchCommit = Message<"lgtm.link.v1.BranchCommit"> & {
 export declare const BranchCommitSchema: GenMessage<BranchCommit>;
 
 /**
- * PushBranch asks the client to push a local branch to the repository's remote.
+ * PushBranch asks the runner to push a local branch to the repository's remote.
  *
  * @generated from message lgtm.link.v1.PushBranch
  */
@@ -921,7 +921,7 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
   folderId: string;
 
   /**
-   * The local branch. Empty for verified_import so older clients cannot push it.
+   * The local branch. Empty for verified_import so older runners cannot push it.
    *
    * @generated from field: string branch = 2;
    */
@@ -949,7 +949,7 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
   firstCommit?: string | undefined;
 
   /**
-   * The attached folder at resolved_path. The client checks it before it asks for credentials, and
+   * The attached folder at resolved_path. The runner checks it before it asks for credentials, and
    * fails the push otherwise. Issue 1718.
    *
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 6;
@@ -1128,10 +1128,10 @@ export declare const PushBranchResultSchema: GenMessage<PushBranchResult>;
  * repository-controlled program, writes nothing and expires after 20 seconds. Its only Git access
  * is local. Done means it buffered every page of FolderScanned.
  *
- * The client walks the folder to a depth of three. It stops at each folder that holds a .git entry,
+ * The runner walks the folder to a depth of three. It stops at each folder that holds a .git entry,
  * and skips hidden folders, whose names start with a dot, and dependency folders such as
  * node_modules. A folder whose .git file names a folder in the worktrees folder of a Git folder is
- * a linked worktree of another repository, which the client counts and does not report. It reports
+ * a linked worktree of another repository, which the runner counts and does not report. It reports
  * at most 500 repositories and stops after 10 seconds.
  *
  * @generated from message lgtm.link.v1.ScanFolder
@@ -1161,7 +1161,7 @@ export declare const ScanFolderSchema: GenMessage<ScanFolder>;
 /**
  * FolderScanned reports one page of the result of ScanFolder. The server checks the machine,
  * operation and command as for FolderSeen. A refusal is a single page without repositories. Each
- * page fits the event budget, and the client fills pages in the order of the sorted paths.
+ * page fits the event budget, and the runner fills pages in the order of the sorted paths.
  *
  * @generated from message lgtm.link.v1.FolderScanned
  */
@@ -1195,7 +1195,7 @@ export declare type FolderScanned = Message<"lgtm.link.v1.FolderScanned"> & {
   pages: number;
 
   /**
-   * The absolute folder that the client scanned, after following links, at most 8,192 bytes. The
+   * The absolute folder that the runner scanned, after following links, at most 8,192 bytes. The
    * same on every page, and empty for a refusal.
    *
    * @generated from field: string resolved_path = 5;
@@ -1285,7 +1285,7 @@ export declare type ScannedRepository = Message<"lgtm.link.v1.ScannedRepository"
   remote?: string | undefined;
 
   /**
-   * The client found the checkout but could not read its details during the scan.
+   * The runner found the checkout but could not read its details during the scan.
    * When true, the clean flag and absent branch do not describe its working tree.
    *
    * @generated from field: bool details_unavailable = 6;
@@ -1365,7 +1365,7 @@ export declare type ChildrenListed = Message<"lgtm.link.v1.ChildrenListed"> & {
   pages: number;
 
   /**
-   * The absolute folder that the client listed, after following links, at most 8,192 bytes. The
+   * The absolute folder that the runner listed, after following links, at most 8,192 bytes. The
    * same on every page, and empty for a refusal.
    *
    * @generated from field: string resolved_path = 5;
@@ -1432,9 +1432,9 @@ export declare type ChildFolder = Message<"lgtm.link.v1.ChildFolder"> & {
 export declare const ChildFolderSchema: GenMessage<ChildFolder>;
 
 /**
- * MakeSigningKey asks the client for the machine's SSH signing key, as the owner decided on
- * 2026-12-07 that Studio's commits are signed. The client makes an Ed25519 key once and keeps it in
- * its state folder, readable only by the client's user. Later commands answer with the same key.
+ * MakeSigningKey asks the runner for the machine's SSH signing key, as the owner decided on
+ * 2026-12-07 that Studio's commits are signed. The runner makes an Ed25519 key once and keeps it in
+ * its state folder, readable only by the runner's user. Later commands answer with the same key.
  * The private half never leaves the machine. The server registers the public half on the person's
  * GitHub account. The command expires after 20 seconds. Done means SigningKeyMade was buffered.
  *
@@ -1479,7 +1479,7 @@ export declare type SigningKeyMade = Message<"lgtm.link.v1.SigningKeyMade"> & {
     case: "publicKey";
   } | {
     /**
-     * The fixed reason that the client could not make or read the key.
+     * The fixed reason that the runner could not make or read the key.
      *
      * @generated from field: lgtm.link.v1.SigningKeyRefusal refusal = 3;
      */
@@ -1660,7 +1660,7 @@ export enum CloneRefusal {
   PARENT_MISSING = 6,
 
   /**
-   * The client's user cannot write to the chosen parent folder.
+   * The runner's user cannot write to the chosen parent folder.
    *
    * @generated from enum value: CLONE_REFUSAL_PARENT_NOT_WRITABLE = 7;
    */
@@ -1815,7 +1815,7 @@ export enum SigningKeyRefusal {
   UNSPECIFIED = 0,
 
   /**
-   * The client could not write the key into its state folder.
+   * The runner could not write the key into its state folder.
    *
    * @generated from enum value: SIGNING_KEY_REFUSAL_NOT_WRITABLE = 1;
    */
@@ -1829,7 +1829,7 @@ export enum SigningKeyRefusal {
   NOT_READABLE = 2,
 
   /**
-   * The client could not make the key for another reason.
+   * The runner could not make the key for another reason.
    *
    * @generated from enum value: SIGNING_KEY_REFUSAL_FAILED = 3;
    */

@@ -195,7 +195,7 @@ func (s *Service) SavePreview(ctx context.Context, req *connect.Request[lgtmv1.S
 	if msg.GetPort() < 1 || msg.GetPort() > 65535 {
 		return nil, publicError(errPort)
 	}
-	if msg.GetClientId() != "" && !validIdentifier(msg.GetClientId()) {
+	if msg.GetRunnerId() != "" && !validIdentifier(msg.GetRunnerId()) {
 		return nil, publicError(errInvalid)
 	}
 	where := place{projectID: msg.GetProjectId(), repositoryID: msg.GetRepositoryId()}
@@ -241,7 +241,7 @@ func (current record) withDefinition(next record) (record, error) {
 
 // save stores a new or changed definition in the caller's write.
 func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePreviewRequest, where place) (record, error) {
-	next := record{name: msg.GetName(), command: msg.GetCommand(), port: int(msg.GetPort()), machineID: msg.GetClientId()}
+	next := record{name: msg.GetName(), command: msg.GetCommand(), port: int(msg.GetPort()), machineID: msg.GetRunnerId()}
 	if msg.GetId() == "" {
 		exists, err := placeExists(ctx, tx, where)
 		if err != nil {

@@ -81,7 +81,7 @@ func TestRepositoryChatInstructions(t *testing.T) {
 	l := roles.Library{}
 	for _, chat := range []string{"", "chat"} {
 		start := &linkv1.StartAgent{ChatId: chat, ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
-		got, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent", "project", "claude", start)
+		got, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent", "project", "claude", start, "")
 		if err != nil {
 			t.Fatal(err)
 		}

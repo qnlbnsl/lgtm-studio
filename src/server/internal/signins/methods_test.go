@@ -85,7 +85,7 @@ func TestServerHeldKeySignIn(t *testing.T) {
 		}
 	}
 	checkHandout(machineID, replacement, 2, 0)
-	_, err = f.service.SignOut(t.Context(), request(f, &lgtmv1.SignInServiceSignOutRequest{SignInId: id, ClientId: &machineID}))
+	_, err = f.service.SignOut(t.Context(), request(f, &lgtmv1.SignInServiceSignOutRequest{SignInId: id, RunnerId: &machineID}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestMachineSignInRejectsSharedKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = f.service.StartMachineSignIn(t.Context(), request(f, &lgtmv1.StartMachineSignInRequest{
-		SignInId: added.Msg.GetSignIn().GetId(), ClientId: machine,
+		SignInId: added.Msg.GetSignIn().GetId(), RunnerId: machine,
 		Method: lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE,
 	}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || commands.count() != 0 {

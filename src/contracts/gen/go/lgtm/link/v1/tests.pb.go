@@ -1029,7 +1029,7 @@ type ListTests struct {
 	ChangedPathsKnown bool `protobuf:"varint,10,opt,name=changed_paths_known,json=changedPathsKnown,proto3" json:"changed_paths_known,omitempty"`
 	// The paths that changed since the base of the branch.
 	ChangedPaths []string `protobuf:"bytes,11,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
-	// A memory-based ceiling on worker slots. Zero preserves the client setting.
+	// A memory-based ceiling on worker slots. Zero preserves the runner setting.
 	MaxParallel   uint32 `protobuf:"varint,12,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1184,7 +1184,7 @@ type RunTestPart struct {
 	Exceptions []*TestBudgetException `protobuf:"bytes,14,rep,name=exceptions,proto3" json:"exceptions,omitempty"`
 	// True when the part runs one failed item alone again.
 	SoloRerun bool `protobuf:"varint,15,opt,name=solo_rerun,json=soloRerun,proto3" json:"solo_rerun,omitempty"`
-	// A memory-based ceiling on worker slots. Zero preserves the client setting.
+	// A memory-based ceiling on worker slots. Zero preserves the runner setting.
 	MaxParallel   uint32 `protobuf:"varint,16,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1444,7 +1444,7 @@ type PackTestSource struct {
 	FirstCommit *string `protobuf:"bytes,3,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The branch to pack.
 	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
-	// The saved checkout, which is an attached folder. The client packs no source from a folder that
+	// The saved checkout, which is an attached folder. The runner packs no source from a folder that
 	// fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
 	// TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
 	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`

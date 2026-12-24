@@ -56,7 +56,7 @@ root_token_opens_the_vault() {
     local tok
     tok=$(root_token) && [[ -n $tok ]] && bao_run "$tok" token lookup
 }
-credential_signs_in() { SEED='' as_server 'printf %s "$login"' | jq -e '.auth.client_token | length > 0'; }
+credential_signs_in() { SEED='' as_server 'printf %s "$login"' | jq -e '.auth.runner_token | length > 0'; }
 
 interrupted_first_run() {
     local mode=$1 stub

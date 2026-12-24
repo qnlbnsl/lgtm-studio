@@ -217,9 +217,9 @@ export declare type RepositorySetup = Message<"lgtm.v1.RepositorySetup"> & {
   /**
    * The machine that clones the repository.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * Whether the clone runs or failed.
@@ -318,11 +318,11 @@ export declare type RepositoryFolder = Message<"lgtm.v1.RepositoryFolder"> & {
   id: string;
 
   /**
-   * The Client.id of the machine that holds the folder.
+   * The Runner.id of the machine that holds the folder.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The resolved path of the working tree, unique on that machine.
@@ -345,11 +345,11 @@ export declare const RepositoryFolderSchema: GenMessage<RepositoryFolder>;
  */
 export declare type InspectFolderRequest = Message<"lgtm.v1.InspectFolderRequest"> & {
   /**
-   * The Client.id of the machine that inspects the folder.
+   * The Runner.id of the machine that inspects the folder.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The exact typed path, up to 4,096 bytes. It is absolute, a single tilde, or
@@ -471,11 +471,11 @@ export declare const FolderFactsSchema: GenMessage<FolderFacts>;
  */
 export declare type AddRepositoryRequest = Message<"lgtm.v1.AddRepositoryRequest"> & {
   /**
-   * The Client.id of the machine that inspects the folder.
+   * The Runner.id of the machine that inspects the folder.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The exact typed path, with the same rules as InspectFolderRequest.path.
@@ -636,7 +636,7 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * The selected repository folder, even after machine removal. Local repository removal clears it.
    *
    * The server releases the reservation only on matching AgentStartFailed or AgentEnded,
-   * or on machine removal. The client sends the report after process-group exit and
+   * or on machine removal. The runner sends the report after process-group exit and
    * durable refusal of later use of that start. No command outcome or clock releases
    * the reservation.
    * A matching report can supply the first commit observed in the same held checkout
@@ -651,9 +651,9 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
   /**
    * The machine selected when the lead was created, even after machine removal.
    *
-   * @generated from field: string client_id = 4;
+   * @generated from field: string runner_id = 4;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The agent that leads the project.
@@ -1088,11 +1088,11 @@ export declare const ProjectMerge_GitHubSchema: GenMessage<ProjectMerge_GitHub>;
  */
 export declare type CreateRepositoryRequest = Message<"lgtm.v1.CreateRepositoryRequest"> & {
   /**
-   * The Client.id of the machine that creates the repository.
+   * The Runner.id of the machine that creates the repository.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The folder name under the machine's repository root. It is one to 128 bytes
@@ -1145,14 +1145,14 @@ export declare const CreateRepositoryResponseSchema: GenMessage<CreateRepository
  */
 export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest"> & {
   /**
-   * The Client.id of the machine that runs the lead.
+   * The Runner.id of the machine that runs the lead.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
-   * The Repository.id used with client_id to select the saved folder.
+   * The Repository.id used with runner_id to select the saved folder.
    *
    * @generated from field: string repository_id = 2;
    */
@@ -1408,11 +1408,11 @@ export declare type SetUpRepositoryRequest = Message<"lgtm.v1.SetUpRepositoryReq
   repositoryId: string;
 
   /**
-   * The Client.id of the machine that clones it.
+   * The Runner.id of the machine that clones it.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The harness of the repository's agent, from 1 through 32 bytes. Absent for a clone without an
@@ -1455,7 +1455,7 @@ export declare type SetUpRepositoryRequest = Message<"lgtm.v1.SetUpRepositoryReq
   /**
    * The folder in which the clone's folder is made, under the rules of InspectFolderRequest.path.
    * Absent for the machine's repository folder, as before. The machine checks that it exists, that
-   * the client's user can write to it, and that it does not already hold the name.
+   * the runner's user can write to it, and that it does not already hold the name.
    *
    * @generated from field: optional string parent_folder = 8;
    */
@@ -1482,11 +1482,11 @@ export declare const SetUpRepositoryRequestSchema: GenMessage<SetUpRepositoryReq
  */
 export declare type ScanFoldersRequest = Message<"lgtm.v1.ScanFoldersRequest"> & {
   /**
-   * The Client.id of the machine that scans the folders.
+   * The Runner.id of the machine that scans the folders.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The folders, from 1 through 16, each under the rules of InspectFolderRequest.path.
@@ -1630,7 +1630,7 @@ export declare type ScannedRepository = Message<"lgtm.v1.ScannedRepository"> & {
   repositoryId?: string | undefined;
 
   /**
-   * The client found the checkout but could not read its details during the scan.
+   * The runner found the checkout but could not read its details during the scan.
    * When true, the clean flag and absent branch do not describe its working tree.
    *
    * @generated from field: bool details_unavailable = 7;
@@ -1651,11 +1651,11 @@ export declare const ScannedRepositorySchema: GenMessage<ScannedRepository>;
  */
 export declare type ListFoldersRequest = Message<"lgtm.v1.ListFoldersRequest"> & {
   /**
-   * The Client.id of the machine that lists the folder.
+   * The Runner.id of the machine that lists the folder.
    *
-   * @generated from field: string client_id = 1;
+   * @generated from field: string runner_id = 1;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The folder, under the rules of InspectFolderRequest.path.
@@ -2310,13 +2310,13 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
 
   /**
    * The machine on which the project's new agents start, "Runs on". Absent for the machine of
-   * the project's lead, Project.client_id. Running agents stay where they are. A machine that is
+   * the project's lead, Project.runner_id. Running agents stay where they are. A machine that is
    * not approved, or that holds no checkout of the repository, gets `failed_precondition`. From
    * sprint I.
    *
-   * @generated from field: optional string new_agents_client_id = 11;
+   * @generated from field: optional string new_agents_runner_id = 11;
    */
-  newAgentsClientId?: string | undefined;
+  newAgentsRunnerId?: string | undefined;
 
   /**
    * Whether the lead may create sprints and teams, "Lead may plan". From sprint I.
@@ -2711,7 +2711,7 @@ export enum CloneFailureReason {
   PARENT_MISSING = 10,
 
   /**
-   * The client's user cannot write to the chosen parent folder.
+   * The runner's user cannot write to the chosen parent folder.
    *
    * @generated from enum value: CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE = 11;
    */
@@ -3156,13 +3156,13 @@ export declare const GithubAsSchema: GenEnum<GithubAs>;
  * target requires matching present origins, or equal present first commits when at least one
  * origin is known absent. Withholding is no evidence of absence.
  *
- * The client sends credential-free origin text. Compare network Uniform Resource Locators
+ * The runner sends credential-free origin text. Compare network Uniform Resource Locators
  * (URLs) for Hypertext Transfer Protocol (http), its secure form (https), Secure Shell
  * (ssh) or git. Compare independently absolute Secure Shell shorthand like its URL form.
- * The client sends shorthand whose path does not start with a slash or a tilde,
+ * The runner sends shorthand whose path does not start with a slash or a tilde,
  * user@host:owner/repo.git, in its URL form ssh://host/owner/repo.git, which is how
  * TrackRepository reads such a link. Account-relative Secure Shell origins, whose path starts
- * with a home marker after the colon or after a URL slash, are withheld and never compared. The client withholds local paths, ambiguous forms, queries,
+ * with a home marker after the colon or after a URL slash, are withheld and never compared. The runner withholds local paths, ambiguous forms, queries,
  * fragments, escaped paths and dot segments. Fold scheme and host case and ignore default
  * ports (80, 443, 22 and 9418 respectively). Keep nondefault ports, transport, path case,
  * suffix and trailing slash significant.
@@ -3306,7 +3306,7 @@ export declare const ProjectService: GenService<{
    * leaves the operation as it was. Success reports both branches as main, a clean
    * checkout, no first commit or origin, and remote_omitted set to false.
    * A correlated but contradictory success produces the path-unusable refusal and
-   * changes no folder. A fixed client refusal means the attempt left no usable new folder.
+   * changes no folder. A fixed runner refusal means the attempt left no usable new folder.
    * Creation and manual attachment use the same machine-locked resolved-path lookup.
    * Reusing a saved path preserves its repository and folder identities, later saved
    * facts and any reservation. A valid success stores the repository and folder and

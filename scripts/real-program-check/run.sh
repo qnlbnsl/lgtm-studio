@@ -10,7 +10,7 @@
 #
 # Inputs:
 #   REAL_CHECK_PROGRAM  the pinned program, required. It is the companion "claude" of the adapter
-#                       archive that src/client/internal/runner/adapter_pins.go pins.
+#                       archive that src/runner/internal/agents/adapter_pins.go pins.
 #   REAL_CHECK_SHA256   its expected SHA-256 digest. Default: the companion digest of linux-x64 in
 #                       adapter_pins.go (adapter 0.113.0). Change both when the pin changes.
 #   REAL_CHECK_OUT      the folder that receives the run. Default: a new folder from mktemp. Its
@@ -84,7 +84,7 @@ build=$(mktemp -d)
 mkdir -p "$build/screen"
 cp "$here/screenreplay/main.go" "$build/"
 for file in escape.go input.go replay.go rules.go screen.go claude.json; do
-  cp "$repository/src/client/internal/screen/$file" "$build/screen/"
+  cp "$repository/src/runner/internal/screen/$file" "$build/screen/"
 done
 text=$(awk '$1 == "golang.org/x/text" { print $2; exit }' "$repository/go.mod")
 printf 'module realcheck/screenreplay\n\ngo 1.26.0\n\nrequire golang.org/x/text %s\n' "$text" > "$build/go.mod"

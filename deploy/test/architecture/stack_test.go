@@ -20,9 +20,9 @@ import (
 	"connectrpc.com/connect"
 	_ "modernc.org/sqlite"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -47,7 +47,7 @@ func TestMain(m *testing.M) {
 }
 
 // run moves the home folder of the test process into a temporary folder, so that neither the
-// server nor the client nor Git can read or write a real installation, and puts a recording Git
+// server nor the runner nor Git can read or write a real installation, and puts a recording Git
 // first on the search path.
 func run(m *testing.M) int {
 	hostEnvironment = os.Environ()
@@ -87,16 +87,16 @@ func scannerCommands(t *testing.T) int {
 	return countScanner(t, gitLog)
 }
 
-// stack is one server in the local profile and one approved client.
+// stack is one server in the local profile and one approved runner.
 type stack struct {
 	server     *servertest.Server
 	arch       lgtmv1connect.ArchitectureServiceClient
 	files      lgtmv1connect.FileServiceClient
-	page       lgtmv1connect.ClientServiceClient
+	page       lgtmv1connect.RunnerServiceClient
 	projects   lgtmv1connect.ProjectServiceClient
 	machineID  string
-	clientOpts clienttest.Options
-	stopClient func()
+	clientOpts runnertest.Options
+	stopRunner func()
 	logs       []string
 }
 
@@ -107,13 +107,13 @@ func startStack(t *testing.T) *stack {
 
 // startStackIn starts the server in the local profile, as the desktop does, or else in the
 // dedicated profile with a disposable PostgreSQL and vault, as a separate server of Connect does.
-// The dedicated profile enrolls the client with a token of the Machines page.
+// The dedicated profile enrolls the runner with a token of the Machines page.
 func startStackIn(t *testing.T, local bool) *stack {
 	t.Helper()
 	logs := privateFolder(t)
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
-	clientLog := openLog(t, filepath.Join(logs, "client.log"))
-	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}}
+	runnerLog := openLog(t, filepath.Join(logs, "runner.log"))
+	s := &stack{logs: []string{serverLog.Name(), runnerLog.Name()}}
 	s.server = servertest.Start(t, servertest.Options{Local: local, Password: password, Log: serverLog})
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
@@ -123,13 +123,13 @@ func startStackIn(t *testing.T, local bool) *stack {
 	home := privateFolder(t)
 	for _, dir := range []string{"bin", "repositories"} {
 		if os.Mkdir(filepath.Join(home, dir), 0o700) != nil {
-			t.Fatal("Could not create a folder of the client's home.")
+			t.Fatal("Could not create a folder of the runner's home.")
 		}
 	}
-	s.clientOpts = clienttest.Options{
+	s.clientOpts = runnertest.Options{
 		StateDir: filepath.Join(home, "state"),
 		Version:  "0.0.0-architecture",
-		Stderr:   clientLog,
+		Stderr:   runnerLog,
 		Getenv: func(name string) string {
 			switch name {
 			case "HOME":
@@ -142,21 +142,21 @@ func startStackIn(t *testing.T, local bool) *stack {
 		ReconnectDelays: []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, 1500 * time.Millisecond},
 	}
 	joining, cancel := context.WithTimeout(t.Context(), settle)
-	err := clienttest.Join(joining, s.clientOpts, s.server.URL, s.joinToken(t, local))
+	err := runnertest.Join(joining, s.clientOpts, s.server.URL, s.joinToken(t, local))
 	cancel()
 	if err != nil {
 		s.showLogs(t)
-		t.Fatalf("The client did not join the server: %v.", err)
+		t.Fatalf("The runner did not join the server: %v.", err)
 	}
 	s.machineID = readMachineID(t, s.clientOpts.StateDir)
 	settings, _ := json.Marshal(map[string]any{"version": 1, "repositories_folder": filepath.Join(home, "repositories"), "agent_limit": 4})
 	if os.WriteFile(filepath.Join(s.clientOpts.StateDir, "settings.json"), settings, 0o600) != nil {
-		t.Fatal("Could not write the client's settings.")
+		t.Fatal("Could not write the runner's settings.")
 	}
-	if _, err := s.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: s.machineID, Name: machineName})); err != nil {
+	if _, err := s.page.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: s.machineID, Name: machineName})); err != nil {
 		t.Fatalf("The server did not approve the machine: %v.", err)
 	}
-	s.runClient(t)
+	s.runRunner(t)
 	s.waitOnline(t, true)
 	return s
 }
@@ -167,21 +167,21 @@ func (s *stack) joinToken(t *testing.T, local bool) string {
 	if local {
 		return s.server.LocalJoinToken(t)
 	}
-	token, err := s.page.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	token, err := s.page.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil || token.Msg.GetToken() == "" {
 		t.Fatalf("Could not issue an enrollment token: %v.", err)
 	}
 	return token.Msg.GetToken()
 }
 
-// connect makes the website's clients of the services that the tests call.
+// connect makes the website's runners of the services that the tests call.
 func (s *stack) connect(client *http.Client) {
 	s.arch = lgtmv1connect.NewArchitectureServiceClient(client, s.server.URL)
 	s.files = lgtmv1connect.NewFileServiceClient(client, s.server.URL)
 	s.projects = lgtmv1connect.NewProjectServiceClient(client, s.server.URL)
 }
 
-// privateFolder makes a temporary folder that only this user can enter. The client refuses a state
+// privateFolder makes a temporary folder that only this user can enter. The runner refuses a state
 // folder below a folder that a group can write, and the folders of t.TempDir follow the umask.
 func privateFolder(t *testing.T) string {
 	t.Helper()
@@ -219,14 +219,14 @@ func readMachineID(t *testing.T, stateDir string) string {
 	return identity.MachineID
 }
 
-// runClient runs the client until stopClient is called or the test ends.
-func (s *stack) runClient(t *testing.T) {
+// runRunner runs the runner until stopRunner is called or the test ends.
+func (s *stack) runRunner(t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	done := make(chan int, 1)
-	go func() { done <- clienttest.Run(ctx, s.clientOpts) }()
+	go func() { done <- runnertest.Run(ctx, s.clientOpts) }()
 	stopped := false
-	s.stopClient = func() {
+	s.stopRunner = func() {
 		if stopped {
 			return
 		}
@@ -235,13 +235,13 @@ func (s *stack) runClient(t *testing.T) {
 		select {
 		case <-done:
 		case <-time.After(settle):
-			t.Error("The client did not stop.")
+			t.Error("The runner did not stop.")
 		}
 	}
 	t.Cleanup(func() {
-		s.stopClient()
-		if clienttest.EndAgents(s.clientOpts.StateDir) != 0 {
-			t.Error("Could not end the agents that the client left in keepers.")
+		s.stopRunner()
+		if runnertest.EndAgents(s.clientOpts.StateDir) != 0 {
+			t.Error("Could not end the agents that the runner left in keepers.")
 		}
 	})
 }
@@ -250,13 +250,13 @@ func (s *stack) runClient(t *testing.T) {
 func (s *stack) waitOnline(t *testing.T, online bool) {
 	t.Helper()
 	s.waitFor(t, fmt.Sprintf("the machine to be online=%v", online), func(ctx context.Context) bool {
-		watch, err := s.page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		watch, err := s.page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		if err != nil {
 			return false
 		}
 		defer watch.Close()
-		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetClients(), func(client *webv1.Client) bool {
-			return client.GetId() == s.machineID && (client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE) == online
+		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetRunners(), func(client *webv1.Runner) bool {
+			return client.GetId() == s.machineID && (client.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE) == online
 		})
 	})
 }
@@ -347,7 +347,7 @@ func (s *stack) addRepository(t *testing.T, checkout string) repository {
 	t.Helper()
 	added := repository{checkout: checkout}
 	s.waitFor(t, "the machine to add the repository", func(ctx context.Context) bool {
-		reply, err := s.projects.AddRepository(ctx, keyed(&webv1.AddRepositoryRequest{ClientId: s.machineID, Path: checkout}, requestKey()))
+		reply, err := s.projects.AddRepository(ctx, keyed(&webv1.AddRepositoryRequest{RunnerId: s.machineID, Path: checkout}, requestKey()))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
 		}

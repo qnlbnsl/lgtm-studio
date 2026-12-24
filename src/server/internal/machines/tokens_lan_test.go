@@ -43,13 +43,13 @@ func TestTokenNamesThePagePlainAddress(t *testing.T) {
 
 // The website's call from a page over plain HTTP at a name of the network carries the page's address
 // through the router into the token. The proxy keeps the Host header, so the request names that host.
-func TestCreateClientTokenNamesThePageAddress(t *testing.T) {
+func TestCreateRunnerTokenNamesThePageAddress(t *testing.T) {
 	t.Parallel()
 	f := newRecordsFixture(t)
 	const page = "http://studio.example.test:8787"
 	client := &http.Client{Transport: pageTransport{next: f.http.Transport, host: "studio.example.test:8787", origin: page}}
-	clients := lgtmv1connect.NewClientServiceClient(client, f.url)
-	reply, err := clients.CreateClientToken(t.Context(), recordRequest(f, &webv1.CreateClientTokenRequest{}, ""))
+	clients := lgtmv1connect.NewRunnerServiceClient(client, f.url)
+	reply, err := clients.CreateRunnerToken(t.Context(), recordRequest(f, &webv1.CreateRunnerTokenRequest{}, ""))
 	if err != nil {
 		t.Fatalf("Creating a website token failed: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestCreateClientTokenNamesThePageAddress(t *testing.T) {
 	}
 
 	// A call without the page's Origin names the server's own setting, as before.
-	reply, err = f.clients.CreateClientToken(t.Context(), recordRequest(f, &webv1.CreateClientTokenRequest{}, ""))
+	reply, err = f.clients.CreateRunnerToken(t.Context(), recordRequest(f, &webv1.CreateRunnerTokenRequest{}, ""))
 	if err != nil || reply.Msg.GetAddress() != recordsIssuerURL {
 		t.Errorf("A call without an Origin gave %v, %v, want %q.", reply, err, recordsIssuerURL)
 	}

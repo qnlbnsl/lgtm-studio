@@ -291,7 +291,7 @@ func earlierGraphKeepsItsOwnDescriptions(t *testing.T, f *fixture) {
 		return job.graphID
 	}
 
-	// signed gives each file the signature of what it offers, as the client's scan does, so that
+	// signed gives each file the signature of what it offers, as the runner's scan does, so that
 	// only a file that changed what it offers needs a new description.
 	signed := func(scan *linkv1.ArchitectureScan, changed string) *linkv1.ArchitectureScan {
 		for _, file := range scan.GetFiles() {
@@ -391,7 +391,7 @@ func descriptionsFollowARenameAndLeaveWithADeletedFile(t *testing.T, f *fixture)
 		t.Fatalf("The rename lost a description: %s", info.GetIncompleteSentence())
 	}
 
-	// C deletes the website's client. Only B and C keep scans now, so the old path and the deleted
+	// C deletes the website's runner. Only B and C keep scans now, so the old path and the deleted
 	// file lose their descriptions, and the renamed file keeps its own.
 	deleted := renamed(revC)
 	deleted.Files = slices.DeleteFunc(deleted.Files, func(file *linkv1.ArchitectureScanFile) bool { return file.GetPath() == "web/src/api/client.ts" })

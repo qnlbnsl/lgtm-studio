@@ -58,10 +58,10 @@ func TestLocalHostEnrollmentSurvivesRestart(t *testing.T) {
 	_ = stream.CloseRequest()
 	_ = stream.CloseResponse()
 
-	clients := lgtmv1connect.NewClientServiceClient(owner, token.GetAddress())
+	clients := lgtmv1connect.NewRunnerServiceClient(owner, token.GetAddress())
 	const name = "Local desktop"
-	approved, err := clients.ApproveClient(ctx, connect.NewRequest(&webv1.ApproveClientRequest{Id: machine.ID, Name: name}))
-	if err != nil || !approved.Msg.GetClient().GetHostsServer() {
+	approved, err := clients.ApproveRunner(ctx, connect.NewRequest(&webv1.ApproveRunnerRequest{Id: machine.ID, Name: name}))
+	if err != nil || !approved.Msg.GetRunner().GetHostsServer() {
 		t.Fatalf("The owner could not approve the machine as the server host: %v", err)
 	}
 	closeApp(t, server)
@@ -69,7 +69,7 @@ func TestLocalHostEnrollmentSurvivesRestart(t *testing.T) {
 	startLocal(t, cfg, keys)
 
 	// The original website session must still see the durable machine before it reconnects.
-	watch, err := clients.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+	watch, err := clients.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatalf("The owner could not watch machines after restart: %v", err)
 	}
@@ -77,9 +77,9 @@ func TestLocalHostEnrollmentSurvivesRestart(t *testing.T) {
 	if !watch.Receive() {
 		t.Fatalf("The owner received no machine snapshot after restart: %v", watch.Err())
 	}
-	rows := watch.Msg().GetAll().GetClients()
+	rows := watch.Msg().GetAll().GetRunners()
 	if len(rows) != 1 || rows[0].GetId() != machine.ID || !rows[0].GetHostsServer() ||
-		rows[0].GetState() != webv1.ClientState_CLIENT_STATE_OFFLINE || rows[0].GetOs() != "Fixture" {
+		rows[0].GetState() != webv1.RunnerState_RUNNER_STATE_OFFLINE || rows[0].GetOs() != "Fixture" {
 		t.Fatal("Restart lost the offline host or its saved report.")
 	}
 	_, err = machinetest.Join(ctx, link, text, "another desktop")
@@ -100,7 +100,7 @@ func TestLocalHostEnrollmentSurvivesRestart(t *testing.T) {
 	peer.qualify(t, &linkv1.Facts{Os: "Fixture", Cores: 4})
 	for watch.Receive() {
 		row := watch.Msg().GetSaved()
-		if row.GetId() == machine.ID && row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetCores() == 4 {
+		if row.GetId() == machine.ID && row.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE && row.GetCores() == 4 {
 			check := connect.NewRequest(&webv1.RecheckLocalAccountsRequest{Id: machine.ID})
 			check.Header().Set("Lgtm-Request-Key", "desktop-after-restart")
 			if _, err := clients.RecheckLocalAccounts(ctx, check); err != nil {

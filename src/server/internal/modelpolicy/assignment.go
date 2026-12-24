@@ -153,14 +153,21 @@ func (s *Service) assign(ctx context.Context, tx *store.Tx, agent, task string) 
 	if err != nil {
 		return nil, err
 	}
-	if old.TaskId == task && old.ClassificationRevision == r.ClassificationRevision && state == "active" {
-		var starting bool
-		if err = tx.QueryRow(ctx, "SELECT state='starting' AND start_id=$2 FROM agents WHERE id=$1", agent, start).Scan(&starting); err != nil {
+	// A worker that handed its task back holds it no more. Taking it again is a new assignment
+	// (issue 2560).
+	continues := old.TaskId == task && old.ClassificationRevision == r.ClassificationRevision && state == "active"
+	if continues {
+		var starting, holds bool
+		if err = tx.QueryRow(ctx, `SELECT state='starting' AND start_id=$2,
+ EXISTS (SELECT FROM tasks WHERE id=$3 AND state='claimed' AND holder_agent_id=$1) FROM agents WHERE id=$1`, agent, start, task).Scan(&starting, &holds); err != nil {
 			return nil, err
 		}
 		if starting {
 			return old, nil
 		}
+		continues = holds
+	}
+	if continues {
 		binding, err := s.Binding(ctx, tx, agent)
 		if err != nil {
 			return nil, err
@@ -185,7 +192,7 @@ func (s *Service) assign(ctx context.Context, tx *store.Tx, agent, task string) 
 	if err != nil {
 		return nil, err
 	}
-	if resolved.Selection == nil || !samePlacement(old.Placement, resolved.Placement) || old.Selection.ModelId != resolved.Selection.ModelId || old.Selection.CanonicalModel != resolved.Selection.CanonicalModel || old.Selection.Harness != resolved.Selection.Harness || old.Selection.EffortId != resolved.Selection.EffortId {
+	if resolved.Selection == nil || !SamePlacement(old.Placement, resolved.Placement) || old.Selection.ModelId != resolved.Selection.ModelId || old.Selection.CanonicalModel != resolved.Selection.CanonicalModel || old.Selection.Harness != resolved.Selection.Harness || old.Selection.EffortId != resolved.Selection.EffortId {
 		return nil, ErrAssignment
 	}
 	if err = s.BindAssignment(ctx, tx, agent, start, resolved); err != nil {

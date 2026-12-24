@@ -45,9 +45,9 @@ export declare type Terminal = Message<"lgtm.v1.Terminal"> & {
   /**
    * The machine that runs it.
    *
-   * @generated from field: string client_id = 4;
+   * @generated from field: string runner_id = 4;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The label of its folder.
@@ -188,10 +188,10 @@ export declare type TerminalPlace = Message<"lgtm.v1.TerminalPlace"> & {
     /**
      * A machine.
      *
-     * @generated from field: string client_id = 3;
+     * @generated from field: string runner_id = 3;
      */
     value: string;
-    case: "clientId";
+    case: "runnerId";
   } | { case: undefined; value?: undefined };
 
   /**

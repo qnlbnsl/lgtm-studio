@@ -1,7 +1,7 @@
 # How an agent receives its instructions
 
 The Go server ships [one instruction file per role](../src/server/internal/teams/roles/shipped/).
-The [role editor](../src/frontend/src/agent-files.tsx) lets the owner save a replacement or restore the shipped text.
+The [role editor](../src/client/ui/src/agent-files.tsx) lets the owner save a replacement or restore the shipped text.
 The [agent files contract](../src/contracts/proto/lgtm/v1/agent_files.proto) defines `WatchRoleTexts` and `SaveRoleText`.
 
 ## What happens when an agent starts

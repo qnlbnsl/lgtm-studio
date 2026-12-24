@@ -59,7 +59,7 @@ SELECT $1, repository_id, $2, '/workspace/selected' FROM projects WHERE id = $3`
 		payload := storetest.Scalar[[]byte](t, f.observer, `SELECT payload FROM link_commands WHERE id = $1`, started.StartID)
 		var command linkv1.Command
 		if err := proto.Unmarshal(payload, &command); err != nil || gotMachine != target ||
-			command.GetStartAgent().GetResolvedPath() != "/workspace/selected" || f.record(t, started.ID).GetClientId() != target {
+			command.GetStartAgent().GetResolvedPath() != "/workspace/selected" || f.record(t, started.ID).GetRunnerId() != target {
 			t.Fatalf("The %s started on %s with %v, want the selected machine and checkout.", role, gotMachine, command.GetStartAgent())
 		}
 		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
@@ -72,7 +72,7 @@ SELECT $1, repository_id, $2, '/workspace/selected' FROM projects WHERE id = $3`
 			t.Fatalf("The lead could not look up its %s: %v", role, err)
 		}
 	}
-	if got := f.record(t, lead.agent).GetClientId(); got != f.connected {
+	if got := f.record(t, lead.agent).GetRunnerId(); got != f.connected {
 		t.Fatalf("The lead moved to %s.", got)
 	}
 

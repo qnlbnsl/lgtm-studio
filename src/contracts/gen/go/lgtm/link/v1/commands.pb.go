@@ -96,7 +96,7 @@ const (
 )
 
 // CommandOutcome is how one command ended.
-// Expired and unsupported are client declines, and a wrong clock can cause a decline after the
+// Expired and unsupported are runner declines, and a wrong clock can cause a decline after the
 // command ran. The timed_out, removed and history_restored outcomes are recorded only on the
 // server. The server writes and reads them in its command ledger.
 type CommandOutcome int32
@@ -686,7 +686,7 @@ type Command_SetState struct {
 }
 
 type Command_Restart struct {
-	// End the client program, so that the service of its user starts it again.
+	// End the runner program, so that the service of its user starts it again.
 	Restart *Restart `protobuf:"bytes,12,opt,name=restart,proto3,oneof"`
 }
 
@@ -950,7 +950,7 @@ func (*Command_MakeSigningKey) isCommand_Action() {}
 //     SetState, scans, restarts and declines all retain the first watermark.
 //     A replay sends the same watermark on the current attempt.
 //   - An interrupted result uses the last durable number of the process that started the command,
-//     even across multiple restarts. The client saves that boundary before another process appends.
+//     even across multiple restarts. The runner saves that boundary before another process appends.
 //   - Positively identified revision 1 receipts use zero. A revision 2 receipt with empty history
 //     and high-water zero may use zero. Missing or damaged revision 2 metadata is a local fault.
 type CommandResult struct {
@@ -961,7 +961,7 @@ type CommandResult struct {
 	Attempt uint32 `protobuf:"varint,2,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	// How the command ended. The server writes the text that the website shows from it.
 	Outcome CommandOutcome `protobuf:"varint,3,opt,name=outcome,proto3,enum=lgtm.link.v1.CommandOutcome" json:"outcome,omitempty"`
-	// The durable event high-water when the client first recorded this result, including an
+	// The durable event high-water when the runner first recorded this result, including an
 	// adopted mark. A repeated result keeps the recorded watermark.
 	LastEventNumber uint64 `protobuf:"varint,5,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
 	// The details of a finished PushBranch. A repeated result keeps these details.
@@ -1074,7 +1074,7 @@ func (*ScanHarnesses) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_commands_proto_rawDescGZIP(), []int{2}
 }
 
-// Restart asks the machine to end its client program, so that the service of its user starts it
+// Restart asks the machine to end its runner program, so that the service of its user starts it
 // again. COMMAND_OUTCOME_DONE means that the machine accepted the restart and recorded that before
 // it answered. The machine's next stream then comes from the new program.
 type Restart struct {

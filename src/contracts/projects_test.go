@@ -91,13 +91,13 @@ func TestRepositoryReplyCanJoinItsWatchRecord(t *testing.T) {
 	t.Parallel()
 	const repoID = "0193a2b4-0000-7000-8000-000000000001"
 	const folderID = "0193a2b4-0000-7000-8000-000000000002"
-	const clientID = "0193a2b4-0000-7000-8000-000000000003"
-	const otherClientID = "0193a2b4-0000-7000-8000-000000000004"
+	const runnerID = "0193a2b4-0000-7000-8000-000000000003"
+	const otherRunnerID = "0193a2b4-0000-7000-8000-000000000004"
 	const otherFolderID = "0193a2b4-0000-7000-8000-000000000005"
 	const path = "/work/checkout"
 	const remoteURL = "https://127.0.0.1/origin"
-	folderText := fmt.Sprintf("id: %q client_id: %q resolved_path: %q", folderID, clientID, path)
-	otherFolderText := fmt.Sprintf("id: %q client_id: %q resolved_path: %q", otherFolderID, otherClientID, path)
+	folderText := fmt.Sprintf("id: %q runner_id: %q resolved_path: %q", folderID, runnerID, path)
+	otherFolderText := fmt.Sprintf("id: %q runner_id: %q resolved_path: %q", otherFolderID, otherRunnerID, path)
 
 	for _, tc := range []struct {
 		name, origin      string
@@ -182,7 +182,7 @@ func TestRepositoryReplyCanJoinItsWatchRecord(t *testing.T) {
 					t.Errorf("the add reply's folder matched %d watch folders, want one", matches)
 				}
 			}
-			for _, pair := range [][2]string{{"id", folderID}, {"client_id", clientID}, {"resolved_path", path}} {
+			for _, pair := range [][2]string{{"id", folderID}, {"runner_id", runnerID}, {"resolved_path", path}} {
 				if got := replyFolder.Get(messageField(t, replyFolder, pair[0])).String(); got != pair[1] {
 					t.Errorf("add reply folder %s = %q, want %q", pair[0], got, pair[1])
 				}
@@ -327,8 +327,8 @@ func TestSprintFiveProjectService(t *testing.T) {
 		t.Parallel()
 		const clientID = "0193a2b4-0000-7000-8000-000000000003"
 		request := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.CreateRepositoryRequest",
-			fmt.Sprintf("client_id: %q name: \"new-repository\"", clientID)))
-		if projectString(t, request, "client_id") != clientID || projectString(t, request, "name") != "new-repository" {
+			fmt.Sprintf("runner_id: %q name: \"new-repository\"", clientID)))
+		if projectString(t, request, "runner_id") != clientID || projectString(t, request, "name") != "new-repository" {
 			t.Error("the repository request must identify the machine and name")
 		}
 	})
@@ -351,7 +351,7 @@ func testCreateProjectWireBoundaries(t *testing.T) {
 			model := strings.Repeat("m", 128)
 			effort := strings.Repeat("e", 128)
 			request := fixtureMessage(t, "lgtm.v1.CreateProjectRequest", fmt.Sprintf(
-				"client_id: %q repository_id: %q goal: %q harness: %q model_id: %q effort_id: %q permission_level: PERMISSION_LEVEL_FULL_ACCESS",
+				"runner_id: %q repository_id: %q goal: %q harness: %q model_id: %q effort_id: %q permission_level: PERMISSION_LEVEL_FULL_ACCESS",
 				clientID, repoID, goal, harness, model, effort))
 
 			if got, want := proto.Size(request.Interface()), 33_146+size-goalMax; got != want {
@@ -365,7 +365,7 @@ func testCreateProjectWireBoundaries(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
-					body := fmt.Sprintf(`{"clientId":%q,"repositoryId":%q,"goal":"%s","harness":"%s","modelId":"%s","effortId":"%s","permissionLevel":"PERMISSION_LEVEL_FULL_ACCESS"}`,
+					body := fmt.Sprintf(`{"runnerId":%q,"repositoryId":%q,"goal":"%s","harness":"%s","modelId":"%s","effortId":"%s","permissionLevel":"PERMISSION_LEVEL_FULL_ACCESS"}`,
 						clientID, repoID, tc.goal, tc.harness, tc.model, tc.effort)
 					if len(body) > bodyMax || len(body) > 6*(size+32+128+128)+72+256 {
 						t.Errorf("JSON request is %d bytes and exceeds its read budget", len(body))
@@ -413,10 +413,10 @@ func testProjectReplyJoinsWatches(t *testing.T) {
 		t.Fatal("the create reply must carry both the project and lead identities")
 	}
 
-	projectText := fmt.Sprintf("id: %q repository_id: %q folder_id: %q client_id: %q lead_agent_id: %q name: %q goal: %q",
+	projectText := fmt.Sprintf("id: %q repository_id: %q folder_id: %q runner_id: %q lead_agent_id: %q name: %q goal: %q",
 		projectID, repoID, folderID, clientID, leadID, "Check the selected folder and keep", goal)
-	selectedFolder := fmt.Sprintf("folders: {id: %q client_id: %q resolved_path: \"/work/chosen\"}", folderID, clientID)
-	otherFolder := `folders: {id: "0193a2b4-0000-7000-8000-000000000006" client_id: "0193a2b4-0000-7000-8000-000000000007" resolved_path: "/work/other"}`
+	selectedFolder := fmt.Sprintf("folders: {id: %q runner_id: %q resolved_path: \"/work/chosen\"}", folderID, clientID)
+	otherFolder := `folders: {id: "0193a2b4-0000-7000-8000-000000000006" runner_id: "0193a2b4-0000-7000-8000-000000000007" resolved_path: "/work/other"}`
 	for _, stage := range []struct {
 		name, projectFrame, folders, state, branch string
 		machinePresent                             bool
@@ -445,7 +445,7 @@ func testProjectReplyJoinsWatches(t *testing.T) {
 			for _, pair := range [][2]string{
 				{"id", projectString(t, reply, "project_id")},
 				{"lead_agent_id", projectString(t, reply, "lead_agent_id")},
-				{"client_id", clientID}, {"folder_id", folderID}, {"repository_id", repoID},
+				{"runner_id", clientID}, {"folder_id", folderID}, {"repository_id", repoID},
 				{"name", "Check the selected folder and keep"}, {"goal", goal},
 			} {
 				if projectString(t, project, pair[0]) != pair[1] {
@@ -470,7 +470,7 @@ func testProjectReplyJoinsWatches(t *testing.T) {
 				folder := folders.Get(i).Message()
 				if projectString(t, folder, "id") == projectString(t, project, "folder_id") {
 					found = true
-					if projectString(t, folder, "client_id") != projectString(t, project, "client_id") || projectString(t, folder, "resolved_path") != "/work/chosen" {
+					if projectString(t, folder, "runner_id") != projectString(t, project, "runner_id") || projectString(t, folder, "resolved_path") != "/work/chosen" {
 						t.Error("the selected folder must resolve to the original machine and checkout")
 					}
 				}
@@ -484,13 +484,13 @@ func testProjectReplyJoinsWatches(t *testing.T) {
 				failure = "failure: {reason: AGENT_FAILURE_REASON_MACHINE_REMOVED}"
 			}
 			agents := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchAgentsResponse", fmt.Sprintf(
-				"all: {agents: {id: %q project_id: %q client_id: %q role: AGENT_ROLE_PROJECT_LEAD state: AGENT_STATE_%s holds_folder: %t %s}} position: {value: 12}",
+				"all: {agents: {id: %q project_id: %q runner_id: %q role: AGENT_ROLE_PROJECT_LEAD state: AGENT_STATE_%s holds_folder: %t %s}} position: {value: 12}",
 				leadID, projectID, clientID, stage.state, stage.machinePresent, failure)))
 			agentList := requiredMessage(t, agents, "all")
 			lead := agentList.Get(messageField(t, agentList, "agents")).List().Get(0).Message()
 			if projectString(t, lead, "id") != projectString(t, project, "lead_agent_id") ||
 				projectString(t, lead, "project_id") != projectString(t, project, "id") ||
-				projectString(t, lead, "client_id") != projectString(t, project, "client_id") {
+				projectString(t, lead, "runner_id") != projectString(t, project, "runner_id") {
 				t.Error("the project and lead watches must agree on the retained identities")
 			}
 			if !stage.machinePresent {
@@ -512,7 +512,7 @@ func testCreateRepositoryReplyFolder(t *testing.T) {
 		folderID = "0193a2b4-0000-7000-8000-000000000005"
 		clientID = "0193a2b4-0000-7000-8000-000000000003"
 	)
-	folderText := fmt.Sprintf("id: %q client_id: %q resolved_path: \"/work/new-repository\"", folderID, clientID)
+	folderText := fmt.Sprintf("id: %q runner_id: %q resolved_path: \"/work/new-repository\"", folderID, clientID)
 	repoText := fmt.Sprintf("id: %q name: \"new-repository\" main_branch: \"main\" folders: {%s}", repoID, folderText)
 	reply := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.CreateRepositoryResponse",
 		fmt.Sprintf("repository: {%s} folder: {%s}", repoText, folderText)))

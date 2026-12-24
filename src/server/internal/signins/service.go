@@ -713,10 +713,10 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignI
 	if !lowerUUID.MatchString(id) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
-	if msg.ClientId != nil && !lowerUUID.MatchString(msg.GetClientId()) {
+	if msg.RunnerId != nil && !lowerUUID.MatchString(msg.GetRunnerId()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMachine)
 	}
-	write := receipt(key, lgtmv1connect.SignInServiceSignOutProcedure, id, optionalText(msg.ClientId))
+	write := receipt(key, lgtmv1connect.SignInServiceSignOutProcedure, id, optionalText(msg.RunnerId))
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		// Serialize with command dispatch and PutSignIn even without a description hook.
 		descriptionMachines, err := lockApprovedMachines(ctx, tx, "", true)
@@ -727,7 +727,7 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignI
 		if err != nil {
 			return nil, err
 		}
-		target := msg.ClientId
+		target := msg.RunnerId
 		if r.hasToken && r.documentRevision == 0 {
 			target = nil
 		}
@@ -815,7 +815,7 @@ func (s *Service) SetMachinePreferred(ctx context.Context, req *connect.Request[
 		return nil, err
 	}
 	msg := req.Msg
-	id, machineID := msg.GetSignInId(), msg.GetClientId()
+	id, machineID := msg.GetSignInId(), msg.GetRunnerId()
 	if !lowerUUID.MatchString(id) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}

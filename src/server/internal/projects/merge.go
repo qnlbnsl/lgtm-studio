@@ -51,7 +51,7 @@ var (
 )
 
 // MergeTests checks a base merge against the held tests and records a new
-// commit in the same transaction that accepts the client's report.
+// commit in the same transaction that accepts the runner's report.
 type MergeTests interface {
 	MergeTestHead(context.Context, *store.Tx, string) (head string, required bool, err error)
 	RecordBaseMerge(context.Context, *store.Tx, string, *linkv1.MergeDone) error
@@ -311,7 +311,7 @@ func (s *Service) requestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 	}
 
 	// A new request replaces a declined, refused or merged one. A merged project may have new
-	// commits on its branch since, and only the client can tell that nothing is new: its report
+	// commits on its branch since, and only the runner can tell that nothing is new: its report
 	// says that the branch was merged already.
 	var storedMessage *string
 	if message != "" {
@@ -677,8 +677,8 @@ WHERE project_id = $1`, id, commit, localMerged); err != nil {
 	return s.noticeMerge(ctx, tx, id, MergeMerged)
 }
 
-// mergeRefusalReason translates the client's refusal of a merge into the public reason, or returns
-// UNSPECIFIED for a refusal that the client does not send. The reasons 1 to 9 keep their numbers,
+// mergeRefusalReason translates the runner's refusal of a merge into the public reason, or returns
+// UNSPECIFIED for a refusal that the runner does not send. The reasons 1 to 9 keep their numbers,
 // and the faults of the rule of identity of issue 2033 follow the server's own reasons.
 func mergeRefusalReason(refusal linkv1.MergeRefusal) webv1.MergeRefusalReason {
 	switch {

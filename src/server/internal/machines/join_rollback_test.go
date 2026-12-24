@@ -27,7 +27,7 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P4701', MESSAGE = 'The test refuses the token claim.';
 END $$`)
 	storetest.Exec(t, e.obs, `
-CREATE TRIGGER fail_join_token_claim AFTER UPDATE ON client_join_tokens
+CREATE TRIGGER fail_join_token_claim AFTER UPDATE ON runner_join_tokens
 FOR EACH ROW WHEN (OLD.used_at IS NULL AND NEW.used_at IS NOT NULL)
 EXECUTE FUNCTION fail_join_token_claim()`)
 
@@ -43,7 +43,7 @@ EXECUTE FUNCTION fail_join_token_claim()`)
 		t.Error("The failed token claim changed the feed entries.")
 	}
 
-	storetest.Exec(t, e.obs, `DROP TRIGGER fail_join_token_claim ON client_join_tokens`)
+	storetest.Exec(t, e.obs, `DROP TRIGGER fail_join_token_claim ON runner_join_tokens`)
 	joined, err := e.redeem(msg, key, "box")
 	if err != nil || joined.Replay || !uuidV7.MatchString(joined.MachineID) {
 		t.Fatal("Retrying after the failed claim must create a machine as a first use.")

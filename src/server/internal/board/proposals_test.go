@@ -97,7 +97,7 @@ func TestProposalDecisionSurvivesReopenAndFreshReviewer(t *testing.T) {
 		if !strings.Contains(brief, "E2 (excluded by owner)") {
 			t.Fatal(brief)
 		}
-		// Reconstruct the service with no lead conversation or client state.
+		// Reconstruct the service with no lead conversation or runner state.
 		page, err := new(Board).ReadTask(ctx, tx, builder1, &linkv1.ReadTaskRequest{TaskId: id, ScopeAfter: new(uint32)})
 		if err != nil {
 			return err
@@ -112,7 +112,7 @@ func TestProposalDecisionSurvivesReopenAndFreshReviewer(t *testing.T) {
 			t.Fatal("Another project read the decisions.")
 		}
 		// Simulate the handoff in the board fixture. No local transcript
-		// or client files are available on the second machine.
+		// or runner files are available on the second machine.
 		if _, err := tx.Exec(ctx, "UPDATE projects SET machine_id = 'm2' WHERE id = 'p1'"); err != nil {
 			return err
 		}

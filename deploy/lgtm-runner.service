@@ -1,0 +1,20 @@
+[Unit]
+Description=LGTM Studio runner
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+# A machine that is not joined yet waits for lgtm-runner join without holding its state folder.
+ExecStart=@LGTM_RUNNER_BIN@ run --wait-for-join
+Environment=LGTM_MANAGED_RUNNER=@LGTM_RUNNER_BIN@
+Environment=LGTM_RUNNER_STATE_DIR=@LGTM_RUNNER_STATE_DIR@
+Environment=PATH=@LGTM_RUNNER_PATH@
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=5
+TimeoutStopSec=10
+# A stop ends only the runner. Each agent's keeper lives on, and the next runner attaches to it.
+KillMode=process
+
+[Install]
+WantedBy=default.target

@@ -43,7 +43,7 @@ func answer(text string, walkthrough bool, items ...string) *linkv1.Architecture
 	return &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Answer{Answer: draft}}
 }
 
-func TestToolsRefuseEveryCallerButTheDedicatedAgentOnItsClient(t *testing.T) {
+func TestToolsRefuseEveryCallerButTheDedicatedAgentOnItsRunner(t *testing.T) {
 	t.Parallel()
 	f, job := withAgent(t)
 	overview := &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Lookup{
@@ -92,7 +92,7 @@ func TestToolsRefuseEveryCallerButTheDedicatedAgentOnItsClient(t *testing.T) {
 	if response := f.tool("agent-1", f.machine, &linkv1.ArchitectureToolRequest{}); response.GetRefusal().GetSentence() != toolNoTool {
 		t.Fatalf("An empty tool request was not refused: %v", response)
 	}
-	// The agent of the repository on its client is answered.
+	// The agent of the repository on its runner is answered.
 	if text := f.lookup("agent-1").GetArchitecture().GetText(); !strings.Contains(text, "ARCHITECTURE_LOOKUP_KIND_OVERVIEW of 4 files") {
 		t.Fatalf("The dedicated agent was not answered: %q", text)
 	}
@@ -137,13 +137,13 @@ func TestReadSourceGrantsOnlyTrackedFilesOfTheCheckoutOnTheCaller(t *testing.T) 
 			t.Fatalf("The read of %q was not refused with its sentence: %v", path, result)
 		}
 	}
-	// The checkout moves to another client. The agent's client can no longer read it.
+	// The checkout moves to another runner. The agent's runner can no longer read it.
 	f.write(func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE repository_folders SET machine_id = $2 WHERE id = $1`, f.folder, f.otherMachine)
 		return err
 	})
-	if result := read("web/app.ts", 1, 10); result.GetSource() != nil || result.GetText() != toolOtherClient {
-		t.Fatalf("A checkout on another client was granted: %v", result)
+	if result := read("web/app.ts", 1, 10); result.GetSource() != nil || result.GetText() != toolOtherRunner {
+		t.Fatalf("A checkout on another runner was granted: %v", result)
 	}
 	f.write(func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `DELETE FROM repository_folders WHERE id = $1`, f.folder)
@@ -307,7 +307,7 @@ func TestAskSendsTheQuestionToTheDedicatedConversation(t *testing.T) {
 	}
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
 	if _, err := ask(none); code(err) != connect.CodeUnavailable {
-		t.Fatalf("A question for an offline client was not refused: %v", err)
+		t.Fatalf("A question for an offline runner was not refused: %v", err)
 	}
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = false })
 
@@ -319,7 +319,7 @@ func TestAskSendsTheQuestionToTheDedicatedConversation(t *testing.T) {
 		t.Fatalf("The first question did not start the conversation: %v %v", first, err)
 	}
 	start := f.chats.lastStart()
-	if start.choice != (AgentChoice{ClientID: f.machine, Harness: "codex", SignInID: "sign-in-2", EffortID: "high"}) {
+	if start.choice != (AgentChoice{RunnerID: f.machine, Harness: "codex", SignInID: "sign-in-2", EffortID: "high"}) {
 		t.Fatalf("The conversation did not start with the person's choice: %+v", start.choice)
 	}
 	for _, part := range []string{"How does a request reach the server?", "f:web/app.ts — Label of f:web/app.ts (web/app.ts)",

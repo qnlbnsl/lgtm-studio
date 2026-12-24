@@ -18,7 +18,8 @@ func TestCleanReadOnlyFolder(t *testing.T) {
 		}
 	}
 	for _, folder := range []string{"", "/", "//", "~", "~/", "~/.", "~user/x", "relative", "./x", "/opt/../etc",
-		"~/x/../../etc", "~/.local/state/lgtm-client", "~/.local/state/lgtm-client/identity",
+		"~/x/../../etc", "~/.local/state/lgtm-runner", "~/.local/state/lgtm-runner/identity",
+		"/srv/sample/.local/state/lgtm-runner", "~/.local/state/lgtm-client", "~/.local/state/lgtm-client/identity",
 		"/srv/sample/.local/state/lgtm-client", "/opt/\ttab"} {
 		if got, ok := cleanReadOnlyFolder(folder); ok {
 			t.Errorf("The folder %q must be refused, got %q.", folder, got)

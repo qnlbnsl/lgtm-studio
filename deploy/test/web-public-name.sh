@@ -69,9 +69,7 @@ secure_request() {
 }
 
 setup() {
-    mkdir -p -- "$work/site" &&
-        printf '<!doctype html><div id="app"></div>\n' >"$work/site/index.html" &&
-        chmod -R a+rX -- "$work" || return 1
+    chmod -R a+rX -- "$work" || return 1
     cat >"$work/upstream.Caddyfile" <<'UPSTREAM' || return 1
 {
 	admin off
@@ -95,16 +93,16 @@ UPSTREAM
         [[ $web == "$named" ]] && origin=$public_origin
         docker run -d --name "$web" --network "$network" --publish 127.0.0.1::8080 \
             --publish 127.0.0.1::8443 "${security[@]}" -e LGTM_WEB_PUBLIC_ORIGIN="$origin" \
-            -v "$root/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/site:/srv/site:ro" \
+            -v "$root/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             "$caddy" >/dev/null || return 1
     done
     named_port=$(published "$named" 8080) && named_https=$(published "$named" 8443) &&
         plain_port=$(published "$plain" 8080) && plain_https=$(published "$plain" 8443) || return 1
     local deadline=$((SECONDS + 15))
-    until plain_request "$named_port" 127.0.0.1 GET / 2>/dev/null && [[ $status == 200 ]] &&
-        plain_request "$plain_port" 127.0.0.1 GET / 2>/dev/null && [[ $status == 200 ]] &&
-        secure_request "$named_https" 127.0.0.1 GET / 2>/dev/null &&
-        secure_request "$plain_https" 127.0.0.1 GET / 2>/dev/null &&
+    until plain_request "$named_port" 127.0.0.1 GET /healthz 2>/dev/null && [[ $status == 200 ]] &&
+        plain_request "$plain_port" 127.0.0.1 GET /healthz 2>/dev/null && [[ $status == 200 ]] &&
+        secure_request "$named_https" 127.0.0.1 GET /healthz 2>/dev/null &&
+        secure_request "$plain_https" 127.0.0.1 GET /healthz 2>/dev/null &&
         docker exec "$server" wget -q -T 2 -O /dev/null http://127.0.0.1:8080/probe-ready; do
         ((SECONDS < deadline)) || return 1
         sleep 0.2
@@ -116,8 +114,7 @@ UPSTREAM
 public_name_served_on_the_plain_listener() {
     local host
     for host in studio.example.net studio.example.net:9443; do
-        plain_request "$named_port" "$host" GET / && [[ $status == 200 ]] &&
-            grep -Fq 'id="app"' "$work/body" || return 1
+        plain_request "$named_port" "$host" GET /healthz && [[ $status == 200 ]] || return 1
     done
     plain_request "$named_port" studio.example.net:9443 POST /lgtm.v1.SessionService/GetServer &&
         [[ $status == 200 ]] &&
@@ -125,8 +122,8 @@ public_name_served_on_the_plain_listener() {
 }
 
 public_name_served_on_the_https_listener() {
-    secure_request "$named_https" studio.example.net:9443 GET / &&
-        [[ $status == 200 && $version == 2 ]] && grep -Fq 'id="app"' "$work/body" &&
+    secure_request "$named_https" studio.example.net:9443 GET /healthz &&
+        [[ $status == 200 && $version == 2 ]] &&
         secure_request "$named_https" studio.example.net POST /lgtm.v1.SessionService/GetServer &&
         [[ $status == 200 && $version == 2 ]] &&
         [[ $(cat "$work/body") == 'POST /lgtm.v1.SessionService/GetServer host=studio.example.net' ]]
@@ -135,9 +132,9 @@ public_name_served_on_the_https_listener() {
 loopback_names_still_served() {
     local host
     for host in 127.0.0.1 localhost '[::1]'; do
-        plain_request "$named_port" "$host" GET / && [[ $status == 200 ]] || return 1
+        plain_request "$named_port" "$host" GET /healthz && [[ $status == 200 ]] || return 1
     done
-    secure_request "$named_https" localhost GET / && [[ $status == 200 ]]
+    secure_request "$named_https" localhost GET /healthz && [[ $status == 200 ]]
 }
 
 # Over HTTPS, other names are refused, because the stack's certificate names only its own hosts.
@@ -146,15 +143,15 @@ other_names_refused_with_421_over_https() {
     local host
     for host in evil.example.com studio.example.ne xstudio.example.net studio.example.net.evil.test \
         www.example.net; do
-        plain_request "$named_port" "$host" GET / && [[ $status == 200 ]] &&
-            secure_request "$named_https" "$host" GET / && [[ $status == 421 ]] || return 1
+        plain_request "$named_port" "$host" GET /healthz && [[ $status == 200 ]] &&
+            secure_request "$named_https" "$host" GET /healthz && [[ $status == 421 ]] || return 1
     done
 }
 
 empty_setting_refuses_the_public_name_over_https() {
-    plain_request "$plain_port" studio.example.net GET / && [[ $status == 200 ]] &&
-        secure_request "$plain_https" studio.example.net GET / && [[ $status == 421 ]] &&
-        plain_request "$plain_port" localhost GET / && [[ $status == 200 ]]
+    plain_request "$plain_port" studio.example.net GET /healthz && [[ $status == 200 ]] &&
+        secure_request "$plain_https" studio.example.net GET /healthz && [[ $status == 421 ]] &&
+        plain_request "$plain_port" localhost GET /healthz && [[ $status == 200 ]]
 }
 
 # compose_value FILE SERVICE NAME prints one environment value of Compose's rendered settings.

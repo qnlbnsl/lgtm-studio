@@ -275,7 +275,7 @@ func (s *Service) input(row graphRow, scan, previous *linkv1.ArchitectureScan, p
 		Scan: scan, Plan: plan, AgentReviewed: row.agentReviewed, Previous: previous, Corrections: corrections,
 		Descriptions: descriptions, Work: work, Notes: notes,
 		Checkout: &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: row.folderID}},
-		ClientID: row.machineID, ClientName: row.machineName,
+		RunnerID: row.machineID, RunnerName: row.machineName,
 	}
 }
 
@@ -368,15 +368,15 @@ func infoOf(reader graph.Reader, row graphRow, scan *linkv1.ArchitectureScan) *l
 	info.Id, info.RepositoryId, info.JobId = row.id, row.repositoryID, row.jobID
 	info.CreatedAt = timestamppb.New(row.createdAt)
 	if row.blueprint {
-		// A blueprint has no checkout, no client and no revision.
+		// A blueprint has no checkout, no runner and no revision.
 		info.Blueprint, info.AgentReviewed = true, true
-		info.Checkout, info.ClientId, info.ClientName, info.Revision = nil, "", "", ""
+		info.Checkout, info.RunnerId, info.RunnerName, info.Revision = nil, "", "", ""
 		return info
 	}
 	info.AgentReviewed = row.agentReviewed
 	info.Analysis, info.IncompleteSentence = row.analysis, row.incompleteSentence
 	info.Checkout = &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: row.folderID}}
-	info.ClientId, info.ClientName = row.machineID, row.machineName
+	info.RunnerId, info.RunnerName = row.machineID, row.machineName
 	if scan != nil {
 		info.Revision, info.Branch, info.Dirty = scan.GetRevision(), scan.GetBranch(), scan.GetDirty()
 		if info.DirtyFiles == 0 {

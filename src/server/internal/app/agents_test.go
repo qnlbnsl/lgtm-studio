@@ -28,8 +28,8 @@ import (
 )
 
 // SprintFiveAppRevision pins active application fixtures to the joint cutover.
-// From sprint 6 the joint cutover is link revision 6.
-const SprintFiveAppRevision = 6
+// From sprint 6 the joint cutover is link revision 7.
+const SprintFiveAppRevision = 7
 
 // ConnectSprintFiveAppPeer uses the existing enrollment fixture with a revision 4 signed Open.
 func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1connect.LinkServiceClient, machine *machinetest.Machine) (
@@ -126,7 +126,7 @@ func TestAgentAppRegistration(t *testing.T) {
 				t.Fatal("A typed description report did not update the protected choices watch.")
 			}
 			saved := choices.Msg().GetSaved()
-			if saved.GetClientId() == machine.ID && saved.GetHarness() == "codex" &&
+			if saved.GetRunnerId() == machine.ID && saved.GetHarness() == "codex" &&
 				saved.GetDescription().GetAdapterVersion() == "fixture-adapter" {
 				return
 			}
@@ -341,7 +341,7 @@ func PrepareSprintFiveAppRelease(t *testing.T, cfg config.Config, obs *pgx.Conn,
 	f := &projectApp{
 		cfg: cfg, obs: obs, http: owner, link: linkClient,
 		web:      lgtmv1connect.NewProjectServiceClient(owner, cfg.PublicURL),
-		machines: lgtmv1connect.NewClientServiceClient(owner, cfg.PublicURL),
+		machines: lgtmv1connect.NewRunnerServiceClient(owner, cfg.PublicURL),
 	}
 	// The rollback check is about the release of the folder hold, which a repository project keeps.
 	machine, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -279,6 +280,42 @@ func TestResumeBesideWorkers(t *testing.T) {
 	}
 }
 
+// A lead that ended gave its place away. Its resume needs a free one.
+func TestResumeNeedsAFreePlace(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 2)
+	lead := f.leadReport
+	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := f.workerReport(t, started)
+	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, worker.machine, worker.started(worker.run))
+	})
+	f.intent(t, lead, false, true)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(lead.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	limit := func(value uint32) {
+		t.Helper()
+		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+			return f.registry.ApplyFacts(ctx, tx, lead.machine, &linkv1.Facts{Os: "Linux", AgentLimit: value})
+		})
+	}
+	limit(1)
+	if _, err := f.resume(t, lead.agent, "carry on"); !errors.Is(err, errChatCapacity) {
+		t.Fatalf("A resume on a full machine returned %v.", err)
+	}
+	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", lead.agent); state != "stopped" {
+		t.Fatalf("The refused resume left the lead %s.", state)
+	}
+	limit(2)
+	if _, err := f.resume(t, lead.agent, "carry on"); err != nil {
+		t.Fatalf("The last free place was refused: %v", err)
+	}
+}
+
 func TestValidWorkerBranch(t *testing.T) {
 	t.Parallel()
 	for _, branch := range []string{"main", "feature/parser", "fix-1.2", "a/b/c", "ünïcode"} {
@@ -487,5 +524,35 @@ func testWorkerHistory(t *testing.T, shared bool) {
 	}
 	if again.ID != first.ID || again.StartID == first.StartID || again.Name == other.Name || start.GetResumeSessionId() != "scripted-session" || start.GetGoal() != r.Task || start.OpeningTurn <= 1 {
 		t.Fatalf("Review did not resume separately: %s %s turn %d, resumed %t", again.ID, again.Name, start.OpeningTurn, start.GetResumeSessionId() != "")
+	}
+}
+
+// Two starts race for the last place of a machine. One gets it, and the other hears that the
+// machine is full.
+func TestLastPlaceGoesToOneStart(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 2)
+	errs := make([]error, 2)
+	var group sync.WaitGroup
+	for i := range errs {
+		group.Go(func() {
+			_, errs[i] = f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
+				Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
+		})
+	}
+	group.Wait()
+	refused := 0
+	for _, err := range errs {
+		var refusal *WorkerRefusal
+		switch {
+		case err == nil:
+		case errors.As(err, &refusal) && refusal.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL:
+			refused++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if workers := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agents WHERE started_by_agent_id = $1", f.leadReport.agent); refused != 1 || workers != 1 {
+		t.Fatalf("Two starts for one place gave %d workers and %d refusals.", workers, refused)
 	}
 }

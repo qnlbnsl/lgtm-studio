@@ -11,7 +11,7 @@ import (
 
 func TestFreshAssignmentRequiresTheRunningPlacementAndDoesNotLeavePartialWrites(t *testing.T) {
 	t.Parallel()
-	for _, change := range []string{"compatible", "account", "machine", "credential", "grant"} {
+	for _, change := range []string{"compatible", "handed back", "account", "machine", "credential", "grant"} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
 			s, db := fixture(t)
@@ -74,9 +74,17 @@ CREATE TABLE agents(id text PRIMARY KEY,start_id text,machine_id text,harness te
 				}
 			}
 			if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-				result, refused := s.Assign(ctx, tx, "agent", "next")
-				if change == "compatible" {
-					if refused != nil || result == nil || result.Id == original.Id || result.TaskId != "next" || result.Selection.ModelId != original.Selection.ModelId {
+				next := "next"
+				if change == "handed back" {
+					next = "old"
+					if _, err := tx.Exec(ctx, "UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE id='old'"); err != nil {
+						return err
+					}
+				}
+				allowed := change == "compatible" || change == "handed back"
+				result, refused := s.Assign(ctx, tx, "agent", next)
+				if allowed {
+					if refused != nil || result == nil || result.Id == original.Id || result.TaskId != next || result.Selection.ModelId != original.Selection.ModelId {
 						t.Fatalf("Compatible reuse did not resolve the new task: %v, %v", result, refused)
 					}
 				} else if refused == nil {
@@ -87,7 +95,7 @@ CREATE TABLE agents(id text PRIMARY KEY,start_id text,machine_id text,harness te
 					return err
 				}
 				want := 1
-				if change == "compatible" {
+				if allowed {
 					want = 2
 				}
 				if assignments != want || resolutions != want {

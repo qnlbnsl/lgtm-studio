@@ -16,9 +16,9 @@ import (
 
 // The sentences that a job shows while it runs.
 const (
-	activityAsking    = "Asking the client to scan the checkout."
-	activityWaiting   = "Waiting for the client to answer."
-	activityReceiving = "Receiving the scan from the client."
+	activityAsking    = "Asking the runner to scan the checkout."
+	activityWaiting   = "Waiting for the runner to answer."
+	activityReceiving = "Receiving the scan from the runner."
 	activityPreparing = "Preparing the scan for the agent."
 	activityPlanning  = "The agent reads the scan and chooses the boundaries."
 	activityNudged    = "The agent was reminded to submit its boundaries."
@@ -40,7 +40,7 @@ func folderOf(ref *lgtmv1.CheckoutRef) (string, error) {
 	return place.FolderId, nil
 }
 
-// Architecture uses the global chat runtime on the checkout client.
+// Architecture uses the global chat runtime on the checkout runner.
 func supportedHarness(harness string) bool {
 	return harness == "claude" || harness == "codex"
 }
@@ -77,24 +77,24 @@ func estimate(reply *linkv1.ArchitectureProbeReply) *lgtmv1.ArchitectureEstimate
 	}
 }
 
-// callRefusal is the public error of a call that a client refused or did not answer.
+// callRefusal is the public error of a call that a runner refused or did not answer.
 func callRefusal(err error) error {
 	var failure *callFailure
 	switch {
 	case errors.Is(err, errNoAnswer):
-		return errClientOffline
+		return errRunnerOffline
 	case errors.As(err, &failure):
 		switch failure.kind {
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:
-			return refuse(connect.CodeFailedPrecondition, "The client is too old to analyse a checkout for Architecture. Update the client.")
+			return refuse(connect.CodeFailedPrecondition, "The runner is too old to analyse a checkout for Architecture. Update the runner.")
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
-			return refuse(connect.CodeNotFound, "The client no longer holds the checkout.")
+			return refuse(connect.CodeNotFound, "The runner no longer holds the checkout.")
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
-			return refuse(connect.CodeUnavailable, "The client is busy. Try again in a moment.")
+			return refuse(connect.CodeUnavailable, "The runner is busy. Try again in a moment.")
 		}
-		return refuse(connect.CodeUnavailable, "The client could not measure the checkout.")
+		return refuse(connect.CodeUnavailable, "The runner could not measure the checkout.")
 	}
-	return refuse(connect.CodeUnavailable, "The client answered with something that this server does not know.")
+	return refuse(connect.CodeUnavailable, "The runner answered with something that this server does not know.")
 }
 
 // EstimateArchitectureAnalysis measures one checkout with one probe, which reads no file content.
@@ -127,7 +127,7 @@ func (s *Service) EstimateArchitectureAnalysis(ctx context.Context, req *connect
 		return nil, publicError(err)
 	}
 	if !s.online(place.machineID) {
-		return nil, publicError(errClientOffline)
+		return nil, publicError(errRunnerOffline)
 	}
 	fingerprint, revision := "", ""
 	if newest.machineID == place.machineID && newest.folderID == place.id {
@@ -188,7 +188,7 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 				return nil, err
 			}
 			if !s.online(place.machineID) {
-				return nil, errClientOffline
+				return nil, errRunnerOffline
 			}
 			newest, hasGraph, err := newestGraph(ctx, tx, repositoryID)
 			if err != nil {
@@ -310,7 +310,7 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 			}
 			tx.AfterCommit(func() {
 				s.stopDriver(id)
-				// A blueprint asked the client for no scan, so there is none to stop.
+				// A blueprint asked the runner for no scan, so there is none to stop.
 				if !job.blueprint {
 					s.release(job)
 				}
@@ -362,8 +362,8 @@ func (s *Service) readCost(ctx context.Context, q querier, job *jobRow, repo rep
 	return nil
 }
 
-// release asks the client to stop the scan of a job that ended early and to drop its result. It
-// runs beside the caller, because the client may take long to answer or be gone.
+// release asks the runner to stop the scan of a job that ended early and to drop its result. It
+// runs beside the caller, because the runner may take long to answer or be gone.
 func (s *Service) release(job jobRow) {
 	s.mu.Lock()
 	if s.stopped {

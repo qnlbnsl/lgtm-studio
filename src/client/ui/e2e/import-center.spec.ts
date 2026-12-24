@@ -1,0 +1,122 @@
+// The Import center shell and its Discover step (docs/specs/2026-12-20-import-wizard/).
+//
+// - The center tab of an import project opens the Import center, and the step comes from the project's state.
+// - Discovery running shows Discover, with the header, the discovery list and no way to the later steps.
+// - A project with the products question open reaches Products, and one with the Extras questions open reaches Extras.
+// - The step is in the address, so a reload and a deep link keep it, a reached step reopens, and a later one does not open.
+import { RequestService } from '@lgtm/api/requests';
+import { expect, type Page } from '@playwright/test';
+import { checkImportLayout } from './support/import-layout';
+import { goTo, openStudio, studioTest, type StudioSite } from './support/studio/server';
+import { billingProducts, importWorkspace, productsQuestion } from './support/studio/import-projects';
+
+const exact = { exact: true };
+// Pictures are written only when LGTM_IMPORT_SCREENSHOTS names a folder, so an ordinary run leaves no files.
+const shots = process.env.LGTM_IMPORT_SCREENSHOTS;
+const shoot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+
+const wizard = studioTest(importWorkspace);
+wizard.use({ ignoreHTTPSErrors: true });
+
+/** Opens one import project with its repository unfolded in the tree. */
+async function open(page: Page, studio: StudioSite, path: string, repository: string) {
+  await openStudio(page, studio);
+  await page.evaluate((id) => { window.lgtm.store.state.expanded['repo:' + id] = true; }, repository);
+  await goTo(page, path);
+}
+
+const steps = (page: Page) => page.getByRole('list', { name: 'Import steps', ...exact });
+const step = (page: Page, name: string) => steps(page).getByRole('button', { name: new RegExp('^\\d?\\s*' + name) });
+
+wizard.describe('Import center', () => {
+  wizard('the Import lead toggle preserves the Extras draft and Deliverables stays empty', async ({ page, studio }, info) => {
+    wizard.skip(info.project.name !== 'desktop', 'The Import center is designed for the laptop.');
+    await open(page, studio, '/p/importlgtm/center', 'lgtm');
+    const lead = page.getByRole('button', { name: 'Import lead', ...exact });
+    const choice = page.getByRole('radio', { name: 'Skip for Tests of apps/web', ...exact });
+    await choice.check();
+    await lead.click();
+    await expect(page.locator('.mc-talk')).toBeVisible();
+    await lead.click();
+    await expect(page.locator('.mc-talk')).toHaveCount(0);
+    await expect(choice).toBeChecked();
+    const views = page.getByRole('navigation', { name: 'Project views', ...exact });
+    await views.getByRole('link', { name: 'Deliverables', ...exact }).click();
+    await expect(views.getByRole('link', { name: 'Deliverables' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.view-body [data-main]')).toBeEmpty();
+    await views.getByRole('link', { name: 'Map', ...exact }).click();
+    await expect(page).toHaveURL(/importlgtm\/design\/architecture$/);
+    await expect(views.getByRole('link', { name: 'Map' })).toHaveAttribute('aria-current', 'page');
+    await views.getByRole('link', { name: 'Import center', ...exact }).click();
+    await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
+  });
+
+  wizard('Discover shows the header, the live map area and the discovery list while the scouts read', async ({ page, studio }) => {
+    await open(page, studio, '/p/importbilling/center', 'billing-api');
+    await expect(page.getByRole('heading', { name: 'Mapping billing-api', ...exact })).toBeVisible();
+    await expect(page).toHaveURL(/#\/p\/importbilling\/center/);
+    await expect(step(page, 'Discover')).toHaveAttribute('aria-current', 'step');
+    for (const later of ['Products', 'Extras', 'Import']) await expect(step(page, later)).toBeDisabled();
+    // No product is named before the lead asks about them.
+    await expect(page.locator('.dc-product')).toHaveCount(0);
+    await expect(page.locator('.dc-count b')).toHaveText(['0', '2', '–']);
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Discovering');
+    await expect(page.locator('.dc-parts')).toBeHidden();
+    const parts = page.locator('.dc-parts');
+    await page.locator('.dc-panel summary').click();
+    await expect(parts.getByRole('listitem')).toHaveCount(5);
+    await expect(parts.getByRole('listitem').filter({ hasText: 'Dependencies' })).toContainText('Working');
+    await expect(parts.getByRole('listitem').filter({ hasText: 'Test suites' })).toContainText('Errored');
+    await expect(page.getByRole('region', { name: 'Not yet certain', ...exact }).or(page.getByRole('heading', { name: /Not yet certain/ }))).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose products', ...exact })).toHaveCount(0);
+    await expect(page.locator('.tabrow .ic-steps')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Widgets', ...exact })).toHaveCount(0);
+    await expect(page.locator('.dc-progress')).toContainText(/of 1,?180 files read/);
+    await expect(page.locator('.dc-map [data-card]')).toHaveCount(5);
+    // The products question can arrive while the other scouts still read. The center stays on Discover.
+    studio.server.save(RequestService.method.watchRequests, productsQuestion('importbilling', billingProducts));
+    await expect(step(page, 'Products')).toBeEnabled();
+    await expect(step(page, 'Discover')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.dc-count b')).toHaveText(['2', '2', '–']);
+    await expect(page.locator('.dc-product .dc-tag')).toHaveText(['Certain', 'Certain']);
+    await page.locator('.dc-panel summary').click();
+    if (wizard.info().project.name === 'desktop') await checkImportLayout(page, wizard.info(), 'discover');
+    await page.locator('.dc-panel summary').click();
+    await parts.getByRole('link', { name: 'Products', ...exact }).click();
+    await expect(page).toHaveURL(/conversation\/importbilling-s1/);
+    await expect(page.getByText('Explorer 1', exact).first()).toBeVisible();
+  });
+
+  wizard('a finished discovery offers Choose products and reaches the Products step', async ({ page, studio }) => {
+    await open(page, studio, '/p/importatlas/center', 'atlas-docs');
+    await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
+    await expect(step(page, 'Extras')).toBeDisabled();
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Choosing products');
+    await expect(page.getByRole('heading', { name: 'Which products should Studio import?' })).toBeVisible();
+    await expect(page.locator('.icp-left')).toContainText('docs/archive belongs to no product and stays out.');
+    // Discover stays open as a completed step.
+    await step(page, 'Discover').click();
+    await expect(page).toHaveURL(/#\/p\/importatlas\/center\/discover/);
+    await expect(page.getByRole('heading', { name: 'atlas-docs is mapped', ...exact })).toBeVisible();
+    await shoot(page, 'discover-done');
+    await page.getByRole('button', { name: 'Choose products', ...exact }).click();
+    await expect(page).toHaveURL(/#\/p\/importatlas\/center\/products/);
+  });
+
+  wizard('an inaccessible step is replaced with the reached step', async ({ page, studio }) => {
+    await open(page, studio, '/p/importlgtm/center', 'lgtm');
+    await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
+    await step(page, 'Products').click();
+    await expect(page).toHaveURL(/center\/products/);
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Choosing extras');
+    await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
+    await step(page, 'Discover').click();
+    await expect(page).toHaveURL(/center\/discover/);
+    await expect(page.getByRole('heading', { name: 'lgtm-studio is mapped', ...exact })).toBeVisible();
+    // A step that the import has not reached does not open from the address.
+    await page.evaluate(() => { location.hash = '#/p/importlgtm/center/import'; });
+    await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
+    await expect(step(page, 'Import')).toBeDisabled();
+    await expect(page).toHaveURL(/center\/extras$/);
+  });
+});

@@ -56,7 +56,7 @@ type Options struct {
 	// CheckOrigin admits the current website origin after a host applies a new port.
 	CheckOrigin func(*http.Request) (auth.CookieMode, error)
 	Session     lgtmv1connect.SessionServiceHandler
-	Clients     lgtmv1connect.ClientServiceHandler
+	Clients     lgtmv1connect.RunnerServiceHandler
 	Projects    lgtmv1connect.ProjectServiceHandler
 	Agents      lgtmv1connect.AgentServiceHandler
 	MCP         http.Handler
@@ -152,6 +152,12 @@ const protectedReadMaxBytes = 32 << 10
 // Allow six bytes per input byte for JSON escapes, plus the other board fields.
 const architectureBoardReadMaxBytes = 2 << 20
 
+// addonCatalogReadMaxBytes allows for the public list of 8 MiB in base64 and the packages beside it.
+const addonCatalogReadMaxBytes = 16 << 20
+
+// addonPackagesReadMaxBytes allows for the manifests of an add-on and of the add-ons it needs.
+const addonPackagesReadMaxBytes = 4 << 20
+
 // textReadMaxBytes allows for escaped text and the other fields in a large text request.
 const textReadMaxBytes = 256 << 10
 
@@ -230,38 +236,42 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.HomeServiceCreateCommandCenterProcedure: true,
 	lgtmv1connect.HomeServiceDeleteCommandCenterProcedure: true,
 
-	lgtmv1connect.AddonServiceWatchAddonsProcedure:          true,
-	lgtmv1connect.AddonServiceAddAddonProcedure:             true,
-	lgtmv1connect.AddonServiceAddAddonFromSourceProcedure:   true,
-	lgtmv1connect.AddonServiceCreateFromTemplateProcedure:   true,
-	lgtmv1connect.AddonServiceSetAddonOnProcedure:           true,
-	lgtmv1connect.AddonServiceSaveAddonKeyProcedure:         true,
-	lgtmv1connect.AddonServiceRemoveAddonKeyProcedure:       true,
-	lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure: true,
-	lgtmv1connect.AddonServiceUpdateAddonProcedure:          true,
-	lgtmv1connect.AddonServiceRefreshFolderAddonProcedure:   true,
-	lgtmv1connect.AddonServiceRemoveAddonProcedure:          true,
-	lgtmv1connect.AddonServiceListMcpCallersProcedure:       true,
-	lgtmv1connect.AddonServiceCreateMcpCallerProcedure:      true,
-	lgtmv1connect.AddonServiceRevokeMcpCallerProcedure:      true,
+	lgtmv1connect.AddonServiceWatchAddonsProcedure:        true,
+	lgtmv1connect.AddonServiceAddAddonProcedure:           true,
+	lgtmv1connect.AddonServiceAddAddonFromSourceProcedure: true,
+	lgtmv1connect.AddonServiceCreateFromTemplateProcedure: true,
+	lgtmv1connect.AddonServiceSetAddonOnProcedure:         true,
+	lgtmv1connect.AddonServiceSaveAddonKeyProcedure:       true,
+	lgtmv1connect.AddonServiceRemoveAddonKeyProcedure:     true,
+	lgtmv1connect.AddonServiceReportAddonCatalogProcedure: true,
+	lgtmv1connect.AddonServiceUpdateAddonProcedure:        true,
+	lgtmv1connect.AddonServiceRefreshFolderAddonProcedure: true,
+	lgtmv1connect.AddonServiceRemoveAddonProcedure:        true,
+	lgtmv1connect.AddonServiceListMcpCallersProcedure:     true,
+	lgtmv1connect.AddonServiceCreateMcpCallerProcedure:    true,
+	lgtmv1connect.AddonServiceRevokeMcpCallerProcedure:    true,
 
 	lgtmv1connect.SessionServiceGetServerProcedure: true,
 	lgtmv1connect.SessionServiceSignInProcedure:    true,
 	lgtmv1connect.SessionServiceSignOutProcedure:   true,
 
-	lgtmv1connect.ClientServiceWatchClientsProcedure:         true,
-	lgtmv1connect.ClientServiceGetClientEnrollmentProcedure:  true,
-	lgtmv1connect.ClientServiceSetClientAccessProcedure:      true,
-	lgtmv1connect.ClientServiceCreateClientTokenProcedure:    true,
-	lgtmv1connect.ClientServiceRevokeClientTokenProcedure:    true,
-	lgtmv1connect.ClientServiceApproveClientProcedure:        true,
-	lgtmv1connect.ClientServiceRenameClientProcedure:         true,
-	lgtmv1connect.ClientServiceScanClientHarnessesProcedure:  true,
-	lgtmv1connect.ClientServiceRecheckLocalAccountsProcedure: true,
-	lgtmv1connect.ClientServiceReconnectClientProcedure:      true,
-	lgtmv1connect.ClientServiceRemoveClientProcedure:         true,
-	lgtmv1connect.ClientServiceSetClientAgentLimitProcedure:  true,
-	lgtmv1connect.ClientServiceSetClientRolesProcedure:       true,
+	lgtmv1connect.RunnerServiceWatchRunnersProcedure:            true,
+	lgtmv1connect.RunnerServiceGetRunnerEnrollmentProcedure:     true,
+	lgtmv1connect.RunnerServiceSetRunnerAccessProcedure:         true,
+	lgtmv1connect.RunnerServiceCreateRunnerTokenProcedure:       true,
+	lgtmv1connect.RunnerServiceRevokeRunnerTokenProcedure:       true,
+	lgtmv1connect.RunnerServiceRequestRunnerInvitationProcedure: true,
+	lgtmv1connect.RunnerServiceListRunnerInvitationsProcedure:   true,
+	lgtmv1connect.RunnerServiceApproveRunnerInvitationProcedure: true,
+	lgtmv1connect.RunnerServiceCancelRunnerInvitationProcedure:  true,
+	lgtmv1connect.RunnerServiceApproveRunnerProcedure:           true,
+	lgtmv1connect.RunnerServiceRenameRunnerProcedure:            true,
+	lgtmv1connect.RunnerServiceScanRunnerHarnessesProcedure:     true,
+	lgtmv1connect.RunnerServiceRecheckLocalAccountsProcedure:    true,
+	lgtmv1connect.RunnerServiceReconnectRunnerProcedure:         true,
+	lgtmv1connect.RunnerServiceRemoveRunnerProcedure:            true,
+	lgtmv1connect.RunnerServiceSetRunnerAgentLimitProcedure:     true,
+	lgtmv1connect.RunnerServiceSetRunnerRolesProcedure:          true,
 
 	lgtmv1connect.ProjectServiceWatchRepositoriesProcedure:  true,
 	lgtmv1connect.ProjectServiceInspectFolderProcedure:      true,
@@ -337,6 +347,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.AgentServiceWatchThreadProcedure:              true,
 	lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure:      true,
 	lgtmv1connect.AgentServiceSendMessageProcedure:              true,
+	lgtmv1connect.AgentServiceRequestHandoffProcedure:           true,
 	lgtmv1connect.AgentServiceCancelReplyProcedure:              true,
 	lgtmv1connect.AgentServiceStopAgentProcedure:                true,
 	lgtmv1connect.AgentServiceResumeAgentProcedure:              true,
@@ -671,22 +682,26 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.SessionServiceSignInProcedure, lgtmv1connect.SessionServiceSignOutProcedure)
 	}
 	if options.Clients != nil {
-		_, handler := lgtmv1connect.NewClientServiceHandler(redactingClientService{options.Clients},
+		_, handler := lgtmv1connect.NewRunnerServiceHandler(redactingRunnerService{options.Clients},
 			protocol, guard, readLimit, redactMalformedJSON(messageMalformed))
 		r.register(transport.WithWriteDeadline(handler),
-			lgtmv1connect.ClientServiceWatchClientsProcedure,
-			lgtmv1connect.ClientServiceGetClientEnrollmentProcedure,
-			lgtmv1connect.ClientServiceSetClientAccessProcedure,
-			lgtmv1connect.ClientServiceCreateClientTokenProcedure,
-			lgtmv1connect.ClientServiceRevokeClientTokenProcedure,
-			lgtmv1connect.ClientServiceApproveClientProcedure,
-			lgtmv1connect.ClientServiceRenameClientProcedure,
-			lgtmv1connect.ClientServiceScanClientHarnessesProcedure,
-			lgtmv1connect.ClientServiceRecheckLocalAccountsProcedure,
-			lgtmv1connect.ClientServiceReconnectClientProcedure,
-			lgtmv1connect.ClientServiceRemoveClientProcedure,
-			lgtmv1connect.ClientServiceSetClientAgentLimitProcedure,
-			lgtmv1connect.ClientServiceSetClientRolesProcedure)
+			lgtmv1connect.RunnerServiceWatchRunnersProcedure,
+			lgtmv1connect.RunnerServiceGetRunnerEnrollmentProcedure,
+			lgtmv1connect.RunnerServiceSetRunnerAccessProcedure,
+			lgtmv1connect.RunnerServiceCreateRunnerTokenProcedure,
+			lgtmv1connect.RunnerServiceRevokeRunnerTokenProcedure,
+			lgtmv1connect.RunnerServiceRequestRunnerInvitationProcedure,
+			lgtmv1connect.RunnerServiceListRunnerInvitationsProcedure,
+			lgtmv1connect.RunnerServiceApproveRunnerInvitationProcedure,
+			lgtmv1connect.RunnerServiceCancelRunnerInvitationProcedure,
+			lgtmv1connect.RunnerServiceApproveRunnerProcedure,
+			lgtmv1connect.RunnerServiceRenameRunnerProcedure,
+			lgtmv1connect.RunnerServiceScanRunnerHarnessesProcedure,
+			lgtmv1connect.RunnerServiceRecheckLocalAccountsProcedure,
+			lgtmv1connect.RunnerServiceReconnectRunnerProcedure,
+			lgtmv1connect.RunnerServiceRemoveRunnerProcedure,
+			lgtmv1connect.RunnerServiceSetRunnerAgentLimitProcedure,
+			lgtmv1connect.RunnerServiceSetRunnerRolesProcedure)
 	}
 	webDecoding := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
 		switch spec.Procedure {
@@ -754,7 +769,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AddonServiceSetAddonOnProcedure,
 			lgtmv1connect.AddonServiceSaveAddonKeyProcedure,
 			lgtmv1connect.AddonServiceRemoveAddonKeyProcedure,
-			lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure,
+			lgtmv1connect.AddonServiceReportAddonCatalogProcedure,
 			lgtmv1connect.AddonServiceUpdateAddonProcedure,
 			lgtmv1connect.AddonServiceRefreshFolderAddonProcedure,
 			lgtmv1connect.AddonServiceRemoveAddonProcedure,
@@ -792,6 +807,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AgentServiceWatchThreadProcedure,
 			lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure,
 			lgtmv1connect.AgentServiceSendMessageProcedure,
+			lgtmv1connect.AgentServiceRequestHandoffProcedure,
 			lgtmv1connect.AgentServiceCancelReplyProcedure,
 			lgtmv1connect.AgentServiceStopAgentProcedure,
 			lgtmv1connect.AgentServiceResumeAgentProcedure,
@@ -1481,6 +1497,11 @@ func webReadMaxBytes(procedure string) int {
 		lgtmv1connect.WorkServiceAddTaskProcedure,
 		lgtmv1connect.WorkServiceCreatePostProcedure:
 		return textReadMaxBytes
+	case lgtmv1connect.AddonServiceReportAddonCatalogProcedure:
+		return addonCatalogReadMaxBytes
+	case lgtmv1connect.AddonServiceAddAddonProcedure, lgtmv1connect.AddonServiceAddAddonFromSourceProcedure,
+		lgtmv1connect.AddonServiceSetAddonOnProcedure, lgtmv1connect.AddonServiceUpdateAddonProcedure:
+		return addonPackagesReadMaxBytes
 	case lgtmv1connect.FileServiceRepositorySetupProcedure, lgtmv1connect.FileServiceWriteFileProcedure:
 		return fileWriteReadMaxBytes
 	case lgtmv1connect.SignInServiceAddSignInProcedure, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure:
@@ -1672,7 +1693,7 @@ func (s redactingRequestService) WatchRules(ctx context.Context, req *connect.Re
 	return s.RequestServiceHandler.WatchRules(ctx, req, stream)
 }
 
-// LinkOnly limits the local installation's second listener to registered client
+// LinkOnly limits the local installation's second listener to registered runner
 // procedures. The website, sign-in, settings, callbacks and health check stay local.
 func LinkOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

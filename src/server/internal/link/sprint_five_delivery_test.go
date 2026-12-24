@@ -292,7 +292,7 @@ func testQueuedStartOrder(t *testing.T) {
 	notice := deliveryRow{seedClaimRow(t, f.presenceFixture, m.ID, standingAction(), time.Now().Add(time.Minute)).id, "standing notice"}
 	rows := deliveryRows{start, prompt, notice}
 
-	// The client still holds event 2, so its inventory there is retained and the fresh cutoff is 2.
+	// The runner still holds event 2, so its inventory there is retained and the fresh cutoff is 2.
 	enableDeliveryWriter(f)
 	peer, stream := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, run, 1, 1, 2, 1)
 	requireInventoryRow(t, f.presenceFixture, m.ID, stream, 2, false)
@@ -507,7 +507,7 @@ func testQueuedHandoffBarrier(t *testing.T, action sprintFiveActionCase, label s
 	if got := claimAt(t, f.presenceFixture, m.ID, stream, cursor); got.GetId() != queued.id || got.GetAttempt() != 2 {
 		t.Fatalf("The successor did not reassign the %s as attempt 2.", label)
 	}
-	// The marker stays across the reassignment, because the first attempt may have reached the client.
+	// The marker stays across the reassignment, because the first attempt may have reached the runner.
 	requireHandoff(t, f.presenceFixture, queued.id, true, false)
 
 	reset := fixtureStreamID(t)
@@ -649,7 +649,7 @@ func testInventoryDirectBlockedClaim(t *testing.T) {
 	}
 }
 
-// lostWelcomeScenario holds a machine whose reset admission lost its Welcome before any client frame.
+// lostWelcomeScenario holds a machine whose reset admission lost its Welcome before any runner frame.
 type lostWelcomeScenario struct {
 	f        *handshakeFixture
 	logs     *handshakeLog
@@ -690,7 +690,7 @@ func newLostWelcomeScenario(t *testing.T, writer bool) *lostWelcomeScenario {
 	}
 	s.wire = inventoryWire(t, f)
 
-	// The result waits for event 3 while the client offers only event 1, so the admission resets history.
+	// The result waits for event 3 while the runner offers only event 1, so the admission resets history.
 	arm()
 	discard(submitHistoryAdmission(t, f, s.wire, m.ID, key, s.run, 1, 1, 1, nil))
 	s.finished = requireSettlementTerminal(t, f.presenceFixture, s.waiting.id, string(OutcomeDone))
@@ -787,7 +787,7 @@ func testFirstFrameIgnoredFrames(t *testing.T) {
 
 	peer, _ := s.admit(t, s.wire, 1)
 	rows.requireCommand(t, peer, notice, 1)
-	requireDeliveryUnoffered(t, f.presenceFixture, "before the first client frame", s.ordinary, s.start)
+	requireDeliveryUnoffered(t, f.presenceFixture, "before the first runner frame", s.ordinary, s.start)
 	requireFirstFramePending(t, f.presenceFixture, s.machine, true, "after the admission that inherited it")
 
 	// An empty request is ignored. Each later acknowledgement follows the writer turn of the frame before it.
@@ -866,7 +866,7 @@ func testFirstFrameDirectEntryPoints(t *testing.T) {
 	requireFirstFramePending(t, f.presenceFixture, s.machine, true, "after the direct entry points")
 }
 
-// deliveryResultFrame wraps a command result in a client frame.
+// deliveryResultFrame wraps a command result in a runner frame.
 func deliveryResultFrame(result *linkv1.CommandResult) *linkv1.OpenRequest {
 	return &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_CommandResult{CommandResult: result}}
 }
@@ -994,7 +994,7 @@ func testFirstFrameResultsKeepWait(t *testing.T) {
 		f := newServerStreamFixture(t, handshakeFixtureOptions{})
 		m, key := f.register(t, "waiting machine first frame")
 		enableDeliveryWriter(f)
-		// The client offers number 1 below the stored mark 3, so the admission resets history and stores the wait.
+		// The runner offers number 1 below the stored mark 3, so the admission resets history and stores the wait.
 		seedAdmissionMark(t, f, m.ID, 3)
 		peer, _ := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 1, 3)
 		requireFirstFramePending(t, f.presenceFixture, m.ID, true, "after the waiting machine's reset")

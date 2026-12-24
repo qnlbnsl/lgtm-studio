@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,12 +22,20 @@ import (
 func requireWebsiteFields(t *testing.T, msg protoreflect.Message, want []string) {
 	t.Helper()
 	fields := msg.Descriptor().Fields()
-	if fields.Len() != len(want) {
-		t.Errorf("%s has %d fields, want %d", msg.Descriptor().Name(), fields.Len(), len(want))
+	kept := len(slices.DeleteFunc(slices.Clone(want), func(field string) bool { return field == "" }))
+	if fields.Len() != kept {
+		t.Errorf("%s has %d fields, want %d", msg.Descriptor().Name(), fields.Len(), kept)
 	}
 	for i, expected := range want {
 		tag := protoreflect.FieldNumber(i + 1)
 		field := fields.ByNumber(tag)
+		// A retired field leaves its tag reserved.
+		if expected == "" {
+			if field != nil || !msg.Descriptor().ReservedRanges().Has(tag) {
+				t.Errorf("%s must keep tag %d reserved", msg.Descriptor().Name(), tag)
+			}
+			continue
+		}
 		if field == nil {
 			t.Errorf("%s has no field at tag %d, want %s", msg.Descriptor().Name(), tag, expected)
 			continue
@@ -58,7 +67,7 @@ func TestGetServerServiceDiscoveryShape(t *testing.T) {
 	t.Parallel()
 	reply := newMessage(t, "lgtm.v1.GetServerResponse")
 	requireWebsiteFields(t, reply, []string{
-		"product string", "version string", "contract uint32", "sample bool", "signed_in bool", "services string repeated",
+		"product string", "version string", "contract uint32", "", "signed_in bool", "services string repeated",
 	})
 	services := messageField(t, reply, "services")
 	if services.Kind() != protoreflect.StringKind || !services.IsList() {
@@ -92,7 +101,6 @@ func TestGetServerServiceDiscoveryShape(t *testing.T) {
 		{"service names omit slashes and method suffixes", `(no|without)[^.]*slash[^.]*method suffix`},
 		{"empty or omitted lists advertise no opt-in service", `empty or omitted[^.]*no opt-in service|omitted or empty[^.]*no opt-in service`},
 		{"unknown entries are ignored", `unknown entr[^.]*ignor|ignor[^.]*unknown entr`},
-		{"sample mode stays selected for sample=true", `sample\s*=\s*true[^.]*sample (mode|behavior)`},
 	})
 }
 
@@ -102,48 +110,12 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 	const agent = "lgtm.v1.AgentService"
 	const revision = 2
 
-	source, err := os.ReadFile("proto/lgtm/v1/session.proto")
-	if err != nil {
-		t.Fatal(err)
-	}
 	readme, err := os.ReadFile("README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Issue 1721: the clause that makes the two names enable real-agent mode is pinned as one unit,
-	// so a comment that reverses it fails.
-	projectName, agentName := regexp.QuoteMeta(project), regexp.QuoteMeta(agent)
-	realAgentClause := regexp.MustCompile(`(?:^|[.] )The website enables real-agent mode only when a non-sample reply lists (?:` +
-		projectName + ` and ` + agentName + `|` + agentName + ` and ` + projectName + `)[.,;]?(?:\s|$)`)
-	clean := func(text string) string {
-		return strings.Join(strings.Fields(strings.ReplaceAll(text, "`", "")), " ")
-	}
-	for _, reversed := range []string{
-		"The website disables real-agent mode only when a non-sample reply lists " + project + " and " + agent + ".",
-		"The website enables real-agent mode only when a non-sample reply lists neither " + project + " nor " + agent + ".",
-		"The website never enables real-agent mode only when a non-sample reply lists " + project + " and " + agent + ".",
-		"The website enables real-agent mode only when a sample reply lists " + project + " and " + agent + ".",
-	} {
-		if realAgentClause.MatchString(clean(reversed)) {
-			t.Fatalf("the pinned clause accepts a reversed comment: %s", reversed)
-		}
-	}
-	for _, doc := range []struct {
-		name string
-		text string
-	}{
-		{"GetServerResponse.services", normalize(commentBefore(t, strings.Split(string(source), "\n"), "repeated string services"))},
-		{"README.md", string(readme)},
-	} {
-		t.Run(doc.name, func(t *testing.T) {
-			t.Parallel()
-			if !realAgentClause.MatchString(clean(doc.text)) {
-				t.Errorf("%s must say that the website enables real-agent mode only when a non-sample reply lists %s and %s", doc.name, project, agent)
-			}
-		})
-	}
-	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 2(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
-		t.Error("README.md must keep the website contract at revision 2")
+	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 3(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
+		t.Error("README.md must keep the website contract at revision 3")
 	}
 
 	if lgtmv1connect.AgentServiceName != agent || lgtmv1connect.ProjectServiceName != project {
@@ -156,16 +128,15 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 
 	for _, fixture := range []struct {
 		name     string
-		sample   bool
 		services []string
 	}{
 		{name: "real", services: []string{project, agent}},
-		{name: "sample", sample: true},
+		{name: "none"},
 		{name: "wrong case", services: []string{project, "lgtm.v1.agentService"}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			t.Parallel()
-			reply := &lgtmv1.GetServerResponse{Contract: revision, Sample: fixture.sample, Services: fixture.services}
+			reply := &lgtmv1.GetServerResponse{Contract: revision, Services: fixture.services}
 			wireRoundTrip(t, reply.ProtoReflect())
 
 			body, err := protojson.Marshal(reply)
@@ -177,10 +148,7 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !proto.Equal(reply, &decoded) {
-				t.Error("the discovery revision, sample flag or literal service names changed on a JSON round trip")
-			}
-			if fixture.sample && strings.Contains(string(body), `"services"`) {
-				t.Error("the sample fixture must omit the services field from its JSON reply")
+				t.Error("the discovery revision or the literal service names changed on a JSON round trip")
 			}
 		})
 	}
@@ -188,40 +156,40 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 
 func TestClientFailedRequestsAreAdditive(t *testing.T) {
 	t.Parallel()
-	client := newMessage(t, "lgtm.v1.Client")
+	client := newMessage(t, "lgtm.v1.Runner")
 	requests := messageField(t, client, "failed_requests")
 	if requests.Number() != 20 || !requests.IsList() || requests.Message() == nil ||
-		requests.Message().FullName() != "lgtm.v1.FailedClientRequest" {
-		t.Fatal("Client.failed_requests must be a repeated lgtm.v1.FailedClientRequest at tag 20")
+		requests.Message().FullName() != "lgtm.v1.FailedRunnerRequest" {
+		t.Fatal("Runner.failed_requests must be a repeated lgtm.v1.FailedRunnerRequest at tag 20")
 	}
 	if got := client.Get(requests).List().Len(); got != 0 {
-		t.Errorf("a default Client has %d failed requests, want zero", got)
+		t.Errorf("a default Runner has %d failed requests, want zero", got)
 	}
 	t.Run("reservation", func(t *testing.T) {
 		t.Parallel()
-		requireClientHistoryReservation(t, client.Descriptor())
+		requireRunnerHistoryReservation(t, client.Descriptor())
 	})
 
 	entry := dynamicpb.NewMessage(requests.Message())
 	requireWebsiteFields(t, entry, []string{
-		"id string", "kind lgtm.v1.FailedClientRequestKind", "failed_at google.protobuf.Timestamp",
+		"id string", "kind lgtm.v1.FailedRunnerRequestKind", "failed_at google.protobuf.Timestamp",
 	})
 	kind := messageField(t, entry, "kind").Enum()
 	if kind == nil {
-		t.Fatal("FailedClientRequest.kind must be an enum")
+		t.Fatal("FailedRunnerRequest.kind must be an enum")
 	}
 	kinds := []protoreflect.Name{
-		"FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED",
-		"FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES",
-		"FAILED_CLIENT_REQUEST_KIND_RESTART",
+		"FAILED_RUNNER_REQUEST_KIND_UNSPECIFIED",
+		"FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES",
+		"FAILED_RUNNER_REQUEST_KIND_RESTART",
 	}
 	if got := kind.Values().Len(); got != len(kinds) {
-		t.Errorf("FailedClientRequestKind has %d values, want %d", got, len(kinds))
+		t.Errorf("FailedRunnerRequestKind has %d values, want %d", got, len(kinds))
 	}
 	for i, name := range kinds {
 		value := kind.Values().ByName(name)
 		if value == nil || value.Number() != protoreflect.EnumNumber(i) {
-			t.Errorf("FailedClientRequestKind.%s must have number %d", name, i)
+			t.Errorf("FailedRunnerRequestKind.%s must have number %d", name, i)
 		}
 	}
 
@@ -232,44 +200,44 @@ func TestClientFailedRequestsAreAdditive(t *testing.T) {
 		})
 	}
 
-	raw, err := os.ReadFile("proto/lgtm/v1/clients.proto")
+	raw, err := os.ReadFile("proto/lgtm/v1/runners.proto")
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(string(raw), "\n")
-	field := normalize(commentBefore(t, lines, "repeated FailedClientRequest failed_requests"))
-	watch := normalize(commentBefore(t, lines, "rpc WatchClients("))
+	field := normalize(commentBefore(t, lines, "repeated FailedRunnerRequest failed_requests"))
+	watch := normalize(commentBefore(t, lines, "rpc WatchRunners("))
 	// Check both comments independently so neither can add another reason to hide an entry.
 	const visibility = "Entries come from person-requested scans and restarts that ended as history_restored. " +
 		"The server derives entries from its command records. Each entry carries the command identifier, its kind and the server's recorded failure time. " +
-		"WatchClients publishes the list when an entry arrives and when it expires ten minutes after the failure. " +
+		"WatchRunners publishes the list when an entry arrives and when it expires ten minutes after the failure. " +
 		"Among command stores, only a command of the same kind stored for that machine after the failure hides the entry. The server publishes that change. " +
 		"Machine write order decides equal recorded times. " +
 		"A same-kind command already queued when the failure happened leaves the entry visible. " +
 		"Storing a command of a different kind after the failure leaves the entry visible. " +
 		"Removing the machine clears its entries through the existing removed_id arm."
-	const watchIntro = "WatchClients sends every client once, and then each change as it happens. "
+	const watchIntro = "WatchRunners sends every runner once, and then each change as it happens. "
 	if field != visibility {
-		t.Error("Client.failed_requests must state the full visibility rules, including expiry and which commands leave an entry visible")
+		t.Error("Runner.failed_requests must state the full visibility rules, including expiry and which commands leave an entry visible")
 	}
 	if watch != watchIntro+visibility {
-		t.Error("ClientService.WatchClients must state the full visibility rules, including expiry and which commands leave an entry visible")
+		t.Error("RunnerService.WatchRunners must state the full visibility rules, including expiry and which commands leave an entry visible")
 	}
 
-	generated, err := os.ReadFile("gen/go/lgtm/v1/lgtmv1connect/clients.connect.go")
+	generated, err := os.ReadFile("gen/go/lgtm/v1/lgtmv1connect/runners.connect.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ClientServiceClient", "ClientServiceHandler"} {
+	for _, name := range []string{"RunnerServiceClient", "RunnerServiceHandler"} {
 		_, body, ok := strings.Cut(string(generated), "type "+name+" interface {\n")
 		if !ok {
 			t.Errorf("the generated Go Connect file has no %s interface", name)
 			continue
 		}
 		body, _, _ = strings.Cut(body, "\n}")
-		comment := normalize(commentBefore(t, strings.Split(body, "\n"), "WatchClients("))
+		comment := normalize(commentBefore(t, strings.Split(body, "\n"), "WatchRunners("))
 		if comment != watch {
-			t.Errorf("the generated %s.WatchClients comment differs from clients.proto", name)
+			t.Errorf("the generated %s.WatchRunners comment differs from runners.proto", name)
 		}
 	}
 }
@@ -277,8 +245,8 @@ func TestClientFailedRequestsAreAdditive(t *testing.T) {
 func TestClientFailedRequestsKeepTheirWatchJSONNames(t *testing.T) {
 	t.Parallel()
 	const requests = `"failedRequests":[
-		{"id":"0193a2b4-0000-7000-8000-000000000001","kind":"FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES","failedAt":"2027-01-15T08:00:00.123Z"},
-		{"id":"0193a2b4-0000-7000-8000-000000000002","kind":"FAILED_CLIENT_REQUEST_KIND_RESTART","failedAt":"2027-01-15T08:01:00Z"}
+		{"id":"0193a2b4-0000-7000-8000-000000000001","kind":"FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES","failedAt":"2027-01-15T08:00:00.123Z"},
+		{"id":"0193a2b4-0000-7000-8000-000000000002","kind":"FAILED_RUNNER_REQUEST_KIND_RESTART","failedAt":"2027-01-15T08:01:00Z"}
 	]`
 	for _, fixture := range failedRequestWatchFixtures(t) {
 		t.Run(fixture.arm, func(t *testing.T) {
@@ -289,7 +257,7 @@ func TestClientFailedRequestsKeepTheirWatchJSONNames(t *testing.T) {
 			}
 			wantJSON := `{"saved":{` + requests + `},"position":{"value":"11"}}`
 			if fixture.arm == "all" {
-				wantJSON = `{"all":{"clients":[{` + requests + `}]},"position":{"value":"11"}}`
+				wantJSON = `{"all":{"runners":[{` + requests + `}]},"position":{"value":"11"}}`
 			}
 			var got, want map[string]any
 			if err := json.Unmarshal(raw, &got); err != nil {
@@ -319,26 +287,26 @@ type failedRequestWatchFixture struct {
 
 func failedRequestWatchFixtures(t *testing.T) []failedRequestWatchFixture {
 	t.Helper()
-	messageField(t, newMessage(t, "lgtm.v1.Client"), "failed_requests")
-	client := fixtureMessage(t, "lgtm.v1.Client", `
+	messageField(t, newMessage(t, "lgtm.v1.Runner"), "failed_requests")
+	client := fixtureMessage(t, "lgtm.v1.Runner", `
 		failed_requests: {
 			id: "0193a2b4-0000-7000-8000-000000000001"
-			kind: FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES
+			kind: FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES
 			failed_at: {seconds: 1800000000 nanos: 123000000}
 		}
 		failed_requests: {
 			id: "0193a2b4-0000-7000-8000-000000000002"
-			kind: FAILED_CLIENT_REQUEST_KIND_RESTART
+			kind: FAILED_RUNNER_REQUEST_KIND_RESTART
 			failed_at: {seconds: 1800000060}
 		}
 	`)
 	var fixtures []failedRequestWatchFixture
 	for _, arm := range []string{"all", "saved"} {
-		watch := fixtureMessage(t, "lgtm.v1.WatchClientsResponse", "position: {value: 11}")
+		watch := fixtureMessage(t, "lgtm.v1.WatchRunnersResponse", "position: {value: 11}")
 		change := messageField(t, watch, arm)
 		if arm == "all" {
 			snapshot := watch.Mutable(change).Message()
-			snapshot.Mutable(messageField(t, snapshot, "clients")).List().Append(protoreflect.ValueOfMessage(client))
+			snapshot.Mutable(messageField(t, snapshot, "runners")).List().Append(protoreflect.ValueOfMessage(client))
 		} else {
 			watch.Set(change, protoreflect.ValueOfMessage(client))
 		}

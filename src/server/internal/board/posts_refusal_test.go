@@ -1,7 +1,9 @@
 package board
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -47,14 +49,14 @@ INSERT INTO agents VALUES
 	}
 	question := func(callerID string, req *linkv1.PostRequest) error {
 		t.Helper()
-		req.Kind, req.Text, req.NeedsReply = linkv1.PostKind_POST_KIND_QUESTION, "Is the plan right?", true
+		req.Kind, req.Text, req.NeedsReply = linkv1.PostKind_POST_KIND_QUESTION, cmp.Or(req.Text, "Is the plan right?"), true
 		_, err := f.post(callerID, req)
 		return err
 	}
 	// A worker and the project lead each reach the limit of open posts in their channels with the owner.
 	for _, caller := range []string{builder1, lead} {
 		for i := range maxOpenPosts {
-			if err := question(caller, &linkv1.PostRequest{ToOwner: true}); err != nil {
+			if err := question(caller, &linkv1.PostRequest{ToOwner: true, Text: fmt.Sprintf("Is part %d right?", i)}); err != nil {
 				t.Fatalf("Open question %d of %s failed: %v", i+1, caller, err)
 			}
 		}

@@ -23,7 +23,7 @@ func TestSharedStreamOnAPlainNetworkOrigin(t *testing.T) {
 	const host = "studio.example.test:8080"
 	const origin = "http://" + host
 	const other = "http://other.example.test:8080"
-	probe := &sharedClientsProbe{ended: make(chan struct{}, 2)}
+	probe := &sharedRunnersProbe{ended: make(chan struct{}, 2)}
 	client, cookie := newOriginStreamClient(t, host, auth.CookieName, api.Options{
 		Origins: testOriginPolicy(t, loopbackOrigin),
 		Clients: probe,
@@ -117,7 +117,7 @@ func openOriginStream(t *testing.T, ctx context.Context, client webrpc.StreamSer
 
 func originWatchStart(streamID, origin, cookie string) *connect.Request[webv1.StartStreamRequest] {
 	start := connect.NewRequest(&webv1.StartStreamRequest{
-		StreamId: streamID, WatchId: 1, Procedure: webrpc.ClientServiceWatchClientsProcedure,
+		StreamId: streamID, WatchId: 1, Procedure: webrpc.RunnerServiceWatchRunnersProcedure,
 	})
 	if origin != "" {
 		start.Header().Set("Origin", origin)
@@ -135,7 +135,7 @@ func requireOriginWatchFrame(t *testing.T, stream *connect.ServerStreamForClient
 	if frame == nil || frame.GetWatchId() != 1 {
 		t.Fatalf("The shared stream sent %v, want a frame from watch 1.", stream.Msg())
 	}
-	var row webv1.WatchClientsResponse
+	var row webv1.WatchRunnersResponse
 	if err := proto.Unmarshal(frame.GetMessage(), &row); err != nil || row.GetRemovedId() != want {
 		t.Fatalf("The watch sent %v with %v, want %q.", &row, err, want)
 	}

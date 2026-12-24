@@ -2,7 +2,7 @@
 // document of each harness and the skills of the global level, of each repository and of each
 // project, with their history; the secrets of tool servers by name; the replacing texts of the
 // roles; the owner's approvals of the instruction files of repositories; and what each start
-// received. The server composes a start's text and files when it stores the start, and the client
+// received. The server composes a start's text and files when it stores the start, and the runner
 // fetches them with GetStartInstructions, GetStartFiles and GetStartSecrets. Stage 2, part 10.
 package agentfiles
 

@@ -10,7 +10,7 @@ CREATE TABLE file_labels (
 );
 
 -- The revision of a repository's labels, which grows with each change. The command FileLabels
--- carries it, and the client keeps the newest one.
+-- carries it, and the runner keeps the newest one.
 CREATE TABLE file_label_revisions (
     repository_id text PRIMARY KEY CHECK (repository_id <> ''),
     revision bigint NOT NULL CHECK (revision > 0)

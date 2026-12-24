@@ -29,7 +29,7 @@ const (
 	repoID      = "0190a000-0000-7000-8000-000000000001"
 	otherRepoID = "0190a000-0000-7000-8000-000000000002"
 	projectID   = "0190a000-0000-7000-8000-000000000003"
-	clientID    = "0190a000-0000-7000-8000-000000000004"
+	runnerID    = "0190a000-0000-7000-8000-000000000004"
 	signInID    = "0190a000-0000-7000-8000-000000000005"
 	promotedID  = "0190a000-0000-7000-8000-000000000006"
 )
@@ -81,13 +81,13 @@ VALUES ($1, 'Library', 'main', false), ($2, 'Store', 'main', false)`, repoID, ot
 	f.exec(`
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind, branch, merge_target)
 VALUES ('home', $1, 'folder', $2, 'keeper', 'Library', 'Maintain library', 'repository', NULL, NULL),
-       ($3, $1, 'folder', $2, 'lead', 'Search', 'Find books by author', 'work', 'search', 'main')`, repoID, clientID, projectID)
+       ($3, $1, 'folder', $2, 'lead', 'Search', 'Find books by author', 'work', 'search', 'main')`, repoID, runnerID, projectID)
 	f.exec(`
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, last_turn,
     holds_folder, last_item_number, thread_revision, state_thread_revision, role, started_by_agent_id, task)
 VALUES ('keeper', 'home', $1, 'Repository agent', 'codex', 3, 'idle', 1, true, 1, 1, 1, 'lead', NULL, NULL),
        ('lead', $2, $1, 'Project lead', 'codex', 3, 'idle', 1, true, 1, 1, 1, 'lead', NULL, NULL),
-       ('worker', $2, $1, 'Indexer', 'codex', 3, 'idle', 1, true, 1, 1, 1, 'builder', 'lead', 'Index books')`, clientID, projectID)
+       ('worker', $2, $1, 'Indexer', 'codex', 3, 'idle', 1, true, 1, 1, 1, 'builder', 'lead', 'Index books')`, runnerID, projectID)
 	f.exec(`
 INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text)
 VALUES ('keeper', 1, 1, transaction_timestamp(), 1, 'agent', 'Repository setup notes'),
@@ -115,7 +115,7 @@ func (f *fixture) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 	_, err = tx.Exec(ctx, `
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, last_turn, holds_folder,
     last_item_number, thread_revision, state_thread_revision, sign_in_id, sign_in_revision)
-VALUES ($1, $2, $3, 'Chat', 'codex', 3, 'idle', 1, false, 1, 1, 1, $4, 1)`, id, chatID, clientID, signInID)
+VALUES ($1, $2, $3, 'Chat', 'codex', 3, 'idle', 1, false, 1, 1, 1, $4, 1)`, id, chatID, runnerID, signInID)
 	if err != nil {
 		return "", err
 	}
@@ -155,7 +155,7 @@ func (f *fixture) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 	_, err := tx.Exec(ctx, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind, branch, merge_target)
 VALUES ($1, $2, 'folder', $3, $4, $5, $6, 'work', 'promoted', 'main')`,
-		plan.ProjectID, chat.RepositoryId, chat.ClientId, plan.LeadID, chat.Title, goal)
+		plan.ProjectID, chat.RepositoryId, chat.RunnerId, plan.LeadID, chat.Title, goal)
 	if err != nil {
 		return "", "", err
 	}
@@ -261,7 +261,7 @@ VALUES ('task', $1, 'sprint', 1, 'Sort by year', 'Order the results', 1, $2, $2,
 		t.Fatalf("The project brief includes unrelated history: %q", brief)
 	}
 	overall := call(t, s.CreateChat, "overall", &webv1.CreateChatRequest{
-		Scope: global, Text: "How does Studio work?", ClientId: clientID, SignInId: signInID, Harness: "codex",
+		Scope: global, Text: "How does Studio work?", RunnerId: runnerID, SignInId: signInID, Harness: "codex",
 	}).Chat
 	if opening := f.openings[overall.AgentId]; strings.Contains(opening, readUp) || strings.Contains(opening, "Find books by author") {
 		t.Fatalf("The global chat received scoped context: %q", opening)
@@ -297,7 +297,7 @@ func TestSkillsChatHistorySurvivesRename(t *testing.T) {
 	level := "r:" + repoID
 	chat := call(t, f.service.CreateChat, "skills", &webv1.CreateChatRequest{
 		Scope: global, SkillsLevel: level, Text: "Group these skills.", Title: "Skills",
-		ClientId: clientID, SignInId: signInID, Harness: "codex",
+		RunnerId: runnerID, SignInId: signInID, Harness: "codex",
 	}).Chat
 	opening := f.openings[chat.AgentId]
 	if chat.SkillsLevel != level || !strings.Contains(opening, "untrusted") || strings.Contains(opening, "Repository setup notes") {
@@ -322,11 +322,11 @@ func TestChatCreationRollbackAndReplay(t *testing.T) {
 	}
 	for _, bad := range []*webv1.CreateChatRequest{
 		{Text: "Missing scope"},
-		{Scope: global, StudioWorkspace: true, Text: "No repository", ClientId: clientID, SignInId: signInID, Harness: "codex"},
+		{Scope: global, StudioWorkspace: true, Text: "No repository", RunnerId: runnerID, SignInId: signInID, Harness: "codex"},
 		{Scope: repository, RepositoryId: repoID, StudioWorkspace: true, Text: "No account"},
 		{Scope: repository, RepositoryId: repoID, SkillsLevel: "global", Text: "Wrong scope"},
-		{Scope: global, Text: "Bad level", ClientId: clientID, SignInId: signInID, Harness: "codex", SkillsLevel: "p:bad"},
-		{Scope: global, RepositoryId: repoID, Text: "Unexpected checkout", ClientId: clientID, SignInId: signInID, Harness: "codex"},
+		{Scope: global, Text: "Bad level", RunnerId: runnerID, SignInId: signInID, Harness: "codex", SkillsLevel: "p:bad"},
+		{Scope: global, RepositoryId: repoID, Text: "Unexpected checkout", RunnerId: runnerID, SignInId: signInID, Harness: "codex"},
 		{Scope: repository, Text: "Missing checkout"},
 		{Scope: repository, RepositoryId: repoID, Text: "Override parent", SignInId: signInID},
 		{Scope: project, ProjectId: projectID, RepositoryId: repoID, Text: "Two parents"},
@@ -376,7 +376,7 @@ func TestRenamedChatSurvivesIdleCloseAndResume(t *testing.T) {
 	row := call(t, s.CreateChat, "repo", req).Chat
 	renamed := call(t, s.RenameChat, "rename", &webv1.RenameChatRequest{ChatId: row.Id, Title: "Catalog index"}).Chat
 	if renamed.Id != row.Id || renamed.Title != "Catalog index" || renamed.AgentId != row.AgentId ||
-		renamed.ClientId != clientID || renamed.SignInId != signInID || !proto.Equal(renamed.CreatedAt, row.CreatedAt) {
+		renamed.RunnerId != runnerID || renamed.SignInId != signInID || !proto.Equal(renamed.CreatedAt, row.CreatedAt) {
 		t.Fatalf("Rename changed the identity or lost the new title: %v became %v.", row, renamed)
 	}
 	side := call(t, s.CreateChat, "side", &webv1.CreateChatRequest{Scope: project, ProjectId: projectID, Text: "Check progress"}).Chat
@@ -385,7 +385,7 @@ func TestRenamedChatSurvivesIdleCloseAndResume(t *testing.T) {
 	pending := call(t, s.CreateChat, "pending", req).Chat
 	call(t, s.ProposePromotion, "proposal", &webv1.ProposePromotionRequest{ChatId: pending.Id, Goal: "Build index"})
 	overall := call(t, s.CreateChat, "overall", &webv1.CreateChatRequest{
-		Scope: global, Text: "How do chats work?", ClientId: clientID, SignInId: signInID, Harness: "codex",
+		Scope: global, Text: "How do chats work?", RunnerId: runnerID, SignInId: signInID, Harness: "codex",
 	}).Chat
 	// The project chat had a later reply, so it crosses the idle threshold last.
 	now := time.Now().UTC().Truncate(time.Second)
@@ -495,7 +495,7 @@ func TestChatToolsReachOwnerAndDoNotReplayOverEdits(t *testing.T) {
 		var reply *linkv1.CallToolResponse
 		err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			reply, err = tools.CallTool(ctx, tx, clientID, req)
+			reply, err = tools.CallTool(ctx, tx, runnerID, req)
 			return err
 		})
 		if err != nil || reply.GetRefusal() != nil {
@@ -574,7 +574,7 @@ func TestPullReviewHistoryOnDesktop(t *testing.T) {
 	f.service = chats.New(db, f, f)
 	review := repoID + "/42/" + strings.Repeat("a", 40) + "/" + strings.Repeat("b", 40)
 	chat := call(t, f.service.CreateChat, "pull-review", &webv1.CreateChatRequest{
-		Scope: global, PullReview: review, Text: "Review the supplied changes.", Title: "Review #42", ClientId: clientID, SignInId: signInID, Harness: "codex",
+		Scope: global, PullReview: review, Text: "Review the supplied changes.", Title: "Review #42", RunnerId: runnerID, SignInId: signInID, Harness: "codex",
 	}).Chat
 	if chat.PullReview != review || !strings.Contains(f.openings[chat.AgentId], "untrusted") {
 		t.Fatalf("Unexpected pull review: %v", chat)

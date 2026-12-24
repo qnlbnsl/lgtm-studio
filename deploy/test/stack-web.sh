@@ -42,11 +42,11 @@ first_message = helpers["first_message"]
 if command == "settings":
     result = first_message(origin, "SettingsService/WatchServiceSettings", cookie)["views"][0]
 elif command == "machine":
-    machines = first_message(origin, "ClientService/WatchClients", cookie)["clients"]
+    machines = first_message(origin, "RunnerService/WatchRunners", cookie)["runners"]
     result = next((machine for machine in machines if not args or machine["id"] == args[0]), {})
 else:
     if command == "approve":
-        procedure = "ClientService/ApproveClient"
+        procedure = "RunnerService/ApproveRunner"
         body = {"id": args[0], "name": "Website fixture machine", "runsAgents": True}
     else:
         procedure = "SettingsService/SetServiceSettings"
@@ -73,11 +73,11 @@ remote_status() {
 remote_access_live() (
     set -e
     umask 077
-    local client_pid='' occupied_pid='' machine connected current moved_port occupied_port display plain_display digest
+    local runner_pid='' occupied_pid='' machine connected current moved_port occupied_port display plain_display digest
     local original=http://127.0.0.1:$web_port cookie=$web_folder/first.cookie recovered_cookie=$web_folder/recovered.cookie
     finish_remote_case() {
         if [[ -n $occupied_pid ]]; then kill "$occupied_pid" 2>/dev/null || :; wait "$occupied_pid" 2>/dev/null || :; fi
-        if [[ -n $client_pid ]]; then kill "$client_pid" 2>/dev/null || :; wait "$client_pid" 2>/dev/null || :; fi
+        if [[ -n $runner_pid ]]; then kill "$runner_pid" 2>/dev/null || :; wait "$runner_pid" 2>/dev/null || :; fi
         if docker image inspect "lgtm-editor:$web_project" >/dev/null 2>&1; then
             docker compose stop editor >/dev/null 2>&1 || :
             docker compose rm -f editor >/dev/null 2>&1 || :
@@ -91,9 +91,9 @@ remote_access_live() (
     [[ $moved_port -lt ${display%-*} || $moved_port -gt ${display#*-} ]]
     [[ $moved_port -lt ${plain_display%-*} || $moved_port -gt ${plain_display#*-} ]]
     export LGTM_STACK_NAME=$web_project LGTM_STACK_HOME=$web_folder
-    export LGTM_CLIENT_STATE_DIR=$web_folder/client
+    export LGTM_RUNNER_STATE_DIR=$web_folder/runner
     export LGTM_WEBSITE_ADMIN_FILE=$web_folder/website-admin.key
-    mkdir -m 0700 -- "$LGTM_CLIENT_STATE_DIR"
+    mkdir -m 0700 -- "$LGTM_RUNNER_STATE_DIR"
     mv -- "$COMPOSE_ENV_FILES" "$web_folder/stack.env"
     COMPOSE_ENV_FILES=$web_folder/stack.env
     web_fixture_random 32 | tr -d '\n' >"$web_folder/website-admin.key"
@@ -103,19 +103,19 @@ remote_access_live() (
     docker compose --profile website-port config --format json | web_fixture_owns_model
 
     "$web_root/deploy/up.sh"
-    (cd -- "$web_root" && go build -o "$web_folder/lgtm-client" ./src/client/cmd/lgtm-client)
+    (cd -- "$web_root" && go build -o "$web_folder/lgtm-runner" ./src/runner/cmd/lgtm-runner)
     LGTM_WEB_PASSWORD=$web_password python3 -I "$web_root/deploy/test/stack-service-api.py" signin "$original" "$cookie"
     docker compose exec -T server /usr/local/bin/lgtm-server join-token |
-        "$web_folder/lgtm-client" join "$original" -
+        "$web_folder/lgtm-runner" join "$original" -
     machine=$(remote_api "$original" "$cookie" machine | jq -er .id)
     remote_api "$original" "$cookie" approve "$machine" >/dev/null
-    # The client connects and reports its link state with an empty harness search path.
-    PATH='' "$web_folder/lgtm-client" run >"$web_folder/client.log" 2>&1 &
-    client_pid=$!
+    # The runner connects and reports its link state with an empty harness search path.
+    PATH='' "$web_folder/lgtm-runner" run >"$web_folder/runner.log" 2>&1 &
+    runner_pid=$!
     connected=''
     for attempt in {1..30}; do
         if connected=$(remote_api "$original" "$cookie" machine "$machine" |
-            jq -er 'select(.state == "CLIENT_STATE_ONLINE") | .connectedAt // empty'); then break; fi
+            jq -er 'select(.state == "RUNNER_STATE_ONLINE") | .connectedAt // empty'); then break; fi
         sleep 1
     done
     [[ -n $connected ]]
@@ -157,7 +157,7 @@ PY
     if python3 -I "$web_root/deploy/test/stack-service-api.py" signed-in "$current" "$cookie" 2>/dev/null; then return 1; fi
     LGTM_WEB_PASSWORD=$web_password python3 -I "$web_root/deploy/test/stack-service-api.py" signin "$current" "$recovered_cookie"
     remote_api "$current" "$recovered_cookie" machine "$machine" | jq -e --arg connected "$connected" '
-        .state == "CLIENT_STATE_ONLINE" and .connectedAt == $connected' >/dev/null
+        .state == "RUNNER_STATE_ONLINE" and .connectedAt == $connected' >/dev/null
     printf '%s\n' 'Website port, occupied-port recovery, session revocation and uninterrupted machine connection passed.'
 )
 
@@ -276,7 +276,7 @@ server_settings_are_named() {
     config | WEB_TEST_PASSWORD=$web_password jq -e '
         .services.server.environment == {
             LGTM_WEB_PASSWORD:env.WEB_TEST_PASSWORD, LGTM_LISTEN_ADDR:":8080",
-            LGTM_ADDONS_URL:"", LGTM_REVIEW_BROWSER_URL:"http://review-browser:8090",
+            LGTM_REVIEW_BROWSER_URL:"http://review-browser:8090",
             LGTM_PUBLIC_URL:"http://127.0.0.1:18787", LGTM_WEB_ADDRESS:"127.0.0.1",
             LGTM_WEBSITE_ADMIN_DIGEST:"", LGTM_WEBSITE_HTTPS_PORT:"18788",
             LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",
@@ -388,8 +388,8 @@ images_are_built_from_the_pinned_files() {
         fi
         config | jq -e --arg root "$(git -C "$web_root" rev-parse --show-toplevel)" --arg tag "$tag" '
             .services as $s |
-            ($s.server.build | [.context, .dockerfile, .target]) == [$root, "deploy/server.Dockerfile", "runtime"]
-            and ($s.web.build | [.context, .dockerfile, .target]) == [$root, "deploy/website.Dockerfile", "runtime"]
+            $s.server.build == null and $s.server.pull_policy == "never"
+            and ($s.web.build | [.context, .dockerfile, .target]) == [$root, "deploy/web.Dockerfile", "runtime"]
             and $s.server.image == ("lgtm-server:" + $tag) and $s.web.image == ("lgtm-web:" + $tag)
             and $s["website-port"].image == $s.web.image
             # The editor is built from OpenPencil at one pinned commit, with the integration of this checkout.

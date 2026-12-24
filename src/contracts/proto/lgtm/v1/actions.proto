@@ -209,7 +209,7 @@ message ActionRun {
   // The jobs of the run.
   repeated RunJob jobs = 14;
   // The machine that ran it.
-  string client_id = 15;
+  string runner_id = 15;
   // The role of the run for its project.
   ActionRole role = 16;
   // The first run is attempt 1. Its single local retry is attempt 2.

@@ -201,12 +201,12 @@ func TestPreviewsAreKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if site.GetClientId() != desk || site.GetClientName() != "Desk" || site.GetBranch() != "lgtm/checkout-flow" ||
+	if site.GetRunnerId() != desk || site.GetRunnerName() != "Desk" || site.GetBranch() != "lgtm/checkout-flow" ||
 		site.GetState() != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED || site.GetProjectId() != "p1" {
 		t.Fatalf("The new preview is %v.", site)
 	}
-	docs, err := f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Docs", Command: "pnpm docs", Port: 4000, ClientId: laptop})
-	if err != nil || docs.GetClientName() != "laptop-host" {
+	docs, err := f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Docs", Command: "pnpm docs", Port: 4000, RunnerId: laptop})
+	if err != nil || docs.GetRunnerName() != "laptop-host" {
 		t.Fatalf("A preview on the laptop answered %v, %v.", docs, err)
 	}
 	_, err = f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Website", Command: "make serve", Port: 8000})
@@ -225,12 +225,12 @@ func TestPreviewsAreKept(t *testing.T) {
 	_, err = f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p9", Name: "X", Command: "x", Port: 1})
 	wantCode(t, err, connect.CodeNotFound, "")
 	f.link.online[laptop] = false
-	_, err = f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Off", Command: "x", Port: 1, ClientId: laptop})
+	_, err = f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Off", Command: "x", Port: 1, RunnerId: laptop})
 	wantCode(t, err, connect.CodeUnavailable, "The machine is not connected.")
 	f.link.online[laptop] = true
 
 	changed, err := f.save(&lgtmv1.SavePreviewRequest{Id: site.GetId(), Name: "Website", Command: "pnpm dev --host", Port: 5173})
-	if err != nil || changed.GetCommand() != "pnpm dev --host" || changed.GetClientId() != desk {
+	if err != nil || changed.GetCommand() != "pnpm dev --host" || changed.GetRunnerId() != desk {
 		t.Fatalf("The change answered %v, %v.", changed, err)
 	}
 	if _, err := f.service.RemovePreview(t.Context(), connect.NewRequest(&lgtmv1.RemovePreviewRequest{Id: docs.GetId()})); err != nil {
@@ -241,7 +241,7 @@ func TestPreviewsAreKept(t *testing.T) {
 	}
 
 	shop, err := f.save(&lgtmv1.SavePreviewRequest{RepositoryId: "r1", Name: "Shop", Command: "make run", Port: 8080})
-	if err != nil || shop.GetClientId() != laptop || shop.GetBranch() != "main" || shop.GetRepositoryId() != "r1" {
+	if err != nil || shop.GetRunnerId() != laptop || shop.GetBranch() != "main" || shop.GetRepositoryId() != "r1" {
 		t.Fatalf("The repository's preview answered %v, %v.", shop, err)
 	}
 
@@ -352,7 +352,7 @@ func TestStartStopAndReports(t *testing.T) {
 		t.Fatalf("The refused save left %v.", list)
 	}
 	renamed, err := f.save(&lgtmv1.SavePreviewRequest{Id: id, Name: "App", Command: "pnpm dev", Port: 5173})
-	if err != nil || renamed.GetName() != "App" || renamed.GetClientId() != desk || renamed.GetState() != lgtmv1.PreviewState_PREVIEW_STATE_RUNNING {
+	if err != nil || renamed.GetName() != "App" || renamed.GetRunnerId() != desk || renamed.GetState() != lgtmv1.PreviewState_PREVIEW_STATE_RUNNING {
 		t.Fatalf("The rename returned %v, %v.", renamed, err)
 	}
 	if _, ok := f.display.Owner(frameID); !ok || len(f.link.sent()) != before {
@@ -455,7 +455,7 @@ CREATE TABLE test_runs (repository_id text, finished_at timestamptz)`); err != n
 VALUES ('f2', $1, $2, '/work/store')`, repositoryID, laptop)
 		return err
 	})
-	preview, err := f.save(&lgtmv1.SavePreviewRequest{RepositoryId: repositoryID, Name: "Shop", Command: "make run", Port: 8080, ClientId: laptop})
+	preview, err := f.save(&lgtmv1.SavePreviewRequest{RepositoryId: repositoryID, Name: "Shop", Command: "make run", Port: 8080, RunnerId: laptop})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ VALUES ('f2', $1, $2, '/work/store')`, repositoryID, laptop)
 	if len(sent) != 2 || sent[1].machineID != laptop || sent[1].command.GetStopPreview().GetPreviewId() != id {
 		t.Fatalf("Stop while disconnected sent %v.", sent)
 	}
-	// The offline command expires without the client seeing it or sending a report.
+	// The offline command expires without the runner seeing it or sending a report.
 	f.link.now = sent[1].expiresAt.Add(time.Second)
 	projectService := projects.NewService(f.db, nil, nil, nil, nil, t.Context())
 	untrack := func() error {

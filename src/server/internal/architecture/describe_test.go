@@ -368,7 +368,7 @@ func TestRetryScansAgainWhenTheCheckoutChanged(t *testing.T) {
 }
 
 // retryScansAgainWhenTheCheckoutChanged keeps a retry honest: the kept scan is used only while the
-// checkout still holds what it read. A changed checkout, or a client that cannot say, is scanned
+// checkout still holds what it read. A changed checkout, or a runner that cannot say, is scanned
 // again, and the retry still runs the agent.
 func retryScansAgainWhenTheCheckoutChanged(t *testing.T, f *fixture) {
 	for _, change := range []string{"changed", "unanswered"} {

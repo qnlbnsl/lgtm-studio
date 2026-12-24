@@ -33,7 +33,7 @@ const (
 // saved scan knows only in the cases that graph.ProcedureCall lists. Such a link is always inferred.
 //
 // The view behaves the same in every deployment mode. It reads saved graphs on the server, so the
-// repositories may live on different clients, and any of those clients may be offline.
+// repositories may live on different runners, and any of those runners may be offline.
 
 // systemPart is one repository of a combined view, while the view is composed.
 type systemPart struct {

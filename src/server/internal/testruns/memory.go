@@ -25,33 +25,50 @@ func workerBytes(ctx context.Context, q machines.Querier, jobID string) (uint64,
 	return uint64(estimate), err
 }
 
+// unmeasuredWorker is what a worker of a browser or command suite is taken to need without a
+// measurement of its whole process tree. A command suite never has one that fits all its pools.
+const unmeasuredWorker = 2 << 30
+
 func workerFootprint(suite Suite, measured uint64) uint64 {
-	if suite.Kind == "playwright" || suite.Kind == "command" {
+	switch {
+	case suite.Kind == "command":
+		return max(measured, unmeasuredWorker)
+	case suite.Kind == "playwright" && measured == 0:
+		return unmeasuredWorker
+	case suite.Kind == "playwright":
 		return max(measured, 512<<20)
-	}
-	if measured == 0 {
+	case measured == 0:
 		return 256 << 20
 	}
 	return measured
 }
 
-// Never exceed the machine's configured slots. Keep headroom for other
-// processes and pad measured peaks for workload variation. A cold runner
-// can still take work when no memory facts have arrived.
-func (r runner) parallelism(suite Suite, used *uint32, cost uint64) uint32 {
-	slots := r.Slots
-	nested := suite.Kind == "playwright" || suite.Kind == "command"
-	if nested {
-		// A command may launch a pool of its own. Playwright runs one
-		// worker per file. Only expand it with both history and live load.
-		if suite.Kind == "command" || cost == 0 || used == nil || r.MemoryBytes == 0 {
-			slots = min(slots, 2)
-		} else {
-			slots = min(slots, max(2, r.Processors/2))
-		}
+// workerLimit is the most workers that the processors and the slots of the machine allow. A
+// command may launch a pool of its own, and a browser suite without history has no measured
+// cost, so both get a smaller share. Without a current load, a pool stays at two.
+func (r runner) workerLimit(suite Suite, used *uint32, cost uint64) uint32 {
+	var share uint32
+	switch {
+	case suite.Kind == "command", suite.Kind == "playwright" && cost == 0:
+		share = r.Processors / 4
+	case suite.Kind == "playwright":
+		share = r.Processors / 2
+	default:
+		return r.Slots
 	}
+	if used == nil || r.MemoryBytes == 0 {
+		share = min(share, 2)
+	}
+	return min(r.Slots, max(1, share))
+}
+
+// parallelism is how many workers of a suite the machine can take now, and zero when the next
+// worker must wait for memory. It keeps headroom for other processes and pads the cost of a
+// worker for its variation. A cold runner can still take work before its memory facts arrive.
+func (r runner) parallelism(suite Suite, used *uint32, cost uint64) uint32 {
+	limit := r.workerLimit(suite, used, cost)
 	if r.MemoryBytes == 0 {
-		return slots
+		return limit
 	}
 	available := r.MemoryBytes / 5 * 4
 	if used != nil {
@@ -63,10 +80,9 @@ func (r runner) parallelism(suite Suite, used *uint32, cost uint64) uint32 {
 		available -= reserve
 	}
 	cost = workerFootprint(suite, cost)
-	// A single worker must fit after reserving headroom. Add the variation
-	// margin when sizing a pool, so one large job can still run on its own.
+	// One worker must fit without the padding, so a single large job can still run on its own.
 	if available < cost {
 		return 0
 	}
-	return uint32(min(uint64(slots), max(1, available/(cost+cost/4))))
+	return uint32(min(uint64(limit), max(1, available/(cost+cost/4))))
 }

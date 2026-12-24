@@ -5,7 +5,7 @@ set -u -o pipefail
 umask 077
 export LC_ALL=C
 
-certificate_link_revision=5
+certificate_link_revision=7
 
 # Each phase records an independently observed listener, the leaf seen by a
 # fresh handshake, the client result, and that phase's relay observation window.
@@ -283,12 +283,12 @@ GO
     (
         cd -- "$S4_CANDIDATE_ROOT" &&
             export CGO_ENABLED=0 GOOS=linux GOARCH="$architecture" &&
-            go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/lgtm-client" ./src/client/cmd/lgtm-client &&
+            go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/lgtm-runner" ./src/runner/cmd/lgtm-runner &&
             go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/sprint4relay" ./deploy/test/sprint4relay &&
             go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/certificate-helper" "$work/helper.go"
     ) &&
         chmod 0755 "$work/bin" &&
-        chmod 0555 "$work/bin/lgtm-client" "$work/bin/sprint4relay" "$work/bin/certificate-helper" &&
+        chmod 0555 "$work/bin/lgtm-runner" "$work/bin/sprint4relay" "$work/bin/certificate-helper" &&
         s4_source_clean
 }
 
@@ -429,7 +429,7 @@ certificate_phase() {
         "${container_options[@]}" --user 10003:10003 \
         --env HOME=/state --env XDG_CONFIG_HOME=/state --env XDG_DATA_HOME=/state \
         --env CLAUDE_CONFIG_DIR=/state/claude --env CODEX_HOME=/state/codex \
-        --env LGTM_CLIENT_STATE_DIR=/state --env PATH=/proof \
+        --env LGTM_RUNNER_STATE_DIR=/state --env PATH=/proof \
         --tmpfs /state:rw,noexec,nosuid,nodev,mode=0700,uid=10003,gid=10003 \
         --entrypoint /bin/sleep "$image" 180) &&
         client_network=$(certificate_client_network) &&
@@ -446,7 +446,7 @@ certificate_phase() {
         "$s4_docker" exec -i "$client" /proof/certificate-helper rewrap "$origin" "$pin" /state/token) ||
         return 1
     if timeout --kill-after=3s 45s "$s4_docker" exec "$client" /bin/sh -c '
-        exec /proof/lgtm-client join "$1" - </state/token
+        exec /proof/lgtm-runner join "$1" - </state/token
     ' sh "$origin" 2>&1 | jq -Rr '
         fromjson? | select(.msg == "join_refused" and .code == "certificate_key_mismatch") | .code
     ' >"$work/refusal"; then
@@ -463,7 +463,7 @@ certificate_phase() {
             jq -er '.machineId | select(test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))') || return 1
         "$s4_docker" exec -d "$client" /bin/sh -c '
             printf "%s\n" "$$" >/state/run.pid || exit 1
-            exec /proof/lgtm-client run >/dev/null 2>&1
+            exec /proof/lgtm-runner run >/dev/null 2>&1
         ' && certificate_wait_welcome "$machine" &&
             timeout 10s "$s4_docker" exec "$client" /bin/sh -c '
                 pid=$(/bin/cat /state/run.pid) && kill -TERM "$pid" || exit 1

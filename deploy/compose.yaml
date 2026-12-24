@@ -149,13 +149,10 @@ services:
           create_host_path: false
 
   server:
-    build:
-      context: ..
-      dockerfile: deploy/server.Dockerfile
-      target: runtime
-      args:
-        LGTM_BUILD_REVISION: ${LGTM_BUILD_REVISION:-dev}
+    # The image holds the server and the runner files that it hands out. compose.build.yaml builds it.
+    # A plain build of this file cannot replace it, and a missing image is never fetched.
     image: lgtm-server:${LGTM_IMAGE_TAG:-local}
+    pull_policy: never
     user: "10001:10001"
     read_only: true
     tmpfs: [/tmp]
@@ -167,7 +164,6 @@ services:
       LGTM_WEB_PASSWORD: ${LGTM_WEB_PASSWORD:-}
       LGTM_WEB_ADDRESS: ${LGTM_WEB_ADDRESS:-127.0.0.1}
       LGTM_LISTEN_ADDR: ":8080"
-      LGTM_ADDONS_URL: ${LGTM_ADDONS_URL:-}
       LGTM_PUBLIC_URL: http://127.0.0.1:${LGTM_WEB_PORT:-8787}
       LGTM_WEBSITE_ADMIN_DIGEST: ${LGTM_WEBSITE_ADMIN_DIGEST:-}
       LGTM_WEBSITE_HTTPS_PORT: ${LGTM_WEB_HTTPS_PORT:-8788}
@@ -239,7 +235,7 @@ services:
   web:
     build:
       context: ..
-      dockerfile: deploy/website.Dockerfile
+      dockerfile: deploy/web.Dockerfile
       target: runtime
     image: lgtm-web:${LGTM_IMAGE_TAG:-local}
     user: "10003:10003"

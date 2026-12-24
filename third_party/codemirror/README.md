@@ -1,6 +1,6 @@
 # CodeMirror 6, the website's file editor
 
-The Files tab imports `codemirror.bundle.js` from `src/frontend/src/editor.tsx`.
+The Files tab imports `codemirror.bundle.js` from `src/client/ui/src/editor.tsx`.
 The bundle contains [CodeMirror 6](https://codemirror.net) and its dependencies.
 
 CodeMirror is copyright Marijn Haverbeke and others. Every bundled package is released
@@ -46,5 +46,5 @@ changed.
 
 ## Where LGTM Studio uses it
 
-The [Files editor](../../src/frontend/src/editor.tsx) imports the bundle.
+The [Files editor](../../src/client/ui/src/editor.tsx) imports the bundle.
 The [type declarations](codemirror.bundle.d.ts) describe the names that `entry.js` exports.

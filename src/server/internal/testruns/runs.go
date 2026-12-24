@@ -58,7 +58,7 @@ var failedOutcomes = []int32{
 
 var (
 	errSourceNotHeld = errors.New("The server does not hold the source of this run for this agent.")
-	errNoSource      = errors.New("The client did not add a source to run_tests.")
+	errNoSource      = errors.New("The runner did not add a source to run_tests.")
 )
 
 // need is one need of a leg that no runner met.
@@ -67,7 +67,7 @@ type need struct {
 	Value string `json:"value"`
 }
 
-// RunTests makes a run of the source that the agent's client added, in Link's write of the agent's
+// RunTests makes a run of the source that the agent's runner added, in Link's write of the agent's
 // machine. It answers at once with the run and its legs (rule 41). A rule that the call broke is a
 // *Refusal; a source that the server does not hold for the agent is `invalid_argument`.
 func (p *Part) RunTests(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, req *linkv1.RunTestsRequest) (*linkv1.RunTestsResult, error) {
@@ -245,7 +245,7 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 }
 
 // Resolve positions against the original list before any selection or sorting.
-// An older client makes no deletion claims.
+// An older runner makes no deletion claims.
 func deletedPaths(source *linkv1.TestSource) (map[string]bool, bool) {
 	indices := source.GetDeletedPathIndices()
 	if len(indices) == 0 {
@@ -555,7 +555,7 @@ type runFilter struct {
 }
 
 // runFailures maps the stored reason of an errored run to the website's, and runFailureSentences
-// gives each its sentence: the client's sentence of the refused attached folder (issue 2033).
+// gives each its sentence: the runner's sentence of the refused attached folder (issue 2033).
 var (
 	runFailures = map[string]lgtmv1.TestRunFailure{
 		"folder_gone":          lgtmv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_GONE,
@@ -720,7 +720,7 @@ ORDER BY j.created_at, j.id`, ids)
 		var wall, memoryGiB *int64
 		var done int64
 		part := &lgtmv1.TestPart{}
-		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.ClientId, &state, &items, &prepare, &wall, &part.PlannedMilliseconds, &kind, &fault, &detail, &memoryGiB, &done); err != nil {
+		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.RunnerId, &state, &items, &prepare, &wall, &part.PlannedMilliseconds, &kind, &fault, &detail, &memoryGiB, &done); err != nil {
 			return err
 		}
 		if leg := legs[legKey{runID, suite, os}]; leg != nil && state == "errored" && fault != "" {

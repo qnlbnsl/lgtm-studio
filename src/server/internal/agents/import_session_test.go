@@ -55,7 +55,7 @@ func TestSQLiteImportSessionStartsFresh(t *testing.T) {
 	if got := scalar[int32](t, f, "SELECT import_status FROM projects"); webv1.ImportStatus(got) != webv1.ImportStatus_IMPORT_STATUS_PARTIAL {
 		t.Fatal("queued start consumed the report", got)
 	}
-	// A client refusal leaves the same report available for the next start.
+	// A runner refusal leaves the same report available for the next start.
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "UPDATE agents SET state='failed',failure_reason='worktree_refused',failure_before_start=true,holds_folder=false,active_turn=NULL WHERE id=$1", lead); err != nil {
 			return err

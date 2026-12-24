@@ -159,7 +159,7 @@ func ValidTestSourceHeader(header *linkv1.TestSourceHeader) bool {
 	return false
 }
 
-// ValidTestSource checks a source that the client added to run_tests.
+// ValidTestSource checks a source that the runner added to run_tests.
 func ValidTestSource(source *linkv1.TestSource) bool {
 	if source == nil || !TestTreeID.MatchString(source.GetTreeId()) ||
 		(source.Commit != nil && !testCommit.MatchString(source.GetCommit())) ||
@@ -234,7 +234,7 @@ func testCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool) 
 			RunId: list.RunId, JobId: list.JobId, SuiteKey: list.SuiteKey, Os: list.Os, TreeId: list.TreeId,
 			SourceBytes: list.SourceBytes, SourceSha256: bytes.Clone(list.SourceSha256), Definition: list.Definition,
 			Scope: list.Scope, ChangedPathsKnown: list.ChangedPathsKnown,
-			ChangedPaths: append([]string(nil), list.ChangedPaths...),
+			ChangedPaths: append([]string(nil), list.ChangedPaths...), MaxParallel: list.MaxParallel,
 		}}}, true
 	case *linkv1.Command_RunTestPart:
 		part := action.RunTestPart
@@ -260,6 +260,7 @@ func testCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool) 
 			Os: part.Os, TreeId: part.TreeId, SourceBytes: part.SourceBytes, SourceSha256: bytes.Clone(part.SourceSha256),
 			Definition: part.Definition, Page: part.Page, Pages: part.Pages, Items: append([]string(nil), part.Items...),
 			TestBudgetMilliseconds: part.TestBudgetMilliseconds, Exceptions: exceptions, SoloRerun: part.SoloRerun,
+			MaxParallel: part.MaxParallel,
 		}}}, true
 	case *linkv1.Command_StopTestJob:
 		if action.StopTestJob == nil || !runUUID.MatchString(action.StopTestJob.GetJobId()) {

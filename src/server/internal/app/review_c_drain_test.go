@@ -55,8 +55,8 @@ func TestShutdownWaitsForHandlerAfterDrainTimeout(t *testing.T) {
 	httpClient := appClient(t)
 	httpClient.Timeout = 0
 	signIn(t, httpClient, cfg)
-	clients := lgtmv1connect.NewClientServiceClient(httpClient, cfg.PublicURL)
-	token, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	clients := lgtmv1connect.NewRunnerServiceClient(httpClient, cfg.PublicURL)
+	token, err := clients.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatal("The fixture could not create a join token.")
 	}

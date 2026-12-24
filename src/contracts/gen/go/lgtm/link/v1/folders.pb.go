@@ -1,7 +1,7 @@
 // Repository and folder operations on a machine.
 //
 // One shared filter covers Facts, HarnessesFound inventory and FolderSeen reports. It screens
-// the client key and connection token in every form the client holds before buffering or
+// the runner key and connection token in every form the runner holds before buffering or
 // logging text. Mask unsafe display text and omit an unsafe Facts workspace or identifier.
 // An unsafe folder path, name, branch or commit yields FOLDER_REFUSAL_PATH_NOT_USABLE.
 // Safe legacy payloads replay unchanged. An unsafe required legacy event stops replay before
@@ -180,7 +180,7 @@ const (
 	CloneRefusal_CLONE_REFUSAL_TIMED_OUT CloneRefusal = 5
 	// The chosen parent folder does not exist or is not a folder.
 	CloneRefusal_CLONE_REFUSAL_PARENT_MISSING CloneRefusal = 6
-	// The client's user cannot write to the chosen parent folder.
+	// The runner's user cannot write to the chosen parent folder.
 	CloneRefusal_CLONE_REFUSAL_PARENT_NOT_WRITABLE CloneRefusal = 7
 )
 
@@ -383,11 +383,11 @@ type SigningKeyRefusal int32
 const (
 	// An unspecified reason is invalid.
 	SigningKeyRefusal_SIGNING_KEY_REFUSAL_UNSPECIFIED SigningKeyRefusal = 0
-	// The client could not write the key into its state folder.
+	// The runner could not write the key into its state folder.
 	SigningKeyRefusal_SIGNING_KEY_REFUSAL_NOT_WRITABLE SigningKeyRefusal = 1
 	// The key in the state folder cannot be read or is not a valid key.
 	SigningKeyRefusal_SIGNING_KEY_REFUSAL_NOT_READABLE SigningKeyRefusal = 2
-	// The client could not make the key for another reason.
+	// The runner could not make the key for another reason.
 	SigningKeyRefusal_SIGNING_KEY_REFUSAL_FAILED SigningKeyRefusal = 3
 )
 
@@ -437,7 +437,7 @@ func (SigningKeyRefusal) EnumDescriptor() ([]byte, []int) {
 // LookAtFolder performs read-only inspection of local repository facts without execution of
 // repository-controlled programs. It writes nothing into the folder. Its only
 // network access is the short lookup of the remote's default branch that FolderFacts.main_branch
-// describes. The client commits FolderSeen before
+// describes. The runner commits FolderSeen before
 // recording its result.
 // Done means it buffered either the facts or a fixed refusal. Failed without a report means
 // it could not buffer a report and carries the unchanged durable watermark.
@@ -448,7 +448,7 @@ type LookAtFolder struct {
 	// The owner's exact typed path, up to 4,096 bytes. It is absolute, a single tilde, or
 	// starts with a tilde and slash. The website call refuses a longer or invalid path.
 	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	// AddRepository asks the client to remember the resolved checkout when inspection succeeds.
+	// AddRepository asks the runner to remember the resolved checkout when inspection succeeds.
 	SaveCheckout  bool `protobuf:"varint,3,opt,name=save_checkout,json=saveCheckout,proto3" json:"save_checkout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -604,7 +604,7 @@ type FolderSeen_Facts struct {
 }
 
 type FolderSeen_Refusal struct {
-	// The fixed reason the client could not report facts.
+	// The fixed reason the runner could not report facts.
 	Refusal FolderRefusal `protobuf:"varint,4,opt,name=refusal,proto3,enum=lgtm.link.v1.FolderRefusal,oneof"`
 }
 
@@ -626,8 +626,8 @@ type FolderFacts struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// The main branch is the locally known remote head, the remote's own default branch, the
 	// checked-out branch, or main, in that order. The locally known remote head is
-	// refs/remotes/origin/HEAD. Without it, the client asks the configured HTTPS or Secure Shell
-	// origin for its default branch with git ls-remote --symref origin HEAD, under the client's own
+	// refs/remotes/origin/HEAD. Without it, the runner asks the configured HTTPS or Secure Shell
+	// origin for its default branch with git ls-remote --symref origin HEAD, under the runner's own
 	// Git settings and keys and a time limit of two seconds. This tells dev from main where both
 	// exist on the remote. A lookup that fails, answers no branch or runs out of time is skipped.
 	MainBranch string `protobuf:"bytes,3,opt,name=main_branch,json=mainBranch,proto3" json:"main_branch,omitempty"`
@@ -796,7 +796,7 @@ type MakeRepository struct {
 	// The root that the server saved for this command.
 	ExpectedRoot string `protobuf:"bytes,3,opt,name=expected_root,json=expectedRoot,proto3" json:"expected_root,omitempty"`
 	// Use the owner's workspace as the root for this operation. The expected root is absolute
-	// or starts at the client user's home with "~". If false, compare it to the configured root.
+	// or starts at the runner user's home with "~". If false, compare it to the configured root.
 	UseWorkspace  bool `protobuf:"varint,4,opt,name=use_workspace,json=useWorkspace,proto3" json:"use_workspace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -984,13 +984,13 @@ func (*RepositoryMade_Refusal) isRepositoryMade_Result() {}
 
 // CloneRepository clones a tracked repository into a folder named after it in the repository
 // folder, as MakeRepository uses that folder, or in the parent folder that the person chose.
-// Stage 1. It follows the clocks of a folder operation, except that the client may run it for 30
+// Stage 1. It follows the clocks of a folder operation, except that the runner may run it for 30
 // minutes after it took it. Done means RepositoryCloned was buffered.
 //
-// The client clones into a temporary folder beside the target and renames it into place when the
+// The runner clones into a temporary folder beside the target and renames it into place when the
 // clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
 // at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
-// never asks a question. For a link on GitHub, the client first calls GetPushToken with this
+// never asks a question. For a link on GitHub, the runner first calls GetPushToken with this
 // operation as clone_operation_id, and clones with the token that it returns, or with the machine's
 // own keys when the reply sets machine_credentials. A clone that takes longer than 30 minutes is stopped and refused. Git's
 // standard error output stays on the machine. The outcomes without a report are those of
@@ -1008,8 +1008,8 @@ type CloneRepository struct {
 	// Use the owner's workspace as in MakeRepository.use_workspace.
 	UseWorkspace bool `protobuf:"varint,5,opt,name=use_workspace,json=useWorkspace,proto3" json:"use_workspace,omitempty"`
 	// The folder that the person chose for the clone, at most 4,096 bytes. It is absolute, or starts
-	// at the client user's home with "~/". When present, the client clones into it and ignores
-	// expected_root and use_workspace. The parent must exist, be a folder that the client's user can
+	// at the runner user's home with "~/". When present, the runner clones into it and ignores
+	// expected_root and use_workspace. The parent must exist, be a folder that the runner's user can
 	// write to, and not already hold the name. Absent for the repository folder, as before. The owner
 	// decided on 2026-12-07 that a clone may go outside the repository folder.
 	ParentFolder  *string `protobuf:"bytes,6,opt,name=parent_folder,json=parentFolder,proto3,oneof" json:"parent_folder,omitempty"`
@@ -1199,7 +1199,7 @@ func (*RepositoryCloned_Refusal) isRepositoryCloned_Result() {}
 // checkout. Stage 1. It is a folder operation that expires after 20 seconds. Done means
 // BranchMerged was buffered.
 //
-// The client opens the main checkout with the checks of StartAgent. When the target is checked out
+// The runner opens the main checkout with the checks of StartAgent. When the target is checked out
 // there, it merges there and refuses when the checkout holds a change. When the target is checked
 // out in another worktree, it refuses. Otherwise it merges in a temporary worktree of the target in
 // the folder merges/<operation> of its workspace, which it removes in every case without force. It
@@ -1228,13 +1228,13 @@ type MergeBranch struct {
 	Identity *GitIdentity `protobuf:"bytes,8,opt,name=identity,proto3,oneof" json:"identity,omitempty"`
 	// When present, fetch this GitHub merge commit and fast-forward the local target to it.
 	GithubSync *GitHubMergeSync `protobuf:"bytes,9,opt,name=github_sync,json=githubSync,proto3" json:"github_sync,omitempty"`
-	// The attached folder at resolved_path. The client checks it before the merge and before a
+	// The attached folder at resolved_path. The runner checks it before the merge and before a
 	// GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
 	FolderTarget *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	// When set, refuse a local merge if the project branch no longer points to this tested commit.
 	ExpectedHead string `protobuf:"bytes,11,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
 	// A guarded command carries the project branch only here. The ordinary branch
-	// field stays empty so a client that cannot check expected_head refuses it.
+	// field stays empty so a runner that cannot check expected_head refuses it.
 	TestedBranch  string `protobuf:"bytes,12,opt,name=tested_branch,json=testedBranch,proto3" json:"tested_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1552,7 +1552,7 @@ func (*BranchMerged_Merged) isBranchMerged_Result() {}
 
 func (*BranchMerged_Refusal) isBranchMerged_Result() {}
 
-// MergeDone describes a merge that the client made, or found already made.
+// MergeDone describes a merge that the runner made, or found already made.
 type MergeDone struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The merge commit, at most 128 bytes. Empty when the branch was merged already.
@@ -1646,7 +1646,7 @@ type ReadBranchLog struct {
 	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The number of commits to read, from 1 through 50.
 	Limit uint32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
-	// The attached folder at resolved_path, with its whole set of roots. The client opens the main
+	// The attached folder at resolved_path, with its whole set of roots. The runner opens the main
 	// checkout only when it passes the rule of identity for it (review 2 of issue 2033).
 	FolderTarget  *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1952,12 +1952,12 @@ func (x *BranchCommit) GetCommittedUnix() int64 {
 	return 0
 }
 
-// PushBranch asks the client to push a local branch to the repository's remote.
+// PushBranch asks the runner to push a local branch to the repository's remote.
 type PushBranch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The folder of the repository's main checkout.
 	FolderId string `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
-	// The local branch. Empty for verified_import so older clients cannot push it.
+	// The local branch. Empty for verified_import so older runners cannot push it.
 	Branch string `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The name of the remote branch.
 	RemoteBranch string `protobuf:"bytes,3,opt,name=remote_branch,json=remoteBranch,proto3" json:"remote_branch,omitempty"`
@@ -1965,7 +1965,7 @@ type PushBranch struct {
 	ResolvedPath string `protobuf:"bytes,4,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// The saved first commit of the checkout, at most 128 bytes.
 	FirstCommit *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
-	// The attached folder at resolved_path. The client checks it before it asks for credentials, and
+	// The attached folder at resolved_path. The runner checks it before it asks for credentials, and
 	// fails the push otherwise. Issue 1718.
 	FolderTarget *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	// A verified import is always published to lgtm-studio-import.
@@ -2314,10 +2314,10 @@ func (x *PushBranchResult) GetGitRemote() *GitRemoteResult {
 // repository-controlled program, writes nothing and expires after 20 seconds. Its only Git access
 // is local. Done means it buffered every page of FolderScanned.
 //
-// The client walks the folder to a depth of three. It stops at each folder that holds a .git entry,
+// The runner walks the folder to a depth of three. It stops at each folder that holds a .git entry,
 // and skips hidden folders, whose names start with a dot, and dependency folders such as
 // node_modules. A folder whose .git file names a folder in the worktrees folder of a Git folder is
-// a linked worktree of another repository, which the client counts and does not report. It reports
+// a linked worktree of another repository, which the runner counts and does not report. It reports
 // at most 500 repositories and stops after 10 seconds.
 type ScanFolder struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2375,7 +2375,7 @@ func (x *ScanFolder) GetPath() string {
 
 // FolderScanned reports one page of the result of ScanFolder. The server checks the machine,
 // operation and command as for FolderSeen. A refusal is a single page without repositories. Each
-// page fits the event budget, and the client fills pages in the order of the sorted paths.
+// page fits the event budget, and the runner fills pages in the order of the sorted paths.
 type FolderScanned struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The operation identifier from ScanFolder.
@@ -2386,7 +2386,7 @@ type FolderScanned struct {
 	Page uint32 `protobuf:"varint,3,opt,name=page,proto3" json:"page,omitempty"`
 	// The number of pages, at least 1 and the same on every page.
 	Pages uint32 `protobuf:"varint,4,opt,name=pages,proto3" json:"pages,omitempty"`
-	// The absolute folder that the client scanned, after following links, at most 8,192 bytes. The
+	// The absolute folder that the runner scanned, after following links, at most 8,192 bytes. The
 	// same on every page, and empty for a refusal.
 	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// The fixed reason that the folder could not be scanned. Unspecified when it was scanned. Only
@@ -2513,7 +2513,7 @@ type ScannedRepository struct {
 	// The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
 	// withheld. Scanning makes no network call.
 	Remote *string `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
-	// The client found the checkout but could not read its details during the scan.
+	// The runner found the checkout but could not read its details during the scan.
 	// When true, the clean flag and absent branch do not describe its working tree.
 	DetailsUnavailable bool `protobuf:"varint,6,opt,name=details_unavailable,json=detailsUnavailable,proto3" json:"details_unavailable,omitempty"`
 	unknownFields      protoimpl.UnknownFields
@@ -2662,7 +2662,7 @@ type ChildrenListed struct {
 	Page uint32 `protobuf:"varint,3,opt,name=page,proto3" json:"page,omitempty"`
 	// The number of pages, at least 1 and the same on every page.
 	Pages uint32 `protobuf:"varint,4,opt,name=pages,proto3" json:"pages,omitempty"`
-	// The absolute folder that the client listed, after following links, at most 8,192 bytes. The
+	// The absolute folder that the runner listed, after following links, at most 8,192 bytes. The
 	// same on every page, and empty for a refusal.
 	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// The fixed reason that the folder could not be listed. Unspecified when it was listed. Only
@@ -2820,9 +2820,9 @@ func (x *ChildFolder) GetIsRepository() bool {
 	return false
 }
 
-// MakeSigningKey asks the client for the machine's SSH signing key, as the owner decided on
-// 2026-12-07 that Studio's commits are signed. The client makes an Ed25519 key once and keeps it in
-// its state folder, readable only by the client's user. Later commands answer with the same key.
+// MakeSigningKey asks the runner for the machine's SSH signing key, as the owner decided on
+// 2026-12-07 that Studio's commits are signed. The runner makes an Ed25519 key once and keeps it in
+// its state folder, readable only by the runner's user. Later commands answer with the same key.
 // The private half never leaves the machine. The server registers the public half on the person's
 // GitHub account. The command expires after 20 seconds. Done means SigningKeyMade was buffered.
 type MakeSigningKey struct {
@@ -2951,7 +2951,7 @@ type SigningKeyMade_PublicKey struct {
 }
 
 type SigningKeyMade_Refusal struct {
-	// The fixed reason that the client could not make or read the key.
+	// The fixed reason that the runner could not make or read the key.
 	Refusal SigningKeyRefusal `protobuf:"varint,3,opt,name=refusal,proto3,enum=lgtm.link.v1.SigningKeyRefusal,oneof"`
 }
 

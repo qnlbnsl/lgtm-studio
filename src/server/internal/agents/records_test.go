@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -600,7 +601,11 @@ func (f *leadRecordsFixture) machine(t *testing.T) string {
 		if err != nil {
 			return err
 		}
-		return f.registry.SetApproved(ctx, tx, machine.ID, machine.ID)
+		if err := f.registry.SetApproved(ctx, tx, machine.ID, machine.ID); err != nil {
+			return err
+		}
+		// Every machine reports its limit before it runs an agent.
+		return f.registry.ApplyFacts(ctx, tx, machine.ID, &linkv1.Facts{Os: "Linux", AgentLimit: 64})
 	})
 	requireRecordsWrite(t, err, "The fixture could not save an approved machine.")
 	return machine.ID
@@ -618,7 +623,7 @@ func (f *leadRecordsFixture) write(t *testing.T, machineID string, op func(conte
 
 func (f *leadRecordsFixture) create(t *testing.T, lead *webv1.Agent, goal, start string) error {
 	t.Helper()
-	return f.write(t, lead.GetClientId(), func(ctx context.Context, tx *store.Tx, service projects.AgentLifecycle) error {
+	return f.write(t, lead.GetRunnerId(), func(ctx context.Context, tx *store.Tx, service projects.AgentLifecycle) error {
 		if err := service.CreateLead(ctx, tx, lead, goal, nil); err != nil {
 			return err
 		}
@@ -650,7 +655,7 @@ func recordsID(t *testing.T) string {
 func recordsLead(t *testing.T, machineID string) *webv1.Agent {
 	t.Helper()
 	return &webv1.Agent{
-		Id: recordsID(t), ProjectId: recordsID(t), ClientId: machineID,
+		Id: recordsID(t), ProjectId: recordsID(t), RunnerId: machineID,
 		Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, Name: "Scripted project lead", Harness: "claude",
 		PermissionLevel: webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
 	}
@@ -660,7 +665,7 @@ func recordsLead(t *testing.T, machineID string) *webv1.Agent {
 func (f *leadRecordsFixture) saveChoice(t *testing.T, machineID string) *webv1.HarnessChoice {
 	t.Helper()
 	choice := &webv1.HarnessChoice{
-		Id: recordsID(t), ClientId: machineID, Harness: "claude", SignInId: proto.String(recordsID(t)),
+		Id: recordsID(t), RunnerId: machineID, Harness: "claude", SignInId: proto.String(recordsID(t)),
 		Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{
 			AdapterVersion: "1.0.0", SignedIn: true,
 			Modes:               []*webv1.HarnessOption{{Id: "auto", Label: "Automatic"}, {Id: "plan", Label: "Plan"}},
@@ -687,13 +692,13 @@ func savedChoiceDouble(t *testing.T, f *leadRecordsFixture, choice *webv1.Harnes
 		}
 	}
 	commandID := recordsID(t)
-	err := f.write(t, choice.GetClientId(), func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+	err := f.write(t, choice.GetRunnerId(), func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 		_, err := tx.Exec(ctx, `
 INSERT INTO harness_choices (id, machine_id, harness, present, describe_command_id, result)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (machine_id, harness) DO UPDATE
 SET present = EXCLUDED.present, describe_command_id = EXCLUDED.describe_command_id, result = EXCLUDED.result`,
-			choice.GetId(), choice.GetClientId(), choice.GetHarness(), present, commandID, data)
+			choice.GetId(), choice.GetRunnerId(), choice.GetHarness(), present, commandID, data)
 		return err
 	})
 	requireRecordsWrite(t, err, "The fixture could not store the current harness choice.")
@@ -757,7 +762,7 @@ SELECT EXISTS (
     AND last_item_number = 1 AND thread_revision = 1 AND state_thread_revision = 1
     AND started_at IS NULL AND last_output_at IS NULL
     AND coalesce(run_id::text, '') = '' AND coalesce(session_id, '') = '' AND coalesce(mode_id, '') = ''
-)`, lead.GetId(), lead.GetProjectId(), lead.GetClientId(), lead.GetName(), int32(lead.GetPermissionLevel()),
+)`, lead.GetId(), lead.GetProjectId(), lead.GetRunnerId(), lead.GetName(), int32(lead.GetPermissionLevel()),
 		startID, lead.ModelId, lead.EffortId) {
 		t.Error("The saved lead does not match its selection, starting state, hold, start or first-turn barrier.")
 	}

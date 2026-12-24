@@ -5,10 +5,10 @@
 // 2026-12-15 that Architecture is built into LGTM Studio and opens on demand.
 //
 // Nothing here runs until a person starts it. Opening the page reads the saved graph. A first
-// analysis is one job that the person starts on purpose: the client that holds the chosen checkout
+// analysis is one job that the person starts on purpose: the runner that holds the chosen checkout
 // scans it without running any repository code, and a dedicated agent may then choose and explain
 // the boundaries. The server owns the job, the graph and its history. A saved graph stays readable
-// while a job runs and while its client is offline.
+// while a job runs and while its runner is offline.
 //
 // A graph is too large to send whole. The server computes one bounded board at a time, and the
 // website draws it.
@@ -94,9 +94,9 @@ enum ArchitectureJobState {
 // ArchitectureJobStage is the step of a running job.
 enum ArchitectureJobStage {
   ARCHITECTURE_JOB_STAGE_UNSPECIFIED = 0;
-  // The client reads the checkout. This step uses no model.
+  // The runner reads the checkout. This step uses no model.
   ARCHITECTURE_JOB_STAGE_SCANNING = 1;
-  // The server receives the scan from the client.
+  // The server receives the scan from the runner.
   ARCHITECTURE_JOB_STAGE_TRANSFERRING = 2;
   // The dedicated agent chooses and explains the boundaries. This step uses the chosen account.
   ARCHITECTURE_JOB_STAGE_PLANNING = 3;
@@ -129,9 +129,9 @@ enum ArchitectureAnalysis {
 // ArchitectureFailureKind is why a job failed.
 enum ArchitectureFailureKind {
   ARCHITECTURE_FAILURE_KIND_UNSPECIFIED = 0;
-  // The client went offline or restarted while it scanned.
-  ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE = 1;
-  // The client could not scan the checkout.
+  // The runner went offline or restarted while it scanned.
+  ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE = 1;
+  // The runner could not scan the checkout.
   ARCHITECTURE_FAILURE_KIND_SCAN = 2;
   // The scan was larger than the server accepts.
   ARCHITECTURE_FAILURE_KIND_TOO_LARGE = 3;
@@ -259,9 +259,9 @@ message ArchitectureJob {
   ArchitectureJobStage stage = 4;
   // The checkout that the job scans.
   CheckoutRef checkout = 5;
-  // The client that holds the checkout and runs the agent.
-  string client_id = 6;
-  string client_name = 7;
+  // The runner that holds the checkout and runs the agent.
+  string runner_id = 6;
+  string runner_name = 7;
   // True when the job asks the dedicated agent to choose and explain the boundaries.
   bool use_agent = 8;
   // True when the job keeps the boundaries of the newest graph and only reads what changed.
@@ -271,7 +271,7 @@ message ArchitectureJob {
   string sign_in_id = 11;
   string model_id = 12;
   string effort_id = 13;
-  // The files that the client read so far, and the files that it will read.
+  // The files that the runner read so far, and the files that it will read.
   uint32 files_done = 14;
   uint32 files_total = 15;
   // What the job does now, as one sentence for the page.
@@ -296,7 +296,7 @@ message ArchitectureJob {
   repeated string warnings = 26;
   // The commit that the scan read.
   string revision = 27;
-  // The files of the scan that the client took from its cache without reading them again.
+  // The files of the scan that the runner took from its cache without reading them again.
   uint32 files_reused = 28;
   // How far the agent got. Unspecified while the job scans or plans.
   ArchitectureAnalysis analysis = 29;
@@ -414,10 +414,10 @@ message ArchitectureGraphInfo {
   string summary = 11;
   ArchitectureCounts counts = 12;
   ArchitectureCoverage coverage = 13;
-  // The checkout that was scanned, and its client.
+  // The checkout that was scanned, and its runner.
   CheckoutRef checkout = 14;
-  string client_id = 15;
-  string client_name = 16;
+  string runner_id = 15;
+  string runner_name = 16;
   // The item of the system view.
   string root_id = 17;
   // How many corrections of the person the graph applies.
@@ -435,7 +435,7 @@ message ArchitectureGraphInfo {
 
 // ArchitectureFreshness compares the newest graph with its checkout now.
 message ArchitectureFreshness {
-  // True when the client answered. False when the client is offline, and the rest is the last answer.
+  // True when the runner answered. False when the runner is offline, and the rest is the last answer.
   bool checked = 1;
   google.protobuf.Timestamp checked_at = 2;
   // True when the checkout no longer matches the graph.
@@ -446,10 +446,10 @@ message ArchitectureFreshness {
   uint32 changed_files = 5;
   // Some of those paths, at most 20.
   repeated string paths = 6;
-  // True when the client that holds the checkout is online.
-  bool client_online = 7;
-  // True when the client counted the files that differ. A client that no longer holds the files of the graph, such as
-  // after it was updated or when another client drew the graph, says only that the checkout differs. Then changed_files
+  // True when the runner that holds the checkout is online.
+  bool runner_online = 7;
+  // True when the runner counted the files that differ. A runner that no longer holds the files of the graph, such as
+  // after it was updated or when another runner drew the graph, says only that the checkout differs. Then changed_files
   // and paths are empty.
   bool compared = 8;
 }
@@ -585,10 +585,10 @@ message ArchitectureReview {
 
 message StartArchitectureReviewRequest {
   string repository_id = 1;
-  // A saved folder of the repository. Its client runs the dedicated agent, which reads the
+  // A saved folder of the repository. Its runner runs the dedicated agent, which reads the
   // blueprint and its specification only and never the checkout.
   CheckoutRef checkout = 2;
-  // The account of the agent, on the client of the checkout. Required.
+  // The account of the agent, on the runner of the checkout. Required.
   string harness = 3;
   string sign_in_id = 4;
   string model_id = 5;
@@ -604,10 +604,10 @@ message StartArchitectureReviewResponse {
 
 message StartArchitectureBlueprintRequest {
   string repository_id = 1;
-  // A saved folder of the repository. Its client runs the dedicated agent, which reads the
+  // A saved folder of the repository. Its runner runs the dedicated agent, which reads the
   // specification only and never the checkout.
   CheckoutRef checkout = 2;
-  // The account of the agent, on the client of the checkout. Required.
+  // The account of the agent, on the runner of the checkout. Required.
   string harness = 3;
   string sign_in_id = 4;
   string model_id = 5;
@@ -680,13 +680,13 @@ message ArchitectureEstimate {
   // The commit of the checkout now.
   string revision = 3;
   bool dirty = 4;
-  // How long the scan on the client is expected to take, in seconds. The scan uses no model.
+  // How long the scan on the runner is expected to take, in seconds. The scan uses no model.
   uint32 scan_seconds_low = 5;
   uint32 scan_seconds_high = 6;
   // How long the agent step is expected to take, in minutes. Only time is estimated.
   uint32 agent_minutes_low = 7;
   uint32 agent_minutes_high = 8;
-  // The files that the client already holds from an earlier scan and will not read again.
+  // The files that the runner already holds from an earlier scan and will not read again.
   uint32 files_cached = 9;
 }
 
@@ -703,7 +703,7 @@ message StartArchitectureAnalysisRequest {
   bool use_agent = 3;
   // True to keep the boundaries of the newest graph and read only what changed.
   bool refresh = 4;
-  // The account of the agent, on the client of the checkout.
+  // The account of the agent, on the runner of the checkout.
   string harness = 5;
   string sign_in_id = 6;
   string model_id = 7;
@@ -1074,7 +1074,7 @@ message ArchitectureGraph {
   // At most 200.
   repeated ArchitectureChange recent_changes = 7;
   repeated ArchitectureCorrection corrections = 8;
-  // The processes of the repository, such as website, server and client.
+  // The processes of the repository, such as website, server and runner.
   repeated ArchitectureProcess processes = 9;
   // What each health check read and how many findings it raised, in the order of the checks.
   repeated ArchitectureHealthCheck checks = 10;
@@ -1102,7 +1102,7 @@ message ArchitectureProcess {
   // A short stable identifier.
   string id = 1;
   string label = 2;
-  // The kind in lower case: website, server, client, command, worker, desktop or library.
+  // The kind in lower case: website, server, runner, command, worker, desktop or library.
   string kind = 3;
   // The file where the process starts.
   string entry_path = 4;
@@ -1274,7 +1274,7 @@ message AskArchitectureRequest {
   // The graph that the person looks at.
   string graph_id = 4;
   // The account for a new conversation. Required when the repository has no Architecture
-  // conversation yet, and ignored otherwise. The agent runs on the client of the graph's checkout.
+  // conversation yet, and ignored otherwise. The agent runs on the runner of the graph's checkout.
   string harness = 5;
   string sign_in_id = 6;
   string model_id = 7;
@@ -1295,7 +1295,7 @@ enum ArchitectureExportFormat {
   ARCHITECTURE_EXPORT_FORMAT_MARKDOWN = 2;
   // One self-contained page that opens in any browser without a network. It shows the system
   // view, the boards inside each area, search over labels and summaries, and the tour. It holds
-  // repository-relative paths, and never a client name, a checkout path, the line text of a source
+  // repository-relative paths, and never a runner name, a checkout path, the line text of a source
   // file, or a file that the scan treats as private.
   ARCHITECTURE_EXPORT_FORMAT_HTML = 3;
 }

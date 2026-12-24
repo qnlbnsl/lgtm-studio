@@ -217,7 +217,7 @@ message GetServerStatusResponse {
   string data_folder = 8;
   // The server's licence.
   string licence = 9;
-  // True for SQLite with operating system protected secrets, regardless of client count.
+  // True for SQLite with operating system protected secrets, regardless of runner count.
   bool local_storage = 10;
 }
 
@@ -398,7 +398,7 @@ message ListSessionReportsResponse {
   // Total number of action groups in the selected view.
   uint32 suggestion_count = 8;
   // An empty identifier disables model review.
-  string review_client_id = 9;
+  string review_runner_id = 9;
   // Whether the latest optional model pass is queued, completed or unavailable.
   string model_review_state = 10;
 }
@@ -410,7 +410,7 @@ message ConfigureSessionReportsRequest {
   // Whether to reconcile reports daily while recording is enabled.
   bool automatic_review = 2;
   // Explicit opt-in to run the configured text model on this machine.
-  string review_client_id = 3;
+  string review_runner_id = 3;
 }
 
 // ConfigureSessionReportsResponse acknowledges the change.

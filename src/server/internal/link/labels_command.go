@@ -5,8 +5,8 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 )
 
 // CommandFileLabels sends every label on files of a repository to a machine that holds a folder of
@@ -42,7 +42,7 @@ func labelsCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		default:
 			return "", nil, false
 		}
-		if !validLabelledPath(labelled.GetPath()) || clientpath.Windows(checkout) && !validWindowsRepositoryFile(labelled.GetPath()) {
+		if !validLabelledPath(labelled.GetPath()) || runnerpath.Windows(checkout) && !validWindowsRepositoryFile(labelled.GetPath()) {
 			return "", nil, false
 		}
 		clean.Paths = append(clean.Paths, &linkv1.LabeledPath{Path: labelled.GetPath(), Label: labelled.GetLabel()})
@@ -64,7 +64,7 @@ func validLabelledPath(path string) bool {
 	return true
 }
 
-// Repository-relative file names use Git's forward slashes on every client.
+// Repository-relative file names use Git's forward slashes on every runner.
 // On Windows a backslash is a separator and .git has case-insensitive aliases.
 func validWindowsRepositoryFile(value string) bool {
 	for part := range strings.SplitSeq(value, "/") {

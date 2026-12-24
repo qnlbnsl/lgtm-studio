@@ -35,7 +35,7 @@ func scanChat(row pgx.Row) (*webv1.Chat, error) {
 	var started, output, item *time.Time
 	var proposal, goal *string
 	err := row.Scan(&chat.Id, &scope, &chat.RepositoryId, &chat.ProjectId, &chat.AgentId,
-		&chat.Title, &chat.SkillsLevel, &chat.PullReview, &chat.ArchitectureRepositoryId, &created, &updated, &proposal, &goal, &state, &chat.ClientId, &chat.SignInId, &started, &output, &item)
+		&chat.Title, &chat.SkillsLevel, &chat.PullReview, &chat.ArchitectureRepositoryId, &created, &updated, &proposal, &goal, &state, &chat.RunnerId, &chat.SignInId, &started, &output, &item)
 	if err != nil {
 		return nil, err
 	}

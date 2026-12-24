@@ -30,7 +30,7 @@ type ImportDocuments interface {
 }
 
 func (s *Service) ReadOwnSettings(ctx context.Context, req *connect.Request[webv1.ReadOwnSettingsRequest]) (*connect.Response[webv1.ReadOwnSettingsResponse], error) {
-	harness, machineID := req.Msg.GetHarness(), req.Msg.GetClientId()
+	harness, machineID := req.Msg.GetHarness(), req.Msg.GetRunnerId()
 	if !selection.SupportedHarness(harness) || machineID == "" || len(machineID) > 128 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The machine or harness identifier is invalid."))
 	}
@@ -57,7 +57,7 @@ func (s *Service) ReadOwnSettings(ctx context.Context, req *connect.Request[webv
 	case "cursor":
 		source = "cli-config.json"
 	}
-	// The client reports the file relative to the home folder. The public reply needs only
+	// The runner reports the file relative to the home folder. The public reply needs only
 	// the name under the harness folder.
 	relativeSource := "." + harness + "/" + source
 	if harness == "antigravity" {

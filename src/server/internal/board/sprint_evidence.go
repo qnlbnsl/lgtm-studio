@@ -28,7 +28,22 @@ func evidenceMove(w *webv1.Workflow, from, to string) bool {
 	return false
 }
 
-func sprintEvidence(ctx context.Context, q querier, w *webv1.Workflow, sprintID string) (string, error) {
+// evidenceHold is one rule for the board's preview and for the moves of the lead and the owner. An
+// override passes a scheduling gate and never this. A sprint enters its review without an answer to
+// its current wording, because the product review can be that answer.
+func evidenceHold(ctx context.Context, q querier, w *webv1.Workflow, sprintID, from, to string) (string, error) {
+	if finalMove(w, from, to) && workflow.Phase(w, "import") == nil {
+		if reason, err := wordingHold(ctx, q, sprintID); err != nil || reason != "" {
+			return reason, err
+		}
+	}
+	if !evidenceMove(w, from, to) {
+		return "", nil
+	}
+	return testEvidence(ctx, q, w, sprintID)
+}
+
+func testEvidence(ctx context.Context, q querier, w *webv1.Workflow, sprintID string) (string, error) {
 	if !w.GetSettings().GetTests() {
 		return "", nil
 	}

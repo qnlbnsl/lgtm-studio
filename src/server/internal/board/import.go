@@ -170,7 +170,7 @@ func importProblem(message string) error {
 // Each approved statement gets one team slot. The existing board and start_worker
 // machinery can then enforce assignment, permissions and retries with no plan.
 // Reopening the requirements cannot duplicate a slot or silently change a running job.
-func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stage stageRow) (string, error) {
+func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stage stageRow) (string, error) {
 	if stage.PhaseID != "define" && stage.PhaseID != "import" {
 		return "", importProblem("This import is already complete.")
 	}
@@ -250,6 +250,9 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 			if err != nil {
 				return "", err
 			}
+			if err := b.keepRoleTexts(ctx, tx, id); err != nil {
+				return "", err
+			}
 		} else if current.Goal != item.Text {
 			// A lead may already have renamed the task with update_sprint.
 			if len(links[n]) > 0 {
@@ -287,7 +290,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 	return summary.String(), nil
 }
 
-// SetImportDelivery connects the board to the client's committed setup check
+// SetImportDelivery connects the board to the runner's committed setup check
 // and to the existing owner-controlled GitHub review queue.
 func (b *Board) SetImportDelivery(check func(context.Context, *store.Tx, string, bool) (string, string, error), publish func(context.Context, *store.Tx, string, string) error) {
 	b.checkImport = check

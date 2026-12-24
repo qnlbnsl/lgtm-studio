@@ -23,13 +23,13 @@ The Apple silicon candidate has a local ad hoc signature so its executables can 
 | `SHA256SUMS` | Verify the five downloads and the manifest with the 256-bit Secure Hash Algorithm. |
 
 In either local mode, the desktop can host the server and its embedded store.
-A second client receives its installer from the hosting computer.
+A second runner receives its installer from the hosting computer.
 In either remote mode, use the dedicated distribution on the server and connect the desktop to it.
-The package selection is independent of the number of clients.
+The package selection is independent of the number of runners.
 
-The Linux builder extracts the website, editor, editor notices and client downloads from the same images as the dedicated server.
-The desktop also receives native server and client executables.
-The Linux and macOS packages include the pinned `act` program beside the client.
+The Linux builder extracts the website, editor, editor notices and runner downloads from the same images as the dedicated server.
+The desktop also receives native server and runner executables.
+The Linux and macOS packages include the pinned `act` program beside the runner.
 The desktop includes the editor's static files only.
 The dedicated server also includes the headless editor service.
 The bundled installer supports Linux on x86-64 and Arm64 and macOS on Apple silicon.
@@ -39,14 +39,14 @@ Do not count a native Windows enrollment as proof that isolated work can run.
 ## How the Windows installer carries the Linux worker
 
 The Linux builder exports a Debian x86-64 filesystem for Windows Subsystem for Linux 2 (WSL 2).
-It uses the Linux desktop client because the guest and Windows client must report the same release version.
-The builder checks the guest account, tools, client bytes and permissions.
+It uses the Linux desktop runner because the guest and Windows runner must report the same release version.
+The builder checks the guest account, tools, runner bytes and permissions.
 The guest configuration disables Windows drive mounts and Windows process interoperation.
 Only the Windows job downloads this export.
 It checks `worker/rootfs.tar` and `worker/rootfs.tar.sha256` against the Linux job's digest before packaging and again after a test installation.
 The installer and the automated tests never import a distribution.
 
-For a local Windows host that also runs a client, use Windows 11 with WSL 2, mirrored networking and working Linux user namespaces.
+For a local Windows host that also runs a runner, use Windows 11 with WSL 2, mirrored networking and working Linux user namespaces.
 The desktop asks for permission before importing the dedicated `LGTM-Studio` distribution.
 Declining leaves the system unchanged.
 An explicit server-only launch needs no worker.

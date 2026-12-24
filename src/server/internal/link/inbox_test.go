@@ -81,7 +81,7 @@ func TestEventTable(t *testing.T) {
 	unknown.ProtoReflect().SetUnknown([]byte{0x62, 0x00})
 	accepted := factsEvent(43, strings.Repeat("é", 32))
 	accepted.GetFacts().Workspace = strings.Repeat("é", 128)
-	accepted.GetFacts().ClientVersion = strings.Repeat("x", 64)
+	accepted.GetFacts().RunnerVersion = strings.Repeat("x", 64)
 	accepted.HappenedAt = &timestamppb.Timestamp{Seconds: math.MaxInt64}
 	accepted.GetFacts().ProtoReflect().SetUnknown([]byte{0x78, 0x01})
 	zeroCores := factsEvent(43, "fixture")
@@ -89,7 +89,7 @@ func TestEventTable(t *testing.T) {
 	longWorkspace := factsEvent(43, "fixture")
 	longWorkspace.GetFacts().Workspace = strings.Repeat("é", 129)
 	longVersion := factsEvent(43, "fixture")
-	longVersion.GetFacts().ClientVersion = strings.Repeat("v", 65)
+	longVersion.GetFacts().RunnerVersion = strings.Repeat("v", 65)
 	tooMany := make([]*linkv1.Harness, 17)
 	for i := range tooMany {
 		tooMany[i] = &linkv1.Harness{Name: "codex"}
@@ -114,7 +114,7 @@ func TestEventTable(t *testing.T) {
 		{"zero byte", 42, invalid, nil, true, false},
 		{"zero cores", 42, zeroCores, nil, true, false},
 		{"long operating system", 42, factsEvent(43, strings.Repeat("é", 33)), nil, true, false},
-		{"long client version", 42, longVersion, nil, true, false},
+		{"long runner version", 42, longVersion, nil, true, false},
 		{"long workspace", 42, longWorkspace, nil, true, false},
 		{"too many harnesses", 42, harnessEvent(43, tooMany...), nil, true, false},
 		{"unknown harness", 42, harnessEvent(43, &linkv1.Harness{Name: "other"}), nil, true, false},

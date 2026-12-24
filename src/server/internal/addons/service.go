@@ -45,19 +45,17 @@ var _ rpc.AddonServiceHandler = (*Service)(nil)
 var _ rpc.HomeServiceHandler = (*Service)(nil)
 
 type Service struct {
-	db         *store.Store
-	sessions   *auth.Sessions
-	follower   *store.Follower
-	shutdown   context.Context
-	folders    FolderClient
-	secrets    vault.Backend
-	indexURL   string
-	refreshing atomic.Bool
-	changes    atomic.Uint64
+	db       *store.Store
+	sessions *auth.Sessions
+	follower *store.Follower
+	shutdown context.Context
+	folders  FolderClient
+	secrets  vault.Backend
+	changes  atomic.Uint64
 }
 
-func New(db *store.Store, sessions *auth.Sessions, follower *store.Follower, shutdown context.Context, folders FolderClient, secrets vault.Backend, indexURL string) *Service {
-	return &Service{db: db, sessions: sessions, follower: follower, shutdown: shutdown, folders: folders, secrets: secrets, indexURL: indexURL}
+func New(db *store.Store, sessions *auth.Sessions, follower *store.Follower, shutdown context.Context, folders FolderClient, secrets vault.Backend) *Service {
+	return &Service{db: db, sessions: sessions, follower: follower, shutdown: shutdown, folders: folders, secrets: secrets}
 }
 
 const topic = "addons"

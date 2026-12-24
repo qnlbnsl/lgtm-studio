@@ -11,14 +11,28 @@ import (
 
 // Presence describes the saved connection, its liveness and recent failed requests.
 type Presence struct {
-	StreamID                         string
-	Generation                       int64
-	ConnectedAt, LastHeardAt         time.Time
-	Address                          string
-	CPUPercent, MemoryPercent        *uint32
+	StreamID                  string
+	Generation                int64
+	ConnectedAt, LastHeardAt  time.Time
+	Address                   string
+	CPUPercent, MemoryPercent *uint32
+	// LoadAt is when the machine reported that load.
+	LoadAt                           *time.Time
 	FactsReceived, HarnessesReceived bool
 	Held                             bool
-	FailedRequests                   []*lgtmv1.FailedClientRequest
+	FailedRequests                   []*lgtmv1.FailedRunnerRequest
+}
+
+// maxLoadAge is three reports of the load, and the silence after which a connection ends.
+const maxLoadAge = 30 * time.Second
+
+// CurrentMemoryPercent returns the used memory of the machine, or nil when its last reading is
+// too old to plan work with.
+func (p Presence) CurrentMemoryPercent() *uint32 {
+	if p.LoadAt == nil || time.Since(*p.LoadAt) > maxLoadAge {
+		return nil
+	}
+	return p.MemoryPercent
 }
 
 type Link interface {

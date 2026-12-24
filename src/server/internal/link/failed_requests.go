@@ -32,17 +32,17 @@ ORDER BY machine_id, finished_at DESC, seq DESC`, ids)
 		if err := rows.Scan(&machineID, &id, &action, &finishedAt); err != nil {
 			return err
 		}
-		var kind lgtmv1.FailedClientRequestKind
+		var kind lgtmv1.FailedRunnerRequestKind
 		switch action {
 		case "scan_harnesses":
-			kind = lgtmv1.FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES
+			kind = lgtmv1.FailedRunnerRequestKind_FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES
 		case "restart":
-			kind = lgtmv1.FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_RESTART
+			kind = lgtmv1.FailedRunnerRequestKind_FAILED_RUNNER_REQUEST_KIND_RESTART
 		default:
 			continue
 		}
 		p := presence[machineID]
-		p.FailedRequests = append(p.FailedRequests, &lgtmv1.FailedClientRequest{
+		p.FailedRequests = append(p.FailedRequests, &lgtmv1.FailedRunnerRequest{
 			Id: id, Kind: kind, FailedAt: timestamppb.New(finishedAt),
 		})
 		presence[machineID] = p

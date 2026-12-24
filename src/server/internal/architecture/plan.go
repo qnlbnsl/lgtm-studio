@@ -387,7 +387,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 	}
 	if job.retry && job.planningStartedAt == nil {
 		// A retry plans on the scan that an earlier job kept. It does only while the checkout still
-		// holds what that scan read; otherwise, or when the client cannot say, the checkout is scanned again.
+		// holds what that scan read; otherwise, or when the runner cannot say, the checkout is scanned again.
 		if again, err := s.rescanIfChanged(ctx, job, entry.scan); err != nil || again {
 			return err
 		}
@@ -499,7 +499,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 }
 
 // rescanIfChanged compares the kept scan of a retry with the checkout. When the checkout changed,
-// or the client could not answer, the job goes back to scanning and the kept scan goes.
+// or the runner could not answer, the job goes back to scanning and the kept scan goes.
 func (s *Service) rescanIfChanged(ctx context.Context, job jobRow, scan *linkv1.ArchitectureScan) (bool, error) {
 	reply, err := s.probe(ctx, job.machineID, job.checkoutPath, scan.GetFingerprint(), scan.GetRevision())
 	if err == nil && reply.GetFingerprint() != "" && reply.GetFingerprint() == scan.GetFingerprint() && reply.GetRevision() == scan.GetRevision() {
@@ -521,7 +521,7 @@ func (s *Service) rescanIfChanged(ctx context.Context, job jobRow, scan *linkv1.
 }
 
 // agentEnded reports whether the agent of a planning job failed or stopped before it ended a turn,
-// such as when an older client refused to start it. A read that fails says no, and the planning
+// such as when an older runner refused to start it. A read that fails says no, and the planning
 // limit still bounds the wait.
 func (s *Service) agentEnded(ctx context.Context, chats Conversations, job jobRow) bool {
 	ended := false
@@ -540,7 +540,7 @@ func (s *Service) agentEnded(ctx context.Context, chats Conversations, job jobRo
 // conversation what changed. Every other job, and a refresh whose conversation is gone, starts
 // the conversation anew with the opening instructions. A failure leaves the write as it was.
 func (s *Service) reachAgent(ctx context.Context, tx *store.Tx, chats Conversations, job *jobRow, repo repoRow, entry *built) error {
-	choice := AgentChoice{ClientID: job.machineID, Harness: job.harness, SignInID: job.signInID, ModelID: job.modelID, EffortID: job.effortID}
+	choice := AgentChoice{RunnerID: job.machineID, Harness: job.harness, SignInID: job.signInID, ModelID: job.modelID, EffortID: job.effortID}
 	changes := compareScans(entry.previous, entry.scan)
 	if err := s.checkAvailable(ctx, tx, repo); err != nil {
 		return err
@@ -739,7 +739,7 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		}
 		// The graph was scanned a moment ago, so it is known to match its checkout.
 		fresh := &lgtmv1.ArchitectureFreshness{
-			Checked: true, CheckedAt: timestamppb.New(now), Revision: row.revision, ClientOnline: true,
+			Checked: true, CheckedAt: timestamppb.New(now), Revision: row.revision, RunnerOnline: true,
 		}
 		if row.checkoutPath != j.checkoutPath {
 			fresh = &lgtmv1.ArchitectureFreshness{}

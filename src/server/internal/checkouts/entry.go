@@ -2,6 +2,7 @@ package checkouts
 
 import (
 	"context"
+	"errors"
 
 	"connectrpc.com/connect"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -31,10 +32,24 @@ func setupWriteError(err error) error {
 	if err == errImportBranchOccupied {
 		return refuse(connect.CodeAlreadyExists, err.Error())
 	}
-	if _, ok := err.(*connect.Error); ok {
-		return err
-	}
 	return publicerr.OrUnreachable(err)
+}
+
+// writeSetup is a write whose function may refuse with a public error. The store reports only the
+// outcomes of a database, so a refusal from inside the transaction would read as an outage. The
+// refusal rolled the write back, and it is what the owner must see.
+func (s *fileService) writeSetup(ctx context.Context, write func(context.Context, *store.Tx) error) error {
+	var refusal *connect.Error
+	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		refusal = nil
+		err := write(ctx, tx)
+		errors.As(err, &refusal)
+		return err
+	})
+	if err != nil && refusal != nil && ctx.Err() == nil {
+		return refusal
+	}
+	return setupWriteError(err)
 }
 
 func (s *fileService) directSetup(ctx context.Context, repo, source, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse, definition *string) (*connect.Response[web.RepositorySetupResponse], error) {
@@ -58,7 +73,7 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 		return nil, setupChanged()
 	}
 	// Claim the import through the repository key. The new project and its lead command commit together.
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err := s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state)
  VALUES($1,$2,'importing') ON CONFLICT(repository_id) DO UPDATE SET
  folder_id=excluded.folder_id,state=excluded.state,commit_id=''
@@ -125,7 +140,7 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 		return err
 	})
 	if err != nil {
-		return nil, setupWriteError(err)
+		return nil, err
 	}
 	out.State, out.Commit = "importing", ""
 	return connect.NewResponse(out), nil

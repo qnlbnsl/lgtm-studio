@@ -84,15 +84,15 @@ func TestJoinTokenHostsServerFlag(t *testing.T) {
 		t.Fatal("The two joins returned the same machine identifier.")
 	}
 
-	watch, err := server.Clients(t).WatchClients(t.Context(), connect.NewRequest(&lgtmv1.WatchClientsRequest{}))
+	watch, err := server.Clients(t).WatchRunners(t.Context(), connect.NewRequest(&lgtmv1.WatchRunnersRequest{}))
 	if err != nil {
-		t.Fatal("The signed-in client could not open the machine watch.")
+		t.Fatal("The signed-in runner could not open the machine watch.")
 	}
 	defer watch.Close()
 	if !watch.Receive() || watch.Msg().GetAll() == nil {
 		t.Fatal("The machine watch did not send a snapshot as its first message.")
 	}
-	clients := watch.Msg().GetAll().GetClients()
+	clients := watch.Msg().GetAll().GetRunners()
 	if len(clients) != 2 {
 		t.Fatalf("The first machine snapshot contains %d machines, want two.", len(clients))
 	}
@@ -103,7 +103,7 @@ func TestJoinTokenHostsServerFlag(t *testing.T) {
 		if !found {
 			t.Fatal("The first machine snapshot contains an unexpected or repeated machine.")
 		}
-		if client.GetState() != lgtmv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL {
+		if client.GetState() != lgtmv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL {
 			t.Error("A newly joined machine is not waiting for approval.")
 		}
 		if client.GetHostsServer() != want {

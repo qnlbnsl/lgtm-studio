@@ -52,7 +52,7 @@ export declare type RunPreview = Message<"lgtm.link.v1.RunPreview"> & {
   port: number;
 
   /**
-   * The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+   * The folder that checkout_path names: the attached folder, or an agent's worktree. The runner
    * checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
    *
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
@@ -121,7 +121,7 @@ export declare type PreviewObserved = Message<"lgtm.link.v1.PreviewObserved"> & 
   error: string;
 
   /**
-   * Required on failure. Only client launch reasons are valid.
+   * Required on failure. Only runner launch reasons are valid.
    *
    * @generated from field: lgtm.v1.PreviewFailureReason failure_reason = 4;
    */

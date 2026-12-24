@@ -2,6 +2,7 @@ package modelpolicy
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -47,6 +48,58 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 		}
 		if !slices.Equal(request.Request.AuthorVendors, []string{"openai"}) || !slices.Equal(request.Request.AdditionalReviewerVendors, []string{"openai"}) {
 			t.Fatalf("The review did not derive its observed provider evidence: %v", request.Request)
+		}
+		// An ended attempt can follow a write, so it never proves that a worker wrote nothing. Only a
+		// start that was cancelled because its worktree was refused leaves the check (issue 2567).
+		replacement, err := s.ResolveInTx(ctx, tx, ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.Builder, Area: md.Area("backend"), Complexity: md.Medium}, RunMode: "acp"}, TaskID: "subject", LaunchID: "replacement", AssignmentID: "replacement"})
+		if err != nil {
+			return err
+		}
+		if err = s.BindAssignment(ctx, tx, "replacement", "replacement-start", replacement); err != nil {
+			return err
+		}
+		refused := func(why string) {
+			t.Helper()
+			if _, err := s.TaskRequest(ctx, tx, "review"); !errors.Is(err, ErrAssignment) {
+				t.Fatalf("A review passed with %s: %v", why, err)
+			}
+		}
+		refused("an author whose start is open")
+		if err = s.CancelRefusedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
+			return err
+		}
+		refused("a start that was cancelled before its attempt ended")
+		if _, err = s.EndAttempt(ctx, tx, replacement.Id); err != nil {
+			return err
+		}
+		refused("an unobserved author whose attempt ended")
+		if err = s.CancelRefusedStart(ctx, tx, "replacement", "another-start"); err != nil {
+			return err
+		}
+		refused("another start cancelled")
+		if _, err = tx.Exec(ctx, "UPDATE model_policy_agent_selections SET agent_id='gone' WHERE agent_id='replacement'"); err != nil {
+			return err
+		}
+		if err = s.CancelRefusedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
+			return err
+		}
+		refused("an author without a stored selection")
+		if _, err = tx.Exec(ctx, "UPDATE model_policy_agent_selections SET agent_id='replacement' WHERE agent_id='gone'"); err != nil {
+			return err
+		}
+		if err = s.CancelRefusedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
+			return err
+		}
+		got, err := s.TaskRequest(ctx, tx, "review")
+		if err != nil || !slices.Equal(got.Request.AuthorVendors, []string{"openai"}) {
+			t.Fatalf("A refused worktree blocked the review: %v %v", got.Request.AuthorVendors, err)
+		}
+		// A blocked author waits for a verified replacement. A cancelled or unverified one is none.
+		for _, state := range []string{"cancelled", "active"} {
+			if _, err = tx.Exec(ctx, "UPDATE model_policy_assignments SET state=CASE agent_id WHEN 'author' THEN 'blocked' ELSE $1 END WHERE task_id='subject'", state); err != nil {
+				return err
+			}
+			refused("a blocked author and a replacement that is " + state)
 		}
 		if _, err = tx.Exec(ctx, "UPDATE model_policy_assignments SET state='blocked' WHERE task_id='subject'"); err != nil {
 			return err

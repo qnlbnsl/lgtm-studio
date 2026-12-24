@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 )
 
 // The bounds of the repository commands and their reports. Stage 1, part 5.
@@ -47,7 +47,7 @@ func cleanCloneRepository(clone *linkv1.CloneRepository) *linkv1.CloneRepository
 }
 
 // ValidCloneParent checks a parent folder that the person chose for a clone: clean text of at most
-// 4,096 bytes that is absolute or starts at the client user's home with "~/", and whose child of
+// 4,096 bytes that is absolute or starts at the runner user's home with "~/", and whose child of
 // the name stays inside it.
 func ValidCloneParent(parent, name string) bool {
 	if !validTypedFolderPath(parent) {
@@ -79,8 +79,8 @@ func ValidCreationRoot(root, name string, workspace bool) bool {
 }
 
 func validRepositoryChild(root, name string) bool {
-	if clientpath.Windows(root) {
-		return clientpath.WindowsName(name) && len(strings.TrimSuffix(root, "\\"))+1+len(name) <= resolvedPathLimit
+	if runnerpath.Windows(root) {
+		return runnerpath.WindowsName(name) && len(strings.TrimSuffix(root, "\\"))+1+len(name) <= resolvedPathLimit
 	}
 	child := path.Join(root, name)
 	return path.Dir(child) == root && len(child) <= resolvedPathLimit

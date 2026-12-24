@@ -78,7 +78,7 @@ SELECT $1, repository_id, $2, '/workspace/second' FROM projects WHERE id = $3`, 
 		f.apply(t, second, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.ApplyAgentStarted(ctx, tx, second, reported)
 		})
-		if got := f.record(t, report.agent).GetClientId(); got != second {
+		if got := f.record(t, report.agent).GetRunnerId(); got != second {
 			t.Fatalf("The %s runs on %s, want the second machine.", request.Role, got)
 		}
 		return report

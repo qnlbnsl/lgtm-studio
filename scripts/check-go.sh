@@ -16,9 +16,9 @@ fi
 go mod tidy -diff
 go vet ./...
 # The pattern ./... skips a folder named testdata. The scripted agent of the client lives in one and has its own test.
-go vet ./src/client/clienttest/testdata/scripted-agent
+go vet ./src/runner/runnertest/testdata/scripted-agent
 # Every top-level test runs in its own process, many at a time, with the race detector.
-bash scripts/go-test-pool.sh -p "${GO_TEST_POOL_PROCESSES:-16}" -race ./... ./src/client/clienttest/testdata/scripted-agent \
+bash scripts/go-test-pool.sh -p "${GO_TEST_POOL_PROCESSES:-60}" -race ./... ./src/runner/runnertest/testdata/scripted-agent \
   -- -test.timeout=30m
 
 link_record=src/contracts/testdata/link-frozen.json

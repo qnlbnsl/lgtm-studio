@@ -27,9 +27,9 @@ type RequestHooks struct {
 	// StartEnded retires requests held by the writer. The reason is the failure reason,
 	// an empty string for a stop, or StartEndedForModeChange for a writer handoff.
 	StartEnded func(ctx context.Context, tx *store.Tx, agentID, startID, reason string) error
-	// StartAdopted runs when the inventory of a restarted client adopts a kept start. The open
+	// StartAdopted runs when the inventory of a restarted runner adopts a kept start. The open
 	// numbers are the requests that still wait in its keeper. The hook keeps them open and closes
-	// the start's other open requests as "client restarted".
+	// the start's other open requests as "runner restarted".
 	StartAdopted func(ctx context.Context, tx *store.Tx, agentID, startID string, open []uint64) error
 	// Waiting reports whether the agent has an open request, or one that closed after since. The
 	// stall sweep skips a worker that waits, and a worker whose wait ended within its stall.

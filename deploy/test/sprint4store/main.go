@@ -22,7 +22,7 @@ import (
 
 var (
 	commandIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	errInvalidStore  = errors.New("Invalid revision 1 client store.")
+	errInvalidStore  = errors.New("Invalid revision 1 runner store.")
 )
 
 type observation struct {

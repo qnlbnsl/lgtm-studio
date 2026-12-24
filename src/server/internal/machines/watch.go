@@ -26,11 +26,11 @@ func WatchingPresence(ctx context.Context) bool {
 	return watching
 }
 
-// WatchClients streams the machine snapshot and subsequent changes for a live session.
-func (s *Service) WatchClients(
+// WatchRunners streams the machine snapshot and subsequent changes for a live session.
+func (s *Service) WatchRunners(
 	ctx context.Context,
-	_ *connect.Request[lgtmv1.WatchClientsRequest],
-	stream *connect.ServerStream[lgtmv1.WatchClientsResponse],
+	_ *connect.Request[lgtmv1.WatchRunnersRequest],
+	stream *connect.ServerStream[lgtmv1.WatchRunnersResponse],
 ) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 
@@ -61,8 +61,10 @@ func (s *Service) WatchClients(
 		defer follower.Close()
 	}
 
-	source := watch.Source[*lgtmv1.Client]{
+	source := watch.Source[*lgtmv1.Runner]{
 		Topic: "machines",
+		// A page reads the requests again when it receives the whole list.
+		RefreshKey: machinesRefreshKey,
 		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
 			err := s.sessions.CheckInRead(ctx, tx, verifier)
 			if errors.Is(err, auth.ErrNoSession) {
@@ -70,7 +72,7 @@ func (s *Service) WatchClients(
 			}
 			return err
 		},
-		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*lgtmv1.Client, error) {
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*lgtmv1.Runner, error) {
 			machines, err := s.registry.List(ctx, tx)
 			if err != nil {
 				return nil, err
@@ -83,14 +85,14 @@ func (s *Service) WatchClients(
 			if err != nil {
 				return nil, err
 			}
-			clients := make([]*lgtmv1.Client, 0, len(machines))
+			clients := make([]*lgtmv1.Runner, 0, len(machines))
 			for _, machine := range machines {
 				presence := rows[machine.ID]
 				clients = append(clients, withRoles(machine, ProjectWithPresence(machine, &presence)))
 			}
 			return clients, nil
 		},
-		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*lgtmv1.Client, bool, error) {
+		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*lgtmv1.Runner, bool, error) {
 			machine, err := s.registry.Get(ctx, tx, id)
 			if errors.Is(err, ErrNoMachine) {
 				return nil, false, nil
@@ -103,7 +105,7 @@ func (s *Service) WatchClients(
 		},
 	}
 	ctx = context.WithValue(ctx, watchPresenceKey{}, true)
-	err := watch.Serve(ctx, s.store, follower, source, func(ctx context.Context, message watch.Message[*lgtmv1.Client]) error {
+	err := watch.Serve(ctx, s.store, follower, source, func(ctx context.Context, message watch.Message[*lgtmv1.Runner]) error {
 		return transport.Send(ctx, func() error {
 			return stream.Send(watchResponse(message))
 		})
@@ -119,17 +121,17 @@ func reportOwnFollower(err error) {
 	slog.Warn(ownFollowerReport, "error", err.Error())
 }
 
-func watchResponse(message watch.Message[*lgtmv1.Client]) *lgtmv1.WatchClientsResponse {
-	response := &lgtmv1.WatchClientsResponse{
+func watchResponse(message watch.Message[*lgtmv1.Runner]) *lgtmv1.WatchRunnersResponse {
+	response := &lgtmv1.WatchRunnersResponse{
 		Position: &lgtmv1.FeedPosition{Value: uint64(message.Position)},
 	}
 	switch {
 	case message.Snapshot != nil:
-		response.Change = &lgtmv1.WatchClientsResponse_All{All: &lgtmv1.ClientList{Clients: message.Snapshot.Records}}
+		response.Change = &lgtmv1.WatchRunnersResponse_All{All: &lgtmv1.RunnerList{Runners: message.Snapshot.Records}}
 	case message.Saved != nil:
-		response.Change = &lgtmv1.WatchClientsResponse_Saved{Saved: *message.Saved}
+		response.Change = &lgtmv1.WatchRunnersResponse_Saved{Saved: *message.Saved}
 	default:
-		response.Change = &lgtmv1.WatchClientsResponse_RemovedId{RemovedId: message.RemovedKey}
+		response.Change = &lgtmv1.WatchRunnersResponse_RemovedId{RemovedId: message.RemovedKey}
 	}
 	return response
 }

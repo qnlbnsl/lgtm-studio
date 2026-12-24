@@ -38,7 +38,7 @@ func (s *Service) retireTransferredAnswers(ctx context.Context, tx *store.Tx, so
 		return err
 	}
 	// A released source may still have questions open across a restart.
-	if reason == "client_restarted" || resumesByItself(reason) {
+	if reason == "runner_restarted" || resumesByItself(reason) {
 		if err := s.closeRestartQuestions(ctx, tx, source); err != nil {
 			return err
 		}
@@ -70,7 +70,7 @@ func sessionClaimed(ctx context.Context, tx *store.Tx, agent, session string) (b
 
 // StopDisconnectedSource runs in the recovery transaction under both machine
 // locks and the source row lock. Keep the checkout reserved until the original
-// client confirms cleanup. Inventory must never adopt this writer again.
+// runner confirms cleanup. Inventory must never adopt this writer again.
 func (s *Service) StopDisconnectedSource(ctx context.Context, tx *store.Tx, agent string) error {
 	var machine, start, state string
 	var turn int64

@@ -539,7 +539,7 @@ export declare type GetServerStatusResponse = Message<"lgtm.v1.GetServerStatusRe
   licence: string;
 
   /**
-   * True for SQLite with operating system protected secrets, regardless of client count.
+   * True for SQLite with operating system protected secrets, regardless of runner count.
    *
    * @generated from field: bool local_storage = 10;
    */
@@ -1090,9 +1090,9 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
   /**
    * An empty identifier disables model review.
    *
-   * @generated from field: string review_client_id = 9;
+   * @generated from field: string review_runner_id = 9;
    */
-  reviewClientId: string;
+  reviewRunnerId: string;
 
   /**
    * Whether the latest optional model pass is queued, completed or unavailable.
@@ -1131,9 +1131,9 @@ export declare type ConfigureSessionReportsRequest = Message<"lgtm.v1.ConfigureS
   /**
    * Explicit opt-in to run the configured text model on this machine.
    *
-   * @generated from field: string review_client_id = 3;
+   * @generated from field: string review_runner_id = 3;
    */
-  reviewClientId: string;
+  reviewRunnerId: string;
 };
 
 /**

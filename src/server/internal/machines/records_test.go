@@ -41,7 +41,7 @@ const (
 type recordsFixture struct {
 	*regEnv
 	tokens  *machines.Tokens
-	clients lgtmv1connect.ClientServiceClient
+	clients lgtmv1connect.RunnerServiceClient
 	link    linkv1connect.LinkServiceClient
 	http    *http.Client
 	url     string
@@ -53,7 +53,7 @@ func newRecordsFixture(t *testing.T) *recordsFixture {
 	return newRecordsWithAccess(t, nil)
 }
 
-func newRecordsWithAccess(t *testing.T, access *machines.ClientAccess) *recordsFixture {
+func newRecordsWithAccess(t *testing.T, access *machines.RunnerAccess) *recordsFixture {
 	t.Helper()
 	s := migrated.NewStore(t, "machines_records", machines.Migrations(), auth.Migrations())
 	reg := machines.NewRegistry()
@@ -92,7 +92,7 @@ func newRecordsWithAccess(t *testing.T, access *machines.ClientAccess) *recordsF
 	t.Cleanup(client.CloseIdleConnections)
 	return &recordsFixture{
 		regEnv: &regEnv{s: s, reg: reg}, tokens: tokens, http: client, url: server.URL,
-		clients: lgtmv1connect.NewClientServiceClient(client, server.URL),
+		clients: lgtmv1connect.NewRunnerServiceClient(client, server.URL),
 		link:    linkv1connect.NewLinkServiceClient(client, server.URL),
 		cookie:  &http.Cookie{Name: auth.CookieName, Value: token},
 	}
@@ -151,11 +151,11 @@ func (f *recordsFixture) join(t *testing.T, token *linkv1.JoinToken, key byte) s
 	return reply.Msg.GetMachineId()
 }
 
-func (f *recordsFixture) watch(t *testing.T) *connect.ServerStreamForClient[webv1.WatchClientsResponse] {
+func (f *recordsFixture) watch(t *testing.T) *connect.ServerStreamForClient[webv1.WatchRunnersResponse] {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
-	stream, err := f.clients.WatchClients(ctx, recordRequest(f, &webv1.WatchClientsRequest{}, ""))
+	stream, err := f.clients.WatchRunners(ctx, recordRequest(f, &webv1.WatchRunnersRequest{}, ""))
 	if err != nil {
 		t.Fatalf("Opening the record watch failed: %v", err)
 	}
@@ -166,7 +166,7 @@ func (f *recordsFixture) watch(t *testing.T) *connect.ServerStreamForClient[webv
 	return stream
 }
 
-func requireRecordRemoval(t *testing.T, stream *connect.ServerStreamForClient[webv1.WatchClientsResponse], id string) {
+func requireRecordRemoval(t *testing.T, stream *connect.ServerStreamForClient[webv1.WatchRunnersResponse], id string) {
 	t.Helper()
 	if !stream.Receive() {
 		t.Fatalf("The record watch ended before the removal: %v", stream.Err())
@@ -176,18 +176,18 @@ func requireRecordRemoval(t *testing.T, stream *connect.ServerStreamForClient[we
 	}
 }
 
-func TestCreateClientToken(t *testing.T) {
+func TestCreateRunnerToken(t *testing.T) {
 	t.Parallel()
 	t.Run("request key is refused before issuance", func(t *testing.T) {
 		t.Parallel()
 		f := newRecordsFixture(t)
 		for _, key := range []string{"record-key", ""} {
-			req := recordRequest(f, &webv1.CreateClientTokenRequest{}, "")
+			req := recordRequest(f, &webv1.CreateRunnerTokenRequest{}, "")
 			req.Header().Set(store.RequestKeyHeader, key)
-			_, err := f.clients.CreateClientToken(t.Context(), req)
+			_, err := f.clients.CreateRunnerToken(t.Context(), req)
 			requireRecordError(t, err, connect.CodeInvalidArgument, "This call does not accept a request key.")
 		}
-		if count := recordScalar[int64](t, f, "SELECT count(*) FROM client_join_tokens"); count != 0 {
+		if count := recordScalar[int64](t, f, "SELECT count(*) FROM runner_join_tokens"); count != 0 {
 			t.Errorf("A rejected request left %d token rows.", count)
 		}
 	})
@@ -196,7 +196,7 @@ func TestCreateClientToken(t *testing.T) {
 		t.Parallel()
 		f := newRecordsFixture(t)
 		before := recordScalar[time.Time](t, f, "SELECT clock_timestamp()")
-		reply, err := f.clients.CreateClientToken(t.Context(), recordRequest(f, &webv1.CreateClientTokenRequest{}, ""))
+		reply, err := f.clients.CreateRunnerToken(t.Context(), recordRequest(f, &webv1.CreateRunnerTokenRequest{}, ""))
 		if err != nil {
 			t.Fatalf("Creating a website token failed: %v", err)
 		}
@@ -209,7 +209,7 @@ func TestCreateClientToken(t *testing.T) {
 			token.GetAddress() != recordsIssuerURL || token.GetAddress() != reply.Msg.GetAddress() {
 			t.Error("The decoded token identifier or address did not match the reply.")
 		}
-		created := recordScalar[time.Time](t, f, "SELECT created_at FROM client_join_tokens WHERE id = $1", token.GetTokenId())
+		created := recordScalar[time.Time](t, f, "SELECT created_at FROM runner_join_tokens WHERE id = $1", token.GetTokenId())
 		expires := reply.Msg.GetExpiresAt()
 		if expires == nil || !expires.IsValid() || !expires.AsTime().Equal(created.Add(15*time.Minute)) ||
 			created.Before(before.Add(-2*time.Second)) || created.After(after.Add(2*time.Second)) {
@@ -225,14 +225,14 @@ func TestCreateClientToken(t *testing.T) {
 	})
 }
 
-func TestRevokeClientToken(t *testing.T) {
+func TestRevokeRunnerToken(t *testing.T) {
 	t.Parallel()
 	t.Run("unused and unknown tokens", func(t *testing.T) {
 		t.Parallel()
 		f := newRecordsFixture(t)
 		token := f.issue(t, false)
 		for _, id := range []string{unknownRecordID, token.GetTokenId()} {
-			_, err := f.clients.RevokeClientToken(t.Context(), recordRequest(f, &webv1.RevokeClientTokenRequest{TokenId: id}, ""))
+			_, err := f.clients.RevokeRunnerToken(t.Context(), recordRequest(f, &webv1.RevokeRunnerTokenRequest{TokenId: id}, ""))
 			if err != nil {
 				t.Fatalf("Revoking a token failed: %v", err)
 			}
@@ -252,7 +252,7 @@ func TestRevokeClientToken(t *testing.T) {
 		token := f.issue(t, false)
 		id := f.join(t, token, 0x32)
 		stream := f.watch(t)
-		_, err := f.clients.RevokeClientToken(t.Context(), recordRequest(f, &webv1.RevokeClientTokenRequest{
+		_, err := f.clients.RevokeRunnerToken(t.Context(), recordRequest(f, &webv1.RevokeRunnerTokenRequest{
 			TokenId: token.GetTokenId(),
 		}, "revoke-waiting"))
 		if err != nil {
@@ -281,7 +281,7 @@ func TestRevokeClientToken(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		revocation := storetest.Start(t, func() error {
-			_, err := f.clients.RevokeClientToken(ctx, recordRequest(f, &webv1.RevokeClientTokenRequest{TokenId: token.GetTokenId()}, ""))
+			_, err := f.clients.RevokeRunnerToken(ctx, recordRequest(f, &webv1.RevokeRunnerTokenRequest{TokenId: token.GetTokenId()}, ""))
 			return err
 		})
 		storetest.Poll(t, "the revocation waiting for the approval's row lock", func() bool {
@@ -309,13 +309,13 @@ SELECT EXISTS (
 		if m.Approval != machines.ApprovalApproved || m.Name != "Box" || m.StateRevision != 2 {
 			t.Error("The approval that committed first did not survive revocation.")
 		}
-		if !recordScalar[bool](t, f, "SELECT revoked_at IS NOT NULL FROM client_join_tokens WHERE id = $1", token.GetTokenId()) {
+		if !recordScalar[bool](t, f, "SELECT revoked_at IS NOT NULL FROM runner_join_tokens WHERE id = $1", token.GetTokenId()) {
 			t.Error("The token remained live after revocation.")
 		}
 	})
 }
 
-func TestRemoveClient(t *testing.T) {
+func TestRemoveRunner(t *testing.T) {
 	t.Parallel()
 	f := newRecordsFixture(t)
 	waiting := f.create(t, 0x41, "waiting.example.test", false)
@@ -331,7 +331,7 @@ func TestRemoveClient(t *testing.T) {
 	stream := f.watch(t)
 
 	for range 2 {
-		_, err := f.clients.RemoveClient(t.Context(), recordRequest(f, &webv1.RemoveClientRequest{Id: waiting.ID}, "remove-waiting"))
+		_, err := f.clients.RemoveRunner(t.Context(), recordRequest(f, &webv1.RemoveRunnerRequest{Id: waiting.ID}, "remove-waiting"))
 		if err != nil {
 			t.Fatalf("Removing a waiting machine with the same key failed: %v", err)
 		}
@@ -340,7 +340,7 @@ func TestRemoveClient(t *testing.T) {
 	if count := recordScalar[int64](t, f, "SELECT count(*) FROM feed WHERE topic = 'machines' AND change = 'removed' AND key = $1", waiting.ID); count != 1 {
 		t.Errorf("Replaying a removal left %d removal events, want 1.", count)
 	}
-	_, err := f.clients.RemoveClient(t.Context(), recordRequest(f, &webv1.RemoveClientRequest{Id: hostsServer}, ""))
+	_, err := f.clients.RemoveRunner(t.Context(), recordRequest(f, &webv1.RemoveRunnerRequest{Id: hostsServer}, ""))
 	if err != nil {
 		t.Fatalf("Removing the machine that hosts the server failed: %v", err)
 	}
@@ -350,11 +350,11 @@ func TestRemoveClient(t *testing.T) {
 			t.Errorf("The removed machine %s remained in the registry: %v", id, err)
 		}
 	}
-	_, err = f.clients.RemoveClient(t.Context(), recordRequest(f, &webv1.RemoveClientRequest{Id: unknownRecordID}, ""))
+	_, err = f.clients.RemoveRunner(t.Context(), recordRequest(f, &webv1.RemoveRunnerRequest{Id: unknownRecordID}, ""))
 	requireRecordError(t, err, connect.CodeNotFound, "No machine has that id.")
 }
 
-func TestApproveClient(t *testing.T) {
+func TestApproveRunner(t *testing.T) {
 	t.Parallel()
 	f := newRecordsFixture(t)
 	waiting := f.create(t, 0x41, "waiting.example.test", false)
@@ -364,13 +364,13 @@ func TestApproveClient(t *testing.T) {
 		// Serial. The cases share the machine records and their state.
 		beforeTables := recordTables(t, f, "machines", "feed")
 		beforeFeed := recordScalar[int64](t, f, "SELECT COALESCE(max(position), 0) FROM feed")
-		reply, err := f.clients.ApproveClient(t.Context(), recordRequest(f, &webv1.ApproveClientRequest{Id: waiting.ID, Name: " Box "}, ""))
+		reply, err := f.clients.ApproveRunner(t.Context(), recordRequest(f, &webv1.ApproveRunnerRequest{Id: waiting.ID, Name: " Box "}, ""))
 		if err != nil {
 			t.Fatalf("Approving a waiting machine failed: %v", err)
 		}
-		client := reply.Msg.GetClient()
+		client := reply.Msg.GetRunner()
 		if client.GetId() != waiting.ID || client.GetName() != "Box" ||
-			client.GetState() != webv1.ClientState_CLIENT_STATE_OFFLINE {
+			client.GetState() != webv1.RunnerState_RUNNER_STATE_OFFLINE {
 			t.Error("Approval did not return Box offline.")
 		}
 		m := f.mustGet(t, waiting.ID)
@@ -399,17 +399,17 @@ FROM feed WHERE position > $1`, beforeFeed); events != wantFeed {
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			// Serial. The cases share the machine records and their state.
-			_, err := f.clients.ApproveClient(t.Context(), recordRequest(f, &webv1.ApproveClientRequest{Id: tc.id, Name: tc.name}, ""))
+			_, err := f.clients.ApproveRunner(t.Context(), recordRequest(f, &webv1.ApproveRunnerRequest{Id: tc.id, Name: tc.name}, ""))
 			requireRecordError(t, err, tc.code, tc.sentence)
 		})
 	}
 }
 
-func TestRenameClient(t *testing.T) {
+func TestRenameRunner(t *testing.T) {
 	t.Parallel()
 	f := newRecordsFixture(t)
 	m := f.create(t, 0x41, "waiting.example.test", false)
-	_, err := f.clients.RenameClient(t.Context(), recordRequest(f, &webv1.RenameClientRequest{Id: m.ID, Name: "Early"}, ""))
+	_, err := f.clients.RenameRunner(t.Context(), recordRequest(f, &webv1.RenameRunnerRequest{Id: m.ID, Name: "Early"}, ""))
 	requireRecordError(t, err, connect.CodeFailedPrecondition, "Approve this machine before you rename it.")
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		return f.reg.SetApproved(ctx, tx, m.ID, "Box")
@@ -417,7 +417,7 @@ func TestRenameClient(t *testing.T) {
 		t.Fatalf("Approving the rename fixture failed: %v", err)
 	}
 	for _, name := range []string{" New name ", "New name"} {
-		_, err := f.clients.RenameClient(t.Context(), recordRequest(f, &webv1.RenameClientRequest{Id: m.ID, Name: name}, ""))
+		_, err := f.clients.RenameRunner(t.Context(), recordRequest(f, &webv1.RenameRunnerRequest{Id: m.ID, Name: name}, ""))
 		if err != nil {
 			t.Fatalf("Renaming the approved machine failed: %v", err)
 		}
@@ -482,7 +482,7 @@ func TestScanAndReconnectRefused(t *testing.T) {
 		t.Run(tc.label+"/scan", func(t *testing.T) {
 			// Serial. The cases share the machine records and their state.
 			before := recordTables(t, f)
-			_, err := f.clients.ScanClientHarnesses(t.Context(), recordRequest(f, &webv1.ScanClientHarnessesRequest{Id: tc.id}, "scan-fixture"))
+			_, err := f.clients.ScanRunnerHarnesses(t.Context(), recordRequest(f, &webv1.ScanRunnerHarnessesRequest{Id: tc.id}, "scan-fixture"))
 			requireRecordError(t, err, tc.code, tc.scan)
 			if !maps.Equal(recordTables(t, f), before) {
 				t.Error("A refused scan changed the database.")
@@ -491,7 +491,7 @@ func TestScanAndReconnectRefused(t *testing.T) {
 		t.Run(tc.label+"/reconnect", func(t *testing.T) {
 			// Serial. The cases share the machine records and their state.
 			before := recordTables(t, f)
-			_, err := f.clients.ReconnectClient(t.Context(), recordRequest(f, &webv1.ReconnectClientRequest{Id: tc.id}, "reconnect-fixture"))
+			_, err := f.clients.ReconnectRunner(t.Context(), recordRequest(f, &webv1.ReconnectRunnerRequest{Id: tc.id}, "reconnect-fixture"))
 			requireRecordError(t, err, tc.code, tc.reconnect)
 			if !maps.Equal(recordTables(t, f), before) {
 				t.Error("A refused reconnect changed the database.")
@@ -508,15 +508,15 @@ func TestKeyedCallsReplay(t *testing.T) {
 		first := f.create(t, 0x41, "first.example.test", false)
 		second := f.create(t, 0x42, "second.example.test", false)
 		key := "first-approval"
-		req := &webv1.ApproveClientRequest{Id: first.ID, Name: " Box "}
-		if _, err := f.clients.ApproveClient(t.Context(), recordRequest(f, req, key)); err != nil {
+		req := &webv1.ApproveRunnerRequest{Id: first.ID, Name: " Box "}
+		if _, err := f.clients.ApproveRunner(t.Context(), recordRequest(f, req, key)); err != nil {
 			t.Fatalf("Creating the first keyed approval failed: %v", err)
 		}
-		taken := &webv1.ApproveClientRequest{Id: second.ID, Name: "box"}
-		_, err := f.clients.ApproveClient(t.Context(), recordRequest(f, taken, "taken-name"))
+		taken := &webv1.ApproveRunnerRequest{Id: second.ID, Name: "box"}
+		_, err := f.clients.ApproveRunner(t.Context(), recordRequest(f, taken, "taken-name"))
 		requireRecordError(t, err, connect.CodeAlreadyExists, "Another machine already has that name.")
 		taken.Name = "Box"
-		_, err = f.clients.ApproveClient(t.Context(), recordRequest(f, taken, key))
+		_, err = f.clients.ApproveRunner(t.Context(), recordRequest(f, taken, key))
 		requireRecordError(t, err, connect.CodeAlreadyExists, "That request key was already used for a different request.")
 
 		// Reading the receipt through WriteOnce independently checks the caller, procedure and versioned field framing.
@@ -526,7 +526,7 @@ func TestKeyedCallsReplay(t *testing.T) {
 		fingerprint = append(fingerprint, "Box"...)
 		var rewrote bool
 		_, err = f.s.WriteOnce(t.Context(), store.Request{
-			Key: key, Caller: "owner", Procedure: lgtmv1connect.ClientServiceApproveClientProcedure,
+			Key: key, Caller: "owner", Procedure: lgtmv1connect.RunnerServiceApproveRunnerProcedure,
 			ReceiptSafe: true, FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: fingerprint},
 		}, func(context.Context, *store.Tx) ([]byte, error) {
 			rewrote = true
@@ -543,7 +543,7 @@ func TestKeyedCallsReplay(t *testing.T) {
 		m := f.create(t, 0x41, "blocked.example.test", false)
 		// The advisory lock stays held until the request returns. While it is held, the trigger
 		// raises the error of a lock timeout at once, so this check needs no ordering assumption
-		// about client and server timers. The trigger sets no lock timeout of the transaction, so a
+		// about runner and server timers. The trigger sets no lock timeout of the transaction, so a
 		// retry that waits on another lock, such as the feed lock at commit on a busy host, still
 		// waits as long as the product allows.
 		recordFixtureSQL(t, f, `
@@ -563,8 +563,8 @@ FOR EACH ROW EXECUTE FUNCTION records_wait_for_lock();`)
 		})
 		defer release()
 
-		req := &webv1.ApproveClientRequest{Id: m.ID, Name: "Box"}
-		_, err := f.clients.ApproveClient(t.Context(), recordRequest(f, req, "lock-timeout"))
+		req := &webv1.ApproveRunnerRequest{Id: m.ID, Name: "Box"}
+		_, err := f.clients.ApproveRunner(t.Context(), recordRequest(f, req, "lock-timeout"))
 		requireRecordError(t, err, connect.CodeAborted, "The database was busy, and the request was rolled back.")
 		if got := f.mustGet(t, m.ID); got.Approval != machines.ApprovalWaiting || got.StateRevision != 1 {
 			t.Error("The aborted request changed the waiting machine.")
@@ -573,8 +573,8 @@ FOR EACH ROW EXECUTE FUNCTION records_wait_for_lock();`)
 		if err := holder.Wait(t); err != nil {
 			t.Fatalf("Releasing the fixture lock failed: %v", err)
 		}
-		reply, err := f.clients.ApproveClient(t.Context(), recordRequest(f, req, "lock-timeout"))
-		if err != nil || reply.Msg.GetClient().GetName() != "Box" {
+		reply, err := f.clients.ApproveRunner(t.Context(), recordRequest(f, req, "lock-timeout"))
+		if err != nil || reply.Msg.GetRunner().GetName() != "Box" {
 			t.Fatalf("Retrying the same key did not approve the machine: %v", err)
 		}
 		if got := f.mustGet(t, m.ID); got.Approval != machines.ApprovalApproved || got.StateRevision != 2 {
@@ -605,7 +605,7 @@ EXECUTE FUNCTION records_set_commit_address();`)
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := f.jsonRequest(t, lgtmv1connect.ClientServiceApproveClientProcedure, string(body), true)
+			req := f.jsonRequest(t, lgtmv1connect.RunnerServiceApproveRunnerProcedure, string(body), true)
 			req.Header.Set(store.RequestKeyHeader, key)
 			return req
 		}
@@ -639,7 +639,7 @@ EXECUTE FUNCTION records_set_commit_address();`)
 			Client struct {
 				Name    string `json:"name"`
 				Address string `json:"address"`
-			} `json:"client"`
+			} `json:"runner"`
 		}
 		if err := json.Unmarshal(firstWire, &first); err != nil || first.Client.Name != "Box" || first.Client.Address != "" {
 			t.Error("The original reply was not projected from the approval transaction before commit.")
@@ -648,11 +648,11 @@ EXECUTE FUNCTION records_set_commit_address();`)
 			t.Fatal("The approval did not reach the fixture's deferred commit trigger.")
 		}
 
-		_, err := f.clients.RenameClient(t.Context(), recordRequest(f, &webv1.RenameClientRequest{Id: m.ID, Name: "Renamed"}, ""))
+		_, err := f.clients.RenameRunner(t.Context(), recordRequest(f, &webv1.RenameRunnerRequest{Id: m.ID, Name: "Renamed"}, ""))
 		if err != nil {
 			t.Fatalf("Renaming after the lost approval reply failed: %v", err)
 		}
-		_, err = f.clients.RemoveClient(t.Context(), recordRequest(f, &webv1.RemoveClientRequest{Id: m.ID}, ""))
+		_, err = f.clients.RemoveRunner(t.Context(), recordRequest(f, &webv1.RemoveRunnerRequest{Id: m.ID}, ""))
 		if err != nil {
 			t.Fatalf("Removing after the lost approval reply failed: %v", err)
 		}
@@ -698,15 +698,15 @@ func (f recordRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 var recordProcedures = []string{
-	lgtmv1connect.ClientServiceGetClientEnrollmentProcedure,
-	lgtmv1connect.ClientServiceSetClientAccessProcedure,
-	lgtmv1connect.ClientServiceCreateClientTokenProcedure,
-	lgtmv1connect.ClientServiceRevokeClientTokenProcedure,
-	lgtmv1connect.ClientServiceApproveClientProcedure,
-	lgtmv1connect.ClientServiceRenameClientProcedure,
-	lgtmv1connect.ClientServiceRemoveClientProcedure,
-	lgtmv1connect.ClientServiceScanClientHarnessesProcedure,
-	lgtmv1connect.ClientServiceReconnectClientProcedure,
+	lgtmv1connect.RunnerServiceGetRunnerEnrollmentProcedure,
+	lgtmv1connect.RunnerServiceSetRunnerAccessProcedure,
+	lgtmv1connect.RunnerServiceCreateRunnerTokenProcedure,
+	lgtmv1connect.RunnerServiceRevokeRunnerTokenProcedure,
+	lgtmv1connect.RunnerServiceApproveRunnerProcedure,
+	lgtmv1connect.RunnerServiceRenameRunnerProcedure,
+	lgtmv1connect.RunnerServiceRemoveRunnerProcedure,
+	lgtmv1connect.RunnerServiceScanRunnerHarnessesProcedure,
+	lgtmv1connect.RunnerServiceReconnectRunnerProcedure,
 }
 
 func (f *recordsFixture) jsonRequest(t *testing.T, procedure, body string, signedIn bool) *http.Request {

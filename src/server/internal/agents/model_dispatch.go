@@ -79,7 +79,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 	if owner {
 		return true, nil
 	}
-	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
+	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
 		return false, nil
 	}
 	b, err := s.modelPolicy.MessageBinding(ctx, tx, agent, item)

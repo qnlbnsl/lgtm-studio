@@ -93,7 +93,7 @@ message Request {
   // The agent's project.
   string project_id = 3;
   // The machine that runs the agent.
-  string client_id = 4;
+  string runner_id = 4;
   // The thread item that shows the card.
   uint64 thread_item = 5;
   // The turn in which the agent asked.
@@ -182,8 +182,8 @@ enum RequestOutcome {
   REQUEST_OUTCOME_TURN_ENDED = 9;
   // The request's start ended, or its machine was removed.
   REQUEST_OUTCOME_AGENT_ENDED = 10;
-  // The client restarted and its keeper did not keep the request.
-  REQUEST_OUTCOME_CLIENT_RESTARTED = 11;
+  // The runner restarted and its keeper did not keep the request.
+  REQUEST_OUTCOME_RUNNER_RESTARTED = 11;
   // The answer could not be delivered to the machine.
   REQUEST_OUTCOME_NOT_DELIVERED = 12;
   // The request named no active turn of its start, and the server denied it at once.

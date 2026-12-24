@@ -1,8 +1,8 @@
 # LGTM Studio's design folder
 
-The working website lives in [the frontend](../src/frontend/README.md).
+The working website lives in [the frontend](../src/client/ui/README.md).
 Use its sample mode to review an interactive screen.
-The [desktop launch screen](../src/desktop/launch/index.html) lives with the desktop.
+The [desktop launch screen](../src/client/electron/launch/index.html) lives with the desktop.
 On 2026-12-21, Studio retired the standalone screen prototypes.
 The earlier prototypes and their review notes remain in Git history at `05f8f4f57`.
 

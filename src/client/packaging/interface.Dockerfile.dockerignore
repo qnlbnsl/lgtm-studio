@@ -1,0 +1,16 @@
+# The build context of interface.Dockerfile is an allow-list. The first line leaves out
+# everything, so the state folder, the settings file and any certificate never reach the build.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!src/client/ui/**
+!src/contracts/**
+!src/server/internal/workflow/build-loop.json
+!third_party/inter/**
+!third_party/jetbrains-mono/**
+!third_party/codemirror/**
+**/node_modules
+**/dist
+**/.cert

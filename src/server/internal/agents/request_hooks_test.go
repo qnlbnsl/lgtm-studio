@@ -105,14 +105,14 @@ func TestRequestAgentAndHooks(t *testing.T) {
 	// A turn's end and a start's end call their hooks with the exact start.
 	f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.ApplyAgentEnded(ctx, tx, worker.machine, worker.ended(worker.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED))
+		return f.service.ApplyAgentEnded(ctx, tx, worker.machine, worker.ended(worker.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED))
 	})
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.keepAdoptedRequests(ctx, tx, lead.agent, lead.start, []uint64{2, 5})
 	})
 	want := []requestHookCall{
 		{hook: "turn", agent: lead.agent, start: lead.start, turn: 1},
-		{hook: "start", agent: worker.agent, start: worker.start, reason: "client_restarted"},
+		{hook: "start", agent: worker.agent, start: worker.start, reason: "runner_restarted"},
 		{hook: "adopted", agent: lead.agent, start: lead.start, open: []uint64{2, 5}},
 	}
 	if !slices.EqualFunc(calls, want, func(a, b requestHookCall) bool {

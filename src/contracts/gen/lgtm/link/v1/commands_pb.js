@@ -142,7 +142,7 @@ export const CommandOutcomeSchema = /*@__PURE__*/
 
 /**
  * CommandOutcome is how one command ended.
- * Expired and unsupported are client declines, and a wrong clock can cause a decline after the
+ * Expired and unsupported are runner declines, and a wrong clock can cause a decline after the
  * command ran. The timed_out, removed and history_restored outcomes are recorded only on the
  * server. The server writes and reads them in its command ledger.
  *

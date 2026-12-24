@@ -15,14 +15,14 @@ func TestSharedStreamCarriesTheFollows(t *testing.T) {
 		lgtmv1connect.SignInServiceFollowSignInOutputProcedure,
 		lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
 		lgtmv1connect.TerminalServiceAttachTerminalProcedure,
-		lgtmv1connect.ClientServiceWatchClientsProcedure,
+		lgtmv1connect.RunnerServiceWatchRunnersProcedure,
 	} {
 		if !streamableProcedure(procedure) {
 			t.Errorf("The shared stream does not carry %s.", procedure)
 		}
 	}
 	for _, procedure := range []string{
-		lgtmv1connect.ClientServiceCreateClientTokenProcedure,
+		lgtmv1connect.RunnerServiceCreateRunnerTokenProcedure,
 		lgtmv1connect.StreamServiceOpenStreamsProcedure,
 	} {
 		if streamableProcedure(procedure) {

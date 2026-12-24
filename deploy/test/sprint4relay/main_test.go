@@ -140,7 +140,7 @@ func TestSprintFourRelayPreservesProofAndSelectsFrames(t *testing.T) {
 		upstream.requireTraffic(t, 1, oldTraffic...)
 
 		next, _ := openLink(t, t.Context(), client, upstream, serverKey, 2)
-		// An old copy would reach the upstream before the client sends the replay.
+		// An old copy would reach the upstream before the runner sends the replay.
 		heartbeatBarrier(t, next)
 		upstream.requireTraffic(t, 2, "heartbeat")
 		sendFrame(t, next, heldEvent)
@@ -286,30 +286,22 @@ func relayCommand(t *testing.T, ctx context.Context, address, upstream, controlD
 func startRelay(t *testing.T, upstream string, tlsConfig *tls.Config, flags ...string) (linkv1connect.LinkServiceClient, string) {
 	t.Helper()
 	controlDir := t.TempDir()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("Could not reserve a private relay address.")
-	}
-	address := listener.Addr().String()
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil || port == 8787 {
-		t.Fatal("Could not select a nondefault relay port.")
-	}
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd := relayCommand(t, ctx, address, upstream, controlDir, flags...)
+	cmd := relayCommand(t, ctx, "127.0.0.1:0", upstream, controlDir, flags...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		cancel()
 		t.Fatal("Could not start the private relay process.")
 	}
-	ready, done := make(chan struct{}, 1), make(chan struct{})
+	// The relay picks its own free port and names it, so no parallel test can take the port first.
+	var address string
+	ready, done := make(chan string, 1), make(chan struct{})
 	go func() {
 		scanner := bufio.NewScanner(stdout)
 		for scanner.Scan() {
-			line := scanner.Text()
-			if line == "relay ready" || strings.HasPrefix(line, "relay ready ") {
+			if at, found := strings.CutPrefix(scanner.Text(), "relay ready "); found {
 				select {
-				case ready <- struct{}{}:
+				case ready <- at:
 				default:
 				}
 			}
@@ -326,7 +318,7 @@ func startRelay(t *testing.T, upstream string, tlsConfig *tls.Config, flags ...s
 		t.Fatal("The private relay exited before announcing that its listener was ready.")
 	case <-time.After(waitLimit):
 		t.Fatal("The private relay did not announce that its listener was ready.")
-	case <-ready:
+	case address = <-ready:
 		select {
 		case <-done:
 			t.Fatal("The private relay exited after announcing readiness.")

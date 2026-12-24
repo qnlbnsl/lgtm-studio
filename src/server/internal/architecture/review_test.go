@@ -62,7 +62,7 @@ func TestADesignReviewReadsOnlyTheBlueprintAndIsSavedWithItsVersion(t *testing.T
 
 		job := f.startReview(1)
 		f.planning(job.GetId())
-		// The review reads the blueprint and its specification, and asks the client for no scan.
+		// The review reads the blueprint and its specification, and asks the runner for no scan.
 		opening := f.chats.lastStart().text
 		if !strings.Contains(opening, breadSpecification) || !strings.Contains(opening, "from docs/bakery.md") ||
 			!strings.Contains(opening, `"label":"Order service"`) || !strings.Contains(opening, "Read the blueprint and the specification only") ||
@@ -83,7 +83,7 @@ func TestADesignReviewReadsOnlyTheBlueprintAndIsSavedWithItsVersion(t *testing.T
 			}
 		}
 		if f.hub.count("start") != 0 {
-			t.Fatalf("The review asked the client to scan %d times.", f.hub.count("start"))
+			t.Fatalf("The review asked the runner to scan %d times.", f.hub.count("start"))
 		}
 		// A finding is checked against the planned parts of the reviewed version.
 		wrong := breadReview()

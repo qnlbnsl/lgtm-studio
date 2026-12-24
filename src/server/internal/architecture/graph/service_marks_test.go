@@ -24,8 +24,8 @@ func TestCheckServiceMarkRefusesPathsSecretsAndCode(t *testing.T) {
 		"token=abc":                        "key",
 		"AKIAIOSFODNN7EXAMPLE":             "key",
 		"a8f5f167f44f4964e6c998dee827110c": "key",
-		"client.send()":                    "code",
-		"sms(client)":                      "code",
+		"runner.send()":                    "code",
+		"sms(runner)":                      "code",
 		"x:npm:sms":                        "code",
 		"`sms`":                            "code",
 	} {

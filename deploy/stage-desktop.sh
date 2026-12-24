@@ -2,14 +2,16 @@
 # Assemble an unpacked app from a trusted set of locally installed images.
 set -euo pipefail
 unset CDPATH
-if [[ $# != 3 || $1 == - ]]; then
-    echo 'Usage: stage-desktop.sh NEW_DIRECTORY SERVER_AND_WEB_TAG EDITOR_TAG' >&2
+if [[ $# != 4 || $1 == - || ! -s $4/index.html ]]; then
+    echo 'Usage: stage-desktop.sh NEW_DIRECTORY SERVER_AND_WEB_TAG EDITOR_TAG INTERFACE_DIRECTORY' >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd -P)
+interface=$(cd "$4" && pwd -P)
 mkdir -- "$1"
 cd -- "$1"
-mkdir -p deploy src/desktop
+mkdir -p deploy src/client/electron resources
+cp -R -- "$interface" resources/web
 cp "$here"/{compose.yaml,compose.desktop.yaml,desktop-images.sh,stack-prepare.sh,postgres-init.sql,openbao.hcl,openbao-start.sh,openbao-init.sh,openbao-server-policy.hcl} deploy/
 cp "$here/desktop-prebuilt.yaml" deploy/compose.prebuilt.yaml
 cd deploy
@@ -18,7 +20,7 @@ unset DOCKER_DEFAULT_PLATFORM
 source ./desktop-images.sh
 desktop_images "$2" "$3" > desktop.images
 cd ..
-cp "$here"/../src/desktop/{single-node.sh,package.json} src/desktop/
-for module in "$here"/../src/desktop/*.mjs; do
-    [[ $module == *.test.mjs ]] || cp "$module" src/desktop/
+cp "$here"/../src/client/electron/{single-node.sh,package.json} src/client/electron/
+for module in "$here"/../src/client/electron/*.mjs; do
+    [[ $module == *.test.mjs ]] || cp "$module" src/client/electron/
 done

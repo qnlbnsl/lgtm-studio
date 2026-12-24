@@ -222,7 +222,7 @@ type Launch struct {
 var ErrImportStarting = store.NewDomainError("The managed preview is still starting. Ask the launching lead to check its status with the same start_import_preview arguments. No shared tab is needed.")
 
 // WaitImportLaunch runs after the tool transaction has committed. Never hold
-// the machine lock while waiting for the client to publish its ready event.
+// the machine lock while waiting for the runner to publish its ready event.
 func WaitImportLaunch(ctx context.Context, db *store.Store, id, agent string, expected Launch) error {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()

@@ -84,7 +84,7 @@ func mutationArchive(archive []byte, name string, source []byte, edit mutationEd
 }
 
 // The source and its jobs are committed together. Derive a private cache
-// key for this variant, so the upload cannot reuse a client-supplied tree.
+// key for this variant, so the upload cannot reuse a runner-supplied tree.
 func storeMutationSource(ctx context.Context, tx *store.Tx, id string, data []byte) (string, []byte, error) {
 	digest := sha256.Sum256(data)
 	key := sha256.Sum256(append([]byte("mutation:"+id), digest[:]...))

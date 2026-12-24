@@ -68,9 +68,9 @@ func sendAppOpen(t *testing.T, s *appOpenStream, frame *linkv1.OpenRequest) {
 	}
 }
 
-func joinAppLink(t *testing.T, server *servertest.Server, clients lgtmv1connect.ClientServiceClient, name string) *machinetest.Machine {
+func joinAppLink(t *testing.T, server *servertest.Server, clients lgtmv1connect.RunnerServiceClient, name string) *machinetest.Machine {
 	t.Helper()
-	reply, err := clients.CreateClientToken(appOpenContext(t), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	reply, err := clients.CreateRunnerToken(appOpenContext(t), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatal("The application did not issue its fixture join token.")
 	}
@@ -125,12 +125,12 @@ func TestUnsignedOpenProvesServer(t *testing.T) {
 			requireAppOpenStatus(t, stream, connect.CodeInvalidArgument, "The link message broke a rule of the contract.")
 		})
 	}
-	website := lgtmv1connect.NewClientServiceClient(unsigned, server.URL)
-	watch, err := website.WatchClients(appOpenContext(t), connect.NewRequest(&webv1.WatchClientsRequest{}))
+	website := lgtmv1connect.NewRunnerServiceClient(unsigned, server.URL)
+	watch, err := website.WatchRunners(appOpenContext(t), connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err == nil {
 		defer watch.Close()
 		if watch.Receive() {
-			t.Fatal("Unsigned WatchClients received a machine frame.")
+			t.Fatal("Unsigned WatchRunners received a machine frame.")
 		}
 		err = watch.Err()
 	}
@@ -206,22 +206,22 @@ func seedStale(t *testing.T, obs *pgx.Conn, id string, generation, mark int64) {
 			connected_at=EXCLUDED.connected_at, last_heard_at=EXCLUDED.last_heard_at, facts_received=true, harnesses_received=true, agent_starts_received=true`, id, stream, generation)
 }
 
-func requireFirstOffline(t *testing.T, clients lgtmv1connect.ClientServiceClient, ids ...string) {
+func requireFirstOffline(t *testing.T, clients lgtmv1connect.RunnerServiceClient, ids ...string) {
 	t.Helper()
 	rows := fixtureMachinesSnapshot(t, fixtureMachinesWatch(t, clients))
 	if len(rows) != len(ids) {
 		t.Fatalf("The first watch had %d machine records, want %d.", len(rows), len(ids))
 	}
 	for _, row := range rows {
-		if !slices.Contains(ids, row.Id) || row.State != webv1.ClientState_CLIENT_STATE_OFFLINE || row.ConnectedAt != nil || row.LastSeen == nil {
+		if !slices.Contains(ids, row.Id) || row.State != webv1.RunnerState_RUNNER_STATE_OFFLINE || row.ConnectedAt != nil || row.LastSeen == nil {
 			t.Fatal("The first watch did not show the expected retained machines offline with saved last contact.")
 		}
 	}
 }
 
-func approveAppLink(t *testing.T, clients lgtmv1connect.ClientServiceClient, id, name string) {
+func approveAppLink(t *testing.T, clients lgtmv1connect.RunnerServiceClient, id, name string) {
 	t.Helper()
-	if _, err := clients.ApproveClient(appOpenContext(t), connect.NewRequest(&webv1.ApproveClientRequest{Id: id, Name: name})); err != nil {
+	if _, err := clients.ApproveRunner(appOpenContext(t), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: id, Name: name})); err != nil {
 		t.Fatal("The application could not approve a fixture machine.")
 	}
 }
@@ -456,9 +456,9 @@ func TestOpenReportsDoNotReachRevokedWatch(t *testing.T) {
 	}
 
 	clients = server.Clients(t)
-	req := connect.NewRequest(&webv1.WatchClientsRequest{})
+	req := connect.NewRequest(&webv1.WatchRunnersRequest{})
 	req.Header().Set("Origin", "https://disallowed.example.test")
-	disallowed, err := clients.WatchClients(appOpenContext(t), req)
+	disallowed, err := clients.WatchRunners(appOpenContext(t), req)
 	if err == nil {
 		defer disallowed.Close()
 		if disallowed.Receive() {
@@ -499,13 +499,13 @@ func TestLinkStartupPreservesPartAReceipt(t *testing.T) {
 	}); err != nil {
 		t.Fatal("The Part A fixture machine could not be registered.")
 	}
-	approve := func() *connect.Request[webv1.ApproveClientRequest] {
-		req := connect.NewRequest(&webv1.ApproveClientRequest{Id: id, Name: "Part A machine"})
+	approve := func() *connect.Request[webv1.ApproveRunnerRequest] {
+		req := connect.NewRequest(&webv1.ApproveRunnerRequest{Id: id, Name: "Part A machine"})
 		req.Header().Set(store.RequestKeyHeader, "part-a-keyed-approval")
 		return req
 	}
 	baseline := machines.NewService(s, nil, registry, nil)
-	before, err := baseline.ApproveClient(t.Context(), approve())
+	before, err := baseline.ApproveRunner(t.Context(), approve())
 	if err != nil {
 		t.Fatal("The Part A service could not create a keyed receipt.")
 	}
@@ -517,7 +517,7 @@ func TestLinkStartupPreservesPartAReceipt(t *testing.T) {
 	}
 	defer active.Close()
 	clients := fixture.Clients(t)
-	replayed, err := clients.ApproveClient(ctx, approve())
+	replayed, err := clients.ApproveRunner(ctx, approve())
 	if err != nil || !proto.Equal(before.Msg, replayed.Msg) {
 		t.Fatal("Migration changed the existing keyed approval receipt or its replay.")
 	}

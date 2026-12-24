@@ -7,6 +7,19 @@ The research behind it is in [HACS and Home Assistant](../research/addon-interfa
 Anything that does not exist in the code yet is a proposal.
 Claims about today's code name a file and a line.
 
+## What changed on 2026-12-23
+
+The Studio desktop downloads the add-on list and every Git package, and the server downloads nothing.
+The desktop runs its packaged `lgtm-runner addon` command for this, so the size, link and digest checks of this document stay the same.
+The server checks what the desktop sends, and it accepts a listed add-on only with the exact commit, digest and manifest of its list entry.
+`LGTM_ADDONS_URL` is now a setting of the desktop.
+A manifest cannot ask to run on the server any more.
+Each device has one switch for community add-ons.
+The switch is off on a new device, after any update or reinstallation of the desktop, and after two page loads in a row that did not become ready.
+A template and a local folder count as community add-ons.
+This holds in all [four deployment modes](../modes.md), because the switch and the downloads belong to the desktop.
+Where the text below says that the server fetches, reads the list or runs an add-on, this section replaces it.
+
 ## What changed on 2026-12-14
 
 The owner chose to enable bundled add-ons on first use.
@@ -467,7 +480,7 @@ The `run` object of a manifest:
 
 | Field | Rule |
 |---|---|
-| `where` | `machine`, or `server` for shipped add-ons only. |
+| `where` | `machine`, or `browser` for shipped add-ons only. |
 | `node` | For `machine`: a range of Node.js versions, such as `>=22`. |
 | `entry` | For `machine`: one bundled JavaScript file inside the package, such as `process/main.js`. Nothing is installed at add time. |
 
@@ -735,7 +748,6 @@ Shipped add-ons carry Studio's version.
     "projects.read", "sprints.read", "tasks.read", "requests.read", "agents.read", "runs.read", "usage.read",
     "requests.answer", "agents.message", "agents.control", "tasks.write", "runs.start"
   ],
-  "run": {"where": "server"},
   "provides": {
     "services": [
       {
@@ -762,7 +774,7 @@ Shipped add-ons carry Studio's version.
     "label": "OpenAI API key", "vendor": "OpenAI", "get": "https://platform.openai.com/api-keys",
     "pattern": "^sk-"
   },
-  "run": {"where": "server"}, "provides": {"composer": [{"id": "talk", "does": "talk", "speaks": true}]}
+  "run": {"where": "browser"}, "provides": {"composer": [{"id": "talk", "does": "talk", "speaks": true}]}
 }
 ```
 

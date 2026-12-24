@@ -11,22 +11,22 @@ import (
 )
 
 // Project converts a durable machine record to the Machines page's contract.
-func Project(machine Machine) *lgtmv1.Client {
+func Project(machine Machine) *lgtmv1.Runner {
 	return ProjectWithPresence(machine, nil)
 }
 
 // ProjectWithPresence adds recent failed requests and details from a held stream.
-func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
-	client := &lgtmv1.Client{
+func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Runner {
+	client := &lgtmv1.Runner{
 		Id:               machine.ID,
 		Name:             machine.Name,
-		State:            lgtmv1.ClientState_CLIENT_STATE_OFFLINE,
+		State:            lgtmv1.RunnerState_RUNNER_STATE_OFFLINE,
 		HostsServer:      machine.HostsServer,
 		Address:          machine.LastAddress,
 		HarnessesScanned: machine.HarnessesScanned,
 	}
 	if machine.Approval == ApprovalWaiting {
-		client.State = lgtmv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL
+		client.State = lgtmv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL
 		client.Name = machine.HostName
 		client.TokenId = machine.TokenID
 	}
@@ -41,9 +41,9 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 		client.ConnectedAt = timestamppb.New(presence.ConnectedAt)
 		client.LastSeen = timestamppb.New(presence.LastHeardAt)
 		if machine.Approval == ApprovalApproved {
-			client.State = lgtmv1.ClientState_CLIENT_STATE_JOINING
+			client.State = lgtmv1.RunnerState_RUNNER_STATE_JOINING
 			if presence.FactsReceived && presence.HarnessesReceived {
-				client.State = lgtmv1.ClientState_CLIENT_STATE_ONLINE
+				client.State = lgtmv1.RunnerState_RUNNER_STATE_ONLINE
 				client.CpuPercent = presence.CPUPercent
 				client.MemoryPercent = presence.MemoryPercent
 			}
@@ -53,7 +53,7 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 	var facts linkv1.Facts
 	if err := proto.Unmarshal(machine.Facts, &facts); err == nil {
 		client.Os = facts.GetOs()
-		client.Version = facts.GetClientVersion()
+		client.Version = facts.GetRunnerVersion()
 		client.Workspace = facts.GetWorkspace()
 		client.AgentLimit = facts.GetAgentLimit()
 		// The facts carry the owner's agent limit when one is set. Stage 2, part 9, sprint B.
@@ -83,23 +83,23 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 
 // projectIsolation converts the machine's last reported probe to the Machines page's contract. It
 // is absent until the machine reported a probe. Stage 2, part 12.
-func projectIsolation(machine Machine) *lgtmv1.ClientIsolation {
+func projectIsolation(machine Machine) *lgtmv1.RunnerIsolation {
 	isolation := machine.LastIsolation()
 	if isolation == nil || machine.IsolationAt == nil {
 		return nil
 	}
-	projected := &lgtmv1.ClientIsolation{
-		// The public enums carry the link's names with the prefix CLIENT_.
-		Kind:                 lgtmv1.ClientIsolationKind(lgtmv1.ClientIsolationKind_value["CLIENT_"+isolation.GetKind().String()]),
-		State:                lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetState().String()]),
+	projected := &lgtmv1.RunnerIsolation{
+		// The public enums carry the link's names with the prefix RUNNER_.
+		Kind:                 lgtmv1.RunnerIsolationKind(lgtmv1.RunnerIsolationKind_value["RUNNER_"+isolation.GetKind().String()]),
+		State:                lgtmv1.RunnerIsolationState(lgtmv1.RunnerIsolationState_value["RUNNER_"+isolation.GetState().String()]),
 		Version:              isolation.Version,
 		NestedHarnesses:      isolation.GetNestedHarnesses(),
 		CodexExternalSandbox: isolation.GetCodexExternalSandbox(),
 		ProbedAt:             timestamppb.New(*machine.IsolationAt),
-		PrivateNetwork:       lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetPrivateNetwork().String()]),
+		PrivateNetwork:       lgtmv1.RunnerIsolationState(lgtmv1.RunnerIsolationState_value["RUNNER_"+isolation.GetPrivateNetwork().String()]),
 	}
 	if limits := isolation.GetLimits(); limits != nil {
-		projected.Limits = &lgtmv1.ClientIsolationLimits{
+		projected.Limits = &lgtmv1.RunnerIsolationLimits{
 			MemoryMax: limits.GetMemoryMax(), MemoryHigh: limits.GetMemoryHigh(), CpuQuotaPercent: limits.GetCpuQuotaPercent(),
 		}
 	}

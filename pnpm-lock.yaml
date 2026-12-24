@@ -233,6 +233,49 @@ importers:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(jsdom@30.1.3)(vite@8.3.4(@types/node@26.6.6))
 
+  src/client/ui:
+    dependencies:
+      '@bufbuild/protobuf':
+        specifier: 'catalog:'
+        version: 2.17.0
+      '@connectrpc/connect':
+        specifier: 'catalog:'
+        version: 2.3.0(@bufbuild/protobuf@2.17.0)
+      '@connectrpc/connect-web':
+        specifier: 'catalog:'
+        version: 2.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.0(@bufbuild/protobuf@2.17.0))
+      '@dnd-kit/dom':
+        specifier: 0.5.3
+        version: 0.5.3
+      '@lgtm/api':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@xterm/xterm':
+        specifier: 5.5.0
+        version: 5.5.0
+      preact:
+        specifier: 'catalog:'
+        version: 11.2.0
+    devDependencies:
+      '@babel/core':
+        specifier: 'catalog:'
+        version: 7.29.13
+      '@connectrpc/connect-node':
+        specifier: 'catalog:'
+        version: 2.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.0(@bufbuild/protobuf@2.17.0))
+      '@preact/preset-vite':
+        specifier: 'catalog:'
+        version: 2.10.6(@babel/core@7.29.13)(preact@11.2.0)(vite@8.3.4(@types/node@26.6.6))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      typescript:
+        specifier: 'catalog:'
+        version: '@tsc-rs/typescript@0.8.0'
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.4(@types/node@26.6.6)
+
   src/contracts:
     dependencies:
       '@bufbuild/protobuf':
@@ -251,71 +294,6 @@ importers:
       ajv-formats:
         specifier: 3.0.1
         version: 3.0.1(ajv@8.20.0)
-
-  src/frontend:
-    dependencies:
-      '@bufbuild/protobuf':
-        specifier: 'catalog:'
-        version: 2.17.0
-      '@connectrpc/connect':
-        specifier: 'catalog:'
-        version: 2.3.0(@bufbuild/protobuf@2.17.0)
-      '@connectrpc/connect-web':
-        specifier: 'catalog:'
-        version: 2.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.0(@bufbuild/protobuf@2.17.0))
-      '@dnd-kit/dom':
-        specifier: 0.5.3
-        version: 0.5.3
-      '@lgtm/api':
-        specifier: workspace:*
-        version: link:../contracts
-      '@lgtm/mock-server':
-        specifier: workspace:*
-        version: link:../mock-server
-      '@xterm/xterm':
-        specifier: 5.5.0
-        version: 5.5.0
-      preact:
-        specifier: 'catalog:'
-        version: 11.2.0
-    devDependencies:
-      '@babel/core':
-        specifier: 'catalog:'
-        version: 7.29.13
-      '@preact/preset-vite':
-        specifier: 'catalog:'
-        version: 2.10.6(@babel/core@7.29.13)(preact@11.2.0)(vite@8.3.4(@types/node@26.6.6))
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.6
-      typescript:
-        specifier: 'catalog:'
-        version: '@tsc-rs/typescript@0.8.0'
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.4(@types/node@26.6.6)
-
-  src/mock-server:
-    dependencies:
-      '@bufbuild/protobuf':
-        specifier: 'catalog:'
-        version: 2.17.0
-      '@connectrpc/connect':
-        specifier: 'catalog:'
-        version: 2.3.0(@bufbuild/protobuf@2.17.0)
-      '@connectrpc/connect-node':
-        specifier: 'catalog:'
-        version: 2.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.0(@bufbuild/protobuf@2.17.0))
-      '@lgtm/api':
-        specifier: workspace:*
-        version: link:../contracts
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.6
-      typescript:
-        specifier: 'catalog:'
-        version: '@tsc-rs/typescript@0.8.0'
 
 packages:
 

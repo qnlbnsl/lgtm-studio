@@ -84,7 +84,7 @@ func TestLegacyTaskCoverage(t *testing.T) {
 	if run.covers(d, nil, paths) || run.covers(d, paths, paths[:1]) || run.covers(d, nil, nil) {
 		t.Error("The task evaded required coverage.")
 	}
-	// A full run predating saved selections still carries its client diff.
+	// A full run predating saved selections still carries its runner diff.
 	run.known = false
 	run.selected = testdefinition.Selection{}
 	if run.covers(d, paths[:1], paths[:1]) {

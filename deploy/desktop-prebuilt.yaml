@@ -9,7 +9,6 @@ services:
   openbao-init:
     pull_policy: never
   server:
-    build: !reset null
     pull_policy: never
   web:
     build: !reset null

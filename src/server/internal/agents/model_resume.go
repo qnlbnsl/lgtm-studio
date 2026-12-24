@@ -44,7 +44,7 @@ func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, star
 }
 
 func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection) (*v1.ModelResolution, error) {
-	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
+	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
 		return nil, err
 	}
 	var err error

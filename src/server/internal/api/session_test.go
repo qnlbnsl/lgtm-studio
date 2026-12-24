@@ -117,8 +117,8 @@ func requireServer(t *testing.T, client webrpc.SessionServiceClient, signedIn bo
 		t.Fatalf("GetServer failed: %v.", err)
 	}
 	msg := res.Msg
-	if msg.GetProduct() != "lgtm-studio" || msg.GetVersion() != "0.1.0" || msg.GetContract() != 2 ||
-		msg.GetSample() || msg.GetSignedIn() != signedIn {
+	if msg.GetProduct() != "lgtm-studio" || msg.GetVersion() != "0.1.0" || msg.GetContract() != 3 ||
+		msg.GetSignedIn() != signedIn {
 		t.Errorf("GetServer returned %v, want product lgtm-studio, version 0.1.0, contract 2, sample false and signed_in %t.", msg, signedIn)
 	}
 	requireNoStore(t, res.Header())
@@ -227,12 +227,12 @@ func testSessionJars(t *testing.T) {
 		client := &http.Client{Jar: jar, Timeout: 10 * time.Second}
 		return client, webrpc.NewSessionServiceClient(client, server.URL)
 	}
-	httpA, clientA := makeClient()
-	httpB, clientB := makeClient()
+	httpA, runnerA := makeClient()
+	httpB, runnerB := makeClient()
 
 	t.Run("anonymous metadata", func(t *testing.T) {
 		// Serial. The cases share a session fixture and its state.
-		requireServer(t, clientA, false)
+		requireServer(t, runnerA, false)
 	})
 	t.Run("rejected credentials", func(t *testing.T) {
 		// Serial. The cases share a session fixture and its state.
@@ -294,30 +294,30 @@ func testSessionJars(t *testing.T) {
 		}
 
 		firstToken := signIn(httpA)
-		requireServer(t, clientA, true)
-		requireServer(t, clientB, false)
+		requireServer(t, runnerA, true)
+		requireServer(t, runnerB, false)
 		if signIn(httpB) == firstToken {
 			t.Error("Independent sign-in returned the same credential.")
 		}
-		requireServer(t, clientA, true)
-		requireServer(t, clientB, true)
+		requireServer(t, runnerA, true)
+		requireServer(t, runnerB, true)
 
-		signedOut, err := clientA.SignOut(t.Context(), connect.NewRequest(&webv1.SignOutRequest{}))
+		signedOut, err := runnerA.SignOut(t.Context(), connect.NewRequest(&webv1.SignOutRequest{}))
 		if err != nil {
 			t.Fatal(err)
 		}
 		requireNoStore(t, signedOut.Header())
 		requireSessionCookie(t, &http.Response{Header: signedOut.Header()}, auth.CookieName, http.SameSiteStrictMode, false, true)
-		requireServer(t, clientA, false)
-		requireServer(t, clientB, true)
+		requireServer(t, runnerA, false)
+		requireServer(t, runnerB, true)
 
 		stale := connect.NewRequest(&webv1.GetServerRequest{})
 		stale.Header().Set("Cookie", auth.CookieName+"="+firstToken)
-		got, err := clientA.GetServer(t.Context(), stale)
+		got, err := runnerA.GetServer(t.Context(), stale)
 		if err != nil || got.Msg.GetSignedIn() {
 			t.Fatalf("GetServer did not report the revoked token signed out. Error was %v.", err)
 		}
-		for _, procedure := range []string{webrpc.SessionServiceSignOutProcedure, webrpc.ClientServiceApproveClientProcedure} {
+		for _, procedure := range []string{webrpc.SessionServiceSignOutProcedure, webrpc.RunnerServiceApproveRunnerProcedure} {
 			req := jsonProcedure(t, procedure, "{}")
 			req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: firstToken})
 			res := serveRequest(handler, req)

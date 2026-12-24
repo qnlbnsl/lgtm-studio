@@ -63,7 +63,7 @@ func TestKeptStartLeavesReplacedTranscriptAlone(t *testing.T) {
 	item := recordsID(t)
 	thread.apply(t, lead.machine, textOutput(item, 0, "Original"))
 
-	// The same client started a replacement before it restarted.
+	// The same runner started a replacement before it restarted.
 	replacement := lead
 	replacement.start = recordsID(t)
 	storetest.Exec(t, f.observer, "UPDATE agents SET start_id = $2 WHERE id = $1", lead.agent, replacement.start)

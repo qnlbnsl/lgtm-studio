@@ -1,10 +1,10 @@
 # This workflow starts only by hand through workflow_dispatch.
-name: Paired server and client checks
+name: Paired server and runner checks
 on:
   workflow_dispatch:
     inputs:
       checks:
-        description: Run the full suite, or only the Actions checks across the client-server link.
+        description: Run the full suite, or only the Actions checks across the runner-server link.
         type: choice
         options: [full, link]
         default: full
@@ -57,7 +57,7 @@ jobs:
         run: |
           test "$(node --version)" = v26.13.0
           test "$(pnpm --version)" = 12.16.1
-          pnpm --filter lgtm-studio --filter @lgtm/frontend... install --frozen-lockfile
+          pnpm --filter lgtm-studio --filter @lgtm/ui... install --frozen-lockfile
       - name: Install paired test system dependencies on GitHub
         if: ${{ !env.ACT && inputs.checks == 'full' }}
         run: |
@@ -71,20 +71,20 @@ jobs:
         if: ${{ inputs.checks == 'full' }}
         env:
           VITE_LGTM_SERVER: /
-        run: pnpm --filter @lgtm/frontend build
+        run: pnpm --filter @lgtm/ui build
       - name: Run paired tests with disposable PostgreSQL
         shell: bash scripts/ci-shell.sh {0}
         env:
           CHECKS: ${{ inputs.checks }}
         run: |
-          export LGTM_TEST_POOL_SITE="$PWD/src/frontend/dist"
+          export LGTM_TEST_POOL_SITE="$PWD/src/client/ui/dist"
           case "$CHECKS" in
             full)
-              bash deploy/test/with-postgres.sh -- bash scripts/go-test-pool.sh -p 4 -race ./src/linktest/... -- -test.timeout=30m
+              bash deploy/test/with-postgres.sh -- bash scripts/go-test-pool.sh -p 4 -race ./src/server/integration/link/... -- -test.timeout=30m
               ;;
             link)
               bash deploy/test/with-postgres.sh -- go test -race -count=1 -timeout=10m \
-                -run '^(TestWorkflowCompatibilityAcrossTheLink|TestActionDispatchDescriptionCrossesTheClientLink|TestStageTwoRestF[1-5].*)$' ./src/linktest
+                -run '^(TestWorkflowCompatibilityAcrossTheLink|TestActionDispatchDescriptionCrossesTheRunnerLink|TestStageTwoRestF[1-5].*)$' ./src/server/integration/link
               ;;
             *)
               printf 'Choose full or link for the paired checks.\n' >&2

@@ -1,0 +1,5 @@
+# The build context of deploy/web.Dockerfile is an allow-list. The first line leaves out
+# everything, so the state folder, the settings file and any certificate never reach the build.
+*
+!deploy/Caddyfile
+!deploy/web-start.sh

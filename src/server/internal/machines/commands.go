@@ -19,26 +19,26 @@ var (
 	errNotConnected = store.NewDomainError("This machine is not connected.")
 )
 
-// ScanClientHarnesses queues a harness scan for an online machine.
-func (s *Service) ScanClientHarnesses(ctx context.Context, req *connect.Request[lgtmv1.ScanClientHarnessesRequest]) (*connect.Response[lgtmv1.ScanClientHarnessesResponse], error) {
+// ScanRunnerHarnesses queues a harness scan for an online machine.
+func (s *Service) ScanRunnerHarnesses(ctx context.Context, req *connect.Request[lgtmv1.ScanRunnerHarnessesRequest]) (*connect.Response[lgtmv1.ScanRunnerHarnessesResponse], error) {
 	id := req.Msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceScanClientHarnessesProcedure, id)
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceScanRunnerHarnessesProcedure, id)
 	command := &linkv1.Command{Action: &linkv1.Command_ScanHarnesses{ScanHarnesses: &linkv1.ScanHarnesses{}}}
 	if err := s.queueConnectedAction(ctx, write, id, command, errNotOnline); err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&lgtmv1.ScanClientHarnessesResponse{}), nil
+	return connect.NewResponse(&lgtmv1.ScanRunnerHarnessesResponse{}), nil
 }
 
-// ReconnectClient queues a restart for an approved machine with a live connection.
-func (s *Service) ReconnectClient(ctx context.Context, req *connect.Request[lgtmv1.ReconnectClientRequest]) (*connect.Response[lgtmv1.ReconnectClientResponse], error) {
+// ReconnectRunner queues a restart for an approved machine with a live connection.
+func (s *Service) ReconnectRunner(ctx context.Context, req *connect.Request[lgtmv1.ReconnectRunnerRequest]) (*connect.Response[lgtmv1.ReconnectRunnerResponse], error) {
 	id := req.Msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceReconnectClientProcedure, id)
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceReconnectRunnerProcedure, id)
 	command := &linkv1.Command{Action: &linkv1.Command_Restart{Restart: &linkv1.Restart{}}}
 	if err := s.queueConnectedAction(ctx, write, id, command, errNotConnected); err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&lgtmv1.ReconnectClientResponse{}), nil
+	return connect.NewResponse(&lgtmv1.ReconnectRunnerResponse{}), nil
 }
 
 func (s *Service) queueConnectedAction(ctx context.Context, write store.Request, id string, command *linkv1.Command, refusal error) error {
@@ -120,14 +120,14 @@ func (s *Service) WithLocalAccounts(check func(context.Context, *store.Tx, Machi
 	return &service
 }
 
-// RecheckLocalAccounts targets only the approved client that hosts this server.
-// It neither enrolls a client nor changes the preferred account.
+// RecheckLocalAccounts targets only the approved runner that hosts this server.
+// It neither enrolls a runner nor changes the preferred account.
 func (s *Service) RecheckLocalAccounts(ctx context.Context, req *connect.Request[lgtmv1.RecheckLocalAccountsRequest]) (*connect.Response[lgtmv1.RecheckLocalAccountsResponse], error) {
 	if s.localAccounts == nil || s.access == nil || s.link == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Local account checks require the desktop server."))
 	}
 	id := req.Msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceRecheckLocalAccountsProcedure, id)
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceRecheckLocalAccountsProcedure, id)
 	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, id)
 		if err != nil {

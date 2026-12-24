@@ -96,7 +96,8 @@ func TestUncertainAttemptSurvivesServiceRestartAndNumberedCleanupReconciles(t *t
 		if err == nil {
 			t.Fatal("another resolution bypassed uncertainty")
 		}
-		return restarted.EndAttempt(ctx, tx, resolution)
+		_, err = restarted.EndAttempt(ctx, tx, resolution)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

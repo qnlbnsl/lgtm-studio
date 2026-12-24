@@ -1,6 +1,6 @@
 // Package webaddress holds the one rule by which a web request meets the endpoint that answers it.
 //
-// The client joins the requests of one checkout with its endpoints when it scans the checkout. The
+// The runner joins the requests of one checkout with its endpoints when it scans the checkout. The
 // server composes the saved graphs of several repositories for a person, and links a request of one
 // repository with an endpoint of another by the same rule. Both import this package, so the two
 // joins cannot drift apart.
@@ -171,7 +171,7 @@ func Score(method string, segments []string, route Route) (quality string, rank 
 // ProcedurePath returns the last two parts of an address as the full name of a remote procedure,
 // such as "/shop.v1.OrderService/PlaceOrder", or nothing when the address has another shape. The
 // service part must carry its package, so that two procedures of the same short name in two
-// packages never meet. The client reads a web request to such a path as that remote call, sent by
+// packages never meet. The runner reads a web request to such a path as that remote call, sent by
 // hand. The server joins a remote call of one repository with the handler of another only when
 // both name the same full procedure.
 func ProcedurePath(address string) string {

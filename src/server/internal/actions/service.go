@@ -438,7 +438,7 @@ func (p *Part) RunAction(ctx context.Context, req *connect.Request[lgtmv1.RunAct
 }
 
 // RunActionTool returns the accepted run's identifier or a refusal that the agent can read. A call
-// whose file waits for a listing of the checkout gets `unavailable`, and the client tries it again.
+// whose file waits for a listing of the checkout gets `unavailable`, and the runner tries it again.
 func (p *Part) RunActionTool(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.RunActionRequest) (*linkv1.CallToolResponse, error) {
 	run, err := p.StartForAgent(ctx, tx, agentID, req)
 	refusal := func(kind linkv1.ToolRefusalKind) (*linkv1.CallToolResponse, error) {

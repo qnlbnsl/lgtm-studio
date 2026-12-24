@@ -12,12 +12,12 @@ export async function prepare(dir, expected, target) {
   const resources = join(dir, 'resources');
   mkdirSync(resources);
   execFileSync('tar', ['-xf', archive.name, '-C', 'resources', target,
-    'web', 'editor', 'editor-provenance', 'client-downloads'], { cwd: dir });
+    'web', 'editor', 'editor-provenance', 'runner-downloads'], { cwd: dir });
   const bin = join(resources, 'bin');
   renameSync(join(resources, target), bin);
   if (process.platform !== 'win32') {
     const runner = 'lgtm-act-' + target.replace('macos', 'darwin');
-    copyFileSync(join(resources, 'client-downloads', runner), join(bin, 'lgtm-act'));
+    copyFileSync(join(resources, 'runner-downloads', runner), join(bin, 'lgtm-act'));
   }
 }
 

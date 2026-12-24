@@ -1,0 +1,23 @@
+# The build of the server image with the published runner files. compose.yaml only names the result,
+# so every build of the server names this file too:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build server
+# The service runner-artifacts never runs. It names the image that deploy/runner.Dockerfile builds.
+services:
+  runner-artifacts:
+    build:
+      context: ..
+      dockerfile: deploy/runner.Dockerfile
+      target: artifacts
+      args:
+        LGTM_BUILD_REVISION: ${LGTM_BUILD_REVISION:-dev}
+    image: lgtm-runner-artifacts:${LGTM_IMAGE_TAG:-local}
+    network_mode: none
+    scale: 0
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/server.Dockerfile
+      target: distribution
+      additional_contexts:
+        runner-artifacts: service:runner-artifacts

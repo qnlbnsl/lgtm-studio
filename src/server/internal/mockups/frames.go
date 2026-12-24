@@ -129,7 +129,7 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 
 func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, string) {
 	return mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
-		// A client reconnect can interrupt a file transfer. Retry only this
+		// A runner reconnect can interrupt a file transfer. Retry only this
 		// immutable asset once, never the browser actions or a working file.
 		data, err := s.readCommitted(ctx, m.place, m.record.Commit, name)
 		if connect.CodeOf(err) != connect.CodeUnavailable {

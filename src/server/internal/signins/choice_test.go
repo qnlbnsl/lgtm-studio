@@ -123,7 +123,7 @@ func TestChoiceFollowsTheOrderTheMarkAndTheMachine(t *testing.T) {
 	})
 
 	if _, err := f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
-		SignInId: b.GetId(), ClientId: second, Preferred: true,
+		SignInId: b.GetId(), RunnerId: second, Preferred: true,
 	})); err != nil {
 		t.Fatalf("Marking B failed: %v", err)
 	}
@@ -175,7 +175,7 @@ func (f *fixture) machineState(t *testing.T, id, machine string) *lgtmv1.SignInM
 			continue
 		}
 		for _, m := range s.GetMachines() {
-			if m.GetClientId() == machine {
+			if m.GetRunnerId() == machine {
 				return m
 			}
 		}

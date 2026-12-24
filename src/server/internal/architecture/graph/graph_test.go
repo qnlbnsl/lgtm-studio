@@ -257,7 +257,7 @@ func TestBoardShowsTheSurroundingsAtTheLevelOfSiblings(t *testing.T) {
 	if linkBetween(orders.GetLinks(), "f:server/orders/handler.go", "f:server/orders/store.go") == nil {
 		t.Errorf("no link between two cards of the board")
 	}
-	// Inside the website, the client is a sibling area of the screens.
+	// Inside the website, the runner is a sibling area of the screens.
 	screens := board(t, g, "a:web.screens")
 	if got := ids(screens.GetUses()); !has(got, "a:web.api") || !has(got, "x:npm:preact") {
 		t.Errorf("screens use %v", got)
@@ -394,7 +394,7 @@ func TestHiddenKindsAndStatuses(t *testing.T) {
 	// Hiding tests removes the connections that only tests make.
 	api := board(t, g, "a:web.api")
 	if linkBetween(api.GetLinks(), "f:web/src/api/client.test.ts", "f:web/src/api/client.ts") == nil {
-		t.Fatalf("the test does not import the client: %v", api.GetLinks())
+		t.Fatalf("the test does not import the runner: %v", api.GetLinks())
 	}
 	noTests, _ := g.Board("a:web.api", 0, nil, []lgtmv1.ArchitectureStatus{statusTest})
 	if has(ids(noTests.GetCards()), "f:web/src/api/client.test.ts") || len(noTests.GetCards()) != 1 {
@@ -421,7 +421,7 @@ func TestEntryPointsComeFirst(t *testing.T) {
 			t.Errorf("entry point of %s = %v", c.GetId(), c.GetEntryPoint())
 		}
 	}
-	// Inside the website, the screens come before the client, and the program file before both
+	// Inside the website, the screens come before the runner, and the program file before both
 	// would be wrong: a screen is where a person enters.
 	web := ids(board(t, g, "a:web").GetCards())
 	if web[0] != "a:web.screens" || web[1] != "f:web/src/main.tsx" || web[2] != "a:web.api" {
@@ -794,7 +794,7 @@ func TestSummaryChecksFlowsTourAndReportsWhatIsBroken(t *testing.T) {
 	}
 	info := sum.GetInfo()
 	if info.GetId() != "graph-1" || info.GetRepositoryId() != "repo-1" || info.GetJobId() != "job-1" || info.GetRevision() != revision || info.GetBranch() != "main" ||
-		!info.GetAgentReviewed() || info.GetTitle() != "Shop" || info.GetRootId() != "sys" || info.GetClientName() != "laptop" || info.GetCreatedAt() == nil {
+		!info.GetAgentReviewed() || info.GetTitle() != "Shop" || info.GetRootId() != "sys" || info.GetRunnerName() != "laptop" || info.GetCreatedAt() == nil {
 		t.Errorf("info = %v", info)
 	}
 	c := info.GetCounts()

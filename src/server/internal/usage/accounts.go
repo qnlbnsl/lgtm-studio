@@ -304,7 +304,7 @@ func (s *Service) ApplyAccountUsageObserved(ctx context.Context, tx *store.Tx, m
 	}
 	if reading.SignInId != nil {
 		// A standalone reading has no command or start identifier. Hold the
-		// account revision until its usage write completes. Older clients can
+		// account revision until its usage write completes. Older runners can
 		// still supply a registry reading through a bound profile description.
 		var current bool
 		err := tx.QueryRow(ctx, `SELECT true FROM sign_ins s
@@ -385,7 +385,7 @@ func RemoveMachineHarnessAccount(ctx context.Context, tx *store.Tx, machineID, h
 	return removeSlot(ctx, tx, SlotID(machineID, harness))
 }
 
-// bindSignInAccount records the account that a machine reports for a sign-in. The client derives
+// bindSignInAccount records the account that a machine reports for a sign-in. The runner derives
 // the account's identifier with a key of its own machine, so each machine's identifier is kept
 // apart, and a reading is compared with the identifier of the machine that sent it. When a machine
 // reports another account than it reported before under the same sign-in, the readings of the old
@@ -500,9 +500,9 @@ func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID str
 }
 
 // PrepareAgentStart sets the account that an agent start expects, unless its caller chose one. A
-// resume of a session keeps the known binding of the agent's latest start, and the client checks
+// resume of a session keeps the known binding of the agent's latest start, and the runner checks
 // nothing for it. Any other start takes the slot's current binding, also a restart of an existing
-// agent that opens a new session: the client checks that start like a new one, so the earlier
+// agent that opens a new session: the runner checks that start like a new one, so the earlier
 // binding would fail it after every sign-in change. An unknown account leaves the start without
 // one, and nothing is checked.
 func (s *Service) PrepareAgentStart(ctx context.Context, tx *store.Tx, machineID string, start *linkv1.StartAgent) error {

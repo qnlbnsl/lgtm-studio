@@ -57,10 +57,10 @@ if check $V "the vault is up and uninitialized" vault_up; then
 
     # The login lease and the policy.
     login_json >"$WORK/login.json"
-    check $V "the published credential signs in" jq -e '.auth.client_token | length > 0' "$WORK/login.json"
+    check $V "the published credential signs in" jq -e '.auth.runner_token | length > 0' "$WORK/login.json"
     check $V "the sign-in lease is 900 seconds" jq -e '.auth.lease_duration == 900' "$WORK/login.json"
     check $V "the token carries only the policy lgtm-server" jq -e '.auth.policies == ["lgtm-server"] and .auth.token_policies == ["lgtm-server"]' "$WORK/login.json"
-    check $V "the token is a batch token that cannot be renewed" jq -e '(.auth.client_token | startswith("b.") or startswith("hvb.")) and .auth.renewable == false' "$WORK/login.json"
+    check $V "the token is a batch token that cannot be renewed" jq -e '(.auth.runner_token | startswith("b.") or startswith("hvb.")) and .auth.renewable == false' "$WORK/login.json"
 
     tok=$(root_token)
     bao_run "$tok" read -format=json auth/approle/role/lgtm-server >"$WORK/role.json" 2>/dev/null
@@ -249,7 +249,7 @@ if check $V "the vault is up and uninitialized" vault_up; then
     check $V "the repeat leaves the published file untouched" test "$(sfp $cred)" = "$fp_cred"
     check $V "the repeat issues no second identifier" test "$(accessors)" = "$acc"
     check $V "the repeat leaves the role in place" bash -c 'role_exists'
-    check $V "the published file still signs in after the repeat" bash -c 'login_json | jq -e ".auth.client_token | length > 0"'
+    check $V "the published file still signs in after the repeat" bash -c 'login_json | jq -e ".auth.runner_token | length > 0"'
     check $V "the repeat leaves no temporary file" test "$(listing server)" = "openbao.json postgres-app.password "
 
     # An unusable final file.

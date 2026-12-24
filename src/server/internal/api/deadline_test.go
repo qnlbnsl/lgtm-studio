@@ -44,9 +44,9 @@ func TestProtocolDeadlineIncludesSessionLookup(t *testing.T) {
 				t.Parallel()
 				testLockedSignOut(t, protocol)
 			})
-			t.Run("ApproveClient", func(t *testing.T) {
+			t.Run("ApproveRunner", func(t *testing.T) {
 				t.Parallel()
-				testLockedApproveClient(t, protocol)
+				testLockedApproveRunner(t, protocol)
 			})
 		})
 	}
@@ -84,26 +84,26 @@ func testLockedSignOut(t *testing.T, protocol deadlineProtocol) {
 	requireRPCError(t, err, connect.CodeDeadlineExceeded, "The request timed out.")
 }
 
-func testLockedApproveClient(t *testing.T, protocol deadlineProtocol) {
+func testLockedApproveRunner(t *testing.T, protocol deadlineProtocol) {
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
-	probe := &clientProbe{}
+	probe := &runnerProbe{}
 	server := startHTTP2(t, api.NewHandler(api.Options{
 		Sessions: fixture.sessions,
 		Origins:  testOriginPolicy(t, loopbackOrigin),
 		Clients:  probe,
 	}))
 	server.Client().Timeout = 0
-	client := webrpc.NewClientServiceClient(server.Client(), server.URL, protocol.option)
-	req := connect.NewRequest(&webv1.ApproveClientRequest{})
+	client := webrpc.NewRunnerServiceClient(server.Client(), server.URL, protocol.option)
+	req := connect.NewRequest(&webv1.ApproveRunnerRequest{})
 	protocol.setHeaders(req.Header(), token)
 
 	err := callWithSessionTableLocked(t, fixture.observer, func(ctx context.Context) error {
-		_, err := client.ApproveClient(ctx, req)
+		_, err := client.ApproveRunner(ctx, req)
 		return err
 	})
 	if calls := probe.unaryCalls.Load(); calls != 0 {
-		t.Errorf("ApproveClient entered its handler %d times after the request deadline, want zero.", calls)
+		t.Errorf("ApproveRunner entered its handler %d times after the request deadline, want zero.", calls)
 	}
 	requireRPCError(t, err, connect.CodeDeadlineExceeded, "The request timed out.")
 }

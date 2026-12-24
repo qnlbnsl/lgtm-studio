@@ -93,7 +93,7 @@ func TestPoolUsesMeasuredItemTimes(t *testing.T) {
 	}
 	planned := map[string]uint64{}
 	for _, part := range parts {
-		planned[part.GetClientId()] = part.GetPlannedMilliseconds()
+		planned[part.GetRunnerId()] = part.GetPlannedMilliseconds()
 	}
 	if planned[lister] != 120000 || planned[other] != 100000 {
 		t.Fatalf("Planned times were %v. Want 120 seconds on the lister and 100 seconds on the other runner.", planned)
@@ -534,5 +534,63 @@ func checkMemoryWait(t *testing.T, f *fixture) {
 	pass()
 	if len(f.commands.take(m)) != 1 || len(f.run(t, next.GetRunId()).GetLegs()[0].GetUnmet()) != 0 {
 		t.Fatal("Work did not resume when memory became available")
+	}
+}
+
+// The list and the part of a command suite get the same number of workers, and an old reading
+// of the memory never widens them.
+func TestCommandSuiteUsesTheMachine(t *testing.T) {
+	t.Parallel()
+	const definition = `{"suites":[{"key":"unit","kind":"command","command":{"list":"list","run":"run {item}"}}]}`
+	for _, tc := range []struct {
+		name string
+		age  time.Duration
+		used uint32
+		want uint32
+	}{{"current", 0, 66, 19}, {"old", time.Minute, 66, 2}, {"full", 0, 99, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "test_command_width_"+tc.name)
+			machine := f.addMachine(t, "alpha", "linux", "amd64", true)
+			source := poolSource(t, f)
+			facts, err := proto.Marshal(&linkv1.Facts{Os: "linux", Arch: proto.String("amd64"), Cores: 78, MemoryBytes: 204 << 30})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256([]byte(definition))
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE machines SET test_slots = 0, facts = $2 WHERE id = $1", machine, facts); err != nil {
+					return err
+				}
+				_, err := tx.Exec(ctx, "UPDATE test_definitions SET definition = $1, sha256 = $2", definition, sum[:])
+				return err
+			})
+			f.commands.memory = map[string]*uint32{machine: proto.Uint32(tc.used)}
+			f.commands.loadAge = tc.age
+			if _, err := f.runTests(t, source); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.part.pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			commands := f.commands.take(machine)
+			if tc.want == 0 {
+				if len(commands) != 0 {
+					t.Fatalf("A full machine received %v.", commands)
+				}
+				return
+			}
+			list := commands[0].GetListTests()
+			f.report(t, machine, f.part.testsListed, &linkv1.Event{Report: &linkv1.Event_TestsListed{TestsListed: &linkv1.TestsListed{
+				JobId: list.GetJobId(), Pages: 1, ItemCount: 2, Items: []string{"a", "b"},
+			}}})
+			if err := f.part.pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			part := f.commands.take(machine)[0].GetRunTestPart()
+			if list.GetMaxParallel() != tc.want || part.GetMaxParallel() != tc.want {
+				t.Errorf("The list got %d workers and the part %d, want %d.", list.GetMaxParallel(), part.GetMaxParallel(), tc.want)
+			}
+		})
 	}
 }

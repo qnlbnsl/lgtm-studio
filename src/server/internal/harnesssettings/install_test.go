@@ -105,7 +105,7 @@ VALUES ($1, $2, 'describe_harness', ''::bytea, clock_timestamp(), clock_timestam
 	}})
 	install := func() {
 		t.Helper()
-		req := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine, Harness: "codex"})
+		req := connect.NewRequest(&webv1.InstallHarnessRequest{RunnerId: machine, Harness: "codex"})
 		req.Header().Set(store.RequestKeyHeader, "install-codex")
 		reply, err := service.InstallHarness(ctx, req)
 		if err != nil || reply.Msg.GetInstallId() != id {
@@ -114,7 +114,7 @@ VALUES ($1, $2, 'describe_harness', ''::bytea, clock_timestamp(), clock_timestam
 	}
 	install()
 	install()
-	update := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine, Harness: "codex", Update: true})
+	update := connect.NewRequest(&webv1.InstallHarnessRequest{RunnerId: machine, Harness: "codex", Update: true})
 	update.Header().Set(store.RequestKeyHeader, "install-codex")
 	if _, err := service.InstallHarness(ctx, update); connect.CodeOf(err) != connect.CodeAlreadyExists {
 		t.Fatalf("An update must not replay an earlier installation receipt: %v", err)

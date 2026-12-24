@@ -169,7 +169,7 @@ ORDER BY seq LIMIT $3`, machineID, after, claimPageSize, standingOnly)
 	})
 }
 
-// claimCheckoutPush scans independently so a client without the capability can receive its other
+// claimCheckoutPush scans independently so a runner without the capability can receive its other
 // commands and a replacement service stream can make a previously skipped push eligible.
 func claimCheckoutPush(ctx context.Context, tx *store.Tx, machineID, streamID string, cutoff time.Time) (*linkv1.Command, error) {
 	var row commandMetadata

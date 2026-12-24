@@ -14,7 +14,7 @@ native_fixture_preflight() {
     for selector in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME COMPOSE_PROFILES \
         COMPOSE_DISABLE_ENV_FILE COMPOSE_PATH_SEPARATOR COMPOSE_REMOVE_ORPHANS COMPOSE_IGNORE_ORPHANS \
         COMPOSE_COMPATIBILITY COMPOSE_CONVERT_WINDOWS_PATHS LGTM_STACK_STATE_DIR LGTM_STACK_COMPOSE_SNAPSHOT \
-        LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_PASSWORD LGTM_CLIENT_STATE_DIR; do
+        LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_PASSWORD LGTM_RUNNER_STATE_DIR; do
         [[ ! ${!selector+x} ]] || return 1
     done
     [[ $2 == /* && $3 == /* && ( -z $4 || $4 == /* ) && $5 == /* ]] || return 1
@@ -153,7 +153,7 @@ native_reduce_observation() {
             | {service_uid: .service.uid, checkout: {path: .checkout}, machine_before: .service.machine,
              git: ((.probe | del(.invocations)) + {service_path: .service.path,
                    planted_invocations: ([.probe.invocations[] | select(. == $decoy)] | length)}),
-             inspection: {http_status: .request.status, client_id: .request.client_id, facts: $facts}}
+             inspection: {http_status: .request.status, runner_id: .request.runner_id, facts: $facts}}
         else error("Unknown native observation.")
         end'
 }
@@ -197,7 +197,7 @@ JSON
   "probe":{"uid":501,"probe_path":"/fixture/repo-b/decoy:/usr/bin","path":"/usr/bin/git",
            "canonical_path":"/usr/bin/git","version":"git version 2.0","planted_path":"/fixture/repo-b/decoy/git",
            "invocations":["/usr/bin/git"]},
-  "request":{"status":200,"client_id":"fixture-machine"},
+  "request":{"status":200,"runner_id":"fixture-machine"},
   "response":{"facts":{"resolvedPath":"/fixture/repo-b","checkedOutBranch":"topic"}}
 }
 JSON
@@ -342,7 +342,7 @@ trusted_git_inspects_as_service_user() {
         and (.git.planted_path | endswith("/git")) and .git.planted_invocations == 0' &&
     native_check 'InspectFolder did not return the disposable checkout through the installed machine.' '
         .inspection.http_status == 200 and (.machine_before | type == "string" and length > 0)
-        and .inspection.client_id == .machine_before and .inspection.facts.resolvedPath == .checkout.path
+        and .inspection.runner_id == .machine_before and .inspection.facts.resolvedPath == .checkout.path
         and .inspection.facts.checkedOutBranch == "topic" and .inspection.facts.clean == false'
 }
 
@@ -459,15 +459,15 @@ native_skip() {
 native_manager_entry() {
     local manager=$1 result
     if [[ $manager == systemd ]]; then
-        result=$(systemctl --user show --property=LoadState --value lgtm-client.service 2>/dev/null) || :
+        result=$(systemctl --user show --property=LoadState --value lgtm-runner.service 2>/dev/null) || :
         case $result in
             not-found) printf 'absent\n' ;;
             loaded|masked|error|bad-setting|stub|merged) printf 'present\n' ;;
             *) printf 'unknown\n' ;;
         esac
-    elif result=$(launchctl print "gui/$EUID/dev.lgtmstudio.client" 2>&1); then
+    elif result=$(launchctl print "gui/$EUID/dev.lgtmstudio.runner" 2>&1); then
         printf 'present\n'
-    elif [[ $result == *'Could not find service "dev.lgtmstudio.client" in domain'* ]] &&
+    elif [[ $result == *'Could not find service "dev.lgtmstudio.runner" in domain'* ]] &&
         launchctl print "gui/$EUID" >/dev/null 2>&1; then
         printf 'absent\n'
     else
@@ -480,12 +480,12 @@ native_live() {
     local bin state reason='' native_observation=''
     [[ $EUID != 0 && ${HOME:-} =~ ^/[a-zA-Z0-9._/+@-]+$ && -d $HOME && -O $HOME ]] ||
         { native_skip 'The native cases need a logged-in disposable user with an owned home folder.'; return 0; }
-    bin=$HOME/.local/bin/lgtm-client
-    state=$HOME/.local/state/lgtm-client
+    bin=$HOME/.local/bin/lgtm-runner
+    state=$HOME/.local/state/lgtm-runner
     case $(uname -s) in
         Linux)
             manager=systemd
-            unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-client.service
+            unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-runner.service
             log='' # The Linux service writes to the user journal.
             sessions=$(loginctl show-user "$EUID" --property=Sessions --value 2>/dev/null) || sessions=''
             [[ -n $sessions ]] && systemctl --user show-environment >/dev/null 2>&1 &&
@@ -494,8 +494,8 @@ native_live() {
             ;;
         Darwin)
             manager=launchd
-            unit=$HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist
-            log=$HOME/Library/Logs/lgtm-client.log
+            unit=$HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist
+            log=$HOME/Library/Logs/lgtm-runner.log
             launchctl print "gui/$EUID" >/dev/null 2>&1 ||
                 { native_skip 'A logged-in launchd graphical user domain is required.'; return 0; }
             ;;

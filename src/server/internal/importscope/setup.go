@@ -3,7 +3,7 @@ package importscope
 import web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 
 // SetupProblem is shared by owner actions and automatic delivery. An older
-// client's empty summary does not distinguish a missing file from a failed read.
+// runner's empty summary does not distinguish a missing file from a failed read.
 func SetupProblem(inv *web.RepositoryInventory) string {
 	switch inv.GetSetupRead() {
 	case web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING:
@@ -23,7 +23,7 @@ func SetupProblem(inv *web.RepositoryInventory) string {
 	case web.RepositorySetupRead_REPOSITORY_SETUP_READ_NO_COMMIT:
 		return "Create the first commit before starting the repository setup."
 	default:
-		return "Update the Studio client and retry the setup check."
+		return "Update the Studio runner and retry the setup check."
 	}
 	return "The setup check returned inconsistent results. Refresh the checkout."
 }

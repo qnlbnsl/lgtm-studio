@@ -1,8 +1,8 @@
 // LGTM Studio's tools for an agent, carried by the call LinkService.CallTool from revision 4.
 //
-// The client runs a small tool server beside each agent that the server offers tools to. The
+// The runner runs a small tool server beside each agent that the server offers tools to. The
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
-// the client over a local socket. The client sends the call to the server beside the stream.
+// the runner over a local socket. The runner sends the call to the server beside the stream.
 //
 // From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
 // the set of a worker, or the set of the agent of a repository. The tool server lists only the
@@ -30,7 +30,7 @@
 //   living worker's worktree already holds is refused.
 //
 // A value that the agent chose and that breaks a rule, such as a blank task or a branch that Git
-// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the client
+// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the runner
 // made and that breaks a rule, such as a malformed call identifier, gets `invalid_argument`.
 // Every identifier is a canonical version 7 UUID. A string is valid UTF-8 and holds no zero byte.
 
@@ -80,14 +80,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
   startId: string;
 
   /**
-   * The client run that holds the start.
+   * The runner run that holds the start.
    *
    * @generated from field: string run_id = 3;
    */
   runId: string;
 
   /**
-   * A version 7 UUID that the client makes for the call. A repeated call keeps it.
+   * A version 7 UUID that the runner makes for the call. A repeated call keeps it.
    *
    * @generated from field: string call_id = 4;
    */
@@ -583,6 +583,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "finishImport";
   } | {
     /**
+     * Save the handoff that the owner requested before the computer stops.
+     *
+     * @generated from field: lgtm.link.v1.SaveHandoffRequest save_handoff = 81;
+     */
+    value: SaveHandoffRequest;
+    case: "saveHandoff";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository.
      *
@@ -1020,7 +1028,7 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "deferImportBaseline";
   } | {
     /**
-     * The client consumes the assignment before returning a status to the lead.
+     * The runner consumes the assignment before returning a status to the lead.
      *
      * @generated from field: lgtm.link.v1.RepairCheckoutResult repair_checkout = 62;
      */
@@ -1098,6 +1106,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: FinishImportResult;
     case: "finishImport";
+  } | {
+    /**
+     * The handoff was saved.
+     *
+     * @generated from field: lgtm.link.v1.SaveHandoffResult save_handoff = 81;
+     */
+    value: SaveHandoffResult;
+    case: "saveHandoff";
   } | {
     /**
      * What the Architecture tool answered.
@@ -1185,7 +1201,7 @@ export declare type StartImportPreviewResult = Message<"lgtm.link.v1.StartImport
   state: string;
 
   /**
-   * A bounded, client-screened diagnostic for the launcher when startup failed.
+   * A bounded, runner-screened diagnostic for the launcher when startup failed.
    *
    * @generated from field: string diagnostic = 3;
    */
@@ -2743,6 +2759,14 @@ export declare type TaskSpec = Message<"lgtm.link.v1.TaskSpec"> & {
    * @generated from field: bool whole_flow_review = 18;
    */
   wholeFlowReview: boolean;
+
+  /**
+   * The numbers of the statements that the task delivers, at most 128. They belong to its sprint.
+   * A task without them counts for a reworded statement only with all the sprint's unnamed work.
+   *
+   * @generated from field: repeated uint32 statements = 19;
+   */
+  statements: number[];
 };
 
 /**
@@ -3265,6 +3289,13 @@ export declare type TaskSummary = Message<"lgtm.link.v1.TaskSummary"> & {
    * @generated from field: bool whole_flow_review = 18;
    */
   wholeFlowReview: boolean;
+
+  /**
+   * The identifier of the task's sprint, which add_tasks and update_sprint take.
+   *
+   * @generated from field: string sprint_id = 19;
+   */
+  sprintId: string;
 };
 
 /**
@@ -3522,7 +3553,7 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
   findings: Finding[];
 
   /**
-   * The tree of the checkout that the client packed for the finish. The client fills it, never the
+   * The tree of the checkout that the runner packed for the finish. The runner fills it, never the
    * agent. Stage 2, part 11.
    *
    * @generated from field: optional string tree_id = 10;
@@ -6074,7 +6105,7 @@ export declare type RequestPersonalFileResult = Message<"lgtm.link.v1.RequestPer
 export declare const RequestPersonalFileResultSchema: GenMessage<RequestPersonalFileResult>;
 
 /**
- * RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the
+ * RunTestsRequest starts a test run of the caller's checkout. The runner fills source, never the
  * agent: the tool server refuses an argument source or tree_id from the agent as an undeclared
  * argument. A request whose tree the server does not hold for that agent gets invalid_argument.
  * Stage 2, part 11.
@@ -6104,14 +6135,14 @@ export declare type RunTestsRequest = Message<"lgtm.link.v1.RunTestsRequest"> & 
   commit?: string | undefined;
 
   /**
-   * The source that the client packed.
+   * The source that the runner packed.
    *
    * @generated from field: lgtm.link.v1.TestSource source = 4;
    */
   source?: TestSource | undefined;
 
   /**
-   * Only the client can supply this instead of source for an import lead.
+   * Only the runner can supply this instead of source for an import lead.
    * Use too_large, unreadable or upload_failed. Never include local paths.
    *
    * @generated from field: string source_preparation_failure = 5;
@@ -6630,20 +6661,20 @@ export declare type RepairCheckoutRequest = Message<"lgtm.link.v1.RepairCheckout
 export declare const RepairCheckoutRequestSchema: GenMessage<RepairCheckoutRequest>;
 
 /**
- * The client verifies the assignment before recovery.
+ * The runner verifies the assignment before recovery.
  *
  * @generated from message lgtm.link.v1.RepairCheckoutResult
  */
 export declare type RepairCheckoutResult = Message<"lgtm.link.v1.RepairCheckoutResult"> & {
   /**
-   * Only the authenticated client may consume the assignment.
+   * Only the authenticated runner may consume the assignment.
    *
    * @generated from field: lgtm.link.v1.CheckoutRecovery assignment = 1;
    */
   assignment?: CheckoutRecovery | undefined;
 
   /**
-   * The client returns true after restoring the registration, false if already protected.
+   * The runner returns true after restoring the registration, false if already protected.
    *
    * @generated from field: bool repaired = 2;
    */
@@ -7375,11 +7406,36 @@ export declare const AddUiFlowResultSchema: GenMessage<AddUiFlowResult>;
  */
 export declare type FinishImportRequest = Message<"lgtm.link.v1.FinishImportRequest"> & {
   /**
-   * A compact account of the session, without secrets, up to 4096 bytes.
+   * A compact account of the session, without secrets, up to 4096 bytes. The next session of the
+   * import reads it.
    *
    * @generated from field: string session_report = 1;
    */
   sessionReport: string;
+
+  /**
+   * What the owner can learn from the session. While session recording is on, the server needs one
+   * of the two, unless this start already submitted a report. While it is off, both are ignored.
+   *
+   * @generated from oneof lgtm.link.v1.FinishImportRequest.lesson
+   */
+  lesson: {
+    /**
+     * One concrete lesson, saved like a report of submit_session_report.
+     *
+     * @generated from field: lgtm.link.v1.SubmitSessionReportRequest retrospective = 2;
+     */
+    value: SubmitSessionReportRequest;
+    case: "retrospective";
+  } | {
+    /**
+     * The reason that the session has no concrete lesson, 1 to 500 bytes.
+     *
+     * @generated from field: string no_lesson = 3;
+     */
+    value: string;
+    case: "noLesson";
+  } | { case: undefined; value?: undefined };
 };
 
 /**
@@ -7489,6 +7545,41 @@ export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & 
  * Use `create(ImportRemainderSchema)` to create a new message.
  */
 export declare const ImportRemainderSchema: GenMessage<ImportRemainder>;
+
+/**
+ * SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
+ * sends it: a later turn of the agent makes the saved handoff outdated.
+ *
+ * @generated from message lgtm.link.v1.SaveHandoffRequest
+ */
+export declare type SaveHandoffRequest = Message<"lgtm.link.v1.SaveHandoffRequest"> & {
+  /**
+   * What the agent finished, what remains and the next step, 1 to 4,096 bytes, without secrets.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SaveHandoffRequest.
+ * Use `create(SaveHandoffRequestSchema)` to create a new message.
+ */
+export declare const SaveHandoffRequestSchema: GenMessage<SaveHandoffRequest>;
+
+/**
+ * SaveHandoffResult acknowledges the saved handoff.
+ *
+ * @generated from message lgtm.link.v1.SaveHandoffResult
+ */
+export declare type SaveHandoffResult = Message<"lgtm.link.v1.SaveHandoffResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SaveHandoffResult.
+ * Use `create(SaveHandoffResultSchema)` to create a new message.
+ */
+export declare const SaveHandoffResultSchema: GenMessage<SaveHandoffResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

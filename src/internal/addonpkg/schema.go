@@ -1,4 +1,4 @@
-// Package addonpkg checks declarative packages on both sides of the client link.
+// Package addonpkg checks declarative packages on both sides of the runner link.
 // No file supplied by an add-on is executed.
 package addonpkg
 

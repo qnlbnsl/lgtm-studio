@@ -32,7 +32,8 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	// The repository agent can restore and delete archived import projects.
 	// The Import lead reads Extras and ends the session with a report.
 	// Revision 6 adds inventory, capture, checks, review and flows.
-	const wantTools = 61
+	// Any agent saves the handoff that a clean exit requested.
+	const wantTools = 62
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

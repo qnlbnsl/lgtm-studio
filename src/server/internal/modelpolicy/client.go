@@ -6,7 +6,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func CheckClient(ctx context.Context, q Querier, machine string, generation bool) error {
+func CheckRunner(ctx context.Context, q Querier, machine string, generation bool) error {
 	var start, text uint32
 	if err := q.QueryRow(ctx, `SELECT start_agent_policy_version,generate_text_policy_version FROM link_connections WHERE machine_id=$1`, machine).Scan(&start, &text); err != nil {
 		return ErrAssignment
@@ -24,7 +24,7 @@ func CheckClient(ctx context.Context, q Querier, machine string, generation bool
 }
 
 // Version 2 accepts the harness default only. Never drop the owner's explicit
-// options to make an older client accept a start.
+// options to make an older runner accept a start.
 func CheckOwnerOptions(ctx context.Context, q Querier, machine string, explicit bool) error {
 	var version uint32
 	if err := q.QueryRow(ctx, "SELECT start_agent_policy_version FROM link_connections WHERE machine_id=$1", machine).Scan(&version); err != nil || version < 2 || explicit && version < 3 {
@@ -33,7 +33,7 @@ func CheckOwnerOptions(ctx context.Context, q Querier, machine string, explicit 
 	return nil
 }
 
-func checkClientFacts(data []byte, generation bool) error {
+func checkRunnerFacts(data []byte, generation bool) error {
 	f := &linkv1.Hello{}
 	if proto.Unmarshal(data, f) != nil {
 		return ErrAssignment

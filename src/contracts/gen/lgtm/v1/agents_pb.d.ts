@@ -122,9 +122,9 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   /**
    * The machine that runs the agent.
    *
-   * @generated from field: string client_id = 3;
+   * @generated from field: string runner_id = 3;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The agent's role in its project.
@@ -274,8 +274,8 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   worktreePath?: string | undefined;
 
   /**
-   * The server time at which a restart of the client ended the agent. From stage 1 also set for
-   * machine restarted and client updated. Absent otherwise. A resume, also an automatic one,
+   * The server time at which a restart of the runner ended the agent. From stage 1 also set for
+   * machine restarted and runner updated. Absent otherwise. A resume, also an automatic one,
    * clears it.
    *
    * @generated from field: optional google.protobuf.Timestamp lost_at = 24;
@@ -352,7 +352,7 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
 
   /**
    * The text of the dialog at which the program of an interactive agent waits in its terminal, at
-   * most 2,048 bytes, as the client screened it. Present only while the agent waits there, after
+   * most 2,048 bytes, as the runner screened it. Present only while the agent waits there, after
    * the terminal has waited without a break for the server's limit of a dialog. The owner answers
    * the dialog in the agent's terminal. Issue 1931, rule 18 of the interactive parity design.
    *
@@ -407,6 +407,13 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: lgtm.v1.ContextTarget context_target = 48;
    */
   contextTarget?: ContextTarget | undefined;
+
+  /**
+   * The last handoff that the owner requested. Absent when nobody requested one.
+   *
+   * @generated from field: lgtm.v1.AgentHandoff handoff = 49;
+   */
+  handoff?: AgentHandoff | undefined;
 };
 
 /**
@@ -414,6 +421,73 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
  * Use `create(AgentSchema)` to create a new message.
  */
 export declare const AgentSchema: GenMessage<Agent>;
+
+/**
+ * AgentHandoff is the last requested handoff of an agent.
+ *
+ * @generated from message lgtm.v1.AgentHandoff
+ */
+export declare type AgentHandoff = Message<"lgtm.v1.AgentHandoff"> & {
+  /**
+   * The identifier that RequestHandoff returned.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * Whether the agent saved the handoff.
+   *
+   * @generated from field: lgtm.v1.HandoffState state = 2;
+   */
+  state: HandoffState;
+};
+
+/**
+ * Describes the message lgtm.v1.AgentHandoff.
+ * Use `create(AgentHandoffSchema)` to create a new message.
+ */
+export declare const AgentHandoffSchema: GenMessage<AgentHandoff>;
+
+/**
+ * RequestHandoffRequest names the agent that must save a handoff.
+ *
+ * @generated from message lgtm.v1.RequestHandoffRequest
+ */
+export declare type RequestHandoffRequest = Message<"lgtm.v1.RequestHandoffRequest"> & {
+  /**
+   * The agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RequestHandoffRequest.
+ * Use `create(RequestHandoffRequestSchema)` to create a new message.
+ */
+export declare const RequestHandoffRequestSchema: GenMessage<RequestHandoffRequest>;
+
+/**
+ * RequestHandoffResponse identifies the request.
+ *
+ * @generated from message lgtm.v1.RequestHandoffResponse
+ */
+export declare type RequestHandoffResponse = Message<"lgtm.v1.RequestHandoffResponse"> & {
+  /**
+   * The identifier that Agent.handoff carries.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RequestHandoffResponse.
+ * Use `create(RequestHandoffResponseSchema)` to create a new message.
+ */
+export declare const RequestHandoffResponseSchema: GenMessage<RequestHandoffResponse>;
 
 /**
  * ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -1110,9 +1184,9 @@ export declare type HarnessChoice = Message<"lgtm.v1.HarnessChoice"> & {
   /**
    * The machine that reported this result.
    *
-   * @generated from field: string client_id = 2;
+   * @generated from field: string runner_id = 2;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The harness the result describes: claude, codex, antigravity or cursor.
@@ -1224,7 +1298,7 @@ export declare type HarnessDescription = Message<"lgtm.v1.HarnessDescription"> &
   cut: boolean;
 
   /**
-   * The permission levels that the harness offers, in ascending order, from the client's profile
+   * The permission levels that the harness offers, in ascending order, from the runner's profile
    * of the harness. The level menus show only these, and the server refuses another level with
    * "This harness does not offer that permission level." (issue 272).
    *
@@ -1831,6 +1905,44 @@ export declare type ChangeAgentRunModeResponse = Message<"lgtm.v1.ChangeAgentRun
 export declare const ChangeAgentRunModeResponseSchema: GenMessage<ChangeAgentRunModeResponse>;
 
 /**
+ * HandoffState tells a saved handoff from every turn that ended without one.
+ *
+ * @generated from enum lgtm.v1.HandoffState
+ */
+export enum HandoffState {
+  /**
+   * @generated from enum value: HANDOFF_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent has not saved the handoff. An idle agent in this state ended the turn without it.
+   *
+   * @generated from enum value: HANDOFF_STATE_REQUESTED = 1;
+   */
+  REQUESTED = 1,
+
+  /**
+   * The agent saved the handoff in its last turn.
+   *
+   * @generated from enum value: HANDOFF_STATE_SAVED = 2;
+   */
+  SAVED = 2,
+
+  /**
+   * The agent began another turn after the request or after the saved handoff.
+   *
+   * @generated from enum value: HANDOFF_STATE_OUTDATED = 3;
+   */
+  OUTDATED = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.HandoffState.
+ */
+export declare const HandoffStateSchema: GenEnum<HandoffState>;
+
+/**
  * RunModeChangeState is the state of a change of an agent's run mode. The interactive parity
  * design, rule 1.
  *
@@ -2041,9 +2153,9 @@ export enum AgentFailureReason {
   CANCEL_IGNORED = 10,
 
   /**
-   * @generated from enum value: AGENT_FAILURE_REASON_CLIENT_RESTARTED = 11;
+   * @generated from enum value: AGENT_FAILURE_REASON_RUNNER_RESTARTED = 11;
    */
-  CLIENT_RESTARTED = 11,
+  RUNNER_RESTARTED = 11,
 
   /**
    * @generated from enum value: AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER = 12;
@@ -2104,11 +2216,11 @@ export enum AgentFailureReason {
   MACHINE_RESTARTED = 20,
 
   /**
-   * A new client program could not keep the agent. Shown as machine restarted is shown.
+   * A new runner program could not keep the agent. Shown as machine restarted is shown.
    *
-   * @generated from enum value: AGENT_FAILURE_REASON_CLIENT_UPDATED = 21;
+   * @generated from enum value: AGENT_FAILURE_REASON_RUNNER_UPDATED = 21;
    */
-  CLIENT_UPDATED = 21,
+  RUNNER_UPDATED = 21,
 
   /**
    * The account selected for the start could not be verified on the machine.
@@ -2466,9 +2578,9 @@ export enum ThreadNoteKind {
   OUTPUT_MISSING = 10,
 
   /**
-   * @generated from enum value: THREAD_NOTE_KIND_CLIENT_RESTARTED = 11;
+   * @generated from enum value: THREAD_NOTE_KIND_RUNNER_RESTARTED = 11;
    */
-  CLIENT_RESTARTED = 11,
+  RUNNER_RESTARTED = 11,
 
   /**
    * The machine's history was restored. This message may not have reached the agent.
@@ -2513,11 +2625,11 @@ export enum ThreadNoteKind {
   MACHINE_RESTARTED = 17,
 
   /**
-   * A new client program could not keep the agent.
+   * A new runner program could not keep the agent.
    *
-   * @generated from enum value: THREAD_NOTE_KIND_CLIENT_UPDATED = 18;
+   * @generated from enum value: THREAD_NOTE_KIND_RUNNER_UPDATED = 18;
    */
-  CLIENT_UPDATED = 18,
+  RUNNER_UPDATED = 18,
 
   /**
    * The agent's permission level changed.
@@ -2908,7 +3020,7 @@ export declare const AgentService: GenService<{
    * "The harness is not signed in on the machine."
    * From stage 1, an agent of an archived project returns `failed_precondition`.
    * From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
-   * its machine and after a new client program could not keep it. An agent that was working then
+   * its machine and after a new runner program could not keep it. An agent that was working then
    * resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
    * without a turn and becomes idle again.
    *
@@ -3012,6 +3124,20 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof ChangeAgentRunModeRequestSchema;
     output: typeof ChangeAgentRunModeResponseSchema;
+  },
+  /**
+   * RequestHandoff requires Lgtm-Request-Key. It sends the agent a fixed message that asks it to
+   * save a handoff and end its turn, by the rules of SendMessage, and replaces the agent's earlier
+   * request. Agent.handoff then shows whether the agent saved one. An agent without the tool, which
+   * is a global chat or an explorer, returns `failed_precondition` with "The agent has no tool that
+   * saves a handoff."
+   *
+   * @generated from rpc lgtm.v1.AgentService.RequestHandoff
+   */
+  requestHandoff: {
+    methodKind: "unary";
+    input: typeof RequestHandoffRequestSchema;
+    output: typeof RequestHandoffResponseSchema;
   },
 }>;
 

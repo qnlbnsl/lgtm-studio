@@ -98,7 +98,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND a.role = 'lead'
 }
 
 // A refusal rolls back the tool's savepoint and becomes a receipt. A storage or
-// transport error still fails the call, so the client can retry it.
+// transport error still fails the call, so the runner can retry it.
 func chatToolError(err error) error {
 	var refusal *connect.Error
 	if errors.As(err, &refusal) {

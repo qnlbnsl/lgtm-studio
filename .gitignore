@@ -24,7 +24,7 @@ design/data/local/
 .reverse-fig/
 
 # The development certificate of the website.
-src/frontend/.cert/
+src/client/ui/.cert/
 
 # Local list of private words for scripts/check-private.mjs.
 .private-words
@@ -37,5 +37,5 @@ docs/sessions/
 .skillpack.json
 
 # Temporary desktop debug helper builds.
-src/desktop/.debug-bin/
+src/client/electron/.debug-bin/
 tools/ui-capture/out-live/

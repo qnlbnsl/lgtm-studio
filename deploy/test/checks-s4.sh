@@ -8,7 +8,7 @@ export LC_ALL=C
 
 cd -- "${BASH_SOURCE[0]%/*}/../.." || exit 2
 
-client_package=./src/client/cmd/lgtm-client
+runner_package=./src/runner/cmd/lgtm-runner
 browser_probe=deploy/test/checks-s4-browser.mjs
 project_service=lgtm.v1.ProjectService
 
@@ -61,18 +61,18 @@ cleanup() {
     trap - EXIT
     close_watch
     for pid in "${fixture_pids[@]}"; do
-        # A suspended client also exits on this signal.
+        # A suspended runner also exits on this signal.
         kill -KILL "$pid" 2>/dev/null || :
         wait "$pid" 2>/dev/null || :
     done
     if [[ -f $jar ]]; then
         for id in "${fixture_ids[@]}"; do
             data=$(jq -nc --arg id "$id" '{id: $id}')
-            rpc ClientService/RemoveClient "$data" >/dev/null 2>&1 || :
+            rpc RunnerService/RemoveRunner "$data" >/dev/null 2>&1 || :
         done
         for id in "${fixture_tokens[@]}"; do
             data=$(jq -nc --arg id "$id" '{tokenId: $id}')
-            rpc ClientService/RevokeClientToken "$data" >/dev/null 2>&1 || :
+            rpc RunnerService/RevokeRunnerToken "$data" >/dev/null 2>&1 || :
         done
         rpc SessionService/SignOut '{}' >/dev/null 2>&1 || :
     fi
@@ -113,7 +113,7 @@ web_session() {
 require_projects() {
     local procedure=$1
     rpc SessionService/GetServer '{}' && [[ $http_code == 200 ]] &&
-        jq -e '.signedIn == true and .product == "lgtm-studio" and .sample != true' <<< "$body" >/dev/null ||
+        jq -e '.signedIn == true and .product == "lgtm-studio"' <<< "$body" >/dev/null ||
         fail 'GetServer did not report a signed-in real server.'
     jq -e --arg service "$project_service" '(.services // []) | index($service) != null' \
         <<< "$body" >/dev/null || fail "GetServer did not advertise $project_service for $procedure."
@@ -151,7 +151,7 @@ read_frame() {
     IFS= read -r -N "$size" -t "$remaining" -u "$watch_fd" frame
 }
 
-wait_client() {
+wait_runner() {
     local deadline=$((SECONDS + $1)) predicate=$2
     shift 2
     while read_frame "$deadline"; do
@@ -162,11 +162,11 @@ wait_client() {
     return 1
 }
 
-build_client() {
+build_runner() {
     need go
-    client_bin=$scratch/lgtm-client
-    go build -o "$client_bin" "$client_package" >"$scratch/build.log" 2>&1 ||
-        fail 'The current lgtm-client command did not build.'
+    runner_bin=$scratch/lgtm-runner
+    go build -o "$runner_bin" "$runner_package" >"$scratch/build.log" 2>&1 ||
+        fail 'The current lgtm-runner command did not build.'
 }
 
 enroll_machine() {
@@ -174,55 +174,54 @@ enroll_machine() {
     local -a fixture_env
     need timeout
     state_home=$scratch/state-$label
-    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$state_home/lgtm-client" || exit 1
-    rpc ClientService/CreateClientToken '{}' && [[ $http_code == 200 ]] ||
-        fail 'CreateClientToken did not issue a join token.'
+    source deploy/test/checks-s5.sh || fail 'The private runner environment could not be prepared.'
+    s5_runner_environment "$state_home/lgtm-runner" || exit 1
+    rpc RunnerService/CreateRunnerToken '{}' && [[ $http_code == 200 ]] ||
+        fail 'CreateRunnerToken did not issue a join token.'
     token_id=$(jq -er '.tokenId | strings | select(length > 0)' <<< "$body") ||
-        fail 'CreateClientToken did not return a token identifier.'
+        fail 'CreateRunnerToken did not return a token identifier.'
     fixture_tokens+=("$token_id")
     token=$(jq -er '.token | strings | select(length > 0)' <<< "$body") ||
-        fail 'CreateClientToken did not return a join token.'
+        fail 'CreateRunnerToken did not return a join token.'
 
-    open_watch ClientService/WatchClients || fail 'WatchClients did not return its first machine list.'
+    open_watch RunnerService/WatchRunners || fail 'WatchRunners did not return its first machine list.'
     timeout --kill-after=2s 15s env -i "${fixture_env[@]}" \
-        "$client_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 ||
-        fail 'The fixture client did not join with the fresh token within 15 seconds.'
+        "$runner_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 ||
+        fail 'The fixture runner did not join with the fresh token within 15 seconds.'
     # The dollar sign belongs to the jq predicate.
     # shellcheck disable=SC2016
-    wait_client 15 '(.state == "CLIENT_STATE_WAITING_FOR_APPROVAL" or .state == 1) and .tokenId == $token' \
-        --arg token "$token_id" || fail 'WatchClients did not show the joined machine waiting for approval.'
+    wait_runner 15 '(.state == "RUNNER_STATE_WAITING_FOR_APPROVAL" or .state == 1) and .tokenId == $token' \
+        --arg token "$token_id" || fail 'WatchRunners did not show the joined machine waiting for approval.'
     machine_id=$(jq -er '.id | strings | select(length > 0)' <<< "$record") ||
-        fail 'WatchClients did not report an identifier for the waiting machine.'
+        fail 'WatchRunners did not report an identifier for the waiting machine.'
     fixture_ids+=("$machine_id")
     data=$(jq -nc --arg id "$machine_id" --arg name "Sprint 4 $label $machine_id" '{id: $id, name: $name}')
-    rpc ClientService/ApproveClient "$data" && [[ $http_code == 200 ]] ||
-        fail 'ApproveClient did not approve the waiting machine.'
+    rpc RunnerService/ApproveRunner "$data" && [[ $http_code == 200 ]] ||
+        fail 'ApproveRunner did not approve the waiting machine.'
 }
 
-start_client() {
+start_runner() {
     local -a fixture_env
-    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$state_home/lgtm-client" || exit 1
-    client_log=$scratch/client-$1.log
-    env -i "${fixture_env[@]}" "$client_bin" run >"$client_log" 2>&1 &
-    client_pid=$!
-    fixture_pids+=("$client_pid")
+    source deploy/test/checks-s5.sh || fail 'The private runner environment could not be prepared.'
+    s5_runner_environment "$state_home/lgtm-runner" || exit 1
+    runner_log=$scratch/runner-$1.log
+    env -i "${fixture_env[@]}" "$runner_bin" run >"$runner_log" 2>&1 &
+    runner_pid=$!
+    fixture_pids+=("$runner_pid")
 }
 
 running_machine() {
     enroll_machine "$1"
-    start_client "$1"
+    start_runner "$1"
     # The dollar sign belongs to the jq predicate.
     # shellcheck disable=SC2016
-    wait_client 35 '.id == $id and (.state == "CLIENT_STATE_ONLINE" or .state == 3)' --arg id "$machine_id" ||
-        fail 'WatchClients did not show the approved fixture machine online.'
+    wait_runner 35 '.id == $id and (.state == "RUNNER_STATE_ONLINE" or .state == 3)' --arg id "$machine_id" ||
+        fail 'WatchRunners did not show the approved fixture machine online.'
     close_watch
 }
 
 # The loopback origins are Git metadata. No fixture contacts a remote.
 origin_repos=http://127.0.0.1/sprint4/original.git
-origin_other=http://127.0.0.1/sprint4/other.git
 
 make_repository() {
     local folder=$1
@@ -254,23 +253,23 @@ read_repositories() {
 }
 
 folder_call() {
-    local procedure=$1 client=$2 path=$3 key=$4 target=${5:-} data
-    data=$(jq -nc --arg client "$client" --arg path "$path" --arg target "$target" \
-        '{clientId: $client, path: $path} + (if $target == "" then {} else {repositoryId: $target} end)') ||
+    local procedure=$1 runner=$2 path=$3 key=$4 target=${5:-} data
+    data=$(jq -nc --arg runner "$runner" --arg path "$path" --arg target "$target" \
+        '{runnerId: $runner, path: $path} + (if $target == "" then {} else {repositoryId: $target} end)') ||
         return 1
     rpc "ProjectService/$procedure" "$data" --header "Lgtm-Request-Key: $key"
 }
 
 add_folder() {
-    local client=$1 typed=$2 resolved=$3 key=$4 target=${5:-}
-    folder_call AddRepository "$client" "$typed" "$key" "$target" && [[ $http_code == 200 ]] ||
+    local runner=$1 typed=$2 resolved=$3 key=$4 target=${5:-}
+    folder_call AddRepository "$runner" "$typed" "$key" "$target" && [[ $http_code == 200 ]] ||
         fail 'AddRepository did not return a saved repository and folder.'
-    jq -e --arg client "$client" --arg resolved "$resolved" --arg target "$target" '
+    jq -e --arg runner "$runner" --arg resolved "$resolved" --arg target "$target" '
         . as $reply |
         (.repository.id | type == "string" and length > 0) and
         ($target == "" or .repository.id == $target) and
         (.folder.id | type == "string" and length > 0) and
-        .folder.clientId == $client and .folder.resolvedPath == $resolved and
+        .folder.runnerId == $runner and .folder.resolvedPath == $resolved and
         ([.repository.folders[]? | select(. == $reply.folder)] | length == 1)
     ' <<< "$body" >/dev/null || fail 'AddRepository did not return the chosen machine and resolved path under its saved repository.'
     saved_reply=$(jq -c . <<< "$body")
@@ -287,7 +286,7 @@ check_r1() {
     web_session
     require_projects 'InspectFolder and WatchRepositories'
     need git
-    build_client
+    build_runner
     running_machine primary
     folder=$scratch/inspect
     make_repository "$folder"
@@ -300,7 +299,7 @@ check_r1() {
     read_repositories
     before=$repositories
     folder_call InspectFolder "$machine_id" "$folder/subfolder" s4-inspect && [[ $http_code == 200 ]] ||
-        fail 'InspectFolder did not return folder facts through the running client.'
+        fail 'InspectFolder did not return folder facts through the running runner.'
     jq -e --arg path "$folder" --arg first "$first" --arg remote "$origin_repos" '
         .facts | .resolvedPath == $path and .name == "inspect" and .mainBranch == "main" and
         .checkedOutBranch == "feature" and .remote == $remote and .firstCommit == $first and
@@ -316,7 +315,7 @@ check_r2() {
     web_session
     require_projects 'AddRepository and WatchRepositories'
     need git
-    build_client
+    build_runner
     running_machine primary
     folder=$scratch/add
     make_repository "$folder"
@@ -345,20 +344,23 @@ check_r4() {
     web_session
     require_projects 'AddRepository on a second machine'
     need git
-    build_client
+    build_runner
     running_machine primary
     primary=$machine_id
     running_machine secondary
-    [[ $primary != "$machine_id" ]] || fail 'The two clients shared one machine identifier.'
+    [[ $primary != "$machine_id" ]] || fail 'The two runners shared one machine identifier.'
     folder=$scratch/original
     other=$scratch/other-name
-    mismatch=$scratch/different-origin
+    mismatch=$scratch/other-history
     make_repository "$folder"
     make_checkout "$folder" "$other" "$origin_repos"
-    make_checkout "$folder" "$mismatch" "$origin_other"
-    first=$(git -C "$folder" rev-parse HEAD) &&
-        [[ $(git -C "$mismatch" rev-parse HEAD) == "$first" ]] ||
-        fail 'The different-origin checkout did not share the original first commit.'
+    # The first commit identifies a repository, so the same origin does not make this folder part of it.
+    make_repository "$mismatch"
+    git -C "$mismatch" -c user.name='Sprint Four' -c user.email=fixture@localhost \
+        -c core.hooksPath=/dev/null -c commit.gpgSign=false commit --quiet --amend --message 'Another first commit' &&
+        first=$(git -C "$folder" rev-list --max-parents=0 HEAD) &&
+        [[ $(git -C "$mismatch" rev-list --max-parents=0 HEAD) != "$first" ]] ||
+        fail 'The other folder did not get a first commit of its own.'
     read_repositories
     before=$repositories
     add_folder "$primary" "$folder" "$folder" s4-original
@@ -369,19 +371,19 @@ check_r4() {
     jq -e --argjson before "$before" --arg id "$target" --arg first "$primary" --arg second "$machine_id" \
         --arg original "$folder" --arg other "$other" '
         any(.[]; .id == $id and .name == "original" and (.folders | length == 2) and
-            any(.folders[]; .clientId == $first and .resolvedPath == $original) and
-            any(.folders[]; .clientId == $second and .resolvedPath == $other)) and
+            any(.folders[]; .runnerId == $first and .resolvedPath == $original) and
+            any(.folders[]; .runnerId == $second and .resolvedPath == $other)) and
         [.[] | select(.id != $id)] == $before
     ' <<< "$after" >/dev/null || fail 'WatchRepositories did not show the two machine folders on one repository.'
-    folder_call AddRepository "$machine_id" "$mismatch" s4-other-origin "$target" &&
+    folder_call AddRepository "$machine_id" "$mismatch" s4-other-history "$target" &&
         refused 400 failed_precondition 'The folder does not belong to the selected repository.' ||
-        fail 'AddRepository did not refuse the different origin that shared the first commit.'
+        fail 'AddRepository did not refuse the folder with another first commit.'
     read_repositories
-    [[ $repositories == "$after" ]] || fail 'The repository or folder list changed after the different origin was refused.'
-    printf '%s\n' 'The second machine attached its differently named checkout and was refused for the different origin.'
+    [[ $repositories == "$after" ]] || fail 'The repository or folder list changed after the folder with another first commit was refused.'
+    printf '%s\n' 'The second machine attached its differently named checkout and was refused a folder with another first commit.'
 }
 
-# R11 is the revision 1 protocol refusal. A revision 2 client with older saved history is admitted and recovers.
+# R11 is the revision 1 protocol refusal. A revision 2 runner with older saved history is admitted and recovers.
 check_r11() {
     local commit deadline
     [[ -n ${LGTM_REV1_COMMIT:-} ]] || fail 'LGTM_REV1_COMMIT is unset or empty.'
@@ -394,27 +396,28 @@ check_r11() {
     mkdir -- "$scratch/revision-1" && git archive "$commit" | tar -x -C "$scratch/revision-1" ||
         fail 'Git could not extract the revision 1 commit into the temporary directory.'
     grep -Eq '^const linkRevision = 1$' "$scratch/revision-1/src/client/internal/link/conn.go" ||
-        fail 'The archived client does not declare link revision 1.'
-    client_bin=$scratch/lgtm-client-revision-1
-    (cd -- "$scratch/revision-1" && go build -buildvcs=false -o "$client_bin" "$client_package") >"$scratch/build.log" 2>&1 ||
-        fail 'The archived revision 1 client did not build.'
+        fail 'The archived runner does not declare link revision 1.'
+    runner_bin=$scratch/lgtm-client-revision-1
+    runner_state_variable=LGTM_CLIENT_STATE_DIR
+    (cd -- "$scratch/revision-1" && go build -buildvcs=false -o "$runner_bin" ./src/client/cmd/lgtm-client) >"$scratch/build.log" 2>&1 ||
+        fail 'The archived revision 1 runner did not build.'
     enroll_machine revision-1
-    start_client revision-1
+    start_runner revision-1
     deadline=$((SECONDS + 20))
     while :; do
         if jq -Ren 'any(inputs | fromjson?; .msg == "link_refused" and .code == "link_revision_mismatch")' \
-            "$client_log" >/dev/null; then
+            "$runner_log" >/dev/null; then
             break
         fi
-        ((SECONDS < deadline)) && kill -0 "$client_pid" 2>/dev/null ||
-            fail 'The revision 1 client did not receive link_revision_mismatch from the server.'
+        ((SECONDS < deadline)) && kill -0 "$runner_pid" 2>/dev/null ||
+            fail 'The revision 1 runner did not receive link_revision_mismatch from the server.'
         pause
     done
-    open_watch ClientService/WatchClients &&
-        jq -e --arg id "$machine_id" 'any(.all.clients[]?; .id == $id and
-            .state != "CLIENT_STATE_ONLINE" and .state != 3 and (.connectedAt // "") == "")' <<< "$frame" >/dev/null ||
-        fail 'WatchClients did not show that the refused revision 1 machine stayed disconnected.'
-    printf '%s\n' 'The server refused the revision 1 client with link_revision_mismatch.'
+    open_watch RunnerService/WatchRunners &&
+        jq -e --arg id "$machine_id" 'any(.all.runners[]?; .id == $id and
+            .state != "RUNNER_STATE_ONLINE" and .state != 3 and (.connectedAt // "") == "")' <<< "$frame" >/dev/null ||
+        fail 'WatchRunners did not show that the refused revision 1 machine stayed disconnected.'
+    printf '%s\n' 'The server refused the revision 1 runner with link_revision_mismatch.'
 }
 
 wait_file() {
@@ -432,9 +435,9 @@ check_r12() {
     require_projects 'WatchRepositories and open folder operations on machine removal'
     need node
     need git
-    build_client
+    build_runner
     running_machine removed
-    primary=$machine_id primary_pid=$client_pid
+    primary=$machine_id primary_pid=$runner_pid
     running_machine retained
     secondary=$machine_id
 
@@ -457,7 +460,7 @@ check_r12() {
     wait_file "$scratch/page-ready" "$browser_pid" 45 ||
         fail 'The open website did not show both repositories and the folders from both machines before removal.'
 
-    kill -STOP "$primary_pid" 2>/dev/null || fail 'The fixture client could not be paused for the open operation.'
+    kill -STOP "$primary_pid" 2>/dev/null || fail 'The fixture runner could not be paused for the open operation.'
     key=s4-remove-open
     (
         if folder_call InspectFolder "$primary" "$folder" "$key" &&
@@ -476,8 +479,8 @@ check_r12() {
         kill -0 "$request_pid" 2>/dev/null ||
         fail 'The original folder request did not claim its key and remain open before removal.'
     data=$(jq -nc --arg id "$primary" '{id: $id}')
-    rpc ClientService/RemoveClient "$data" && [[ $http_code == 200 ]] ||
-        fail 'RemoveClient did not remove the chosen machine.'
+    rpc RunnerService/RemoveRunner "$data" && [[ $http_code == 200 ]] ||
+        fail 'RemoveRunner did not remove the chosen machine.'
     wait "$request_pid" 2>/dev/null || :
     [[ -f $scratch/operation-failed ]] ||
         fail 'The open folder request did not fail with the fixed machine-removed reason.'
@@ -489,19 +492,16 @@ check_r13() {
     local status
     web_session
     need node
-    node "$browser_probe" modes "$web_url" "$scratch" >"$scratch/browser.log" 2>&1
+    node "$browser_probe" repositories "$web_url" "$scratch" >"$scratch/browser.log" 2>&1
     status=$?
     # The browser helper keeps its diagnostics private. Its exit code selects a fixed observation.
     case $status in
-        0) printf '%s\n' 'One build kept sample projects in both sample modes and loaded real repositories without sample projects.' ;;
-        20) fail 'The unpinned website build for the three browser modes could not be created.' ;;
+        0) printf '%s\n' 'The built interface signed in and opened the machine and repository watches.' ;;
+        20) fail 'The interface could not be built.' ;;
         21) fail 'Playwright or its Chromium browser could not start.' ;;
-        22) fail 'The loopback mock server did not start.' ;;
-        23) fail 'The website did not show sample projects and the expected in-page sample calls.' ;;
-        24) fail 'The website did not show sample projects and the expected mock server calls.' ;;
-        25) fail "The real GetServer reply did not advertise $project_service at website contract revision 2." ;;
-        26) fail 'The real website did not finish both watches or still held sample projects.' ;;
-        *) fail 'The browser probe could not observe the three website modes.' ;;
+        25) fail "GetServer did not advertise $project_service at web contract revision 3." ;;
+        26) fail 'The interface did not finish both watches.' ;;
+        *) fail 'The browser probe could not observe the interface.' ;;
     esac
 }
 
@@ -536,7 +536,7 @@ usage() {
     exit 2
 }
 
-# The offline launch test sources the client functions without running the stack checks.
+# The offline launch test sources the runner functions without running the stack checks.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 checks=(1 2 4 11 12 13)

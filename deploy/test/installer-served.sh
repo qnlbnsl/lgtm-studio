@@ -4,7 +4,7 @@ set +a
 # Tests of the installer that the server hands out to a machine without a checkout (issue 1661).
 #
 # A local web server stands in for the LGTM Studio server: it serves a copy of
-# deploy/install-client.sh with its checksum line filled in, a stand-in client program and the
+# deploy/install-runner.sh with its checksum line filled in, a stand-in runner program and the
 # service template, as the server's /install/ routes do. Each run fetches the installer with the
 # real curl and runs it through bash, as step 1 of "Add machine" shows. Stand-ins cover the service
 # managers and the processor name. The home folder and every file sit inside one folder made by
@@ -51,52 +51,52 @@ for need in "$real_python" "$real_curl" "$(command -v sha256sum)"; do
     [[ -n $need ]] || { printf 'FAIL a tool the tests need is missing\n'; exit 1; }
 done
 
-# The files that the server hands out. The stand-in client answers its version and its run.
+# The files that the server hands out. The stand-in runner answers its version and its run.
 served=$WORK/served
 mkdir -p "$served/install" || exit 1
-cat >"$served/install/lgtm-client-linux-amd64" <<PROGRAM
+cat >"$served/install/lgtm-runner-linux-amd64" <<PROGRAM
 #!$real_bash
 case \${1:-} in
     version) printf '%s\n' 0.0.0-served ;;
     join)
-        printf '%s %s %s\n' "\$0" "\$*" "\$LGTM_CLIENT_STATE_DIR" >>"\$CALLS_LOG.join"
+        printf '%s %s %s\n' "\$0" "\$*" "\$LGTM_RUNNER_STATE_DIR" >>"\$CALLS_LOG.join"
         [[ \${invitation:-} != lgtm1_* && -p /dev/fd/0 ]] || exit 2
         IFS= read -r token || exit 2
         builtin printf '%s' "\$token" | sha256sum >"\$CALLS_LOG.digest"
         # Even a failing join that echoes the input must leave the terminal free of secrets.
         printf '%s\n' "\$token" >&2
         [[ -z \${FAIL_JOIN:-} ]] || exit 1
-        mkdir -p "\$LGTM_CLIENT_STATE_DIR" && printf 'joined\n' >"\$LGTM_CLIENT_STATE_DIR/identity.json" ;;
+        mkdir -p "\$LGTM_RUNNER_STATE_DIR" && printf 'joined\n' >"\$LGTM_RUNNER_STATE_DIR/identity.json" ;;
     run) exit 0 ;;
     *) exit 2 ;;
 esac
 PROGRAM
-printf 'not the program for this machine\n' >"$served/install/lgtm-client-linux-arm64"
+printf 'not the program for this machine\n' >"$served/install/lgtm-runner-linux-arm64"
 cat >"$served/install/lgtm-act-linux-amd64" <<PROGRAM
 #!$real_bash
 printf '%s\n' 'act version 0.2.82'
 PROGRAM
 printf 'not the runner for this machine\n' >"$served/install/lgtm-act-linux-arm64"
 printf 'not the runner for this machine\n' >"$served/install/lgtm-act-darwin-arm64"
-printf 'not the program for this machine\n' >"$served/install/lgtm-client-darwin-arm64"
-cp -- "$root/deploy/lgtm-client.service" "$root/deploy/dev.lgtmstudio.client.plist" "$served/install/" || exit 1
+printf 'not the program for this machine\n' >"$served/install/lgtm-runner-darwin-arm64"
+cp -- "$root/deploy/lgtm-runner.service" "$root/deploy/dev.lgtmstudio.runner.plist" "$served/install/" || exit 1
 
 sum() { local s; s=$(sha256sum <"$1") || return 1; printf '%s' "${s%% *}"; }
 
 # serve_installer [program-sum] writes the installer with its checksum line, in the layout that
-# the server's clientinstall part writes: name=sum pairs sorted by name. A given sum replaces the
+# the server's runnerinstall part writes: name=sum pairs sorted by name. A given sum replaces the
 # sum of the program for this machine.
 serve_installer() {
     local pairs='' name value
-    for name in dev.lgtmstudio.client.plist lgtm-act-darwin-arm64 lgtm-act-linux-amd64 lgtm-act-linux-arm64 \
-        lgtm-client-darwin-arm64 lgtm-client-linux-amd64 lgtm-client-linux-arm64 lgtm-client.service; do
+    for name in dev.lgtmstudio.runner.plist lgtm-act-darwin-arm64 lgtm-act-linux-amd64 lgtm-act-linux-arm64 \
+        lgtm-runner-darwin-arm64 lgtm-runner-linux-amd64 lgtm-runner-linux-arm64 lgtm-runner.service; do
         value=$(sum "$served/install/$name") || return 1
-        if [[ $name == lgtm-client-linux-amd64 && -n ${1:-} ]]; then value=$1; fi
+        if [[ $name == lgtm-runner-linux-amd64 && -n ${1:-} ]]; then value=$1; fi
         pairs+=${pairs:+ }$name=$value
     done
-    [[ $(grep -c "^served_sha256=''\$" "$root/deploy/install-client.sh") == 1 ]] || return 1
-    sed "s/^served_sha256=''\$/served_sha256='$pairs'/" "$root/deploy/install-client.sh" \
-        >"$served/install/lgtm-client.sh"
+    [[ $(grep -c "^served_sha256=''\$" "$root/deploy/install-runner.sh") == 1 ]] || return 1
+    sed "s/^served_sha256=''\$/served_sha256='$pairs'/" "$root/deploy/install-runner.sh" \
+        >"$served/install/lgtm-runner.sh"
 }
 
 # Keep the temporary private key outside the folder served by the fixture.
@@ -191,7 +191,7 @@ run() {
     RC=0
     (
         cd -- "$T" &&
-            "$real_curl" --disable --noproxy '*' -fsSL "$ADDRESS/install/lgtm-client.sh" |
+            "$real_curl" --disable --noproxy '*' -fsSL "$ADDRESS/install/lgtm-runner.sh" |
             env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" ${settings[@]+"${settings[@]}"} \
                 "$real_bash" -s -- "$@"
     ) >"$OUT" 2>&1 || RC=$?
@@ -202,26 +202,26 @@ serve_installer || { printf 'FAIL the served installer could not be written\n'; 
 run SHIM_LINGER=no -- --server "$ADDRESS"
 check 'the served installer never requests privilege changes' test -z "$(grep -E '^(sudo |loginctl enable-linger )' "$T/calls.log")"
 check 'the served installer finishes on a machine without a checkout' test "$RC" -eq 0
-check 'it installs the program that the server hands out' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'it installs the program that the server hands out' cmp -s "$H/.local/bin/lgtm-runner" "$served/install/lgtm-runner-linux-amd64"
 check 'it installs the Actions runner that the server hands out' cmp -s "$H/.local/bin/lgtm-act" "$served/install/lgtm-act-linux-amd64"
 check 'it asks no origin but the server' test ! -e "$T/calls.log.other-origins"
-check 'it names the version of the downloaded program' grep -qx 'installed lgtm-client 0.0.0-served' "$OUT"
+check 'it names the version of the downloaded program' grep -qx 'installed lgtm-runner 0.0.0-served' "$OUT"
 check 'it installs the user service for the downloaded program' \
-    grep -qx "ExecStart=$H/.local/bin/lgtm-client run --wait-for-join" "$H/.config/systemd/user/lgtm-client.service"
-check 'the service names the state folder that lgtm-client join uses' \
-    grep -qx "Environment=LGTM_CLIENT_STATE_DIR=$H/.local/state/lgtm-client" "$H/.config/systemd/user/lgtm-client.service"
-check 'it enables and starts the service' grep -q '^systemctl --user restart lgtm-client.service$' "$T/calls.log"
-check 'it leaves the join to step 2' grep -q 'waits for lgtm-client join' "$OUT"
-check 'it leaves no temporary file beside the program' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
+    grep -qx "ExecStart=$H/.local/bin/lgtm-runner run --wait-for-join" "$H/.config/systemd/user/lgtm-runner.service"
+check 'the service names the state folder that lgtm-runner join uses' \
+    grep -qx "Environment=LGTM_RUNNER_STATE_DIR=$H/.local/state/lgtm-runner" "$H/.config/systemd/user/lgtm-runner.service"
+check 'it enables and starts the service' grep -q '^systemctl --user restart lgtm-runner.service$' "$T/calls.log"
+check 'it leaves the join to step 2' grep -q 'waits for lgtm-runner join' "$OUT"
+check 'it leaves no temporary file beside the program' test "$(find "$H/.local/bin" -name 'lgtm-runner.*' | wc -l)" -eq 0
 
 serve_installer 0000000000000000000000000000000000000000000000000000000000000000 ||
     { printf 'FAIL the served installer could not be written\n'; exit 1; }
 run -- --server "$ADDRESS"
 check 'a program that does not match its checksum is refused' test "$RC" -ne 0
-check 'the refusal names the checksum' grep -q 'lgtm-client-linux-amd64 from .* did not match the checksum that this installer carries' "$OUT"
-check 'the refused program is not installed' test ! -e "$H/.local/bin/lgtm-client"
-check 'no service is installed for a refused program' test ! -e "$H/.config/systemd/user/lgtm-client.service"
-check 'no temporary file of the refused program stays' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
+check 'the refusal names the checksum' grep -q 'lgtm-runner-linux-amd64 from .* did not match the checksum that this installer carries' "$OUT"
+check 'the refused program is not installed' test ! -e "$H/.local/bin/lgtm-runner"
+check 'no service is installed for a refused program' test ! -e "$H/.config/systemd/user/lgtm-runner.service"
+check 'no temporary file of the refused program stays' test "$(find "$H/.local/bin" -name 'lgtm-runner.*' | wc -l)" -eq 0
 serve_installer || exit 1
 
 # A proxy may serve the site under a prefix with brackets, which curl reads as they are only with
@@ -229,17 +229,17 @@ serve_installer || exit 1
 mkdir -p "$served/lab[blue]" && ln -s ../install "$served/lab[blue]/install" || exit 1
 run -- --server "$ADDRESS/lab[blue]"
 check 'a server under a bracketed prefix is taken as given' test "$RC" -eq 0
-check 'it installs the program from under that prefix' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'it installs the program from under that prefix' cmp -s "$H/.local/bin/lgtm-runner" "$served/install/lgtm-runner-linux-amd64"
 
 run SHIM_MACHINE=riscv64 -- --server "$ADDRESS"
 check 'a processor that the server hands out no program for is refused' test "$RC" -ne 0
-check 'the refusal names the system and processor' grep -q 'hands out no lgtm-client for this system and processor' "$OUT"
+check 'the refusal names the system and processor' grep -q 'hands out no lgtm-runner for this system and processor' "$OUT"
 
 # The owner decided on 2026-12-06 that a server on the local network over plain HTTP is a normal
 # way to host, so the installer takes the address as it is given.
 run -- --server "$LAN"
 check 'an http address of another computer is taken as given' test "$RC" -eq 0
-check 'it installs the program from that address' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'it installs the program from that address' cmp -s "$H/.local/bin/lgtm-runner" "$served/install/lgtm-runner-linux-amd64"
 check 'every download names that address' \
     test "$(grep -c -- " $LAN/install/" "$T/calls.log.curl")" -eq 3
 
@@ -257,10 +257,10 @@ check 'a malformed public key pin is refused before downloading' grep -q 'HTTPS 
 
 T=$(mktemp -d "$WORK/t.XXXXXX") && H=$T/home && mkdir -p "$H" && RC=0
 env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" \
-    "$real_bash" "$root/deploy/install-client.sh" --server "$ADDRESS" >"$T/out" 2>&1 || RC=$?
+    "$real_bash" "$root/deploy/install-runner.sh" --server "$ADDRESS" >"$T/out" 2>&1 || RC=$?
 check 'a copy in a checkout refuses an address' test "$RC" -ne 0
 check 'the refusal names the missing checksums' grep -q 'carries no checksums' "$T/out"
-check 'the copy in a checkout downloads nothing' test ! -e "$H/.local/bin/lgtm-client"
+check 'the copy in a checkout downloads nothing' test ! -e "$H/.local/bin/lgtm-runner"
 
 # The command from Machines runs the checked installer as a file. A private pseudo-terminal
 # supplies a synthetic invitation after the prompt and records everything the user would see.
@@ -269,7 +269,7 @@ enroll() {
     RC=0
     env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" invitation=unused \
         SHIM_LINGER=no SHIM_OS="$1" SHIM_MACHINE="$2" FAIL_JOIN="${4:-}" \
-        "$real_python" -I - "$real_bash" -x "$served/install/lgtm-client.sh" \
+        "$real_python" -I - "$real_bash" -x "$served/install/lgtm-runner.sh" \
         --server "${5:-$LAN}" --enroll --platform "$3" "${@:6}" >"$OUT" 2>&1 <<'PY' || RC=$?
 import errno, os, pty, signal, sys
 signal.alarm(15)
@@ -303,7 +303,7 @@ fresh_home() {
 }
 
 for platform in linux-arm64 darwin-arm64; do
-    cp "$served/install/lgtm-client-linux-amd64" "$served/install/lgtm-client-$platform" || exit 1
+    cp "$served/install/lgtm-runner-linux-amd64" "$served/install/lgtm-runner-$platform" || exit 1
     cp "$served/install/lgtm-act-linux-amd64" "$served/install/lgtm-act-$platform" || exit 1
 done
 serve_installer || exit 1
@@ -317,10 +317,10 @@ for platform in linux-amd64 linux-arm64 darwin-arm64; do
         darwin-arm64) enroll Darwin arm64 "$platform" ;;
     esac
     check "$platform installs and joins" test "$RC" -eq 0
-    check "$platform asks for approval" grep -q 'Approve this client' "$OUT"
-    check "$platform checks the selected program" grep -q "/install/lgtm-client-$platform$" "$T/calls.log.curl"
+    check "$platform asks for approval" grep -q 'Approve this runner' "$OUT"
+    check "$platform checks the selected program" grep -q "/install/lgtm-runner-$platform$" "$T/calls.log.curl"
     check "$platform joins with the installed binary and state folder" grep -Fxq \
-        "$H/.local/bin/lgtm-client join $LAN - $H/.local/state/lgtm-client" "$T/calls.log.join"
+        "$H/.local/bin/lgtm-runner join $LAN - $H/.local/state/lgtm-runner" "$T/calls.log.join"
     check "$platform receives the exact invitation from the pipe" grep -Fxq "$expected" "$T/calls.log.digest"
     check "$platform leaves no invitation in downloads, logs, output, arguments or files" \
         test -z "$(grep -rlF "$synthetic" "$T" "$served")"
@@ -332,11 +332,11 @@ enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "$p
 check 'a pinned self-signed HTTPS server installs and joins' test "$RC" -eq 0
 check 'all three downloads require the certificate and pin' \
     test "$(grep -Fc -- "--proto =https --cacert $cert --pinnedpubkey $pin " "$T/calls.log.curl")" -eq 3
-check 'the installed client joins the HTTPS address' grep -Fq " join $SECURE - " "$T/calls.log.join"
+check 'the installed runner joins the HTTPS address' grep -Fq " join $SECURE - " "$T/calls.log.join"
 fresh_home
 enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "sha256//$(printf 'A%.0s' {1..43})="
 check 'a trusted certificate with a wrong public key pin fails the download' grep -q 'could not be downloaded' "$OUT"
-check 'a wrong pin leaves no installed program' test ! -e "$H/.local/bin/lgtm-client"
+check 'a wrong pin leaves no installed program' test ! -e "$H/.local/bin/lgtm-runner"
 
 fresh_home
 enroll Linux x86_64 linux-arm64
@@ -347,7 +347,7 @@ fresh_home
 RC=0
 env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" \
     "$real_python" -I -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
-    "$real_bash" "$served/install/lgtm-client.sh" --server "$LAN" --enroll </dev/null >"$T/out" 2>&1 || RC=$?
+    "$real_bash" "$served/install/lgtm-runner.sh" --server "$LAN" --enroll </dev/null >"$T/out" 2>&1 || RC=$?
 check 'enrollment without a terminal is refused' test "$RC" -ne 0
 check 'the refusal explains how to enter the invitation' grep -q 'in a terminal' "$T/out"
 check 'the refusal comes before downloading a program' test ! -e "$T/calls.log.curl"
@@ -359,12 +359,12 @@ check 'the join failure names the remedy' grep -q 'Check the server address and 
 check 'a refused join does not echo the invitation' test -z "$(grep -rlF "$synthetic" "$T")"
 enroll Linux x86_64 linux-amd64
 check 'a failed join can be retried' test "$RC" -eq 0
-printf 'existing identity\n' >"$H/.local/state/lgtm-client/identity.json" || exit 1
-printf 'existing binary\n' >"$H/.local/bin/lgtm-client" || exit 1
+printf 'existing identity\n' >"$H/.local/state/lgtm-runner/identity.json" || exit 1
+printf 'existing binary\n' >"$H/.local/bin/lgtm-runner" || exit 1
 enroll Linux x86_64 linux-amd64
 check 'a second enrollment stops before the prompt' grep -q 'already has an enrollment' "$OUT"
-check 'the existing enrollment is unchanged' grep -qx 'existing identity' "$H/.local/state/lgtm-client/identity.json"
-check 'the existing client is unchanged' grep -qx 'existing binary' "$H/.local/bin/lgtm-client"
+check 'the existing enrollment is unchanged' grep -qx 'existing identity' "$H/.local/state/lgtm-runner/identity.json"
+check 'the existing runner is unchanged' grep -qx 'existing binary' "$H/.local/bin/lgtm-runner"
 
 printf '%s passed, %s failed\n' "$PASSED" "$FAILED"
 ((FAILED == 0))

@@ -2,6 +2,8 @@ package teams
 
 import (
 	"context"
+	"google.golang.org/protobuf/proto"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -91,7 +93,7 @@ INSERT INTO agents VALUES
 			return err
 		}
 		_, err := work.FinishTask(ctx, tx, "builder-1", &linkv1.FinishTaskRequest{
-			TaskId: taskIDs[0], Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The lexer is done.",
+			TaskId: taskIDs[0], Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The lexer is done.", Commit: proto.String(strings.Repeat("a", 40)), TreeId: proto.String(strings.Repeat("c", 40)),
 		})
 		return err
 	})

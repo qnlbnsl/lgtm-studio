@@ -7,14 +7,14 @@ The product's public site is [lgtmstudio.dev](https://lgtmstudio.dev).
 
 > [!WARNING]
 > LGTM Studio is under development. The owner decided on 2026-11-24 that the
-> server and the client are written again from scratch in Go, and that work is
+> server and the runner are written again from scratch in Go, and that work is
 > in progress. This is not a released or cleared build, and the capabilities
 > below still include planned work.
 
 ## What it looks like
 
-These pictures show the website on sample data.
-The website is in [`src/frontend/`](src/frontend/README.md), and the pictures are of that build.
+These pictures show the desktop app with invented projects.
+Its interface is in [`src/client/ui/`](src/client/ui/README.md).
 
 **A project opens on its command center.** It says what waits for you, who is working, and how far the work is.
 The project lead's conversation stays beside every view of a project.
@@ -55,16 +55,15 @@ The project lead's conversation stays beside every view of a project.
 
 LGTM Studio is three parts that meet only through one contract.
 
-- **The website** is what the pictures above show. It is a static build in Preact, Vite and TypeScript, in `src/frontend/`.
+- **The client** is what the pictures above show. It is a desktop app in `src/client/electron/`, with an interface in Preact, Vite and TypeScript in `src/client/ui/`.
 - **The server** keeps the projects, the board and the agents. It is written in Go, in `src/server/`. The local desktop uses SQLite and protected local storage. The dedicated server uses PostgreSQL and the OpenBao vault.
-- **The client** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/client/`, and it runs on Linux and macOS.
+- **The runner** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/runner/`, and it runs on Linux and macOS.
 
 The contract is written in Protocol Buffers, in [`src/contracts/`](src/contracts/README.md).
 The design of the Go rewrite is [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md).
 Ideas that are not built yet are in [docs/features.md](docs/features.md).
 
 On 21 December 2026 the project retired the TypeScript service and its standalone prototype.
-Use the Go server for real work and the [sample server](src/mock-server/) for demonstrations.
 The previous implementation remains in Git history at `6581dded7`.
 
 ## Where LGTM Studio came from
@@ -108,14 +107,14 @@ to do, are not part of LGTM Studio. They live elsewhere and are loaded into it.
 
 ### Start on one computer
 
-The [packaged desktop](src/desktop/README.md) starts its own server and client without Docker.
+The [packaged desktop](src/client/electron/README.md) starts its own server and runner without Docker.
 On Linux, it needs an unlocked Secret Service keyring.
 Closing the window leaves the service running.
 Use the desktop icon to reopen it or quit.
-To add a second computer, enable client access in Machines while the host remains online.
+To add a second computer, enable runner access in Machines while the host remains online.
 
 The [release guide](scripts/release/README.md) describes how to build the desktop and server packages.
-For a checkout, follow the [desktop development instructions](src/desktop/README.md#run-the-desktop-from-a-checkout).
+For a checkout, follow the [desktop development instructions](src/client/electron/README.md#run-the-desktop-from-a-checkout).
 An existing Compose workspace keeps its original storage.
 The local profile starts a separate workspace.
 
@@ -125,14 +124,14 @@ The [stack guide](deploy/README.md) describes every step.
 
 - The server, the website, PostgreSQL and OpenBao run as one Docker Compose stack on Linux.
 - On Linux, `deploy/stack-service.sh install` installs the stack as a service of your user.
-- `deploy/install-client.sh` installs the client on each computer that runs agents, on Linux or macOS.
+- `deploy/install-runner.sh` installs the runner on each computer that runs agents, on Linux or macOS.
 - You sign in on the website with the password that the stack's settings file holds.
 
 ## Work on the code
 
 ### What a checkout needs
 
-- **Go** at the version that [`go.mod`](go.mod) names, for the server and the client.
+- **Go** at the version that [`go.mod`](go.mod) names, for the server and the runner.
 - **Docker**, for the stack and for the test database.
 - **Node.js 26**, as [`.nvmrc`](.nvmrc) names, for the website and its checks.
 - **pnpm** at the version that the field `packageManager` of [`package.json`](package.json) names, which is 12.16.1 on 2026-12-02.
@@ -149,7 +148,7 @@ pnpm --version
 
 pnpm's own standalone installer works as well, when it installs the same version.
 
-### Install the website's dependencies
+### Install the interface's dependencies
 
 Run this from the repository root:
 
@@ -157,24 +156,22 @@ Run this from the repository root:
 pnpm install --frozen-lockfile
 ```
 
-### Run the website on sample data
+### Run the interface while you change it
 
-The mock server in [`src/mock-server/`](src/mock-server/) answers the website's calls with sample data on port 4180.
-The development server of the website serves it on port 4179 and passes its calls on to the mock server.
+The development server of the interface answers on port 4179 and shows each change at once.
+`LGTM_SERVER_BEHIND` names the Studio server that receives its calls.
 
 ```sh
-pnpm --filter @lgtm/mock-server start
-pnpm --filter @lgtm/frontend dev
+LGTM_SERVER_BEHIND=http://127.0.0.1:8787 pnpm --filter @lgtm/ui dev
 ```
 
-Run each command in its own terminal.
-[`src/frontend/README.md`](src/frontend/README.md) describes how the website reaches a server.
+[`src/client/ui/README.md`](src/client/ui/README.md) describes how the interface reaches a server.
 
 ### Check a change
 
 - `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL.
-- `pnpm --filter @lgtm/frontend typecheck` checks the website's types.
-- `pnpm exec playwright test --config src/frontend/playwright.config.ts` runs the website's browser specs.
+- `pnpm --filter @lgtm/ui typecheck` checks the types of the interface.
+- `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the browser tests of the interface.
 - `pnpm check:private` refuses private details in tracked files.
 
 A change to what the parts exchange starts in `src/contracts/proto/`.
@@ -183,7 +180,7 @@ A change to what the parts exchange starts in `src/contracts/proto/`.
 ## Documents
 
 - [AGENTS.md](AGENTS.md): rules for coding agents working in this repository.
-- [deploy/README.md](deploy/README.md): how to run the stack and install the client.
+- [deploy/README.md](deploy/README.md): how to run the stack and install the runner.
 - [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md):
   the design of the Go rewrite.
 - [src/contracts/README.md](src/contracts/README.md): the contract between the three parts.
@@ -191,7 +188,7 @@ A change to what the parts exchange starts in `src/contracts/proto/`.
 - [docs/features.md](docs/features.md): the feature list.
 - [docs/issues.md](docs/issues.md): the running list of problems found.
 - [docs/research/acp.md](docs/research/acp.md): research of 2026-10-30 on what
-  the Agent Client Protocol (ACP) is, which the client uses to drive the harnesses.
+  the Agent Client Protocol (ACP) is, which the runner uses to drive the harnesses.
 
 ## Licence
 

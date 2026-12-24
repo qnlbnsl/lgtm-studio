@@ -20,21 +20,21 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
 
-// sharedClientsProbe answers WatchClients with one response and then holds the watch open.
-type sharedClientsProbe struct {
-	webrpc.UnimplementedClientServiceHandler
+// sharedRunnersProbe answers WatchRunners with one response and then holds the watch open.
+type sharedRunnersProbe struct {
+	webrpc.UnimplementedRunnerServiceHandler
 	open  atomic.Int32
 	ended chan struct{}
 }
 
-func (p *sharedClientsProbe) WatchClients(ctx context.Context, _ *connect.Request[webv1.WatchClientsRequest], stream *connect.ServerStream[webv1.WatchClientsResponse]) error {
+func (p *sharedRunnersProbe) WatchRunners(ctx context.Context, _ *connect.Request[webv1.WatchRunnersRequest], stream *connect.ServerStream[webv1.WatchRunnersResponse]) error {
 	p.open.Add(1)
 	defer func() {
 		p.open.Add(-1)
 		p.ended <- struct{}{}
 	}()
 	if err := transport.Send(ctx, func() error {
-		return stream.Send(&webv1.WatchClientsResponse{Change: &webv1.WatchClientsResponse_RemovedId{RemovedId: "shared probe"}})
+		return stream.Send(&webv1.WatchRunnersResponse{Change: &webv1.WatchRunnersResponse_RemovedId{RemovedId: "shared probe"}})
 	}); err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func (sharedRefusingProjects) WatchRepositories(context.Context, *connect.Reques
 }
 
 // TestStreamServiceCarriesManyWatchesOverOneConnection covers issue 1864. A browser keeps six
-// HTTP/1.1 connections to a server, so this client keeps two: one carries the shared stream with
+// HTTP/1.1 connections to a server, so this runner keeps two: one carries the shared stream with
 // eight watches, and the other carries every call beside it.
 func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 	t.Parallel()
@@ -65,7 +65,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Issuing the second session failed: %v", err)
 	}
-	clients := &sharedClientsProbe{ended: make(chan struct{}, 64)}
+	clients := &sharedRunnersProbe{ended: make(chan struct{}, 64)}
 	server := httptest.NewServer(api.NewHandler(api.Options{
 		Sessions: fixture.sessions,
 		Origins:  testOriginPolicy(t, loopbackOrigin),
@@ -134,7 +134,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 
 	const watches = 8
 	for id := uint32(1); id <= watches; id++ {
-		if err := start(token, streamID, id, webrpc.ClientServiceWatchClientsProcedure, &webv1.WatchClientsRequest{}); err != nil {
+		if err := start(token, streamID, id, webrpc.RunnerServiceWatchRunnersProcedure, &webv1.WatchRunnersRequest{}); err != nil {
 			t.Fatalf("StartStream of watch %d failed: %v", id, err)
 		}
 	}
@@ -145,7 +145,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 		if frame == nil {
 			t.Fatalf("The shared stream sent %v, want a watch's response.", msg)
 		}
-		var res webv1.WatchClientsResponse
+		var res webv1.WatchRunnersResponse
 		if err := proto.Unmarshal(frame.GetMessage(), &res); err != nil || res.GetRemovedId() != "shared probe" {
 			t.Fatalf("Watch %d sent %v with %v, want the probe's response.", frame.GetWatchId(), &res, err)
 		}
@@ -198,16 +198,16 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 			procedure string
 			want      connect.Code
 		}{
-			{"A call that is not a watch", token, streamID, 30, webrpc.ClientServiceCreateClientTokenProcedure, connect.CodeInvalidArgument},
+			{"A call that is not a watch", token, streamID, 30, webrpc.RunnerServiceCreateRunnerTokenProcedure, connect.CodeInvalidArgument},
 			{"The shared stream itself", token, streamID, 31, webrpc.StreamServiceOpenStreamsProcedure, connect.CodeInvalidArgument},
-			{"A watch number in use", token, streamID, 1, webrpc.ClientServiceWatchClientsProcedure, connect.CodeInvalidArgument},
-			{"An unknown shared stream", token, "unknown", 32, webrpc.ClientServiceWatchClientsProcedure, connect.CodeNotFound},
-			{"The shared stream of another session", other, streamID, 33, webrpc.ClientServiceWatchClientsProcedure, connect.CodeNotFound},
-			{"No session", "", streamID, 34, webrpc.ClientServiceWatchClientsProcedure, connect.CodeUnauthenticated},
+			{"A watch number in use", token, streamID, 1, webrpc.RunnerServiceWatchRunnersProcedure, connect.CodeInvalidArgument},
+			{"An unknown shared stream", token, "unknown", 32, webrpc.RunnerServiceWatchRunnersProcedure, connect.CodeNotFound},
+			{"The shared stream of another session", other, streamID, 33, webrpc.RunnerServiceWatchRunnersProcedure, connect.CodeNotFound},
+			{"No session", "", streamID, 34, webrpc.RunnerServiceWatchRunnersProcedure, connect.CodeUnauthenticated},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				// Serial. The cases share a stream and its cancellation context.
-				if err := start(tc.token, tc.streamID, tc.watchID, tc.procedure, &webv1.WatchClientsRequest{}); connect.CodeOf(err) != tc.want {
+				if err := start(tc.token, tc.streamID, tc.watchID, tc.procedure, &webv1.WatchRunnersRequest{}); connect.CodeOf(err) != tc.want {
 					t.Errorf("StartStream returned %v, want %s.", err, tc.want)
 				}
 			})

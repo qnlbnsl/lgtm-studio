@@ -38,7 +38,7 @@ var errSetupFolderOnMachine = store.NewDomainError("The repository already has a
 var errSetupParentUnusable = store.NewDomainError("The parent folder is invalid.")
 
 // cleanParentFolder returns the clean spelling of a parent folder under the rules of
-// InspectFolderRequest.path: an absolute folder, or a folder that starts at the client user's home
+// InspectFolderRequest.path: an absolute folder, or a folder that starts at the runner user's home
 // with "~/". A path that climbs above the home is refused.
 func cleanParentFolder(typed string) (string, bool) {
 	if !validTypedFolderPath(typed) {
@@ -86,7 +86,7 @@ var cloneFailureReasons = map[string]webv1.CloneFailureReason{
 // and CreateProject of the kind repository starts the agent later.
 func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv1.SetUpRepositoryRequest]) (*connect.Response[webv1.SetUpRepositoryResponse], error) {
 	msg := req.Msg
-	if msg == nil || !projectID.MatchString(msg.RepositoryId) || !projectID.MatchString(msg.ClientId) ||
+	if msg == nil || !projectID.MatchString(msg.RepositoryId) || !projectID.MatchString(msg.RunnerId) ||
 		!validSetupAgentChoice(msg) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
@@ -108,7 +108,7 @@ func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv
 	}
 	// A request without a harness has the empty harness in its fingerprint, which no earlier
 	// request could have, because the earlier contract refused an empty harness.
-	fields := []string{msg.RepositoryId, msg.ClientId, msg.GetHarness(), msg.GetModelId(), msg.GetEffortId(), permission}
+	fields := []string{msg.RepositoryId, msg.RunnerId, msg.GetHarness(), msg.GetModelId(), msg.GetEffortId(), permission}
 	// A request without a name or a parent folder keeps the fingerprint of the earlier contract.
 	if msg.Name != nil {
 		fields = append(fields, "name="+msg.GetName())
@@ -155,7 +155,7 @@ func validSetupAgentChoice(msg *webv1.SetUpRepositoryRequest) bool {
 
 func (s *Service) startSetup(ctx context.Context, tx *store.Tx, msg *webv1.SetUpRepositoryRequest) ([]byte, error) {
 	// The machine lock comes before the repository lock, as in machine removal and in the clone's report.
-	machine, err := s.registry.Lock(ctx, tx, msg.ClientId)
+	machine, err := s.registry.Lock(ctx, tx, msg.RunnerId)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ SELECT r.tracked, r.clone_link,
        EXISTS (SELECT FROM projects p WHERE p.repository_id = r.id AND p.kind = 'repository' AND NOT p.archived),
        (SELECT s.state FROM repository_setups s WHERE s.repository_id = r.id)
 FROM repositories r WHERE r.id = $1 AND NOT r.removed
-FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &onMachine, &hasAgent, &setupState)
+FOR UPDATE OF r`, msg.RepositoryId, msg.RunnerId).Scan(&tracked, &cloneLink, &onMachine, &hasAgent, &setupState)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, errTrackRepositoryMissing
@@ -340,7 +340,7 @@ func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryI
 		return false, err
 	}
 	request := &webv1.CreateProjectRequest{
-		ClientId: machineID, RepositoryId: repositoryID, Goal: setupMessage, Harness: choice.harness,
+		RunnerId: machineID, RepositoryId: repositoryID, Goal: setupMessage, Harness: choice.harness,
 		ModelId: choice.modelID, EffortId: choice.effortID, PermissionLevel: &choice.permission,
 		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 	}

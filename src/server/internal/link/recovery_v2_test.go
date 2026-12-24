@@ -47,7 +47,7 @@ func recoveryHeartbeat(t *testing.T, peer *openClientStream) {
 }
 
 type recoveryMachinesClient struct {
-	client lgtmv1connect.ClientServiceClient
+	client lgtmv1connect.RunnerServiceClient
 	server *httptest.Server
 	cookie string
 }
@@ -74,19 +74,19 @@ func newRecoveryMachinesClient(t *testing.T, f *handshakeFixture) recoveryMachin
 	server := httptest.NewServer(api.NewHandler(api.Options{Origins: origins, Sessions: sessions, Clients: service}))
 	t.Cleanup(server.Close)
 	return recoveryMachinesClient{
-		client: lgtmv1connect.NewClientServiceClient(server.Client(), server.URL),
+		client: lgtmv1connect.NewRunnerServiceClient(server.Client(), server.URL),
 		server: server,
 		cookie: (&http.Cookie{Name: auth.CookieName, Value: token}).String(),
 	}
 }
 
-func (w recoveryMachinesClient) watch(t *testing.T) *connect.ServerStreamForClient[webv1.WatchClientsResponse] {
+func (w recoveryMachinesClient) watch(t *testing.T) *connect.ServerStreamForClient[webv1.WatchRunnersResponse] {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), storetest.ObservationTimeout)
 	t.Cleanup(cancel)
-	req := connect.NewRequest(&webv1.WatchClientsRequest{})
+	req := connect.NewRequest(&webv1.WatchRunnersRequest{})
 	req.Header().Set("Cookie", w.cookie)
-	watch, err := w.client.WatchClients(ctx, req)
+	watch, err := w.client.WatchRunners(ctx, req)
 	if err != nil {
 		t.Fatalf("The authenticated Machines watch failed with code %v.", connect.CodeOf(err))
 	}
@@ -94,24 +94,24 @@ func (w recoveryMachinesClient) watch(t *testing.T) *connect.ServerStreamForClie
 	return watch
 }
 
-func closeRecoveryWatch(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchClientsResponse]) {
+func closeRecoveryWatch(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchRunnersResponse]) {
 	t.Helper()
 	if err := watch.Close(); err != nil {
 		t.Fatal("The fixture could not close the authenticated Machines watch.")
 	}
 }
 
-func recoverySnapshot(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchClientsResponse], id string) *webv1.Client {
+func recoverySnapshot(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchRunnersResponse], id string) *webv1.Runner {
 	t.Helper()
 	if !watch.Receive() {
 		t.Fatalf("The Machines watch did not publish a snapshot. The code was %v.", connect.CodeOf(watch.Err()))
 	}
-	return recoverySnapshotClient(t, watch.Msg(), id)
+	return recoverySnapshotRunner(t, watch.Msg(), id)
 }
 
-func recoverySnapshotClient(t *testing.T, snapshot *webv1.WatchClientsResponse, id string) *webv1.Client {
+func recoverySnapshotRunner(t *testing.T, snapshot *webv1.WatchRunnersResponse, id string) *webv1.Runner {
 	t.Helper()
-	for _, row := range snapshot.GetAll().GetClients() {
+	for _, row := range snapshot.GetAll().GetRunners() {
 		if row.GetId() == id {
 			return row
 		}
@@ -268,7 +268,7 @@ func TestAdmissionHistoryCommitReplyLost(t *testing.T) {
 	}
 }
 
-func TestResetWaitsForFirstClientFrame(t *testing.T) {
+func TestResetWaitsForFirstRunnerFrame(t *testing.T) {
 	t.Parallel()
 	logger, logs := historyLogger()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{logger: logger})
@@ -295,12 +295,12 @@ func TestResetWaitsForFirstClientFrame(t *testing.T) {
 		},
 	})
 	run := fixtureStreamID(t)
-	// Withhold the Welcome from the scripted client by leaving it unread while the wrapped
-	// transport observes the writer's next turn. The client deliberately sends no frame.
+	// Withhold the Welcome from the scripted runner by leaving it unread while the wrapped
+	// transport observes the writer's next turn. The runner deliberately sends no frame.
 	lost := submitHistoryAdmission(t, f, wire, m.ID, key, run, 1, 0, 0, nil)
 	flush := watchCommandFlush(t, probe)
 	standing.requireFrame(t, flush.frame, 1)
-	if err := storetest.Receive(t, "SetState reaching the transport without a client frame", flush.done); err != nil {
+	if err := storetest.Receive(t, "SetState reaching the transport without a runner frame", flush.done); err != nil {
 		t.Fatal("The standing notice could not pass the reset gate.")
 	}
 	if historyLogCount(logs, "link_stream_opened", m.ID) != 2 {
@@ -314,7 +314,7 @@ func TestResetWaitsForFirstClientFrame(t *testing.T) {
 	storetest.Receive(t, "the lost-Welcome stream ending", probe.closed)
 	select {
 	case <-probe.flushing:
-		t.Error("The discarded stream sent another command frame without a client frame.")
+		t.Error("The discarded stream sent another command frame without a runner frame.")
 	default:
 	}
 	requireHandoff(t, f.presenceFixture, queued.id, false, false)

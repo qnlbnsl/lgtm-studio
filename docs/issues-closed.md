@@ -27070,3 +27070,230 @@ The harness then stayed signed out until the next scan.
 A requested scan is now answered by a description that was queued after the request.
 A passive scan still reuses a running description, and every scan still reuses a running installation.
 `TestRequestedScanDoesNotReuseAnEarlierDescription` protects this rule.
+
+## 2525. Built-in add-ons can still declare that they run on the server
+
+State: closed on 2026-12-23.
+On 2026-12-20, the owner decided that no add-on executes on the Studio server.
+The rule applies in all four [deployment modes](modes.md).
+
+The [manifest schema](../src/contracts/schemas/addon.schema.json) allows server execution.
+The [voice declarations](../src/server/internal/addons/voice.go) and the [control endpoint](../src/server/internal/addons/callers.go) use it.
+The earlier [add-on design](specs/2026-12-14-addon-interface.md) also allows this for bundled add-ons.
+
+Move [voice calls into the window](specs/2026-12-20-voice-in-the-window.md).
+Keep the authorized Model Context Protocol endpoint as a Studio service with its own switch.
+When those callers move, remove the server execution option from the contract and check that a manifest requesting it is refused.
+
+Closing note of 2026-12-23. A voice call connects the window to the provider, and the server exchanges only the offer and its answer.
+The control endpoint is a service of the server, so its manifest names no place to run.
+The manifest schema has no server option any more, and a manifest that asks for it is refused.
+Grok Voice left the catalog, because its connection still needs the server to carry the audio.
+
+## 2547. Every Git add-on from a real repository was refused
+
+Found on 2026-12-23 by loading a public GitHub repository. State: closed on 2026-12-23.
+GitHub and GitLab start each archive with a header that names the commit and holds no file.
+The archive reader refused that header, so adding an add-on from a Git link could not work.
+The tests built their archives without the header, so they passed.
+The reader now takes the exact commit from the header, and the test archives contain it.
+
+## 2551. An agent that was stopped while its computer was away could end as errored
+
+Found on 2026-12-23 by a full Go run, in `TestSprintFiveTermination/StopOffline`. State: closed on 2026-12-23.
+The owner stops an agent while its computer has no connection, and the runner carries out the stop when it returns.
+The runner's list of agents could reach the server after the process had ended and before the report of that end.
+The server then ended the agent with "process not reported", although the owner had stopped it.
+Now the server waits for the report of the end while the same run of the runner still lists the start and a stop of it waits.
+The check is `TestAgentStartsWaitForTheEndOfAStop` in `src/server/internal/agents/inventory_test.go`.
+
+## 2552. A runner that stopped during the start of an agent could end that agent
+
+Found on 2026-12-23 by a full Go run, in `TestKeeperClientStopWhileAReportWaits/AfterKeeperSpawn`. State: closed on 2026-12-23.
+A runner that stops leaves each agent to its keeper process, also during a start (issue 1871).
+The context of the start command could end a moment before the context of the runner.
+In that moment the start took the stop for a failure, and told the keeper to end the agent.
+Now the start checks both contexts.
+The check ends the context of the command first in every run.
+
+## 2553. A Codex agent in Studio's sandbox could not run a command
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: the runner named the agent's folder of attached files as an additional directory of the Codex session.
+Codex treats an additional directory as one to write, and its own sandbox tried to make a `.git` folder in it.
+The runner's sandbox shows that folder read-only, so every command failed with "Read-only file system".
+This affected the permission level Automatic review on Linux. File changes and Studio's own tools still worked.
+What changed: a Codex session no longer names that folder. Codex can read it without that.
+A check with the real Codex and a scripted model read an attached file at all four permission levels.
+Limit: a Codex session that was created with the folder keeps the fault when it is resumed. Such an agent needs a new session.
+
+## 2554. The refusal of a reviewer named the wrong reason
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a lead started a reviewer to look at a fault before any work was submitted, once without a task and once on a task for a builder.
+Studio refused both, which is correct. It answered that the model assignment was stale, and then that the complexity must be low, medium or high.
+The lead could not correct its call and stopped.
+Later the lead started a test writer on a tests task that no build task named yet.
+Studio answered that the machine did not offer the model. The lead asked the owner for a grant that would not have helped.
+What changed: each case has its own sentence, which names the role to use.
+
+## 2558. Resuming a stopped agent could start a new conversation without saying so
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: the owner resumed a lead after a restart of Studio. The model, the account and the machine were the same.
+Studio compared the inventory of all machines as well, and that changes with every new usage number.
+It therefore started a new conversation from the first goal, and the lead had forgotten its own work.
+What changed: the same machine, account, credential, model and run mode keep the conversation. A new login still starts a new one.
+A test resumes with a changed inventory, and it fails without the repair.
+
+## 2559. A lead could not add a task to a sprint that it had not just planned
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: `add_tasks` needs the identifier of the sprint, and only the answer of `plan_sprint` held it.
+A lead in a new conversation could read the tasks and the number of their sprint, but not that identifier.
+What changed: each task that `list_tasks` and `read_task` show names the identifier of its sprint.
+Limit: a sprint without tasks is not in that list. A lead that loses the answer of `plan_sprint` before the first task still cannot find it.
+
+## 2560. A worker that handed its task back could not take it again
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a test writer handed its task back with the test written and not committed.
+The lead assigned the same task to the same idle worker, and Studio refused with "The worker's assignment could not be verified".
+Studio looked for a claim of that worker on the task, and handing it back had removed the claim.
+The refusal also told the lead not to replace the worker, so the lead stopped.
+What changed: taking a task that was handed back is a new assignment, with every check of a new one.
+
+## 2561. The instructions of a worker told it to commit and also forbade the request that a commit needs
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a Codex worker's own sandbox shows the Git data of a worktree read-only, so `git commit` needs an approval.
+The instructions said to commit in the worker's own worktree, and also never to ask for a run outside the sandbox.
+The worker did not ask, and handed its work back without a commit.
+What changed: the builder and the test writer may request a one-time approval for a single `git add` or `git commit` in their own worktree, when file permissions of the sandbox block it.
+A check never qualifies. They may not request a standing rule or a combined command, and they hand the task back when the approval is denied.
+A sprint keeps the instructions that it started with, so only a sprint planned after this change receives the new text.
+
+## 2563. No runner received the number of test workers that the server had planned
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: a browser suite ran two files side by side, although the server had planned nineteen.
+The server copies each test command field by field before it saves it, and the copy left out `max_parallel`.
+Since 2026-12-19 every runner therefore used its own number: two for a browser or command suite, and every test slot for a Go suite.
+The limit by free memory had no effect on any suite.
+What changed: the copy keeps the number, and a test fails when the copy of a list, a part or a stop loses any field.
+
+## 2564. A test could not start while another test deleted its temporary files
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: 17 of 176 browser files failed with "openat tmp/...: no such file or directory", and none of their tests ran.
+Before each start the runner looks for environment files in the folder of the job, so that the sandbox can hide them.
+The tests of a job share a temporary folder, and the search stopped with an error when a folder was deleted during it.
+It was rare with two files side by side and common with nineteen.
+What changed: the search skips a folder inside the job that no longer exists.
+A private file that vanishes after the search has seen its name still refuses the start, as do a missing job folder and every other error.
+Issue 2373 stays open for private files that appear after the search.
+
+## 2540. Nine browser tests failed, and two of them showed a real fault
+
+Found on 2026-12-23 by a full browser run before and after the move of the website. State: closed.
+The same tests failed with the same messages on the commit before the split of the client and the runner.
+The tests in `settings` and `mock-lines` were right.
+Since 2026-12-19 the Architecture page imported `preact/compat`, which makes every text field report a finished edit at each key.
+Typing 16 as the agent limit of a machine could therefore first save 1, and a wrong workspace folder showed no reason.
+The page now takes `createPortal` from `preact`, as the rules of the website ask.
+The other seven tests described behaviour that was changed on purpose later, and they now describe the current screens.
+The Goal field shows its own name, and an open tool call shows its whole title above the output.
+A recommendation is one of the marked choices, and an offline lead shows the lost connection before the stop.
+An ended worker is listed under Archived workers and not in its team.
+The old address of a project's Chat is no longer tested, because nothing with that address was released.
+
+## 2567. A worker that failed to start blocked every later review of its task
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+A second test writer could not start, because its branch was still in use.
+A third writer finished the task, and Studio then refused every reviewer.
+The message said that Studio could not verify the author assignments.
+The review checks that each author of a task ran on a known model, and the writer that never ran could not pass that check.
+What changed: the assignment of a start is cancelled when the runner refuses to make its worktree.
+The runner reports that reason only before it launches a process, so the worker cannot have written anything.
+Every other failure keeps the assignment and still blocks the review, because an attempt can also end after a write.
+A blocked author still waits for a verified replacement, and a cancelled worker is not one.
+
+## 2568. A lead could not answer a worker that had reported a blocker
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+A blocked task stays with its worker until the lead decides.
+Studio delivered a message from the lead only while the task was claimed, so it refused the lead's answer as a stale binding.
+The same check would also have refused the worker when it finished the blocked task.
+What changed: a message and a finish also reach the exact holder of a blocked task.
+A new start still needs a claimed task.
+
+## 2569. A review could not pass when it named the commit that it had reviewed
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+A reviewer passed a tests task and named the reviewed commit in its finish.
+Studio treated that commit as the reviewer's own work and asked for a passing test run.
+The tests of a tests task fail on purpose until the build is done, so no such run could exist.
+What changed: a review that changed no file and names exactly the commit of its subject needs no run of its own.
+The runner must also confirm that this commit was the clean head of the reviewer's checkout.
+That confirmation is also required when the workflow has tests turned off, where nothing checked it before.
+A review with another commit or with changed files still needs one.
+
+## 2550. A browser test sometimes cannot reach its own test server
+
+Found on 2026-12-23 in full browser runs with many workers. Closed on 2026-12-23.
+The page showed "No LGTM Studio server answers", although the test server was listening.
+The browser had refused the certificate that the test server signs itself.
+The shared file `workflow-server.ts` set the option that accepts it with a call that reaches only the first spec of a worker.
+The shared function `studioTest` had no such option, and got it only by loading `workflow-server.ts` through `workspace.ts`.
+A second spec in the same worker therefore failed in its first test, and passed in the next worker.
+Both shared files now carry the setting in the test itself.
+Two workflow specs in one worker failed before the repair and pass after it.
+
+## 2574. Project settings can drop a choice that is made as the page appears
+
+Found on 2026-12-23 in full browser runs. Closed on 2026-12-23.
+The page cleared an unsaved subscription, model, effort or permission choice shortly after it was first drawn.
+A choice made within that moment went back to the stored value.
+The page now clears an old choice before it is drawn.
+A test chooses a subscription at the moment the list appears. It failed before the repair at both window sizes.
+Where: `RealProjectSettings` in `src/client/ui/src/screens/service.tsx`.
+
+## 2575. The last letter of an answer could become a star after a new connection token
+
+Found on 2026-12-23 by `TestSprintFiveOutput/AppliedAckLost` in a full Go run. Closed on 2026-12-23.
+An answer that ended in "it" arrived as "i*". All its bytes were sent, stored and shown.
+A runner that connects again gets a new connection token.
+A piece of text that its keeper screened without that token gets a second check for a token that is cut across two pieces.
+That check hid every end that could begin the token, also a single letter that only happened to match.
+It also judged each piece alone, so a secret in three pieces kept the text of its middle piece.
+A first repair kept ends of three bytes, which left more of a secret readable, and it was withdrawn on the same day.
+The runner now judges the pieces of one text together, across a full item and across a new list of secrets.
+A piece whose end could begin a secret that its keeper lacked waits until the text goes on or ends.
+An end that turns out to be ordinary text then leaves unchanged, and a whole secret leaves as a mark of the same length.
+A waiting report is not confirmed to the keeper, so the next runner gets it again.
+A runner can stop after it took some pieces of a secret, and the next runner knows neither that text nor every old secret.
+The keeper knows both, so it masks what the next runner cannot find.
+A runner takes no masked piece before the keeper confirmed that it added the secret, with the new frame `SecretsHeld`.
+When the connection ends before that, only the text before the secret is taken, so the end of such an answer can be missing.
+The text and the secrets for this stay in the memory of the keeper.
+A long text goes on in a new item, also when the next character does not fit in the last bytes of the old one.
+At most 64 reports wait. An end that cannot wait longer is masked, for example before a request or when the keeper is lost.
+At the confirmed end of a text, at most three bytes that could begin a secret stay, because nothing follows them.
+Bytes that left before the filter knew a secret cannot be taken back.
+A keeper now also gets a new secret at once instead of within five seconds.
+The checks are `TestKeeperOpenEnds`, `TestKeeperEveryCutHidesANewSecret`, `TestKeeperSecretLearnedInsideAText`,
+`TestKeeperResendHidesTheRestOfASecret`, `TestKeeperConfirmsASecretBeforeItMasks`,
+`TestKeeperLostBeforeItConfirms`, `TestKeeperReadsAnEarlierRunnerLate` and `TestKeeperConfirmsOnlyAnAppliedSecret`.
+Where: `keeper_pieces.go` and `keeper_resend.go` in `src/runner/internal/agents`, which came from issue 1876.
+
+## 2543. The menu that switches the lead scrolls out of view in a wide window
+
+Found on 2026-12-23 by `chosen-lead.spec.ts` once it ran on a full set of views. Closed on 2026-12-23.
+The conversation button at the left end of a project's row of views stays in place while the views scroll.
+The small menu beside it, which chooses the lead, scrolled away with the views at widths above 1100 pixels.
+At 390 pixels the menu also covered eight pixels of the button.
+The menu now stays beside the button at every width, and its place follows the padding of the row and the width of the button.
+Agents of a separate Studio wrote this repair and its tests, and another agent of that Studio reviewed it.
+The checks are `project-view-row.spec.ts` and `chosen-lead.spec.ts`.
+Where: `TalkPick` in `src/client/ui/src/screens/mission.tsx`.

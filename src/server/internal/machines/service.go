@@ -14,7 +14,7 @@ import (
 
 // Service handles the Machines page's calls.
 type Service struct {
-	lgtmv1connect.UnimplementedClientServiceHandler
+	lgtmv1connect.UnimplementedRunnerServiceHandler
 	store           *store.Store
 	sessions        *auth.Sessions
 	registry        *Registry
@@ -23,7 +23,7 @@ type Service struct {
 	link            Link
 	commands        CommandQueue
 	watchShutdown   context.Context
-	access          *ClientAccess
+	access          *RunnerAccess
 	installerDigest string
 	localAccounts   func(context.Context, *store.Tx, Machine) error
 }
@@ -70,7 +70,7 @@ func (s *Service) loadPresence(ctx context.Context, q Querier, ids []string) (ma
 	return s.link.Presence(ctx, q, ids)
 }
 
-func (s *Service) projectOne(ctx context.Context, q Querier, machine Machine) (*lgtmv1.Client, error) {
+func (s *Service) projectOne(ctx context.Context, q Querier, machine Machine) (*lgtmv1.Runner, error) {
 	rows, err := s.loadPresence(ctx, q, []string{machine.ID})
 	if err != nil {
 		return nil, err
@@ -79,15 +79,15 @@ func (s *Service) projectOne(ctx context.Context, q Querier, machine Machine) (*
 	return withRoles(machine, ProjectWithPresence(machine, &presence)), nil
 }
 
-// SetClientAgentLimit sets the owner's agent limit of a machine, 1 to 8,192, or clears it with 0. An
+// SetRunnerAgentLimit sets the owner's agent limit of a machine, 1 to 8,192, or clears it with 0. An
 // approved machine receives its new standing with the limit. Stage 2, part 9, sprint B.
-func (s *Service) SetClientAgentLimit(ctx context.Context, req *connect.Request[lgtmv1.SetClientAgentLimitRequest]) (*connect.Response[lgtmv1.SetClientAgentLimitResponse], error) {
+func (s *Service) SetRunnerAgentLimit(ctx context.Context, req *connect.Request[lgtmv1.SetRunnerAgentLimitRequest]) (*connect.Response[lgtmv1.SetRunnerAgentLimitResponse], error) {
 	msg := req.Msg
 	if limit := msg.GetLimit(); limit > maxOwnerAgentLimit {
 		return nil, connect.NewError(connect.CodeInvalidArgument, ErrInvalidAgentLimit)
 	}
 	id := msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceSetClientAgentLimitProcedure, id,
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceSetRunnerAgentLimitProcedure, id,
 		strconv.FormatUint(uint64(msg.GetLimit()), 10))
 	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, id)
@@ -110,5 +110,5 @@ func (s *Service) SetClientAgentLimit(ctx context.Context, req *connect.Request[
 		}
 		return nil, err
 	}
-	return connect.NewResponse(&lgtmv1.SetClientAgentLimitResponse{}), nil
+	return connect.NewResponse(&lgtmv1.SetRunnerAgentLimitResponse{}), nil
 }

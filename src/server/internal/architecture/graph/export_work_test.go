@@ -18,7 +18,7 @@ var (
 	secretCommit = strings.Repeat("5d", 20)
 	queueTask    = Work{
 		TaskID: "task-queue-7f3e", Label: "41.7", Title: "Show the order queue",
-		Asked: "The page shows the queue of open orders.", Done: "The orders client reads the queue.", Commits: []string{queueCommit},
+		Asked: "The page shows the queue of open orders.", Done: "The orders runner reads the queue.", Commits: []string{queueCommit},
 	}
 	secretTask = Work{
 		TaskID: "task-secret-9a1c", Label: "41.8", Title: "Rotate the shop keys",
@@ -29,7 +29,7 @@ var (
 // The notes that the agent wrote for the two cards of the queue task, one of its own for each.
 var (
 	storeNote  = "Now keeps the open orders in arrival order, so that the page can show them as a queue."
-	clientNote = "Asks the server for the open orders in their order, which the queue on the page needed."
+	runnerNote = "Asks the server for the open orders in their order, which the queue on the page needed."
 )
 
 // workGraph builds the shop after a scan that follows the one before it, with the recent work of
@@ -39,7 +39,7 @@ func workGraph(t *testing.T, tasks ...Work) *Graph {
 	t.Helper()
 	return workGraphWithNotes(t, []ChangeNote{
 		{Item: "f:server/orders/store.go", TaskID: queueTask.TaskID, Note: storeNote},
-		{Item: "f:web/src/api/client.ts", TaskID: queueTask.TaskID, Note: clientNote},
+		{Item: "f:web/src/api/client.ts", TaskID: queueTask.TaskID, Note: runnerNote},
 	}, tasks...)
 }
 
@@ -159,7 +159,7 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 		}
 	}
 	// Each card carries its own change note, the distinct note that the agent wrote for it.
-	for id, want := range map[string]string{"f:server/orders/store.go": storeNote, "f:web/src/api/client.ts": clientNote} {
+	for id, want := range map[string]string{"f:server/orders/store.go": storeNote, "f:web/src/api/client.ts": runnerNote} {
 		if notes[id] != 1 || texts[id] != want || g.card(g.byID[id]).GetChangeNote() != want {
 			t.Errorf("the card %s carries task %d with the note %q, want 1 and %q", id, notes[id], texts[id], want)
 		}
@@ -202,7 +202,7 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 		}
 		tasks[c.Path], changeNotes[c.Path] = c.TaskID, c.Note
 	}
-	if changeNotes["server/orders/store.go"] != storeNote || changeNotes["web/src/api/client.ts"] != clientNote || changeNotes["docs/README.md"] != "" {
+	if changeNotes["server/orders/store.go"] != storeNote || changeNotes["web/src/api/client.ts"] != runnerNote || changeNotes["docs/README.md"] != "" {
 		t.Errorf("the notes of the changes in the JSON export = %v", changeNotes)
 	}
 	if tasks["server/orders/store.go"] != queueTask.TaskID || tasks["web/src/api/client.ts"] != queueTask.TaskID || tasks["docs/README.md"] != "" {
@@ -212,7 +212,7 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 		if it.ID == "f:server/orders/store.go" && (it.ChangeNote != storeNote || it.ChangeTaskID != queueTask.TaskID) {
 			t.Errorf("the item of the store has the change note %q of %q", it.ChangeNote, it.ChangeTaskID)
 		}
-		if it.ID == "f:web/src/api/client.ts" && (it.ChangeNote != clientNote || it.ChangeTaskID != queueTask.TaskID) {
+		if it.ID == "f:web/src/api/client.ts" && (it.ChangeNote != runnerNote || it.ChangeTaskID != queueTask.TaskID) {
 			t.Errorf("the item of the store has the change note %q of %q", it.ChangeNote, it.ChangeTaskID)
 		}
 		if it.ID == "f:docs/README.md" && (it.ChangeNote != "" || it.ChangeTaskID != "") {
@@ -231,7 +231,7 @@ func TestExportsWithoutRecentWorkNameNoTask(t *testing.T) {
 		words = append(words, w.TaskID, `"`+w.Label+`"`, w.Title, w.Asked, w.Done)
 		words = append(words, w.Commits...)
 	}
-	words = append(words, storeNote, clientNote)
+	words = append(words, storeNote, runnerNote)
 	for name, contents := range map[string]*lgtmv1.ArchitectureExportContents{
 		"no contents":             nil,
 		"every part but the work": {Flows: true, Notes: true, Health: true},
@@ -263,7 +263,7 @@ func TestExportsWithoutRecentWorkNameNoTask(t *testing.T) {
 	}
 	// With the recent work, the words of the queue task are there, so the search above can find
 	// them. The secret task changed only a private file, so it stays out of both formats even then.
-	shown := []string{queueTask.TaskID, `"` + queueTask.Label + `"`, queueTask.Title, queueTask.Asked, queueTask.Done, storeNote, clientNote}
+	shown := []string{queueTask.TaskID, `"` + queueTask.Label + `"`, queueTask.Title, queueTask.Asked, queueTask.Done, storeNote, runnerNote}
 	shown = append(shown, queueTask.Commits...)
 	hidden := []string{secretTask.TaskID, `"` + secretTask.Label + `"`, secretTask.Title, secretTask.Asked, secretTask.Done}
 	hidden = append(hidden, secretTask.Commits...)
@@ -292,7 +292,7 @@ func TestExportsWithoutRecentWorkNameNoTask(t *testing.T) {
 func TestATaskSentenceThatNamesAPathOrCodeStaysOutOfAnExport(t *testing.T) {
 	t.Parallel()
 	kept := []string{
-		"The orders client reads the queue.",
+		"The orders runner reads the queue.",
 		"Rename `orderStore` to `orders`.",
 		"Show the cart and/or the queue on the TCP/IP page.",
 		"Return the page when the queue is empty.",

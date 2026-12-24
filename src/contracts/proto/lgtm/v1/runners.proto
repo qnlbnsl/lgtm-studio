@@ -1,0 +1,459 @@
+// The runners of a server.
+//
+// A runner is a machine that runs the program lgtm-runner. It joins a server with a token, and the
+// server then starts agents on it. The website calls a runner a machine.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// RunnerService lists the runners of a server and lets the owner add and remove them.
+// Every call needs a session.
+service RunnerService {
+  // WatchRunners sends every runner once, and then each change as it happens.
+  // Entries come from person-requested scans and restarts that ended as history_restored.
+  // The server derives entries from its command records. Each entry carries the command
+  // identifier, its kind and the server's recorded failure time.
+  // WatchRunners publishes the list when an entry arrives and when it expires ten minutes
+  // after the failure. Among command stores, only a command of the same kind stored for that
+  // machine after the failure hides the entry. The server publishes that change.
+  // Machine write order decides equal recorded times.
+  // A same-kind command already queued when the failure happened leaves the entry visible.
+  // Storing a command of a different kind after the failure leaves the entry visible.
+  // Removing the machine clears its entries through the existing removed_id arm.
+  rpc WatchRunners(WatchRunnersRequest) returns (stream WatchRunnersResponse);
+  // GetRunnerEnrollment lists the addresses that the owner can confirm before issuing a token.
+  rpc GetRunnerEnrollment(GetRunnerEnrollmentRequest) returns (GetRunnerEnrollmentResponse);
+  // SetRunnerAccess opens or closes the local server's separate listener for runners.
+  rpc SetRunnerAccess(SetRunnerAccessRequest) returns (SetRunnerAccessResponse);
+  // CreateRunnerToken makes a token that one new runner uses once to join this server.
+  // The server's own command `lgtm-server join-token` makes the same kind of token.
+  // A call that carries `Lgtm-Request-Key` is refused with `invalid_argument` before any token is
+  // made. Every other call makes a new token, and a token whose reply was lost ends at expires_at.
+  rpc CreateRunnerToken(CreateRunnerTokenRequest) returns (CreateRunnerTokenResponse);
+  // RevokeRunnerToken ends a token. A runner that used the token and still waits for approval is
+  // removed with it. A runner that was approved keeps working.
+  rpc RevokeRunnerToken(RevokeRunnerTokenRequest) returns (RevokeRunnerTokenResponse);
+  // RequestRunnerInvitation asks to add the computer that the owner's desktop runs on. A computer has
+  // one open request at a time, and a repeated call returns it. A canceled request stays canceled:
+  // the call returns it, and only a call with `again` makes a new one. A computer that is a machine
+  // of this server already gets that machine's id and no request.
+  // A local server answers `failed_precondition`, because it accepts runners at an address that the
+  // owner confirms.
+  rpc RequestRunnerInvitation(RequestRunnerInvitationRequest) returns (RequestRunnerInvitationResponse);
+  // ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+  // computer that is a machine has none, because a join with any token ends its open request. A
+  // change of a request makes WatchRunners send its whole list again, so a page reads this then.
+  rpc ListRunnerInvitations(ListRunnerInvitationsRequest) returns (ListRunnerInvitationsResponse);
+  // ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
+  // approved under the name and with the roles of this call. A second call ends the earlier token.
+  // The token works only on the computer of the request. A computer that is a machine by now is
+  // refused with `failed_precondition`. A computer without an identity joins with a token of
+  // CreateRunnerToken.
+  // The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
+  // `invalid_argument`.
+  rpc ApproveRunnerInvitation(ApproveRunnerInvitationRequest) returns (ApproveRunnerInvitationResponse);
+  // CancelRunnerInvitation ends an open request and its token. The canceled request stays in the
+  // list. A request whose runner has joined is refused with `failed_precondition`.
+  rpc CancelRunnerInvitation(CancelRunnerInvitationRequest) returns (CancelRunnerInvitationResponse);
+  // ApproveRunner lets a runner that joined with a token start work, under the name the owner gives it.
+  rpc ApproveRunner(ApproveRunnerRequest) returns (ApproveRunnerResponse);
+  // RenameRunner gives a runner another name.
+  rpc RenameRunner(RenameRunnerRequest) returns (RenameRunnerResponse);
+  // ScanRunnerHarnesses asks an online runner to look for harnesses again. The result arrives on WatchRunners.
+  rpc ScanRunnerHarnesses(ScanRunnerHarnessesRequest) returns (ScanRunnerHarnessesResponse);
+  // RecheckLocalAccounts verifies the local desktop runner's saved accounts.
+  // This operation is unavailable on dedicated servers.
+  rpc RecheckLocalAccounts(RecheckLocalAccountsRequest) returns (RecheckLocalAccountsResponse);
+  // ReconnectRunner restarts a runner that is connected. A runner that is not connected is refused
+  // with `failed_precondition`, because the server never dials a machine.
+  rpc ReconnectRunner(ReconnectRunnerRequest) returns (ReconnectRunnerResponse);
+  // RemoveRunner disconnects a runner and forgets it. It removes a runner that waits for approval in the same way.
+  rpc RemoveRunner(RemoveRunnerRequest) returns (RemoveRunnerResponse);
+  // SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
+  // requires Lgtm-Request-Key. Stage 2, part 9.
+  rpc SetRunnerAgentLimit(SetRunnerAgentLimitRequest) returns (SetRunnerAgentLimitResponse);
+  // SetRunnerRoles sets whether a runner runs agents, tests or both, and its test slots. Neither
+  // role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+  rpc SetRunnerRoles(SetRunnerRolesRequest) returns (SetRunnerRolesResponse);
+}
+
+message Runner {
+  string id = 1;
+  // The name the owner gave it. A runner that waits for approval has the name of its host here.
+  string name = 2;
+  RunnerState state = 3;
+  // True for the runner on the machine that runs the server. The server sets it when the runner
+  // joined with a token from its own command on that machine, and never from what a runner says.
+  bool hosts_server = 4;
+  // The network address that the runner's connection came from, such as "192.168.1.24", for
+  // showing only. Empty when the server cannot tell. The server never dials it.
+  string address = 5;
+  // The folder that holds its repositories, such as "~/projects".
+  string workspace = 6;
+  // Its operating system, such as "Linux".
+  string os = 7;
+  // The version of the runner program.
+  string version = 8;
+  // How many agents it may run at once.
+  uint32 agent_limit = 9;
+  uint32 cores = 10;
+  uint32 memory_gigabytes = 11;
+  // Load in percent. Both are absent while the runner is not online.
+  optional uint32 cpu_percent = 12;
+  optional uint32 memory_percent = 13;
+  // When the server last heard from it.
+  google.protobuf.Timestamp last_seen = 14;
+  // When its current connection began. Absent while it is offline.
+  google.protobuf.Timestamp connected_at = 15;
+  // False until the runner has looked for harnesses. The list below means nothing before that.
+  bool harnesses_scanned = 16;
+  repeated InstalledHarness harnesses = 17;
+  // The token it joined with. Set only while it waits for approval.
+  string token_id = 18;
+  reserved 19;
+  reserved "event_history_needs_recovery";
+
+  // Entries come from person-requested scans and restarts that ended as history_restored.
+  // The server derives entries from its command records. Each entry carries the command
+  // identifier, its kind and the server's recorded failure time.
+  // WatchRunners publishes the list when an entry arrives and when it expires ten minutes
+  // after the failure. Among command stores, only a command of the same kind stored for that
+  // machine after the failure hides the entry. The server publishes that change.
+  // Machine write order decides equal recorded times.
+  // A same-kind command already queued when the failure happened leaves the entry visible.
+  // Storing a command of a different kind after the failure leaves the entry visible.
+  // Removing the machine clears its entries through the existing removed_id arm.
+  repeated FailedRunnerRequest failed_requests = 20;
+  // True when the owner set agent_limit, false when the runner reported it. Stage 2, part 9.
+  bool agent_limit_by_owner = 21;
+  // True when the runner runs agents. Stage 2, part 11.
+  bool runs_agents = 22;
+  // True when the runner runs tests. Stage 2, part 11.
+  bool runs_tests = 23;
+  // The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
+  uint32 test_slots = 24;
+  // The processor architecture, such as amd64 or arm64. Absent when unknown. Stage 2, part 11.
+  optional string arch = 25;
+  // The test tools that the runner found. Stage 2, part 11.
+  repeated InstalledHarness test_tools = 26;
+  // Whether the runner can cap the memory of a run. Absent before the runner reported its tools.
+  // Stage 2, part 11.
+  optional bool test_memory_cap = 27;
+  // The result of the probe of the runner's sandbox. Absent until the runner reported a probe.
+  // Stage 2, part 12.
+  optional RunnerIsolation isolation = 28;
+}
+
+// RunnerIsolation is the result of the probe of a runner's sandbox. Stage 2, part 12.
+message RunnerIsolation {
+  // The sandbox of the runner.
+  RunnerIsolationKind kind = 1;
+  // Whether the sandbox works.
+  RunnerIsolationState state = 2;
+  // The version of bubblewrap. Absent for Seatbelt.
+  optional string version = 3;
+  // Each harness whose own sandbox started inside LGTM Studio's.
+  repeated string nested_harnesses = 4;
+  // The time of the event that carried the probe.
+  google.protobuf.Timestamp probed_at = 5;
+  // The limits of memory and processor of each agent. Absent without limits.
+  optional RunnerIsolationLimits limits = 6;
+  // Whether the private network of each agent works.
+  RunnerIsolationState private_network = 7;
+  // Whether the runner can run Codex under Seatbelt at restricted permission levels
+  // without nesting a second sandbox. Only a working Seatbelt probe may report true.
+  bool codex_external_sandbox = 8;
+}
+
+// RunnerIsolationLimits are the limits that the sandbox sets for each agent. Stage 2, part 12.
+message RunnerIsolationLimits {
+  // The hard limit of memory in bytes.
+  uint64 memory_max = 1;
+  // The limit of memory in bytes above which the machine slows the agent down.
+  uint64 memory_high = 2;
+  // The share of one processor in percent.
+  uint32 cpu_quota_percent = 3;
+}
+
+// RunnerIsolationKind is the sandbox of a runner. Stage 2, part 12.
+enum RunnerIsolationKind {
+  RUNNER_ISOLATION_KIND_UNSPECIFIED = 0;
+  // bubblewrap on Linux.
+  RUNNER_ISOLATION_KIND_BUBBLEWRAP = 1;
+  // Seatbelt on macOS.
+  RUNNER_ISOLATION_KIND_SEATBELT = 2;
+}
+
+// RunnerIsolationState is whether a part of the sandbox works. Stage 2, part 12.
+enum RunnerIsolationState {
+  RUNNER_ISOLATION_STATE_UNSPECIFIED = 0;
+  // The probe passed.
+  RUNNER_ISOLATION_STATE_WORKS = 1;
+  // The program of the sandbox is missing.
+  RUNNER_ISOLATION_STATE_MISSING = 2;
+  // The machine refused the sandbox.
+  RUNNER_ISOLATION_STATE_REFUSED = 3;
+}
+
+// FailedRunnerRequest is a recent command failure that a person can ask to run again.
+message FailedRunnerRequest {
+  // The command identifier.
+  string id = 1;
+  // The kind of command that failed.
+  FailedRunnerRequestKind kind = 2;
+  // The time the server recorded the failure.
+  google.protobuf.Timestamp failed_at = 3;
+}
+
+// FailedRunnerRequestKind identifies which action the person asked for.
+enum FailedRunnerRequestKind {
+  // The kind was not set.
+  FAILED_RUNNER_REQUEST_KIND_UNSPECIFIED = 0;
+  // Look for installed harnesses again.
+  FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES = 1;
+  // Restart the runner program.
+  FAILED_RUNNER_REQUEST_KIND_RESTART = 2;
+}
+
+enum RunnerState {
+  RUNNER_STATE_UNSPECIFIED = 0;
+  // It joined with a token, and the owner has not approved it.
+  RUNNER_STATE_WAITING_FOR_APPROVAL = 1;
+  // The owner approved it, and it is not ready for agents yet.
+  RUNNER_STATE_JOINING = 2;
+  RUNNER_STATE_ONLINE = 3;
+  RUNNER_STATE_OFFLINE = 4;
+}
+
+// One harness a runner looked for, such as "claude" or "codex".
+message InstalledHarness {
+  string harness = 1;
+  // Its version. Absent when the harness is not installed.
+  optional string version = 2;
+  // The path of its program. Absent when it runs from the runner's cache of pinned parts.
+  // Stage 2, part 10.
+  optional string path = 3;
+}
+
+message WatchRunnersRequest {}
+
+message WatchRunnersResponse {
+  oneof change {
+    // Every runner. It is the first message of the stream, and it replaces what the website held.
+    RunnerList all = 1;
+    // One runner that is new or that changed.
+    Runner saved = 2;
+    // The id of one runner that is gone.
+    string removed_id = 3;
+  }
+  // Where this message stands in the server's change feed. See common.proto.
+  FeedPosition position = 4;
+}
+
+message RunnerList {
+  repeated Runner runners = 1;
+}
+
+// RunnerInvitationState is the standing of a request to add a computer.
+enum RunnerInvitationState {
+  RUNNER_INVITATION_STATE_UNSPECIFIED = 0;
+  // The owner has not decided, or approved it and the runner has not joined yet.
+  RUNNER_INVITATION_STATE_OPEN = 1;
+  // The owner canceled it, or removed the machine that it added.
+  RUNNER_INVITATION_STATE_CANCELED = 2;
+}
+
+// RunnerInvitation is a request to add the computer that the owner's desktop runs on.
+message RunnerInvitation {
+  string id = 1;
+  // The host name of the computer.
+  string host_name = 2;
+  // The identity of the computer. See lgtm.link.v1.JoinRequest.host_key.
+  bytes host_key = 3;
+  RunnerInvitationState state = 4;
+  google.protobuf.Timestamp requested_at = 5;
+  // When it was canceled. Absent while it is open.
+  google.protobuf.Timestamp canceled_at = 6;
+}
+
+message RequestRunnerInvitationRequest {
+  // The host name of the computer, at most 255 bytes.
+  string host_name = 1;
+  // The identity of the computer, 32 bytes. See lgtm.link.v1.JoinRequest.host_key.
+  bytes host_key = 2;
+  // True when the owner asks again after a canceled request.
+  bool again = 3;
+}
+
+message RequestRunnerInvitationResponse {
+  // The latest request of the computer. Absent when runner_id is set.
+  RunnerInvitation invitation = 1;
+  // The machine that this computer is already.
+  string runner_id = 2;
+}
+
+message ListRunnerInvitationsRequest {}
+
+message ListRunnerInvitationsResponse {
+  repeated RunnerInvitation invitations = 1;
+}
+
+message ApproveRunnerInvitationRequest {
+  string id = 1;
+  // The name the owner gives the runner. Two runners cannot have the same name.
+  string name = 2;
+  // At least one role is on.
+  bool runs_agents = 3;
+  bool runs_tests = 4;
+}
+
+message ApproveRunnerInvitationResponse {
+  // The text of a join token, as CreateRunnerTokenResponse.token.
+  string token = 1;
+  // 15 minutes after the token was made.
+  google.protobuf.Timestamp expires_at = 2;
+  // The address inside the token, which the runner dials.
+  string address = 3;
+}
+
+message CancelRunnerInvitationRequest {
+  string id = 1;
+}
+
+message CancelRunnerInvitationResponse {}
+
+// GetRunnerEnrollmentRequest asks for choices without opening a listener or issuing a token.
+message GetRunnerEnrollmentRequest {}
+
+// GetRunnerEnrollmentResponse describes this server and the installer it can supply.
+message GetRunnerEnrollmentResponse {
+  // A local installation can accept runners without moving the workspace.
+  bool local = 1;
+  // Local private interfaces, or the dedicated server's configured or page address.
+  repeated string addresses = 2;
+  // The address currently listening for remote runners on a local installation.
+  string active_address = 3;
+  // The lowercase SHA-256 digest of the complete installer, or empty when it is unavailable.
+  string installer_sha256 = 4;
+  // The last confirmed local address, including when its interface or port is unavailable.
+  string configured_address = 5;
+  // The dedicated server's loopback endpoint, only for installation on the server computer.
+  string host_address = 6;
+  // Public TLS certificate for the active local listener, for verified installer downloads.
+  string certificate_pem = 7;
+  // Standard base64 SHA-256 digest of the same public key pinned in local invitations.
+  string public_key_pin = 8;
+}
+
+// SetRunnerAccessRequest records the owner's choice for this local installation.
+message SetRunnerAccessRequest {
+  // One of the listed local addresses. An explicit empty value turns off remote access.
+  optional string address = 1;
+}
+
+// SetRunnerAccessResponse confirms that the listener and saved choice were updated.
+message SetRunnerAccessResponse {}
+
+// CreateRunnerTokenRequest confirms exactly where the runner will connect.
+message CreateRunnerTokenRequest {
+  // Required for local remote access. Older dedicated websites omit this field.
+  optional string confirmed_address = 1;
+  // Confirm the host-only endpoint. This never grants the trusted hosts_server flag.
+  bool same_host = 2;
+}
+
+message CreateRunnerTokenResponse {
+  // The token's id. It is safe to show and to store.
+  string token_id = 1;
+  // The text of a join token as lgtm.link.v1.JoinToken describes it. It is a secret, and the
+  // server shows it only in this reply.
+  string token = 2;
+  // 15 minutes after the token was made.
+  google.protobuf.Timestamp expires_at = 3;
+  // The address inside the token, which is the address the machine dials.
+  string address = 4;
+}
+
+message RevokeRunnerTokenRequest {
+  string token_id = 1;
+}
+
+message RevokeRunnerTokenResponse {}
+
+message ApproveRunnerRequest {
+  string id = 1;
+  // The name the owner gives the runner. Two runners cannot have the same name.
+  string name = 2;
+  // True when the runner runs agents. Stage 2, part 11.
+  bool runs_agents = 3;
+  // True when the runner runs tests. Stage 2, part 11.
+  bool runs_tests = 4;
+}
+
+message ApproveRunnerResponse {
+  Runner runner = 1;
+}
+
+message RenameRunnerRequest {
+  string id = 1;
+  // Two runners cannot have the same name.
+  string name = 2;
+}
+
+message RenameRunnerResponse {}
+
+message ScanRunnerHarnessesRequest {
+  string id = 1;
+}
+
+message ScanRunnerHarnessesResponse {}
+
+message RecheckLocalAccountsRequest {
+  // The enrolled runner on the same computer as the local server.
+  string id = 1;
+}
+
+message RecheckLocalAccountsResponse {}
+
+message ReconnectRunnerRequest {
+  string id = 1;
+}
+
+message ReconnectRunnerResponse {}
+
+message RemoveRunnerRequest {
+  string id = 1;
+}
+
+message RemoveRunnerResponse {}
+
+// SetRunnerAgentLimitRequest sets the limit of agents of a runner. Stage 2, part 9.
+message SetRunnerAgentLimitRequest {
+  // The identifier of the runner.
+  string id = 1;
+  // The limit, 1 to 8,192, or 0 to clear it.
+  uint32 limit = 2;
+}
+
+// SetRunnerAgentLimitResponse is the empty receipt of a new limit. Stage 2, part 9.
+message SetRunnerAgentLimitResponse {}
+
+// SetRunnerRolesRequest sets the roles of a runner. Stage 2, part 11.
+message SetRunnerRolesRequest {
+  // The identifier of the runner.
+  string id = 1;
+  // True when the runner runs agents.
+  bool runs_agents = 2;
+  // True when the runner runs tests.
+  bool runs_tests = 3;
+  // The number of test jobs at a time. 0 means the number of processors.
+  uint32 test_slots = 4;
+}
+
+// SetRunnerRolesResponse is the empty receipt of new roles. Stage 2, part 11.
+message SetRunnerRolesResponse {}

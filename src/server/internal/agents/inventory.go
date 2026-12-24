@@ -41,8 +41,8 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	if err := s.confirmCaughtUpDialogs(ctx, tx, machineID); err != nil {
 		return err
 	}
-	// Every report of the client's recovery has applied before its inventory, so each agent that a
-	// restart of the machine or a new client program ended is marked by now. The start gate opens
+	// Every report of the runner's recovery has applied before its inventory, so each agent that a
+	// restart of the machine or a new runner program ended is marked by now. The start gate opens
 	// in this write, and the marked agents resume in it.
 	return s.resumeMarkedAgents(ctx, tx, machineID)
 }
@@ -52,7 +52,8 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 // is adopted: that run becomes the agent's run, and its state, active turn and waiting messages
 // stay. The notices that waited while the agent belonged to the older run are then sent. A living
 // start that is reported with the run that the agent already has stays as it is, because the
-// client reports its end. Every other working or idle agent fails with "process not reported".
+// runner reports its end. A start of that run whose processes are gone also stays while a stop of it
+// waits, because the report of its end follows the inventory. Every other working or idle agent fails with "process not reported".
 func (s *Service) reconcileAgentStarts(ctx context.Context, tx *store.Tx, machineID string, starts []*linkv1.HeldAgentStart) error {
 	currentRun, err := machineCurrentRun(ctx, tx, machineID)
 	if err != nil {
@@ -101,7 +102,7 @@ ORDER BY id`, machineID)
 				if _, err := tx.Exec(ctx, "UPDATE agents SET run_id = $2 WHERE id = $1", lead.AgentID, currentRun); err != nil {
 					return err
 				}
-				// The keeper continues the same items under the new client's run.
+				// The keeper continues the same items under the new runner's run.
 				// Include late output from earlier turns of this start.
 				if _, err := tx.Exec(ctx, `
 UPDATE thread_output_items SET run_id = $4
@@ -115,15 +116,24 @@ WHERE agent_id = $1 AND start_id = $2 AND run_id = $3`, lead.AgentID, lead.Start
 				adopted = append(adopted, lead.AgentID)
 				continue
 			}
+			if start != nil && lead.RunID != nil && *lead.RunID == start.GetRunId() {
+				// The runner still holds the start and carries out its stop. Its report of the end
+				// follows this inventory and says how the agent ended.
+				if stopping, err := Stopping(ctx, tx, machineID, lead.AgentID, lead.StartID); err != nil {
+					return err
+				} else if stopping {
+					continue
+				}
+			}
 			var note webv1.ThreadNoteKind
 			var turn int64
 			if lead.ActiveTurn != nil {
 				note, turn = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, *lead.ActiveTurn
 			}
-			// A start of an older run of the client ended with that run, so its open requests
-			// close as "client restarted" before the failure closes the rest as "agent ended".
+			// A start of an older run of the runner ended with that run, so its open requests
+			// close as "runner restarted" before the failure closes the rest as "agent ended".
 			if currentRun != "" && (lead.RunID == nil || *lead.RunID != currentRun) {
-				if err := s.requestStartEnded(ctx, tx, lead.AgentID, lead.StartID, "client_restarted"); err != nil {
+				if err := s.requestStartEnded(ctx, tx, lead.AgentID, lead.StartID, "runner_restarted"); err != nil {
 					return err
 				}
 			}
@@ -182,7 +192,7 @@ WHERE agent_id = $1 AND start_id = $2 AND run_id = $3`, lead.AgentID, lead.Start
 }
 
 // machineCurrentRun returns the run of the machine's current stream, or an empty text when the
-// machine never connected. A restarted client's new process is the current run from its
+// machine never connected. A restarted runner's new process is the current run from its
 // admission on, before its inventory adopts the kept starts of the older run.
 func machineCurrentRun(ctx context.Context, tx *store.Tx, machineID string) (string, error) {
 	var run *string

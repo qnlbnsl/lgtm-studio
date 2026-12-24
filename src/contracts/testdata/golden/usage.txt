@@ -13,7 +13,7 @@ message lgtm.v1.AccountUsageList
   1 accounts lgtm.v1.AccountUsage repeated
 message lgtm.v1.AccountUsage
   1 account_id string
-  2 client_id string
+  2 runner_id string
   3 harness string
   4 signed_in bool
   5 observed_at google.protobuf.Timestamp

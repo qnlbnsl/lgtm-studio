@@ -254,7 +254,7 @@ func TestWorkerDefaultLevel(t *testing.T) {
 
 // A team lead used edit_without_asking for ordinary build tasks. Claude then
 // asked the owner to approve even simple commands. Check both persisted
-// permission and the actual command sent to the client.
+// permission and the actual command sent to the runner.
 func TestTeamImplementationPermissions(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 20)

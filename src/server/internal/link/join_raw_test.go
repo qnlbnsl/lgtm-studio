@@ -17,7 +17,7 @@ import (
 )
 
 // TestJoinRefusalIsATrailerOverGRPC reads the raw HTTP/2 response of a gRPC refusal. The Connect
-// client merges headers and trailers into one metadata value, so only the raw response shows that
+// runner merges headers and trailers into one metadata value, so only the raw response shows that
 // the reason travels in the trailer and in no initial header.
 func TestJoinRefusalIsATrailerOverGRPC(t *testing.T) {
 	t.Parallel()

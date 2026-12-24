@@ -20,7 +20,7 @@ const (
 	jobCancelled = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED
 	jobRunning   = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_RUNNING
 
-	failOffline     = lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE
+	failOffline     = lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE
 	failScan        = lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_SCAN
 	failTooLarge    = lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_TOO_LARGE
 	failInterrupted = lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_INTERRUPTED
@@ -33,8 +33,8 @@ func TestJobWithoutAgentScansTransfersAndSavesAGraph(t *testing.T) {
 	f.hub.set(func(h *fakeHub) { h.progress = 3 })
 	started := f.startJob(false, false)
 	if started.GetState() != jobRunning || started.GetStage() != lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING ||
-		started.GetClientId() != f.machine || started.GetClientName() != "desk" {
-		t.Fatalf("The started job is not a scanning job of the checkout's client: %v", started)
+		started.GetRunnerId() != f.machine || started.GetRunnerName() != "desk" {
+		t.Fatalf("The started job is not a scanning job of the checkout's runner: %v", started)
 	}
 	job := f.ended(started.GetId())
 	if job.state != jobSucceeded || job.graphID == "" || job.revision != "rev1" || job.filesTotal != 4 || job.filesDone != 4 ||
@@ -42,7 +42,7 @@ func TestJobWithoutAgentScansTransfersAndSavesAGraph(t *testing.T) {
 		t.Fatalf("The job did not succeed cleanly: %+v", job)
 	}
 	if f.hub.count("start") != 1 || f.hub.count("poll") < 3 || f.hub.count("read") != 1 || f.hub.count("cancel") != 0 || f.hub.count("probe") != 0 {
-		t.Fatalf("The client received unexpected calls: %v", f.hub.calls)
+		t.Fatalf("The runner received unexpected calls: %v", f.hub.calls)
 	}
 	for _, path := range f.hub.paths {
 		if path != "/work/shop" {
@@ -55,10 +55,10 @@ func TestJobWithoutAgentScansTransfersAndSavesAGraph(t *testing.T) {
 	state := f.state(f.repo)
 	info := state.GetGraph()
 	if info.GetId() != job.graphID || info.GetRevision() != "rev1" || info.GetBranch() != "main" || info.GetAgentReviewed() ||
-		info.GetJobId() != job.id || info.GetClientId() != f.machine || info.GetCounts().GetFiles() != 4 || info.GetTitle() != "By folder" {
+		info.GetJobId() != job.id || info.GetRunnerId() != f.machine || info.GetCounts().GetFiles() != 4 || info.GetTitle() != "By folder" {
 		t.Fatalf("The state does not show the new graph: %v", info)
 	}
-	if fresh := state.GetFreshness(); !fresh.GetChecked() || fresh.GetStale() || !fresh.GetClientOnline() || fresh.GetRevision() != "rev1" {
+	if fresh := state.GetFreshness(); !fresh.GetChecked() || fresh.GetStale() || !fresh.GetRunnerOnline() || fresh.GetRevision() != "rev1" {
 		t.Fatalf("A graph that was just scanned is not fresh: %v", fresh)
 	}
 	if state.GetJob().GetId() != job.id || state.GetJob().GetStage() != 0 || len(state.GetHistory()) != 0 {
@@ -82,9 +82,9 @@ func TestJobWithAgentWaitsForAnAcceptedPlan(t *testing.T) {
 	started := f.startJob(true, false)
 	f.planning(started.GetId())
 	start := f.chats.lastStart()
-	if start.repositoryID != f.repo || start.choice != (AgentChoice{ClientID: f.machine, Harness: "claude", SignInID: "sign-in-1", ModelID: "model-1"}) ||
+	if start.repositoryID != f.repo || start.choice != (AgentChoice{RunnerID: f.machine, Harness: "claude", SignInID: "sign-in-1", ModelID: "model-1"}) ||
 		!strings.HasPrefix(start.text, "Architecture\n") {
-		t.Fatalf("The conversation did not start with the person's choice on the checkout's client: %+v", start.choice)
+		t.Fatalf("The conversation did not start with the person's choice on the checkout's runner: %+v", start.choice)
 	}
 	for _, tool := range []string{"architecture_overview", "architecture_find", "architecture_show", "architecture_path",
 		"architecture_files", "architecture_read_source", "architecture_submit_plan", "architecture_answer"} {
@@ -206,9 +206,9 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 			t.Fatalf("A refused start of the agent did not end in a graph by folder: %+v", job)
 		}
 	})
-	t.Run("older client refuses the agent", func(t *testing.T) {
+	t.Run("older runner refuses the agent", func(t *testing.T) {
 		t.Parallel()
-		// The start is accepted, and the client then refuses the Architecture tool set, so the
+		// The start is accepted, and the runner then refuses the Architecture tool set, so the
 		// agent fails without a turn. The job must not wait for the planning limit.
 		f := newFixture(t, func(l *Limits) { l.PlanningLimit = 10 * time.Minute })
 		f.chats.refuseAgent = true
@@ -269,10 +269,10 @@ func TestStartValidatesAndRefusesWithSentences(t *testing.T) {
 	}
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
 	if err := start(func(*lgtmv1.StartArchitectureAnalysisRequest) {}); code(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "offline") {
-		t.Fatalf("A start on an offline client was not refused: %v", err)
+		t.Fatalf("A start on an offline runner was not refused: %v", err)
 	}
 	if f.rows("architecture_jobs", f.repo) != 0 || f.hub.count("") != 0 {
-		t.Fatalf("A refused start left a job or reached the client.")
+		t.Fatalf("A refused start left a job or reached the runner.")
 	}
 }
 
@@ -302,7 +302,7 @@ func TestSecondStartReturnsTheRunningJob(t *testing.T) {
 	}
 	f.until("the scan starts", func() bool { return f.job(first.Msg.GetJob().GetId()).scanStarted })
 	if f.hub.count("start") != 1 {
-		t.Fatalf("The client was asked to scan %d times.", f.hub.count("start"))
+		t.Fatalf("The runner was asked to scan %d times.", f.hub.count("start"))
 	}
 	// The database itself allows one running job for each repository.
 	running := f.job(first.Msg.GetJob().GetId())
@@ -338,7 +338,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 		if f.rows("architecture_graphs", f.repo) != 0 || f.state(f.repo).GetGraph() != nil {
 			t.Fatalf("A cancelled job saved a graph.")
 		}
-		f.until("the client is told to stop", func() bool { return f.hub.count("cancel") >= 1 })
+		f.until("the runner is told to stop", func() bool { return f.hub.count("cancel") >= 1 })
 		// A cancelled job stays cancelled, and a second cancel returns it as it is.
 		if again := f.cancel(id); again.GetState() != jobCancelled {
 			t.Fatalf("A second cancel changed the job: %v", again)
@@ -428,7 +428,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 	})
 }
 
-func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
+func TestRunnerFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 	t.Parallel()
 	// Each case starts with a saved graph, which must stay readable.
 	run := func(t *testing.T, tweak func(*Limits), arrange func(f *fixture), kind lgtmv1.ArchitectureFailureKind, sentence string) *fixture {
@@ -452,7 +452,7 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 		return f
 	}
 	none := func(*Limits) {}
-	t.Run("client goes offline", func(t *testing.T) {
+	t.Run("runner goes offline", func(t *testing.T) {
 		t.Parallel()
 		f := run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) {
@@ -460,11 +460,11 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 				h.afterStart = func() { h.offline[f.machine] = true }
 			})
 		}, failOffline, sentenceOffline)
-		if fresh := f.state(f.repo).GetFreshness(); fresh.GetClientOnline() || fresh.GetChecked() {
-			t.Fatalf("The state does not say that the client is offline: %v", fresh)
+		if fresh := f.state(f.repo).GetFreshness(); fresh.GetRunnerOnline() || fresh.GetChecked() {
+			t.Fatalf("The state does not say that the runner is offline: %v", fresh)
 		}
 	})
-	t.Run("client restarts and answers unknown", func(t *testing.T) {
+	t.Run("runner restarts and answers unknown", func(t *testing.T) {
 		t.Parallel()
 		run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) {
@@ -473,17 +473,17 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 			})
 		}, failOffline, sentenceRestarted)
 	})
-	t.Run("scan fails on the client", func(t *testing.T) {
+	t.Run("scan fails on the runner", func(t *testing.T) {
 		t.Parallel()
 		run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) { h.scanError = "The checkout has no commit." })
 		}, failScan, "The checkout has no commit.")
 	})
-	t.Run("client is too old", func(t *testing.T) {
+	t.Run("runner is too old", func(t *testing.T) {
 		t.Parallel()
 		run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) { h.refuse = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED} })
-		}, failScan, sentenceOldClient)
+		}, failScan, sentenceOldRunner)
 	})
 	t.Run("transfer arrives damaged", func(t *testing.T) {
 		t.Parallel()
@@ -492,9 +492,9 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 		}, failOther, sentenceDamaged)
 		// The first job read once. The damaged transfer is read twice before the job gives up.
 		if reads := f.hub.count("read"); reads != 3 {
-			t.Fatalf("The client received %d reads.", reads)
+			t.Fatalf("The runner received %d reads.", reads)
 		}
-		f.until("the client is told to drop the scan", func() bool { return f.hub.count("cancel") == 1 })
+		f.until("the runner is told to drop the scan", func() bool { return f.hub.count("cancel") == 1 })
 	})
 	t.Run("result is larger than the server accepts", func(t *testing.T) {
 		t.Parallel()
@@ -557,10 +557,10 @@ func TestRunningJobSurvivesARestartOfTheServer(t *testing.T) {
 			t.Fatalf("The next server did not finish the job: %+v", job)
 		}
 		if f.hub.count("start") != 1 {
-			t.Fatalf("The client was asked to scan %d times.", f.hub.count("start"))
+			t.Fatalf("The runner was asked to scan %d times.", f.hub.count("start"))
 		}
 	})
-	t.Run("a client that lost the scan meanwhile interrupts the job", func(t *testing.T) {
+	t.Run("a runner that lost the scan meanwhile interrupts the job", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, lease)
 		f.hub.set(func(h *fakeHub) { h.hold = true })

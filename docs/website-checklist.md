@@ -6,7 +6,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 
 ## How this list is kept
 
-- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, bringing it to 261. Stage 2 added 33 lines on 2026-12-03, bringing it to 294.
+- The list was made on 2026-11-27 by reading the source of the website in `src/client/ui/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, bringing it to 261. Stage 2 added 33 lines on 2026-12-03, bringing it to 294.
 - "When" names the sprint or design that made a line real. The sprints are in the design [Running an agent](specs/2026-11-27-running-an-agent-design.md), in the order of 2026-11-30.
 - A line with two sprints is ticked when its last part is real.
 - "After the move" names the part of the work after the move into LGTM Studio that makes the rest of a line real. The twelve parts and their order are in the section "The work after the move" of `.plans/epics/go-rewrite/epic.md`.
@@ -110,7 +110,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project views, Home, Harnesses. When: works in the browser, needs no server.
 - [x] See the oldest answerable requests and jump to one from the bell.
       Where: Open requests. When: After the move: permissions. Real since 2026-12-01 (commit 690f8925, item s1-perm-W2).
-- [x] See on the bell the agents that a client restart ended in the last 24 hours, open their project’s lead, and see the entry leave once they are resumed.
+- [x] See on the bell the agents that a runner restart ended in the last 24 hours, open their project’s lead, and see the entry leave once they are resumed.
       Where: Open requests (the bell). When: sprint 9, real since 2026-12-01 (commit d3870dca).
 - [x] Hide, show, or resize the right-hand list in supported views.
       Where: Questions, Message board, Files, Git. When: works in the browser, needs no server.
@@ -121,7 +121,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 
 - [x] See registered machines, their role, online count, connection state, address, and last contact.
       Where: Settings → Machines. When: real today.
-- [x] See central processing unit load, memory use, hardware, workspace, and client version.
+- [x] See central processing unit load, memory use, hardware, workspace, and runner version.
       Where: Settings → Machines → This machine. When: real today.
 - [x] See scanned harness availability and versions.
       Where: Settings → Machines → Harnesses. When: real today. Since 2026-12-06, Harnesses and machine details identify a missing program. The website marks its sign-in as “Not checked” and omits the sign-in check for that machine.
@@ -137,8 +137,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Add a machine. When: real today.
 - [x] Cancel pairing and revoke its unused code.
       Where: Add a machine. When: real today.
-- [x] Copy the command that installs the client from this server on a machine without a checkout.
-      Where: Add a machine → step 1. When: issue 1661, real since 2026-12-05. The server checks in `src/server/internal/clientinstall/clientinstall_test.go` and the shell check `deploy/test/installer-served.sh` prove that the server hands out the installer and that it installs. The step shows the build from a checkout when the server carries no client. On 2026-12-06, one install from the served line on Linux and one on macOS each ended with a joined, approved and online client. The macOS install followed the `chmod` repair in `2f9a84be`. Issue 1950 holds the remaining whole image check on the host.
+- [x] Copy the command that installs the runner from this server on a machine without a checkout.
+      Where: Add a machine → step 1. When: issue 1661, real since 2026-12-05. The server checks in `src/server/internal/runnerinstall/runnerinstall_test.go` and the shell check `deploy/test/installer-served.sh` prove that the server hands out the installer and that it installs. The step shows the build from a checkout when the server carries no runner. On 2026-12-06, one install from the served line on Linux and one on macOS each ended with a joined, approved and online runner. The macOS install followed the `chmod` repair in `2f9a84be`. Issue 1950 holds the remaining whole image check on the host.
 - [x] Approve a machine that the installer joined under a name, or remove it while it waits.
       Where: Settings → Machines → Waiting for approval. When: sprint 10, real since 2026-12-01 (commit e7a05624).
 - [x] Rename a registered machine.
@@ -175,9 +175,9 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Add an account with a name and login folder and see installation and sign-in instructions.
       Where: Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Open the account sign-in terminal, see its output, and send input.
-      Where: Add account, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). Since 2026-12-06, Claude Code and Antigravity keep the program terminal under Show terminal, and Cursor opens its terminal by default. The browser draws the program’s screen and sends the displayed size to the client. Codex gives a device code (issue 2083).
+      Where: Add account, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). Since 2026-12-06, Claude Code and Antigravity keep the program terminal under Show terminal, and Cursor opens its terminal by default. The browser draws the program’s screen and sends the displayed size to the runner. Codex gives a device code (issue 2083).
 - [x] Open or copy the vendor’s sign-in address and finish with a code in a masked field.
-      Where: Settings → Harnesses → Accounts → Sign in, for Claude Code and Antigravity. When: real since 2026-12-06. The client reports the complete authorization address separately from the program’s terminal output.
+      Where: Settings → Harnesses → Accounts → Sign in, for Claude Code and Antigravity. When: real since 2026-12-06. The runner reports the complete authorization address separately from the program’s terminal output.
 - [x] Open the vendor’s device sign-in page with its code or cancel a pending attempt.
       Where: Settings → Harnesses → Codex → Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Add a sign-in with a vendor key or choose a cloud platform and provide its credentials.
@@ -511,7 +511,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Open text or images and see file metadata or the binary-file notice.
       Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Open a file at a line from a link, with the line scrolled into view and marked.
-      Where: Files, by the address `files?checkout=<checkout>&f=<path>&line=<number>`. When: Architecture, 2026-12-15. Works in the browser on top of the line above, and needs no new call. The unit test `src/frontend/test/files-line.test.ts` and the specification `src/frontend/e2e/architecture-graph.spec.ts` check it.
+      Where: Files, by the address `files?checkout=<checkout>&f=<path>&line=<number>`. When: Architecture, 2026-12-15. Works in the browser on top of the line above, and needs no new call. The unit test `src/client/ui/test/files-line.test.ts` and the specification `src/client/ui/e2e/architecture-graph.spec.ts` check it.
 - [x] Edit and save a text file in a writable checkout.
       Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Commit a saved changed file with a commit message.
@@ -562,7 +562,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Prepare a project merge review with test, review, and change evidence.
       Where: Git → Review merge. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
 - [x] Refresh Git data or fetch, pull, and push a worktree.
-      Where: Git. When: Real since 2026-12-04. The worktree controls refresh local data and run Git on the machine with its own credentials. The paired checks `TestFinalGapsG6GitMachineBrowser`, `TestFinalGapsG6GitRemote` and `TestFinalGapsG6GitRemoteConfiguredLocalFetch` passed with the real client and server. The browser pushed to a remote whose hook refused the branch, and the page showed the remote's message.
+      Where: Git. When: Real since 2026-12-04. The worktree controls refresh local data and run Git on the machine with its own credentials. The paired checks `TestFinalGapsG6GitMachineBrowser`, `TestFinalGapsG6GitRemote` and `TestFinalGapsG6GitRemoteConfiguredLocalFetch` passed with the real runner and server. The browser pushed to a remote whose hook refused the branch, and the page showed the remote's message.
 
 ## Terminals
 
@@ -571,7 +571,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Create, switch, rename, or close terminal sessions in available worktrees.
       Where: Terminal → Terminal sessions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [x] See the shell prompt, directory, branch, running command, and output.
-      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The terminal displays the shell prompt and output. The status bar shows the directory, branch, and running command when the shell reports them. The paired check `TestFinalGapsG11OwnerTerminalBrowser` passed on 2026-12-04 with the real client, server, Bash and browser.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The terminal displays the shell prompt and output. The status bar shows the directory, branch, and running command when the shell reports them. The paired check `TestFinalGapsG11OwnerTerminalBrowser` passed on 2026-12-04 with the real runner, server, Bash and browser.
 - [x] Run sample shell, file, Git, harness, and test commands and interrupt a running command.
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The panel runs the machine’s real shell. Available commands depend on that machine.
 - [x] Use command history, completion, clipboard input, and phone keys.
@@ -608,15 +608,15 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Mark a post answered or reopen a manually closed post.
       Where: Message board → Post. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W2).
 - [x] Purge a post's text after a confirmation, and see the purge on every open page.
-      Where: Message board → Post → Purge post. When: issue 326, real since 2026-12-05. The paired check `TestPartThreeAPurgePost` proves the purge through the real server and client. The text that an agent itself read stays in that agent's transcript (issue 326).
+      Where: Message board → Post → Purge post. When: issue 326, real since 2026-12-05. The paired check `TestPartThreeAPurgePost` proves the purge through the real server and runner. The text that an agent itself read stays in that agent's transcript (issue 326).
 
 ## Architecture
 
 The owner decided on 2026-12-15 that Architecture is built into Studio and opens on demand.
 The lines of this section replace the three lines of the older map, which drew a list of components from one scan.
 The design is [Architecture opens on demand](specs/2026-12-15-architecture-agent.md).
-The browser specifications `src/frontend/e2e/architecture-start.spec.ts` and `src/frontend/e2e/architecture-graph.spec.ts` walk each line that names them against the sample server, on desktop and at the width of a phone.
-A line is ticked when the same walk passes against the Go server and a client.
+The browser specifications `src/client/ui/e2e/architecture-start.spec.ts` and `src/client/ui/e2e/architecture-graph.spec.ts` walk each line that names them against the sample server, on desktop and at the width of a phone.
+A line is ticked when the same walk passes against the Go server and a runner.
 
 - [ ] Open Architecture and see, before anything starts, which checkout the analysis reads, how many files it holds and what it costs with and without the agent.
       Where: Project or repository → Design → Architecture. When: Architecture, 2026-12-15. No other page asks the server about Architecture, and opening the page only follows the saved state.
@@ -644,7 +644,7 @@ A line is ticked when the same walk passes against the Go server and a client.
       Where: Design → Architecture → Ask. When: Architecture, 2026-12-15. The conversation is not in the ordinary list of chats.
 - [ ] See that the checkout changed since the graph was drawn, list the changed files, and refresh while the saved graph stays readable.
       Where: Design → Architecture → Refresh. When: Architecture, 2026-12-15.
-- [ ] Keep reading the graph while the client that holds the checkout is offline.
+- [ ] Keep reading the graph while the runner that holds the checkout is offline.
       Where: Design → Architecture. When: Architecture, 2026-12-15. The refresh says why it cannot start.
 - [ ] Read a large area in pages of cards, with the users of a much-used item counted and not all drawn.
       Where: Design → Architecture → Card. When: Architecture, 2026-12-15.

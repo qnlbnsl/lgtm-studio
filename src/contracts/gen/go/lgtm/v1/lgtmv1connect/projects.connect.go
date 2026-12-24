@@ -161,7 +161,7 @@ type ProjectServiceClient interface {
 	// leaves the operation as it was. Success reports both branches as main, a clean
 	// checkout, no first commit or origin, and remote_omitted set to false.
 	// A correlated but contradictory success produces the path-unusable refusal and
-	// changes no folder. A fixed client refusal means the attempt left no usable new folder.
+	// changes no folder. A fixed runner refusal means the attempt left no usable new folder.
 	// Creation and manual attachment use the same machine-locked resolved-path lookup.
 	// Reusing a saved path preserves its repository and folder identities, later saved
 	// facts and any reservation. A valid success stores the repository and folder and
@@ -637,7 +637,7 @@ type ProjectServiceHandler interface {
 	// leaves the operation as it was. Success reports both branches as main, a clean
 	// checkout, no first commit or origin, and remote_omitted set to false.
 	// A correlated but contradictory success produces the path-unusable refusal and
-	// changes no folder. A fixed client refusal means the attempt left no usable new folder.
+	// changes no folder. A fixed runner refusal means the attempt left no usable new folder.
 	// Creation and manual attachment use the same machine-locked resolved-path lookup.
 	// Reusing a saved path preserves its repository and folder identities, later saved
 	// facts and any reservation. A valid success stores the repository and folder and

@@ -45,7 +45,7 @@ func installVoice(t *testing.T, s *Service, id string) {
 	_, err = s.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: id, Approve: proto.String(p.Digest)}))
 	requireOK(t, err)
 	installed := catalogFor(t, s).find(id).Installed
-	if installed.GetEffective() != "needs_key" || installed.GetRunsOn().GetWhere() != "server" {
+	if installed.GetEffective() != "needs_key" || installed.GetRunsOn().GetWhere() != "browser" {
 		t.Fatal("voice installation with no key", installed)
 	}
 	if _, _, _, err = s.VoiceSession(ctx, id, "studio", "", "", ""); err == nil {
@@ -65,7 +65,7 @@ func TestVoiceKeyWithScopedStorage(t *testing.T) {
 	t.Cleanup(client.Close)
 	s := openCatalog(t, filepath.Join(t.TempDir(), "voice.db"))
 	s.secrets = client
-	for _, id := range []string{"studio-chatgpt-voice", "studio-grok-voice"} {
+	for _, id := range []string{"studio-chatgpt-voice"} {
 		installVoice(t, s, id)
 		first := catalogFor(t, s).Keys[id]
 		if value, ok, err := client.ReadSecret(ctx, first); err != nil || !ok || string(value) != "private-key-for-test" {
@@ -92,7 +92,7 @@ func TestVoiceKeyWithScopedStorage(t *testing.T) {
 
 func TestVoiceCatalogAndRevocation(t *testing.T) {
 	t.Parallel()
-	for _, id := range []string{"studio-chatgpt-voice", "studio-grok-voice"} {
+	for _, id := range []string{"studio-chatgpt-voice"} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
 			s := openCatalog(t, filepath.Join(t.TempDir(), "voice.db"))
@@ -209,7 +209,7 @@ func TestVoiceReplacement(t *testing.T) {
 
 func TestVoiceConcurrentFirstUse(t *testing.T) {
 	t.Parallel()
-	const id = "studio-grok-voice"
+	const id = "studio-chatgpt-voice"
 	ctx := t.Context()
 	s := openCatalog(t, filepath.Join(t.TempDir(), "voice.db"))
 	s.secrets = voiceVault{}

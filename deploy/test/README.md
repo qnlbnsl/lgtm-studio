@@ -32,16 +32,16 @@ the check number from the design. The script runs selected checks in design
 order. It exits with status zero only when all selected checks pass, status
 one when a selected check fails, and status two for invalid arguments.
 
-The machine checks create disposable enrollments and use temporary client
-state. They stop their fixture clients and attempt to remove their test
+The machine checks create disposable enrollments and use temporary runner
+state. They stop their fixture runners and attempt to remove their test
 records and sessions after the check. The restart checks restore or bring
 back the services they changed. C13 recreates the running containers and
 keeps their named volumes.
 
-C8 uses one open `WatchClients` stream for both state transitions. C9 opens a
+C8 uses one open `WatchRunners` stream for both state transitions. C9 opens a
 new stream after the server restart and requires a new connection time for
 the same machine. C11 compares numbered events recorded as buffered by the
-client during the outage with the server's record of committed applications.
+runner during the outage with the server's record of committed applications.
 
 C12 runs all Go packages with test caching disabled. Its executable mutation
 hook must exit zero only after establishing that removing the feed lock makes
@@ -101,15 +101,13 @@ amendment.
 ```
 
 The Compose check must print `ok 1 - s4_projects_uses_existing_stack`.
-It verifies the Compose model and signed-in Projects discovery through the
-deployed website. Record the candidate commit, both private image tags and
+It verifies the Compose model and signed-in Projects discovery. Record the candidate commit, both private image tags and
 their image identifiers. Record `phase server done`, `phase web done`, and
 the selected loopback address before running the repository checks.
 
 Keep the exit status and the result line for each of R1, R2, R4, R11, R12,
-and R13. R12 observes removal while the deployed page is open. R13 compares
-one website build in the in-page sample, the mock server, and the real
-candidate contexts. The [joint release plan](../../.plans/plans/go-s4-stack-checks/plan.md#rollout-order)
+and R13. R12 observes removal while the interface is open. R13 signs in to the
+candidate with a built interface and observes its watches. The [joint release plan](../../.plans/plans/go-s4-stack-checks/plan.md#rollout-order)
 lists the remaining release gates.
 
 The rule that the server is the authority on a machine's history is proven
@@ -171,19 +169,19 @@ harness before it is frozen.
 | Website addresses | The web server serves the website over Hypertext Transfer Protocol (HTTP) and Hypertext Transfer Protocol Secure (HTTPS) on loopback. The default HTTP address is `http://127.0.0.1:8787/`. The default HTTPS address is `https://127.0.0.1:8788/`. The [stack guide](../README.md#trust-the-local-root-certificate-once) explains how to trust the local root certificate for a browser check. | Design |
 | Website port settings | `LGTM_WEB_PORT` sets the published HTTP port. `LGTM_WEB_HTTPS_PORT` sets the published HTTPS port. Use `docker compose port web 8080` and `docker compose port web 8443` to find the running project's addresses. Use the same Compose files as the launcher. | Stack web plan |
 | Website password | `LGTM_WEB_PASSWORD` sets the password. C2 removes the variable from the server container and requires the server to report that it revoked sessions before exiting. C4 overrides the password for one recreation and checks the original session and the replacement sign-in. | Design and stack web plan |
-| Sign-in fixtures | The script sends passwords to `jq` through standard input with shell tracing disabled. The cookie jars live in the private fixture directory. Cleanup attempts to end any session before deleting the directory. | Stack client plan |
+| Sign-in fixtures | The script sends passwords to `jq` through standard input with shell tracing disabled. The cookie jars live in the private fixture directory. Cleanup attempts to end any session before deleting the directory. | Stack runner plan |
 | Go test database | `LGTM_TEST_POSTGRES` supplies the connection string to the Go tests and the mutation hook. | Design |
 | PostgreSQL account and database | The sprint 1 stack uses `lgtm_app` for both the C5 account and database. The C5 query helper must connect over loopback as user and group 70 and read `/run/lgtm-db/postgres-app.password` inside the container. The function `psql_in_stack` does this and keeps its bound arguments and standard input. | Sprint 1 stack plan |
-| Client commands | The checks build `lgtm-client` from `src/client/cmd/lgtm-client/` and run `lgtm-client join <address> <token>` and `lgtm-client run`. | Design |
+| Runner commands | The checks build `lgtm-runner` from `src/runner/cmd/lgtm-runner/` and run `lgtm-runner join <address> <token>` and `lgtm-runner run`. | Design |
 | Server commands | Compose starts `lgtm-server` from the image's default command. The design also calls for a server token command for the installer. The working name is `lgtm-server join-token`. The checks create tokens through the Machines API. | The binary and token command are specified by the design. The default invocation and `join-token` spelling are chosen. |
-| Client state folder | The normal folder is `lgtm-client` under the user's `.local/state/` directory. The checks set `LGTM_CLIENT_STATE_DIR` to the absolute path of the fixture's `lgtm-client` directory for both client commands. | Design and client configuration |
+| Runner state folder | The normal folder is `lgtm-runner` under the user's `.local/state/` directory. The checks set `LGTM_RUNNER_STATE_DIR` to the absolute path of the fixture's `lgtm-runner` directory for both runner commands. | Design and runner configuration |
 | Temporary files | `TMPDIR` selects the base directory for disposable fixtures. It defaults to `/tmp`. | Standard Linux convention used by the checks. |
-| Client state used for C10 | The fixture's `identity.json` contains `clientPublicKey` and `serverPublicKey` in the same encoding. C10 substitutes the fixture's own public key for its saved server public key. | Chosen |
-| Join-token expiry used for C5 | The `client_join_tokens` table has an `id` column and an `expires_at` timestamp used when the server checks the token. The check sets only its own token's expiry to the past. | Chosen |
-| Join and link diagnostics | The client emits one JSON object per line. The `msg` value `join_refused` uses the `code` values `token_used` and `token_expired`. The `msg` value `link_refused` uses `unknown_machine` for the server's refusal and `server_key_mismatch` for the client's refusal. | Chosen |
-| Replay observations used for C11 | The client logs `msg: link_event_buffered` with a numeric `sequence` after each event is stored durably. The server logs `msg: link_event_applied` with `machine_id` and numeric `sequence` for every committed application in commit order, including an erroneous repeat. These logs use one JSON object per line. At least three events are enqueued while the server is stopped. | The numbered durable events are specified by the design. The log fields and minimum observed sample are chosen. |
+| Runner state used for C10 | The fixture's `identity.json` contains `runnerPublicKey` and `serverPublicKey` in the same encoding. C10 substitutes the fixture's own public key for its saved server public key. | Chosen |
+| Join-token expiry used for C5 | The `runner_join_tokens` table has an `id` column and an `expires_at` timestamp used when the server checks the token. The check sets only its own token's expiry to the past. | Chosen |
+| Join and link diagnostics | The runner emits one JSON object per line. The `msg` value `join_refused` uses the `code` values `token_used` and `token_expired`. The `msg` value `link_refused` uses `unknown_machine` for the server's refusal and `server_key_mismatch` for the runner's refusal. | Chosen |
+| Replay observations used for C11 | The runner logs `msg: link_event_buffered` with a numeric `sequence` after each event is stored durably. The server logs `msg: link_event_applied` with `machine_id` and numeric `sequence` for every committed application in commit order, including an erroneous repeat. These logs use one JSON object per line. At least three events are enqueued while the server is stopped. | The numbered durable events are specified by the design. The log fields and minimum observed sample are chosen. |
 | OpenBao status | The checks invoke `bao status -format=json` inside `openbao` and read `initialized` and `sealed`. | Chosen observation using the OpenBao command. |
 | Signing-key load used for C13 | The server logs one JSON object with `msg: link_signing_key_loaded`, `source: openbao`, and the public `fingerprint` after reading the signing key from the vault. The check compares fingerprints across container recreation. | Server sign-in plan |
-| Website mount point | The document at `/` includes `id="app"` and a script element. | Existing website |
-| Website API | The checks use the current `lgtm.v1.SessionService` and `lgtm.v1.ClientService` Protocol Buffer calls. They read `all.clients` from the first `WatchClients` message and `saved` from later messages. | Current contract |
+| No website | The address `/` answers 404, because the desktop carries the interface. | Owner decision of 2026-12-21 |
+| Website API | The checks use the current `lgtm.v1.SessionService` and `lgtm.v1.RunnerService` Protocol Buffer calls. They read `all.runners` from the first `WatchRunners` message and `saved` from later messages. | Current contract |
 | Change-feed mutation hook | The executable is `deploy/test/mutate-feed-lock.sh`. | Assignment |

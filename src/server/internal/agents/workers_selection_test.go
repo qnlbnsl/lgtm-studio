@@ -23,7 +23,7 @@ func (f *workersFixture) selectionDescriptionOn(t *testing.T, machine, harness s
 		AdapterVersion: "1.0.0", SignedIn: true,
 		Modes:               []*webv1.HarnessOption{{Id: defaultLeadMode(harness), Label: "Default"}},
 		DefaultModelEfforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}},
-		// The levels as the client's profile reports them: Codex has no "Ask before every change".
+		// The levels as the runner's profile reports them: Codex has no "Ask before every change".
 		Levels: []webv1.PermissionLevel{1, 2, 3, 4, 5},
 	}
 	if harness == "codex" {
@@ -37,7 +37,7 @@ func (f *workersFixture) selectionDescriptionOn(t *testing.T, machine, harness s
 		description.Models = append(description.Models, model)
 	}
 	choice := &webv1.HarnessChoice{
-		Id: recordsID(t), ClientId: machine, Harness: harness,
+		Id: recordsID(t), RunnerId: machine, Harness: harness,
 		Result: &webv1.HarnessChoice_Description{Description: description},
 	}
 	savedChoiceDouble(t, f.leadRecordsFixture, choice, true, choice)

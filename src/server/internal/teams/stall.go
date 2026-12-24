@@ -127,7 +127,7 @@ func stallEventText(event agents.StallEvent, who string, task board.TaskRef, tea
 // returns an empty identifier. It records the change of the task and of its sprint, as the Board
 // part records its own changes. The caller's write holds the lock of the machine.
 // A stop request can still be in flight. Imports keep the claim for explicit
-// reassignment once the client confirms that the checkout is free.
+// reassignment once the runner confirms that the checkout is free.
 func RequeueHeldTask(ctx context.Context, tx *store.Tx, workerID string) (string, error) {
 	var taskID, projectID, sprintID, repositoryID string
 	err := tx.QueryRow(ctx, `

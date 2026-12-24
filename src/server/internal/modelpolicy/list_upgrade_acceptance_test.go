@@ -3,6 +3,7 @@ package modelpolicy
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -102,7 +103,13 @@ func TestListUpgradeChangesGuideBeforeSelectiveDefaultsAcceptance(t *testing.T) 
 	for i := range s.list.GroupDefaults {
 		g := &s.list.GroupDefaults[i]
 		if g.Group == md.Leads {
-			g.Ladder.Rungs = append(g.Ladder.Rungs[1:], g.Ladder.Rungs[0])
+			// The next release prefers Codex, wherever this release ranks it.
+			rungs := g.Ladder.Rungs
+			codex := slices.IndexFunc(rungs, func(r md.Rung) bool { return r.Harness == "codex" })
+			if codex < 1 {
+				t.Fatal("The Leads defaults hold no Codex rung below the first")
+			}
+			rungs[0], rungs[codex] = rungs[codex], rungs[0]
 		}
 	}
 	upgraded := view(t, s, serviceScope())

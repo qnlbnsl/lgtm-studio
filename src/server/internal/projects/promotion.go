@@ -35,7 +35,7 @@ var (
 	errChatUnavailable = store.NewDomainError("This repository chat is no longer available for promotion.")
 	errChatBusy        = store.NewDomainError("Finish the current turn and answer pending requests before promoting this chat.")
 	errChatConflict    = store.NewDomainError("Studio could not separate the chat’s edits from other changes. Check the repository for overlapping or staged edits, resolve them, and try again.")
-	errChatStage       = store.NewDomainError("The machine could not prepare the project worktree. Check the main branch and reconnect the client before retrying.")
+	errChatStage       = store.NewDomainError("The machine could not prepare the project worktree. Check the main branch and reconnect the runner before retrying.")
 )
 
 // PromotionStage reserves one worktree and one changing call. Only its
@@ -79,7 +79,7 @@ func (s *Service) PrepareChatPromotion(ctx context.Context, tx *store.Tx, chat *
 // start can release originals, after checking both copies again.
 func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Chat, goal string, stage *PromotionStage) (string, string, error) {
 	if chat.GetScope() != webv1.ChatScope_CHAT_SCOPE_REPOSITORY || chat.ProjectId != "" ||
-		chat.Id == "" || chat.AgentId == "" || chat.RepositoryId == "" || chat.ClientId == "" {
+		chat.Id == "" || chat.AgentId == "" || chat.RepositoryId == "" || chat.RunnerId == "" {
 		return "", "", errChatUnavailable
 	}
 	if len(goal) > maxProjectGoalBytes || !validFolderFactText(goal) || strings.TrimSpace(goal) == "" {
@@ -89,11 +89,11 @@ func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 	if !ok || s.promotionClient == nil {
 		return "", "", errProjectStartNotReady
 	}
-	if _, err := s.registry.Lock(ctx, tx, chat.ClientId); err != nil {
+	if _, err := s.registry.Lock(ctx, tx, chat.RunnerId); err != nil {
 		return "", "", err
 	}
 	p := &chatPromotion{stage: stage, lifecycle: lifecycle, source: chat.AgentId, title: chat.Title, proposal: chat.GetPromotion().GetGoal()}
-	msg := &webv1.CreateProjectRequest{ClientId: chat.ClientId, RepositoryId: chat.RepositoryId,
+	msg := &webv1.CreateProjectRequest{RunnerId: chat.RunnerId, RepositoryId: chat.RepositoryId,
 		Goal: goal, Kind: webv1.ProjectKind_PROJECT_KIND_WORK}
 	var state string
 	var held bool
@@ -115,7 +115,7 @@ WHERE a.id=$1 AND a.chat_id=$2 AND a.role='repository_chat' AND NOT a.chat_retir
   AND NOT EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id=a.id)
   AND NOT EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id=a.id)
   AND NOT EXISTS (SELECT FROM agent_stop_intents i WHERE i.agent_id=a.id AND i.start_id=a.start_id)
-FOR UPDATE OF a`, chat.AgentId, chat.Id, chat.ClientId, chat.RepositoryId).Scan(
+FOR UPDATE OF a`, chat.AgentId, chat.Id, chat.RunnerId, chat.RepositoryId).Scan(
 		&state, &held, &msg.Harness, &msg.ModelId, &msg.EffortId, &msg.SignInId, &permission, &mode,
 		&msg.OwnerHarnessDefault, &p.session, &p.folder, &cutoff, &p.startID, &p.revision)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -197,7 +197,7 @@ func bindChatPromotion(ctx context.Context, tx *store.Tx, msg *webv1.CreateProje
 	// A receipt belongs to one source start and thread revision. Even if a
 	// new turn has already returned to idle, it cannot use an older copy.
 	hash := sha256.New()
-	fmt.Fprintf(hash, "%q %q %q %d ", msg.ClientId, msg.GetSignInId(), p.startID, p.revision)
+	fmt.Fprintf(hash, "%q %q %q %d ", msg.RunnerId, msg.GetSignInId(), p.startID, p.revision)
 	hash.Write(encoded)
 	fingerprint := fmt.Sprintf("%x", hash.Sum(nil))
 	if plan.Fingerprint != "" && plan.Fingerprint != fingerprint {
@@ -219,7 +219,7 @@ func bindChatPromotion(ctx context.Context, tx *store.Tx, msg *webv1.CreateProje
 	return nil
 }
 
-// StageChatPromotion runs without a database transaction. The client caches
+// StageChatPromotion runs without a database transaction. The runner caches
 // both success and refusal by call ID. A transport failure is ambiguous, so
 // only an explicit refusal allows the next attempt to use a fresh call ID.
 func (s *Service) StageChatPromotion(ctx context.Context, machine string, plan *PromotionStage) error {

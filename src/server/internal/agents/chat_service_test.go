@@ -145,7 +145,7 @@ func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
 	approve := connect.NewRequest(&webv1.AnswerPromotionRequest{ChatId: source.Id, PromotionId: proposed.Msg.Promotion.Id, Accept: true, Goal: goal})
 	approve.Header().Set(store.RequestKeyHeader, "offline-search")
 	if _, err := service.AnswerPromotion(t.Context(), approve); connect.CodeOf(err) != connect.CodeAlreadyExists || machine.request != nil {
-		t.Fatalf("A reused proposal key reached the client: %v", err)
+		t.Fatalf("A reused proposal key reached the runner: %v", err)
 	}
 	approve.Header().Set(store.RequestKeyHeader, "approve-search")
 	if _, err := service.AnswerPromotion(t.Context(), approve); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "overlapping") {
@@ -175,9 +175,9 @@ func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
 	machine.conflict = false
 	machine.beforeReply = func(call *linkv1.MachineCall) error {
 		if call.CallId == "" || call.CallId == refused {
-			t.Fatal("A resolved conflict would replay the cached client refusal.")
+			t.Fatal("A resolved conflict would replay the cached runner refusal.")
 		}
-		// The client may already have the worktree when the reply is lost.
+		// The runner may already have the worktree when the reply is lost.
 		return context.DeadlineExceeded
 	}
 	if _, err := service.AnswerPromotion(t.Context(), approve); err == nil || stageCount() != 1 {

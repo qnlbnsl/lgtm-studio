@@ -2,7 +2,9 @@ package settings
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -46,7 +48,52 @@ func SubmitAgentReport(ctx context.Context, tx *store.Tx, machine string, req *l
 	if err != nil {
 		return false, err
 	}
-	return true, saveReport(ctx, tx, r, false, nil, true)
+	return true, saveReport(ctx, tx, r, false, submission(req, m.Outcome, m.WhatWentWrong, m.Prevention, m.Improvement, m.Category), true)
+}
+
+// submission identifies one report of one start. An agent that lost the reply can send the same
+// report in a new call, and the unique column keeps one row. Another text is another lesson.
+func submission(req *linkv1.CallToolRequest, fields ...string) []byte {
+	hash := sha256.New()
+	for _, field := range append([]string{"agent report", req.GetAgentId(), req.GetStartId()}, fields...) {
+		field = strings.TrimSpace(field)
+		_, _ = fmt.Fprintf(hash, "%d:%s", len(field), field)
+	}
+	return hash.Sum(nil)
+}
+
+// CloseImportReport settles the lesson of an import in the write that ends its session, because the
+// archived lead can submit nothing afterwards. reported is true when this start already submitted a
+// report. It returns the sentence of a refusal, or none.
+func CloseImportReport(ctx context.Context, tx *store.Tx, machine string, req *linkv1.CallToolRequest, reported bool) (string, error) {
+	var enabled bool
+	if err := tx.QueryRow(ctx, "SELECT enabled FROM session_report_settings WHERE id=1").Scan(&enabled); err != nil || !enabled {
+		return "", err
+	}
+	switch lesson := req.GetFinishImport().GetLesson().(type) {
+	case *linkv1.FinishImportRequest_Retrospective:
+		saved, err := SubmitAgentReport(ctx, tx, machine, &linkv1.CallToolRequest{AgentId: req.GetAgentId(), StartId: req.GetStartId(),
+			Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: lesson.Retrospective}})
+		if err != nil || saved {
+			return "", err
+		}
+		return "The retrospective is invalid. Give an outcome and an improvement of at most 2000 bytes each, and a listed category. The import is still open.", nil
+	case *linkv1.FinishImportRequest_NoLesson:
+		reason := strings.TrimSpace(lesson.NoLesson)
+		if reason == "" || !validReportField(reason, 500) {
+			return "The reason in no_lesson must contain between 1 and 500 bytes. The import is still open.", nil
+		}
+		r := &v1.AddSessionReportRequest{AgentId: req.GetAgentId(), Outcome: "No new lesson: " + reason}
+		if err := tx.QueryRow(ctx, `SELECT p.id,coalesce(p.repository_id,'') FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`,
+			req.GetAgentId()).Scan(&r.ProjectId, &r.RepositoryId); err != nil {
+			return "", err
+		}
+		return "", saveReport(ctx, tx, r, false, submission(req, r.Outcome), true)
+	}
+	if reported {
+		return "", nil
+	}
+	return "Session recording is on. Call finish_import again with retrospective for one concrete lesson, or with no_lesson for the reason that there is none. The import is still open.", nil
 }
 
 // ScopeExistingReports runs once after all parts have migrated. Old reports

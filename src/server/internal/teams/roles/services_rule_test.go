@@ -20,7 +20,7 @@ func TestShippedInstructionsKeepAgentsOffTheServices(t *testing.T) {
 			"LGTM Studio's own services run the machine you work on.",
 			"Never install, update, restart or stop them",
 			"`deploy/stack-service.sh`",
-			"`deploy/install-client.sh`",
+			"`deploy/install-runner.sh`",
 		} {
 			if !strings.Contains(text, part) {
 				t.Errorf("The shipped instructions of %v lack the services rule part %q.", role, part)

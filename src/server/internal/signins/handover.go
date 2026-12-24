@@ -321,7 +321,7 @@ WHERE sign_in_id = $1 AND machine_id = $2 RETURNING session_revision`, id, machi
 	return &linkv1.PutSignInResponse{Revision: uint64(revision), Stored: true}, nil
 }
 
-// A client can renew only the version it actually received for an authorized launch.
+// A runner can renew only the version it actually received for an authorized launch.
 func recordSessionDelivery(ctx context.Context, tx *store.Tx, r record, machineID string, revision int64) error {
 	_, err := tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,session_revision)
         VALUES ($1,$2,$3,$4) ON CONFLICT(sign_in_id,machine_id) DO UPDATE SET session_revision=EXCLUDED.session_revision,
@@ -340,8 +340,8 @@ WHERE id = $1 RETURNING revision`, id).Scan(&revision)
 	return revision, err
 }
 
-// Validate uploads from older clients before advancing a revision or writing
-// the vault. Keep existing documents readable so clients can request sign-in.
+// Validate uploads from older runners before advancing a revision or writing
+// the vault. Keep existing documents readable so runners can request sign-in.
 func (r record) validSessionUpload(document []byte) bool {
 	if r.registryID == "claude-acp" {
 		doc, ok := registryhome.Decode(document)

@@ -12,18 +12,18 @@ where the code lives in LGTM Studio, and where the licence text is.
 - Inter (https://github.com/rsms/inter)
   Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1.
   In LGTM Studio: third_party/inter/InterVariable-latin.woff2, the Latin subset of
-  Inter 4.001. The website in src/frontend serves it
-  through src/frontend/assets/public/fonts/inter, a symbolic link to that
+  Inter 4.001. The website in src/client/ui serves it
+  through src/client/ui/assets/public/fonts/inter, a symbolic link to that
   folder, so the built website holds the font and OFL.txt side by side.
   The standalone desktop app includes the same font and licence in
-  src/desktop/launch/inter so it can start without a network connection.
+  src/client/electron/launch/inter so it can start without a network connection.
   Licence text: third_party/inter/OFL.txt.
 
 - JetBrains Mono (https://github.com/JetBrains/JetBrainsMono)
   Copyright 2020 The JetBrains Mono Project Authors. SIL Open Font License 1.1.
   In LGTM Studio: third_party/jetbrains-mono/JetBrainsMono-latin.woff2, the Latin
   subset of JetBrains Mono 2.211. The website in
-  src/frontend serves it through src/frontend/assets/public/fonts/jetbrains-mono,
+  src/client/ui serves it through src/client/ui/assets/public/fonts/jetbrains-mono,
   a symbolic link to that folder, so the built website holds the font and
   OFL.txt side by side.
   Licence text: third_party/jetbrains-mono/OFL.txt.
@@ -31,7 +31,7 @@ where the code lives in LGTM Studio, and where the licence text is.
 - Lucide (https://lucide.dev)
   Copyright Lucide Contributors 2022, with portions copyright Cole Bemis
   2013-2022 as part of Feather (MIT). ISC License.
-  In LGTM Studio: the website uses the icon paths in src/frontend/src/icons.ts.
+  In LGTM Studio: the website uses the icon paths in src/client/ui/src/icons.ts.
   The import wizard mockups also use Lucide paths in
   docs/specs/2026-12-20-import-wizard/mockups/icons.js.
   Each icon and where it is used are listed in third_party/lucide/README.md.
@@ -50,7 +50,7 @@ where the code lives in LGTM Studio, and where the licence text is.
   packages listed in third_party/codemirror/README.md
   Copyright (C) 2018-2024 Marijn Haverbeke and others. MIT License.
   In LGTM Studio: third_party/codemirror/codemirror.bundle.js, one unchanged
-  bundle of those packages. The website imports it in src/frontend/src/editor.tsx.
+  bundle of those packages. The website imports it in src/client/ui/src/editor.tsx.
   The versions, build command and checksum are listed in
   third_party/codemirror/README.md.
   Licence texts, one for each package: third_party/codemirror/LICENSE.
@@ -74,7 +74,7 @@ source scanner and diagram. No Floorplan code is copied into LGTM Studio.
   Simple Icons contributors. Creative Commons Zero 1.0 Universal.
   Pinned source: cd796c98565fc466923fc1128b962e133fa3c612.
   Here: the unchanged icons/github.svg in third_party/simple-icons/. Its path
-  is copied into src/frontend/src/brands.ts, where the website draws the
+  is copied into src/client/ui/src/brands.ts, where the website draws the
   GitHub mark on the first run's GitHub tab.
   Source path and checksum: third_party/simple-icons/README.md.
   Licence text: third_party/simple-icons/LICENSE.md.

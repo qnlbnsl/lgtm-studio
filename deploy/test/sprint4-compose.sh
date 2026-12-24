@@ -102,10 +102,9 @@ assert_compose_model() {
         fail 'Compose did not retain the existing pgdata storage and private network topology.'
 
     jq -e --arg root "$S4_CANDIDATE_ROOT" '
-        (.services.server.build | [.context, .dockerfile, .target]) ==
-            [$root, "deploy/server.Dockerfile", "runtime"]
+        .services.server.build == null and .services.server.pull_policy == "never"
         and (.services.web.build | [.context, .dockerfile, .target]) ==
-            [$root, "deploy/website.Dockerfile", "runtime"]
+            [$root, "deploy/web.Dockerfile", "runtime"]
         and .services.postgres.image ==
             "postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
         and (.services.editor.build | [.context, .dockerfile, .target]) ==
@@ -150,8 +149,8 @@ s4_projects_uses_existing_stack() {
                 END {if (last != "") print "# " last}'
         fail 'The normal launcher could not start the selected private stack.'
     fi
-    address="the website is at http://127.0.0.1:$LGTM_WEB_PORT/"
-    secure="the website over HTTPS is at https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-}/"
+    address="the server is at http://127.0.0.1:$LGTM_WEB_PORT/"
+    secure="the server over HTTPS is at https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-}/"
     for line in 'phase editor done' 'phase server done' 'phase web done' "$secure" "$address"; do
         grep -Fxq -- "$line" <<<"$launcher" || fail 'The launcher did not report the three services ready at the fixture address.'
     done
@@ -169,9 +168,9 @@ s4_projects_uses_existing_stack() {
         fail 'The configured password did not sign in through the deployed website.'
     response=$(session_call GetServer --cookie "$jar" <<<'{}') &&
         [[ ${response##*$'\n'} == 200 ]] &&
-        jq -e '.signedIn == true and .product == "lgtm-studio" and .sample != true and .contract == 2' \
+        jq -e '.signedIn == true and .product == "lgtm-studio" and .contract == 3' \
             <<<"${response%$'\n'*}" >/dev/null 2>&1 ||
-        fail 'GetServer did not report a signed-in real server at website contract revision 2.'
+        fail 'GetServer did not report a signed-in real server at website contract revision 3.'
     jq -e '(.services // []) | index("lgtm.v1.ProjectService") != null' \
         <<<"${response%$'\n'*}" >/dev/null 2>&1 ||
         fail 'The signed-in GetServer response did not advertise lgtm.v1.ProjectService through the deployed website.'

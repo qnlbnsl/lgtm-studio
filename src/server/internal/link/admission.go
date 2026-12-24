@@ -10,7 +10,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// RunAnnouncement identifies a client process and describes its event history.
+// RunAnnouncement identifies a runner process and describes its event history.
 type RunAnnouncement struct {
 	StartAgentPolicyVersion   uint32
 	GenerateTextPolicyVersion uint32

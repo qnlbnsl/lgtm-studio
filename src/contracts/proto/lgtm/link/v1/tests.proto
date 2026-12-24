@@ -166,7 +166,7 @@ message ListTests {
   bool changed_paths_known = 10;
   // The paths that changed since the base of the branch.
   repeated string changed_paths = 11;
-  // A memory-based ceiling on worker slots. Zero preserves the client setting.
+  // A memory-based ceiling on worker slots. Zero preserves the runner setting.
   uint32 max_parallel = 12;
 }
 
@@ -204,7 +204,7 @@ message RunTestPart {
   repeated TestBudgetException exceptions = 14;
   // True when the part runs one failed item alone again.
   bool solo_rerun = 15;
-  // A memory-based ceiling on worker slots. Zero preserves the client setting.
+  // A memory-based ceiling on worker slots. Zero preserves the runner setting.
   uint32 max_parallel = 16;
 }
 
@@ -232,7 +232,7 @@ message PackTestSource {
   optional string first_commit = 3;
   // The branch to pack.
   string branch = 4;
-  // The saved checkout, which is an attached folder. The client packs no source from a folder that
+  // The saved checkout, which is an attached folder. The runner packs no source from a folder that
   // fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
   // TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
   FolderTarget folder_target = 5;

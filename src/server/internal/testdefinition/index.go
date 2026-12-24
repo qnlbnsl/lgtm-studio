@@ -177,7 +177,7 @@ func exactFile(name string) bool {
 	return name != "." && fs.ValidPath(name) && !strings.ContainsAny(name, ":*?[]\\")
 }
 
-// RunnerText projects a parsed definition onto the client's existing strict schema.
+// RunnerText projects a parsed definition onto the runner's existing strict schema.
 // The stored evidence and digest always use the original, approved text.
 func RunnerText(text string) (string, error) {
 	var runner struct {

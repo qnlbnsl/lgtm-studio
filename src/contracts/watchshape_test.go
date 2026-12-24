@@ -46,7 +46,7 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 		}
 		checked[name] = true
 		if !m.IsStreamingServer() || m.IsStreamingClient() {
-			t.Errorf("%s: the server must stream and the client must not", name)
+			t.Errorf("%s: the server must stream and the runner must not", name)
 		}
 		reply := m.Output()
 		change := reply.Oneofs().ByName("change")
@@ -107,8 +107,8 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 		}
 	}
 
-	if !checked["lgtm.v1.ClientService.WatchClients"] {
-		t.Errorf("lgtm.v1.ClientService.WatchClients was not among the methods checked: %v", checked)
+	if !checked["lgtm.v1.RunnerService.WatchRunners"] {
+		t.Errorf("lgtm.v1.RunnerService.WatchRunners was not among the methods checked: %v", checked)
 	}
 	if !checked["lgtm.v1.PreviewService.WatchPreviews"] {
 		t.Errorf("lgtm.v1.PreviewService.WatchPreviews was not among the methods checked: %v", checked)

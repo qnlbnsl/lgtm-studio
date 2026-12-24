@@ -88,12 +88,15 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        a.state = 'idle' AND a.active_turn IS NULL AND EXISTS (
            SELECT FROM agent_waiting_messages w
            WHERE w.agent_id = a.id AND w.start_id = a.start_id AND w.usage_held AND NOT w.dispatched
-       ), a.model_selection, coalesce(a.chat_id,'')
+       ), a.model_selection, coalesce(a.chat_id,''),
+       -- The last requested handoff and its state.
+       coalesce(h.request_id, ''), ` + handoffState + `
 FROM (SELECT a.* FROM agents a WHERE NOT a.chat_retired AND NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
 LEFT JOIN projects AS pk ON pk.id = a.project_id
-LEFT JOIN machines AS m ON m.id = a.machine_id`
+LEFT JOIN machines AS m ON m.id = a.machine_id
+LEFT JOIN agent_handoffs AS h ON h.agent_id = a.id`
 
 const choiceCollectionSelect = `SELECT hc.id, hc.machine_id, hc.harness, hc.result, m.harnesses, m.harnesses_scanned FROM harness_choices hc JOIN machines m ON m.id = hc.machine_id WHERE hc.present`
 
@@ -202,16 +205,20 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var contextAt *time.Time
 	var writerFence int64
 	var dialogSince *time.Time
-	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
+	handoff := new(webv1.AgentHandoff)
+	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.RunnerId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &handoff.RequestId, &handoff.State)
 	if err != nil {
 		return nil, err
+	}
+	if handoff.RequestId != "" {
+		agent.Handoff = handoff
 	}
 	if len(modelSelection) > 0 {
 		agent.ModelSelection = &webv1.AgentModelSelection{}
@@ -240,7 +247,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	}
 	if state == "stopped" || state == "failed" {
 		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
-		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
+		// exists, its start gate counts: the runner's inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
 		agent.CanResume = !agent.HoldsFolder && folderFree && !archived &&
 			(reportedIsolationUnavailable(machine) && (agent.Harness != "claude" || choiceHasStudioSignIn(choice)) || choiceSignedInFor(agent.Harness, choice)) &&
@@ -298,7 +305,7 @@ AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) 
 }
 
 // recordMachineFinalLeads saves every final lead of one machine on the agents watch, because the
-// machine's start gate changed: a new connection closes it until the client's inventory arrives,
+// machine's start gate changed: a new connection closes it until the runner's inventory arrives,
 // and a start that the server did not know keeps it closed until its cleanup.
 func recordMachineFinalLeads(ctx context.Context, tx *store.Tx, machineID string) error {
 	return recordFinalLeads(ctx, tx, `
@@ -369,7 +376,7 @@ func scanHarnessChoiceRecord(row pgx.Row) (*webv1.HarnessChoice, error) {
 	if err := proto.Unmarshal(result, &choice); err != nil {
 		return nil, err
 	}
-	choice.Id, choice.ClientId, choice.Harness = id, machineID, harness
+	choice.Id, choice.RunnerId, choice.Harness = id, machineID, harness
 	if scanned {
 		choice.InteractiveSupport = harnesssettings.Support(harness, inventory)
 	}

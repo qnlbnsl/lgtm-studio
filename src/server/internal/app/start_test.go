@@ -132,7 +132,7 @@ func signIn(t *testing.T, client *http.Client, cfg config.Config) {
 	service := lgtmv1connect.NewSessionServiceClient(client, cfg.PublicURL)
 	resp, err := service.SignIn(t.Context(), connect.NewRequest(&webv1.SignInRequest{Password: cfg.Password}))
 	if err != nil || resp.Msg.GetResult() != webv1.SignInResult_SIGN_IN_RESULT_SIGNED_IN {
-		t.Fatal("The generated client could not sign in with the fixture password.")
+		t.Fatal("The generated runner could not sign in with the fixture password.")
 	}
 	requireSignedIn(t, client, cfg, true)
 }

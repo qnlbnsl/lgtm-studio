@@ -87,7 +87,10 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	// keepsRoleTexts makes a new sprint keep the texts of the roles.
+	keepsRoleTexts bool
 	registerSuites func(context.Context, *store.Tx, string, []string) error
+	effectiveLevel func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error)
 	beforeEdit     func(context.Context, machines.Querier, string, []string) (string, error)
 	importRounds   ImportRounds
 	importSettings func(context.Context, *store.Tx, string) error

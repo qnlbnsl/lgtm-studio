@@ -78,7 +78,7 @@ func (*stateCommitGate) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQuery
 type stateCommandsFixture struct {
 	*streamRecordsFixture
 	queue   *stateQueueFixture
-	old     lgtmv1connect.ClientServiceClient
+	old     lgtmv1connect.RunnerServiceClient
 	project atomic.Bool
 }
 
@@ -140,11 +140,11 @@ func newStateCommandsFixture(t *testing.T, tracer pgx.QueryTracer) *stateCommand
 	server := newRoutes(queued)
 	client := server.Client()
 	client.Timeout = storetest.ObservationTimeout
-	fixture.old = lgtmv1connect.NewClientServiceClient(legacy.Client(), legacy.URL)
+	fixture.old = lgtmv1connect.NewRunnerServiceClient(legacy.Client(), legacy.URL)
 	fixture.streamRecordsFixture = &streamRecordsFixture{
 		recordsFixture: &recordsFixture{
 			regEnv: &regEnv{s: s, reg: reg}, tokens: tokens, http: client, url: server.URL,
-			clients: lgtmv1connect.NewClientServiceClient(client, server.URL),
+			clients: lgtmv1connect.NewRunnerServiceClient(client, server.URL),
 			link:    linkv1connect.NewLinkServiceClient(client, server.URL),
 			cookie:  &http.Cookie{Name: auth.CookieName, Value: cookie},
 		}, obs: obs, hub: hub, presence: presence,
@@ -198,19 +198,19 @@ func (f *stateCommandsFixture) requireWakes(t *testing.T, head int64, machine st
 	}
 }
 
-func (f *stateCommandsFixture) approveNamed(t *testing.T, client lgtmv1connect.ClientServiceClient, id, name, key string) (*webv1.ApproveClientResponse, error) {
+func (f *stateCommandsFixture) approveNamed(t *testing.T, client lgtmv1connect.RunnerServiceClient, id, name, key string) (*webv1.ApproveRunnerResponse, error) {
 	t.Helper()
-	r, err := client.ApproveClient(t.Context(), recordRequest(f.recordsFixture, &webv1.ApproveClientRequest{Id: id, Name: name}, key))
+	r, err := client.ApproveRunner(t.Context(), recordRequest(f.recordsFixture, &webv1.ApproveRunnerRequest{Id: id, Name: name}, key))
 	if err != nil {
 		return nil, err
 	}
 	return r.Msg, nil
 }
 
-func (f *stateCommandsFixture) renameNamed(t *testing.T, client lgtmv1connect.ClientServiceClient, id, name, key string) error {
+func (f *stateCommandsFixture) renameNamed(t *testing.T, client lgtmv1connect.RunnerServiceClient, id, name, key string) error {
 	t.Helper()
-	r, err := client.RenameClient(t.Context(), recordRequest(f.recordsFixture, &webv1.RenameClientRequest{Id: id, Name: name}, key))
-	if err == nil && (r == nil || !proto.Equal(r.Msg, &webv1.RenameClientResponse{})) {
+	r, err := client.RenameRunner(t.Context(), recordRequest(f.recordsFixture, &webv1.RenameRunnerRequest{Id: id, Name: name}, key))
+	if err == nil && (r == nil || !proto.Equal(r.Msg, &webv1.RenameRunnerResponse{})) {
 		return errors.New("Rename did not return its empty response.")
 	}
 	return err
@@ -295,7 +295,7 @@ func TestApproveQueuesStateAtomically(t *testing.T) {
 			return nil, errors.New("The fixture discarded the approval reply.")
 		})}
 		const key = "lost-state-approval"
-		_, err := f.approveNamed(t, lgtmv1connect.NewClientServiceClient(drop, f.url), id, "  Approved station  ", key)
+		_, err := f.approveNamed(t, lgtmv1connect.NewRunnerServiceClient(drop, f.url), id, "  Approved station  ", key)
 		if err == nil || !discarded {
 			t.Fatal("The fixture did not discard a successful approval reply.")
 		}
@@ -303,10 +303,10 @@ func TestApproveQueuesStateAtomically(t *testing.T) {
 		if f.obs.QueryRow(t.Context(), "SELECT reply FROM receipts WHERE request_key = $1", key).Scan(&saved) != nil {
 			t.Fatal("The successful approval did not store its reply.")
 		}
-		var original webv1.ApproveClientResponse
-		if proto.Unmarshal(saved, &original) != nil || original.GetClient().GetId() != id ||
-			original.GetClient().GetName() != "Approved station" || original.GetClient().GetTokenId() != "" ||
-			original.GetClient().GetState() != webv1.ClientState_CLIENT_STATE_JOINING {
+		var original webv1.ApproveRunnerResponse
+		if proto.Unmarshal(saved, &original) != nil || original.GetRunner().GetId() != id ||
+			original.GetRunner().GetName() != "Approved station" || original.GetRunner().GetTokenId() != "" ||
+			original.GetRunner().GetState() != webv1.RunnerState_RUNNER_STATE_JOINING {
 			t.Error("The receipt did not contain the normalized approved projection from the live stream.")
 		}
 		if !storetest.Scalar[bool](t, f.obs, "SELECT name = 'Approved station' AND approval = 'approved' AND state_revision = 2 FROM machines WHERE id = $1", id) ||
@@ -318,7 +318,7 @@ func TestApproveQueuesStateAtomically(t *testing.T) {
 		if f.renameNamed(t, f.clients, id, "Later station", "later-state-rename") != nil {
 			t.Fatal("The station could not be renamed after its lost approval reply.")
 		}
-		if _, err := f.clients.RemoveClient(t.Context(), recordRequest(f.recordsFixture, &webv1.RemoveClientRequest{Id: id}, "later-state-removal")); err != nil {
+		if _, err := f.clients.RemoveRunner(t.Context(), recordRequest(f.recordsFixture, &webv1.RemoveRunnerRequest{Id: id}, "later-state-removal")); err != nil {
 			t.Fatal("The station could not be removed after its lost approval reply.")
 		}
 		before := f.digest(t)
@@ -375,7 +375,7 @@ func TestRenameQueuesStateOnce(t *testing.T) {
 		if connect.CodeOf(f.renameNamed(t, f.clients, id, "Different rename", firstKey)) != connect.CodeAlreadyExists || f.digest(t) != before {
 			t.Error("Reusing a rename key with a different body did not conflict without writes.")
 		}
-		if _, err := f.clients.RemoveClient(t.Context(), recordRequest(f.recordsFixture, &webv1.RemoveClientRequest{Id: id}, "remove-renamed-station")); err != nil {
+		if _, err := f.clients.RemoveRunner(t.Context(), recordRequest(f.recordsFixture, &webv1.RemoveRunnerRequest{Id: id}, "remove-renamed-station")); err != nil {
 			t.Fatal("The renamed fixture could not be removed.")
 		}
 		before = f.digest(t)

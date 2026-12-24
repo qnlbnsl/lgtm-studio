@@ -3,7 +3,7 @@
 //
 // Usage: screenreplay <run folder> [<bytes file name>]
 //
-// run.sh builds it in a temporary module beside an unchanged copy of src/client/internal/screen, so
+// run.sh builds it in a temporary module beside an unchanged copy of src/runner/internal/screen, so
 // the repository's root module does not build it.
 
 //go:build ignore

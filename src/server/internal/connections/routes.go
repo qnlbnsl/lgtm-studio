@@ -28,7 +28,8 @@ func (s *Service) AppCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if redirect == "" {
-		redirect = "/settings?section=connections"
+		// The interface reads its route from the fragment. The server has no page of its own.
+		redirect = "/#/settings?section=connections"
 	}
 	if err != nil {
 		message := "GitHub could not finish connecting the App."

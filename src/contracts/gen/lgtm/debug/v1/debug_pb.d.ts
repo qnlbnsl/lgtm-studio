@@ -189,9 +189,9 @@ export enum Component {
   SERVER = 3,
 
   /**
-   * @generated from enum value: COMPONENT_CLIENT = 4;
+   * @generated from enum value: COMPONENT_RUNNER = 4;
    */
-  CLIENT = 4,
+  RUNNER = 4,
 
   /**
    * @generated from enum value: COMPONENT_ADAPTER = 5;

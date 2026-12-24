@@ -57,7 +57,7 @@ func TestRemoveClearsLinkRowsAtomically(t *testing.T) {
 	w := f.watch(t)
 	before := f.head(t)
 	remove := func() error {
-		_, err := f.clients.RemoveClient(t.Context(), recordRequest(f.recordsFixture, &webv1.RemoveClientRequest{Id: id}, "remove-link-rows"))
+		_, err := f.clients.RemoveRunner(t.Context(), recordRequest(f.recordsFixture, &webv1.RemoveRunnerRequest{Id: id}, "remove-link-rows"))
 		return err
 	}
 	if err := remove(); connect.CodeOf(err) != connect.CodeUnavailable || calls.Load() != 1 {
@@ -105,7 +105,7 @@ func TestRevokeClearsOnlyWaitingLinkRows(t *testing.T) {
 			}
 			w := f.watch(t)
 			revoke := func() error {
-				_, err := f.clients.RevokeClientToken(t.Context(), recordRequest(f.recordsFixture, &webv1.RevokeClientTokenRequest{TokenId: token.GetTokenId()}, "revoke-link-rows"))
+				_, err := f.clients.RevokeRunnerToken(t.Context(), recordRequest(f.recordsFixture, &webv1.RevokeRunnerTokenRequest{TokenId: token.GetTokenId()}, "revoke-link-rows"))
 				return err
 			}
 			if revoke() != nil {

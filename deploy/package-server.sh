@@ -54,7 +54,7 @@ jq -e --arg version "$version" '
 docker compose -f "$bundle/compose.yaml" --profile '*' config --format json |
     jq -e '(.services | length == 9) and all(.services[]; .pull_policy == "never" and (has("build") | not))' >/dev/null
 
-"${compose[@]}" build server web editor review-browser
+"${compose[@]}" -f "$source_tree/deploy/compose.build.yaml" build server web editor review-browser
 images=()
 for service in server web editor review-browser postgres openbao; do
     tag=lgtm-$service:$version
@@ -64,6 +64,11 @@ for service in server web editor review-browser postgres openbao; do
         [[ $pin =~ @sha256:[0-9a-f]{64}$ ]] || { echo "Missing pin for $service." >&2; exit 1; }
         docker pull --platform=linux/amd64 "$pin"
         docker image tag "$pin" "$tag"
+    fi
+    if [[ $service == server ]] && ! docker image inspect --format '{{json .Config.Env}}' "$tag" 2>/dev/null |
+            grep -F '"LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"' >/dev/null; then
+        echo "The image $tag holds no runner files." >&2
+        exit 1
     fi
     details=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$tag")
     [[ $details =~ ^sha256:[0-9a-f]{64}\ linux/amd64$ ]] ||

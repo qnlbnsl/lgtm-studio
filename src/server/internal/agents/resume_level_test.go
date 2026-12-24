@@ -87,7 +87,7 @@ func TestAutomaticResumeRefusedForItsLevel(t *testing.T) {
 	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
-	_, newRun := f.restartClient(t)
+	_, newRun := f.restartRunner(t)
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, f.connected, lead.ended(newRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))
 	})

@@ -45,7 +45,7 @@ func openInventoryPeer(t *testing.T, f *handshakeFixture, wire linkv1connect.Lin
 	machine string, key ed25519.PrivateKey, run string, first, acknowledged, last, mark uint64,
 ) (*openClientStream, string) {
 	t.Helper()
-	// Backlog setup can outlive the ordinary handshake fixture's client deadline.
+	// Backlog setup can outlive the ordinary handshake fixture's runner deadline.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	peer := wire.Open(ctx)
 	t.Cleanup(func() {

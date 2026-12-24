@@ -1,6 +1,6 @@
 // The sign-ins of a harness that the server holds, as the link carries them. Stage 2, parts 6 and 7.
 //
-// The server keeps every sign-in of a harness, and a client receives it for each start. A sign-in
+// The server keeps every sign-in of a harness, and a runner receives it for each start. A sign-in
 // or attempt identifier is a lowercase UUID of 36 bytes. A Claude Code token and a key are one to
 // 4,096 bytes of printable ASCII without spaces. A native session document is one to 32,768 bytes of
 // JavaScript Object Notation (JSON). A Codex session holds an object tokens with access_token
@@ -14,7 +14,7 @@
 // relative paths in a private login home to base64 file contents. The files total at most 32,768 bytes before encoding.
 // The registry document, including paths and Base64 encoding, is at most 46,080 bytes.
 // GetSignInResponse, PutSignInRequest and GetPushTokenResponse are the only link messages that hold
-// a secret. None is stored in the client's event buffer, the server's command table, or a log, and
+// a secret. None is stored in the runner's event buffer, the server's command table, or a log, and
 // the server logs none of their calls' bodies.
 syntax = "proto3";
 
@@ -39,7 +39,7 @@ message BeginSignIn {
   // The absolute login folder for the method of an existing folder, at most 8,192 bytes. Absent
   // for the harness's own folder of the owner.
   optional string login_folder = 5;
-  // Verify the vault-backed registry account on this client.
+  // Verify the vault-backed registry account on this runner.
   bool restore_existing = 6;
 }
 
@@ -53,7 +53,7 @@ enum SignInMethod {
   SIGN_IN_METHOD_DEVICE_CODE = 2;
   // The machine takes the sign-in that a login folder already holds.
   SIGN_IN_METHOD_EXISTING_FOLDER = 3;
-  // Resolve the registry agent on the client and negotiate its advertised login methods.
+  // Resolve the registry agent on the runner and negotiate its advertised login methods.
   SIGN_IN_METHOD_REGISTRY = 4;
 }
 
@@ -77,7 +77,7 @@ message SignInInput {
   uint32 rows = 5;
   // Data holds a complete authorization code and one Return. Mask the code before writing it.
   bool authorization_code = 6;
-  // A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+  // A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older runners.
   uint32 registry_choice = 7;
 }
 
@@ -136,7 +136,7 @@ enum SignInOutcome {
 
 // GetSignInRequest names the sign-in whose secret the machine fetches for a start.
 message GetSignInRequest {
-  // A unique nonce for this fetch, reused only on a transport retry. A client
+  // A unique nonce for this fetch, reused only on a transport retry. A runner
   // that can coordinate renewal supplies it before receiving refresh material.
   string renewal_id = 2;
   // The identifier of the sign-in.
@@ -209,7 +209,7 @@ message PutSignInRequest {
     bytes session_document = 4;
     // The token that claude setup-token printed in the sign-in terminal.
     string claude_token = 5;
-    // The client verified this delivered revision in a fresh ACP session.
+    // The runner verified this delivered revision in a fresh ACP session.
     uint64 verified_revision = 6;
   }
 }

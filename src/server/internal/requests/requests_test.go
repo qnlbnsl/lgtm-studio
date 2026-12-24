@@ -43,7 +43,7 @@ func TestRequestGateAndRules(t *testing.T) {
 	first := f.ask(t, lead, 1, command("go test ./src/x"))
 	record := f.request(t, first)
 	if record.GetState() != webv1.RequestState_REQUEST_STATE_OPEN || record.GetPermission().GetCommand() != "go test ./src/x" ||
-		record.GetProjectId() != f.project || record.GetClientId() != f.machine || record.GetTurn() != 1 {
+		record.GetProjectId() != f.project || record.GetRunnerId() != f.machine || record.GetTurn() != 1 {
 		t.Fatalf("The lead's command shows as %v.", record)
 	}
 	item := storetest.Scalar[int64](t, f.observer, `SELECT number FROM thread_items WHERE agent_id = $1 AND request_id = $2`, lead.id, first)
@@ -159,7 +159,7 @@ func TestAnswerRequest(t *testing.T) {
 	f.requireRefused(t, sandbox, allow(1), errNotOffered)
 
 	question := f.ask(t, lead, 1, &linkv1.RequestAsked_Question{Question: &linkv1.QuestionAsked{Questions: []*linkv1.Question{
-		{Text: "Which parts?", Multiple: true, Options: []*linkv1.QuestionOption{{Label: "Server"}, {Label: "Client"}}},
+		{Text: "Which parts?", Multiple: true, Options: []*linkv1.QuestionOption{{Label: "Server"}, {Label: "Runner"}}},
 		{Text: "Which name?", OwnText: true, Options: []*linkv1.QuestionOption{{Label: "Short"}}},
 	}}})
 	own := "A name of my own"
@@ -214,7 +214,7 @@ func TestAnswerRequest(t *testing.T) {
 }
 
 // TestClosingRequests covers the requests that stop waiting: a withdrawal, the end of a turn, the
-// end of a start after a restart of the client, a kept start, and the removal of a machine. The
+// end of a start after a restart of the runner, a kept start, and the removal of a machine. The
 // watch's snapshot holds the open requests and the closed ones.
 func TestClosingRequests(t *testing.T) {
 	t.Parallel()
@@ -240,11 +240,11 @@ func TestClosingRequests(t *testing.T) {
 		return f.service.StartAdopted(ctx, tx, lead.id, lead.start, []uint64{f.number(t, kept)})
 	})
 	f.requireOpen(t, kept)
-	f.requireClosed(t, dropped, webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED)
+	f.requireClosed(t, dropped, webv1.RequestOutcome_REQUEST_OUTCOME_RUNNER_RESTARTED)
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.StartEnded(ctx, tx, lead.id, lead.start, "client_restarted")
+		return f.service.StartEnded(ctx, tx, lead.id, lead.start, "runner_restarted")
 	})
-	f.requireClosed(t, kept, webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED)
+	f.requireClosed(t, kept, webv1.RequestOutcome_REQUEST_OUTCOME_RUNNER_RESTARTED)
 
 	removed := f.ask(t, lead, 1, command("a 5"))
 	f.write(t, func(ctx context.Context, tx *store.Tx) error { return f.service.RemoveMachine(ctx, tx, f.machine) })

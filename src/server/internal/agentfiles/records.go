@@ -137,7 +137,7 @@ func validRepositoryFile(file *linkv1.RepositoryFile) bool {
 }
 
 // ObserveAgentStarted saves the start receipt before Agents applies the report.
-// Only a CLAUDE.md fallback may request approval, even from an older client.
+// Only a CLAUDE.md fallback may request approval, even from an older runner.
 func (s *Service) ObserveAgentStarted(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	report := event.GetAgentStarted()
 	digest := report.GetAppliedFilesSha256()

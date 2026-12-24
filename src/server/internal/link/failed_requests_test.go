@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	historyScanKind    = webv1.FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES
-	historyRestartKind = webv1.FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_RESTART
+	historyScanKind    = webv1.FailedRunnerRequestKind_FAILED_RUNNER_REQUEST_KIND_SCAN_HARNESSES
+	historyRestartKind = webv1.FailedRunnerRequestKind_FAILED_RUNNER_REQUEST_KIND_RESTART
 )
 
 type historyWatchPeer struct {
@@ -89,15 +89,15 @@ func historyWatchRoutes(t *testing.T, f *handshakeFixture) removalFixture {
 	return integrationRemovalRoutes(t, f)
 }
 
-type historyClientsWatch = connect.ServerStreamForClient[webv1.WatchClientsResponse]
+type historyRunnersWatch = connect.ServerStreamForClient[webv1.WatchRunnersResponse]
 
-func openHistoryWatch(t *testing.T, route removalFixture) *historyClientsWatch {
+func openHistoryWatch(t *testing.T, route removalFixture) *historyRunnersWatch {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	t.Cleanup(cancel)
-	req := removalRequest(route, &webv1.WatchClientsRequest{})
+	req := removalRequest(route, &webv1.WatchRunnersRequest{})
 	req.Header().Del(store.RequestKeyHeader)
-	s, err := route.clients.WatchClients(ctx, req)
+	s, err := route.clients.WatchRunners(ctx, req)
 	if err != nil {
 		t.Fatalf("The signed-in Machines watch could not start. Received code %s.", connect.CodeOf(err))
 	}
@@ -111,7 +111,7 @@ func historyMachineRef(t *testing.T, f *handshakeFixture, after int64, machine, 
 		WHERE topic='machines' AND scope='' AND key=$1 AND position>$2 AND change=$3`, machine, after, change)
 }
 
-func historyWatchFrame(t *testing.T, watch *historyClientsWatch, position int64) *webv1.WatchClientsResponse {
+func historyWatchFrame(t *testing.T, watch *historyRunnersWatch, position int64) *webv1.WatchRunnersResponse {
 	t.Helper()
 	if position == 0 {
 		t.Fatal("The transaction did not publish the expected Machines reference.")
@@ -132,17 +132,17 @@ func historyWatchFrame(t *testing.T, watch *historyClientsWatch, position int64)
 
 type historyNotice struct {
 	id   string
-	kind webv1.FailedClientRequestKind
+	kind webv1.FailedRunnerRequestKind
 	at   time.Time
 }
 
-func readHistoryNotice(t *testing.T, f *handshakeFixture, id string, kind webv1.FailedClientRequestKind) historyNotice {
+func readHistoryNotice(t *testing.T, f *handshakeFixture, id string, kind webv1.FailedRunnerRequestKind) historyNotice {
 	t.Helper()
 	at := requireSettlementTerminal(t, f.presenceFixture, id, "history_restored")
 	return historyNotice{id, kind, at}
 }
 
-func checkHistoryNotices(t *testing.T, client *webv1.Client, id string, want ...historyNotice) {
+func checkHistoryNotices(t *testing.T, client *webv1.Runner, id string, want ...historyNotice) {
 	t.Helper()
 	got := client.GetFailedRequests()
 	if client.GetId() != id || len(got) != len(want) {
@@ -167,13 +167,13 @@ func historyOnline(t *testing.T, peer *openClientStream, mark uint64) {
 
 func historyScanRequest(t *testing.T, route removalFixture, id, key string) error {
 	t.Helper()
-	req := removalRequest(route, &webv1.ScanClientHarnessesRequest{Id: id})
+	req := removalRequest(route, &webv1.ScanRunnerHarnessesRequest{Id: id})
 	req.Header().Set(store.RequestKeyHeader, key)
-	_, err := route.clients.ScanClientHarnesses(t.Context(), req)
+	_, err := route.clients.ScanRunnerHarnesses(t.Context(), req)
 	return err
 }
 
-func TestWatchClientsListsRestoredRequests(t *testing.T) {
+func TestWatchRunnersListsRestoredRequests(t *testing.T) {
 	t.Parallel()
 	t.Run("ResetAndSnapshot", testWatchRestoredRequestsReset)
 	t.Run("ArrivalReference", testWatchRestoredRequestsArrivalReference)
@@ -296,7 +296,7 @@ func testWatchRestoredRequestsReset(t *testing.T) {
 		target.id, restartNotice, secondNotice, scanNotice)
 }
 
-func TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval(t *testing.T) {
+func TestWatchRunnersDismissesRestoredRequestsOnRetryAndRemoval(t *testing.T) {
 	t.Parallel()
 	t.Run("signed retry and removal", func(t *testing.T) {
 		t.Parallel()
@@ -392,8 +392,8 @@ func TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval(t *testing.T) {
 		defer releaseRetry()
 		blocker := storetest.ReceiveFrom(t, retrying, "the new retry holding the machine lock", retryInInsert)
 		removing := storetest.Start(t, func() error {
-			req := removalRequest(route, &webv1.RemoveClientRequest{Id: target.id})
-			_, err := route.clients.RemoveClient(t.Context(), req)
+			req := removalRequest(route, &webv1.RemoveRunnerRequest{Id: target.id})
+			_, err := route.clients.RemoveRunner(t.Context(), req)
 			return err
 		})
 		waitIntegrationRemovalOrder(t, f.presenceFixture, blocker)
@@ -550,7 +550,7 @@ func historyNoticesCleared(t *testing.T, f *handshakeFixture, id string) bool {
 		"SELECT NOT EXISTS (SELECT FROM link_commands WHERE machine_id=$1 AND failed_request_until IS NOT NULL)", id)
 }
 
-func TestWatchClientsExpiresRestoredRequestsWhileIdle(t *testing.T) {
+func TestWatchRunnersExpiresRestoredRequestsWhileIdle(t *testing.T) {
 	t.Parallel()
 	t.Run("startup, locked page and rollback", func(t *testing.T) {
 		t.Parallel()

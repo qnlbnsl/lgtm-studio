@@ -91,7 +91,7 @@ func testFixtureLinkPoolRestart(t *testing.T) {
 			t.Fatalf("Launch %d did not use its configured PostgreSQL pool for sign-in.", launch)
 		}
 
-		// The paired folder call uses the signed-in client with a longer budget.
+		// The paired folder call uses the signed-in runner with a longer budget.
 		client := *server.HTTPClient
 		client.Timeout = 35 * time.Second
 		ctx, cancel := context.WithTimeout(t.Context(), client.Timeout)
@@ -99,17 +99,17 @@ func testFixtureLinkPoolRestart(t *testing.T) {
 		res, err := session.GetServer(ctx, connect.NewRequest(&webv1.GetServerRequest{}))
 		cancel()
 		if err != nil || !res.Msg.GetSignedIn() {
-			t.Fatalf("The longer-budget client lost its authenticated session on launch %d.", launch)
+			t.Fatalf("The longer-budget runner lost its authenticated session on launch %d.", launch)
 		}
 	}
 }
 
 type fixtureWiringStream = connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]
 
-func joinFixtureWiringMachine(t *testing.T, server *servertest.Server) (*machinetest.Machine, lgtmv1connect.ClientServiceClient) {
+func joinFixtureWiringMachine(t *testing.T, server *servertest.Server) (*machinetest.Machine, lgtmv1connect.RunnerServiceClient) {
 	t.Helper()
 	clients := server.Clients(t)
-	token, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	token, err := clients.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatal("The fixture could not issue a join token.")
 	}
@@ -140,9 +140,9 @@ func openFixtureWiringStream(t *testing.T, server *servertest.Server, machine *m
 	return stream, closeStream
 }
 
-func approveFixtureWiringMachine(t *testing.T, clients lgtmv1connect.ClientServiceClient, machineID string) {
+func approveFixtureWiringMachine(t *testing.T, clients lgtmv1connect.RunnerServiceClient, machineID string) {
 	t.Helper()
-	_, err := clients.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: machineID, Name: "Link wiring machine"}))
+	_, err := clients.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: machineID, Name: "Link wiring machine"}))
 	if err != nil {
 		t.Fatal("The fixture could not approve the scripted machine.")
 	}

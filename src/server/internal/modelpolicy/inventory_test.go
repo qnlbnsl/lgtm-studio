@@ -30,7 +30,7 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 	description := func(model string) *v1.HarnessDescription {
 		return &v1.HarnessDescription{SignedIn: true, Models: []*v1.HarnessModel{{Id: model, CanonicalModel: proto.String(model), Efforts: []*v1.HarnessOption{{Id: "high"}, {Id: "medium"}}, LaunchTiers: []v1.ModelLaunchTier{v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}
 	}
-	choice, _ := proto.Marshal(&v1.HarnessChoice{ClientId: machine, Harness: "codex", SignInId: proto.String(first), Result: &v1.HarnessChoice_Description{Description: description("gpt-6.1-sol")}})
+	choice, _ := proto.Marshal(&v1.HarnessChoice{RunnerId: machine, Harness: "codex", SignInId: proto.String(first), Result: &v1.HarnessChoice_Description{Description: description("gpt-6.1-sol")}})
 	a, _ := proto.Marshal(description("gpt-6.1-sol"))
 	b, _ := proto.Marshal(description("gpt-6-luna"))
 	write := func(fn func(context.Context, *store.Tx) error) {
@@ -181,7 +181,7 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 			return e
 		}
 		_, e = tx.Exec(ctx, `UPDATE harness_choices SET result=$1`, func() []byte {
-			b, _ := proto.Marshal(&v1.HarnessChoice{ClientId: machine, Harness: "codex", Result: &v1.HarnessChoice_Description{Description: description("gpt-6.1-sol")}})
+			b, _ := proto.Marshal(&v1.HarnessChoice{RunnerId: machine, Harness: "codex", Result: &v1.HarnessChoice_Description{Description: description("gpt-6.1-sol")}})
 			return b
 		}())
 		return e

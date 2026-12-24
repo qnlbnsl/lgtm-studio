@@ -10,6 +10,9 @@ desktop_images() {
     for ref in "lgtm-server:$tag" "lgtm-web:$tag" "lgtm-review-browser:$tag" "lgtm-editor:$editor"; do
         grep -Fxq "$ref" <<< "$refs" || return 1
     done
+    # A server image without the runner files cannot install the local runner.
+    docker image inspect --format '{{json .Config.Env}}' "lgtm-server:$tag" 2>/dev/null |
+        grep -F '"LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"' >/dev/null || return 1
     while IFS= read -r ref; do
         details=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ref") || return 1
         [[ $details =~ ^sha256:[0-9a-f]{64}\ linux/(amd64|arm64)$ ]] || return 1

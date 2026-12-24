@@ -19,7 +19,7 @@ func (f *fixture) turnEndsWith(agentID string, outcome linkv1.TurnOutcome) {
 	})
 }
 
-// toolRefused reports that the client refused a call of a tool of the agent by itself.
+// toolRefused reports that the runner refused a call of a tool of the agent by itself.
 func (f *fixture) toolRefused(agentID, subject string) {
 	f.t.Helper()
 	f.write(func(ctx context.Context, tx *store.Tx) error {
@@ -37,7 +37,7 @@ func TestTheJobSaysHowTheAgentStopped(t *testing.T) {
 
 // theJobSaysHowTheAgentStopped tells apart the ways in which an agent leaves no plan: a reminder
 // that could not reach it, a second turn without a plan after the reminder, a turn that the harness
-// refused or that the account could not answer, and calls of tools that the client refused. Each
+// refused or that the account could not answer, and calls of tools that the runner refused. Each
 // says so in the job's warnings and in the incomplete sentence of the graph, and a reminder goes
 // only to an agent that can still answer.
 func theJobSaysHowTheAgentStopped(t *testing.T, f *fixture) {
@@ -91,7 +91,7 @@ func theJobSaysHowTheAgentStopped(t *testing.T, f *fixture) {
 		f.until("the reminder is recorded", func() bool { return f.state(f.repo).GetJob().GetActivity() == activityNudged })
 		f.toolRefused(agent, "Run make")
 		f.turnEnds(agent, f.machine)
-	}, warnNoPlan, `The client refused 2 of the agent's tool calls, the last one "Run make".`, 1)
+	}, warnNoPlan, `The runner refused 2 of the agent's tool calls, the last one "Run make".`, 1)
 
 	// A refused call of another agent's tool, or one outside a job, counts for nothing.
 	f.toolRefused("agent-of-someone-else", "Write web/app.ts")

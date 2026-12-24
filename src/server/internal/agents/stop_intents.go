@@ -35,6 +35,13 @@ WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, agentID, 
 	return &intent, nil
 }
 
+// Stopping says whether a stop of this start was requested. The agent counts as live until its
+// machine reports the end, so whoever accepts work from an agent asks this too.
+func Stopping(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error) {
+	intent, err := readStopIntent(ctx, tx, machineID, agentID, startID)
+	return intent != nil, err
+}
+
 // stopRequestTime reads the request time of a stop intent. The database clock owns
 // requested_at: every writer takes the database's time of its own write, which is the clock that
 // the sweep reads too, and never the clock of the server process.

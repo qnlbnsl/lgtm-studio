@@ -198,7 +198,7 @@ func TestBoardTools(t *testing.T) {
 	}
 	commit := strings.Repeat("a", 40)
 	finished := mustCall(testWorker, &linkv1.FinishTaskRequest{
-		TaskId: added[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The lexer is done.", Commit: &commit,
+		TaskId: added[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The lexer is done.", TreeId: proto.String(strings.Repeat("c", 40)), Commit: &commit,
 	}).GetFinishTask()
 	// From sprint B a complete build task goes to review, and its worker may take another task.
 	if finished.GetState() != linkv1.TaskState_TASK_STATE_REVIEW {

@@ -30,7 +30,7 @@ const (
 	resumeStartTTL = 5 * time.Minute
 	carryOnMessage = "LGTM Studio resumed this conversation after it ended. Continue the work where it stopped."
 	// restartMessage opens the turn of an agent that resumed by itself after a restart of the
-	// machine or after a new client program could not keep it.
+	// machine or after a new runner program could not keep it.
 	restartMessage = "The machine restarted during your last turn, and LGTM Studio resumed this conversation. " +
 		"Commands and tool calls that were running then were stopped. Check their effects, then continue the work where it stopped."
 	// repeatLine begins each message that a resume after a restart sends again although it may have
@@ -160,7 +160,7 @@ type resumeRequest struct {
 	// message is the owner's message. It is empty for the carry-on message of LGTM Studio.
 	message string
 	// automatic is a resume that LGTM Studio begins by itself after a restart of the machine or
-	// after a new client program could not keep the agent.
+	// after a new runner program could not keep the agent.
 	automatic bool
 	// withoutTurn resumes the saved session of an idle agent and writes no message. It applies only
 	// to an automatic resume of an agent that has a saved session.
@@ -272,6 +272,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			return 0, err
 		}
 	}
+	// A restart of LGTM Studio brings back every agent that ran, whatever the limit is now. A
+	// resume that somebody requests takes a free place, as a new agent does.
+	if chatID == "" && !handoff && !req.automatic && !req.crash && req.reviewLead == "" && req.modelRetry == nil {
+		if err := s.checkMachineCapacity(ctx, tx, machineID); err != nil {
+			return 0, err
+		}
+	}
 	// A recovery can be queued by a different machine. Check after taking
 	// the agent lock so a simultaneous handoff and resume cannot both win.
 	if lead.sessionID != nil && (lead.harness == "claude" || lead.harness == "codex") {
@@ -360,9 +367,11 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 				priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 			}
 		}
-		// Inventory revisions cover every machine and usage window. A local
+		// Inventory revisions cover every machine and usage window, so they say nothing about the
+		// session. The same machine, account, credential and run mode keep it (issue 2558). A local
 		// credential revision is a digest, so it must still match exactly.
-		if localStart {
+		if localStart || req.modelRetry == nil && priorPlacement.GetCredentialRevision() != 0 &&
+			modelpolicy.SamePlacement(priorPlacement, resolution.Placement) {
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
@@ -386,7 +395,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		return 0, harnesssettings.ErrInteractiveUnavailable
 	}
 	// A resume starts only at a level that the harness offers, for the owner's Resume and the
-	// automatic one alike, so no start is created for a level that the client would refuse
+	// automatic one alike, so no start is created for a level that the runner would refuse
 	// (issue 272, review M6).
 	if !ownerDefault {
 		if offered, err := selection.OfferedLevels(ctx, tx, machineID, lead.harness); err != nil {
@@ -522,7 +531,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		return 0, err
 	}
 	// Descriptions also run inside isolation. A failed probe takes precedence over a missing
-	// signed-in description, so the client can report the isolation failure to the thread.
+	// signed-in description, so the runner can report the isolation failure to the thread.
 	if lead.harness == "claude" && signIn == nil || !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
@@ -605,7 +614,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		if chatID == "" && !folder.worker && !folder.repository {
 			if importReport != "" && s.openingSteps != nil {
 				// Build the prompt from the phase, assignments and baseline the
-				// client will see, without committing them before acceptance.
+				// runner will see, without committing them before acceptance.
 				preview := errors.New("discard import opening preview")
 				err = tx.Savepoint(ctx, func(child *store.Tx) error {
 					if err := board.AcceptImportStart(ctx, child, agentID); err != nil {
@@ -665,6 +674,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 				start.Goal += "\n\n" + message
 			}
 			opening = message
+		}
+		if start.Goal, err = withSavedHandoff(ctx, tx, agentID, start.Goal); err != nil {
+			return 0, err
 		}
 	case withoutTurn:
 		// The runner resumes the session and writes nothing, so the start opens no turn.
@@ -757,7 +769,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		return 0, err
 	}
 	// A resume of the session expects the account of the agent's latest start when it is known. A
-	// start that opens a new session expects the slot's current account, which the client checks.
+	// start that opens a new session expects the slot's current account, which the runner checks.
 	binding, binds := s.commands.(accountStartBinding)
 	if binds {
 		if err := binding.PrepareAgentStart(ctx, tx, machineID, start); err != nil {
@@ -1046,7 +1058,7 @@ SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_star
 }
 
 // resumeMarkedAgents resumes by itself every agent of the machine that a restart of the machine or
-// a new client program ended: leads first and then workers, each in the order of its identifier.
+// a new runner program ended: leads first and then workers, each in the order of its identifier.
 // The caller's write holds the machine's lock. An automatic resume follows the rules of
 // ResumeAgent. While the start gate is closed, every mark stays for a later write. A refused
 // resume leaves the agent failed with its loss marked, as sprint 9 does.
@@ -1176,7 +1188,14 @@ func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, a
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
 		start.MapTools = false
 	}
-	return s.composeWorkerStart(ctx, tx, role, name, projectID, harness, start, part)
+	sprint := roles.SprintStart{AgentID: agentID}
+	// A project lead moves on to the next unfinished sprint. A worker keeps the sprint of its start.
+	if s.SprintRoleText != nil && role != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
+		if sprint.SprintID, err = roles.SprintOf(ctx, tx, agentID); err != nil {
+			return roles.Instructions{}, nil, err
+		}
+	}
+	return s.composeWorkerStart(ctx, tx, role, name, projectID, harness, start, part, sprint)
 }
 
 // reportedIsolationUnavailable reports that the machine explicitly reported a failed probe.

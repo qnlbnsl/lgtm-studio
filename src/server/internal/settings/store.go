@@ -19,7 +19,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -115,7 +115,7 @@ func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSe
 	if err != nil {
 		return nil, err
 	}
-	// Only a reviewed restore can replace a checklist. Older clients omit it.
+	// Only a reviewed restore can replace a checklist. Older runners omit it.
 	if next.SetupChecklist != nil && !proto.Equal(next.SetupChecklist, current.SetupChecklist) {
 		return nil, errInvalid
 	}
@@ -233,7 +233,7 @@ func validWorkspace(folder string) bool {
 		}
 	}
 	return len(folder) <= maxWorkspaceBytes && utf8.ValidString(folder) && !strings.ContainsFunc(folder, unicode.IsControl) &&
-		(clientpath.Absolute(folder) || folder == "~" || strings.HasPrefix(folder, "~/"))
+		(runnerpath.Absolute(folder) || folder == "~" || strings.HasPrefix(folder, "~/"))
 }
 
 // validWord is a nonempty printable value without spaces.

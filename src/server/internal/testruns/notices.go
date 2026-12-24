@@ -194,7 +194,7 @@ func outputTail(output string) string {
 	return output[start:]
 }
 
-// Failure pages reuse the run reference so existing clients can follow them.
+// Failure pages reuse the run reference so existing runners can follow them.
 // Only finished runs have stable result ordering. Each read checks repository
 // access in ReadTestRun before resolving the reference.
 const failurePageMarker = "#failures-"

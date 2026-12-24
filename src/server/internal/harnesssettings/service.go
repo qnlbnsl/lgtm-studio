@@ -115,7 +115,7 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 	var refusal *connect.Error
 	err := s.write(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure, req.Msg, response,
 		func(ctx context.Context, tx *store.Tx) error {
-			machine, harness := req.Msg.GetClientId(), req.Msg.GetHarness()
+			machine, harness := req.Msg.GetRunnerId(), req.Msg.GetHarness()
 			id, err := s.options.Install(ctx, tx, machine, harness, req.Msg.Update)
 			if errors.As(err, &refusal) && refusal.Code() == connect.CodeFailedPrecondition {
 				return errInstallRefused

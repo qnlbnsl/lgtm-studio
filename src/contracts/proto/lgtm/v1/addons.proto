@@ -20,7 +20,7 @@ service AddonService {
   rpc SetAddonOn(SetAddonOnRequest) returns (SetAddonOnResponse);
   rpc SaveAddonKey(SaveAddonKeyRequest) returns (SaveAddonKeyResponse);
   rpc RemoveAddonKey(RemoveAddonKeyRequest) returns (RemoveAddonKeyResponse);
-  rpc CheckForAddonUpdates(CheckForAddonUpdatesRequest) returns (CheckForAddonUpdatesResponse);
+  rpc ReportAddonCatalog(ReportAddonCatalogRequest) returns (ReportAddonCatalogResponse);
   rpc UpdateAddon(UpdateAddonRequest) returns (UpdateAddonResponse);
   rpc RefreshFolderAddon(RefreshFolderAddonRequest) returns (RefreshFolderAddonResponse);
   rpc RemoveAddon(RemoveAddonRequest) returns (RemoveAddonResponse);
@@ -80,6 +80,8 @@ message AddonOffer {
   string version = 1;
   string notes = 2;
   bool asks_for_more = 3;
+  // The Git commit of the offered package.
+  optional string revision = 4;
 }
 
 message AddonRemoval {
@@ -104,6 +106,8 @@ message Installation {
   optional string problem = 10;
   optional string status = 11;
   Staged staged = 12;
+  // The Git commit of the installed package.
+  optional string revision = 13;
 }
 
 message AddonKeyState {
@@ -159,13 +163,16 @@ message McpCaller {
 message AddAddonRequest {
   string id = 1;
   optional string approve = 2;
+  repeated AddonPackage packages = 3;
 }
 message AddAddonResponse {
   Staged staged = 1;
+  // The call changed nothing and needs these packages.
+  repeated AddonPin needed = 2;
 }
 
 message AddAddonFromSourceRequest {
-  optional string git_link = 1;
+  AddonPackage package = 1;
   optional string machine_id = 2;
   optional string folder = 3;
 }
@@ -190,9 +197,11 @@ message SetAddonOnRequest {
   bool on = 2;
   optional string machine_id = 3;
   optional string approve = 4;
+  repeated AddonPackage packages = 5;
 }
 message SetAddonOnResponse {
   Staged staged = 1;
+  repeated AddonPin needed = 2;
 }
 
 message SaveAddonKeyRequest {
@@ -207,15 +216,40 @@ message RemoveAddonKeyRequest {
 }
 message RemoveAddonKeyResponse {}
 
-message CheckForAddonUpdatesRequest {}
-message CheckForAddonUpdatesResponse {}
+// The desktop reads the public add-on list and the Git sources of installed add-ons.
+message ReportAddonCatalogRequest {
+  // current, missing, or off.
+  string state = 1;
+  // The exact list, when it is current.
+  bytes list = 2;
+  repeated AddonPackage packages = 3;
+}
+message ReportAddonCatalogResponse {}
+
+// A public package that the desktop downloaded and checked. The server never downloads a package.
+message AddonPackage {
+  string git_link = 1;
+  string commit = 2;
+  string sha256 = 3;
+  // The exact addon.json of the package.
+  bytes manifest = 4;
+}
+
+// A reviewed revision that the desktop must download before the server turns the add-on on.
+message AddonPin {
+  string git_link = 1;
+  string commit = 2;
+  string sha256 = 3;
+}
 
 message UpdateAddonRequest {
   string id = 1;
   optional string approve = 2;
+  repeated AddonPackage packages = 3;
 }
 message UpdateAddonResponse {
   Staged staged = 1;
+  repeated AddonPin needed = 2;
 }
 
 message RefreshFolderAddonRequest {
@@ -413,7 +447,7 @@ message AddonKeyInjection {
 }
 
 message AddonRun {
-  // machine, or server for shipped add-ons.
+  // machine, or browser for a shipped add-on. No add-on runs on the server.
   string where = 1;
   optional string node = 2;
   optional string entry = 3;

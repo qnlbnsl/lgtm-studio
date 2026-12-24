@@ -2,7 +2,7 @@
 // complexity into an ordered list of model and effort choices.
 //
 // The legacy registry ships with the server in legacy_registry.json. Its identifiers are the ones
-// that the client's description of each harness reports: Claude Code's aliases such as "opus" and
+// that the runner's description of each harness reports: Claude Code's aliases such as "opus" and
 // "sonnet", and Codex's model names and reasoning efforts.
 package selection
 

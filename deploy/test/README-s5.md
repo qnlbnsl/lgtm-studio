@@ -6,12 +6,12 @@ Run the browser checks after the private scripted stack smoke passes for the
 candidate. Run `git rev-parse HEAD` from the deployed candidate's checkout to
 record its commit. Record the machine platform and the installed adapter package.
 Use the deployed website and an enrolled machine with a Claude Code sign-in for
-the account that runs the installed client service.
+the account that runs the installed runner service.
 
-If the stack or client service needs installation, follow the [stack startup
-instructions](../README.md#start-everything-and-sign-in) and the [client
-installation instructions](../README.md#installing-the-client) from the
-candidate checkout. The client installer starts the native service. See the
+If the stack or runner service needs installation, follow the [stack startup
+instructions](../README.md#start-everything-and-sign-in) and the [runner
+installation instructions](../README.md#installing-the-runner) from the
+candidate checkout. The runner installer starts the native service. See the
 [Linux service instructions](../README.md#linux-service-and-logs) or the [macOS
 launch agent instructions](../README.md#macos-launch-agent-and-logs) for your
 machine.
@@ -27,7 +27,7 @@ checks. Use an absolute path to a directory containing only the executable
 `git` or a link to it. Each directory and the executable must be on a
 read-only mount or owned by root and unwritable by the smoke user, group,
 and others. For a link, the same rules apply along the path to its target.
-The smoke checks verify this path before enrolling a client.
+The smoke checks verify this path before enrolling a runner.
 
 The private stack checks run Go with `GOTOOLCHAIN=local` and `GOPROXY=off`, so
 they download nothing. The `go` program that is first on the path must
@@ -52,7 +52,7 @@ Linux and macOS. Keep the platform results in the
 [adapter preflight record](../../.plans/plans/go-s5-client-runner/preflight.md).
 
 1. **Native service start**. Run the pinned adapter through the temporary
-   native service under the installed client service account. Verify the
+   native service under the installed runner service account. Verify the
    adapter package digest.
    Open a signed-in Claude Code session and send a short prompt. Observe an
    answer from that session.
@@ -86,7 +86,7 @@ Linux and macOS. Keep the platform results in the
    Open the project creation form. Choose the repository added in R14,
    the enrolled machine, and its signed-in Claude Code option. Enter a
    goal that invites a visible answer, such as asking for a read-only summary
-   of the checkout with a shell command shown as an example. If the client
+   of the checkout with a shell command shown as an example. If the runner
    already has other leads, take the process listing from step 7 before you
    submit the form. Submit the form. Wait for the actual project and its
    lead to open. Keep that project address in the browser for the reload.
@@ -105,8 +105,8 @@ Linux and macOS. Keep the platform results in the
    cancellation note are still present in the same order. Confirm the lead is
    idle.
 7. **Stop the lead**. While the lead is idle, identify its adapter process
-   on the client machine. Follow the parent process identifiers back to the
-   installed client to identify the lead's adapter. If you took a listing
+   on the runner machine. Follow the parent process identifiers back to the
+   installed runner to identify the lead's adapter. If you took a listing
    before creating the lead, compare the two listings. Record the process
    group identifier from the third column before you request the stop. If you
    cannot identify the exact group, mark the stop order pending.
@@ -115,8 +115,8 @@ Linux and macOS. Keep the platform results in the
    ps -ax -o pid=,ppid=,pgid=,comm=
    ```
 
-   Keep the client terminal visible beside the lead's column. Run the following
-   in Bash on the client machine and enter the recorded group identifier when
+   Keep the runner terminal visible beside the lead's column. Run the following
+   in Bash on the runner machine and enter the recorded group identifier when
    prompted. Confirm the group is alive before the stop.
 
    ```bash

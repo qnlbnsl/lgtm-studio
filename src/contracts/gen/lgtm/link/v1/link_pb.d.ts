@@ -1,6 +1,6 @@
 // What a server and a machine say to each other.
 //
-// A machine is a computer that runs the client program. It dials the server, and the server
+// A machine is a computer that runs the runner program. It dials the server, and the server
 // never dials it. The machine joins once with a token, and from then on it keeps one two-way
 // stream open. Both ends prove themselves at the start of every stream.
 //
@@ -245,7 +245,7 @@ export declare type GetPushTokenResponse = Message<"lgtm.link.v1.GetPushTokenRes
   machineCredentials: boolean;
 
   /**
-   * How the client pushes the branch.
+   * How the runner pushes the branch.
    *
    * @generated from field: lgtm.link.v1.PushPath push_path = 5;
    */
@@ -452,7 +452,7 @@ export declare const StartSecretSchema: GenMessage<StartSecret>;
  * JoinToken is what the owner copies from the Machines page to a new machine.
  *
  * The token's text is the prefix `lgtm1_` followed by the binary encoding of this message in
- * unpadded base64url. The server makes it, the client reads it, and the website only shows it.
+ * unpadded base64url. The server makes it, the runner reads it, and the website only shows it.
  * The text is a secret: no log, board or page other than the one that made it holds it.
  *
  * @generated from message lgtm.link.v1.JoinToken
@@ -538,6 +538,15 @@ export declare type JoinRequest = Message<"lgtm.link.v1.JoinRequest"> & {
    * @generated from field: string host_name = 4;
    */
   hostName: string;
+
+  /**
+   * The identity of the computer: 32 bytes, SHA-256 of "lgtm-host-v1", a zero byte and the
+   * operating system's own machine identifier. Empty when the system has none, and then the server
+   * cannot tell whether the computer is a machine already. It is a hint and proves nothing.
+   *
+   * @generated from field: bytes host_key = 5;
+   */
+  hostKey: Uint8Array;
 };
 
 /**
@@ -561,7 +570,7 @@ export declare type JoinResponse = Message<"lgtm.link.v1.JoinResponse"> & {
 
   /**
    * The server's Ed25519 public key. Its SHA-256 equals the token's server_key_sha256, or the
-   * client refuses the server. The client keeps it and trusts no other server key.
+   * runner refuses the server. The runner keeps it and trusts no other server key.
    *
    * @generated from field: bytes server_public_key = 2;
    */
@@ -695,7 +704,7 @@ export declare type OpenResponse = Message<"lgtm.link.v1.OpenResponse"> & {
 export declare const OpenResponseSchema: GenMessage<OpenResponse>;
 
 /**
- * Hello names the machine, gives the server a value to sign and reports the client's event history.
+ * Hello names the machine, gives the server a value to sign and reports the runner's event history.
  *
  * @generated from message lgtm.link.v1.Hello
  */
@@ -715,7 +724,7 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   machineNonce: Uint8Array;
 
   /**
-   * The revision of this package that the client speaks, which is 6. A server refuses a
+   * The revision of this package that the runner speaks, which is 7. A server refuses a
    * revision it does not speak with `failed_precondition`.
    *
    * @generated from field: uint32 link_revision = 3;
@@ -723,14 +732,14 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   linkRevision: number;
 
   /**
-   * The client chooses a canonical version 7 UUID once per process and repeats it on reconnect.
+   * The runner chooses a canonical version 7 UUID once per process and repeats it on reconnect.
    *
    * @generated from field: string run_id = 4;
    */
   runId: string;
 
   /**
-   * The client records the next number, in [1, 2^63], before appending any event of this run.
+   * The runner records the next number, in [1, 2^63], before appending any event of this run.
    * It repeats this immutable boundary on reconnect.
    *
    * @generated from field: uint64 first_event_number = 5;
@@ -738,7 +747,7 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   firstEventNumber: bigint;
 
   /**
-   * The retained floor minus one. The client reads both counters from one durable snapshot
+   * The retained floor minus one. The runner reads both counters from one durable snapshot
    * for each attempt. The omitted counters decode as zero and mean empty history.
    *
    * @generated from field: uint64 acknowledged_event_number = 6;
@@ -770,16 +779,16 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   /**
    * Managed installations report their installed artifact and SHA-256 digest.
    *
-   * @generated from field: string client_artifact = 10;
+   * @generated from field: string runner_artifact = 10;
    */
-  clientArtifact: string;
+  runnerArtifact: string;
 
   /**
-   * The SHA-256 of the client binary running at this managed installation.
+   * The SHA-256 of the runner binary running at this managed installation.
    *
-   * @generated from field: bytes client_digest = 11;
+   * @generated from field: bytes runner_digest = 11;
    */
-  clientDigest: Uint8Array;
+  runnerDigest: Uint8Array;
 
   /**
    * True when the runner verifies the approved workflow digest before executing an action.
@@ -887,7 +896,7 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   serverTime?: Timestamp | undefined;
 
   /**
-   * The revision of this package that the server speaks, which is 6.
+   * The revision of this package that the server speaks, which is 7.
    *
    * @generated from field: uint32 link_revision = 5;
    */
@@ -895,9 +904,9 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
 
   /**
    * True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
-   * 2026-12-08. An absent or false value requires the client to send the older
+   * 2026-12-08. An absent or false value requires the runner to send the older
    * FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
-   * replay, without rewriting the retained report. Older clients ignore this capability.
+   * replay, without rewriting the retained report. Older runners ignore this capability.
    *
    * @generated from field: bool missing_folder_refusal = 6;
    */
@@ -906,8 +915,8 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   /**
    * True when this server accepts AGENT_REPORT_REASON_QUOTA_EXHAUSTED and
    * AGENT_REPORT_REASON_ACCOUNT_BLOCKED. Added on 2026-12-08. An absent or false value
-   * requires the client to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
-   * including replay, without rewriting the retained report. Older clients ignore this field.
+   * requires the runner to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
+   * including replay, without rewriting the retained report. Older runners ignore this field.
    *
    * @generated from field: bool model_attempt_refusals = 7;
    */
@@ -916,9 +925,9 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   /**
    * An enrolled server can authorize replacement of the reported artifact.
    *
-   * @generated from field: lgtm.link.v1.ClientUpdate client_update = 8;
+   * @generated from field: lgtm.link.v1.RunnerUpdate runner_update = 8;
    */
-  clientUpdate?: ClientUpdate | undefined;
+  runnerUpdate?: RunnerUpdate | undefined;
 
   /**
    * The digest of the registry snapshot admitted by this server release.
@@ -935,11 +944,11 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
 export declare const WelcomeSchema: GenMessage<Welcome>;
 
 /**
- * ClientUpdate selects an artifact from the current server release for this handshake.
+ * RunnerUpdate selects an artifact from the current server release for this handshake.
  *
- * @generated from message lgtm.link.v1.ClientUpdate
+ * @generated from message lgtm.link.v1.RunnerUpdate
  */
-export declare type ClientUpdate = Message<"lgtm.link.v1.ClientUpdate"> & {
+export declare type RunnerUpdate = Message<"lgtm.link.v1.RunnerUpdate"> & {
   /**
    * The required SHA-256 of the complete replacement binary.
    *
@@ -956,10 +965,10 @@ export declare type ClientUpdate = Message<"lgtm.link.v1.ClientUpdate"> & {
 };
 
 /**
- * Describes the message lgtm.link.v1.ClientUpdate.
- * Use `create(ClientUpdateSchema)` to create a new message.
+ * Describes the message lgtm.link.v1.RunnerUpdate.
+ * Use `create(RunnerUpdateSchema)` to create a new message.
  */
-export declare const ClientUpdateSchema: GenMessage<ClientUpdate>;
+export declare const RunnerUpdateSchema: GenMessage<RunnerUpdate>;
 
 /**
  * A snapshot belongs to exactly one Studio agent and one native session.
@@ -1204,7 +1213,7 @@ export declare type GetSessionBackupResponse = Message<"lgtm.link.v1.GetSessionB
 export declare const GetSessionBackupResponseSchema: GenMessage<GetSessionBackupResponse>;
 
 /**
- * PushPath specifies how the client updates the remote branch.
+ * PushPath specifies how the runner updates the remote branch.
  *
  * @generated from enum lgtm.link.v1.PushPath
  */
@@ -1248,13 +1257,13 @@ export declare const PushPathSchema: GenEnum<PushPath>;
  * not touch it, and no outcome of the command ledger applies to it. A request and a reply are each
  * at most 65,536 bytes. The server decides in this order:
  *   unauthenticated      The header is missing, or its token is not the connection token of the
- *                        machine's current stream. The client waits for its next Welcome.
+ *                        machine's current stream. The runner waits for its next Welcome.
  *   invalid_argument     The request breaks a value rule of its comment.
  *   failed_precondition  The agent is not an agent of the token's machine, or the call names a
- *                        start or a run that is not the agent's current one. The client does not
+ *                        start or a run that is not the agent's current one. The runner does not
  *                        try the call again.
  *   unavailable          CallTool names a start whose AgentStarted the server has not applied
- *                        yet, or the server cannot read its database. The client tries again.
+ *                        yet, or the server cannot read its database. The runner tries again.
  *   unimplemented        No part of the server answers the call. Sprint 6 registers none.
  * A tool's own refusal is a reply of CallTool and not an error code. See tools.proto.
  *
@@ -1299,7 +1308,7 @@ export declare const LinkService: GenService<{
    * Join trades a join token for the server's public key, and registers the machine's public key.
    *
    * - The server checks the value rules in two phases. Before it looks the token up, it checks
-   *   token_id, token_secret and machine_public_key, and refuses a request that breaks one with
+   *   token_id, token_secret, machine_public_key and host_key, and refuses a request that breaks one with
    *   `invalid_argument`. It checks host_name only before it creates a waiting machine, after
    *   every refusal below and after the replay, and refuses a bad host_name there with
    *   `invalid_argument`. A replay and a refusal never read the host name.
@@ -1312,6 +1321,11 @@ export declare const LinkService: GenService<{
    *   - token_revoked: the owner revoked the token.
    *   - token_used: the token is bound to another machine key.
    *   - machine_removed: the machine that used the token with this key was removed.
+   *   - wrong_computer: the token is not used yet and answers the request of a computer, and
+   *     host_key is empty or names another one. The token stays usable on its own computer.
+   *   - host_already_joined: the token is not used yet, and the server's own runner is on the
+   *     same computer, by host_key. A token of the server's own command, and one that answers the
+   *     request of a computer, are refused for the same reason when any machine of that computer exists.
    * - A token that passes those checks and is not used yet is claimed. In the same transaction
    *   the server binds the token to the machine's key and creates the waiting machine. Of two
    *   first uses at once, exactly one wins. The loser is decided again by the same order, against
@@ -1370,7 +1384,7 @@ export declare const LinkService: GenService<{
    * - The server compares history after the run identity and the fixed boundary of a known run
    *   pass validation. In the admitting write the server first raises the mark to the acknowledged
    *   number if the server is behind. It settles covered waiting results with their own outcomes.
-   * - The client is behind, and the server resets, when the client's last number is below the
+   * - The runner is behind, and the server resets, when the runner's last number is below the
    *   mark, below the number of a waiting result, or below the earlier pending run's boundary
    *   minus one. For a run new to the server, starting at or below the mark also causes a reset
    *   unless the mark was raised in this admission. Starting at or below the number of a waiting
@@ -1380,7 +1394,7 @@ export declare const LinkService: GenService<{
    *   It drops the pending boundary of the earlier run. See commands.proto for settlement.
    *   Otherwise the stream uses ordinary replay. The server logs the advance once with the
    *   machine and the old and new marks. It logs the reset once with the machine, the mark and
-   *   the client's last number.
+   *   the runner's last number.
    * - At a tie between unseen runs, the later successful admission takes precedence.
    *   The server saves the admitted run and its own boundary together.
    * - The run becomes ready once when the durable mark reaches first_event_number - 1. The
@@ -1411,11 +1425,11 @@ export declare const LinkService: GenService<{
    * - The complete Protocol Buffers message, including the outer wrapper, is limited to
    *   65,536 bytes on the wire and to 65,536 bytes after decompression.
    *   Transport framing is outside both measurements. AgentStarts uses the limits in agents.proto.
-   * - After a reset the server waits for the first client frame after Welcome before sending
-   *   any command other than SetState. The client sends no frame after Welcome before it has
+   * - After a reset the server waits for the first runner frame after Welcome before sending
+   *   any command other than SetState. The runner sends no frame after Welcome before it has
    *   saved what the Welcome asks of its history.
    *   After a reset, when its Welcome is lost, the server carries the pending first-frame wait
-   *   to the succeeding stream until it has received a qualifying client frame after that
+   *   to the succeeding stream until it has received a qualifying runner frame after that
    *   stream's Welcome. SetState retains its standing exception.
    *   Repeating the reset after a lost Welcome causes no additional failures.
    * - Heartbeats and retained events can travel while the run drains. Events keep the order
@@ -1487,11 +1501,11 @@ export declare const LinkService: GenService<{
   },
   /**
    * CallTool runs one of LGTM Studio's tools for an agent, a call beside the stream from
-   * revision 4. The client's tool process relays the call of an agent's harness through the
-   * client. The server checks every call against its records, not against the caller's words, and
+   * revision 4. The runner's tool process relays the call of an agent's harness through the
+   * runner. The server checks every call against its records, not against the caller's words, and
    * keeps a receipt for each call identifier of a start. A repeated call identifier with the same
    * request returns the first reply and acts once. The same identifier with another request gets
-   * `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
+   * `already_exists`. The runner tries a call that gets `unavailable` again for up to 30 seconds.
    *
    * @generated from rpc lgtm.link.v1.LinkService.CallTool
    */
@@ -1551,7 +1565,7 @@ export declare const LinkService: GenService<{
    * GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
    * The token comes from a connected GitHub App, a personal access token, or, from 2026-12-07, the
    * person's sign-in through the device flow of the shared LGTM Studio GitHub App, whose user token
-   * the server holds. The client asks for each Git operation that reaches GitHub, including the
+   * the server holds. The runner asks for each Git operation that reaches GitHub, including the
    * clone of a new repository, and gives the token to Git through a credential helper that reads
    * standard input, for that one Git command only. No command carries a token.
    *

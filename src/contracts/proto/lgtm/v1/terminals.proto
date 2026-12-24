@@ -51,7 +51,7 @@ message Terminal {
   // Where the terminal runs.
   TerminalPlace place = 3;
   // The machine that runs it.
-  string client_id = 4;
+  string runner_id = 4;
   // The label of its folder.
   string folder_label = 5;
   // Whether it is open.
@@ -103,7 +103,7 @@ message TerminalPlace {
     // A repository.
     string repository_id = 2;
     // A machine.
-    string client_id = 3;
+    string runner_id = 3;
   }
   // The checkout in which the shell starts. Absent for the machine's home folder.
   optional CheckoutRef checkout = 4;

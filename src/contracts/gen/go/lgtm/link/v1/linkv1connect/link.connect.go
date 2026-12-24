@@ -1,6 +1,6 @@
 // What a server and a machine say to each other.
 //
-// A machine is a computer that runs the client program. It dials the server, and the server
+// A machine is a computer that runs the runner program. It dials the server, and the server
 // never dials it. The machine joins once with a token, and from then on it keeps one two-way
 // stream open. Both ends prove themselves at the start of every stream.
 //
@@ -116,7 +116,7 @@ type LinkServiceClient interface {
 	// Join trades a join token for the server's public key, and registers the machine's public key.
 	//
 	//   - The server checks the value rules in two phases. Before it looks the token up, it checks
-	//     token_id, token_secret and machine_public_key, and refuses a request that breaks one with
+	//     token_id, token_secret, machine_public_key and host_key, and refuses a request that breaks one with
 	//     `invalid_argument`. It checks host_name only before it creates a waiting machine, after
 	//     every refusal below and after the replay, and refuses a bad host_name there with
 	//     `invalid_argument`. A replay and a refusal never read the host name.
@@ -129,6 +129,11 @@ type LinkServiceClient interface {
 	//   - token_revoked: the owner revoked the token.
 	//   - token_used: the token is bound to another machine key.
 	//   - machine_removed: the machine that used the token with this key was removed.
+	//   - wrong_computer: the token is not used yet and answers the request of a computer, and
+	//     host_key is empty or names another one. The token stays usable on its own computer.
+	//   - host_already_joined: the token is not used yet, and the server's own runner is on the
+	//     same computer, by host_key. A token of the server's own command, and one that answers the
+	//     request of a computer, are refused for the same reason when any machine of that computer exists.
 	//   - A token that passes those checks and is not used yet is claimed. In the same transaction
 	//     the server binds the token to the machine's key and creates the waiting machine. Of two
 	//     first uses at once, exactly one wins. The loser is decided again by the same order, against
@@ -179,7 +184,7 @@ type LinkServiceClient interface {
 	//   - The server compares history after the run identity and the fixed boundary of a known run
 	//     pass validation. In the admitting write the server first raises the mark to the acknowledged
 	//     number if the server is behind. It settles covered waiting results with their own outcomes.
-	//   - The client is behind, and the server resets, when the client's last number is below the
+	//   - The runner is behind, and the server resets, when the runner's last number is below the
 	//     mark, below the number of a waiting result, or below the earlier pending run's boundary
 	//     minus one. For a run new to the server, starting at or below the mark also causes a reset
 	//     unless the mark was raised in this admission. Starting at or below the number of a waiting
@@ -189,7 +194,7 @@ type LinkServiceClient interface {
 	//     It drops the pending boundary of the earlier run. See commands.proto for settlement.
 	//     Otherwise the stream uses ordinary replay. The server logs the advance once with the
 	//     machine and the old and new marks. It logs the reset once with the machine, the mark and
-	//     the client's last number.
+	//     the runner's last number.
 	//   - At a tie between unseen runs, the later successful admission takes precedence.
 	//     The server saves the admitted run and its own boundary together.
 	//   - The run becomes ready once when the durable mark reaches first_event_number - 1. The
@@ -220,11 +225,11 @@ type LinkServiceClient interface {
 	//   - The complete Protocol Buffers message, including the outer wrapper, is limited to
 	//     65,536 bytes on the wire and to 65,536 bytes after decompression.
 	//     Transport framing is outside both measurements. AgentStarts uses the limits in agents.proto.
-	//   - After a reset the server waits for the first client frame after Welcome before sending
-	//     any command other than SetState. The client sends no frame after Welcome before it has
+	//   - After a reset the server waits for the first runner frame after Welcome before sending
+	//     any command other than SetState. The runner sends no frame after Welcome before it has
 	//     saved what the Welcome asks of its history.
 	//     After a reset, when its Welcome is lost, the server carries the pending first-frame wait
-	//     to the succeeding stream until it has received a qualifying client frame after that
+	//     to the succeeding stream until it has received a qualifying runner frame after that
 	//     stream's Welcome. SetState retains its standing exception.
 	//     Repeating the reset after a lost Welcome causes no additional failures.
 	//   - Heartbeats and retained events can travel while the run drains. Events keep the order
@@ -280,11 +285,11 @@ type LinkServiceClient interface {
 	// StartAgent carried no instructions gets `failed_precondition`.
 	GetStartInstructions(context.Context, *connect.Request[v1.GetStartInstructionsRequest]) (*connect.Response[v1.GetStartInstructionsResponse], error)
 	// CallTool runs one of LGTM Studio's tools for an agent, a call beside the stream from
-	// revision 4. The client's tool process relays the call of an agent's harness through the
-	// client. The server checks every call against its records, not against the caller's words, and
+	// revision 4. The runner's tool process relays the call of an agent's harness through the
+	// runner. The server checks every call against its records, not against the caller's words, and
 	// keeps a receipt for each call identifier of a start. A repeated call identifier with the same
 	// request returns the first reply and acts once. The same identifier with another request gets
-	// `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
+	// `already_exists`. The runner tries a call that gets `unavailable` again for up to 30 seconds.
 	CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error)
 	// GetSignIn returns the secret of a sign-in for this machine, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions. Neither the reply nor its body is stored or
@@ -304,7 +309,7 @@ type LinkServiceClient interface {
 	// GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
 	// The token comes from a connected GitHub App, a personal access token, or, from 2026-12-07, the
 	// person's sign-in through the device flow of the shared LGTM Studio GitHub App, whose user token
-	// the server holds. The client asks for each Git operation that reaches GitHub, including the
+	// the server holds. The runner asks for each Git operation that reaches GitHub, including the
 	// clone of a new repository, and gives the token to Git through a credential helper that reads
 	// standard input, for that one Git command only. No command carries a token.
 	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)
@@ -559,7 +564,7 @@ type LinkServiceHandler interface {
 	// Join trades a join token for the server's public key, and registers the machine's public key.
 	//
 	//   - The server checks the value rules in two phases. Before it looks the token up, it checks
-	//     token_id, token_secret and machine_public_key, and refuses a request that breaks one with
+	//     token_id, token_secret, machine_public_key and host_key, and refuses a request that breaks one with
 	//     `invalid_argument`. It checks host_name only before it creates a waiting machine, after
 	//     every refusal below and after the replay, and refuses a bad host_name there with
 	//     `invalid_argument`. A replay and a refusal never read the host name.
@@ -572,6 +577,11 @@ type LinkServiceHandler interface {
 	//   - token_revoked: the owner revoked the token.
 	//   - token_used: the token is bound to another machine key.
 	//   - machine_removed: the machine that used the token with this key was removed.
+	//   - wrong_computer: the token is not used yet and answers the request of a computer, and
+	//     host_key is empty or names another one. The token stays usable on its own computer.
+	//   - host_already_joined: the token is not used yet, and the server's own runner is on the
+	//     same computer, by host_key. A token of the server's own command, and one that answers the
+	//     request of a computer, are refused for the same reason when any machine of that computer exists.
 	//   - A token that passes those checks and is not used yet is claimed. In the same transaction
 	//     the server binds the token to the machine's key and creates the waiting machine. Of two
 	//     first uses at once, exactly one wins. The loser is decided again by the same order, against
@@ -622,7 +632,7 @@ type LinkServiceHandler interface {
 	//   - The server compares history after the run identity and the fixed boundary of a known run
 	//     pass validation. In the admitting write the server first raises the mark to the acknowledged
 	//     number if the server is behind. It settles covered waiting results with their own outcomes.
-	//   - The client is behind, and the server resets, when the client's last number is below the
+	//   - The runner is behind, and the server resets, when the runner's last number is below the
 	//     mark, below the number of a waiting result, or below the earlier pending run's boundary
 	//     minus one. For a run new to the server, starting at or below the mark also causes a reset
 	//     unless the mark was raised in this admission. Starting at or below the number of a waiting
@@ -632,7 +642,7 @@ type LinkServiceHandler interface {
 	//     It drops the pending boundary of the earlier run. See commands.proto for settlement.
 	//     Otherwise the stream uses ordinary replay. The server logs the advance once with the
 	//     machine and the old and new marks. It logs the reset once with the machine, the mark and
-	//     the client's last number.
+	//     the runner's last number.
 	//   - At a tie between unseen runs, the later successful admission takes precedence.
 	//     The server saves the admitted run and its own boundary together.
 	//   - The run becomes ready once when the durable mark reaches first_event_number - 1. The
@@ -663,11 +673,11 @@ type LinkServiceHandler interface {
 	//   - The complete Protocol Buffers message, including the outer wrapper, is limited to
 	//     65,536 bytes on the wire and to 65,536 bytes after decompression.
 	//     Transport framing is outside both measurements. AgentStarts uses the limits in agents.proto.
-	//   - After a reset the server waits for the first client frame after Welcome before sending
-	//     any command other than SetState. The client sends no frame after Welcome before it has
+	//   - After a reset the server waits for the first runner frame after Welcome before sending
+	//     any command other than SetState. The runner sends no frame after Welcome before it has
 	//     saved what the Welcome asks of its history.
 	//     After a reset, when its Welcome is lost, the server carries the pending first-frame wait
-	//     to the succeeding stream until it has received a qualifying client frame after that
+	//     to the succeeding stream until it has received a qualifying runner frame after that
 	//     stream's Welcome. SetState retains its standing exception.
 	//     Repeating the reset after a lost Welcome causes no additional failures.
 	//   - Heartbeats and retained events can travel while the run drains. Events keep the order
@@ -723,11 +733,11 @@ type LinkServiceHandler interface {
 	// StartAgent carried no instructions gets `failed_precondition`.
 	GetStartInstructions(context.Context, *connect.Request[v1.GetStartInstructionsRequest]) (*connect.Response[v1.GetStartInstructionsResponse], error)
 	// CallTool runs one of LGTM Studio's tools for an agent, a call beside the stream from
-	// revision 4. The client's tool process relays the call of an agent's harness through the
-	// client. The server checks every call against its records, not against the caller's words, and
+	// revision 4. The runner's tool process relays the call of an agent's harness through the
+	// runner. The server checks every call against its records, not against the caller's words, and
 	// keeps a receipt for each call identifier of a start. A repeated call identifier with the same
 	// request returns the first reply and acts once. The same identifier with another request gets
-	// `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
+	// `already_exists`. The runner tries a call that gets `unavailable` again for up to 30 seconds.
 	CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error)
 	// GetSignIn returns the secret of a sign-in for this machine, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions. Neither the reply nor its body is stored or
@@ -747,7 +757,7 @@ type LinkServiceHandler interface {
 	// GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
 	// The token comes from a connected GitHub App, a personal access token, or, from 2026-12-07, the
 	// person's sign-in through the device flow of the shared LGTM Studio GitHub App, whose user token
-	// the server holds. The client asks for each Git operation that reaches GitHub, including the
+	// the server holds. The runner asks for each Git operation that reaches GitHub, including the
 	// clone of a new repository, and gives the token to Git through a credential helper that reads
 	// standard input, for that one Git command only. No command carries a token.
 	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)

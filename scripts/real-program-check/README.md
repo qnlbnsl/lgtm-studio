@@ -7,7 +7,7 @@ The findings of the first runs are in `docs/research/2026-12-05-real-claude-code
 ## What the checks need and what they never do
 
 - The checks run by hand only, and no test suite runs them.
-- They need the pinned program file, which is the companion `claude` of the adapter archive that `src/client/internal/runner/adapter_pins.go` pins.
+- They need the pinned program file, which is the companion `claude` of the adapter archive that `src/runner/internal/agents/adapter_pins.go` pins.
 - They need Python 3, the `unshare` program, and the Go toolchain of the repository.
 - They need no sign-in, and they use no token.
 - Each check runs in a network namespace that holds only the loopback interface, so no request can leave the machine.
@@ -41,7 +41,7 @@ The findings of the first runs are in `docs/research/2026-12-05-real-claude-code
 - `runs/<check>/hooks.jsonl` holds the input of every hook.
 - `runs/<check>/api/` holds every request that reached the substitute.
 - `runs/<check>/term.bytes` holds every byte of the program's terminal.
-- `runs/<check>/screen-states.txt` holds what the repository's own screen reader, `src/client/internal/screen`, reads from that recording.
+- `runs/<check>/screen-states.txt` holds what the repository's own screen reader, `src/runner/internal/screen`, reads from that recording.
 - The text files of a run name the output folder `<out>` and the account `<account>`.
 - A recording `term.bytes` keeps its length, so it holds the account's name as a row of the letter x.
 - `run.sh` deletes its copy of the program at the end, and no process of the checks keeps running.

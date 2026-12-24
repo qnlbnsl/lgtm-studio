@@ -1,4 +1,4 @@
-// The test runs that the testing client carries out on runners. Stage 2, part 11.
+// The test runs that runners carry out. Stage 2, part 11.
 syntax = "proto3";
 
 package lgtm.v1;
@@ -240,7 +240,7 @@ message TestPart {
   // The identifier of the part.
   string id = 1;
   // The runner.
-  string client_id = 2;
+  string runner_id = 2;
   // The part's state.
   TestPartState state = 3;
   // The items of the part.
@@ -328,7 +328,7 @@ message TestResult {
   // The item's output. Absent for an item that passed.
   optional string output = 7;
   // The runner.
-  string client_id = 8;
+  string runner_id = 8;
 }
 
 // TestResultOutcome is how one item ended. It mirrors the link's TestItemOutcome.
@@ -454,6 +454,19 @@ message GetTestSettingsResponse {
   uint32 interval_hours = 7;
   // The number of base merges since the last passing full run.
   uint32 merges_since_pass = 8;
+  // The parts of a run that no approved machine fits now. Work that comes before them can start.
+  // Every run reads the machines again.
+  repeated TestPending pending = 9;
+}
+
+// TestPending is a suite on one operating system that waits for a machine.
+message TestPending {
+  // The key of the suite.
+  string suite_key = 1;
+  // The operating system, such as "macos".
+  string os = 2;
+  // What the closest machine lacks.
+  repeated TestNeed needs = 3;
 }
 
 // TestDefinitionSource is where a test definition came from.

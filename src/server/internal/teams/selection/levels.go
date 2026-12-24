@@ -16,10 +16,10 @@ import (
 var ErrLevelNotOffered = store.NewDomainError("This harness does not offer that permission level.")
 
 // Levels are the permission levels that a harness offers on one machine, in ascending order, as
-// the latest description of the harness names them. The client's harness profile is their one
+// the latest description of the harness names them. The runner's harness profile is their one
 // source: Codex has no setting that asks before every change, so its profile offers no
 // "Ask before every change" (issue 272, decision of 2026-12-05). Nil means that no description is
-// known yet, and then this rule refuses nothing: the client refuses a level that its profile has
+// known yet, and then this rule refuses nothing: the runner refuses a level that its profile has
 // no mode for when the start reaches it.
 type Levels []webv1.PermissionLevel
 

@@ -120,7 +120,7 @@ func TestCompletionRequiresObservationAndExactTask(t *testing.T) {
 	}
 }
 
-func TestClientPolicyCapabilitiesAreIndependent(t *testing.T) {
+func TestRunnerPolicyCapabilitiesAreIndependent(t *testing.T) {
 	t.Parallel()
 	s, db := fixture(t)
 	_ = s
@@ -135,10 +135,10 @@ func TestClientPolicyCapabilitiesAreIndependent(t *testing.T) {
 			if _, err := tx.Exec(ctx, "INSERT INTO link_connections VALUES('machine',$1,$2) ON CONFLICT(machine_id) DO UPDATE SET start_agent_policy_version=$1,generate_text_policy_version=$2", tc.start, tc.text); err != nil {
 				return err
 			}
-			if (CheckClient(ctx, tx, "machine", false) == nil) != (tc.start == 1) {
+			if (CheckRunner(ctx, tx, "machine", false) == nil) != (tc.start == 1) {
 				t.Error("start capability used generation version")
 			}
-			if (CheckClient(ctx, tx, "machine", true) == nil) != (tc.text >= 2) {
+			if (CheckRunner(ctx, tx, "machine", true) == nil) != (tc.text >= 2) {
 				t.Error("generation capability used start version")
 			}
 			return nil
@@ -176,7 +176,7 @@ func TestContinuationRequiresVerifiedProcess(t *testing.T) {
 func TestGovernedNativePlacement(t *testing.T) {
 	t.Parallel()
 	s, db := fixture(t)
-	s.options.RequireClientPolicy = true
+	s.options.RequireRunnerPolicy = true
 	s.options.Inventory = func(context.Context, Querier) (Inventory, error) {
 		return Inventory{Revision: "native", Placements: []md.Placement{{MachineID: "machine", SignInID: "studio-claude", CredentialRevision: 1, Harness: "claude", RunMode: "interactive", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "claude-opus-5-5", Canonical: "claude-opus-5-5", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
 	}

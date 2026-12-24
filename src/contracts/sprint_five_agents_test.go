@@ -37,9 +37,9 @@ func TestSprintFiveAgentService(t *testing.T) {
 		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5, and stage 1 added SetAgentLevel.
 		// Stage 2 added SetAgentChoices and CompactAgent, and the interactive parity design added
 		// ChangeAgentRunMode. Models added GrantModelOverride, RevokeModelOverride and
-		// CreateModelProjectIntent.
-		if service.Methods().Len() != 16 {
-			t.Errorf("AgentService must declare sixteen procedures, found %d", service.Methods().Len())
+		// CreateModelProjectIntent. The clean exit of the desktop added RequestHandoff.
+		if service.Methods().Len() != 17 {
+			t.Errorf("AgentService must declare seventeen procedures, found %d", service.Methods().Len())
 		}
 		imports := service.ParentFile().Imports()
 		paths := make(map[string]bool)
@@ -110,7 +110,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 			all { agents {
 				id: "0193a2b4-0000-7000-8000-000000000001"
 				project_id: "0193a2b4-0000-7000-8000-000000000002"
-				client_id: "0193a2b4-0000-7000-8000-000000000003"
+				runner_id: "0193a2b4-0000-7000-8000-000000000003"
 				role: AGENT_ROLE_PROJECT_LEAD name: "Documentation lead" harness: "claude-code"
 				permission_level: PERMISSION_LEVEL_AUTOMATIC_REVIEW
 				state: AGENT_STATE_STARTING thread_revision: 1 holds_folder: true
@@ -149,7 +149,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 			all {
 				choices {
 					id: "0193a2b4-0000-7000-8000-000000000004"
-					client_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
+					runner_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
 					description {
 						adapter_version: "1.0.0" signed_in: true cut: true
 						modes { id: "auto" label: "Automatic review" }
@@ -159,7 +159,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 				}
 				choices {
 					id: "0193a2b4-0000-7000-8000-000000000005"
-					client_id: "0193a2b4-0000-7000-8000-000000000006" harness: "claude-code"
+					runner_id: "0193a2b4-0000-7000-8000-000000000006" harness: "claude-code"
 					description { adapter_version: "1.0.0" signed_in: false }
 				}
 			}
@@ -168,7 +168,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 		{"choice refusal replaces a description", "WatchHarnessChoicesResponse", `
 			saved {
 				id: "0193a2b4-0000-7000-8000-000000000004"
-				client_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
+				runner_id: "0193a2b4-0000-7000-8000-000000000003" harness: "claude-code"
 				failure: HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
 			}
 			position { value: 113 }
@@ -200,6 +200,8 @@ func testAgentRecordsAndActions(t *testing.T) {
 		{"cancel reply response", "CancelReplyResponse", ""},
 		{"stop agent request", "StopAgentRequest", `agent_id: "` + agentID + `"`},
 		{"stop agent response", "StopAgentResponse", ""},
+		{"request handoff request", "RequestHandoffRequest", `agent_id: "` + agentID + `"`},
+		{"request handoff response", "RequestHandoffResponse", `request_id: "` + agentID + `"`},
 	} {
 		t.Run(example.name, func(t *testing.T) {
 			t.Parallel()

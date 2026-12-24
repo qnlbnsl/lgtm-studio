@@ -25,7 +25,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// RunMode is how the client runs a harness.
+// RunMode is how the runner runs a harness.
 type RunMode int32
 
 const (
@@ -857,7 +857,7 @@ func (x *ModelChoice) GetEffortId() string {
 type InstallHarnessRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The machine.
-	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The harness slug.
 	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	// Verify or install the current Studio bundle for a harness the machine already has.
@@ -896,9 +896,9 @@ func (*InstallHarnessRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *InstallHarnessRequest) GetClientId() string {
+func (x *InstallHarnessRequest) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -1065,7 +1065,7 @@ func (x *FollowHarnessInstallResponse) GetState() HarnessInstallState {
 type ReadOwnSettingsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The machine.
-	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The harness slug.
 	Harness       string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1102,9 +1102,9 @@ func (*ReadOwnSettingsRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{14}
 }
 
-func (x *ReadOwnSettingsRequest) GetClientId() string {
+func (x *ReadOwnSettingsRequest) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -1253,7 +1253,7 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\x12\x1b\n" +
 	"\teffort_id\x18\x02 \x01(\tR\beffortId\"f\n" +
 	"\x15InstallHarnessRequest\x12\x1b\n" +
-	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x18\n" +
+	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\x12\x16\n" +
 	"\x06update\x18\x03 \x01(\bR\x06update\"7\n" +
 	"\x16InstallHarnessResponse\x12\x1d\n" +
@@ -1266,7 +1266,7 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"\x06output\x18\x01 \x01(\fR\x06output\x122\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1c.lgtm.v1.HarnessInstallStateR\x05state\"O\n" +
 	"\x16ReadOwnSettingsRequest\x12\x1b\n" +
-	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x18\n" +
+	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\"\x9f\x01\n" +
 	"\x17ReadOwnSettingsResponse\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x16\n" +

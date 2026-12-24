@@ -21,26 +21,26 @@ import (
 
 var errRenameWaiting = store.NewDomainError("Approve this machine before you rename it.")
 
-// CreateClientToken issues a fresh join token for a machine that does not host the server.
-func (s *Service) CreateClientToken(ctx context.Context, req *connect.Request[lgtmv1.CreateClientTokenRequest]) (*connect.Response[lgtmv1.CreateClientTokenResponse], error) {
+// CreateRunnerToken issues a fresh join token for a machine that does not host the server.
+func (s *Service) CreateRunnerToken(ctx context.Context, req *connect.Request[lgtmv1.CreateRunnerTokenRequest]) (*connect.Response[lgtmv1.CreateRunnerTokenResponse], error) {
 	if _, present := req.Header()[http.CanonicalHeaderKey(store.RequestKeyHeader)]; present {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("This call does not accept a request key."))
 	}
-	token, err := s.createInvitation(ctx, req.Msg.ConfirmedAddress, req.Msg.SameHost)
+	token, err := s.createInvitation(ctx, req.Msg.ConfirmedAddress, req.Msg.SameHost, nil)
 	if err != nil {
 		return nil, recordError(err)
 	}
-	res := connect.NewResponse(&lgtmv1.CreateClientTokenResponse{
+	res := connect.NewResponse(&lgtmv1.CreateRunnerTokenResponse{
 		TokenId: token.ID, Token: token.Text, ExpiresAt: timestamppb.New(token.ExpiresAt), Address: token.Address,
 	})
 	res.Header().Set("Cache-Control", "no-store")
 	return res, nil
 }
 
-// RevokeClientToken revokes the token and removes the machine if it still waits for approval.
-func (s *Service) RevokeClientToken(ctx context.Context, req *connect.Request[lgtmv1.RevokeClientTokenRequest]) (*connect.Response[lgtmv1.RevokeClientTokenResponse], error) {
+// RevokeRunnerToken revokes the token and removes the machine if it still waits for approval.
+func (s *Service) RevokeRunnerToken(ctx context.Context, req *connect.Request[lgtmv1.RevokeRunnerTokenRequest]) (*connect.Response[lgtmv1.RevokeRunnerTokenResponse], error) {
 	id := req.Msg.GetTokenId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceRevokeClientTokenProcedure, id)
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceRevokeRunnerTokenProcedure, id)
 	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
 		machineID, err := s.tokens.Revoke(ctx, tx, id)
 		if err != nil || machineID == "" {
@@ -55,13 +55,13 @@ func (s *Service) RevokeClientToken(ctx context.Context, req *connect.Request[lg
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&lgtmv1.RevokeClientTokenResponse{}), nil
+	return connect.NewResponse(&lgtmv1.RevokeRunnerTokenResponse{}), nil
 }
 
-// RemoveClient deletes a machine of any standing.
-func (s *Service) RemoveClient(ctx context.Context, req *connect.Request[lgtmv1.RemoveClientRequest]) (*connect.Response[lgtmv1.RemoveClientResponse], error) {
+// RemoveRunner deletes a machine of any standing.
+func (s *Service) RemoveRunner(ctx context.Context, req *connect.Request[lgtmv1.RemoveRunnerRequest]) (*connect.Response[lgtmv1.RemoveRunnerResponse], error) {
 	id := req.Msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceRemoveClientProcedure, id)
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceRemoveRunnerProcedure, id)
 	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
 		if err := s.registry.Delete(ctx, tx, id); err != nil {
 			return err
@@ -74,11 +74,11 @@ func (s *Service) RemoveClient(ctx context.Context, req *connect.Request[lgtmv1.
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&lgtmv1.RemoveClientResponse{}), nil
+	return connect.NewResponse(&lgtmv1.RemoveRunnerResponse{}), nil
 }
 
-// ApproveClient approves a waiting machine and returns its projection from the same write.
-func (s *Service) ApproveClient(ctx context.Context, req *connect.Request[lgtmv1.ApproveClientRequest]) (*connect.Response[lgtmv1.ApproveClientResponse], error) {
+// ApproveRunner approves a waiting machine and returns its projection from the same write.
+func (s *Service) ApproveRunner(ctx context.Context, req *connect.Request[lgtmv1.ApproveRunnerRequest]) (*connect.Response[lgtmv1.ApproveRunnerResponse], error) {
 	name, err := NormalizeName(req.Msg.GetName())
 	if err != nil {
 		return nil, recordError(err)
@@ -90,7 +90,7 @@ func (s *Service) ApproveClient(ctx context.Context, req *connect.Request[lgtmv1
 	if req.Msg.GetRunsAgents() || req.Msg.GetRunsTests() {
 		fields = append(fields, strconv.FormatBool(req.Msg.GetRunsAgents()), strconv.FormatBool(req.Msg.GetRunsTests()))
 	}
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceApproveClientProcedure, fields...)
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceApproveRunnerProcedure, fields...)
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		// The approval dialog sends both roles, which are stored before the approval so that the
 		// approval raises the revision once. A request that names neither role keeps the stored
@@ -118,26 +118,26 @@ func (s *Service) ApproveClient(ctx context.Context, req *connect.Request[lgtmv1
 		if err != nil {
 			return nil, err
 		}
-		return proto.Marshal(&lgtmv1.ApproveClientResponse{Client: client})
+		return proto.Marshal(&lgtmv1.ApproveRunnerResponse{Runner: client})
 	})
 	if err != nil {
 		return nil, recordError(err)
 	}
-	var response lgtmv1.ApproveClientResponse
+	var response lgtmv1.ApproveRunnerResponse
 	if err := proto.Unmarshal(reply, &response); err != nil {
 		return nil, recordError(err)
 	}
 	return connect.NewResponse(&response), nil
 }
 
-// RenameClient changes the name of an approved machine.
-func (s *Service) RenameClient(ctx context.Context, req *connect.Request[lgtmv1.RenameClientRequest]) (*connect.Response[lgtmv1.RenameClientResponse], error) {
+// RenameRunner changes the name of an approved machine.
+func (s *Service) RenameRunner(ctx context.Context, req *connect.Request[lgtmv1.RenameRunnerRequest]) (*connect.Response[lgtmv1.RenameRunnerResponse], error) {
 	name, err := NormalizeName(req.Msg.GetName())
 	if err != nil {
 		return nil, recordError(err)
 	}
 	id := req.Msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceRenameClientProcedure, id, name)
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceRenameRunnerProcedure, id, name)
 	err = s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, id)
 		if err != nil {
@@ -159,7 +159,7 @@ func (s *Service) RenameClient(ctx context.Context, req *connect.Request[lgtmv1.
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&lgtmv1.RenameClientResponse{}), nil
+	return connect.NewResponse(&lgtmv1.RenameRunnerResponse{}), nil
 }
 
 // errHoldsAgentWork refuses to turn "Agents" off while the machine holds a repository or a living
@@ -169,16 +169,16 @@ var errHoldsAgentWork = store.NewDomainError("The machine holds a repository or 
 // errTooManySlots refuses more test slots than the machine has processors.
 var errTooManySlots = store.NewDomainError("The test slots must be 1 to the number of processors of the machine.")
 
-// SetClientRoles sets the roles and the test slots of a machine. At least one role is on, and
+// SetRunnerRoles sets the roles and the test slots of a machine. At least one role is on, and
 // "Agents" stays on while the machine holds a repository or a living agent. The machine receives
 // its new standing. Stage 2, part 11.
-func (s *Service) SetClientRoles(ctx context.Context, req *connect.Request[lgtmv1.SetClientRolesRequest]) (*connect.Response[lgtmv1.SetClientRolesResponse], error) {
+func (s *Service) SetRunnerRoles(ctx context.Context, req *connect.Request[lgtmv1.SetRunnerRolesRequest]) (*connect.Response[lgtmv1.SetRunnerRolesResponse], error) {
 	msg := req.Msg
 	if !msg.GetRunsAgents() && !msg.GetRunsTests() {
 		return nil, recordError(ErrNoRole)
 	}
 	id := msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceSetClientRolesProcedure, id,
+	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceSetRunnerRolesProcedure, id,
 		strconv.FormatBool(msg.GetRunsAgents()), strconv.FormatBool(msg.GetRunsTests()),
 		strconv.FormatUint(uint64(msg.GetTestSlots()), 10))
 	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
@@ -229,12 +229,12 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&lgtmv1.SetClientRolesResponse{}), nil
+	return connect.NewResponse(&lgtmv1.SetRunnerRolesResponse{}), nil
 }
 
 // withRoles adds the roles, the test slots, the processor type and the test tools of a machine to
 // its projection. Stage 2, part 11.
-func withRoles(machine Machine, client *lgtmv1.Client) *lgtmv1.Client {
+func withRoles(machine Machine, client *lgtmv1.Runner) *lgtmv1.Runner {
 	client.RunsAgents = machine.RunsAgents
 	client.RunsTests = machine.RunsTests
 	if !machine.RunsAgents {
@@ -294,11 +294,11 @@ func (s *Service) writeRecordChange(ctx context.Context, req store.Request, chan
 
 func recordError(err error) error {
 	switch err {
-	case ErrNoMachine:
+	case ErrNoMachine, errNoInvitation:
 		return connect.NewError(connect.CodeNotFound, err)
 	case ErrNameTaken, store.ErrRequestKeyConflict:
 		return connect.NewError(connect.CodeAlreadyExists, err)
-	case ErrNotWaiting, errRenameWaiting, errNotOnline, errNotConnected, store.ErrRequestFingerprintUnavailable,
+	case ErrNotWaiting, errInvitationEnded, errInvitationJoined, errRenameWaiting, errNotOnline, errNotConnected, store.ErrRequestFingerprintUnavailable,
 		errHoldsAgentWork:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest, ErrNoRole, errTooManySlots:

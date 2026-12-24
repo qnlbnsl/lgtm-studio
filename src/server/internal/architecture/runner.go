@@ -17,18 +17,18 @@ import (
 
 // The sentences of a job that failed.
 const (
-	sentenceOffline      = "The client went offline while the analysis ran. Start the analysis again when the client is back."
-	sentenceRestarted    = "The client restarted and lost the scan. Start the analysis again."
-	sentenceInterrupted  = "The server restarted while the analysis ran, and the client no longer holds the scan. Start the analysis again."
-	sentenceScanFailed   = "The client could not scan the checkout."
-	sentenceScanStopped  = "The client stopped the scan."
-	sentenceOldClient    = "The client is too old to scan a checkout for Architecture. Update the client."
-	sentenceNoCheckout   = "The client no longer holds the checkout."
-	sentenceEmpty        = "The client sent an empty scan."
+	sentenceOffline      = "The runner went offline while the analysis ran. Start the analysis again when the runner is back."
+	sentenceRestarted    = "The runner restarted and lost the scan. Start the analysis again."
+	sentenceInterrupted  = "The server restarted while the analysis ran, and the runner no longer holds the scan. Start the analysis again."
+	sentenceScanFailed   = "The runner could not scan the checkout."
+	sentenceScanStopped  = "The runner stopped the scan."
+	sentenceOldRunner    = "The runner is too old to scan a checkout for Architecture. Update the runner."
+	sentenceNoCheckout   = "The runner no longer holds the checkout."
+	sentenceEmpty        = "The runner sent an empty scan."
 	sentenceTooLarge     = "The scan is larger than the server accepts. Analyse a smaller checkout."
 	sentenceDamaged      = "The scan arrived damaged. Start the analysis again."
 	sentenceUnreadable   = "The scan could not be read. Start the analysis again."
-	sentenceVersion      = "The client sent a scan of a version that this server does not know. Update the server and the client."
+	sentenceVersion      = "The runner sent a scan of a version that this server does not know. Update the server and the runner."
 	sentenceNoBuild      = "The graph could not be built from the scan."
 	sentenceServerFailed = "The server could not continue the analysis."
 )
@@ -326,24 +326,24 @@ func (s *Service) fail(ctx context.Context, job jobRow, kind lgtmv1.Architecture
 	if err != nil {
 		return err
 	}
-	if !job.blueprint && kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE &&
+	if !job.blueprint && kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE &&
 		kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_INTERRUPTED {
-		// The client may still hold the scan of a job that failed on the server.
+		// The runner may still hold the scan of a job that failed on the server.
 		s.release(job)
 	}
 	return nil
 }
 
-// lost ends a job whose client no longer knows its scan. When another server process asked for
-// the scan, the server restarted in between. Otherwise the client did.
+// lost ends a job whose runner no longer knows its scan. When another server process asked for
+// the scan, the server restarted in between. Otherwise the runner did.
 func (s *Service) lost(ctx context.Context, job jobRow) error {
 	if job.scanOwner != "" && job.scanOwner != s.instance {
 		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_INTERRUPTED, sentenceInterrupted)
 	}
-	return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE, sentenceRestarted)
+	return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE, sentenceRestarted)
 }
 
-// transient reports whether a failed call is worth another try within the grace: the client did
+// transient reports whether a failed call is worth another try within the grace: the runner did
 // not answer, or it has too many calls in progress.
 func transient(err error) bool {
 	var failure *callFailure
@@ -353,13 +353,13 @@ func transient(err error) bool {
 	return errors.Is(err, errNoAnswer)
 }
 
-// scanFailure is the sentence of a call that the client refused while it scanned.
+// scanFailure is the sentence of a call that the runner refused while it scanned.
 func scanFailure(err error) string {
 	var failure *callFailure
 	if errors.As(err, &failure) {
 		switch failure.kind {
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:
-			return sentenceOldClient
+			return sentenceOldRunner
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
 			return sentenceNoCheckout
 		}
@@ -370,25 +370,25 @@ func scanFailure(err error) string {
 	return sentenceScanFailed
 }
 
-// stepActivity is the sentence of a step of the client's scan.
+// stepActivity is the sentence of a step of the runner's scan.
 func stepActivity(status *linkv1.ArchitectureScanStatus) string {
 	switch status.GetStep() {
 	case "listing":
-		return "The client lists the tracked files."
+		return "The runner lists the tracked files."
 	case "reading":
 		if status.GetFilesTotal() > 0 {
-			return fmt.Sprintf("The client reads the files: %d of %d.", status.GetFilesDone(), status.GetFilesTotal())
+			return fmt.Sprintf("The runner reads the files: %d of %d.", status.GetFilesDone(), status.GetFilesTotal())
 		}
-		return "The client reads the files."
+		return "The runner reads the files."
 	case "linking":
-		return "The client connects definitions, calls and addresses."
+		return "The runner connects definitions, calls and addresses."
 	case "packing":
-		return "The client packs the result."
+		return "The runner packs the result."
 	}
-	return "The client scans the checkout."
+	return "The runner scans the checkout."
 }
 
-// stepScan asks the client to scan and follows the scan until it is done. It asks again after one
+// stepScan asks the runner to scan and follows the scan until it is done. It asks again after one
 // second at first and after three seconds at most, and copies the progress to the job.
 func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 	wait := s.limits.PollMin
@@ -413,7 +413,7 @@ func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 				silentSince = time.Now()
 			}
 			if time.Since(silentSince) >= s.limits.OfflineGrace {
-				return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE, sentenceOffline)
+				return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE, sentenceOffline)
 			}
 			if job, err = s.mutate(ctx, job.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 				j.activity = activityWaiting
@@ -525,7 +525,7 @@ func (s *Service) download(ctx context.Context, job jobRow, size uint64) ([]byte
 		if megabytes := int64(len(data) >> 20); megabytes != shown && size > readPart {
 			shown = megabytes
 			if _, err := s.mutate(ctx, job.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
-				j.activity = fmt.Sprintf("Receiving the scan from the client: %d of %d MiB.", megabytes, (size+1<<20-1)>>20)
+				j.activity = fmt.Sprintf("Receiving the scan from the runner: %d of %d MiB.", megabytes, (size+1<<20-1)>>20)
 				return nil
 			}); err != nil {
 				return nil, err
@@ -568,7 +568,7 @@ func (s *Service) stepTransfer(ctx context.Context, job jobRow) error {
 		case errors.Is(err, errStopped):
 			return err
 		case errors.Is(err, errNoAnswer):
-			return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE, sentenceOffline)
+			return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE, sentenceOffline)
 		case errors.Is(err, errPartSize):
 			// A damaged transfer is read once more before the job gives up.
 			if attempt >= 1 {
@@ -579,7 +579,7 @@ func (s *Service) stepTransfer(ctx context.Context, job jobRow) error {
 			if !errors.As(err, &failure) && !errors.Is(err, errBadReply) {
 				return err
 			}
-			// The client refused the read. A client that no longer knows the job lost its scan.
+			// The runner refused the read. A runner that no longer knows the job lost its scan.
 			if status, pollErr := s.scanPoll(ctx, job); pollErr == nil &&
 				status.GetState() == linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_UNKNOWN {
 				return s.lost(ctx, job)

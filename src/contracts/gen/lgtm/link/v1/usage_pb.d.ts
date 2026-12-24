@@ -1,6 +1,6 @@
 // The usage of a harness account, as a machine reads it. Stage 1, part 4.
 //
-// A client treats the active sign-in of each harness on its machine as one account. It derives an
+// A runner treats the active sign-in of each harness on its machine as one account. It derives an
 // opaque account identifier of 64 lowercase hexadecimal characters from the harness and a stable
 // local account subject with a local keyed hash. The source identity, paths, settings, credentials,
 // command text and errors from usage reads stay on the machine.
@@ -9,7 +9,7 @@
 // bytes. A model identifier is at most 128 bytes and passes the outgoing filter. A report carries
 // at most 16 windows, and a turn carries at most 16 model rows. Basis points range from 0 through
 // 10,000. Zero is a known unused limit, or zero tokens, when the optional number is present.
-// Unsupported values are discarded at the client's normalization, and the link checks the bounds
+// Unsupported values are discarded at the runner's normalization, and the link checks the bounds
 // again.
 //
 // A complete report replaces the account's windows. A sparse report changes only the windows that
@@ -165,7 +165,7 @@ export declare const AccountLimitReadingSchema: GenMessage<AccountLimitReading>;
 
 /**
  * TurnModelUsage is the tokens of one model in one turn, in disjoint categories. Codex's cached
- * input is part of its input total, and reasoning output is part of its output total; the client
+ * input is part of its input total, and reasoning output is part of its output total; the runner
  * subtracts the cached input before it reports noncached input.
  *
  * @generated from message lgtm.link.v1.TurnModelUsage

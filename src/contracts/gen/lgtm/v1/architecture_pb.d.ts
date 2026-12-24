@@ -5,10 +5,10 @@
 // 2026-12-15 that Architecture is built into LGTM Studio and opens on demand.
 //
 // Nothing here runs until a person starts it. Opening the page reads the saved graph. A first
-// analysis is one job that the person starts on purpose: the client that holds the chosen checkout
+// analysis is one job that the person starts on purpose: the runner that holds the chosen checkout
 // scans it without running any repository code, and a dedicated agent may then choose and explain
 // the boundaries. The server owns the job, the graph and its history. A saved graph stays readable
-// while a job runs and while its client is offline.
+// while a job runs and while its runner is offline.
 //
 // A graph is too large to send whole. The server computes one bounded board at a time, and the
 // website draws it.
@@ -64,16 +64,16 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
   checkout?: CheckoutRef | undefined;
 
   /**
-   * The client that holds the checkout and runs the agent.
+   * The runner that holds the checkout and runs the agent.
    *
-   * @generated from field: string client_id = 6;
+   * @generated from field: string runner_id = 6;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
-   * @generated from field: string client_name = 7;
+   * @generated from field: string runner_name = 7;
    */
-  clientName: string;
+  runnerName: string;
 
   /**
    * True when the job asks the dedicated agent to choose and explain the boundaries.
@@ -112,7 +112,7 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
   effortId: string;
 
   /**
-   * The files that the client read so far, and the files that it will read.
+   * The files that the runner read so far, and the files that it will read.
    *
    * @generated from field: uint32 files_done = 14;
    */
@@ -204,7 +204,7 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
   revision: string;
 
   /**
-   * The files of the scan that the client took from its cache without reading them again.
+   * The files of the scan that the runner took from its cache without reading them again.
    *
    * @generated from field: uint32 files_reused = 28;
    */
@@ -634,21 +634,21 @@ export declare type ArchitectureGraphInfo = Message<"lgtm.v1.ArchitectureGraphIn
   coverage?: ArchitectureCoverage | undefined;
 
   /**
-   * The checkout that was scanned, and its client.
+   * The checkout that was scanned, and its runner.
    *
    * @generated from field: lgtm.v1.CheckoutRef checkout = 14;
    */
   checkout?: CheckoutRef | undefined;
 
   /**
-   * @generated from field: string client_id = 15;
+   * @generated from field: string runner_id = 15;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
-   * @generated from field: string client_name = 16;
+   * @generated from field: string runner_name = 16;
    */
-  clientName: string;
+  runnerName: string;
 
   /**
    * The item of the system view.
@@ -710,7 +710,7 @@ export declare const ArchitectureGraphInfoSchema: GenMessage<ArchitectureGraphIn
  */
 export declare type ArchitectureFreshness = Message<"lgtm.v1.ArchitectureFreshness"> & {
   /**
-   * True when the client answered. False when the client is offline, and the rest is the last answer.
+   * True when the runner answered. False when the runner is offline, and the rest is the last answer.
    *
    * @generated from field: bool checked = 1;
    */
@@ -750,15 +750,15 @@ export declare type ArchitectureFreshness = Message<"lgtm.v1.ArchitectureFreshne
   paths: string[];
 
   /**
-   * True when the client that holds the checkout is online.
+   * True when the runner that holds the checkout is online.
    *
-   * @generated from field: bool client_online = 7;
+   * @generated from field: bool runner_online = 7;
    */
-  clientOnline: boolean;
+  runnerOnline: boolean;
 
   /**
-   * True when the client counted the files that differ. A client that no longer holds the files of the graph, such as
-   * after it was updated or when another client drew the graph, says only that the checkout differs. Then changed_files
+   * True when the runner counted the files that differ. A runner that no longer holds the files of the graph, such as
+   * after it was updated or when another runner drew the graph, says only that the checkout differs. Then changed_files
    * and paths are empty.
    *
    * @generated from field: bool compared = 8;
@@ -1173,7 +1173,7 @@ export declare type StartArchitectureReviewRequest = Message<"lgtm.v1.StartArchi
   repositoryId: string;
 
   /**
-   * A saved folder of the repository. Its client runs the dedicated agent, which reads the
+   * A saved folder of the repository. Its runner runs the dedicated agent, which reads the
    * blueprint and its specification only and never the checkout.
    *
    * @generated from field: lgtm.v1.CheckoutRef checkout = 2;
@@ -1181,7 +1181,7 @@ export declare type StartArchitectureReviewRequest = Message<"lgtm.v1.StartArchi
   checkout?: CheckoutRef | undefined;
 
   /**
-   * The account of the agent, on the client of the checkout. Required.
+   * The account of the agent, on the runner of the checkout. Required.
    *
    * @generated from field: string harness = 3;
    */
@@ -1243,7 +1243,7 @@ export declare type StartArchitectureBlueprintRequest = Message<"lgtm.v1.StartAr
   repositoryId: string;
 
   /**
-   * A saved folder of the repository. Its client runs the dedicated agent, which reads the
+   * A saved folder of the repository. Its runner runs the dedicated agent, which reads the
    * specification only and never the checkout.
    *
    * @generated from field: lgtm.v1.CheckoutRef checkout = 2;
@@ -1251,7 +1251,7 @@ export declare type StartArchitectureBlueprintRequest = Message<"lgtm.v1.StartAr
   checkout?: CheckoutRef | undefined;
 
   /**
-   * The account of the agent, on the client of the checkout. Required.
+   * The account of the agent, on the runner of the checkout. Required.
    *
    * @generated from field: string harness = 3;
    */
@@ -1523,7 +1523,7 @@ export declare type ArchitectureEstimate = Message<"lgtm.v1.ArchitectureEstimate
   dirty: boolean;
 
   /**
-   * How long the scan on the client is expected to take, in seconds. The scan uses no model.
+   * How long the scan on the runner is expected to take, in seconds. The scan uses no model.
    *
    * @generated from field: uint32 scan_seconds_low = 5;
    */
@@ -1547,7 +1547,7 @@ export declare type ArchitectureEstimate = Message<"lgtm.v1.ArchitectureEstimate
   agentMinutesHigh: number;
 
   /**
-   * The files that the client already holds from an earlier scan and will not read again.
+   * The files that the runner already holds from an earlier scan and will not read again.
    *
    * @generated from field: uint32 files_cached = 9;
    */
@@ -1608,7 +1608,7 @@ export declare type StartArchitectureAnalysisRequest = Message<"lgtm.v1.StartArc
   refresh: boolean;
 
   /**
-   * The account of the agent, on the client of the checkout.
+   * The account of the agent, on the runner of the checkout.
    *
    * @generated from field: string harness = 5;
    */
@@ -2793,7 +2793,7 @@ export declare type ArchitectureGraph = Message<"lgtm.v1.ArchitectureGraph"> & {
   corrections: ArchitectureCorrection[];
 
   /**
-   * The processes of the repository, such as website, server and client.
+   * The processes of the repository, such as website, server and runner.
    *
    * @generated from field: repeated lgtm.v1.ArchitectureProcess processes = 9;
    */
@@ -2892,7 +2892,7 @@ export declare type ArchitectureProcess = Message<"lgtm.v1.ArchitectureProcess">
   label: string;
 
   /**
-   * The kind in lower case: website, server, client, command, worker, desktop or library.
+   * The kind in lower case: website, server, runner, command, worker, desktop or library.
    *
    * @generated from field: string kind = 3;
    */
@@ -3556,7 +3556,7 @@ export declare type AskArchitectureRequest = Message<"lgtm.v1.AskArchitectureReq
 
   /**
    * The account for a new conversation. Required when the repository has no Architecture
-   * conversation yet, and ignored otherwise. The agent runs on the client of the graph's checkout.
+   * conversation yet, and ignored otherwise. The agent runs on the runner of the graph's checkout.
    *
    * @generated from field: string harness = 5;
    */
@@ -4393,14 +4393,14 @@ export enum ArchitectureJobStage {
   UNSPECIFIED = 0,
 
   /**
-   * The client reads the checkout. This step uses no model.
+   * The runner reads the checkout. This step uses no model.
    *
    * @generated from enum value: ARCHITECTURE_JOB_STAGE_SCANNING = 1;
    */
   SCANNING = 1,
 
   /**
-   * The server receives the scan from the client.
+   * The server receives the scan from the runner.
    *
    * @generated from enum value: ARCHITECTURE_JOB_STAGE_TRANSFERRING = 2;
    */
@@ -4498,14 +4498,14 @@ export enum ArchitectureFailureKind {
   UNSPECIFIED = 0,
 
   /**
-   * The client went offline or restarted while it scanned.
+   * The runner went offline or restarted while it scanned.
    *
-   * @generated from enum value: ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE = 1;
+   * @generated from enum value: ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE = 1;
    */
-  CLIENT_OFFLINE = 1,
+  RUNNER_OFFLINE = 1,
 
   /**
-   * The client could not scan the checkout.
+   * The runner could not scan the checkout.
    *
    * @generated from enum value: ARCHITECTURE_FAILURE_KIND_SCAN = 2;
    */
@@ -5102,7 +5102,7 @@ export enum ArchitectureExportFormat {
   /**
    * One self-contained page that opens in any browser without a network. It shows the system
    * view, the boards inside each area, search over labels and summaries, and the tour. It holds
-   * repository-relative paths, and never a client name, a checkout path, the line text of a source
+   * repository-relative paths, and never a runner name, a checkout path, the line text of a source
    * file, or a file that the scan treats as private.
    *
    * @generated from enum value: ARCHITECTURE_EXPORT_FORMAT_HTML = 3;

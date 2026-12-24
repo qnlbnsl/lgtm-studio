@@ -52,7 +52,7 @@ project_leftovers() {
         networks=$(docker network ls -q --filter "label=com.docker.compose.project=$project" | wc -l) &&
         volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" | wc -l) ||
         return 1
-    for tag in "lgtm-server:$project" "lgtm-web:$project"; do
+    for tag in "lgtm-server:$project" "lgtm-runner-artifacts:$project" "lgtm-web:$project" "lgtm-editor:$project" "lgtm-review-browser:$project"; do
         if docker image inspect "$tag" >/dev/null 2>&1; then ((images += 1)); fi
     done
     printf '%d %d %d %d\n' "$containers" "$networks" "$volumes" "$images"
@@ -65,7 +65,7 @@ remove_leftovers() {
     for pid in $(own_processes); do kill -KILL "$pid" 2>/dev/null || :; done
     for project in $(printf '%s\n' "${seen_projects[@]}" $(own_projects) | sort -u); do
         web_fixture_remove_project "$project" || :
-        for tag in "lgtm-server:$project" "lgtm-web:$project"; do
+        for tag in "lgtm-server:$project" "lgtm-runner-artifacts:$project" "lgtm-web:$project" "lgtm-editor:$project" "lgtm-review-browser:$project"; do
             docker image rm "$tag" >/dev/null 2>&1 || :
         done
     done

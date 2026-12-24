@@ -25,9 +25,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -52,10 +52,10 @@ func TestMain(m *testing.M) {
 }
 
 // usePrivateTempFolder moves the temporary folders of this process out of the shared temporary
-// folder, as TestMain of src/linktest does. The client's scan runs a scripted harness only when no
+// folder, as TestMain of src/server/integration/link does. The runner's scan runs a scripted harness only when no
 // folder above it holds a .git entry and no other account can write those folders, and other
 // programs leave such entries in the shared /tmp. The user's runtime folder, or else the user's
-// cache folder, is written by this user only. Its short name also keeps the client's socket paths
+// cache folder, is written by this user only. Its short name also keeps the runner's socket paths
 // below the limit of 107 bytes.
 func usePrivateTempFolder() {
 	parents := []string{os.Getenv("XDG_RUNTIME_DIR")}
@@ -72,7 +72,7 @@ func usePrivateTempFolder() {
 }
 
 // TestRealServerBrowser runs each spec of LGTM_REAL_SERVER_SPECS against a stack of its own. Each
-// spec waits for the stand-in, the client and the server, so one run takes a minute or more.
+// spec waits for the stand-in, the runner and the server, so one run takes a minute or more.
 func TestRealServerBrowser(t *testing.T) {
 	// Serial. The browser cases share the output directory and browser installation.
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
@@ -96,20 +96,20 @@ func TestRealServerBrowser(t *testing.T) {
 	}
 }
 
-// tools are the programs that every stack shares: the real client as the helper of its agents, and
+// tools are the programs that every stack shares: the real runner as the helper of its agents, and
 // the stand-in as their adapter.
 type tools struct {
 	helper, standIn string
 	digest          [32]byte
 }
 
-// buildTools builds the client and the stand-in from their sources, as the paired checks do.
+// buildTools builds the runner and the stand-in from their sources, as the paired checks do.
 func buildTools(t *testing.T, root string) tools {
 	t.Helper()
 	dir := t.TempDir()
-	built := tools{helper: filepath.Join(dir, "lgtm-client"), standIn: filepath.Join(dir, "stand-in")}
+	built := tools{helper: filepath.Join(dir, "lgtm-runner"), standIn: filepath.Join(dir, "stand-in")}
 	for _, target := range []struct{ output, source string }{
-		{built.helper, "./src/client/cmd/lgtm-client"}, {built.standIn, "./src/linktest/testdata/stand-in"},
+		{built.helper, "./src/runner/cmd/lgtm-runner"}, {built.standIn, "./src/server/integration/link/testdata/stand-in"},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", target.output, target.source)
@@ -132,10 +132,10 @@ func buildTools(t *testing.T, root string) tools {
 // stack is one server, its database, one approved machine with a repository, and the website.
 type stack struct {
 	server       *servertest.Server
-	page         lgtmv1connect.ClientServiceClient
+	page         lgtmv1connect.RunnerServiceClient
 	projects     lgtmv1connect.ProjectServiceClient
 	agents       lgtmv1connect.AgentServiceClient
-	clientCancel context.CancelFunc
+	runnerCancel context.CancelFunc
 	machineID    string
 	scripts      string
 	markers      string
@@ -167,11 +167,11 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 	t.Helper()
 	logs := t.TempDir()
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
-	clientLog := openLog(t, filepath.Join(logs, "client.log"))
-	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, models: models, review: review, desktop: desktop, agentOf: map[string]string{}, adapter: built.standIn}
+	runnerLog := openLog(t, filepath.Join(logs, "runner.log"))
+	s := &stack{logs: []string{serverLog.Name(), runnerLog.Name()}, codex: codex, models: models, review: review, desktop: desktop, agentOf: map[string]string{}, adapter: built.standIn}
 	options := servertest.Options{Local: desktop, Password: password, Log: serverLog}
 	if desktop {
-		// The client reads the script of a global chat when it resolves the launch, before the
+		// The runner reads the script of a global chat when it resolves the launch, before the
 		// checkpoint of the guard's spawn. The script is therefore written before each command
 		// leaves the server, named by the command, which is the start (architecture_test.go).
 		options.LinkSeams.BeforeCommandSend = s.scriptBeforeSend
@@ -195,17 +195,17 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 	s.scripts, s.markers = filepath.Join(home, "scripts"), filepath.Join(home, "markers")
 	for _, dir := range []string{"bin", "scripts", "markers", "repositories"} {
 		if os.Mkdir(filepath.Join(home, dir), 0o700) != nil {
-			t.Fatal("Could not create a folder of the client's home.")
+			t.Fatal("Could not create a folder of the runner's home.")
 		}
 	}
-	// The client's scan runs claude --version from the PATH that it is given, which holds only
+	// The runner's scan runs claude --version from the PATH that it is given, which holds only
 	// this probe, so no real harness starts.
 	probe := "#!/bin/sh\nprintf '%s\\n' '1.0.0 (Claude Code)'\n"
 	if os.WriteFile(filepath.Join(home, "bin", "claude"), []byte(probe), 0o700) != nil {
 		t.Fatal("Could not install the version probe of the harness.")
 	}
 	s.writeScript(t, "describe.json", s.config("describe"))
-	// A copy of the stand-in plays the companion of Claude Code, through which the client reads the
+	// A copy of the stand-in plays the companion of Claude Code, through which the runner reads the
 	// account and its limits from usage-claude.json.
 	standIn, err := os.ReadFile(built.standIn)
 	if err != nil || os.WriteFile(filepath.Join(s.scripts, "claude"), standIn, 0o700) != nil {
@@ -221,10 +221,10 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		t.Fatal("Could not write the synthetic sign-in file.")
 	}
 
-	opts := clienttest.Options{
+	opts := runnertest.Options{
 		StateDir: filepath.Join(home, "state"),
 		Version:  "0.0.0-realserver",
-		Stderr:   clientLog,
+		Stderr:   runnerLog,
 		Getenv: func(name string) string {
 			switch name {
 			case "HOME":
@@ -241,17 +241,17 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		// The desktop enrolls its own client with the local join token.
 		joinToken = s.server.LocalJoinToken(t)
 	} else {
-		token, err := s.page.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+		token, err := s.page.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 		if err != nil {
 			t.Fatal("Could not issue an enrollment token.")
 		}
 		joinToken = token.Msg.GetToken()
 	}
 	joining, cancelJoin := context.WithTimeout(t.Context(), settle)
-	err = clienttest.Join(joining, opts, s.server.URL, joinToken)
+	err = runnertest.Join(joining, opts, s.server.URL, joinToken)
 	cancelJoin()
 	if err != nil {
-		t.Fatalf("The client did not join the server: %v. See %s.", err, clientLog.Name())
+		t.Fatalf("The runner did not join the server: %v. See %s.", err, runnerLog.Name())
 	}
 	s.machineID = readMachineID(t, opts.StateDir)
 	limit := 4
@@ -260,15 +260,15 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 	}
 	settings, _ := json.Marshal(map[string]any{"version": 1, "repositories_folder": filepath.Join(home, "repositories"), "agent_limit": limit})
 	if os.WriteFile(filepath.Join(opts.StateDir, "settings.json"), settings, 0o600) != nil {
-		t.Fatal("Could not write the client's settings.")
+		t.Fatal("Could not write the runner's settings.")
 	}
-	opts.Runner = &clienttest.RunnerFixture{
+	opts.Runner = &runnertest.RunnerFixture{
 		HelperExecutable: built.helper, AdapterPath: built.standIn, AdapterSHA256: built.digest,
 		ScriptDirectory: s.scripts, SignInPath: signIn, BufferBytes: 1 << 20, Checkpoint: s.checkpoint,
 	}
 	if desktop {
 		// The dedicated Architecture agent is a global chat, which starts only inside a sandbox. A
-		// sandboxed fixture keeps its scripts folder beside the adapter, so that the client checks
+		// sandboxed fixture keeps its scripts folder beside the adapter, so that the runner checks
 		// each script as a file of the launch.
 		opts.Runner.Bubblewrap = bubblewrap(t)
 		opts.Runner.AdapterPath = filepath.Join(filepath.Dir(s.scripts), "stand-in")
@@ -277,18 +277,18 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		}
 		s.adapter = opts.Runner.AdapterPath
 	}
-	if _, err := s.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: s.machineID, Name: machineName})); err != nil {
+	if _, err := s.page.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: s.machineID, Name: machineName})); err != nil {
 		t.Fatal("The server did not approve the machine.")
 	}
-	s.runClient(t, opts)
+	s.runRunner(t, opts)
 	s.waitFor(t, "the machine to come online", func(ctx context.Context) bool {
-		watch, err := s.page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		watch, err := s.page.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		if err != nil {
 			return false
 		}
 		defer watch.Close()
-		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetClients(), func(client *webv1.Client) bool {
-			return client.GetId() == s.machineID && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE
+		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetRunners(), func(client *webv1.Runner) bool {
+			return client.GetId() == s.machineID && client.GetState() == webv1.RunnerState_RUNNER_STATE_ONLINE
 		})
 	})
 	s.addRepository(t, spec == "import-inventory.spec.ts", spec == "import-options.spec.ts", desktop,
@@ -310,9 +310,9 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 			if _, err := signIns.AddSignIn(t.Context(), other); err != nil {
 				t.Fatalf("Could not add the fixture reviewer: %v", err)
 			}
-			scan := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: s.machineID})
+			scan := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: s.machineID})
 			scan.Header().Set("Lgtm-Request-Key", requestKey())
-			if _, err := s.page.ScanClientHarnesses(t.Context(), scan); err != nil {
+			if _, err := s.page.ScanRunnerHarnesses(t.Context(), scan); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -328,7 +328,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		}
 		ready := func(harness string) bool {
 			return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-				return choice.GetClientId() == s.machineID && choice.GetHarness() == harness && choice.GetDescription().GetSignedIn() &&
+				return choice.GetRunnerId() == s.machineID && choice.GetHarness() == harness && choice.GetDescription().GetSignedIn() &&
 					(codex || choice.GetSignInId() != "")
 			})
 		}
@@ -378,22 +378,22 @@ func readMachineID(t *testing.T, stateDir string) string {
 	return identity.MachineID
 }
 
-// runClient runs the client until the test ends, and then ends the agents that it left in keepers.
-func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
+// runRunner runs the runner until the test ends, and then ends the agents that it left in keepers.
+func (s *stack) runRunner(t *testing.T, opts runnertest.Options) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	s.clientCancel = cancel
+	s.runnerCancel = cancel
 	done := make(chan int, 1)
-	go func() { done <- clienttest.Run(ctx, opts) }()
+	go func() { done <- runnertest.Run(ctx, opts) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
 		case <-done:
 		case <-time.After(settle):
-			t.Error("The client did not stop.")
+			t.Error("The runner did not stop.")
 		}
-		if clienttest.EndAgents(opts.StateDir) != 0 {
-			t.Error("Could not end the agents that the client left in keepers.")
+		if runnertest.EndAgents(opts.StateDir) != 0 {
+			t.Error("Could not end the agents that the runner left in keepers.")
 		}
 	})
 }
@@ -445,7 +445,7 @@ func (s *stack) addRepository(t *testing.T, design, testingOptions, sample, prod
 		}
 	}
 	s.waitFor(t, "the machine to add the repository", func(ctx context.Context) bool {
-		req := connect.NewRequest(&webv1.AddRepositoryRequest{ClientId: s.machineID, Path: checkout})
+		req := connect.NewRequest(&webv1.AddRepositoryRequest{RunnerId: s.machineID, Path: checkout})
 		req.Header().Set("Lgtm-Request-Key", requestKey())
 		reply, err := s.projects.AddRepository(ctx, req)
 		if connect.CodeOf(err) == connect.CodeUnavailable {
@@ -538,7 +538,7 @@ func (s *stack) config(id string) map[string]any {
 		config["options"].([]map[string]any)[1] = selectOption("model", "Model", "model", defaultModel, [][2]string{{defaultModel, "Opus"}, {"claude-sonnet-5-5", "Sonnet"}, {"gpt-6.1-sol", "Sol"}})
 	}
 	if s.desktop {
-		// Every start of the desktop's client runs inside the sandbox, which lets it write no marker
+		// Every start of the desktop's runner runs inside the sandbox, which lets it write no marker
 		// outside its own folders. The spec reads the agent's work from the page instead.
 		config["journal"], config["marks"] = "", ""
 	}
@@ -592,7 +592,7 @@ func writeJSON(path string, value any) error {
 	return os.Rename(path+".next", path)
 }
 
-// checkpoint writes the stand-in's configuration of a start before the client spawns the guard
+// checkpoint writes the stand-in's configuration of a start before the runner spawns the guard
 // that runs it. A start that runs again keeps its configuration.
 func (s *stack) checkpoint(_ context.Context, name, agent, start string, _ uint64) error {
 	if name != "before-guard-spawn" || start == "" || strings.ContainsAny(start, `/\`) {
@@ -746,9 +746,9 @@ func (s *stack) controls(t *testing.T) http.Handler {
 			http.Error(w, "Could not write the answers of the companion.", http.StatusBadRequest)
 			return
 		}
-		req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: s.machineID})
+		req := connect.NewRequest(&webv1.ScanRunnerHarnessesRequest{Id: s.machineID})
 		req.Header().Set("Lgtm-Request-Key", requestKey())
-		if _, err := s.page.ScanClientHarnesses(r.Context(), req); err != nil {
+		if _, err := s.page.ScanRunnerHarnesses(r.Context(), req); err != nil {
 			http.Error(w, "The server refused the rescan: "+connect.CodeOf(err).String(), http.StatusBadGateway)
 			return
 		}
@@ -786,7 +786,7 @@ func (s *stack) runSpec(t *testing.T, root, spec string) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), specLimit)
 	defer cancel()
-	script := `ip link set lo up && exec pnpm exec playwright test --config src/frontend/playwright.config.ts --reporter=line --workers=1 --output "$0" "$@"`
+	script := `ip link set lo up && exec pnpm exec playwright test --config src/client/ui/playwright.config.ts --reporter=line --workers=1 --output "$0" "$@"`
 	cmd := exec.CommandContext(ctx, "unshare", "-rn", "sh", "-c", script, output, spec)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),

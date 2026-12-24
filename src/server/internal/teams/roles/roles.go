@@ -31,9 +31,13 @@ var shipped embed.FS
 
 // Instructions are the composed role instructions of one start.
 type Instructions struct {
+	// Sprint is the sprint whose kept role text the instructions carry, or empty.
+	Sprint string
 	Role   webv1.AgentRole
 	Text   string
-	SHA256 [sha256.Size]byte
+	// RoleText is the text of the role alone.
+	RoleText string
+	SHA256   [sha256.Size]byte
 }
 
 // Hash returns a copy of the SHA-256 for StartAgent.instructions_sha256.
@@ -105,7 +109,7 @@ func composeText(role webv1.AgentRole, name, body string) (Instructions, error) 
 	if len(text) > MaxInstructionsBytes || !validText(text) {
 		return Instructions{}, errInvalidComposition
 	}
-	return Instructions{Role: role, Text: text, SHA256: sha256.Sum256([]byte(text))}, nil
+	return Instructions{Role: role, Text: text, RoleText: body, SHA256: sha256.Sum256([]byte(text))}, nil
 }
 
 func validText(text string) bool {

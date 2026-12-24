@@ -17,7 +17,7 @@ import type { FolderTarget } from "./serve_pb.js";
 export declare const file_lgtm_link_v1_labels: GenFile;
 
 /**
- * FileLabels sends every label of a repository. Done means the client stored the revision and
+ * FileLabels sends every label of a repository. Done means the runner stored the revision and
  * wrote info/exclude.
  *
  * @generated from message lgtm.link.v1.FileLabels
@@ -54,7 +54,7 @@ export declare type FileLabels = Message<"lgtm.link.v1.FileLabels"> & {
   checkoutPath: string;
 
   /**
-   * The attached folder at checkout_path. The client writes info/exclude only after the check,
+   * The attached folder at checkout_path. The runner writes info/exclude only after the check,
    * and fails the command otherwise. Issue 1718.
    *
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;

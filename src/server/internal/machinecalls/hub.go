@@ -19,7 +19,7 @@ type Stream interface {
 	Send(*linkv1.ServeResponse) error
 }
 
-// PromotionReplyLimit includes time for the client to return its receipt.
+// PromotionReplyLimit includes time for the runner to return its receipt.
 const PromotionReplyLimit = 2*time.Minute + 10*time.Second
 
 // Request is one call to a machine.
@@ -370,7 +370,7 @@ func (w waiter) run(req Request) (Result, error) {
 	}
 
 	limit := w.h.limits.Reply
-	// The client allows two minutes for a changing call. A promotion
+	// The runner allows two minutes for a changing call. A promotion
 	// checks out the whole tree before copying edits and the session.
 	if req.Call.GetStageChatPromotion() != nil {
 		limit = max(limit, PromotionReplyLimit)

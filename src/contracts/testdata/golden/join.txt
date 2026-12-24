@@ -10,6 +10,7 @@ message lgtm.link.v1.JoinRequest
   2 token_secret bytes
   3 machine_public_key bytes
   4 host_name string
+  5 host_key bytes
 message lgtm.link.v1.JoinResponse
   1 machine_id string
   2 server_public_key bytes

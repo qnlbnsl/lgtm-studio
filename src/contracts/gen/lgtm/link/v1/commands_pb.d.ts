@@ -143,7 +143,7 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
     case: "setState";
   } | {
     /**
-     * End the client program, so that the service of its user starts it again.
+     * End the runner program, so that the service of its user starts it again.
      *
      * @generated from field: lgtm.link.v1.Restart restart = 12;
      */
@@ -447,7 +447,7 @@ export declare const CommandSchema: GenMessage<Command>;
  *   SetState, scans, restarts and declines all retain the first watermark.
  *   A replay sends the same watermark on the current attempt.
  * - An interrupted result uses the last durable number of the process that started the command,
- *   even across multiple restarts. The client saves that boundary before another process appends.
+ *   even across multiple restarts. The runner saves that boundary before another process appends.
  * - Positively identified revision 1 receipts use zero. A revision 2 receipt with empty history
  *   and high-water zero may use zero. Missing or damaged revision 2 metadata is a local fault.
  *
@@ -476,7 +476,7 @@ export declare type CommandResult = Message<"lgtm.link.v1.CommandResult"> & {
   outcome: CommandOutcome;
 
   /**
-   * The durable event high-water when the client first recorded this result, including an
+   * The durable event high-water when the runner first recorded this result, including an
    * adopted mark. A repeated result keeps the recorded watermark.
    *
    * @generated from field: uint64 last_event_number = 5;
@@ -514,7 +514,7 @@ export declare type ScanHarnesses = Message<"lgtm.link.v1.ScanHarnesses"> & {
 export declare const ScanHarnessesSchema: GenMessage<ScanHarnesses>;
 
 /**
- * Restart asks the machine to end its client program, so that the service of its user starts it
+ * Restart asks the machine to end its runner program, so that the service of its user starts it
  * again. COMMAND_OUTCOME_DONE means that the machine accepted the restart and recorded that before
  * it answered. The machine's next stream then comes from the new program.
  *
@@ -619,7 +619,7 @@ export declare const MachineStateSchema: GenMessage<MachineState>;
 
 /**
  * CommandOutcome is how one command ended.
- * Expired and unsupported are client declines, and a wrong clock can cause a decline after the
+ * Expired and unsupported are runner declines, and a wrong clock can cause a decline after the
  * command ran. The timed_out, removed and history_restored outcomes are recorded only on the
  * server. The server writes and reads them in its command ledger.
  *

@@ -396,7 +396,7 @@ s4_private_stack_selection() {
 
 caller_snapshot() {
     git -C "$1" status --porcelain=v1 --untracked-files=all &&
-        sha256sum -- "$1/deploy/README.md" "$1/caller-file" "$1/src/frontend/.cert/local.crt"
+        sha256sum -- "$1/deploy/README.md" "$1/caller-file" "$1/src/client/ui/.cert/local.crt"
 }
 
 create_owned_volume() {
@@ -443,10 +443,10 @@ owned_cleanup_case() {
     local caller=$S4_TEST_DIR/caller before after other first second first_state second_state first_tag second_tag
     git clone --quiet --shared --no-checkout -- "$root" "$caller" >/dev/null 2>&1 &&
         git -C "$caller" switch --quiet --detach HEAD >/dev/null 2>&1 &&
-        mkdir -p "$caller/src/frontend/.cert" &&
+        mkdir -p "$caller/src/client/ui/.cert" &&
         printf '%s\n' 'A tracked caller change.' >>"$caller/deploy/README.md" &&
         printf '%s\n' 'An untracked caller file.' >"$caller/caller-file" &&
-        printf '%s\n' 'A local certificate marker.' >"$caller/src/frontend/.cert/local.crt" &&
+        printf '%s\n' 'A local certificate marker.' >"$caller/src/client/ui/.cert/local.crt" &&
         before=$(caller_snapshot "$caller") ||
         { fail 'The caller snapshot must contain the tracked, untracked and ignored controls.'; return 1; }
     other=lgtm-s4-unrelated-${S4_TEST_DIR##*.}
@@ -504,7 +504,7 @@ git_workspaces_case() {
     # revision 1 commit above stays an object of the candidate for the R11 check.
     [[ -z ${S4_LEGACY_ROOT+set} ]] &&
         [[ -z $(find "$S4_FIXTURE_DIR" -mindepth 1 -maxdepth 1 ! -name candidate ! -name state \
-            ! -name origin ! -name repo-a ! -name repo-b ! -name objects ! -name ownership.yaml \
+            ! -name origin ! -name repo-a ! -name repo-b ! -name objects ! -name ownership.yaml ! -name ownership-build.yaml \
             ! -name settings.env -print -quit) ]] &&
         without_action sprint4_select 3 ||
         { fail 'The fixture must offer no older stack tree to select.'; return 1; }

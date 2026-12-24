@@ -1132,7 +1132,7 @@ type ActionRun struct {
 	// The jobs of the run.
 	Jobs []*RunJob `protobuf:"bytes,14,rep,name=jobs,proto3" json:"jobs,omitempty"`
 	// The machine that ran it.
-	ClientId string `protobuf:"bytes,15,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,15,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The role of the run for its project.
 	Role ActionRole `protobuf:"varint,16,opt,name=role,proto3,enum=lgtm.v1.ActionRole" json:"role,omitempty"`
 	// The first run is attempt 1. Its single local retry is attempt 2.
@@ -1273,9 +1273,9 @@ func (x *ActionRun) GetJobs() []*RunJob {
 	return nil
 }
 
-func (x *ActionRun) GetClientId() string {
+func (x *ActionRun) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
@@ -2275,7 +2275,7 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\bended_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampH\x01R\aendedAt\x88\x01\x01\x12.\n" +
 	"\x05tests\x18\r \x01(\v2\x13.lgtm.v1.TestCountsH\x02R\x05tests\x88\x01\x01\x12#\n" +
 	"\x04jobs\x18\x0e \x03(\v2\x0f.lgtm.v1.RunJobR\x04jobs\x12\x1b\n" +
-	"\tclient_id\x18\x0f \x01(\tR\bclientId\x12'\n" +
+	"\trunner_id\x18\x0f \x01(\tR\brunnerId\x12'\n" +
 	"\x04role\x18\x10 \x01(\x0e2\x13.lgtm.v1.ActionRoleR\x04role\x12\x18\n" +
 	"\aattempt\x18\x11 \x01(\rR\aattempt\x12*\n" +
 	"\x0fretry_of_run_id\x18\x12 \x01(\tH\x03R\fretryOfRunId\x88\x01\x01B\r\n" +

@@ -56,7 +56,7 @@ func (s *Service) validateGenerationQuery(ctx context.Context, tx *store.Tx, mac
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	if err := CheckClient(ctx, tx, machine, true); err != nil {
+	if err := CheckRunner(ctx, tx, machine, true); err != nil {
 		return err
 	}
 	query := call.GetGenerationOutcome()
@@ -74,7 +74,7 @@ func (s *Service) validateGenerationQuery(ctx context.Context, tx *store.Tx, mac
 	return nil
 }
 
-// GenerationFailure reconciles an explicit client reply. Transport errors stay uncertain.
+// GenerationFailure reconciles an explicit runner reply. Transport errors stay uncertain.
 func (s *Service) GenerationFailure(ctx context.Context, tx *store.Tx, r *v1.ModelResolution, failure *linkv1.CallError, original *linkv1.MachineCall) (*linkv1.MachineCall, *v1.ModelResolution, error) {
 	if err := Lock(ctx, tx); err != nil {
 		return nil, nil, err

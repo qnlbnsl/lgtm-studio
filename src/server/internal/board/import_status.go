@@ -146,7 +146,7 @@ func saveSession(ctx context.Context, tx *store.Tx, id string, status web.Import
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved})
 }
 
-// The queued start can fail before it reaches the client. The archived
+// The queued start can fail before it reaches the runner. The archived
 // session stays intact until its own AgentStarted report is accepted.
 func ResumeImport(ctx context.Context, tx *store.Tx, project, agent string, automatic bool) (string, error) {
 	saved, err := archivedImport(ctx, tx, agent)
@@ -195,7 +195,7 @@ func archivedImport(ctx context.Context, tx *store.Tx, agent string) (*savedImpo
 }
 
 // AcceptImportStart reopens the report and invalidates stale evidence in
-// the same transaction that accepts the client's current start.
+// the same transaction that accepts the runner's current start.
 func AcceptImportStart(ctx context.Context, tx *store.Tx, agent string) error {
 	saved, err := archivedImport(ctx, tx, agent)
 	if err != nil || saved == nil {

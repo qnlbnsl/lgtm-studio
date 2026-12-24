@@ -31,7 +31,7 @@ upgrade_filters='
             machine, approved}) | .[0] == .[1]);
     def website_ready:
         .healthy == true and .get_server.signedIn == true
-        and .get_server.product == "lgtm-studio" and .get_server.sample != true
+        and .get_server.product == "lgtm-studio"
         and .get_server.contract == 2
         and (.get_server.services | type == "array" and index("lgtm.v1.ProjectService") != null);
     def disk_record:
@@ -113,7 +113,7 @@ installed_state_retained() {
         and all([.installed.mode.db, .installed.mode.identity, .installed.mode.key][]; . == 384)' &&
     upgrade_check 'The installer did not reuse enrollment without issuing a token or making a Join request.' '
         .installer.status == 0 and (.installer.messages | type == "array" and
-            index("lgtm-client is already joined.") != null)
+            index("lgtm-runner is already joined.") != null)
         and .installer.tokens_issued == 0 and .installer.joins == 0' &&
     upgrade_check 'The settled sentinel command did not survive the upgrade.' '
         .original.sentinel as $old
@@ -129,7 +129,7 @@ retained_event_and_receipt_replayed() {
         and ($old.connection_id | positive) and ($old.generation | positive)
         and ($old.prefix_mark | positive) and $disk.event_number == $old.prefix_mark + 1
         and $old.mark_before_cutover == $old.prefix_mark
-        and $old.scan_rpc == "ClientService.ScanClientHarnesses"
+        and $old.scan_rpc == "RunnerService.ScanRunnerHarnesses"
         and ($old.attempt | positive) and $old.unsettled.id == $disk.command_id
         and $old.unsettled.machine_id == .original.machine and $old.unsettled.attempt == $old.attempt
         and ($old.unsettled | has("finished_at") and .finished_at == null and has("outcome") and .outcome == null)
@@ -355,10 +355,10 @@ upgrade_offline_observation() {
                 verified_challenge: true, code: "failed_precondition", trailer: ["link_revision_mismatch"],
                 admissions: 0, quiesced: true, candidate_started: false, $disk
             },
-            installer: {status: 0, messages: ["lgtm-client is already joined."], tokens_issued: 0, joins: 0},
+            installer: {status: 0, messages: ["lgtm-runner is already joined."], tokens_issued: 0, joins: 0},
             old: {
                 stream_id: "old", connection_id: 1, generation: 1,
-                prefix_mark: 41, mark_before_cutover: 41, scan_rpc: "ClientService.ScanClientHarnesses",
+                prefix_mark: 41, mark_before_cutover: 41, scan_rpc: "RunnerService.ScanRunnerHarnesses",
                 attempt: 1, unsettled: ($settled + {attempt: 1, finished_at: null, outcome: null}),
                 service_stopped: true, lock_released: true, scan_invocations: 1,
                 expires_at: ("2026-11-27T12:03:00Z" | fromdateiso8601)

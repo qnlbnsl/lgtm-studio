@@ -79,7 +79,7 @@ func TestResumeReportsRefusedIsolation(t *testing.T) {
 	}
 	starts := f.resumeStarts(t, lead.machine)
 	if len(starts) != 1 || starts[0].GetStartAgent().GetResumeSessionId() != "scripted-session" {
-		t.Fatal("Resume did not queue the saved conversation on the client.")
+		t.Fatal("Resume did not queue the saved conversation on the runner.")
 	}
 	startID := storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id = $1", lead.agent)
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {

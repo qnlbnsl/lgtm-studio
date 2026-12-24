@@ -80,7 +80,7 @@ func (s *Service) modelBatch(ctx context.Context) (bool, error) {
 	// Claim each source once before spending quota. The local review remains
 	// useful even when the provider is offline or the process exits mid-call.
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT review_client_id FROM session_report_settings WHERE id=1 AND enabled FOR UPDATE").Scan(&client); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT review_runner_id FROM session_report_settings WHERE id=1 AND enabled FOR UPDATE").Scan(&client); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -148,7 +148,7 @@ func (s *Service) modelBatch(ctx context.Context) (bool, error) {
 	results, valid := parseProposals(answer, len(items))
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var current, state string
-		if err := tx.QueryRow(ctx, "SELECT review_client_id,model_review_state FROM session_report_settings WHERE id=1 FOR UPDATE").Scan(&current, &state); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT review_runner_id,model_review_state FROM session_report_settings WHERE id=1 FOR UPDATE").Scan(&current, &state); err != nil {
 			return err
 		}
 		if current != client {

@@ -1,8 +1,8 @@
 // LGTM Studio's tools for an agent, carried by the call LinkService.CallTool from revision 4.
 //
-// The client runs a small tool server beside each agent that the server offers tools to. The
+// The runner runs a small tool server beside each agent that the server offers tools to. The
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
-// the client over a local socket. The client sends the call to the server beside the stream.
+// the runner over a local socket. The runner sends the call to the server beside the stream.
 //
 // From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
 // the set of a worker, or the set of the agent of a repository. The tool server lists only the
@@ -30,7 +30,7 @@
 //   living worker's worktree already holds is refused.
 //
 // A value that the agent chose and that breaks a rule, such as a blank task or a branch that Git
-// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the client
+// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the runner
 // made and that breaks a rule, such as a malformed call identifier, gets `invalid_argument`.
 // Every identifier is a canonical version 7 UUID. A string is valid UTF-8 and holds no zero byte.
 syntax = "proto3";
@@ -64,9 +64,9 @@ message CallToolRequest {
   string agent_id = 1;
   // The calling agent's current start.
   string start_id = 2;
-  // The client run that holds the start.
+  // The runner run that holds the start.
   string run_id = 3;
-  // A version 7 UUID that the client makes for the call. A repeated call keeps it.
+  // A version 7 UUID that the runner makes for the call. A repeated call keeps it.
   string call_id = 4;
   // The tool and its request. Exactly one is present.
   oneof tool {
@@ -193,6 +193,8 @@ message CallToolRequest {
     AddUiFlowRequest add_ui_flow = 71;
     // The Import lead closes the session with its report.
     FinishImportRequest finish_import = 80;
+    // Save the handoff that the owner requested before the computer stops.
+    SaveHandoffRequest save_handoff = 81;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
@@ -311,7 +313,7 @@ message CallToolResponse {
     StartImportPreviewResult start_import_preview = 60;
     // The failed baseline was deferred.
     DeferImportBaselineResult defer_import_baseline = 61;
-    // The client consumes the assignment before returning a status to the lead.
+    // The runner consumes the assignment before returning a status to the lead.
     RepairCheckoutResult repair_checkout = 62;
     // Restore an archived project of this repository.
     RestoreProjectResult restore_project = 63;
@@ -331,6 +333,8 @@ message CallToolResponse {
     AddUiFlowResult add_ui_flow = 71;
     // The Import lead closes the session with its report.
     FinishImportResult finish_import = 80;
+    // The handoff was saved.
+    SaveHandoffResult save_handoff = 81;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -356,7 +360,7 @@ message StartImportPreviewResult {
   string preview_id = 1;
   // Its current state, such as starting or running.
   string state = 2;
-  // A bounded, client-screened diagnostic for the launcher when startup failed.
+  // A bounded, runner-screened diagnostic for the launcher when startup failed.
   string diagnostic = 3;
   // A failure pauses interface work.
   lgtm.v1.ImportPreviewFailure preview_failure = 4;
@@ -1032,6 +1036,9 @@ message TaskSpec {
   bool read_only_boundary = 17;
   // A high-effort review of the completed flow across its actual authors.
   bool whole_flow_review = 18;
+  // The numbers of the statements that the task delivers, at most 128. They belong to its sprint.
+  // A task without them counts for a reworded statement only with all the sprint's unnamed work.
+  repeated uint32 statements = 19;
 }
 
 // AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
@@ -1192,6 +1199,8 @@ message TaskSummary {
   bool read_only_boundary = 17;
   // A high-effort review of the completed flow across its actual authors.
   bool whole_flow_review = 18;
+  // The identifier of the task's sprint, which add_tasks and update_sprint take.
+  string sprint_id = 19;
 }
 
 // ReadTaskRequest names one task of the caller's project.
@@ -1267,7 +1276,7 @@ message FinishTaskRequest {
   repeated LedgerFlag flags = 8;
   // The findings of a review task of a round, at most 48.
   repeated Finding findings = 9;
-  // The tree of the checkout that the client packed for the finish. The client fills it, never the
+  // The tree of the checkout that the runner packed for the finish. The runner fills it, never the
   // agent. Stage 2, part 11.
   optional string tree_id = 10;
 }
@@ -2253,7 +2262,7 @@ message RequestPersonalFileResult {
   string copy_path = 1;
 }
 
-// RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the
+// RunTestsRequest starts a test run of the caller's checkout. The runner fills source, never the
 // agent: the tool server refuses an argument source or tree_id from the agent as an undeclared
 // argument. A request whose tree the server does not hold for that agent gets invalid_argument.
 // Stage 2, part 11.
@@ -2264,9 +2273,9 @@ message RunTestsRequest {
   repeated string suites = 2;
   // The commit to test. Absent for the checkout as it is.
   optional string commit = 3;
-  // The source that the client packed.
+  // The source that the runner packed.
   TestSource source = 4;
-  // Only the client can supply this instead of source for an import lead.
+  // Only the runner can supply this instead of source for an import lead.
   // Use too_large, unreadable or upload_failed. Never include local paths.
   string source_preparation_failure = 5;
 }
@@ -2442,11 +2451,11 @@ message RepairCheckoutRequest {
   string worker_id = 1;
 }
 
-// The client verifies the assignment before recovery.
+// The runner verifies the assignment before recovery.
 message RepairCheckoutResult {
-  // Only the authenticated client may consume the assignment.
+  // Only the authenticated runner may consume the assignment.
   CheckoutRecovery assignment = 1;
-  // The client returns true after restoring the registration, false if already protected.
+  // The runner returns true after restoring the registration, false if already protected.
   bool repaired = 2;
 }
 
@@ -2658,8 +2667,17 @@ message AddUiFlowResult {
 
 // The Import lead supplies no project, status or selection.
 message FinishImportRequest {
-  // A compact account of the session, without secrets, up to 4096 bytes.
+  // A compact account of the session, without secrets, up to 4096 bytes. The next session of the
+  // import reads it.
   string session_report = 1;
+  // What the owner can learn from the session. While session recording is on, the server needs one
+  // of the two, unless this start already submitted a report. While it is off, both are ignored.
+  oneof lesson {
+    // One concrete lesson, saved like a report of submit_session_report.
+    SubmitSessionReportRequest retrospective = 2;
+    // The reason that the session has no concrete lesson, 1 to 500 bytes.
+    string no_lesson = 3;
+  }
 }
 
 // Studio returns the reconciled status.
@@ -2691,3 +2709,13 @@ message ImportRemainder {
   // The watched base commit for changed paths. Empty for a partial import without outside changes.
   string revision = 5;
 }
+
+// SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
+// sends it: a later turn of the agent makes the saved handoff outdated.
+message SaveHandoffRequest {
+  // What the agent finished, what remains and the next step, 1 to 4,096 bytes, without secrets.
+  string text = 1;
+}
+
+// SaveHandoffResult acknowledges the saved handoff.
+message SaveHandoffResult {}

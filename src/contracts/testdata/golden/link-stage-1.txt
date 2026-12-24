@@ -248,6 +248,7 @@ message lgtm.link.v1.TaskSpec
   16 reviewed_subject_id string
   17 read_only_boundary bool
   18 whole_flow_review bool
+  19 statements uint32 repeated
   reserved 7-7
   reserved points
 message lgtm.link.v1.AddTasksRequest
@@ -316,6 +317,7 @@ message lgtm.link.v1.TaskSummary
   16 reviewed_subject_id string
   17 read_only_boundary bool
   18 whole_flow_review bool
+  19 sprint_id string
   reserved 9-9
   reserved points
 message lgtm.link.v1.ReadTaskRequest

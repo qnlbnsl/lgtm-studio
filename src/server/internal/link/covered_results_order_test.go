@@ -13,7 +13,7 @@ import (
 
 // TestCoveredResultsSettleByStagedEventNumber holds issue 1769. A raised mark covers several staged
 // results in one write. The link hands them to their owner by staged event number and then by
-// sequence. Here a prompt is enqueued before the cancellation of its turn, but the client staged
+// sequence. Here a prompt is enqueued before the cancellation of its turn, but the runner staged
 // the cancellation at an earlier event, so the owner receives the cancellation first. A stop staged
 // at the same event as the cancellation and enqueued after it follows the cancellation.
 func TestCoveredResultsSettleByStagedEventNumber(t *testing.T) {

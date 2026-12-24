@@ -12,8 +12,8 @@ import (
 )
 
 // TestDialogTextFollowsTheSharedTable checks review round 2, finding 1, of issue 1931 on the
-// server: its normalizing follows the shared table that the client's screen.NormalizeDialogText
-// follows, so it rebuilds nothing that the client did not screen, and the keeper's outgoing texts
+// server: its normalizing follows the shared table that the runner's screen.NormalizeDialogText
+// follows, so it rebuilds nothing that the runner did not screen, and the keeper's outgoing texts
 // of the made-up credential's dialogs are stored, put on the record and quoted to the lead without
 // the credential.
 func TestDialogTextFollowsTheSharedTable(t *testing.T) {
@@ -35,7 +35,7 @@ func TestDialogTextFollowsTheSharedTable(t *testing.T) {
 			t.Errorf("%s: normalized to %q, want %q.", c.Name, got, c.Want)
 		}
 	}
-	// The server's rules would rebuild the credential that a mark divides: the client must screen
+	// The server's rules would rebuild the credential that a mark divides: the runner must screen
 	// after them.
 	if !strings.Contains(normalizeDialogText(table.Screened[0].Dialog), table.Credential) {
 		t.Fatal("The shared table's divided credential is not rebuilt by the server's rules.")

@@ -2,7 +2,7 @@
 
 The implementation decision on 2026-12-12 applies in all [deployment modes](../../../../docs/modes.md).
 The server keeps these decisions for the project.
-A conversation summary or a change of client cannot replace them.
+A conversation summary or a change of runner cannot replace them.
 
 ## What needs approval
 
@@ -22,7 +22,7 @@ A sprint cannot take a pending proposal or an owner's exclusion.
 Accepting an addition clears the screen decision.
 The configured mockup gate applies before a sprint takes the new work.
 
-Existing statements and older clients that omit the origin default to requested.
+Existing statements and older runners that omit the origin default to requested.
 The server checks statement numbers and repeated text after normalizing case and whitespace.
 The lead and reviewers must also check for paraphrases and unmarked additions in free text.
 

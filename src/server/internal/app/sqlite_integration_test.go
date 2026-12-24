@@ -160,7 +160,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	leads := agents.NewService(db, sessions, registry, state, repos, follower, ctx, agents.Limits{})
 	policy := modelpolicy.New(modelpolicy.Options{
 		Store: db, Sessions: sessions, Follower: follower, Shutdown: ctx,
-		Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage,
+		Online: hub.Online, RequireRunnerPolicy: true, ReadUsage: modelPolicyUsage,
 	})
 	leads.SetModelPolicy(policy)
 	state.SetCommandPolicy(leads.CheckCommandModel)
@@ -229,14 +229,14 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	return &projectApp{
 		cfg: config.Config{PublicURL: url, Password: password}, http: owner,
 		web:      lgtmv1connect.NewProjectServiceClient(owner, url),
-		machines: lgtmv1connect.NewClientServiceClient(owner, url),
+		machines: lgtmv1connect.NewRunnerServiceClient(owner, url),
 		session:  lgtmv1connect.NewSessionServiceClient(owner, url),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, url),
 	}
 }
 
-// A simulated client answers the command sent after its installed harness report.
-// The command and the acknowledgement can reach the client in either order.
+// A simulated runner answers the command sent after its installed harness report.
+// The command and the acknowledgement can reach the runner in either order.
 func sqliteDescribeHarness(t *testing.T, peer *projectPeer) {
 	t.Helper()
 	number := peer.mark + 1
@@ -258,7 +258,7 @@ func sqliteDescribeHarness(t *testing.T, peer *projectPeer) {
 		}
 	}
 	if peer.mark != number || command.GetId() == "" {
-		t.Fatal("The client must receive the acknowledgement and a description command.")
+		t.Fatal("The runner must receive the acknowledgement and a description command.")
 	}
 	const model = "gpt-6.1-sol"
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: &linkv1.HarnessDescribed{
@@ -326,7 +326,7 @@ func TestSQLiteWorkspaceRestart(t *testing.T) {
 		}
 
 		create := &webv1.CreateProjectRequest{
-			ClientId: machine.ID, RepositoryId: repo.GetId(), Kind: webv1.ProjectKind_PROJECT_KIND_WORK,
+			RunnerId: machine.ID, RepositoryId: repo.GetId(), Kind: webv1.ProjectKind_PROJECT_KIND_WORK,
 			Goal: goal, Harness: "codex",
 		}
 		if _, err := f.web.CreateProject(ctx, projectRequest(create, "sqlite-unavailable")); connect.CodeOf(err) != connect.CodeFailedPrecondition {

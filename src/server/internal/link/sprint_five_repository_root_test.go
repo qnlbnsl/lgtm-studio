@@ -36,7 +36,7 @@ func TestSprintFiveCurrentRepositoryRoot(t *testing.T) {
 
 func fixtureRepositoryFacts(cores uint32, root *string) *linkv1.Facts {
 	return &linkv1.Facts{
-		Os: "Linux", Cores: cores, MemoryBytes: 8192, ClientVersion: "fixture-version",
+		Os: "Linux", Cores: cores, MemoryBytes: 8192, RunnerVersion: "fixture-version",
 		Workspace: "/display/workspace", AgentLimit: 3, RepositoryRoot: root,
 	}
 }

@@ -73,7 +73,7 @@ type Machine struct {
 	OwnerAgentLimit *uint32
 }
 
-// RepositoryRoot returns the saved root when the client reported one.
+// RepositoryRoot returns the saved root when the runner reported one.
 func (m Machine) RepositoryRoot() *string {
 	var facts linkv1.Facts
 	if proto.Unmarshal(m.Facts, &facts) != nil {
@@ -88,6 +88,7 @@ type NewMachine struct {
 	HostName    string
 	TokenID     string
 	HostsServer bool
+	HostKey     []byte
 }
 
 // Querier provides reads within either a read or a write transaction.
@@ -174,10 +175,14 @@ func (r *Registry) CreateWaiting(ctx context.Context, tx *store.Tx, in NewMachin
 	if err != nil {
 		return Machine{}, err
 	}
+	var hostKey []byte
+	if len(in.HostKey) != 0 {
+		hostKey = in.HostKey
+	}
 	m, err := scanMachine(tx.QueryRow(ctx, `
-INSERT INTO machines (id, public_key, host_name, approval, state_revision, hosts_server, token_id)
-VALUES ($1, $2, $3, 'waiting', 1, $4, $5)
-RETURNING `+machineColumns, id, in.PublicKey, in.HostName, in.HostsServer, in.TokenID))
+INSERT INTO machines (id, public_key, host_name, approval, state_revision, hosts_server, token_id, host_key)
+VALUES ($1, $2, $3, 'waiting', 1, $4, $5, $6)
+RETURNING `+machineColumns, id, in.PublicKey, in.HostName, in.HostsServer, in.TokenID, hostKey))
 	if err != nil {
 		return Machine{}, err
 	}
@@ -267,6 +272,9 @@ func (r *Registry) Delete(ctx context.Context, tx *store.Tx, id string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNoMachine
 	}
+	if err := cancelInvited(ctx, tx, id); err != nil {
+		return err
+	}
 	return recordMachineChange(tx, id, store.Removed)
 }
 
@@ -274,6 +282,9 @@ func (r *Registry) Delete(ctx context.Context, tx *store.Tx, id string) error {
 func (r *Registry) DeleteWaiting(ctx context.Context, tx *store.Tx, id string) (bool, error) {
 	tag, err := tx.Exec(ctx, `DELETE FROM machines WHERE id = $1 AND approval = 'waiting'`, id)
 	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	if err := cancelInvited(ctx, tx, id); err != nil {
 		return false, err
 	}
 	if err := recordMachineChange(tx, id, store.Removed); err != nil {
@@ -330,7 +341,7 @@ func lockMachine(ctx context.Context, tx *store.Tx, id, lock string) (Machine, e
 func (r *Registry) ApplyFacts(ctx context.Context, tx *store.Tx, id string, facts *linkv1.Facts) error {
 	saved := &linkv1.Facts{
 		Os: facts.GetOs(), Cores: facts.GetCores(), MemoryBytes: facts.GetMemoryBytes(),
-		ClientVersion: facts.GetClientVersion(), Workspace: facts.GetWorkspace(), AgentLimit: min(facts.GetAgentLimit(), agentcapacity.Max),
+		RunnerVersion: facts.GetRunnerVersion(), Workspace: facts.GetWorkspace(), AgentLimit: min(facts.GetAgentLimit(), agentcapacity.Max),
 	}
 	if facts != nil {
 		saved.RepositoryRoot = facts.RepositoryRoot
@@ -356,7 +367,7 @@ func (r *Registry) ApplyIsolation(ctx context.Context, tx *store.Tx, id string, 
 		Kind: isolation.GetKind(), State: isolation.GetState(), Version: isolation.Version,
 		NestedHarnesses:      isolation.GetNestedHarnesses(),
 		CodexExternalSandbox: isolation.GetCodexExternalSandbox(),
-		// The private network of sprint B; unspecified from a client that has none to report.
+		// The private network of sprint B; unspecified from a runner that has none to report.
 		PrivateNetwork: isolation.GetPrivateNetwork(),
 	}
 	if limits := isolation.GetLimits(); limits != nil {

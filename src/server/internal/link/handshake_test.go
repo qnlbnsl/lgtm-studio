@@ -26,10 +26,10 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/clientupdate"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/runnerupdate"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
@@ -373,10 +373,10 @@ func TestHandshakeOpensStream(t *testing.T) {
 	sendHandshake(t, a, proofFrame(key, helloA.GetHello(), cA))
 	waiting := requireWelcome(t, a)
 	if !waiting.GetMissingFolderRefusal() {
-		t.Error("The server must advertise support for missing-folder refusals, including to older clients.")
+		t.Error("The server must advertise support for missing-folder refusals, including to older runners.")
 	}
 	if !waiting.GetModelAttemptRefusals() {
-		t.Error("The server must advertise support for model-attempt refusals, including to older clients.")
+		t.Error("The server must advertise support for model-attempt refusals, including to older runners.")
 	}
 	end := storetest.Scalar[time.Time](t, f.obs, "SELECT clock_timestamp()")
 	if waiting.GetLinkRevision() != LinkRevision || waiting.GetLastEventNumber() != 0 ||
@@ -430,7 +430,7 @@ func TestHandshakeOpensStream(t *testing.T) {
 					SELECT to_jsonb(m)::text AS row FROM link_machines m
 					UNION ALL SELECT to_jsonb(c)::text FROM link_connections c
 					UNION ALL SELECT to_jsonb(m)::text FROM machines m
-					UNION ALL SELECT to_jsonb(t)::text FROM client_join_tokens t
+					UNION ALL SELECT to_jsonb(t)::text FROM runner_join_tokens t
 					UNION ALL SELECT to_jsonb(f)::text FROM feed f
 				) all_rows WHERE strpos(row, $1) > 0)`, token); saved {
 				t.Error("An approved connection token was saved in a machine, link or feed row.")
@@ -464,7 +464,7 @@ func checkOwnerRefusesConnectionToken(t *testing.T, f *handshakeFixture, token s
 	sessions := auth.NewSessions(f.s, password)
 	router := api.NewHandler(api.Options{Origins: origins, Sessions: sessions,
 		Clients: machines.NewService(f.s, sessions, f.r, f.tokens)})
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, lgtmv1connect.ClientServiceRenameClientProcedure, strings.NewReader("{}"))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, lgtmv1connect.RunnerServiceRenameRunnerProcedure, strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Connect-Protocol-Version", "1")
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
@@ -1367,12 +1367,12 @@ func TestScriptedMachineJoinsAndConnects(t *testing.T) {
 	}
 }
 
-func TestClientUpdateBoundToApprovedHandshake(t *testing.T) {
+func TestRunnerUpdateBoundToApprovedHandshake(t *testing.T) {
 	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
-	const artifact = "lgtm-client-linux-amd64"
+	const artifact = "lgtm-runner-linux-amd64"
 	wanted := bytes.Repeat([]byte{9}, 32)
-	f.svc.streaming.options.ClientArtifactSum = func(name string) (string, bool) { return hex.EncodeToString(wanted), name == artifact }
+	f.svc.streaming.options.RunnerArtifactSum = func(name string) (string, bool) { return hex.EncodeToString(wanted), name == artifact }
 	client := f.wire(t, handshakeWireOptions{})
 	machine, key := f.register(t, "station")
 	current := bytes.Repeat([]byte{1}, 32)
@@ -1388,11 +1388,11 @@ func TestClientUpdateBoundToApprovedHandshake(t *testing.T) {
 		stream := startHandshake(t, client, nil)
 		frame := helloFrame(machine.ID, LinkRevision, byte(i+10))
 		hello := frame.GetHello()
-		hello.ClientArtifact, hello.ClientDigest = artifact, tc.digest
+		hello.RunnerArtifact, hello.RunnerDigest = artifact, tc.digest
 		sendHandshake(t, stream, frame)
 		challenge := requireChallenge(t, stream, f.serverKey, hello)
 		sendHandshake(t, stream, proofFrame(key, hello, challenge))
-		update := requireWelcome(t, stream).GetClientUpdate()
+		update := requireWelcome(t, stream).GetRunnerUpdate()
 		if (update != nil) != tc.update {
 			t.Fatalf("unexpected update for handshake %d", i)
 		}
@@ -1400,7 +1400,7 @@ func TestClientUpdateBoundToApprovedHandshake(t *testing.T) {
 			continue
 		}
 		proof := func(source []byte) []byte {
-			return clientupdate.Message(machine.ID, hello.MachineNonce, challenge.ServerNonce, artifact, source, update.Digest)
+			return runnerupdate.Message(machine.ID, hello.MachineNonce, challenge.ServerNonce, artifact, source, update.Digest)
 		}
 		if !bytes.Equal(update.Digest, wanted) || !ed25519.Verify(f.serverKey, proof(current), update.Signature) || ed25519.Verify(f.serverKey, proof(wanted), update.Signature) {
 			t.Fatal("authorization did not bind both releases")

@@ -1088,7 +1088,7 @@ func (b *builder) finish() {
 		Id: g.id, RepositoryId: g.repositoryID, Revision: b.scan.GetRevision(), Branch: b.scan.GetBranch(),
 		Dirty: b.scan.GetDirty(), DirtyFiles: uint32(len(b.scan.GetDirtyPaths())), JobId: g.jobID,
 		AgentReviewed: b.in.AgentReviewed && !g.derived, Title: g.n[0].label, Summary: g.n[0].summary,
-		Counts: counts, Coverage: cov, ClientId: b.in.ClientID, ClientName: b.in.ClientName, RootId: "sys", Corrections: applied,
+		Counts: counts, Coverage: cov, RunnerId: b.in.RunnerID, RunnerName: b.in.RunnerName, RootId: "sys", Corrections: applied,
 		Blueprint: b.in.Blueprint,
 	}
 	if !g.derived {

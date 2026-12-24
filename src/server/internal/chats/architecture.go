@@ -19,7 +19,7 @@ import (
 // Reading, renaming and stopping it work as for every chat, through its agent. It cannot become a
 // project, because only a repository chat can.
 //
-// The modes do not differ. In every mode the agent runs on the client that holds the checkout,
+// The modes do not differ. In every mode the agent runs on the runner that holds the checkout,
 // and the server holds the conversation.
 
 // ArchitectureRuntime is what the dedicated conversation needs of the Agents part. The methods run
@@ -58,7 +58,7 @@ func (c *ArchitectureConversations) Start(ctx context.Context, tx *store.Tx, rep
 		return none, errUnavailable
 	}
 	request := &webv1.CreateChatRequest{
-		Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: opening, ClientId: choice.ClientID, Harness: choice.Harness,
+		Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: opening, RunnerId: choice.RunnerID, Harness: choice.Harness,
 		SignInId: choice.SignInID, ModelId: choice.ModelID, EffortId: choice.EffortID,
 	}
 	if !identifier.MatchString(repositoryID) || !validMessage(opening) || !validChoices(request) {
@@ -174,7 +174,7 @@ func (c *ArchitectureConversations) Interrupt(ctx context.Context, tx *store.Tx,
 	return c.runtime.StopArchitectureChat(ctx, tx, agentID)
 }
 
-// Ended reports whether the agent of a conversation failed or stopped. A client that cannot run
+// Ended reports whether the agent of a conversation failed or stopped. A runner that cannot run
 // the Architecture tools, such as an older one, refuses the start, and its agent fails without a
 // turn. The job then stops waiting for the agent's plan.
 func (c *ArchitectureConversations) Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error) {

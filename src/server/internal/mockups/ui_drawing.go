@@ -362,7 +362,7 @@ func (s *Service) uiExchange(ctx context.Context, machine string, req *pb.HttpEx
 		}
 	}
 	if err != nil || result.EndError != nil || result.Reply.GetHttpExchange().GetStatus() != 200 || len(result.Data) > uiBytes || json.Unmarshal(result.Data, out) != nil {
-		return errors.New("The client could not capture or compare this page. The managed sample preview, selectors, Node and Chromium must be available.")
+		return errors.New("The runner could not capture or compare this page. The managed sample preview, selectors, Node and Chromium must be available.")
 	}
 	return nil
 }

@@ -22,7 +22,7 @@ const survivalWaitingMessage = "Also update the changelog."
 // resumed, keeps the message waiting and tells the lead nothing. The inventory resumes the lead
 // first, with the fixed message of a restart followed by the waiting message, and then the worker
 // without a turn. The worker becomes idle and the lead working, and neither carries a loss. A new
-// client program that cannot keep the lead after the inventory resumes it at once.
+// runner program that cannot keep the lead after the inventory resumes it at once.
 func TestAutomaticResume(t *testing.T) {
 	t.Parallel()
 	f, notices := newSurvivalFixture(t)
@@ -30,7 +30,7 @@ func TestAutomaticResume(t *testing.T) {
 	worker := f.idleSurvivalWorker(t)
 	item := f.waitingMessage(t, lead)
 
-	oldRun, newRun := f.restartClient(t)
+	oldRun, newRun := f.restartRunner(t)
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: f.connected, PreviousRunID: oldRun, RunID: newRun, FirstEventNumber: 1})
 	})
@@ -68,7 +68,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AN
 			t.Error("The message that waited for its delivery was withheld, want it carried to the resume.")
 		}
 		if len(f.resumeStarts(t, f.connected)) != startsBefore {
-			t.Error("An agent resumed before the inventory of the new client.")
+			t.Error("An agent resumed before the inventory of the new runner.")
 		}
 	})
 
@@ -134,7 +134,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND 
 		}
 	})
 
-	t.Run("ClientUpdatedAfterTheInventory", func(t *testing.T) {
+	t.Run("RunnerUpdatedAfterTheInventory", func(t *testing.T) {
 		// Serial. The cases share the agent fixture and its state.
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			_, err := tx.Exec(ctx, "UPDATE link_connections SET agent_starts_received = true WHERE machine_id = $1", f.connected)
@@ -142,17 +142,17 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND 
 		})
 		before := len(f.resumeStarts(t, f.connected))
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.ApplyAgentEnded(ctx, tx, f.connected, resumedLead.ended(newRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED))
+			return f.service.ApplyAgentEnded(ctx, tx, f.connected, resumedLead.ended(newRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED))
 		})
 		starts := f.resumeStarts(t, f.connected)
 		if len(starts) != before+1 || starts[before].GetStartAgent().GetAgentId() != lead.agent ||
 			starts[before].GetStartAgent().GetGoal() != restartMessage {
-			t.Fatal("A lead that a new client program could not keep did not resume at once with the fixed message.")
+			t.Fatal("A lead that a new runner program could not keep did not resume at once with the fixed message.")
 		}
 		if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note_kind = $2)`,
-			lead.agent, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_UPDATED)) {
-			t.Error("The lead's thread does not say that a new client program could not keep it.")
+			lead.agent, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_UPDATED)) {
+			t.Error("The lead's thread does not say that a new runner program could not keep it.")
 		}
 		if f.record(t, lead.agent).LostAt != nil || f.resumeMark(t, lead) != "" {
 			t.Error("The lead resumed by itself but kept its loss or its mark.")
@@ -170,7 +170,7 @@ func TestAutomaticResumeRefused(t *testing.T) {
 	lead := f.leadReport
 	worker := f.idleSurvivalWorker(t)
 	item := f.waitingMessage(t, lead)
-	_, newRun := f.restartClient(t)
+	_, newRun := f.restartRunner(t)
 	for _, ended := range []reportLead{worker, lead} {
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.ApplyAgentEnded(ctx, tx, f.connected, ended.ended(newRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))

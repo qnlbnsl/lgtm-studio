@@ -308,7 +308,7 @@ func TestMergeIntoWorkingBranch(t *testing.T) {
 		notice.RepositoryID != f.repository || notice.Merge.GetMergeCommit() != merge.GetMergeCommit() {
 		t.Fatalf("The repository agent must hear of the merge, about the project's lead, got %+v.", notice)
 	}
-	// The branch may hold new commits since the merge. Only the client can tell that nothing is
+	// The branch may hold new commits since the merge. Only the runner can tell that nothing is
 	// new, so a new request into the same target is sent again.
 	if again, err := f.request(t, project, ""); err != nil || again != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT || len(f.link.sent()) != 2 {
 		t.Fatalf("A merged project's new merge into the same target must be sent again, got %v and %v.", again, err)
@@ -432,7 +432,7 @@ func TestMergeIntoBaseBranch(t *testing.T) {
 	}
 }
 
-// TestMergeRefusalsOfTheRuleOfIdentity: a merge that the client refused because its main checkout
+// TestMergeRefusalsOfTheRuleOfIdentity: a merge that the runner refused because its main checkout
 // is not a Git repository or holds another repository keeps that reason (issue 2033).
 func TestMergeRefusalsOfTheRuleOfIdentity(t *testing.T) {
 	t.Parallel()
@@ -693,7 +693,12 @@ func TestReadBaseBranch(t *testing.T) {
 		})
 	}
 	awaitSent := func(n int) mergeSentCommand {
-		storetest.Poll(t, "the branch log command", func() bool { return len(f.link.sent()) >= n })
+		// The double records a command before its write commits, and a report before the commit finds no read.
+		storetest.Poll(t, "the committed branch log command", func() bool {
+			sent := f.link.sent()
+			return len(sent) >= n && storetest.Scalar[bool](t, f.observer,
+				"SELECT EXISTS (SELECT 1 FROM branch_log_operations WHERE command_id = $1)", sent[n-1].id)
+		})
 		return f.link.sent()[n-1]
 	}
 	apply := func(sent mergeSentCommand, seen *linkv1.BranchLogSeen) {

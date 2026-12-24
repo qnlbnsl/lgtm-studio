@@ -31,7 +31,7 @@ const (
 	Component_COMPONENT_DESKTOP     Component = 1
 	Component_COMPONENT_RENDERER    Component = 2
 	Component_COMPONENT_SERVER      Component = 3
-	Component_COMPONENT_CLIENT      Component = 4
+	Component_COMPONENT_RUNNER      Component = 4
 	Component_COMPONENT_ADAPTER     Component = 5
 	Component_COMPONENT_AGENT       Component = 6
 	Component_COMPONENT_DATABASE    Component = 7
@@ -48,7 +48,7 @@ var (
 		1:  "COMPONENT_DESKTOP",
 		2:  "COMPONENT_RENDERER",
 		3:  "COMPONENT_SERVER",
-		4:  "COMPONENT_CLIENT",
+		4:  "COMPONENT_RUNNER",
 		5:  "COMPONENT_ADAPTER",
 		6:  "COMPONENT_AGENT",
 		7:  "COMPONENT_DATABASE",
@@ -62,7 +62,7 @@ var (
 		"COMPONENT_DESKTOP":     1,
 		"COMPONENT_RENDERER":    2,
 		"COMPONENT_SERVER":      3,
-		"COMPONENT_CLIENT":      4,
+		"COMPONENT_RUNNER":      4,
 		"COMPONENT_ADAPTER":     5,
 		"COMPONENT_AGENT":       6,
 		"COMPONENT_DATABASE":    7,
@@ -551,7 +551,7 @@ const file_lgtm_debug_v1_debug_proto_rawDesc = "" +
 	"\x11COMPONENT_DESKTOP\x10\x01\x12\x16\n" +
 	"\x12COMPONENT_RENDERER\x10\x02\x12\x14\n" +
 	"\x10COMPONENT_SERVER\x10\x03\x12\x14\n" +
-	"\x10COMPONENT_CLIENT\x10\x04\x12\x15\n" +
+	"\x10COMPONENT_RUNNER\x10\x04\x12\x15\n" +
 	"\x11COMPONENT_ADAPTER\x10\x05\x12\x13\n" +
 	"\x0fCOMPONENT_AGENT\x10\x06\x12\x16\n" +
 	"\x12COMPONENT_DATABASE\x10\a\x12\x13\n" +

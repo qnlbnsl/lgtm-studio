@@ -18,7 +18,7 @@ import (
 )
 
 // Exercise the persisted outbox, the deferred notice queue and the check
-// immediately before transport. No model or connected client is needed.
+// immediately before transport. No model or connected runner is needed.
 func TestBoardDeliveryBoundary(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 4)

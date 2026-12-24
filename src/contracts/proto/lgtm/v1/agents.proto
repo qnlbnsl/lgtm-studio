@@ -111,7 +111,7 @@ service AgentService {
   // "The harness is not signed in on the machine."
   // From stage 1, an agent of an archived project returns `failed_precondition`.
   // From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
-  // its machine and after a new client program could not keep it. An agent that was working then
+  // its machine and after a new runner program could not keep it. An agent that was working then
   // resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
   // without a turn and becomes idle again.
   rpc ResumeAgent(ResumeAgentRequest) returns (ResumeAgentResponse);
@@ -167,6 +167,13 @@ service AgentService {
   // "Interactive is not available on this machine." An agent without a saved session returns
   // `failed_precondition` with "The agent has no saved session."
   rpc ChangeAgentRunMode(ChangeAgentRunModeRequest) returns (ChangeAgentRunModeResponse);
+
+  // RequestHandoff requires Lgtm-Request-Key. It sends the agent a fixed message that asks it to
+  // save a handoff and end its turn, by the rules of SendMessage, and replaces the agent's earlier
+  // request. Agent.handoff then shows whether the agent saved one. An agent without the tool, which
+  // is a global chat or an explorer, returns `failed_precondition` with "The agent has no tool that
+  // saves a handoff."
+  rpc RequestHandoff(RequestHandoffRequest) returns (RequestHandoffResponse);
 }
 
 // WatchAgentsRequest asks for the whole collection of agents.
@@ -199,7 +206,7 @@ message Agent {
   // The project the agent leads.
   string project_id = 2;
   // The machine that runs the agent.
-  string client_id = 3;
+  string runner_id = 3;
   // The agent's role in its project.
   AgentRole role = 4;
   // The agent's display name.
@@ -247,8 +254,8 @@ message Agent {
   optional string branch = 22;
   // The resolved path of the worker's worktree, at most 8,192 bytes. Absent without one.
   optional string worktree_path = 23;
-  // The server time at which a restart of the client ended the agent. From stage 1 also set for
-  // machine restarted and client updated. Absent otherwise. A resume, also an automatic one,
+  // The server time at which a restart of the runner ended the agent. From stage 1 also set for
+  // machine restarted and runner updated. Absent otherwise. A resume, also an automatic one,
   // clears it.
   optional google.protobuf.Timestamp lost_at = 24;
   // The level that a SetLevel command waits to apply. Absent otherwise.
@@ -277,7 +284,7 @@ message Agent {
   // run_mode_change is RUN_MODE_CHANGE_STATE_FAILED.
   optional string run_mode_change_cause = 35;
   // The text of the dialog at which the program of an interactive agent waits in its terminal, at
-  // most 2,048 bytes, as the client screened it. Present only while the agent waits there, after
+  // most 2,048 bytes, as the runner screened it. Present only while the agent waits there, after
   // the terminal has waited without a break for the server's limit of a dialog. The owner answers
   // the dialog in the agent's terminal. Issue 1931, rule 18 of the interactive parity design.
   optional string terminal_dialog = 36;
@@ -295,6 +302,39 @@ message Agent {
   // The sprint of the worker assignment when known.
   optional string assignment_sprint_id = 42;
   ContextTarget context_target = 48;
+  // The last handoff that the owner requested. Absent when nobody requested one.
+  AgentHandoff handoff = 49;
+}
+
+// AgentHandoff is the last requested handoff of an agent.
+message AgentHandoff {
+  // The identifier that RequestHandoff returned.
+  string request_id = 1;
+  // Whether the agent saved the handoff.
+  HandoffState state = 2;
+}
+
+// HandoffState tells a saved handoff from every turn that ended without one.
+enum HandoffState {
+  HANDOFF_STATE_UNSPECIFIED = 0;
+  // The agent has not saved the handoff. An idle agent in this state ended the turn without it.
+  HANDOFF_STATE_REQUESTED = 1;
+  // The agent saved the handoff in its last turn.
+  HANDOFF_STATE_SAVED = 2;
+  // The agent began another turn after the request or after the saved handoff.
+  HANDOFF_STATE_OUTDATED = 3;
+}
+
+// RequestHandoffRequest names the agent that must save a handoff.
+message RequestHandoffRequest {
+  // The agent.
+  string agent_id = 1;
+}
+
+// RequestHandoffResponse identifies the request.
+message RequestHandoffResponse {
+  // The identifier that Agent.handoff carries.
+  string request_id = 1;
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -374,7 +414,7 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_FOLDER_CHANGED = 8;
   AGENT_FAILURE_REASON_PROCESS_ENDED = 9;
   AGENT_FAILURE_REASON_CANCEL_IGNORED = 10;
-  AGENT_FAILURE_REASON_CLIENT_RESTARTED = 11;
+  AGENT_FAILURE_REASON_RUNNER_RESTARTED = 11;
   AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER = 12;
   AGENT_FAILURE_REASON_MACHINE_REMOVED = 13;
   AGENT_FAILURE_REASON_OTHER = 14;
@@ -391,8 +431,8 @@ enum AgentFailureReason {
   // The machine restarted under the agent. Shown for the moment before the automatic resume, and
   // for good when the resume was refused.
   AGENT_FAILURE_REASON_MACHINE_RESTARTED = 20;
-  // A new client program could not keep the agent. Shown as machine restarted is shown.
-  AGENT_FAILURE_REASON_CLIENT_UPDATED = 21;
+  // A new runner program could not keep the agent. Shown as machine restarted is shown.
+  AGENT_FAILURE_REASON_RUNNER_UPDATED = 21;
   // The account selected for the start could not be verified on the machine.
   AGENT_FAILURE_REASON_ACCOUNT_CHANGED = 22;
   // The machine's sandbox did not pass its probe, or a harness's own sandbox does not start inside
@@ -657,7 +697,7 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED = 9;
   // Some output of the agent is missing here.
   THREAD_NOTE_KIND_OUTPUT_MISSING = 10;
-  THREAD_NOTE_KIND_CLIENT_RESTARTED = 11;
+  THREAD_NOTE_KIND_RUNNER_RESTARTED = 11;
   // The machine's history was restored. This message may not have reached the agent.
   THREAD_NOTE_KIND_HISTORY_RESTORED = 12;
   // The machine's history was restored before cancellation could be confirmed.
@@ -670,8 +710,8 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_AGENT_RESUMED = 16;
   // The machine restarted, on the turn that the restart cut or after the last turn.
   THREAD_NOTE_KIND_MACHINE_RESTARTED = 17;
-  // A new client program could not keep the agent.
-  THREAD_NOTE_KIND_CLIENT_UPDATED = 18;
+  // A new runner program could not keep the agent.
+  THREAD_NOTE_KIND_RUNNER_UPDATED = 18;
   // The agent's permission level changed.
   THREAD_NOTE_KIND_LEVEL_CHANGED = 19;
   // The level could not be lowered, and the agent was stopped.
@@ -729,7 +769,7 @@ message HarnessChoice {
   // The server's stable identifier for this pair.
   string id = 1;
   // The machine that reported this result.
-  string client_id = 2;
+  string runner_id = 2;
   // The harness the result describes: claude, codex, antigravity or cursor.
   string harness = 3;
   oneof result {
@@ -765,7 +805,7 @@ message HarnessDescription {
   // A cut description can still be selectable for legacy starts.
   // Governed starts require positive reports of their exact model and effort.
   bool cut = 6;
-  // The permission levels that the harness offers, in ascending order, from the client's profile
+  // The permission levels that the harness offers, in ascending order, from the runner's profile
   // of the harness. The level menus show only these, and the server refuses another level with
   // "This harness does not offer that permission level." (issue 272).
   repeated PermissionLevel levels = 7;

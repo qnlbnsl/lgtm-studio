@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -137,7 +139,7 @@ func (t taskRow) summary() *linkv1.TaskSummary {
 	}
 	return &linkv1.TaskSummary{
 		ReadOnlyBoundary: t.ReadOnlyBoundary, WholeFlowReview: t.WholeFlowReview, WorkArea: t.WorkArea, ComplexityReason: t.ComplexityReason, RequiredCapabilities: caps, ClassificationRevision: t.ClassificationRevision, PairedAssignmentId: paired, ReviewedSubjectId: derefTaskID(t.SubjectID),
-		TaskId: t.ID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
+		TaskId: t.ID, SprintId: t.SprintID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
 		HolderAgentId: t.Holder, HolderName: t.HolderName, HolderEnded: t.HolderEnded, Complexity: t.Complexity,
 	}
 }
@@ -384,7 +386,31 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'queued', $13,$14,$15
 		id, projectID, sprintID, number, spec.GetTitle(), spec.GetBrief(), int32(spec.GetKind()), nonNil(spec.GetFiles()),
 		nonNil(dependsOn), spec.GetDoneWhen(), int32(spec.GetComplexity()), emptyNil(spec.PlanSection),
 		byOwner, spec.GetWorkArea(), spec.GetComplexityReason(), capabilityNumbers(spec.RequiredCapabilities), emptyTaskID(spec.GetPairedAssignmentId()), spec.ReadOnlyBoundary, spec.WholeFlowReview, emptyTaskID(spec.ReviewedSubjectId))
-	return id, number, err
+	if err != nil {
+		return "", 0, err
+	}
+	return id, number, nameStatements(ctx, tx, id, spec.GetStatements())
+}
+
+// nameStatements keeps the statements that a task delivers. They must be statements of its sprint.
+func nameStatements(ctx context.Context, tx *store.Tx, taskID string, numbers []uint32) error {
+	if len(numbers) > maxSprintStatements {
+		return invalid("A task names at most 128 statements.")
+	}
+	for _, number := range numbers {
+		tag, err := tx.Exec(ctx, `
+INSERT INTO task_statements (task_id, number)
+SELECT t.id, e.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id JOIN end_result_statements e ON e.project_id = s.project_id
+WHERE t.id = $1 AND e.number = $2 AND e.number = ANY(s.statements) AND NOT e.removed AND NOT e.exclusion
+ON CONFLICT DO NOTHING`, taskID, int64(number))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return invalid(fmt.Sprintf("A task names each statement once, and only statements that its sprint delivers. E%d is not one of them.", number))
+		}
+	}
+	return nil
 }
 
 var errSprintDone = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The sprint is done, so it takes no new task.")
@@ -695,7 +721,24 @@ func (b *Board) ReadTask(ctx context.Context, tx *store.Tx, callerID string, req
 		return nil, errTaskUnknown
 	}
 	if req.ScopeAfter != nil {
-		return scopePage(ctx, tx, task.ProjectID, req.GetScopeAfter())
+		if err := lockWording(ctx, tx, task.ProjectID); err != nil {
+			return nil, err
+		}
+		page, err := scopePage(ctx, tx, task.ProjectID, req.GetScopeAfter())
+		if err != nil {
+			return nil, err
+		}
+		// A brief holds the first statements. The holder receives the others here.
+		if task.State == stateClaimed && deref(task.Holder) == caller.ID {
+			last := int64(math.MaxInt32)
+			if page.NextScopeAfter != nil {
+				last = int64(page.GetNextScopeAfter())
+			}
+			if err := addWording(ctx, tx, task.ID, int64(req.GetScopeAfter()), last); err != nil {
+				return nil, err
+			}
+		}
+		return page, nil
 	}
 	return readTaskResult(ctx, tx, task)
 }
@@ -831,15 +874,29 @@ var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_
 // hold gives a task to a worker and records the claim or the assignment with the worker's
 // harness, model and effort.
 func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+	// The task must still be as the checks read it. Another worker may have taken it since.
+	tag, err := tx.Exec(ctx, `
+UPDATE tasks SET state = 'claimed', holder_agent_id = $2
+WHERE id = $1 AND state = $3 AND coalesce(holder_agent_id, '') = $4`, task.ID, worker.ID, task.State, deref(task.Holder))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD, "Another worker has just taken the task. Claim the next one.")
+	}
 	if b.registerSuites != nil && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && !task.ReadOnlyBoundary && len(task.Files) > 0 {
 		if err := b.registerSuites(ctx, tx, task.ProjectID, task.Files); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'claimed', holder_agent_id = $2 WHERE id = $1", task.ID, worker.ID); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM worker_retirements WHERE agent_id=$1", worker.ID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM worker_retirements WHERE agent_id=$1", worker.ID); err != nil {
+	_, through, err := taskWording(ctx, tx, task)
+	if err != nil {
+		return err
+	}
+	if err := recordWording(ctx, tx, task.ID, through); err != nil {
 		return err
 	}
 	if err := markReviewVendor(ctx, tx, task, worker); err != nil {
@@ -890,6 +947,9 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 	} else if holds {
 		return nil, errHoldsTask
 	}
+	if err := lockWording(ctx, tx, worker.ProjectID); err != nil {
+		return nil, err
+	}
 	var task taskRow
 	var resolution *webv1.ModelResolution
 	if req.TaskId != nil {
@@ -907,7 +967,13 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkTaker(ctx, tx, task, worker.ID); err != nil {
 			return nil, err
 		}
+		if err := b.checkAccess(ctx, tx, task, worker.ID); err != nil {
+			return nil, err
+		}
 		if err := checkTakeable(ctx, tx, task, worker.Role, worker.ID, false); err != nil {
+			return nil, err
+		}
+		if err := b.checkRoleText(ctx, tx, task, worker.ID); err != nil {
 			return nil, err
 		}
 		if err := b.checkOriginals(ctx, tx, task, task.Files); err != nil {
@@ -942,7 +1008,17 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			if err != nil {
 				return nil, err
 			}
+			// Another worker may have taken it since the list was read.
+			if candidate.State != "queued" {
+				continue
+			}
 			err = checkTaker(ctx, tx, candidate, worker.ID)
+			if err == nil {
+				err = b.checkAccess(ctx, tx, candidate, worker.ID)
+			}
+			if err == nil {
+				err = b.checkRoleText(ctx, tx, candidate, worker.ID)
+			}
 			if err == nil {
 				err = b.checkOriginals(ctx, tx, candidate, candidate.Files)
 			}
@@ -987,6 +1063,13 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 	if err != nil {
 		return nil, err
 	}
+	scope, next, err := taskWording(ctx, tx, task)
+	if err != nil {
+		return nil, err
+	}
+	if scope != "" {
+		result.Scope, result.NextScopeAfter = &scope, next
+	}
 	return &linkv1.ClaimTaskResult{Task: result, ModelResolution: resolution}, nil
 }
 
@@ -1004,6 +1087,9 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 	if err != nil {
 		return assignment{}, err
 	}
+	if err := lockWording(ctx, tx, p.ID); err != nil {
+		return assignment{}, err
+	}
 	task, found, err := readTask(ctx, tx, p.ID, taskID)
 	if err != nil {
 		return assignment{}, err
@@ -1017,6 +1103,12 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 	}
 	if workerID != "" {
 		if err := checkTaker(ctx, tx, task, workerID); err != nil {
+			return assignment{}, err
+		}
+		if err := b.checkAccess(ctx, tx, task, workerID); err != nil {
+			return assignment{}, err
+		}
+		if err := b.checkRoleText(ctx, tx, task, workerID); err != nil {
 			return assignment{}, err
 		}
 	}
@@ -1166,15 +1258,17 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 			return "", err
 		}
 		b.WriteString(instructions)
-		page, err := scopePage(ctx, q, task.ProjectID, 0)
+	}
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW || !p.Import {
+		scope, next, err := taskWording(ctx, q, task)
 		if err != nil {
 			return "", err
 		}
-		if page.GetScope() != "" {
-			b.WriteString("\nProject scope. Respect exclusions and leave pending additions out.\n" + page.GetScope())
-			if page.NextScopeAfter != nil {
-				b.WriteString("Read the remaining decisions with read_task and scope_after " + strconv.Itoa(int(page.GetNextScopeAfter())) + ".\n")
-			}
+		if scope != "" {
+			b.WriteString("\nProject scope. Respect exclusions and leave pending additions out.\n" + scope)
+		}
+		if next != nil {
+			b.WriteString("Read the remaining decisions with read_task and scope_after " + strconv.Itoa(int(*next)) + " before you start.\n")
 		}
 	}
 	if len(task.Files) > 0 {
@@ -1225,6 +1319,39 @@ func kindWord(kind linkv1.TaskKind) string {
 	default:
 		return "other"
 	}
+}
+
+// checkWorkSaved refuses a completion that leaves nothing to check. It holds with the tests of the
+// project off, because a commit is then the only record of the work. A task of an import may only
+// inspect, and its own review checks it.
+func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
+	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
+	if req.GetCommit() != "" || task.ReadOnlyBoundary || !works && len(req.GetFilesChanged()) == 0 {
+		return nil
+	}
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
+		return err
+	}
+	return invalid("Name the commit that holds the work. If the task needs no change, finish it as blocked and say why.")
+}
+
+// checkWorkObserved refuses a completion whose commit the runner did not find. The runner names the
+// tree of a commit only when it is the head of the worker's checkout and nothing there is
+// uncommitted, so the text of the agent alone is never the record of a change. A review that names
+// a commit claims to have read it there, so it needs the same proof, also with tests turned off.
+func checkWorkObserved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
+	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
+		return nil
+	}
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
+		return err
+	}
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && len(req.GetFilesChanged()) == 0 {
+		return invalid("The runner did not find this commit as the head of a clean checkout. Check out the commit that you reviewed, or finish the review without a commit.")
+	}
+	return invalid("The runner did not find this commit as the head of a clean checkout. Commit every change, and name the head of your worktree.")
 }
 
 // FinishTask is the worker's tool finish_task. "Complete" makes the task done. "Blocked" makes it
@@ -1280,6 +1407,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	var state string
 	switch req.GetOutcome() {
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
+		if err := checkWorkSaved(ctx, tx, task, req); err != nil {
+			return nil, err
+		}
 		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
 			return nil, err
 		}
@@ -1306,6 +1436,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		}
 		tested, err = taskRun(ctx, tx, task, req)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkWorkObserved(ctx, tx, task, req); err != nil {
 			return nil, err
 		}
 		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {

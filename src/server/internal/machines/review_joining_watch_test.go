@@ -19,7 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-func TestWatchClientsShowsJoiningWithoutMachineTraffic(t *testing.T) {
+func TestWatchRunnersShowsJoiningWithoutMachineTraffic(t *testing.T) {
 	t.Parallel()
 	f := newStreamRecordsFixture(t)
 	admitted := make(chan string, 1)
@@ -55,11 +55,11 @@ func TestWatchClientsShowsJoiningWithoutMachineTraffic(t *testing.T) {
 		t.Fatal("The fixture machine could not be approved.")
 	}
 
-	openWatch := func() *connect.ServerStreamForClient[webv1.WatchClientsResponse] {
+	openWatch := func() *connect.ServerStreamForClient[webv1.WatchRunnersResponse] {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), storetest.ObservationTimeout)
 		t.Cleanup(cancel)
-		w, err := f.clients.WatchClients(ctx, recordRequest(f.recordsFixture, &webv1.WatchClientsRequest{}, ""))
+		w, err := f.clients.WatchRunners(ctx, recordRequest(f.recordsFixture, &webv1.WatchRunnersRequest{}, ""))
 		if err != nil {
 			t.Fatal("The signed-in Machines watch could not open.")
 		}
@@ -70,11 +70,11 @@ func TestWatchClientsShowsJoiningWithoutMachineTraffic(t *testing.T) {
 		return w
 	}
 	watch := openWatch()
-	before := watch.Msg().GetAll().GetClients()
+	before := watch.Msg().GetAll().GetRunners()
 	if len(before) != 1 || before[0].GetId() != machine.ID {
 		t.Fatal("The watch snapshot did not contain the approved fixture machine.")
 	}
-	requireProjectedState(t, before[0], webv1.ClientState_CLIENT_STATE_OFFLINE)
+	requireProjectedState(t, before[0], webv1.RunnerState_RUNNER_STATE_OFFLINE)
 	snapshotPosition := watch.Msg().GetPosition().GetValue()
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -104,21 +104,21 @@ func TestWatchClientsShowsJoiningWithoutMachineTraffic(t *testing.T) {
 	})
 	fresh := openWatch()
 	defer fresh.Close()
-	after := fresh.Msg().GetAll().GetClients()
+	after := fresh.Msg().GetAll().GetRunners()
 	if len(after) != 1 || after[0].GetId() != machine.ID {
 		t.Fatal("The fresh Machines snapshot did not contain the connected machine.")
 	}
-	requireProjectedState(t, after[0], webv1.ClientState_CLIENT_STATE_JOINING)
+	requireProjectedState(t, after[0], webv1.RunnerState_RUNNER_STATE_JOINING)
 
 	// An admission update can already show Joining under the frozen contract.
-	if projected.GetState() != webv1.ClientState_CLIENT_STATE_JOINING {
+	if projected.GetState() != webv1.RunnerState_RUNNER_STATE_JOINING {
 		if !watch.Receive() {
 			t.Fatalf("The open watch stayed %s after Welcome while a fresh snapshot showed Joining. Watch ended with %s.",
 				projected.GetState(), connect.CodeOf(watch.Err()))
 		}
 		projected = watch.Msg().GetSaved()
 	}
-	requireProjectedState(t, projected, webv1.ClientState_CLIENT_STATE_JOINING)
+	requireProjectedState(t, projected, webv1.RunnerState_RUNNER_STATE_JOINING)
 	if !proto.Equal(projected, after[0]) {
 		t.Fatal("The open watch's Joining record did not match the fresh snapshot.")
 	}

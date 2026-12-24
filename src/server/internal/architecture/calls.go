@@ -13,14 +13,14 @@ import (
 // readPart is the most bytes of one read of a scan's result.
 const readPart = 1 << 20
 
-// errNoAnswer says that the client did not answer a call: it is offline, its stream ended, or it
+// errNoAnswer says that the runner did not answer a call: it is offline, its stream ended, or it
 // took too long.
-var errNoAnswer = errors.New("The client did not answer.")
+var errNoAnswer = errors.New("The runner did not answer.")
 
-// errBadReply says that the client answered with something other than the call's reply.
-var errBadReply = errors.New("The client answered with an unexpected reply.")
+// errBadReply says that the runner answered with something other than the call's reply.
+var errBadReply = errors.New("The runner answered with an unexpected reply.")
 
-// callFailure is the refusal of a call by the client.
+// callFailure is the refusal of a call by the runner.
 type callFailure struct {
 	kind   linkv1.CallErrorKind
 	detail string
@@ -30,10 +30,10 @@ func (f *callFailure) Error() string {
 	if f.detail != "" {
 		return f.detail
 	}
-	return "The client could not answer the call."
+	return "The runner could not answer the call."
 }
 
-// call sends one Architecture call to the client of a checkout and returns its reply and the
+// call sends one Architecture call to the runner of a checkout and returns its reply and the
 // bytes that followed it. It never changes the checkout.
 func (s *Service) call(ctx context.Context, machineID, checkoutPath string, action *linkv1.ArchitectureCall, download int) (*linkv1.ArchitectureCallReply, []byte, error) {
 	hub := s.hub()
@@ -51,7 +51,7 @@ func (s *Service) call(ctx context.Context, machineID, checkoutPath string, acti
 	})
 	if err != nil {
 		if code := connect.CodeOf(err); code == connect.CodeInternal || code == connect.CodeUnimplemented {
-			return nil, nil, &callFailure{kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detail: "The client broke the rules of its connection."}
+			return nil, nil, &callFailure{kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detail: "The runner broke the rules of its connection."}
 		}
 		return nil, nil, errNoAnswer
 	}
@@ -82,7 +82,7 @@ func (s *Service) probe(ctx context.Context, machineID, checkoutPath, fingerprin
 	return reply.GetProbe(), nil
 }
 
-// scanStart asks the client to scan for a job. A second start of the same job returns its status.
+// scanStart asks the runner to scan for a job. A second start of the same job returns its status.
 func (s *Service) scanStart(ctx context.Context, j jobRow) (*linkv1.ArchitectureScanStatus, error) {
 	reply, _, err := s.call(ctx, j.machineID, j.checkoutPath, &linkv1.ArchitectureCall{
 		Action: &linkv1.ArchitectureCall_Start{Start: &linkv1.ArchitectureScanStart{
@@ -103,7 +103,7 @@ func (s *Service) scanStart(ctx context.Context, j jobRow) (*linkv1.Architecture
 	return reply.GetStart(), nil
 }
 
-// scanPoll asks the client how far the scan of a job is.
+// scanPoll asks the runner how far the scan of a job is.
 func (s *Service) scanPoll(ctx context.Context, j jobRow) (*linkv1.ArchitectureScanStatus, error) {
 	reply, _, err := s.call(ctx, j.machineID, j.checkoutPath, &linkv1.ArchitectureCall{
 		Action: &linkv1.ArchitectureCall_Poll{Poll: &linkv1.ArchitectureScanPoll{JobId: j.id}},
@@ -131,7 +131,7 @@ func (s *Service) scanRead(ctx context.Context, j jobRow, offset, length uint64)
 	return reply.GetRead().GetSize(), data, nil
 }
 
-// scanCancel asks the client to stop the scan of a job and to drop its result. The client may be
+// scanCancel asks the runner to stop the scan of a job and to drop its result. The runner may be
 // gone, so nothing depends on the answer.
 func (s *Service) scanCancel(ctx context.Context, j jobRow) {
 	_, _, _ = s.call(ctx, j.machineID, j.checkoutPath, &linkv1.ArchitectureCall{

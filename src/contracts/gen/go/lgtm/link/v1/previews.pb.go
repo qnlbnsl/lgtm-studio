@@ -98,7 +98,7 @@ type RunPreview struct {
 	Command string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
 	// The port on which the preview answers.
 	Port uint32 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
-	// The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+	// The folder that checkout_path names: the attached folder, or an agent's worktree. The runner
 	// checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
 	FolderTarget *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	// Owner approved isolated package preparation for this import worktree.
@@ -234,7 +234,7 @@ type PreviewObserved struct {
 	State PreviewRunState `protobuf:"varint,2,opt,name=state,proto3,enum=lgtm.link.v1.PreviewRunState" json:"state,omitempty"`
 	// The error of a failed preview, at most 2 KiB. Empty otherwise.
 	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
-	// Required on failure. Only client launch reasons are valid.
+	// Required on failure. Only runner launch reasons are valid.
 	FailureReason v1.PreviewFailureReason `protobuf:"varint,4,opt,name=failure_reason,json=failureReason,proto3,enum=lgtm.v1.PreviewFailureReason" json:"failure_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

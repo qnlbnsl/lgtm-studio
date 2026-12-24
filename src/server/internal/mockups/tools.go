@@ -311,7 +311,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		origin := caller
 		if caller.kind != "repository" {
 			// Always resolve authority from the stored project and agent. The
-			// tool advertisement on a client is not an authorization check.
+			// tool advertisement on a runner is not an authorization check.
 			if role != "lead" && role != "team_lead" {
 				return toolRefusal(errDesignRole)
 			}

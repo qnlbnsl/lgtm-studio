@@ -106,7 +106,7 @@ func agentMarksAScannedPackage(t *testing.T, f *fixture) {
 		description("x:npm:never-scanned", "Payment provider", "Charges the card of the customer for each order."),
 		description("x:npm:@acme/maps", "maps/v2 service", "Shows the shop on a map for the customer."),
 		description("x:npm:@acme/maps", "Maps sk_"+"live_4eC39HqLyjWDarjtT1zdp7dc", "Shows the shop on a map for the customer."),
-		description("x:npm:@acme/maps", "client.send() maps", "Shows the shop on a map for the customer."),
+		description("x:npm:@acme/maps", "runner.send() maps", "Shows the shop on a map for the customer."),
 	).GetArchitecture().GetText()
 	if !strings.Contains(result, "Saved 1 descriptions") {
 		t.Fatalf("The batch did not save the one good mark: %q", result)

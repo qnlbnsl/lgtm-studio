@@ -218,7 +218,7 @@ func (s *Service) StartArchitectureReview(ctx context.Context, req *connect.Requ
 				return nil, err
 			}
 			if !s.online(place.machineID) {
-				return nil, errClientOffline
+				return nil, errRunnerOffline
 			}
 			job := jobRow{blueprint: true, review: true, reviewBlueprintID: newest.id,
 				specification: newest.specification, specificationPath: newest.specificationPath}

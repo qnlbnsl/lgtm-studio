@@ -21,8 +21,8 @@ message lgtm.link.v1.Hello
   7 last_event_number uint64
   8 start_agent_model_policy_version uint32
   9 generate_text_model_policy_version uint32
-  10 client_artifact string
-  11 client_digest bytes
+  10 runner_artifact string
+  11 runner_digest bytes
   12 verifies_action_workflow bool
 message lgtm.link.v1.Challenge
   1 server_nonce bytes
@@ -37,8 +37,8 @@ message lgtm.link.v1.Welcome
   5 link_revision uint32
   6 missing_folder_refusal bool
   7 model_attempt_refusals bool
-  8 client_update lgtm.link.v1.ClientUpdate
+  8 runner_update lgtm.link.v1.RunnerUpdate
   9 registry_sha256 string
-message lgtm.link.v1.ClientUpdate
+message lgtm.link.v1.RunnerUpdate
   1 digest bytes
   2 signature bytes

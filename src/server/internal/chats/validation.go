@@ -51,7 +51,7 @@ func validChoices(m *webv1.CreateChatRequest) bool {
 			return false
 		}
 	} else if m.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL {
-		return m.SkillsLevel == "" && m.ClientId == "" && m.SignInId == "" && m.ModelId == "" && m.EffortId == "" && m.Harness == ""
+		return m.SkillsLevel == "" && m.RunnerId == "" && m.SignInId == "" && m.ModelId == "" && m.EffortId == "" && m.Harness == ""
 	}
 	if level := m.SkillsLevel; level != "" && level != "global" {
 		prefix, id, ok := strings.Cut(level, ":")
@@ -59,7 +59,7 @@ func validChoices(m *webv1.CreateChatRequest) bool {
 			return false
 		}
 	}
-	if !identifier.MatchString(m.ClientId) || !identifier.MatchString(m.SignInId) || m.Harness == "" {
+	if !identifier.MatchString(m.RunnerId) || !identifier.MatchString(m.SignInId) || m.Harness == "" {
 		return false
 	}
 	for _, choice := range []string{m.Harness, m.ModelId, m.EffortId} {

@@ -67,7 +67,7 @@ func TestChatLaunchAndResume(t *testing.T) {
 				storetest.Exec(t, f.observer, "UPDATE agents SET branch='chat-test',worktree_path='/work/chat-test' WHERE id=$1", parent.agent)
 				req.ProjectId = parent.project
 			default:
-				req.ClientId, req.Harness, req.SignInId = f.connected, "claude", account
+				req.RunnerId, req.Harness, req.SignInId = f.connected, "claude", account
 				opening = ""
 			}
 			chatID := recordsID(t)
@@ -136,7 +136,7 @@ func TestChatLaunchAndResume(t *testing.T) {
 func TestChatCapacityAndIsolation(t *testing.T) {
 	t.Parallel()
 	f, account := chatFixture(t, 1)
-	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: f.connected, Harness: "claude", SignInId: account, Text: "Hello"}
+	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, RunnerId: f.connected, Harness: "claude", SignInId: account, Text: "Hello"}
 	if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errChatCapacity) {
 		t.Fatalf("full machine got %v", err)
 	}
@@ -183,7 +183,7 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true}))
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true}))
 	f.service.SetRoles(&roles.Library{})
 	storetest.Exec(t, f.observer, `CREATE TABLE sign_ins(id text PRIMARY KEY, harness text, enabled boolean, document_revision bigint, sync_session boolean);
  CREATE TABLE sign_in_machines(sign_in_id text,machine_id text,state text,session_revision bigint,description_revision bigint,harness_description bytea)`)
@@ -202,7 +202,7 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 	req := &webv1.CreateChatRequest{Scope: scope, Text: "Explain the tests."}
 	switch scope {
 	case webv1.ChatScope_CHAT_SCOPE_GLOBAL:
-		req.ClientId, req.Harness, req.SignInId = f.connected, "claude", account
+		req.RunnerId, req.Harness, req.SignInId = f.connected, "claude", account
 	case webv1.ChatScope_CHAT_SCOPE_PROJECT:
 		req.ProjectId = f.leadReport.project
 	case webv1.ChatScope_CHAT_SCOPE_REPOSITORY:
@@ -211,11 +211,11 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 	}
 	if workspace {
 		req.StudioWorkspace, req.Harness, req.SignInId = true, "claude", account
-		req.ClientId = recordsID(t)
+		req.RunnerId = recordsID(t)
 		if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errChatParent) {
 			t.Fatalf("wrong machine: %v", err)
 		}
-		req.ClientId = f.connected
+		req.RunnerId = f.connected
 		storetest.Exec(t, f.observer, "UPDATE agents SET permission_level=1 WHERE id=$1", f.leadReport.agent)
 		if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errChatParent) {
 			t.Fatalf("read-only lead: %v", err)
@@ -303,7 +303,7 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 func TestChatScopeBoundaries(t *testing.T) {
 	t.Parallel()
 	f, account := chatFixture(t, 4)
-	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: f.connected, Harness: "claude", SignInId: account, Text: "Hello", ProjectId: f.leadReport.project}
+	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, RunnerId: f.connected, Harness: "claude", SignInId: account, Text: "Hello", ProjectId: f.leadReport.project}
 	if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errGlobalChatAction) {
 		t.Fatalf("global with project got %v", err)
 	}
@@ -395,7 +395,7 @@ func testGovernedChatResume(t *testing.T, managed bool) {
 	}
 	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{
 		List:  list,
-		Store: f.db, RequireClientPolicy: true,
+		Store: f.db, RequireRunnerPolicy: true,
 		Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
 			return modelpolicy.Inventory{Revision: placement.InventoryRevision, Placements: []md.Placement{placement}}, nil
 		},

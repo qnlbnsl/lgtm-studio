@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set +x
 set +a
-# Hermetic tests of deploy/install-client.sh on Linux (work item 2 of the plan go-s3-stack-client).
+# Hermetic tests of deploy/install-runner.sh on Linux (work item 2 of the plan go-s3-stack-runner).
 #
-# Stand-ins cover the service managers, client build, server requests and Actions runner download.
+# Stand-ins cover the service managers, runner build, server requests and Actions runner download.
 # Each test runs the installer with an empty environment, a home
 # folder, a temporary folder and a search path that all sit inside one folder made by mktemp -d. Nothing here
 # touches the real home folder, the real user service folder, a real service manager or Docker.
@@ -17,9 +17,9 @@ umask 077
 export LC_ALL=C
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-installer=${LGTM_INSTALLER_UNDER_TEST:-$root/deploy/install-client.sh}
-template=$root/deploy/lgtm-client.service
-plist_template=$root/deploy/dev.lgtmstudio.client.plist
+installer=${LGTM_INSTALLER_UNDER_TEST:-$root/deploy/install-runner.sh}
+template=$root/deploy/lgtm-runner.service
+plist_template=$root/deploy/dev.lgtmstudio.runner.plist
 
 WORK=$(mktemp -d) || exit 1
 WORK=$(cd -- "$WORK" && pwd -P) || exit 1
@@ -116,7 +116,7 @@ ACT_FIXTURE_DIGEST=${act_fixture_digest%% *}
 FIXTURE_PARENT=${WORK%/*}
 SHIM
 cat >>"$SHIMDIR/shim" <<'SHIM'
-home_unit=${HOME:-/nonexistent}/.config/systemd/user/lgtm-client.service
+home_unit=${HOME:-/nonexistent}/.config/systemd/user/lgtm-runner.service
 case $name in
     jq)
         exec "$REAL_JQ" "$@"
@@ -187,7 +187,7 @@ print(value)
         ;;
     curl)
         [[ -z ${SHIM_CURL_FAIL:-} ]] || exit 7
-        body=${SHIM_CURL_BODY-'{"product": "lgtm-studio", "contract": 2}'}
+        body=${SHIM_CURL_BODY-'{"product": "lgtm-studio", "contract": 3}'}
         out=''
         fmt=''
         url=''
@@ -275,14 +275,14 @@ print(value)
             printf '#!%s\n' "$REAL_BASH"
             printf 'CALLS_LOG=%q\nJOIN_EXIT=%q\nJOIN_ECHO=%q\n' "$CALLS_LOG" "${SHIM_JOIN_EXIT:-0}" \
                 "${SHIM_JOIN_ECHO_TOKEN:-}"
-            cat <<'CLIENT'
+            cat <<'RUNNER'
 case ${1:-} in
     version)
         echo 0.0.0-test
         ;;
     join)
         if [[ $# -ne 3 || $3 != - ]]; then
-            printf '%s\n' 'client received the token in the argument list' >>"$CALLS_LOG"
+            printf '%s\n' 'runner received the token in the argument list' >>"$CALLS_LOG"
             exit 2
         fi
         join_environment=$(export -p)
@@ -294,25 +294,25 @@ case ${1:-} in
         fi
         [[ -n $token ]] || exit 2
         if [[ $* == *"$token"* ]]; then
-            printf '%s\n' 'client received the token in the argument list' >>"$CALLS_LOG"
+            printf '%s\n' 'runner received the token in the argument list' >>"$CALLS_LOG"
             exit 2
         fi
         if [[ $join_environment != *"$token"* ]]; then
             printf '%s\n' 'join environment contains no token' >>"$CALLS_LOG"
         fi
         hash=$(printf '%s' "$token" | sha256sum | cut -d' ' -f1)
-        dir=${LGTM_CLIENT_STATE_DIR:-$HOME/.local/state/lgtm-client}
-        if [[ -e $HOME/.local/bin/lgtm-client || -e $HOME/.config/systemd/user/lgtm-client.service ||
-            -e $HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist ]]; then
+        dir=${LGTM_RUNNER_STATE_DIR:-$HOME/.local/state/lgtm-runner}
+        if [[ -e $HOME/.local/bin/lgtm-runner || -e $HOME/.config/systemd/user/lgtm-runner.service ||
+            -e $HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist ]]; then
             state=present
         else
             state=absent
         fi
-        printf 'client join %s %s %s installed=%s\n' "$2" "$hash" "$dir" "$state" >>"$CALLS_LOG"
+        printf 'runner join %s %s %s installed=%s\n' "$2" "$hash" "$dir" "$state" >>"$CALLS_LOG"
         mkdir -p "$dir"
         if [[ $JOIN_EXIT != 0 ]]; then
             : >"$dir/machine.key"
-            # Added for issue 1650: a client whose refusal repeats the token it read.
+            # Added for issue 1650: a runner whose refusal repeats the token it read.
             [[ -z $JOIN_ECHO ]] || printf 'the token %s was refused\n' "$token"
             echo '{"msg":"join_refused","code":"token_used"}'
             exit "$JOIN_EXIT"
@@ -325,17 +325,17 @@ case ${1:-} in
         ;;
     end-agents)
         # Added for item s1-surv-X1: the role that ends every agent of the machine.
-        if [[ -e $HOME/.config/systemd/user/lgtm-client.service ||
-            -e $HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist ]]; then
+        if [[ -e $HOME/.config/systemd/user/lgtm-runner.service ||
+            -e $HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist ]]; then
             service=present
         else
             service=absent
         fi
-        printf 'client end-agents %s service=%s\n' "${LGTM_CLIENT_STATE_DIR-unset}" "$service" >>"$CALLS_LOG"
+        printf 'runner end-agents %s service=%s\n' "${LGTM_RUNNER_STATE_DIR-unset}" "$service" >>"$CALLS_LOG"
         exit "${SHIM_END_AGENTS_EXIT:-0}"
         ;;
 esac
-CLIENT
+RUNNER
         } >"$out"
         chmod 700 "$out"
         exit 0
@@ -390,7 +390,7 @@ CLIENT
         if [[ ${1:-} == bootout && -n ${SHIM_BOOTOUT_FAIL:-} ]]; then
             exit 1
         fi
-        if [[ ${1:-} == print && ${2:-} == */dev.lgtmstudio.client ]]; then
+        if [[ ${1:-} == print && ${2:-} == */dev.lgtmstudio.runner ]]; then
             # Added for issue 1653: an agent that never runs.
             if [[ -n ${SHIM_AGENT_NEVER_RUNNING:-} ]]; then echo 'state = waiting'; else echo 'state = running'; fi
         fi
@@ -465,11 +465,11 @@ runx() {
     RC=$?
 }
 
-bin() { printf '%s' "$H/.local/bin/lgtm-client"; }
+bin() { printf '%s' "$H/.local/bin/lgtm-runner"; }
 act_bin() { printf '%s' "$H/.local/bin/lgtm-act"; }
-unit() { printf '%s' "$H/.config/systemd/user/lgtm-client.service"; }
-agent() { printf '%s' "$H/Library/LaunchAgents/dev.lgtmstudio.client.plist"; }
-default_state() { printf '%s' "$H/.local/state/lgtm-client"; }
+unit() { printf '%s' "$H/.config/systemd/user/lgtm-runner.service"; }
+agent() { printf '%s' "$H/Library/LaunchAgents/dev.lgtmstudio.runner.plist"; }
+default_state() { printf '%s' "$H/.local/state/lgtm-runner"; }
 
 # Lines of the calls log, and the lines that a run added after a mark.
 mark() { wc -l <"$LOG"; }
@@ -519,9 +519,9 @@ snap() {
 unit_text_equals_template() { # <state folder> <path value> <unit file>
     local t expected
     t=$(cat "$template") || return 1
-    t=${t//@LGTM_CLIENT_BIN@/$(bin)}
-    t=${t//@LGTM_CLIENT_STATE_DIR@/$1}
-    t=${t//@LGTM_CLIENT_PATH@/$2}
+    t=${t//@LGTM_RUNNER_BIN@/$(bin)}
+    t=${t//@LGTM_RUNNER_STATE_DIR@/$1}
+    t=${t//@LGTM_RUNNER_PATH@/$2}
     expected=$T/expected.unit
     printf '%s\n' "$t" >"$expected"
     cmp -s "$expected" "$3"
@@ -547,17 +547,17 @@ test_installs_linux_user_service() {
     check 'the unit holds KillMode=process, so a stop keeps the keepers' grep -qxF 'KillMode=process' "$(unit)"
     local a b c
     a=$(line_of 'systemctl --user daemon-reload')
-    b=$(line_of 'systemctl --user enable lgtm-client.service')
-    c=$(line_of 'systemctl --user restart lgtm-client.service')
+    b=$(line_of 'systemctl --user enable lgtm-runner.service')
+    c=$(line_of 'systemctl --user restart lgtm-runner.service')
     check 'daemon-reload, enable and restart appear in that order' \
         test -n "$a" -a -n "$b" -a -n "$c" -a "${a:-0}" -lt "${b:-0}" -a "${b:-0}" -lt "${c:-0}"
     check 'lingering is turned on for the user' has_line "loginctl enable-linger $ME"
     check 'go builds with the version flag' has_re '^go build .*-X main\.version=0\.0\.0-'
     check 'capture installs the pinned Playwright package' has_re '^npm install .*@playwright/test@1.64.1'
     check 'capture installs Chromium with the pinned command' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install chromium'
-    check 'go builds the client command' has_re '^go build .*\./src/client/cmd/lgtm-client'
-    check 'the output says what was built' out_has 'built lgtm-client 0.0.0-'
-    check 'the output ends with the service sentence' out_has 'lgtm-client runs as the user service lgtm-client.service'
+    check 'go builds the runner command' has_re '^go build .*\./src/runner/cmd/lgtm-runner'
+    check 'the output says what was built' out_has 'built lgtm-runner 0.0.0-'
+    check 'the output ends with the service sentence' out_has 'lgtm-runner runs as the user service lgtm-runner.service'
     end
 }
 
@@ -568,15 +568,15 @@ test_optional_capture() {
     ln -s "$SHIMDIR/shim" "$T/shims/ldd"
     ln -s "$SHIMDIR/shim" "$T/shims/apt-get"
     run SHIM_UNAME=Linux SHIM_MISSING_LIBS=yes
-    check 'client installs with missing browser libraries' rc_is 0
+    check 'runner installs with missing browser libraries' rc_is 0
     check 'the pinned CLI installs missing browser libraries' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install-deps chromium'
     local missing
     for missing in node npm; do
         fresh
         rm -f -- "$T/shims/$missing"
         run SHIM_UNAME=Linux
-        check "client installs without $missing" rc_is 0
-        check "service starts without $missing" has_line 'systemctl --user restart lgtm-client.service'
+        check "runner installs without $missing" rc_is 0
+        check "service starts without $missing" has_line 'systemctl --user restart lgtm-runner.service'
         check "capture warns without $missing" out_has 'Skipping interface capture'
         check "no capture download without $missing" no_re '^npm '
     done
@@ -597,7 +597,7 @@ test_asks_server_for_hosts_server_token() {
     check 'port is asked first with the repository compose file' test -n "$a"
     check 'the token is asked after the port' test -n "$b" -a "${a:-0}" -lt "${b:-0}"
     check 'the token is asked exactly once' test "$(count_re "^docker compose -f ($compose_file|$phys) exec ")" -eq 1
-    check 'the join line holds the default address' has_re '^client join http://127\.0\.0\.1:8787 '
+    check 'the join line holds the default address' has_re '^runner join http://127\.0\.0\.1:8787 '
 
     fresh
     run SHIM_UNAME=Linux COMPOSE_FILE="$T/other.yaml"
@@ -613,14 +613,14 @@ test_asks_server_for_hosts_server_token() {
 
     fresh
     run SHIM_UNAME=Linux SHIM_WEB_PORT=8899
-    check 'with another port the join line holds that address' has_re '^client join http://127\.0\.0\.1:8899 '
+    check 'with another port the join line holds that address' has_re '^runner join http://127\.0\.0\.1:8899 '
 
     fresh
     run SHIM_UNAME=Linux SHIM_WEB_PORT=
     check 'with no published port the run exits 1' rc_is 1
     check 'with no published port the output says so' out_has 'publishes no loopback port'
     check 'with no published port nothing is built' no_re '^go '
-    check 'with no published port nothing is joined' no_re '^client join '
+    check 'with no published port nothing is joined' no_re '^runner join '
     port_line=''
     end
 }
@@ -634,26 +634,26 @@ test_joins_before_service_starts() {
     fresh
     run SHIM_UNAME=Linux
     local jl jn first_sys unit_dir sums
-    jl=$(grep -E '^client join ' "$LOG" | head -n1)
-    jn=$(line_of_re '^client join ')
-    first_sys=$(line_of_re '^systemctl --user (daemon-reload|enable|restart|start) |^systemctl --user daemon-reload$|lgtm-client\.service')
+    jl=$(grep -E '^runner join ' "$LOG" | head -n1)
+    jn=$(line_of_re '^runner join ')
+    first_sys=$(line_of_re '^systemctl --user (daemon-reload|enable|restart|start) |^systemctl --user daemon-reload$|lgtm-runner\.service')
     check 'the run succeeds and joins' test -n "$jl"
     check 'the join line ends with installed=absent' test "${jl##* }" = installed=absent
     check 'the join comes before the first service-manager line' test -n "$jn" -a -n "$first_sys" -a "${jn:-0}" -lt "${first_sys:-0}"
     check 'the join hash equals the SHA-256 of the token' \
         test "$(field "$jl" 4)" = "$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)"
-    unit_dir=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$(unit)" 2>/dev/null)
+    unit_dir=$(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$(unit)" 2>/dev/null)
     check 'the join folder equals the folder in the unit' test -n "$unit_dir" -a "$(field "$jl" 5)" = "$unit_dir"
 
     fresh
     mkdir -p "$T/custom"
-    run SHIM_UNAME=Linux LGTM_CLIENT_STATE_DIR="$T/custom"
-    jl=$(grep -E '^client join ' "$LOG" | head -n1)
+    run SHIM_UNAME=Linux LGTM_RUNNER_STATE_DIR="$T/custom"
+    jl=$(grep -E '^runner join ' "$LOG" | head -n1)
     check 'with the variable set the join names that folder' test "$(field "$jl" 5)" = "$T/custom"
-    check 'with the variable set the unit names that folder' grep -qxF "Environment=LGTM_CLIENT_STATE_DIR=$T/custom" "$(unit)"
+    check 'with the variable set the unit names that folder' grep -qxF "Environment=LGTM_RUNNER_STATE_DIR=$T/custom" "$(unit)"
 
     fresh
-    run SHIM_UNAME=Linux LGTM_CLIENT_STATE_DIR=relative/dir
+    run SHIM_UNAME=Linux LGTM_RUNNER_STATE_DIR=relative/dir
     check 'a relative folder exits 1' rc_is 1
     check 'a relative folder says the path must be absolute' out_has 'must be an absolute path'
     check 'a relative folder builds nothing' no_re '^go '
@@ -668,18 +668,18 @@ test_token_never_printed() {
     hash=$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)
     fresh
     run SHIM_UNAME=Linux
-    if has_line 'client received the token in the argument list'; then
+    if has_line 'runner received the token in the argument list'; then
         check 'The token was in the argument list.' false
     else
         check 'the token stays out of the argument list' true
     fi
-    check 'the join line with the token hash is in the calls log' has_re "^client join [^ ]+ $hash "
+    check 'the join line with the token hash is in the calls log' has_re "^runner join [^ ]+ $hash "
     check 'the output does not hold the token' out_lacks "$TOKEN"
     check 'no file of the test folder holds the token' no_token_files
 
     fresh
     run SHIM_UNAME=Linux SHIM_JOIN_EXIT=1
-    check 'a failed join reached the join' has_re "^client join [^ ]+ $hash "
+    check 'a failed join reached the join' has_re "^runner join [^ ]+ $hash "
     check 'a failed join does not print the token' out_lacks "$TOKEN"
     check 'no file of the failed test folder holds the token' no_token_files
 
@@ -689,8 +689,8 @@ test_token_never_printed() {
         fresh
         runx SHIM_UNAME=Linux "${compatibility[@]}"
         check "[$mode] the installer exited successfully" rc_is 0
-        check "[$mode] the traced join reads the token with the standard-input flag" has_re "^client join [^ ]+ $hash "
-        check "[$mode] the token stays out of the join arguments" no_re '^client received the token in the argument list$'
+        check "[$mode] the traced join reads the token with the standard-input flag" has_re "^runner join [^ ]+ $hash "
+        check "[$mode] the token stays out of the join arguments" no_re '^runner received the token in the argument list$'
         check "[$mode] the join standard input is a pipe" has_line 'join input is a pipe'
         check "[$mode] the join environment contains no token" has_line 'join environment contains no token'
         check "[$mode] the trace does not hold the token" out_lacks "$TOKEN"
@@ -703,10 +703,10 @@ test_join_failure_installs_no_service() {
     begin join_failure_installs_no_service
     fresh
     run SHIM_UNAME=Linux SHIM_JOIN_EXIT=1
-    check 'the join was attempted' has_re '^client join '
+    check 'the join was attempted' has_re '^runner join '
     check 'the exit code is 1' rc_is 1
     check 'the output holds the join refusal' out_has 'join_refused'
-    check 'the output says the client could not join' out_has 'lgtm-client could not join the server.'
+    check 'the output says the runner could not join' out_has 'lgtm-runner could not join the server.'
     check 'neither the program nor the unit exists' nothing_installed
     check 'no temporary file is left beside the verified runner' bindir_empty ! -path "$(act_bin)" ! -path "$H/.local/bin/lgtm-ui"
     check 'no service was enabled' no_re '^systemctl --user enable'
@@ -736,7 +736,7 @@ test_refuses_missing_tool() {
         run SHIM_UNAME=Linux
         check "without $tool the exit code is 1" rc_is 1
         check "without $tool the output says it needs $tool" out_has "needs $tool"
-        check "without $tool nothing is joined" no_re '^client join '
+        check "without $tool nothing is joined" no_re '^runner join '
         check "without $tool nothing is installed" nothing_installed
     done
     end
@@ -756,7 +756,7 @@ test_refuses_docker_failure() {
     check 'a failed token command exits 1' rc_is 1
     check 'a failed token command says it returned no token' out_has 'returned no token'
     check 'a failed token command does not print the marker' out_lacks "$MARKER"
-    check 'a failed token command joins nothing' no_re '^client join '
+    check 'a failed token command joins nothing' no_re '^runner join '
     check 'a failed token command installs nothing' nothing_installed
     end
 }
@@ -766,8 +766,7 @@ test_refuses_stack_not_answering() {
     local case_env
     local -a cases=(
         'SHIM_CURL_FAIL=1'
-        'SHIM_CURL_BODY={"product": "lgtm-studio", "contract": 2, "sample": true}'
-        'SHIM_CURL_BODY={"product": "other", "contract": 2}'
+        'SHIM_CURL_BODY={"product": "other", "contract": 3}'
         'SHIM_CURL_BODY={"product": "lgtm-studio", "contract": 0}'
         'SHIM_CURL_BODY={"product": "lgtm-studio"}'
         'SHIM_CURL_BODY=not json'
@@ -793,7 +792,7 @@ test_refuses_malformed_token() {
         run SHIM_UNAME=Linux SHIM_TOKEN_CASE="$case_index"
         check "[$bad] the exit code is 1" rc_is 1
         check "[$bad] the output says no token was returned" out_has 'returned no token'
-        check "[$bad] nothing is joined" no_re '^client join '
+        check "[$bad] nothing is joined" no_re '^runner join '
         check "[$bad] nothing is installed" nothing_installed
     done
     end
@@ -820,7 +819,7 @@ test_refuses_unsafe_home() {
         check "[$bad] the output says the path holds a character a service file cannot carry" \
             out_has 'cannot carry'
         check "[$bad] nothing is built" no_re '^go '
-        check "[$bad] nothing is joined" no_re '^client join '
+        check "[$bad] nothing is joined" no_re '^runner join '
     done
     end
 }
@@ -833,7 +832,7 @@ test_refuses_unsafe_install_folders() {
     run SHIM_UNAME=Linux
     check 'a group-writable program ancestor is refused' rc_is 1
     check 'the refusal names the unsafe ancestor' out_has "$H/.local"
-    check 'the refusal happens before the build and join' no_re '^(go|client join) '
+    check 'the refusal happens before the build and join' no_re '^(go|runner join) '
 
     fresh
     mkdir -p "$H/config/systemd/user"
@@ -876,12 +875,12 @@ test_serializes_install_and_remove() {
     check 'the removal says that the installer is already running' out_has 'already running'
     run SHIM_UNAME=Linux XDG_CONFIG_HOME="$H/another-config"
     check 'another install is refused even with another service folder' rc_is 1
-    check 'the competing install does not build or join' test "$(count_re '^(go|client join) ')" = 1
+    check 'the competing install does not build or join' test "$(count_re '^(go|runner join) ')" = 1
 
     printf '\n' >&9
     check 'the first installation succeeds' wait "$first"
     exec 8>&- 9>&-
-    check 'only one machine joins' test "$(count_re '^client join ')" = 1
+    check 'only one machine joins' test "$(count_re '^runner join ')" = 1
     run SHIM_UNAME=Linux -- --remove
     check 'a later removal succeeds after the lock is released' rc_is 0
     end
@@ -896,7 +895,7 @@ test_creates_safe_install_folders() {
     check 'the service folder is private' mode_is "$H/.config/systemd/user" 700
     RUN_UMASK=002 run SHIM_UNAME=Linux
     check 'the installer can update the folders it created' rc_is 0
-    check 'the update keeps the enrollment' test "$(count_re '^client join ')" = 1
+    check 'the update keeps the enrollment' test "$(count_re '^runner join ')" = 1
     end
 }
 
@@ -914,7 +913,7 @@ test_refuses_unfinished_join() {
     fresh
     mkdir -p "$T/custom"
     : >"$T/custom/machine.key"
-    run SHIM_UNAME=Linux LGTM_CLIENT_STATE_DIR="$T/custom"
+    run SHIM_UNAME=Linux LGTM_RUNNER_STATE_DIR="$T/custom"
     check 'with a set folder the exit code is 1' rc_is 1
     check 'with a set folder the output says the join did not finish' out_has 'did not finish'
     check 'with a set folder no token was asked for' no_re ' exec '
@@ -941,7 +940,7 @@ test_refuses_wrong_act_digest() {
     check 'the exit code is 1' rc_is 1
     check 'the output names the pinned checksum mismatch' out_has 'The Actions runner archive did not match its pinned checksum.'
     check 'the program folder holds no file' bindir_empty
-    check 'the client was never asked to join' no_re '^client join '
+    check 'the runner was never asked to join' no_re '^runner join '
     check 'no service was enabled' no_re '^systemctl --user enable'
     end
 }
@@ -964,10 +963,10 @@ test_linger_failure_is_reported() {
     ln -s "$SHIMDIR/shim" "$T/shims/sudo"
     run SHIM_UNAME=Linux SHIM_LINGER_FAIL=1
     check 'the unit file exists' test -f "$(unit)"
-    check 'the service was restarted' has_line 'systemctl --user restart lgtm-client.service'
+    check 'the service was restarted' has_line 'systemctl --user restart lgtm-runner.service'
     check 'sudo is skipped without a terminal' no_re '^sudo '
     check 'the output gives the exact command' linger_command_printed
-    check 'the output says the client stops at logout' out_has 'The client stops at logout'
+    check 'the output says the runner stops at logout' out_has 'The runner stops at logout'
     check 'the installation succeeds' rc_is 0
     end
 }
@@ -985,7 +984,7 @@ test_linger_sudo_on_a_terminal() {
     check 'the unprivileged command is tried first' test "$(line_of "loginctl enable-linger $ME")" -lt "$(line_of "sudo loginctl enable-linger $ME")"
     check 'sudo is used once for the exact command' test "$(count_of "sudo loginctl enable-linger $ME")" = 1
     check 'lingering is enabled' test -f "$T/state/linger"
-    check 'no manual step is printed' out_lacks 'The client stops at logout'
+    check 'no manual step is printed' out_lacks 'The runner stops at logout'
     end
 }
 
@@ -996,7 +995,7 @@ test_linger_sudo_cannot_enable() {
     RUN_IN_TERMINAL=1 run SHIM_UNAME=Linux SHIM_LINGER_FAIL=1 SHIM_SUDO_FAIL=1
     check 'sudo is used once for the exact command' test "$(count_of "sudo loginctl enable-linger $ME")" = 1
     check 'the output gives the exact command' linger_command_printed
-    check 'the output says the client stops at logout' out_has 'The client stops at logout'
+    check 'the output says the runner stops at logout' out_has 'The runner stops at logout'
     check 'the installation succeeds' rc_is 0
     end
 }
@@ -1006,7 +1005,7 @@ test_linger_without_sudo() {
     fresh
     RUN_IN_TERMINAL=1 run SHIM_UNAME=Linux SHIM_LINGER_FAIL=1
     check 'the output gives the exact command' linger_command_printed
-    check 'the output says the client stops at logout' out_has 'The client stops at logout'
+    check 'the output says the runner stops at logout' out_has 'The runner stops at logout'
     check 'the installation succeeds' rc_is 0
     end
 }
@@ -1026,11 +1025,11 @@ test_rerun_keeps_joined_identity() {
     check 'the second run exits 0' rc_is 0
     check 'the second run asked for the port' test -n "$(since "$m" | grep -E '^docker compose .*port web 8080$')"
     check 'the second run asked for no token' test -z "$(since "$m" | grep -E ' exec ')"
-    check 'the second run joined nothing' test -z "$(since "$m" | grep -E '^client join ')"
+    check 'the second run joined nothing' test -z "$(since "$m" | grep -E '^runner join ')"
     check 'the second run reloaded the manager' test -n "$(since "$m" | grep -xF 'systemctl --user daemon-reload')"
-    check 'the second run restarted the service' test -n "$(since "$m" | grep -xF 'systemctl --user restart lgtm-client.service')"
+    check 'the second run restarted the service' test -n "$(since "$m" | grep -xF 'systemctl --user restart lgtm-runner.service')"
     check 'the second run built the program again' test -n "$(since "$m" | grep -E '^go build ')"
-    check 'the output says the client is already joined' out_has 'lgtm-client is already joined.'
+    check 'the output says the runner is already joined' out_has 'lgtm-runner is already joined.'
     check 'identity.json is unchanged' cmp -s "$T/identity.before" "$st/identity.json"
     check 'machine.key is unchanged' cmp -s "$T/machine.before" "$st/machine.key"
     end
@@ -1044,21 +1043,21 @@ rerun_scenario() {
     s2=$T/s2
     if [[ $system == Linux ]]; then file=$(unit); else file=$(agent); fi
 
-    run SHIM_UNAME="$system" LGTM_CLIENT_STATE_DIR="$s1"
+    run SHIM_UNAME="$system" LGTM_RUNNER_STATE_DIR="$s1"
     check "[$system] the first run with a folder exits 0" rc_is 0
     check "[$system] the installed service names that folder" grep -qF -- "$s1" "$file"
 
     m=$(mark)
     run SHIM_UNAME="$system"
     check "[$system] a second run without the variable exits 0" rc_is 0
-    check "[$system] the second run joins nothing" test -z "$(since "$m" | grep -E '^client join |exec ')"
+    check "[$system] the second run joins nothing" test -z "$(since "$m" | grep -E '^runner join |exec ')"
     check "[$system] the second run keeps the folder in the service" grep -qF -- "$s1" "$file"
     check "[$system] the second run makes no default folder" test ! -e "$(default_state)"
 
     m=$(mark)
-    run SHIM_UNAME="$system" LGTM_CLIENT_STATE_DIR="$s1"
+    run SHIM_UNAME="$system" LGTM_RUNNER_STATE_DIR="$s1"
     check "[$system] a third run with the same folder exits 0" rc_is 0
-    check "[$system] the third run joins nothing" test -z "$(since "$m" | grep -E '^client join |exec ')"
+    check "[$system] the third run joins nothing" test -z "$(since "$m" | grep -E '^runner join |exec ')"
 
     # A fourth run with another folder: first an empty one, then a joined one.
     local other
@@ -1070,12 +1069,12 @@ rerun_scenario() {
         fi
         before=$(snap "$(bin)" "$file" "$s1" "$s2")
         m=$(mark)
-        run SHIM_UNAME="$system" LGTM_CLIENT_STATE_DIR="$s2"
+        run SHIM_UNAME="$system" LGTM_RUNNER_STATE_DIR="$s2"
         after=$(snap "$(bin)" "$file" "$s1" "$s2")
         check "[$system] a run with another $other folder exits 1" rc_is 1
         check "[$system] a run with another $other folder says to remove first" out_has '--remove first'
         check "[$system] a run with another $other folder builds, asks and joins nothing" \
-            test -z "$(since "$m" | grep -E '^go |exec |^client join ')"
+            test -z "$(since "$m" | grep -E '^go |exec |^runner join ')"
         check "[$system] a run with another $other folder runs only the probe of the manager" \
             test -z "$(manager_lines_beyond_probe "$(since "$m")")"
         check "[$system] a run with another $other folder leaves everything unchanged" test "$before" = "$after"
@@ -1090,7 +1089,7 @@ rerun_scenario() {
     check "[$system] a run with the service's folder moved exits 1" rc_is 1
     check "[$system] a run with the service's folder moved says it holds no identity" out_has 'holds no identity'
     check "[$system] a run with the service's folder moved builds, asks and joins nothing" \
-        test -z "$(since "$m" | grep -E '^go |exec |^client join ')"
+        test -z "$(since "$m" | grep -E '^go |exec |^runner join ')"
     check "[$system] a run with the service's folder moved runs only the probe of the manager" \
         test -z "$(manager_lines_beyond_probe "$(since "$m")")"
     check "[$system] a run with the service's folder moved leaves everything unchanged" test "$before" = "$after"
@@ -1102,7 +1101,7 @@ test_rerun_uses_state_folder_of_installed_unit() {
     if [[ -f $plist_template ]]; then
         rerun_scenario Darwin
     else
-        printf 'SKIP [%s] the Darwin part waits for deploy/dev.lgtmstudio.client.plist of item 3\n' "$TESTNAME"
+        printf 'SKIP [%s] the Darwin part waits for deploy/dev.lgtmstudio.runner.plist of item 3\n' "$TESTNAME"
     fi
     end
 }
@@ -1115,16 +1114,16 @@ test_remove_stops_and_deletes_service() {
     local st before after
     st=$(default_state)
     before=$(snap "$st")
-    run SHIM_UNAME=Linux LGTM_CLIENT_STATE_DIR="$T/elsewhere" -- --remove
+    run SHIM_UNAME=Linux LGTM_RUNNER_STATE_DIR="$T/elsewhere" -- --remove
     after=$(snap "$st")
     check '--remove exits 0 and ignores the variable' rc_is 0
-    check '--remove disables and stops the service' has_line 'systemctl --user disable --now lgtm-client.service'
+    check '--remove disables and stops the service' has_line 'systemctl --user disable --now lgtm-runner.service'
     local stop ended
-    stop=$(line_of 'systemctl --user disable --now lgtm-client.service')
-    ended=$(line_of "client end-agents $st service=present")
+    stop=$(line_of 'systemctl --user disable --now lgtm-runner.service')
+    ended=$(line_of "runner end-agents $st service=present")
     check '--remove ends the agents with the state folder of the installed unit while the unit exists' test -n "$ended"
-    check '--remove ends the agents once' test "$(count_re '^client end-agents ')" -eq 1
-    check 'the agents end after the client stopped' test -n "$stop" -a -n "$ended" -a "${stop:-0}" -lt "${ended:-0}"
+    check '--remove ends the agents once' test "$(count_re '^runner end-agents ')" -eq 1
+    check 'the agents end after the runner stopped' test -n "$stop" -a -n "$ended" -a "${stop:-0}" -lt "${ended:-0}"
     check 'the unit file is gone' test ! -e "$(unit)"
     check 'the program is gone' test ! -e "$(bin)"
     check 'the capture runtime is gone' test ! -e "$H/.local/bin/lgtm-ui"
@@ -1133,14 +1132,14 @@ test_remove_stops_and_deletes_service() {
     check 'the state folder still holds the identity' test -f "$st/identity.json"
     run SHIM_UNAME=Linux -- --remove
     check 'a second removal with nothing installed exits 0' rc_is 0
-    check 'a second removal runs no program' test "$(count_re '^client end-agents ')" -eq 1
+    check 'a second removal runs no program' test "$(count_re '^runner end-agents ')" -eq 1
     end
 }
 
 # Added for item s1-surv-X1: the removal keeps the program and the service when an agent could not be
 # ended, so that a second removal can end it.
-test_remove_keeps_client_when_agents_remain() {
-    begin remove_keeps_client_when_agents_remain
+test_remove_keeps_runner_when_agents_remain() {
+    begin remove_keeps_runner_when_agents_remain
     local system
     for system in Linux Darwin; do
         fresh
@@ -1157,7 +1156,7 @@ test_remove_keeps_client_when_agents_remain() {
         fi
         run SHIM_UNAME=$system SHIM_UID=$MAC_UID -- --remove
         check "[$system] a second removal exits 0" rc_is 0
-        check "[$system] a second removal ends the agents again" test "$(count_re '^client end-agents ')" -eq 2
+        check "[$system] a second removal ends the agents again" test "$(count_re '^runner end-agents ')" -eq 2
         check "[$system] a second removal removes the program" test ! -e "$(bin)"
     done
     end
@@ -1199,7 +1198,7 @@ test_repositories_folder_override() {
     fresh
     local settings=$T/state/settings.json
     printf '%s\n' '{"version":1,"agent_limit":7}' >"$settings"
-    run SHIM_WEB_PORT=18261 LGTM_CLIENT_STATE_DIR="$T/state" -- --repositories-folder "$H/team checkouts"
+    run SHIM_WEB_PORT=18261 LGTM_RUNNER_STATE_DIR="$T/state" -- --repositories-folder "$H/team checkouts"
     check 'the install with a repositories folder succeeds' rc_is 0
     check 'the installer saves the folder and preserves the agent limit' \
         jq -e --arg folder "$H/team checkouts" '. == {version:1, agent_limit:7, repositories_folder:$folder}' "$settings"
@@ -1215,16 +1214,16 @@ test_repositories_folder_override() {
 # so an installer that takes the user identifier from anywhere but `id -u` fails them.
 # ---------------------------------------------------------------------------
 
-LABEL=dev.lgtmstudio.client
+LABEL=dev.lgtmstudio.runner
 MAC_UID=501
 
 agent_text_equals_template() { # <state folder> <path value> <agent file>
     local t expected
     t=$(cat "$plist_template") || return 1
-    t=${t//@LGTM_CLIENT_BIN@/$(bin)}
-    t=${t//@LGTM_CLIENT_STATE_DIR@/$1}
-    t=${t//@LGTM_CLIENT_PATH@/$2}
-    t=${t//@LGTM_CLIENT_LOG@/$H/Library/Logs/lgtm-client.log}
+    t=${t//@LGTM_RUNNER_BIN@/$(bin)}
+    t=${t//@LGTM_RUNNER_STATE_DIR@/$1}
+    t=${t//@LGTM_RUNNER_PATH@/$2}
+    t=${t//@LGTM_RUNNER_LOG@/$H/Library/Logs/lgtm-runner.log}
     expected=$T/expected.plist
     printf '%s\n' "$t" >"$expected"
     cmp -s "$expected" "$3"
@@ -1248,7 +1247,7 @@ test_installs_macos_launch_agent() {
         test "$(find "$H/Library/LaunchAgents" -type f 2>/dev/null | wc -l)" -eq 1
     first_launchctl=$(grep -m1 -E '^launchctl ' "$LOG")
     check "the first launchctl call is print $gui" test "$first_launchctl" = "launchctl print $gui"
-    j=$(line_of_re '^client join .* installed=absent$')
+    j=$(line_of_re '^runner join .* installed=absent$')
     p=$(line_of "launchctl print $gui")
     bo=$(line_of "launchctl bootout $gui/$LABEL")
     bs=$(line_of "launchctl bootstrap $gui $(agent)")
@@ -1260,14 +1259,14 @@ test_installs_macos_launch_agent() {
         -a "${p:-0}" -lt "${j:-0}" -a "${j:-0}" -lt "${bo:-0}" -a "${bo:-0}" -lt "${bs:-0}" -a "${bs:-0}" -lt "${en:-0}"
     check 'the wait reads the agent state after the bootstrap' test -n "$pr" -a "${bs:-0}" -lt "${pr:-0}"
     check 'no systemctl and no loginctl line exists' no_manager_lines
-    check 'the output says what was built' out_has 'built lgtm-client 0.0.0-'
+    check 'the output says what was built' out_has 'built lgtm-runner 0.0.0-'
     check 'the output does not hold the token' out_lacks "$TOKEN"
     check 'no file of the test folder holds the token' \
         bash -c '! grep -rIlF -- "$1" "$2" 2>/dev/null | grep -q .' _ "$TOKEN" "$T"
 
     fresh
     run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID SHIM_JOIN_EXIT=1
-    check 'with a refused join the join was attempted' has_re '^client join '
+    check 'with a refused join the join was attempted' has_re '^runner join '
     check 'with a refused join the exit code is 1' rc_is 1
     check 'with a refused join no agent file exists' test ! -e "$(agent)"
     check 'with a refused join the program does not exist' test ! -e "$(bin)"
@@ -1276,11 +1275,11 @@ test_installs_macos_launch_agent() {
     fresh
     run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID SHIM_NO_GUI_SESSION=1
     check 'without a login session the exit code is 1' rc_is 1
-    check 'without a login session the output says macOS starts the client at login' \
-        out_has 'macOS starts lgtm-client at login; run install-client.sh from a logged-in session.'
+    check 'without a login session the output says macOS starts the runner at login' \
+        out_has 'macOS starts lgtm-runner at login; run install-runner.sh from a logged-in session.'
     check 'without a login session the probe was made' has_line "launchctl print $gui"
     check 'without a login session nothing is built' no_re '^go '
-    check 'without a login session nothing is joined or asked for' no_re '^client join | exec '
+    check 'without a login session nothing is joined or asked for' no_re '^runner join | exec '
     check 'without a login session nothing is installed' nothing_installed
     check 'without a login session nothing is bootstrapped' no_re '^launchctl (bootout|bootstrap|enable) '
     end
@@ -1301,9 +1300,9 @@ with open(path, "rb") as handle:
 keep = d.get("KeepAlive")
 env = d.get("EnvironmentVariables")
 checks = [
-    d.get("Label") == "dev.lgtmstudio.client",
+    d.get("Label") == "dev.lgtmstudio.runner",
     d.get("ProgramArguments") == [binary, "run", "--wait-for-join"],
-    isinstance(env, dict) and env.get("LGTM_CLIENT_STATE_DIR") == state and env.get("PATH") == search,
+    isinstance(env, dict) and env.get("LGTM_RUNNER_STATE_DIR") == state and env.get("PATH") == search,
     d.get("RunAtLoad") is True,
     isinstance(keep, dict) and keep.get("SuccessfulExit") is False and len(keep) == 1,
     d.get("ThrottleInterval") == 5,
@@ -1327,7 +1326,7 @@ test_macos_agent_parses() {
         return 0
     fi
     check 'the rendered agent file parses with the expected keys' \
-        plist_checks "$(agent)" "$(default_state)" "$T/shims:$T/tools" "$H/Library/Logs/lgtm-client.log"
+        plist_checks "$(agent)" "$(default_state)" "$T/shims:$T/tools" "$H/Library/Logs/lgtm-runner.log"
     end
 }
 
@@ -1336,23 +1335,23 @@ test_macos_agent_parses() {
 test_unit_template_lines() {
     begin unit_template_lines
     local expected=$WORK/expected-template.service
-    printf '%s\n' '[Unit]' 'Description=LGTM Studio client' 'StartLimitIntervalSec=0' '' '[Service]' \
-        'Type=exec' '# A machine that is not joined yet waits for lgtm-client join without holding its state folder.' 'ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join' \
-        'Environment=LGTM_MANAGED_CLIENT=@LGTM_CLIENT_BIN@' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
-        'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartPreventExitStatus=78' 'RestartSec=5' 'TimeoutStopSec=10' \
-        '# A stop ends only the client. Each agent'"'"'s keeper lives on, and the next client attaches to it.' \
+    printf '%s\n' '[Unit]' 'Description=LGTM Studio runner' 'StartLimitIntervalSec=0' '' '[Service]' \
+        'Type=exec' '# A machine that is not joined yet waits for lgtm-runner join without holding its state folder.' 'ExecStart=@LGTM_RUNNER_BIN@ run --wait-for-join' \
+        'Environment=LGTM_MANAGED_RUNNER=@LGTM_RUNNER_BIN@' 'Environment=LGTM_RUNNER_STATE_DIR=@LGTM_RUNNER_STATE_DIR@' \
+        'Environment=PATH=@LGTM_RUNNER_PATH@' 'Restart=on-failure' 'RestartPreventExitStatus=78' 'RestartSec=5' 'TimeoutStopSec=10' \
+        '# A stop ends only the runner. Each agent'"'"'s keeper lives on, and the next runner attaches to it.' \
         'KillMode=process' '' '[Install]' 'WantedBy=default.target' >"$expected"
     check 'the unit template holds exactly the reviewed lines' cmp -s "$expected" "$template"
     end
 }
 
-# Issue 1650: a client that repeats the token in its refusal does not reach the output with it.
+# Issue 1650: a runner that repeats the token in its refusal does not reach the output with it.
 test_failed_join_output_is_redacted() {
     begin failed_join_output_is_redacted
     fresh
     run SHIM_UNAME=Linux SHIM_JOIN_EXIT=1 SHIM_JOIN_ECHO_TOKEN=1
     check 'the refused join fails the run' rc_is 1
-    check "the client's refusal is printed" out_has 'join_refused'
+    check "the runner's refusal is printed" out_has 'join_refused'
     check 'the token is replaced in the printed refusal' out_has 'the token [redacted] was refused'
     check 'the output does not hold the token' out_lacks "$TOKEN"
     end
@@ -1365,21 +1364,21 @@ test_waits_for_the_service() {
     fresh
     run SHIM_UNAME=Linux SHIM_ACTIVE_AFTER=3
     check 'a service that becomes active on the third check passes' rc_is 0
-    check 'the installer checked the service three times' test "$(count_of 'systemctl --user is-active lgtm-client.service')" -eq 3
-    check 'the service sentence comes after the wait' out_has 'lgtm-client runs as the user service lgtm-client.service'
+    check 'the installer checked the service three times' test "$(count_of 'systemctl --user is-active lgtm-runner.service')" -eq 3
+    check 'the service sentence comes after the wait' out_has 'lgtm-runner runs as the user service lgtm-runner.service'
 
     fresh
     run SHIM_UNAME=Linux SHIM_NEVER_ACTIVE=1
     check 'a service that never becomes active fails the run' rc_is 1
     check 'the output names the service that did not start' \
-        out_has 'lgtm-client.service did not start; read journalctl --user -u lgtm-client.service.'
-    check 'the service sentence is not printed' out_lacks 'lgtm-client runs as the user service'
+        out_has 'lgtm-runner.service did not start; read journalctl --user -u lgtm-runner.service.'
+    check 'the service sentence is not printed' out_lacks 'lgtm-runner runs as the user service'
 
     fresh
     run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID SHIM_AGENT_NEVER_RUNNING=1
     check 'a launch agent that never runs fails the run' rc_is 1
-    check 'the output names the agent that did not start' out_has 'dev.lgtmstudio.client did not start'
-    check 'the agent sentence is not printed' out_lacks 'lgtm-client runs as the launch agent'
+    check 'the output names the agent that did not start' out_has 'dev.lgtmstudio.runner did not start'
+    check 'the agent sentence is not printed' out_lacks 'lgtm-runner runs as the launch agent'
     end
 }
 
@@ -1417,7 +1416,7 @@ test_xdg_config_home() {
     fresh
     run SHIM_UNAME=Linux XDG_CONFIG_HOME="$H/config"
     check 'a run with an absolute XDG_CONFIG_HOME succeeds' rc_is 0
-    check 'the unit is in the folder of the absolute value' test -f "$H/config/systemd/user/lgtm-client.service"
+    check 'the unit is in the folder of the absolute value' test -f "$H/config/systemd/user/lgtm-runner.service"
     end
 }
 
@@ -1434,11 +1433,11 @@ test_compose_runs_in_the_caller_folder() {
 }
 
 # Issue 1653: an agent file that another tool rewrote in another layout, binary included, still
-# names the state folder of the installed client.
+# names the state folder of the installed runner.
 test_macos_agent_in_another_layout() {
     begin macos_agent_in_another_layout
     fresh
-    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID LGTM_CLIENT_STATE_DIR="$H/client-state"
+    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID LGTM_RUNNER_STATE_DIR="$H/runner-state"
     check 'the first install succeeds' rc_is 0
     "$real_python" -I -c '
 import plistlib, sys
@@ -1451,7 +1450,7 @@ with open(sys.argv[1], "wb") as handle:
     run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID
     check 'a rerun with the binary agent file succeeds' rc_is 0
     check 'the rerun keeps the state folder of the installed agent' \
-        grep -qxF "        <string>$H/client-state</string>" "$(agent)"
+        grep -qxF "        <string>$H/runner-state</string>" "$(agent)"
     end
 }
 
@@ -1464,7 +1463,7 @@ test_macos_remove_boots_out_agent() {
     st=$(default_state)
     before=$(snap "$st")
     m=$(mark)
-    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID LGTM_CLIENT_STATE_DIR="$T/elsewhere" -- --remove
+    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID LGTM_RUNNER_STATE_DIR="$T/elsewhere" -- --remove
     after=$(snap "$st")
     check '--remove exits 0 and ignores the variable' rc_is 0
     check 'launchctl bootout names the agent' test -n "$(since "$m" | grep -xF "launchctl bootout $gui/$LABEL")"
@@ -1473,10 +1472,10 @@ test_macos_remove_boots_out_agent() {
     check 'the program is gone' test ! -e "$(bin)"
     check 'the state folder and its files are unchanged' test "$before" = "$after"
     check 'no systemctl and no loginctl line exists' no_manager_lines
-    check 'a removal builds and joins nothing' test -z "$(since "$m" | grep -E '^go |exec |^client join ')"
+    check 'a removal builds and joins nothing' test -z "$(since "$m" | grep -E '^go |exec |^runner join ')"
     local bo ended
     bo=$(since "$m" | grep -nxF -m1 "launchctl bootout $gui/$LABEL" | cut -d: -f1)
-    ended=$(since "$m" | grep -nxF -m1 "client end-agents $st service=present" | cut -d: -f1)
+    ended=$(since "$m" | grep -nxF -m1 "runner end-agents $st service=present" | cut -d: -f1)
     check '--remove ends the agents with the state folder of the agent file while it exists' test -n "$ended"
     check 'the agents end after the bootout' test -n "$bo" -a -n "$ended" -a "${bo:-0}" -lt "${ended:-0}"
 
@@ -1579,7 +1578,7 @@ test_rerun_keeps_joined_identity
 test_rerun_uses_state_folder_of_installed_unit
 test_remove_stops_and_deletes_service
 test_remove_needs_no_build_tools
-test_remove_keeps_client_when_agents_remain
+test_remove_keeps_runner_when_agents_remain
 test_usage_on_unknown_argument
 test_repositories_folder_override
 test_installs_macos_launch_agent

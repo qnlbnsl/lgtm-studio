@@ -4,13 +4,13 @@ set -euo pipefail
 [[ $# == 3 && $1 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
     { echo 'Usage: worker.sh vX.Y.Z PAYLOAD_DIRECTORY NEW_OUTPUT_DIRECTORY' >&2; exit 2; }
 version=$1
-client=$2/linux-amd64/lgtm-client
+runner=$2/linux-amd64/lgtm-runner
 out=$3
-recipe=$(dirname "$0")/../../src/client/windows-worker/Dockerfile
-[[ -s $recipe && -f $client && ! -L $client && -x $client ]] ||
-    { echo 'Missing worker recipe or Linux desktop client.' >&2; exit 1; }
-[[ $("$client" version) == "${version#v}" ]] ||
-    { echo 'The guest client must match the desktop version.' >&2; exit 1; }
+recipe=$(dirname "$0")/../../src/runner/windows-worker/Dockerfile
+[[ -s $recipe && -f $runner && ! -L $runner && -x $runner ]] ||
+    { echo 'Missing worker recipe or Linux desktop runner.' >&2; exit 1; }
+[[ $("$runner" version) == "${version#v}" ]] ||
+    { echo 'The guest runner must match the desktop version.' >&2; exit 1; }
 [[ ! -e $out && ! -L $out ]] || { echo 'Worker output already exists.' >&2; exit 1; }
 
 work=$(mktemp -d -- "$(dirname "$out")/.worker.XXXXXXXX")
@@ -23,8 +23,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir "$work/context" "$work/bundle"
-# client-downloads carries the server revision stamp, which the Windows guest rejects.
-install -m 0755 "$client" "$work/context/lgtm-client-linux-amd64"
+# runner-downloads carries the server revision stamp, which the Windows guest rejects.
+install -m 0755 "$runner" "$work/context/lgtm-runner-linux-amd64"
 image=lgtm-windows-worker:$version
 docker build --pull --no-cache --platform=linux/amd64 -f "$recipe" -t "$image" "$work/context"
 [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image") == linux/amd64 ]] ||
@@ -38,7 +38,7 @@ docker run --pull never --network none --rm --user lgtm --entrypoint /bin/sh "$i
     for tool in git ssh go node npm python3 make gcc pasta; do command -v "$tool" >/dev/null; done
     /usr/bin/bwrap --help | grep -q -- "--bind-fd"
     /usr/bin/bwrap --help | grep -q -- "--ro-bind-fd"
-    test "$(/usr/local/bin/lgtm-client version)" = "$1"
+    test "$(/usr/local/bin/lgtm-runner version)" = "$1"
 ' worker "${version#v}"
 
 container=$(docker create --pull never --network none "$image")
@@ -48,20 +48,20 @@ docker rm -v "$container" >/dev/null
 container=''
 
 # Inspect the exported filesystem itself without unpacking it onto the host.
-python3 - "$work/bundle/rootfs.tar" "$client" <<'PY'
+python3 - "$work/bundle/rootfs.tar" "$runner" <<'PY'
 import configparser
 import pathlib
 import sys
 import tarfile
 
-archive, client = map(pathlib.Path, sys.argv[1:])
+archive, runner = map(pathlib.Path, sys.argv[1:])
 if not 0 < archive.stat().st_size < 2**31:
     sys.exit("Worker archive is empty or too large for the installer")
 with tarfile.open(archive, "r:") as fs:
-    binary = fs.getmember("usr/local/bin/lgtm-client")
+    binary = fs.getmember("usr/local/bin/lgtm-runner")
     if (not binary.isfile() or binary.uid or binary.gid or binary.mode != 0o755
-            or binary.size != client.stat().st_size or fs.extractfile(binary).read() != client.read_bytes()):
-        sys.exit("The exported worker does not contain the trusted desktop client")
+            or binary.size != runner.stat().st_size or fs.extractfile(binary).read() != runner.read_bytes()):
+        sys.exit("The exported worker does not contain the trusted desktop runner")
     config = configparser.ConfigParser(interpolation=None)
     config.read_string(fs.extractfile("etc/wsl.conf").read().decode())
     if (config["user"]["default"] != "lgtm" or config["automount"].getboolean("enabled") is not False

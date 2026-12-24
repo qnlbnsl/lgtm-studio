@@ -390,9 +390,9 @@ func TestCommandResultAndRemoval(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), storetest.ObservationTimeout)
 			defer cancel()
-			watchReq := removalRequest(route, &webv1.WatchClientsRequest{})
+			watchReq := removalRequest(route, &webv1.WatchRunnersRequest{})
 			watchReq.Header().Del(store.RequestKeyHeader)
-			watch, err := route.clients.WatchClients(ctx, watchReq)
+			watch, err := route.clients.WatchRunners(ctx, watchReq)
 			if err != nil {
 				t.Fatal("The signed-in removal watch could not start.")
 			}
@@ -401,7 +401,7 @@ func TestCommandResultAndRemoval(t *testing.T) {
 				t.Fatal("The removal watch did not initially contain the machine.")
 			}
 			remove := func() error {
-				_, err := route.clients.RemoveClient(ctx, removalRequest(route, &webv1.RemoveClientRequest{Id: m.ID}))
+				_, err := route.clients.RemoveRunner(ctx, removalRequest(route, &webv1.RemoveRunnerRequest{Id: m.ID}))
 				return err
 			}
 			result := func() error {
@@ -454,9 +454,9 @@ func TestCommandResultAndRemoval(t *testing.T) {
 			if !errors.Is(result(), ErrUnknownMachine) {
 				t.Fatal("A late result could still reach the removed machine's command.")
 			}
-			restartReq := removalRequest(route, &webv1.ReconnectClientRequest{Id: m.ID})
+			restartReq := removalRequest(route, &webv1.ReconnectRunnerRequest{Id: m.ID})
 			restartReq.Header().Del(store.RequestKeyHeader)
-			_, err = route.clients.ReconnectClient(ctx, restartReq)
+			_, err = route.clients.ReconnectRunner(ctx, restartReq)
 			if connect.CodeOf(err) != connect.CodeNotFound {
 				t.Fatal("The owner could still queue a restart for the removed machine.")
 			}
@@ -487,7 +487,7 @@ func integrationRemovalRoutes(t *testing.T, f *handshakeFixture) removalFixture 
 	server := httptest.NewServer(api.NewHandler(api.Options{Sessions: sessions, Origins: origin, Clients: clients}))
 	t.Cleanup(server.Close)
 	return removalFixture{
-		clients: lgtmv1connect.NewClientServiceClient(server.Client(), server.URL),
+		clients: lgtmv1connect.NewRunnerServiceClient(server.Client(), server.URL),
 		cookie:  (&http.Cookie{Name: auth.CookieName, Value: token}).String(),
 	}
 }
@@ -526,8 +526,8 @@ func waitIntegrationRemovalOrder(t *testing.T, f *presenceFixture, blocker int32
 	})
 }
 
-func integrationWatchContains(frame *webv1.WatchClientsResponse, id string) bool {
-	for _, m := range frame.GetAll().GetClients() {
+func integrationWatchContains(frame *webv1.WatchRunnersResponse, id string) bool {
+	for _, m := range frame.GetAll().GetRunners() {
 		if m.GetId() == id {
 			return true
 		}

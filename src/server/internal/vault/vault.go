@@ -61,7 +61,7 @@ var (
 	ErrMalformed = errors.New("OpenBao returned a signing key entry that the server could not read.")
 )
 
-// Client holds the AppRole credential, one bounded HTTP client and the cached batch token.
+// Runner holds the AppRole credential, one bounded HTTP runner and the cached batch token.
 type Client struct {
 	base     string
 	roleID   string

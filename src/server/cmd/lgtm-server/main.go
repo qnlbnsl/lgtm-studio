@@ -105,7 +105,7 @@ func serve(ctx context.Context, lookup func(string) (string, bool), stdout, stde
 	return exitOK
 }
 
-// The desktop keeps its pipe open until the local client has reported its final state.
+// The desktop keeps its pipe open until the local runner has reported its final state.
 // A broken pipe also ends this child when the parent disappears.
 func stopOnEOF(input io.Reader, cancel context.CancelFunc) {
 	_, _ = io.Copy(io.Discard, input)

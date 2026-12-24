@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -67,6 +68,9 @@ var (
 	errWorkerRole            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Choose explorer, builder, test writer, reviewer or team lead.")
 	errWorkerBoundary        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Use read_only_boundary only for an explorer or a scouting builder with read_only_scouting and no writes_code. For a reviewer, omit read_only_boundary and use permission_level read_only.")
 	errWorkerComplexity      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
+	errWorkerTaskRole        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role does not fit the kind of this task. A builder takes a build or other task, a test writer a tests task, and a reviewer a review task.")
+	errWorkerTestsUnpaired   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "No build task names this tests task. Add the build task with this tests task in tests_task_id, then start the test writer.")
+	errWorkerReviewSubject   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer needs submitted work: its review task, or the assignment of the reviewed worker in reviewed_subject_id. To look at something before work is submitted, start a builder with permission_level read_only.")
 	errWorkerTask            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
 	errWorkerEnded           = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has ended.")
@@ -350,6 +354,11 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
+	if request.TaskID != "" {
+		if err := board.CheckTaskAccess(ctx, tx, request.TaskID, permission); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	// The choice of a harness reads the worker's effective level, because a harness with a sandbox
 	// of its own runs below "Full access" only where that sandbox nests (stage 2, part 12, rule 28).
 	request.PermissionLevel = permission
@@ -374,7 +383,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	var accountID string
 	var sameVendor bool
 	if s.modelPolicy != nil {
-		if err = modelpolicy.CheckClient(ctx, tx, machineID, false); err != nil {
+		if err = modelpolicy.CheckRunner(ctx, tx, machineID, false); err != nil {
 			return StartedWorker{}, errWorkerChoice
 		}
 		req, e := modelpolicy.WorkRequest(request.Role, request.WorkArea, request.Complexity, request.RequiredCapabilities)
@@ -388,13 +397,28 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 					"Studio could not verify the review task or its author assignments. Check the submitted task and its worker history before retrying.")
 			}
+			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER {
+				// The model of a test writer is chosen together with that of the builder (issue 2554).
+				var unpaired bool
+				if err := tx.QueryRow(ctx, `SELECT kind = $2 AND tests_task_id IS NULL AND paired_build_task_id IS NULL
+ AND NOT EXISTS (SELECT 1 FROM tasks b WHERE b.tests_task_id = t.id) FROM tasks t WHERE t.id = $1`,
+					request.TaskID, int32(linkv1.TaskKind_TASK_KIND_TESTS)).Scan(&unpaired); err != nil {
+					return StartedWorker{}, err
+				}
+				if unpaired {
+					return StartedWorker{}, errWorkerTestsUnpaired
+				}
+			}
 			if e != nil {
 				return StartedWorker{}, errWorkerChoice
 			}
 			if saved.Request.ProjectID != lead.projectID {
 				return StartedWorker{}, errWorkerChoice
 			}
-			if req.Key.Kind != saved.Request.Key.Kind || request.ComplexityReason != "" && request.ComplexityReason != saved.ComplexityReason || request.ReviewedSubjectID != "" && request.ReviewedSubjectID != saved.ReviewedSubjectID || request.ReadOnlyBoundary && !saved.Request.ReadOnly {
+			if req.Key.Kind != saved.Request.Key.Kind {
+				return StartedWorker{}, errWorkerTaskRole
+			}
+			if request.ComplexityReason != "" && request.ComplexityReason != saved.ComplexityReason || request.ReviewedSubjectID != "" && request.ReviewedSubjectID != saved.ReviewedSubjectID || request.ReadOnlyBoundary && !saved.Request.ReadOnly {
 				return StartedWorker{}, errWorkerComplexity
 			}
 			if len(request.RequiredCapabilities) > 0 {
@@ -417,6 +441,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return StartedWorker{}, errWorkerComplexity
 		}
 		if request.TaskID == "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			if request.ReviewedSubjectID == "" {
+				return StartedWorker{}, errWorkerReviewSubject
+			}
 			r.Request.ProjectID = lead.projectID
 			r.Request.ReviewedSubjectID = request.ReviewedSubjectID
 			if err = s.modelPolicy.ReviewContext(ctx, tx, &r.Request, ""); err != nil {
@@ -616,7 +643,14 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	// The start's instructions carry the guardrail text of its project after its role's text, and
 	// the start carries the hash of its agent files. Stage 2, part 10.
-	instructions, plan, err := s.composeWorkerStart(ctx, tx, request.Role, worker.Name, lead.projectID, launch.Harness, start, request.DiscoveryPart)
+	sprint := roles.SprintStart{TaskID: request.TaskID, SprintID: request.AssignmentSprintID}
+	if s.SprintRoleText != nil && lead.role == roleTeamLead && sprint.SprintID == "" {
+		// The workers of a team serve the sprint of its lead.
+		if sprint.SprintID, err = roles.SprintOf(ctx, tx, request.LeadID); err != nil {
+			return StartedWorker{}, err
+		}
+	}
+	instructions, plan, err := s.composeWorkerStart(ctx, tx, request.Role, worker.Name, lead.projectID, launch.Harness, start, request.DiscoveryPart, sprint)
 	if err != nil {
 		return StartedWorker{}, err
 	}
@@ -1496,7 +1530,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	}
 	if branch != nil {
 		if worktree != nil {
-			// Carry the original attachment separately. The client may recover
+			// Carry the original attachment separately. The runner may recover
 			// only this agent's own saved worktree on the recorded branch.
 			start.CheckoutRecovery = &linkv1.CheckoutRecovery{
 				AgentId: agentID, Branch: *branch, WorktreePath: *worktree,

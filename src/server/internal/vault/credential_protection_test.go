@@ -21,7 +21,7 @@ func TestOpenRefusesCredentialSymlink(t *testing.T) {
 		t.Fatalf("The fixture could not create a symbolic link. %v", err)
 	}
 	if client, err := vault.Open(address, link, false); client != nil || !errors.Is(err, vault.ErrCredential) {
-		t.Errorf("Open returned %v for a symbolic link, want ErrCredential and no client.", err)
+		t.Errorf("Open returned %v for a symbolic link, want ErrCredential and no runner.", err)
 	}
 }
 
@@ -39,6 +39,6 @@ func TestOpenRefusesCredentialOwnedByAnotherUser(t *testing.T) {
 		t.Fatalf("The fixture could not change the file owner. %v", err)
 	}
 	if client, err := vault.Open(address, file, false); client != nil || !errors.Is(err, vault.ErrCredential) {
-		t.Errorf("Open returned %v for a credential owned by another user, want ErrCredential and no client.", err)
+		t.Errorf("Open returned %v for a credential owned by another user, want ErrCredential and no runner.", err)
 	}
 }

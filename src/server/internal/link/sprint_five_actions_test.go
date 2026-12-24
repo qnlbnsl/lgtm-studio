@@ -632,7 +632,7 @@ func testSprintFiveActionRemoval(t *testing.T) {
 	id := enqueueSprintFiveAction(t, f, machine.ID, tc)
 	row := readSprintFiveActionRow(t, f, machine.ID, id, tc)
 	owner := machines.NewService(f.s, nil, f.r, f.tokens).WithLink(f.state)
-	if _, err := owner.RemoveClient(t.Context(), connect.NewRequest(&webv1.RemoveClientRequest{Id: machine.ID})); err != nil {
+	if _, err := owner.RemoveRunner(t.Context(), connect.NewRequest(&webv1.RemoveRunnerRequest{Id: machine.ID})); err != nil {
 		t.Fatal("The Machines part could not remove the machine with a pending creation.")
 	}
 	if storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM machines WHERE id = $1)", machine.ID) {

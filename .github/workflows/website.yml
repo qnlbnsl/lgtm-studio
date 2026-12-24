@@ -36,17 +36,17 @@ jobs:
           path: ${{ steps.store.outputs.path }}
           key: pnpm-12.16.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install website dependencies
-        run: pnpm --filter @lgtm/frontend... install --frozen-lockfile
-      - name: Type-check the website and mock server
-        run: pnpm --filter @lgtm/frontend --filter @lgtm/mock-server typecheck
+        run: pnpm --filter @lgtm/ui... install --frozen-lockfile
+      - name: Type-check the interface
+        run: pnpm --filter @lgtm/ui typecheck
       - name: Verify the text catalog
         run: node scripts/texts-extract.mjs --verify
       - name: Build the website
         env:
           VITE_LGTM_SERVER: /
-        run: pnpm --filter @lgtm/frontend build
+        run: pnpm --filter @lgtm/ui build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: website
-          path: src/frontend/dist/
+          path: src/client/ui/dist/
           if-no-files-found: error

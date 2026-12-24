@@ -48,8 +48,8 @@ func TestAgentCollectionWatches(t *testing.T) {
 		}
 
 		choices := []*webv1.HarnessChoice{
-			{Id: recordsID(t), ClientId: secondMachine, Harness: "claude"},
-			{Id: recordsID(t), ClientId: firstMachine, Harness: "claude"},
+			{Id: recordsID(t), RunnerId: secondMachine, Harness: "claude"},
+			{Id: recordsID(t), RunnerId: firstMachine, Harness: "claude"},
 		}
 		slices.SortFunc(choices, func(a, b *webv1.HarnessChoice) int { return strings.Compare(a.GetId(), b.GetId()) })
 		choices[1].Result = &webv1.HarnessChoice_Failure{Failure: webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT}
@@ -57,7 +57,7 @@ func TestAgentCollectionWatches(t *testing.T) {
 		storetest.Exec(t, f.observer, "DELETE FROM harness_choices")
 		savedChoiceDouble(t, f, choices[1], true, choices[1])
 		savedChoiceDouble(t, f, choices[0], true, nil)
-		savedChoiceDouble(t, f, &webv1.HarnessChoice{Id: recordsID(t), ClientId: f.machine(t), Harness: "claude"}, false, nil)
+		savedChoiceDouble(t, f, &webv1.HarnessChoice{Id: recordsID(t), RunnerId: f.machine(t), Harness: "claude"}, false, nil)
 
 		client, token, _ := serveCollections(t, f, nil)
 		agents, harnesses := openCollections(t, client, token)

@@ -392,7 +392,7 @@ func TestSprintFiveSettlementDeferMatrix(t *testing.T) {
 				}
 			case "removal":
 				owner := machines.NewService(f.s, nil, f.r, nil).WithLink(f.state)
-				if _, err := owner.RemoveClient(t.Context(), connect.NewRequest(&webv1.RemoveClientRequest{Id: m.ID})); err != nil {
+				if _, err := owner.RemoveRunner(t.Context(), connect.NewRequest(&webv1.RemoveRunnerRequest{Id: m.ID})); err != nil {
 					t.Fatal("Removal did not commit the pending settlements.")
 				}
 			}

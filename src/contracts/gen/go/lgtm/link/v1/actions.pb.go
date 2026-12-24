@@ -121,7 +121,7 @@ type RunAction struct {
 	// The repository as owner/name, which the run names as GITHUB_REPOSITORY: the owner and name of
 	// the repository's GitHub remote, or "local/" and the repository's name without one.
 	Repository string `protobuf:"bytes,10,opt,name=repository,proto3" json:"repository,omitempty"`
-	// The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+	// The folder that checkout_path names: the attached folder, or an agent's worktree. The runner
 	// checks it before it makes the run's worktree, and refuses the run as errored otherwise.
 	// Issue 1718.
 	FolderTarget *FolderTarget `protobuf:"bytes,11,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`

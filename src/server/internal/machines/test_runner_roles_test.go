@@ -39,8 +39,8 @@ func TestLiveTestRunnerRescansWithoutHarnessAccess(t *testing.T) {
 	}
 	set := func(key string, slots uint32) {
 		t.Helper()
-		request := &webv1.SetClientRolesRequest{Id: id, RunsTests: true, TestSlots: slots}
-		if _, err := f.clients.SetClientRoles(t.Context(), recordRequest(f.recordsFixture, request, key)); err != nil {
+		request := &webv1.SetRunnerRolesRequest{Id: id, RunsTests: true, TestSlots: slots}
+		if _, err := f.clients.SetRunnerRoles(t.Context(), recordRequest(f.recordsFixture, request, key)); err != nil {
 			t.Fatal(err)
 		}
 	}

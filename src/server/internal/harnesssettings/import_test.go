@@ -90,7 +90,7 @@ func TestReadOwnSettingsUsesGlobalAgentFiles(t *testing.T) {
 	adapter := agentfiles.ImportDocuments{}
 	service := New(Options{Store: db, Machines: machine, ImportDocuments: adapter})
 	reply, err := service.ReadOwnSettings(t.Context(), connect.NewRequest(&webv1.ReadOwnSettingsRequest{
-		Harness: "codex", ClientId: "machine",
+		Harness: "codex", RunnerId: "machine",
 	}))
 	if err != nil {
 		t.Fatal(err)

@@ -908,9 +908,9 @@ type Checkout struct {
 	// The checked-out branch. Absent for a detached head.
 	Branch *string `protobuf:"bytes,4,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
 	// The machine that holds the checkout.
-	ClientId string `protobuf:"bytes,5,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RunnerId string `protobuf:"bytes,5,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// The machine's name.
-	ClientName string `protobuf:"bytes,6,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	RunnerName string `protobuf:"bytes,6,opt,name=runner_name,json=runnerName,proto3" json:"runner_name,omitempty"`
 	// The agent that works in the checkout. Absent without one.
 	AgentId *string `protobuf:"bytes,7,opt,name=agent_id,json=agentId,proto3,oneof" json:"agent_id,omitempty"`
 	// The ref that the branch compares with. Absent without one.
@@ -983,16 +983,16 @@ func (x *Checkout) GetBranch() string {
 	return ""
 }
 
-func (x *Checkout) GetClientId() string {
+func (x *Checkout) GetRunnerId() string {
 	if x != nil {
-		return x.ClientId
+		return x.RunnerId
 	}
 	return ""
 }
 
-func (x *Checkout) GetClientName() string {
+func (x *Checkout) GetRunnerName() string {
 	if x != nil {
-		return x.ClientName
+		return x.RunnerName
 	}
 	return ""
 }
@@ -5293,11 +5293,11 @@ type RepositoryInventory struct {
 	// Only sent from the checkout to the server during test discovery.
 	TestDefinition *string             `protobuf:"bytes,16,opt,name=test_definition,json=testDefinition,proto3,oneof" json:"test_definition,omitempty"`
 	SetupRead      RepositorySetupRead `protobuf:"varint,17,opt,name=setup_read,json=setupRead,proto3,enum=lgtm.v1.RepositorySetupRead" json:"setup_read,omitempty"`
-	// True when the client supports the isolated import branch.
+	// True when the runner supports the isolated import branch.
 	IsolatedSetup bool `protobuf:"varint,19,opt,name=isolated_setup,json=isolatedSetup,proto3" json:"isolated_setup,omitempty"`
 	// Existing local branch, if present. Never adopt a branch by name alone.
 	ImportTip string `protobuf:"bytes,20,opt,name=import_tip,json=importTip,proto3" json:"import_tip,omitempty"`
-	// The client supports checked local delivery and found no Git remotes.
+	// The runner supports checked local delivery and found no Git remotes.
 	LocalImportDelivery bool `protobuf:"varint,21,opt,name=local_import_delivery,json=localImportDelivery,proto3" json:"local_import_delivery,omitempty"`
 	// The validated owner/name of a matching GitHub fetch and push destination.
 	ImportGithubRepository string `protobuf:"bytes,22,opt,name=import_github_repository,json=importGithubRepository,proto3" json:"import_github_repository,omitempty"`
@@ -5314,7 +5314,7 @@ type RepositoryInventory struct {
 	// Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
 	Tests       uint32 `protobuf:"varint,28,opt,name=tests,proto3" json:"tests,omitempty"`
 	ScreenFiles uint32 `protobuf:"varint,29,opt,name=screen_files,json=screenFiles,proto3" json:"screen_files,omitempty"`
-	// Set by the server on a reply to the website. The client does not send it.
+	// Set by the server on a reply to the website. The runner does not send it.
 	Estimates     []*ImportPartEstimate `protobuf:"bytes,30,rep,name=estimates,proto3" json:"estimates,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5987,9 +5987,9 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12)\n" +
 	"\x04kind\x18\x03 \x01(\x0e2\x15.lgtm.v1.CheckoutKindR\x04kind\x12\x1b\n" +
 	"\x06branch\x18\x04 \x01(\tH\x00R\x06branch\x88\x01\x01\x12\x1b\n" +
-	"\tclient_id\x18\x05 \x01(\tR\bclientId\x12\x1f\n" +
-	"\vclient_name\x18\x06 \x01(\tR\n" +
-	"clientName\x12\x1e\n" +
+	"\trunner_id\x18\x05 \x01(\tR\brunnerId\x12\x1f\n" +
+	"\vrunner_name\x18\x06 \x01(\tR\n" +
+	"runnerName\x12\x1e\n" +
 	"\bagent_id\x18\a \x01(\tH\x01R\aagentId\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"parent_ref\x18\b \x01(\tH\x02R\tparentRef\x88\x01\x01\x12\x1b\n" +

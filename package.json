@@ -10,8 +10,8 @@
   "packageManager": "pnpm@12.16.1",
   "scripts": {
     "typecheck": "pnpm -r typecheck && tsc --noEmit",
-    "test": "pnpm --filter @lgtm/api --filter @lgtm/mock-server test && vitest run",
-    "test:browser": "playwright test --config src/frontend/playwright.config.ts",
+    "test": "pnpm --filter @lgtm/api test && vitest run",
+    "test:browser": "playwright test --config src/client/ui/playwright.config.ts",
     "check": "pnpm check:private && pnpm typecheck && pnpm test && pnpm test:browser",
     "check:private": "node scripts/check-private.mjs"
   },

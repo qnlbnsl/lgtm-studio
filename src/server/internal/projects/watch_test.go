@@ -182,13 +182,13 @@ func watchSeedRepository(t *testing.T, name string, folders ...*webv1.Repository
 
 func watchSeedFolder(t *testing.T, path string) *webv1.RepositoryFolder {
 	t.Helper()
-	return &webv1.RepositoryFolder{Id: projectMigrationID(t), ClientId: projectMigrationID(t), ResolvedPath: path}
+	return &webv1.RepositoryFolder{Id: projectMigrationID(t), RunnerId: projectMigrationID(t), ResolvedPath: path}
 }
 
 func insertWatchFolder(ctx context.Context, tx *store.Tx, repositoryID string, folder *webv1.RepositoryFolder) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
-VALUES ($1, $2, $3, $4)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath)
+VALUES ($1, $2, $3, $4)`, folder.Id, repositoryID, folder.RunnerId, folder.ResolvedPath)
 	return err
 }
 

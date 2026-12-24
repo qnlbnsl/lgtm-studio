@@ -15,10 +15,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-// TestCallToolWaitsForInventoryAfterRestart covers issue 1870. A restarted client relays a tool call
-// that its keeper held, with the new run, before the server applied the client's inventory. The
-// agent still names the run of the older client until that inventory adopts it, so the call is
-// answered as not yet possible, which the client tries again. After the inventory, a start that
+// TestCallToolWaitsForInventoryAfterRestart covers issue 1870. A restarted runner relays a tool call
+// that its keeper held, with the new run, before the server applied the runner's inventory. The
+// agent still names the run of the older runner until that inventory adopts it, so the call is
+// answered as not yet possible, which the runner tries again. After the inventory, a start that
 // still names another run is refused for good.
 func TestCallToolWaitsForInventoryAfterRestart(t *testing.T) {
 	t.Parallel()
@@ -27,7 +27,7 @@ func TestCallToolWaitsForInventoryAfterRestart(t *testing.T) {
 		t.Fatal("The fixture's older run equals the admitted run.")
 	}
 
-	// The agent works under the run of the client before the restart.
+	// The agent works under the run of the runner before the restart.
 	storetest.Exec(t, f.obs, "CREATE TABLE agents (id text PRIMARY KEY, machine_id text, state text, start_id text, run_id text)")
 	storetest.Exec(t, f.obs, "INSERT INTO agents VALUES ($1, $2, 'working', $3, $4)", revisionFourAgent, machineID, revisionFourStart, revisionFourRun)
 	tool := func() error {
@@ -49,7 +49,7 @@ func TestCallToolWaitsForInventoryAfterRestart(t *testing.T) {
 	if storetest.Scalar[bool](t, f.obs, "SELECT agent_starts_received FROM link_connections WHERE machine_id = $1", machineID) {
 		t.Fatal("The fresh connection already holds an inventory.")
 	}
-	requireCode(tool(), connect.CodeUnavailable, "Before the restarted client's inventory")
+	requireCode(tool(), connect.CodeUnavailable, "Before the restarted runner's inventory")
 
 	// The inventory adopted the start, so the call reaches the tools.
 	storetest.Exec(t, f.obs, "UPDATE link_connections SET agent_starts_received = true WHERE machine_id = $1", machineID)

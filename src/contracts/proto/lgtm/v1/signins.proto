@@ -127,7 +127,7 @@ enum SignInKind {
 // SignInMachine is the state of a sign-in on one machine.
 message SignInMachine {
   // The machine.
-  string client_id = 1;
+  string runner_id = 1;
   // Whether the sign-in works there.
   SignInMachineState state = 2;
   // When the server last checked it there.
@@ -136,7 +136,7 @@ message SignInMachine {
   optional string account = 4;
   // True when the sign-in is the one for new agents of its harness on this machine.
   bool preferred = 5;
-  // The failed stage of the most recent registry check on this client.
+  // The failed stage of the most recent registry check on this runner.
   RegistryCheckFailure check_failure = 6;
   // Runtime choices checked with this account at its current revision.
   HarnessDescription description = 7;
@@ -177,7 +177,7 @@ message SignInAttempt {
   // The identifier, a lowercase UUID.
   string id = 1;
   // The machine.
-  string client_id = 2;
+  string runner_id = 2;
   // Where the attempt is.
   SignInAttemptState state = 3;
   // The address of a device sign-in. Absent otherwise.
@@ -217,7 +217,7 @@ enum SignInMethod {
   SIGN_IN_METHOD_DEVICE_CODE = 2;
   // The machine takes the sign-in that a login folder already holds.
   SIGN_IN_METHOD_EXISTING_FOLDER = 3;
-  // Resolve the registry agent on the client and negotiate its advertised login methods.
+  // Resolve the registry agent on the runner and negotiate its advertised login methods.
   SIGN_IN_METHOD_REGISTRY = 4;
 }
 
@@ -250,7 +250,7 @@ message SecretVariable {
 message AddSignInRequest {
   reserved 5;
 
-  // Store sessions created for this account in the server vault for use on approved clients.
+  // Store sessions created for this account in the server vault for use on approved runners.
   bool sync_session = 7;
   // Select the published ACP launcher for this account.
   string registry_id = 8;
@@ -343,7 +343,7 @@ message StartMachineSignInRequest {
   // The identifier of the sign-in.
   string sign_in_id = 1;
   // The machine.
-  string client_id = 2;
+  string runner_id = 2;
   // How the machine signs in.
   SignInMethod method = 3;
   // The absolute login folder for the method of an existing folder. Absent for the harness's own
@@ -397,7 +397,7 @@ message SendSignInInputRequest {
   uint32 rows = 5;
   // Data holds a complete authorization code and one Return.
   bool authorization_code = 6;
-  // A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+  // A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older runners.
   uint32 registry_choice = 7;
 }
 
@@ -409,7 +409,7 @@ message SignInServiceSignOutRequest {
   // The identifier of the sign-in.
   string sign_in_id = 1;
   // The machine whose session ends, for a sign-in with sessions. Absent to remove the secret.
-  optional string client_id = 2;
+  optional string runner_id = 2;
 }
 
 // SignInServiceSignOutResponse is the empty receipt of a sign-out.
@@ -420,7 +420,7 @@ message SetMachinePreferredRequest {
   // The identifier of the sign-in.
   string sign_in_id = 1;
   // The machine.
-  string client_id = 2;
+  string runner_id = 2;
   // True to mark it, false to unmark it.
   bool preferred = 3;
 }

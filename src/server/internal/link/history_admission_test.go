@@ -253,7 +253,7 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 				}
 				if tc.reset {
 					requireHistoryLog(t, logs, "link_history_restored", m.ID,
-						fmt.Sprintf("mark=%d", tc.welcome), fmt.Sprintf("client_last_event_number=%d", tc.last))
+						fmt.Sprintf("mark=%d", tc.welcome), fmt.Sprintf("runner_last_event_number=%d", tc.last))
 				} else if historyLogCount(logs, "link_history_restored", m.ID) != 0 {
 					t.Error("The fit control unexpectedly reset the machine.")
 				}
@@ -283,12 +283,12 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 	}
 }
 
-func TestAdmissionResetsOlderClientHistory(t *testing.T) {
+func TestAdmissionResetsOlderRunnerHistory(t *testing.T) {
 	t.Parallel()
 	logger, logs := historyLogger()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{logger: logger})
 	f.svc.streaming.options.Commands = f.state
-	m, key := f.register(t, "older client")
+	m, key := f.register(t, "older runner")
 	f.approve(t, m.ID)
 	seedAdmissionMark(t, f, m.ID, 10)
 	newSettlementAudit(t, f.presenceFixture)
@@ -326,7 +326,7 @@ func TestAdmissionResetsOlderClientHistory(t *testing.T) {
 	open := func() *openClientStream { return submitHistoryAdmission(t, f, client, m.ID, key, run, 6, 0, 5, nil) }
 	peer := open()
 	requireAdmissionWelcome(t, peer, 10)
-	requireHistoryLog(t, logs, "link_history_restored", m.ID, "mark=10", "client_last_event_number=5")
+	requireHistoryLog(t, logs, "link_history_restored", m.ID, "mark=10", "runner_last_event_number=5")
 	requireAdmissionRun(t, f, m.ID, run, run, 6)
 	change := storetest.Receive(t, "the ready callback after reset", ready)
 	if change.RunID != run || change.FirstEventNumber != 6 {
@@ -369,7 +369,7 @@ func TestAdmissionResetsOlderClientHistory(t *testing.T) {
 	requireEventAck(t, peer, 12)
 	requireRunGateFacts(t, f, m.ID, "Fresh facts after reset")
 	projected := recoverySnapshot(t, web.watch(t), m.ID)
-	if projected.GetState() != webv1.ClientState_CLIENT_STATE_ONLINE {
+	if projected.GetState() != webv1.RunnerState_RUNNER_STATE_ONLINE {
 		t.Error("The restored machine did not become Online after its fresh reports.")
 	}
 	record := projected.ProtoReflect()

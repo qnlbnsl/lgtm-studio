@@ -72,7 +72,7 @@ func TestImportLeadInstructions(t *testing.T) {
 		}
 		for _, importing := range []bool{true, false} {
 			start := &linkv1.StartAgent{ImportLead: importing}
-			got, _, err := l.ComposeStart(t.Context(), nil, role, "Lead", "project", "", start)
+			got, _, err := l.ComposeStart(t.Context(), nil, role, "Lead", "project", "", start, "")
 			if err != nil || got.SHA256 != sha256.Sum256([]byte(got.Text)) || !bytes.Equal(got.Hash(), start.InstructionsSha256) {
 				t.Fatal("incorrect start hash", err)
 			}
@@ -108,7 +108,7 @@ func TestImportBrowserInstructions(t *testing.T) {
 		webv1.AgentRole_AGENT_ROLE_BUILDER, webv1.AgentRole_AGENT_ROLE_REVIEWER,
 	} {
 		start := &linkv1.StartAgent{ImportLead: role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD}
-		got, _, err := l.ComposeStart(t.Context(), nil, role, "Agent", "project", "", start)
+		got, _, err := l.ComposeStart(t.Context(), nil, role, "Agent", "project", "", start, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestImportBrowserInstructions(t *testing.T) {
 func TestImportTeamAssignments(t *testing.T) {
 	t.Parallel()
 	l := Library{}
-	team, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, "Team", "project", "", &linkv1.StartAgent{TeamLead: true, ImportLead: true})
+	team, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, "Team", "project", "", &linkv1.StartAgent{TeamLead: true, ImportLead: true}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestImportTeamAssignments(t *testing.T) {
 			t.Errorf("missing team rule %q", rule)
 		}
 	}
-	builder, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_BUILDER, "Builder", "project", "", &linkv1.StartAgent{ImportWorker: true})
+	builder, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_BUILDER, "Builder", "project", "", &linkv1.StartAgent{ImportWorker: true}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -148,7 +148,7 @@ func crashMessageWorker(t *testing.T, f *survivalFixture) (reportLead, *v1.Model
 	const model = "gpt-6.1-sol"
 	f.selectionDescription(t, "codex", map[string][]string{model: {"medium", "high"}}, model)
 	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
-	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true,
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true,
 		Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
 			return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{{
 				MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 1,

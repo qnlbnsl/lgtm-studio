@@ -58,10 +58,10 @@ func TestProjectCallEndsAfterHistoryRestore(t *testing.T) {
 		defer cancel()
 		const stagedKey, handedKey, queuedKey = "history-staged-inspect", "history-handed-add", "history-queued-inspect"
 		inspect := func(path, key string) (*connect.Response[webv1.InspectFolderResponse], error) {
-			return f.web.InspectFolder(ctx, projectRequest(&webv1.InspectFolderRequest{ClientId: m.ID, Path: path}, key))
+			return f.web.InspectFolder(ctx, projectRequest(&webv1.InspectFolderRequest{RunnerId: m.ID, Path: path}, key))
 		}
 		add := func() (*connect.Response[webv1.AddRepositoryResponse], error) {
-			return f.web.AddRepository(ctx, projectRequest(&webv1.AddRepositoryRequest{ClientId: m.ID, Path: "/handed"}, handedKey))
+			return f.web.AddRepository(ctx, projectRequest(&webv1.AddRepositoryRequest{RunnerId: m.ID, Path: "/handed"}, handedKey))
 		}
 		stagedCall := beginProjectRPC(t, func() (*connect.Response[webv1.InspectFolderResponse], error) {
 			return inspect("/staged", stagedKey)
@@ -164,7 +164,7 @@ func testHistoryAppliedFolderReport(t *testing.T, restore bool) {
 	peer := f.online(t, m)
 	const path, key = "/complete", "history-finished-inspect"
 	req := func() *connect.Request[webv1.InspectFolderRequest] {
-		return projectRequest(&webv1.InspectFolderRequest{ClientId: m.ID, Path: path}, key)
+		return projectRequest(&webv1.InspectFolderRequest{RunnerId: m.ID, Path: path}, key)
 	}
 	command, call := f.inspect(t, peer, m.ID, path, key)
 	operation := historyFolderOpen(t, f, m.ID, key, command)

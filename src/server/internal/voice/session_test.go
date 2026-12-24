@@ -2,14 +2,12 @@ package voice
 
 import (
 	"context"
-	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
-	ws "github.com/gorilla/websocket"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -34,7 +32,7 @@ func (k testKeys) DeleteSecret(_ context.Context, name string) error { delete(k,
 
 func TestVoiceSignedInCall(t *testing.T) {
 	t.Parallel()
-	const id = "studio-grok-voice"
+	const id = "studio-chatgpt-voice"
 	ctx := t.Context()
 	db := leadStore(t)
 	check := func(err error) {
@@ -49,7 +47,7 @@ func TestVoiceSignedInCall(t *testing.T) {
 	sessions := auth.NewSessions(db, password)
 	token, err := sessions.Issue(ctx)
 	check(err)
-	catalog := addons.New(db, sessions, nil, ctx, nil, testKeys{}, "off")
+	catalog := addons.New(db, sessions, nil, ctx, nil, testKeys{})
 	plan, err := catalog.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: id}))
 	check(err)
 	_, err = catalog.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: id, Approve: proto.String(plan.Msg.Staged.Digest)}))
@@ -60,12 +58,11 @@ func TestVoiceSignedInCall(t *testing.T) {
 	}
 	save("local-test-key")
 	h := New(db, sessions, catalog, ctx).(*server)
-	provider, upstream := providerPair(t)
 	dialing := make(chan struct{})
 	canceled := make(chan struct{})
 	first := true
-	h.dial = func(ctx context.Context, address, key string) (*ws.Conn, error) {
-		if key != "local-test-key" || address != "wss://api.grok.com/v1/realtime?model=grok-voice-3.0" {
+	h.signIn = func(ctx context.Context, address, key string, _ packet, offer string) (string, error) {
+		if key != "local-test-key" || address != "https://api.openai.com/v1/live/sessions" || offer != testOffer {
 			t.Error("unexpected provider or credentials")
 		}
 		if first {
@@ -73,14 +70,15 @@ func TestVoiceSignedInCall(t *testing.T) {
 			close(dialing)
 			<-ctx.Done()
 			close(canceled)
-			return nil, ctx.Err()
+			return "", ctx.Err()
 		}
-		return upstream, nil
+		return "v=0 answer", nil
 	}
 	origins, err := auth.NewOriginPolicy("http://localhost", nil)
 	check(err)
 	ts := httptest.NewServer(api.NewHandler(api.Options{Sessions: sessions, Voice: h, Origins: origins}))
 	defer ts.Close()
+	offer := testOffer
 	start := func() *websocket.Conn {
 		cfg, err := websocket.NewConfig("ws"+strings.TrimPrefix(ts.URL, "http")+"/lgtm.v1.Voice/Call", ts.URL)
 		check(err)
@@ -89,7 +87,7 @@ func TestVoiceSignedInCall(t *testing.T) {
 		check(err)
 		t.Cleanup(func() { page.Close() })
 		check(page.SetDeadline(time.Now().Add(5 * time.Second)))
-		b, err := proto.Marshal(&web.VoiceInput{Payload: &web.VoiceInput_Start{Start: &web.VoiceStart{Provider: id, AgentId: "global"}}})
+		b, err := proto.Marshal(&web.VoiceInput{Payload: &web.VoiceInput_Start{Start: &web.VoiceStart{Provider: id, AgentId: "global", Offer: offer}}})
 		check(err)
 		check(websocket.Message.Send(page, b))
 		return page
@@ -106,31 +104,42 @@ func TestVoiceSignedInCall(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("provider setup continued after disconnect")
 	}
-	page = start()
-	var p packet
-	check(json.NewDecoder(provider).Decode(&p))
-	if p["type"] != "session.update" {
-		t.Fatal(p)
-	}
-	check(websocket.Message.Send(provider, `{"type":"session.updated"}`))
-	var hello packet
-	check(json.NewDecoder(provider).Decode(&hello))
-	if hello["type"] != "conversation.item.create" {
-		t.Fatal("missing greeting")
-	}
 	read := func() *web.VoiceOutput {
+		t.Helper()
 		var raw []byte
 		check(websocket.Message.Receive(page, &raw))
 		var out web.VoiceOutput
 		check(proto.Unmarshal(raw, &out))
 		return &out
 	}
-	if read().GetReady().GetVoice() != "eve" {
+	event := func(raw string) {
+		t.Helper()
+		b, err := proto.Marshal(&web.VoiceInput{Payload: &web.VoiceInput_ProviderEvent{ProviderEvent: raw}})
+		check(err)
+		check(websocket.Message.Send(page, b))
+	}
+	// An offer with video never reaches the provider.
+	offer = testOffer + "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+	page = start()
+	if read().GetError() == "" {
+		t.Fatal("an offer with video was accepted")
+	}
+	offer = testOffer
+	page = start()
+	if read().GetAnswer() != "v=0 answer" {
+		t.Fatal("missing answer")
+	}
+	event(`{"type":"session.started"}`)
+	if read().GetReady().GetVoice() != "marin" {
 		t.Fatal("missing selected voice")
 	}
 	save("rotated-test-key")
-	check(websocket.Message.Send(provider, `{"type":"response.output_audio.delta","response_id":"a","delta":"AAE="}`))
+	event(`{"type":"session.input_transcript.delta","delta":"hello","start_ms":1,"end_ms":2}`)
+	// The page is told to close its own connection to the provider.
+	if closing := read(); !strings.Contains(closing.GetProviderCommand(), "session.close") {
+		t.Fatal("the call continued after a key change", closing)
+	}
 	if read().GetError() == "" {
-		t.Fatal("audio continued after key change")
+		t.Fatal("the page did not hear that the call ended")
 	}
 }

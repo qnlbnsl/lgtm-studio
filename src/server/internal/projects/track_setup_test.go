@@ -101,7 +101,7 @@ func (f *setupFixture) track(t *testing.T, link, key string) *webv1.Repository {
 func (f *setupFixture) setUp(t *testing.T, repository, key string) operationResult {
 	t.Helper()
 	return runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-		RepositoryId: repository, ClientId: f.machine, Harness: new("claude"), ModelId: new("model"),
+		RepositoryId: repository, RunnerId: f.machine, Harness: new("claude"), ModelId: new("model"),
 	}, key)
 }
 
@@ -250,7 +250,7 @@ func TestSetUpRepository(t *testing.T) {
 		clone.GetName() != "tool" || clone.GetExpectedRoot() != setupRoot {
 		t.Error("The clone must name the operation, the link with its user name, the folder name and the root.")
 	}
-	if setup := f.repository(t, repository).GetSetup(); setup.GetClientId() != f.machine ||
+	if setup := f.repository(t, repository).GetSetup(); setup.GetRunnerId() != f.machine ||
 		setup.GetState() != webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_CLONING || setup.GetStartedAt() == nil {
 		t.Error("The repository must show the machine and the state cloning while it clones.")
 	}
@@ -305,7 +305,7 @@ SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'reposito
 
 	requireOperationRefusal(t, f.setUp(t, repository, "setup-again"), connect.CodeAlreadyExists, setupFolderOnHost)
 
-	// A repository named like a folder that the client keeps beside its repositories is tracked,
+	// A repository named like a folder that the runner keeps beside its repositories is tracked,
 	// and its set-up is refused before a clone is sent (m3 of the second conformance review of
 	// repositories in full).
 	reserved := f.track(t, "https://example.test/owner/Worktrees.git", "track-reserved").GetId()
@@ -354,7 +354,7 @@ func TestSetUpRepositoryWithoutAnAgent(t *testing.T) {
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-agentless").GetId()
 	bare := func(key string, edit func(*webv1.SetUpRepositoryRequest)) operationResult {
-		msg := &webv1.SetUpRepositoryRequest{RepositoryId: repository, ClientId: f.machine}
+		msg := &webv1.SetUpRepositoryRequest{RepositoryId: repository, RunnerId: f.machine}
 		if edit != nil {
 			edit(msg)
 		}
@@ -463,7 +463,7 @@ func TestSetUpRepositoryChecksTheLevelBeforeTheClone(t *testing.T) {
 	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
 	setUp := func(repository, key, harness string) operationResult {
 		return runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-			RepositoryId: repository, ClientId: f.machine, Harness: &harness, ModelId: new("model"), PermissionLevel: &ask,
+			RepositoryId: repository, RunnerId: f.machine, Harness: &harness, ModelId: new("model"), PermissionLevel: &ask,
 		}, key)
 	}
 

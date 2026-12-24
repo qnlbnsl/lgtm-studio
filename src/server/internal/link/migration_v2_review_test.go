@@ -23,7 +23,7 @@ func TestLinkMigrationRejectsStageWithoutStreamAssignment(t *testing.T) {
 		WHERE id = $1`, command.id)
 }
 
-func TestLinkMigrationStagedClientOutcomes(t *testing.T) {
+func TestLinkMigrationStagedRunnerOutcomes(t *testing.T) {
 	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "staged outcomes")
@@ -49,12 +49,12 @@ func TestLinkMigrationStagedClientOutcomes(t *testing.T) {
 				SET dispatched = true, sent_stream_id = $2, staged_outcome = $3, staged_event_number = 43
 				WHERE id = $1`, command.id, streamID, tc.outcome)
 			if err != nil || tag.RowsAffected() != 1 {
-				t.Fatal("The schema did not accept a valid staged client outcome for a dispatched command.")
+				t.Fatal("The schema did not accept a valid staged runner outcome for a dispatched command.")
 			}
 			if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM link_commands
 				WHERE id = $1 AND staged_outcome = $2 AND staged_event_number = 43
 				AND outcome IS NULL AND finished_at IS NULL AND payload IS NOT NULL)`, command.id, tc.outcome) {
-				t.Error("The dispatched command did not retain its staged client outcome and watermark.")
+				t.Error("The dispatched command did not retain its staged runner outcome and watermark.")
 			}
 		})
 	}

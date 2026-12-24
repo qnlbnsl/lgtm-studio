@@ -70,7 +70,7 @@ func seedProjectWatchRemoval(t *testing.T, db *store.Store) watchRemovalSeed {
 	removed := watchSeedFolder(t, "/workspace/shared")
 	kept := watchSeedFolder(t, "/workspace/shared-elsewhere")
 	orphanFolder := watchSeedFolder(t, "/workspace/orphan")
-	orphanFolder.ClientId = removed.ClientId
+	orphanFolder.RunnerId = removed.RunnerId
 	shared := watchSeedRepository(t, "shared", removed, kept)
 	shared.Remote = new("https://example.test/shared.git")
 	orphan := watchSeedRepository(t, "orphan", orphanFolder)
@@ -82,7 +82,7 @@ func seedProjectWatchRemoval(t *testing.T, db *store.Store) watchRemovalSeed {
 	})
 	survivor := proto.CloneOf(shared)
 	survivor.Folders = []*webv1.RepositoryFolder{kept}
-	return watchRemovalSeed{shared: shared, orphan: orphan, survivor: survivor, removedMachine: removed.ClientId}
+	return watchRemovalSeed{shared: shared, orphan: orphan, survivor: survivor, removedMachine: removed.RunnerId}
 }
 
 func (s watchRemovalSeed) remove(ctx context.Context, tx *store.Tx, refresh bool) error {
@@ -136,7 +136,7 @@ func TestProjectWatchExplicitRefresh(t *testing.T) {
 		f := newReportFixture(t, reportControls{})
 		const path = "/workspace/refresh-loader-probe"
 		folder := watchSeedFolder(t, path)
-		folder.ClientId = f.machine
+		folder.RunnerId = f.machine
 		repository := watchSeedRepository(t, "refresh-loader-probe", folder)
 		// The synthetic identifier exposes watch-specific behavior in the ordinary loader.
 		repository.Id = watchRefreshReference

@@ -56,9 +56,9 @@ const (
 	// AddonServiceRemoveAddonKeyProcedure is the fully-qualified name of the AddonService's
 	// RemoveAddonKey RPC.
 	AddonServiceRemoveAddonKeyProcedure = "/lgtm.v1.AddonService/RemoveAddonKey"
-	// AddonServiceCheckForAddonUpdatesProcedure is the fully-qualified name of the AddonService's
-	// CheckForAddonUpdates RPC.
-	AddonServiceCheckForAddonUpdatesProcedure = "/lgtm.v1.AddonService/CheckForAddonUpdates"
+	// AddonServiceReportAddonCatalogProcedure is the fully-qualified name of the AddonService's
+	// ReportAddonCatalog RPC.
+	AddonServiceReportAddonCatalogProcedure = "/lgtm.v1.AddonService/ReportAddonCatalog"
 	// AddonServiceUpdateAddonProcedure is the fully-qualified name of the AddonService's UpdateAddon
 	// RPC.
 	AddonServiceUpdateAddonProcedure = "/lgtm.v1.AddonService/UpdateAddon"
@@ -103,7 +103,7 @@ type AddonServiceClient interface {
 	SetAddonOn(context.Context, *connect.Request[v1.SetAddonOnRequest]) (*connect.Response[v1.SetAddonOnResponse], error)
 	SaveAddonKey(context.Context, *connect.Request[v1.SaveAddonKeyRequest]) (*connect.Response[v1.SaveAddonKeyResponse], error)
 	RemoveAddonKey(context.Context, *connect.Request[v1.RemoveAddonKeyRequest]) (*connect.Response[v1.RemoveAddonKeyResponse], error)
-	CheckForAddonUpdates(context.Context, *connect.Request[v1.CheckForAddonUpdatesRequest]) (*connect.Response[v1.CheckForAddonUpdatesResponse], error)
+	ReportAddonCatalog(context.Context, *connect.Request[v1.ReportAddonCatalogRequest]) (*connect.Response[v1.ReportAddonCatalogResponse], error)
 	UpdateAddon(context.Context, *connect.Request[v1.UpdateAddonRequest]) (*connect.Response[v1.UpdateAddonResponse], error)
 	RefreshFolderAddon(context.Context, *connect.Request[v1.RefreshFolderAddonRequest]) (*connect.Response[v1.RefreshFolderAddonResponse], error)
 	RemoveAddon(context.Context, *connect.Request[v1.RemoveAddonRequest]) (*connect.Response[v1.RemoveAddonResponse], error)
@@ -165,10 +165,10 @@ func NewAddonServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(addonServiceMethods.ByName("RemoveAddonKey")),
 			connect.WithClientOptions(opts...),
 		),
-		checkForAddonUpdates: connect.NewClient[v1.CheckForAddonUpdatesRequest, v1.CheckForAddonUpdatesResponse](
+		reportAddonCatalog: connect.NewClient[v1.ReportAddonCatalogRequest, v1.ReportAddonCatalogResponse](
 			httpClient,
-			baseURL+AddonServiceCheckForAddonUpdatesProcedure,
-			connect.WithSchema(addonServiceMethods.ByName("CheckForAddonUpdates")),
+			baseURL+AddonServiceReportAddonCatalogProcedure,
+			connect.WithSchema(addonServiceMethods.ByName("ReportAddonCatalog")),
 			connect.WithClientOptions(opts...),
 		),
 		updateAddon: connect.NewClient[v1.UpdateAddonRequest, v1.UpdateAddonResponse](
@@ -212,20 +212,20 @@ func NewAddonServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 
 // addonServiceClient implements AddonServiceClient.
 type addonServiceClient struct {
-	watchAddons          *connect.Client[v1.WatchAddonsRequest, v1.AddonsUpdate]
-	addAddon             *connect.Client[v1.AddAddonRequest, v1.AddAddonResponse]
-	addAddonFromSource   *connect.Client[v1.AddAddonFromSourceRequest, v1.AddAddonFromSourceResponse]
-	createFromTemplate   *connect.Client[v1.CreateFromTemplateRequest, v1.CreateFromTemplateResponse]
-	setAddonOn           *connect.Client[v1.SetAddonOnRequest, v1.SetAddonOnResponse]
-	saveAddonKey         *connect.Client[v1.SaveAddonKeyRequest, v1.SaveAddonKeyResponse]
-	removeAddonKey       *connect.Client[v1.RemoveAddonKeyRequest, v1.RemoveAddonKeyResponse]
-	checkForAddonUpdates *connect.Client[v1.CheckForAddonUpdatesRequest, v1.CheckForAddonUpdatesResponse]
-	updateAddon          *connect.Client[v1.UpdateAddonRequest, v1.UpdateAddonResponse]
-	refreshFolderAddon   *connect.Client[v1.RefreshFolderAddonRequest, v1.RefreshFolderAddonResponse]
-	removeAddon          *connect.Client[v1.RemoveAddonRequest, v1.RemoveAddonResponse]
-	listMcpCallers       *connect.Client[v1.ListMcpCallersRequest, v1.ListMcpCallersResponse]
-	createMcpCaller      *connect.Client[v1.CreateMcpCallerRequest, v1.CreateMcpCallerResponse]
-	revokeMcpCaller      *connect.Client[v1.RevokeMcpCallerRequest, v1.RevokeMcpCallerResponse]
+	watchAddons        *connect.Client[v1.WatchAddonsRequest, v1.AddonsUpdate]
+	addAddon           *connect.Client[v1.AddAddonRequest, v1.AddAddonResponse]
+	addAddonFromSource *connect.Client[v1.AddAddonFromSourceRequest, v1.AddAddonFromSourceResponse]
+	createFromTemplate *connect.Client[v1.CreateFromTemplateRequest, v1.CreateFromTemplateResponse]
+	setAddonOn         *connect.Client[v1.SetAddonOnRequest, v1.SetAddonOnResponse]
+	saveAddonKey       *connect.Client[v1.SaveAddonKeyRequest, v1.SaveAddonKeyResponse]
+	removeAddonKey     *connect.Client[v1.RemoveAddonKeyRequest, v1.RemoveAddonKeyResponse]
+	reportAddonCatalog *connect.Client[v1.ReportAddonCatalogRequest, v1.ReportAddonCatalogResponse]
+	updateAddon        *connect.Client[v1.UpdateAddonRequest, v1.UpdateAddonResponse]
+	refreshFolderAddon *connect.Client[v1.RefreshFolderAddonRequest, v1.RefreshFolderAddonResponse]
+	removeAddon        *connect.Client[v1.RemoveAddonRequest, v1.RemoveAddonResponse]
+	listMcpCallers     *connect.Client[v1.ListMcpCallersRequest, v1.ListMcpCallersResponse]
+	createMcpCaller    *connect.Client[v1.CreateMcpCallerRequest, v1.CreateMcpCallerResponse]
+	revokeMcpCaller    *connect.Client[v1.RevokeMcpCallerRequest, v1.RevokeMcpCallerResponse]
 }
 
 // WatchAddons calls lgtm.v1.AddonService.WatchAddons.
@@ -263,9 +263,9 @@ func (c *addonServiceClient) RemoveAddonKey(ctx context.Context, req *connect.Re
 	return c.removeAddonKey.CallUnary(ctx, req)
 }
 
-// CheckForAddonUpdates calls lgtm.v1.AddonService.CheckForAddonUpdates.
-func (c *addonServiceClient) CheckForAddonUpdates(ctx context.Context, req *connect.Request[v1.CheckForAddonUpdatesRequest]) (*connect.Response[v1.CheckForAddonUpdatesResponse], error) {
-	return c.checkForAddonUpdates.CallUnary(ctx, req)
+// ReportAddonCatalog calls lgtm.v1.AddonService.ReportAddonCatalog.
+func (c *addonServiceClient) ReportAddonCatalog(ctx context.Context, req *connect.Request[v1.ReportAddonCatalogRequest]) (*connect.Response[v1.ReportAddonCatalogResponse], error) {
+	return c.reportAddonCatalog.CallUnary(ctx, req)
 }
 
 // UpdateAddon calls lgtm.v1.AddonService.UpdateAddon.
@@ -310,7 +310,7 @@ type AddonServiceHandler interface {
 	SetAddonOn(context.Context, *connect.Request[v1.SetAddonOnRequest]) (*connect.Response[v1.SetAddonOnResponse], error)
 	SaveAddonKey(context.Context, *connect.Request[v1.SaveAddonKeyRequest]) (*connect.Response[v1.SaveAddonKeyResponse], error)
 	RemoveAddonKey(context.Context, *connect.Request[v1.RemoveAddonKeyRequest]) (*connect.Response[v1.RemoveAddonKeyResponse], error)
-	CheckForAddonUpdates(context.Context, *connect.Request[v1.CheckForAddonUpdatesRequest]) (*connect.Response[v1.CheckForAddonUpdatesResponse], error)
+	ReportAddonCatalog(context.Context, *connect.Request[v1.ReportAddonCatalogRequest]) (*connect.Response[v1.ReportAddonCatalogResponse], error)
 	UpdateAddon(context.Context, *connect.Request[v1.UpdateAddonRequest]) (*connect.Response[v1.UpdateAddonResponse], error)
 	RefreshFolderAddon(context.Context, *connect.Request[v1.RefreshFolderAddonRequest]) (*connect.Response[v1.RefreshFolderAddonResponse], error)
 	RemoveAddon(context.Context, *connect.Request[v1.RemoveAddonRequest]) (*connect.Response[v1.RemoveAddonResponse], error)
@@ -368,10 +368,10 @@ func NewAddonServiceHandler(svc AddonServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(addonServiceMethods.ByName("RemoveAddonKey")),
 		connect.WithHandlerOptions(opts...),
 	)
-	addonServiceCheckForAddonUpdatesHandler := connect.NewUnaryHandler(
-		AddonServiceCheckForAddonUpdatesProcedure,
-		svc.CheckForAddonUpdates,
-		connect.WithSchema(addonServiceMethods.ByName("CheckForAddonUpdates")),
+	addonServiceReportAddonCatalogHandler := connect.NewUnaryHandler(
+		AddonServiceReportAddonCatalogProcedure,
+		svc.ReportAddonCatalog,
+		connect.WithSchema(addonServiceMethods.ByName("ReportAddonCatalog")),
 		connect.WithHandlerOptions(opts...),
 	)
 	addonServiceUpdateAddonHandler := connect.NewUnaryHandler(
@@ -426,8 +426,8 @@ func NewAddonServiceHandler(svc AddonServiceHandler, opts ...connect.HandlerOpti
 			addonServiceSaveAddonKeyHandler.ServeHTTP(w, r)
 		case AddonServiceRemoveAddonKeyProcedure:
 			addonServiceRemoveAddonKeyHandler.ServeHTTP(w, r)
-		case AddonServiceCheckForAddonUpdatesProcedure:
-			addonServiceCheckForAddonUpdatesHandler.ServeHTTP(w, r)
+		case AddonServiceReportAddonCatalogProcedure:
+			addonServiceReportAddonCatalogHandler.ServeHTTP(w, r)
 		case AddonServiceUpdateAddonProcedure:
 			addonServiceUpdateAddonHandler.ServeHTTP(w, r)
 		case AddonServiceRefreshFolderAddonProcedure:
@@ -477,8 +477,8 @@ func (UnimplementedAddonServiceHandler) RemoveAddonKey(context.Context, *connect
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AddonService.RemoveAddonKey is not implemented"))
 }
 
-func (UnimplementedAddonServiceHandler) CheckForAddonUpdates(context.Context, *connect.Request[v1.CheckForAddonUpdatesRequest]) (*connect.Response[v1.CheckForAddonUpdatesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AddonService.CheckForAddonUpdates is not implemented"))
+func (UnimplementedAddonServiceHandler) ReportAddonCatalog(context.Context, *connect.Request[v1.ReportAddonCatalogRequest]) (*connect.Response[v1.ReportAddonCatalogResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AddonService.ReportAddonCatalog is not implemented"))
 }
 
 func (UnimplementedAddonServiceHandler) UpdateAddon(context.Context, *connect.Request[v1.UpdateAddonRequest]) (*connect.Response[v1.UpdateAddonResponse], error) {

@@ -32,14 +32,14 @@ func TestAutomaticResumeReasons(t *testing.T) {
 	if !ended(linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED) {
 		t.Error("The inbox refused an agent that ended with a restart of the machine.")
 	}
-	if !ended(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED) {
-		t.Error("The inbox refused an agent that ended with an update of the client.")
+	if !ended(linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED) {
+		t.Error("The inbox refused an agent that ended with an update of the runner.")
 	}
 	if !failed(linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED) {
 		t.Error("The inbox refused a start that failed with a restart of the machine.")
 	}
-	if failed(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED) {
-		t.Error("The inbox accepted a start that failed with an update of the client, which only ends an agent.")
+	if failed(linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED) {
+		t.Error("The inbox accepted a start that failed with an update of the runner, which only ends an agent.")
 	}
 	if ended(linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED + 1) {
 		t.Error("The inbox accepted an unknown reason.")
@@ -80,7 +80,7 @@ func TestResumeWithoutMessage(t *testing.T) {
 }
 
 // TestInventoryOpensGateBeforeHooks enqueues an automatic resume from the Agents inventory hook,
-// in the write that applies the inventory, and sees the start reach the client.
+// in the write that applies the inventory, and sees the start reach the runner.
 func TestInventoryOpensGateBeforeHooks(t *testing.T) {
 	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
@@ -118,7 +118,7 @@ func TestInventoryOpensGateBeforeHooks(t *testing.T) {
 	start := frame.GetCommand().GetStartAgent()
 	if err != nil || frame.GetCommand().GetId() != resumeID || start == nil || start.Goal != "" ||
 		start.GetResumeSessionId() != "session-fixture" {
-		t.Fatal("The client did not receive the resume that the inventory hook enqueued.")
+		t.Fatal("The runner did not receive the resume that the inventory hook enqueued.")
 	}
 }
 

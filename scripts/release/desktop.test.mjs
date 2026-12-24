@@ -22,13 +22,13 @@ function fixture(t) {
     writeFileSync(file, text);
   };
   for (const file of ['web/index.html', 'editor/index.html', 'editor/THIRD-PARTY-NOTICES.md',
-    'editor-provenance/OpenPencil-LICENSE', 'client-downloads/install-client.sh',
-    'client-downloads/lgtm-client.service', 'client-downloads/dev.lgtmstudio.client.plist']) write(file);
+    'editor-provenance/OpenPencil-LICENSE', 'runner-downloads/install-runner.sh',
+    'runner-downloads/lgtm-runner.service', 'runner-downloads/dev.lgtmstudio.runner.plist']) write(file);
   for (const target of ['linux-amd64', 'linux-arm64', 'darwin-arm64']) {
-    for (const name of ['client', 'act']) write(`client-downloads/lgtm-${name}-${target}`);
+    for (const name of ['runner', 'act']) write(`runner-downloads/lgtm-${name}-${target}`);
   }
   const suffix = process.platform === 'win32' ? '.exe' : '';
-  write('bin/lgtm-client' + suffix, '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n');
+  write('bin/lgtm-runner' + suffix, '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n');
   write('bin/lgtm-log-forwarder' + suffix, '#!/bin/sh\nexit 0\n');
   write('bin/lgtm-server' + suffix, '#!/bin/sh\ntest "$1" = --help && echo "Usage: lgtm-server" >&2\nexit 2\n');
   if (!suffix) write('bin/lgtm-act', '#!/bin/sh\ntest "$1" = --version\n');
@@ -83,7 +83,7 @@ test('staging packages desktop modules and notices without settings, test files 
 
 test('a missing installer payload and a linked resource both stop packaging', t => {
   const { input, output } = fixture(t);
-  const client = join(input, 'client-downloads/lgtm-client-darwin-arm64');
+  const client = join(input, 'runner-downloads/lgtm-runner-darwin-arm64');
   writeFileSync(client, '');
   assert.throws(() => stage(input, output, '1.2.3'), /nonempty/);
   if (process.platform !== 'win32') {
@@ -191,15 +191,15 @@ test('Debian packaging checks the unpacked runtime and withholds a mismatched bu
   const { input, output, work, args } = fixture(t);
   const root = resolve(import.meta.dirname, '../..');
   const script = 'scripts/release/desktop.mjs';
-  for (const name of [script, 'scripts/release/release.mjs', 'LICENSE', 'NOTICE', 'src/desktop/main.mjs', 'src/desktop/package.json',
-    'src/desktop/packaging/mac.mjs', 'src/desktop/packaging/control', 'src/desktop/packaging/lgtm-studio.desktop']) {
+  for (const name of [script, 'scripts/release/release.mjs', 'LICENSE', 'NOTICE', 'src/client/electron/main.mjs', 'src/client/electron/package.json',
+    'src/client/packaging/mac.mjs', 'src/client/packaging/control', 'src/client/packaging/lgtm-studio.desktop']) {
     mkdirSync(dirname(join(work, name)), { recursive: true });
     copyFileSync(join(root, name), join(work, name));
   }
-  cpSync(join(root, 'src/desktop/launch'), join(work, 'src/desktop/launch'), { recursive: true });
-  const dist = join(work, 'src/desktop/node_modules/electron/dist');
+  cpSync(join(root, 'src/client/electron/launch'), join(work, 'src/client/electron/launch'), { recursive: true });
+  const dist = join(work, 'src/client/electron/node_modules/electron/dist');
   mkdirSync(join(dist, 'resources'), { recursive: true });
-  const electron = JSON.parse(readFileSync(join(work, 'src/desktop/package.json'))).devDependencies.electron;
+  const electron = JSON.parse(readFileSync(join(work, 'src/client/electron/package.json'))).devDependencies.electron;
   writeFileSync(join(dist, 'chrome-sandbox'), 'fixture');
   writeFileSync(join(dist, 'electron'), `#!/bin/sh\ntest "$ELECTRON_RUN_AS_NODE" = 1 && echo x64/${electron}\n`);
   chmodSync(join(dist, 'electron'), 0o755);
@@ -219,8 +219,8 @@ echo 'if (process.argv.slice(2).join(" ") !== "install chromium" || !process.env
   assert.equal(lstatSync(join(unpacked, 'opt/lgtm-studio/chrome-sandbox')).mode & 0o7777, 0o4755);
   assert.ok(existsSync(join(unpacked, 'opt/lgtm-studio/resources/bin/lgtm-ui/node_modules/playwright/cli.js')));
   rmSync(artifact);
-  writeFileSync(join(input, 'bin/lgtm-client'), '#!/bin/sh\necho 9.9.9\n');
-  assert.throws(build, /Wrong installed client version/);
+  writeFileSync(join(input, 'bin/lgtm-runner'), '#!/bin/sh\necho 9.9.9\n');
+  assert.throws(build, /Wrong installed runner version/);
   assert.deepEqual(readdirSync(output), []);
 });
 
@@ -228,7 +228,7 @@ echo 'if (process.argv.slice(2).join(" ") !== "install chromium" || !process.env
 test('macOS publication requires Apple acceptance and signs the native downloads only', {
   skip: process.platform === 'win32',
 }, async t => {
-  const { buildMac } = await import('../../src/desktop/packaging/mac.mjs');
+  const { buildMac } = await import('../../src/client/packaging/mac.mjs');
   for (const status of ['Invalid', 'Accepted', 'Candidate']) {
     const publish = status !== 'Candidate';
     const { work } = fixture(t);
@@ -273,8 +273,8 @@ test('macOS publication requires Apple acceptance and signs the native downloads
     }
     const signed = signatures.map(call => call.at(-1));
     assert.ok(signed.some(file => file.endsWith('lgtm-ui/node')));
-    assert.equal(signed.filter(file => file.includes('client-downloads')).length, 2);
-    assert.ok(signed.some(file => file.endsWith('lgtm-client-darwin-arm64')));
+    assert.equal(signed.filter(file => file.includes('runner-downloads')).length, 2);
+    assert.ok(signed.some(file => file.endsWith('lgtm-runner-darwin-arm64')));
     assert.ok(signed.some(file => file.endsWith('lgtm-act-darwin-arm64')));
   }
 });

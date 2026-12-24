@@ -31,8 +31,7 @@ s5_discover() {
     sprint4_fixture_run curl -q --silent --fail --max-time 5 \
         --header 'Content-Type: application/json' --header 'Connect-Protocol-Version: 1' \
         --data-binary '{}' "$1" |
-        jq -es 'length == 1 and (.[0] | .product == "lgtm-studio" and .contract == 2
-            and .sample != true
+        jq -es 'length == 1 and (.[0] | .product == "lgtm-studio" and .contract == 3
             and (.services | type == "array" and index("lgtm.v1.ProjectService") != null))' \
             >/dev/null 2>&1
 }
@@ -343,7 +342,7 @@ s5_go_current() {
 
 s5_driver() (
     local mode=$1 completion=$2 test_name admission_records certificate_observation='' certificate_reason=''
-    local cutover_shape=${BASH_SOURCE[0]%/*}/../../src/linktest/testdata/s5-cutover-receipt.json receipt_prefix=''
+    local cutover_shape=${BASH_SOURCE[0]%/*}/../../src/server/integration/link/testdata/s5-cutover-receipt.json receipt_prefix=''
     local -a required
     export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOFLAGS=
     unset LGTM_TEST_POSTGRES
@@ -366,9 +365,9 @@ s5_driver() (
                 <<<"$certificate_observation" >/dev/null 2>&1 ||
                 s5_certificate_refused 'The certificate observation names another candidate commit.'
             printf '%s\n' \
-                'The initial trusted key received an authenticated revision 5 Welcome.' \
+                'The initial trusted key received an authenticated revision 7 Welcome.' \
                 'The wrong key was refused before any application call was forwarded.' \
-                'The restored trusted key received an authenticated revision 5 Welcome.'
+                'The restored trusted key received an authenticated revision 7 Welcome.'
             test_name=$(jq -er '.test' "$cutover_shape" 2>/dev/null) &&
                 receipt_prefix=$(jq -er '.output_prefix' "$cutover_shape" 2>/dev/null) || exit 1
             required=("$test_name")
@@ -401,7 +400,7 @@ SH
         s5_owned running &&
         sprint4_fixture_run bash -c '
             cd -- "$S4_CANDIDATE_ROOT" &&
-                exec go test -mod=readonly -count=1 -timeout 20m -json -run "^$1\$" ./src/linktest
+                exec go test -mod=readonly -count=1 -timeout 20m -json -run "^$1\$" ./src/server/integration/link
         ' bash "$test_name" 2>/dev/null |
         jq -c --arg test "$test_name" --arg mode "$mode" --arg prefix "$receipt_prefix" '
             select(.Test == $test or (.Test // "" | startswith($test + "/"))) |
@@ -502,7 +501,7 @@ s5_trusted_git_entry() {
         (( (8#$permissions & 022) == 0 ))
 }
 
-# Walk each component as the client's checkout inspection does, including link targets.
+# Walk each component as the runner's checkout inspection does, including link targets.
 s5_trusted_git_executable() {
     local pending=${1#/} path=/ next part target links=0
     s5_trusted_git_entry / || return 1
@@ -545,16 +544,16 @@ s5_smoke_git_dir() (
     printf '%s\n' "$tool_path"
 )
 
-# Prepare the environment array used by the smoke scripts for each client process.
-s5_client_environment() {
+# Prepare the environment array used by the smoke scripts for each runner process.
+s5_runner_environment() {
     local state=$1 area tool_path
     if ! tool_path=$(s5_smoke_git_dir); then
         printf '%s\n' 'The smoke check requires a trusted Git-only directory.'
         return 1
     fi
-    area=$(mktemp -d "$scratch/client-env.XXXXXXXX" 2>/dev/null) &&
+    area=$(mktemp -d "$scratch/runner-env.XXXXXXXX" 2>/dev/null) &&
         mkdir -p -- "$area"/{home,config/claude,config/codex,tmp} 2>/dev/null || {
-        printf '%s\n' 'The private client environment could not be prepared.'
+        printf '%s\n' 'The private runner environment could not be prepared.'
         return 1
     }
 
@@ -562,7 +561,7 @@ s5_client_environment() {
         "HOME=$area/home" "XDG_CONFIG_HOME=$area/config"
         "CLAUDE_CONFIG_DIR=$area/config/claude" "CODEX_HOME=$area/config/codex"
         "TMPDIR=$area/tmp" "PATH=$tool_path" "LC_ALL=C" "GIT_CONFIG_NOSYSTEM=1"
-        "LGTM_CLIENT_STATE_DIR=$state"
+        "${runner_state_variable:-LGTM_RUNNER_STATE_DIR}=$state"
     )
 }
 

@@ -17,8 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/debuglog"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/diagnostics"
 )
 
 // Ignore normal output so these tests measure only the debug attachment.
@@ -203,7 +204,7 @@ func TestServerDebugMasksBeforeTruncation(t *testing.T) {
 			const session = "0123456789abcdef0123456789abcdef"
 			const secret = "synthetic-boundary-credential"
 			dir := filepath.Join(t.TempDir(), "logs")
-			collector, err := debuglog.NewCollector(dir, map[string]string{"sender": "test-token"}, debuglog.DefaultLimits())
+			collector, err := diagnostics.NewCollector(dir, map[string]string{"sender": "test-token"}, diagnostics.DefaultLimits())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -332,7 +333,7 @@ func TestServerDebugWorkerBoundsFormattedAttributes(t *testing.T) {
 			t.Parallel()
 			const session = "0123456789abcdef0123456789abcdef"
 			dir := filepath.Join(t.TempDir(), "logs")
-			collector, err := debuglog.NewCollector(dir, map[string]string{"sender": "test-token"}, debuglog.DefaultLimits())
+			collector, err := diagnostics.NewCollector(dir, map[string]string{"sender": "test-token"}, diagnostics.DefaultLimits())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -404,7 +405,7 @@ func TestServerDebugMirrorsFullNormalOutputAndMasksConfiguredSecrets(t *testing.
 	// Serial. The test replaces the process logger.
 	const session = "0123456789abcdef0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "logs")
-	c, err := debuglog.NewCollector(dir, map[string]string{"development": "test-token"}, debuglog.DefaultLimits())
+	c, err := diagnostics.NewCollector(dir, map[string]string{"development": "test-token"}, diagnostics.DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +469,7 @@ func TestServerDebugPreservesStockDefaultLogger(t *testing.T) {
 	// Serial. The test replaces the process logger.
 	const session = "0123456789abcdef0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "logs")
-	collector, err := debuglog.NewCollector(dir, map[string]string{"sender": "test-token"}, debuglog.DefaultLimits())
+	collector, err := diagnostics.NewCollector(dir, map[string]string{"sender": "test-token"}, diagnostics.DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

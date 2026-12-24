@@ -1,8 +1,8 @@
 // The calls that the server makes to a machine over the service stream. Stage 2, part 9.
 //
 // LinkService.Serve is a call beside the stream under the rules of GetStartInstructions. The
-// client opens it with ServeOpen and the server answers ServeReady. The server then sends a
-// MachineCall for each call of a website page, and the client answers with a CallReply. Bytes of a
+// runner opens it with ServeOpen and the server answers ServeReady. The server then sends a
+// MachineCall for each call of a website page, and the runner answers with a CallReply. Bytes of a
 // call travel as CallBytes in either direction, with credit for at most 8 chunks in flight, and
 // CallEnd ends a call. Every call identifier is a lowercase UUID.
 
@@ -643,11 +643,11 @@ const (
 	// The attached folder, which must be a Git repository that shares a root with
 	// FolderTarget.root_commits.
 	FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED FolderTargetKind = 1
-	// A worktree that the client made for an agent, which shares a root with
+	// A worktree that the runner made for an agent, which shares a root with
 	// FolderTarget.root_commits. As the source of a new worktree, it must be a worktree in the
-	// client's own folder of worktrees.
+	// runner's own folder of worktrees.
 	FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE FolderTargetKind = 3
-	// The machine's workspace folder. Only the terminal of a machine names it, and the client
+	// The machine's workspace folder. Only the terminal of a machine names it, and the runner
 	// checks that the folder resolves to its configured workspace.
 	FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE FolderTargetKind = 4
 )
@@ -695,7 +695,7 @@ func (FolderTargetKind) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{9}
 }
 
-// ServeRequest is one frame from the client on the service stream.
+// ServeRequest is one frame from the runner on the service stream.
 type ServeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The frame. Exactly one is present.
@@ -1020,7 +1020,7 @@ type ServeResponse_End struct {
 }
 
 type ServeResponse_Credit struct {
-	// Credit for more of the client's bytes of a call.
+	// Credit for more of the runner's bytes of a call.
 	Credit *CallCredit `protobuf:"bytes,5,opt,name=credit,proto3,oneof"`
 }
 
@@ -3322,7 +3322,7 @@ func (x *FileInfo) GetModifiedAt() *timestamppb.Timestamp {
 }
 
 // WriteFile writes a text file. The server sends the text as CallBytes and a CallEnd, and the
-// client replies after the last byte.
+// runner replies after the last byte.
 type WriteFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The file relative to the checkout's root.
@@ -4632,7 +4632,7 @@ func (*GitDone) Descriptor() ([]byte, []int) {
 
 // GitIdentity is the name and address that Git records for a commit. Sprint B.
 //
-// The client sets the identity through the environment of the Git command, or of the agent's
+// The runner sets the identity through the environment of the Git command, or of the agent's
 // processes for StartAgent, and never in the repository's own settings, so that a folder the person
 // added keeps its configuration. It sets GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and
 // GIT_COMMITTER_EMAIL, and, when sign is true, gpg.format ssh, user.signingkey and commit.gpgsign
@@ -5732,7 +5732,7 @@ func (x *GenerateTextReply) GetObservedSelection() *v1.ModelObservedSelection {
 	return nil
 }
 
-// OpenTerminal opens a terminal. The call stays open while the terminal lives. The client sends
+// OpenTerminal opens a terminal. The call stays open while the terminal lives. The runner sends
 // output as CallBytes, whose offset is the terminal's output offset. The server sends input as
 // CallBytes. The shell's end is a CallEnd with its exit code. Sprint C.
 type OpenTerminal struct {
@@ -5746,7 +5746,7 @@ type OpenTerminal struct {
 	// The rows of the terminal.
 	Rows uint32 `protobuf:"varint,4,opt,name=rows,proto3" json:"rows,omitempty"`
 	// The folder that cwd names: the attached folder of a repository or a project, or an agent's
-	// worktree. The client checks it before the shell starts and refuses the call as not found
+	// worktree. The runner checks it before the shell starts and refuses the call as not found
 	// otherwise. Issue 1718.
 	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -6940,7 +6940,7 @@ func (x *HttpExchange) GetCompareUi() bool {
 	return false
 }
 
-// The client checks that the listening process and accepted connection both
+// The runner checks that the listening process and accepted connection both
 // belong to this exact running start. No arbitrary address can be specified.
 type BrowserDevelopmentSite struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -7473,7 +7473,7 @@ func (x *StatFile) GetCommit() string {
 // checkout is checkout_path. Sprint J.
 type ListArchive struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The attached folder whose labels and archive the list reads. The client lists nothing for a
+	// The attached folder whose labels and archive the list reads. The runner lists nothing for a
 	// folder whose labels are not bound to roots, and refuses a checkout that fails the rule of
 	// identity (review of issue 2033).
 	FolderTarget  *FolderTarget `protobuf:"bytes,1,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
@@ -7799,7 +7799,7 @@ func (x *OwnSettings) GetSource() string {
 // a folder on the machine names one: StartAgent, RunAction, RunPreview, OpenTerminal,
 // PackTestSource, MergeBranch, PushBranch and FileLabels. An attached folder is identified by its
 // Git information, as the owner decided on 2026-12-06 (issue 2033): its resolved path on the
-// machine and the set of root commits of its history. The remote is not compared. Before the client
+// machine and the set of root commits of its history. The remote is not compared. Before the runner
 // uses an attached folder, it refuses the command with one sentence when the folder at the path is
 // gone ("The folder at this path is gone."), is not a Git repository ("The folder at this path is
 // not a Git repository.") or holds another repository ("The folder at this path holds another
@@ -7872,8 +7872,8 @@ func (x *FolderTarget) GetRootCommits() []string {
 }
 
 // GenerationOutcome reconciles one original immutable call on its original machine.
-// A missing receipt is durably fenced before the client reports that it did not execute.
-// The server sends it only to a client advertising Hello.generate_text_model_policy_version 2.
+// A missing receipt is durably fenced before the runner reports that it did not execute.
+// The server sends it only to a runner advertising Hello.generate_text_model_policy_version 2.
 type GenerationOutcome struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the original governed GenerateText call on this machine.
@@ -7928,7 +7928,7 @@ func (x *GenerationOutcome) GetOriginalRequest() *GenerateText {
 	return nil
 }
 
-// Only the client holds the edit evidence and the native session files.
+// Only the runner holds the edit evidence and the native session files.
 type StageChatPromotion struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The agent whose private record proves edit ownership.
@@ -8540,7 +8540,7 @@ func (x *TerminalView) GetView() *v1.StudioView {
 	return nil
 }
 
-// A declarative page script. The client runs only its own capture functions.
+// A declarative page script. The runner runs only its own capture functions.
 type UiPageScript struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The root-relative preview route.

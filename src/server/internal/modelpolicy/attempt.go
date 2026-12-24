@@ -135,12 +135,16 @@ func (s *Service) applyAttemptRefusals(ctx context.Context, q Querier, launch st
 }
 
 // EndAttempt records numbered cleanup without inferring an eligibility failure or advancing a ladder.
-func (s *Service) EndAttempt(ctx context.Context, tx *store.Tx, resolution string) error {
+// It reports whether this call ended the attempt.
+func (s *Service) EndAttempt(ctx context.Context, tx *store.Tx, resolution string) (bool, error) {
 	if err := Lock(ctx, tx); err != nil {
-		return err
+		return false, err
 	}
-	_, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='ended',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state IN ('prepared','uncertain')`, resolution)
-	return err
+	result, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='ended',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state IN ('prepared','uncertain')`, resolution)
+	if err != nil {
+		return false, err
+	}
+	return result.RowsAffected() == 1, nil
 }
 
 // CancelUndispatchedStart releases only an exact reservation rejected before
@@ -165,5 +169,26 @@ func (s *Service) CancelUndispatchedStart(ctx context.Context, tx *store.Tx, age
 	}
 	_, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled'
     WHERE resolution_id=$1 AND agent_id=$2 AND start_id=$3 AND state='active'`, resolution, agent, start)
+	return err
+}
+
+// CancelRefusedStart releases the assignment of a start whose worktree the runner could not make.
+// The runner gives that reason only before it launches a process, so the agent wrote nothing and is
+// no author of its task (issue 2567). Any other failure can follow a write and keeps the assignment.
+func (s *Service) CancelRefusedStart(ctx context.Context, tx *store.Tx, agent, start string) error {
+	if err := Lock(ctx, tx); err != nil {
+		return err
+	}
+	selection, err := s.Selection(ctx, tx, agent, start)
+	if err != nil {
+		return err
+	}
+	if selection == nil || len(selection.Observations) > 0 {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled'
+    WHERE resolution_id=$1 AND agent_id=$2 AND start_id=$3 AND task_id<>'' AND state='active'
+      AND EXISTS (SELECT FROM model_policy_attempts WHERE resolution_id=$1 AND state='ended')`,
+		selection.Requested.GetId(), agent, start)
 	return err
 }

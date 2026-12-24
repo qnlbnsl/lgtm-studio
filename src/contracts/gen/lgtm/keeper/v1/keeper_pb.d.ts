@@ -1,27 +1,27 @@
-// The keeper protocol, between the client and the keeper of one agent. Stage 1, part 1.
+// The keeper protocol, between the runner and the keeper of one agent. Stage 1, part 1.
 //
-// The keeper is a process of the client program that holds one agent's harness session and
-// outlives the client process. The two are processes of the same program, and they can be of
+// The keeper is a process of the runner program that holds one agent's harness session and
+// outlives the runner process. The two are processes of the same program, and they can be of
 // different builds after an update. This contract lives beside the link so that the Contract
 // team's rules on changes apply to it.
 //
-// The two speak over a Unix socket in the client's state folder, whose folder only the user can
+// The two speak over a Unix socket in the runner's state folder, whose folder only the user can
 // read. Each frame is a 4-byte big-endian length followed by one encoded KeeperFrame, at most
-// 65,536 bytes, like every message of the link. The client sends Attach first, and the keeper
-// answers Attached first. The client proves itself with the secret that the keeper wrote into its
+// 65,536 bytes, like every message of the link. The runner sends Attach first, and the keeper
+// answers Attached first. The runner proves itself with the secret that the keeper wrote into its
 // journal.
 //
 // The protocol has a version of its own, and its first version is 1. The Contract team raises it
 // when a frame changes, or when a link message that a keeper sends changes, in a way other than an
 // added field. Every version keeps three things unchanged: the length prefix of a frame, the
-// version in field 1 of the first frame of each side, and the frame EndNow at its number. A client
+// version in field 1 of the first frame of each side, and the frame EndNow at its number. A runner
 // that finds a keeper of another version sends EndNow, and the keeper ends its agent at once, as a
 // stop does. The frames of the tools socket, which the harness's tools process speaks to the
 // keeper, are covered by the same version.
 //
 // The keeper numbers nothing. It keeps its reports in memory in order, each with a sequence of its
-// own, until a client says that it wrote them into its buffer, and it keeps at most 16 mebibytes of
-// them. The client numbers each report into its event buffer with its own run, and writes the
+// own, until a runner says that it wrote them into its buffer, and it keeps at most 16 mebibytes of
+// them. The runner numbers each report into its event buffer with its own run, and writes the
 // keeper's sequence of the last report it took in the same write of its history file. The keeper
 // sends a command's outcome after the reports that the command caused, on the same socket.
 
@@ -56,7 +56,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
    */
   frame: {
     /**
-     * The client attaches to the keeper. Always the client's first frame.
+     * The runner attaches to the keeper. Always the runner's first frame.
      *
      * @generated from field: lgtm.keeper.v1.Attach attach = 1;
      */
@@ -72,7 +72,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "attached";
   } | {
     /**
-     * The client ends the agent at once.
+     * The runner ends the agent at once.
      *
      * @generated from field: lgtm.keeper.v1.EndNow end_now = 3;
      */
@@ -80,7 +80,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "endNow";
   } | {
     /**
-     * The client hands a command of the agent to the keeper.
+     * The runner hands a command of the agent to the keeper.
      *
      * @generated from field: lgtm.keeper.v1.AgentCommand agent_command = 10;
      */
@@ -104,7 +104,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "report";
   } | {
     /**
-     * The client says which reports it wrote into its buffer.
+     * The runner says which reports it wrote into its buffer.
      *
      * @generated from field: lgtm.keeper.v1.ReportsTaken reports_taken = 13;
      */
@@ -120,7 +120,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "toolCall";
   } | {
     /**
-     * The client answers a relayed tool call.
+     * The runner answers a relayed tool call.
      *
      * @generated from field: lgtm.keeper.v1.ToolAnswer tool_answer = 15;
      */
@@ -136,7 +136,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "getInstructions";
   } | {
     /**
-     * The client answers with the start's role instructions.
+     * The runner answers with the start's role instructions.
      *
      * @generated from field: lgtm.keeper.v1.Instructions instructions = 17;
      */
@@ -144,7 +144,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "instructions";
   } | {
     /**
-     * The client gives the keeper the current secrets of the filter.
+     * The runner gives the keeper the current secrets of the filter.
      *
      * @generated from field: lgtm.keeper.v1.FilterSecrets filter_secrets = 18;
      */
@@ -152,7 +152,7 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "filterSecrets";
   } | {
     /**
-     * The client asks the keeper to hand its agent over at the next idle moment.
+     * The runner asks the keeper to hand its agent over at the next idle moment.
      *
      * @generated from field: lgtm.keeper.v1.HandOver hand_over = 19;
      */
@@ -176,8 +176,8 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "groupGone";
   } | {
     /**
-     * The keeper's runner reached a checkpoint. Only a keeper whose client runs with checkpoints,
-     * which only tests do, sends it.
+     * The keeper's agent supervisor reached a checkpoint. Only a keeper
+     * whose supervisor runs with checkpoints, which only tests do, sends it.
      *
      * @generated from field: lgtm.keeper.v1.Checkpoint checkpoint = 22;
      */
@@ -185,12 +185,20 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
     case: "checkpoint";
   } | {
     /**
-     * The client lets a checkpoint pass, or refuses it.
+     * The runner lets a checkpoint pass, or refuses it.
      *
      * @generated from field: lgtm.keeper.v1.CheckpointPassed checkpoint_passed = 23;
      */
     value: CheckpointPassed;
     case: "checkpointPassed";
+  } | {
+    /**
+     * The keeper says that it holds a frame of secrets.
+     *
+     * @generated from field: lgtm.keeper.v1.SecretsHeld secrets_held = 24;
+     */
+    value: SecretsHeld;
+    case: "secretsHeld";
   } | { case: undefined; value?: undefined };
 };
 
@@ -201,13 +209,13 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
 export declare const KeeperFrameSchema: GenMessage<KeeperFrame>;
 
 /**
- * Attach is the client's first frame. The keeper refuses a wrong secret by closing the socket.
+ * Attach is the runner's first frame. The keeper refuses a wrong secret by closing the socket.
  *
  * @generated from message lgtm.keeper.v1.Attach
  */
 export declare type Attach = Message<"lgtm.keeper.v1.Attach"> & {
   /**
-   * The version of the keeper protocol that the client speaks. Field 1 is never renumbered.
+   * The version of the keeper protocol that the runner speaks. Field 1 is never renumbered.
    *
    * @generated from field: uint32 protocol_version = 1;
    */
@@ -221,21 +229,21 @@ export declare type Attach = Message<"lgtm.keeper.v1.Attach"> & {
   secret: Uint8Array;
 
   /**
-   * The run of the attaching client process.
+   * The run of the attaching runner process.
    *
-   * @generated from field: string client_run_id = 3;
+   * @generated from field: string runner_run_id = 3;
    */
-  clientRunId: string;
+  runnerRunId: string;
 
   /**
-   * The SHA-256 of the client's program, exactly 32 bytes.
+   * The SHA-256 of the runner's program, exactly 32 bytes.
    *
-   * @generated from field: bytes client_program_sha256 = 4;
+   * @generated from field: bytes runner_program_sha256 = 4;
    */
-  clientProgramSha256: Uint8Array;
+  runnerProgramSha256: Uint8Array;
 
   /**
-   * The keeper's sequence of the last report that this client's history file holds. The keeper
+   * The keeper's sequence of the last report that this runner's history file holds. The keeper
    * forgets every report up to it.
    *
    * @generated from field: uint64 reports_taken = 5;
@@ -251,8 +259,8 @@ export declare type Attach = Message<"lgtm.keeper.v1.Attach"> & {
   secrets?: FilterSecrets | undefined;
 
   /**
-   * The client that started the keeper attaches it for the first time. The secrets of the keeper's
-   * handoff are then this client's frame 1, and the Attach's secrets its frame 2. Otherwise the
+   * The runner that started the keeper attaches it for the first time. The secrets of the keeper's
+   * handoff are then this runner's frame 1, and the Attach's secrets its frame 2. Otherwise the
    * Attach's secrets are frame 1.
    *
    * @generated from field: bool continues_handoff = 7;
@@ -280,7 +288,7 @@ export declare type Attached = Message<"lgtm.keeper.v1.Attached"> & {
   protocolVersion: number;
 
   /**
-   * The SHA-256 of the keeper's program, exactly 32 bytes. The client compares it with its own.
+   * The SHA-256 of the keeper's program, exactly 32 bytes. The runner compares it with its own.
    *
    * @generated from field: bytes keeper_program_sha256 = 2;
    */
@@ -322,7 +330,7 @@ export declare type Attached = Message<"lgtm.keeper.v1.Attached"> & {
   commands: TakenCommand[];
 
   /**
-   * The numbers of the requests that wait in the keeper, at most 16. The client names them in its
+   * The numbers of the requests that wait in the keeper, at most 16. The runner names them in its
    * inventory of held starts.
    *
    * @generated from field: repeated uint64 open_requests = 8;
@@ -364,7 +372,7 @@ export declare type TakenCommand = Message<"lgtm.keeper.v1.TakenCommand"> & {
 export declare const TakenCommandSchema: GenMessage<TakenCommand>;
 
 /**
- * AgentCommand hands a command of the agent to the keeper. The client hands it over only after its
+ * AgentCommand hands a command of the agent to the keeper. The runner hands it over only after its
  * receipt says that the command began.
  *
  * @generated from message lgtm.keeper.v1.AgentCommand
@@ -492,7 +500,7 @@ export declare type CommandDone = Message<"lgtm.keeper.v1.CommandDone"> & {
 export declare const CommandDoneSchema: GenMessage<CommandDone>;
 
 /**
- * Report is one report of the agent, which the client numbers into its event buffer.
+ * Report is one report of the agent, which the runner numbers into its event buffer.
  *
  * @generated from message lgtm.keeper.v1.Report
  */
@@ -593,9 +601,9 @@ export declare type Report = Message<"lgtm.keeper.v1.Report"> & {
   } | { case: undefined; value?: undefined };
 
   /**
-   * For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
+   * For a text piece or a piece of a tool's output: the last frame of secrets of the attached runner
    * that the keeper had added when it screened the piece. Zero says that the keeper screened it
-   * before this client attached. The client masks the end of a piece that can still grow into a
+   * before this runner attached. The runner masks the end of a piece that can still grow into a
    * secret of a later frame, and the start of the next piece that completes it.
    *
    * @generated from field: uint64 secret_frames = 9;
@@ -610,13 +618,13 @@ export declare type Report = Message<"lgtm.keeper.v1.Report"> & {
 export declare const ReportSchema: GenMessage<Report>;
 
 /**
- * ReportsTaken says that the client wrote every report through a sequence into its buffer.
+ * ReportsTaken says that the runner wrote every report through a sequence into its buffer.
  *
  * @generated from message lgtm.keeper.v1.ReportsTaken
  */
 export declare type ReportsTaken = Message<"lgtm.keeper.v1.ReportsTaken"> & {
   /**
-   * The sequence of the last report that the client wrote.
+   * The sequence of the last report that the runner wrote.
    *
    * @generated from field: uint64 through_sequence = 1;
    */
@@ -631,7 +639,7 @@ export declare const ReportsTakenSchema: GenMessage<ReportsTaken>;
 
 /**
  * ToolCall relays one call of LGTM Studio's tools from the harness's tools process. The keeper
- * holds a call while no client is attached, and sends it once one attaches.
+ * holds a call while no runner is attached, and sends it once one attaches.
  *
  * @generated from message lgtm.keeper.v1.ToolCall
  */
@@ -644,7 +652,7 @@ export declare type ToolCall = Message<"lgtm.keeper.v1.ToolCall"> & {
   callId: string;
 
   /**
-   * The typed request. The keeper fills its tool. The client sets its agent, start, run and call
+   * The typed request. The keeper fills its tool. The runner sets its agent, start, run and call
    * identifier before it sends the call to the server.
    *
    * @generated from field: lgtm.link.v1.CallToolRequest request = 2;
@@ -686,7 +694,7 @@ export declare type ToolAnswer = Message<"lgtm.keeper.v1.ToolAnswer"> & {
     case: "response";
   } | {
     /**
-     * The client could not reach the server within the call's budget.
+     * The runner could not reach the server within the call's budget.
      *
      * @generated from field: lgtm.keeper.v1.ToolUnavailable unavailable = 3;
      */
@@ -716,7 +724,7 @@ export declare type ToolUnavailable = Message<"lgtm.keeper.v1.ToolUnavailable"> 
 export declare const ToolUnavailableSchema: GenMessage<ToolUnavailable>;
 
 /**
- * GetInstructions asks the client for the start's role instructions, as
+ * GetInstructions asks the runner for the start's role instructions, as
  * LinkService.GetStartInstructions returns them.
  *
  * @generated from message lgtm.keeper.v1.GetInstructions
@@ -751,7 +759,7 @@ export declare type Instructions = Message<"lgtm.keeper.v1.Instructions"> & {
     case: "response";
   } | {
     /**
-     * The client could not fetch them within the start's 120 seconds.
+     * The runner could not fetch them within the start's 120 seconds.
      *
      * @generated from field: lgtm.keeper.v1.InstructionsUnavailable unavailable = 2;
      */
@@ -767,7 +775,7 @@ export declare type Instructions = Message<"lgtm.keeper.v1.Instructions"> & {
 export declare const InstructionsSchema: GenMessage<Instructions>;
 
 /**
- * InstructionsUnavailable says that the client could not fetch the instructions.
+ * InstructionsUnavailable says that the runner could not fetch the instructions.
  *
  * @generated from message lgtm.keeper.v1.InstructionsUnavailable
  */
@@ -783,20 +791,20 @@ export declare const InstructionsUnavailableSchema: GenMessage<InstructionsUnava
 /**
  * FilterSecrets gives the keeper secrets of the filter. The keeper adds them to its list and never
  * forgets one, as the filter never does, so a list that outgrows one frame travels in several.
- * Text that the keeper takes while no client is attached is filtered with its whole list.
+ * Text that the keeper takes while no runner is attached is filtered with its whole list.
  *
  * @generated from message lgtm.keeper.v1.FilterSecrets
  */
 export declare type FilterSecrets = Message<"lgtm.keeper.v1.FilterSecrets"> & {
   /**
-   * Secrets that the keeper does not have yet, in every form the client holds them.
+   * Secrets that the keeper does not have yet, in every form the runner holds them.
    *
    * @generated from field: repeated bytes secrets = 1;
    */
   secrets: Uint8Array[];
 
   /**
-   * The number of the frame among the frames of secrets that one attached client sends, from 1.
+   * The number of the frame among the frames of secrets that one attached runner sends, from 1.
    * The Attach's secrets count as a frame.
    *
    * @generated from field: uint64 frame = 2;
@@ -809,6 +817,29 @@ export declare type FilterSecrets = Message<"lgtm.keeper.v1.FilterSecrets"> & {
  * Use `create(FilterSecretsSchema)` to create a new message.
  */
 export declare const FilterSecretsSchema: GenMessage<FilterSecrets>;
+
+/**
+ * SecretsHeld answers a FilterSecrets frame of the attached runner once its secrets are in the
+ * keeper's list. The runner takes no report that it masked with a secret before this answer: when the
+ * runner stops between two pieces of a secret, the keeper masks the rest for the next runner. The
+ * Attached frame answers for the secrets of the Attach.
+ *
+ * @generated from message lgtm.keeper.v1.SecretsHeld
+ */
+export declare type SecretsHeld = Message<"lgtm.keeper.v1.SecretsHeld"> & {
+  /**
+   * The number of the frame.
+   *
+   * @generated from field: uint64 frame = 1;
+   */
+  frame: bigint;
+};
+
+/**
+ * Describes the message lgtm.keeper.v1.SecretsHeld.
+ * Use `create(SecretsHeldSchema)` to create a new message.
+ */
+export declare const SecretsHeldSchema: GenMessage<SecretsHeld>;
 
 /**
  * HandOver asks the keeper to end its agent at its next idle moment with the session saved: when no
@@ -848,7 +879,7 @@ export declare const HandedOverSchema: GenMessage<HandedOver>;
 
 /**
  * GroupGone says that the agent's process group is gone and the proof is written, for every end
- * except a handover. The client then writes AgentEnded or AgentStartFailed itself.
+ * except a handover. The runner then writes AgentEnded or AgentStartFailed itself.
  *
  * @generated from message lgtm.keeper.v1.GroupGone
  */
@@ -896,9 +927,9 @@ export declare type EndNow = Message<"lgtm.keeper.v1.EndNow"> & {
 export declare const EndNowSchema: GenMessage<EndNow>;
 
 /**
- * Checkpoint names a step of the keeper's runner that a test can observe or hold. The keeper's
- * runner waits at the step until the client answers with CheckpointPassed. A keeper without a
- * client holds the checkpoint and sends it to the next client that attaches.
+ * Checkpoint names a step of the keeper's agent supervisor that a test can observe or hold. The
+ * supervisor waits at the step until the runner answers with CheckpointPassed. A keeper without a
+ * runner holds the checkpoint and sends it to the next runner that attaches.
  *
  * @generated from message lgtm.keeper.v1.Checkpoint
  */
@@ -959,8 +990,8 @@ export declare type CheckpointPassed = Message<"lgtm.keeper.v1.CheckpointPassed"
   id: bigint;
 
   /**
-   * True when the client refused the step. The keeper's runner then ends the step as a refused
-   * checkpoint ends it in the client.
+   * True when the runner refused the step. The keeper's agent supervisor then ends the
+   * step, as a refused checkpoint ends it in the runner.
    *
    * @generated from field: bool refused = 2;
    */

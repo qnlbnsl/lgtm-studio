@@ -206,7 +206,7 @@ func TestLeadReleaseTransaction(t *testing.T) {
 		{"SameRunEnd", "working", "failed", "process_ended", linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED, false, false, false, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED},
 		{"UnrequestedStop", "working", "failed", "process_ended", linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED, false, false, false, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED},
 		{"CancelIgnored", "working", "failed", "cancel_ignored", linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED, false, false, false, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED},
-		{"RestartedEnd", "working", "failed", "client_restarted", linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED, false, false, false, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED},
+		{"RestartedEnd", "working", "failed", "runner_restarted", linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED, false, false, false, webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_RESTARTED},
 		{"OwnerStopWhileIdle", "idle", "stopped", "", linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED, false, true, false, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -471,7 +471,7 @@ func testLeadCleanupReplay(t *testing.T, promote bool) {
 	peer, serverKey := f.signedMachine(t)
 	lead := f.lead(t, peer.ID, "starting", true)
 	initialRun, cleanupRun, replayRun := peer.RunID, recordsID(t), recordsID(t)
-	cleanup := lead.ended(cleanupRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED)
+	cleanup := lead.ended(cleanupRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED)
 	cleanup.FirstCommit = proto.String(strings.Repeat("c", 40))
 	start := lead.started(initialRun)
 	start.CheckedOutBranch = proto.String("first-run")
@@ -543,11 +543,11 @@ func testLeadCleanupReplay(t *testing.T, promote bool) {
 	if !storetest.Scalar[bool](t, f.observer, "SELECT ready_run_id = $2 FROM link_machines WHERE machine_id = $1", peer.ID, replayRun) {
 		t.Error("Link did not promote run 3 after committing its retained prefix.")
 	}
-	f.requireLead(t, lead, "failed", initialRun, 0, "client_restarted", false, false, 2)
-	f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
+	f.requireLead(t, lead, "failed", initialRun, 0, "runner_restarted", false, false, 2)
+	f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_RESTARTED)
 	if promote && storetest.Scalar[int64](t, f.observer, `
 SELECT count(*) FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note_kind = $2`,
-		lead.agent, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED) != 1 {
+		lead.agent, webv1.ThreadNoteKind_THREAD_NOTE_KIND_RUNNER_RESTARTED) != 1 {
 		t.Error("The thread did not keep exactly one restart note after the release.")
 	}
 	f.requireBranch(t, lead, start.CheckedOutBranch)

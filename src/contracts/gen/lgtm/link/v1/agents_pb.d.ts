@@ -16,7 +16,7 @@
 // leaves the saved commit unchanged.
 //
 // Run one streaming filter before logging or buffering, including for an early harness
-// description. Screen the client key, connection tokens and readable harness sign-in values.
+// description. Screen the runner key, connection tokens and readable harness sign-in values.
 // Mask display text, including the adapter version, and screen session identifiers as keys.
 // Withhold unsafe keys and refuse folders whose required name, path, branch or commit is unsafe.
 // Strip origin credentials before checking the origin. Keep harness standard error local.
@@ -27,10 +27,10 @@
 // tool name are keys. A key that holds a secret is left out, never changed. RequestAsked and
 // RequestClosed in requests.proto carry them.
 //
-// From stage 1, each agent runs in a keeper of its own that outlives the client process. A new
-// client process that finds a command of an agent that the older process began and did not finish
+// From stage 1, each agent runs in a keeper of its own that outlives the runner process. A new
+// runner process that finds a command of an agent that the older process began and did not finish
 // asks the agent's keeper first. A command that the keeper took is answered with the keeper's
-// outcome, and the client waits for it when the keeper has none yet. A command that the keeper
+// outcome, and the runner waits for it when the keeper has none yet. A command that the keeper
 // never took is handed to it then, because it never reached the agent. A command of an agent whose
 // keeper is gone is answered with COMMAND_OUTCOME_INTERRUPTED, as before. The keeper protocol is
 // lgtm.keeper.v1 in keeper.proto.
@@ -63,7 +63,7 @@ export declare const file_lgtm_link_v1_agents: GenFile;
  * The complete AgentStarts event may use up to 2,359,296 bytes. Its OpenRequest may use
  * up to 2,359,312 bytes on the wire and after decompression.
  *
- * From stage 1, a start whose keeper outlived an earlier client process, and which the reporting
+ * From stage 1, a start whose keeper outlived an earlier runner process, and which the reporting
  * process has attached, is reported with kept set and with the reporting process's run. The new
  * process numbers its first AgentStarts before it takes the first report from any keeper, so every
  * report of a kept start arrives with a run that the server has already adopted.
@@ -76,7 +76,7 @@ export declare const file_lgtm_link_v1_agents: GenFile;
  * the gate is closed commits no partial state.
  * Settle the snapshot in the applying write after replay and run promotion with the machine
  * locked. A held start missing from the server gets a durable cleanup stop even if it has not
- * spawned. This blocks new starts on the machine until matching cleanup confirms. The client
+ * spawned. This blocks new starts on the machine until matching cleanup confirms. The runner
  * refuses a queued start in a held checkout until it buffers the cleanup confirmation.
  * Continue the stop loop for final leads with held starts. A recorded live lead whose exact
  * start and producing run are absent or no longer live fails with
@@ -89,7 +89,7 @@ export declare const file_lgtm_link_v1_agents: GenFile;
  */
 export declare type AgentStarts = Message<"lgtm.link.v1.AgentStarts"> & {
   /**
-   * Every start the client still holds on this machine.
+   * Every start the runner still holds on this machine.
    *
    * @generated from field: repeated lgtm.link.v1.HeldAgentStart starts = 1;
    */
@@ -123,7 +123,7 @@ export declare type HeldAgentStart = Message<"lgtm.link.v1.HeldAgentStart"> & {
   startId: string;
 
   /**
-   * The producing client run, or the current run for a start preparing to spawn.
+   * The producing runner run, or the current run for a start preparing to spawn.
    *
    * @generated from field: string run_id = 3;
    */
@@ -137,7 +137,7 @@ export declare type HeldAgentStart = Message<"lgtm.link.v1.HeldAgentStart"> & {
   processAlive: boolean;
 
   /**
-   * True when the start's keeper outlived an earlier client process and the reporting process has
+   * True when the start's keeper outlived an earlier runner process and the reporting process has
    * attached it. run_id then names the reporting process's run, and the server adopts a living
    * start of a working or idle agent into that run.
    *
@@ -147,7 +147,7 @@ export declare type HeldAgentStart = Message<"lgtm.link.v1.HeldAgentStart"> & {
 
   /**
    * For a kept start, the numbers of the requests that still wait in its keeper, at most 16. The
-   * server keeps those requests open and closes the start's other open requests as client
+   * server keeps those requests open and closes the start's other open requests as runner
    * restarted. Empty for a start that is not kept.
    *
    * @generated from field: repeated uint64 open_requests = 6;
@@ -180,10 +180,10 @@ export declare const HeldAgentStartSchema: GenMessage<HeldAgentStart>;
  * LinkService.GetStartInstructions and compares their SHA-256 before it writes the goal. A start
  * whose instructions cannot be fetched, or do not match, within the start's 120 seconds fails with
  * AGENT_REPORT_REASON_INSTRUCTIONS_MISSING. From stage 1, a start with a tool_set other than
- * AGENT_TOOL_SET_UNSPECIFIED gets one MCP server named lgtm, the client program in the role tools,
+ * AGENT_TOOL_SET_UNSPECIFIED gets one MCP server named lgtm, the runner program in the role tools,
  * and the rule that allows its tools. The tool server lists only the tools of that set.
  *
- * From revision 4, a start with worktree_branch makes a new worktree in the client's workspace,
+ * From revision 4, a start with worktree_branch makes a new worktree in the runner's workspace,
  * in a folder named after the agent, and runs there. resolved_path and folder_target then name the
  * lead's checkout, which the runner validates as below and reads without claiming it. The new
  * worktree is checked against the same whole set of roots. When the
@@ -198,7 +198,7 @@ export declare const HeldAgentStartSchema: GenMessage<HeldAgentStart>;
  *
  * From stage 1, a start with account_id checks the account that the harness is signed in with
  * before it writes the first message. A different or unverifiable account fails the start with
- * AGENT_REPORT_REASON_ACCOUNT_CHANGED, and the client describes the harness again.
+ * AGENT_REPORT_REASON_ACCOUNT_CHANGED, and the runner describes the harness again.
  *
  * From stage 2, a start of a harness that the server holds sign-ins for runs with the sign-in that
  * sign_in_id names, fetched with LinkService.GetSignIn into a harness folder of the agent's own. A
@@ -358,7 +358,7 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
 
   /**
    * The name and address that Git records for the agent's commits, and whether Git signs them.
-   * Absent for the checkout's own setting. Stage 2, part 9. The client sets it in the environment
+   * Absent for the checkout's own setting. Stage 2, part 9. The runner sets it in the environment
    * of the agent's processes, as GitIdentity describes.
    *
    * @generated from field: optional lgtm.link.v1.GitIdentity git_identity = 19;
@@ -398,7 +398,7 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   readOnlyFolders: string[];
 
   /**
-   * How the client runs the harness. Unspecified means AGENT_RUN_MODE_ACP. A start in
+   * How the runner runs the harness. Unspecified means AGENT_RUN_MODE_ACP. A start in
    * AGENT_RUN_MODE_INTERACTIVE of a harness whose last HarnessesFound did not report interactive
    * fails with AGENT_REPORT_REASON_OTHER. The interactive run mode slice.
    *
@@ -416,7 +416,7 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   terminalId?: string | undefined;
 
   /**
-   * The writer fence of the agent's conversation, the server's control revision. The client keeps
+   * The writer fence of the agent's conversation, the server's control revision. The runner keeps
    * the highest fence that it accepted for each agent. It refuses a start with a lower fence, and
    * it closes the writer of an earlier start of the same agent before the new writer opens the
    * session. Zero for a start that names no fence. The interactive run mode slice.
@@ -427,7 +427,7 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
 
   /**
    * True for a start that belongs to a change of run mode: the replacement start and the start that
-   * restores the earlier mode. The client saves the decision before it admits the start, and the
+   * restores the earlier mode. The runner saves the decision before it admits the start, and the
    * start's release keeps the checkout as it is, after a failed start too. The interactive parity
    * design, rule 5.
    *
@@ -436,9 +436,9 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   keepCheckout: boolean;
 
   /**
-   * The folder at resolved_path: the attached folder, or an agent's worktree that the client made.
+   * The folder at resolved_path: the attached folder, or an agent's worktree that the runner made.
    * With worktree_branch it is the lead's attached folder, from which the new worktree is made only
-   * after the check. The client refuses a start whose attached folder is gone with
+   * after the check. The runner refuses a start whose attached folder is gone with
    * AGENT_REPORT_REASON_FOLDER_MISSING, and one that is not a Git repository or holds another
    * repository with AGENT_REPORT_REASON_FOLDER_CHANGED, each with the sentence of FolderTarget as
    * its error message. Issues 1718 and 2033.
@@ -476,7 +476,7 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   chatId: string;
 
   /**
-   * A global chat uses an isolated, client-created scratch directory. There is no
+   * A global chat uses an isolated, runner-created scratch directory. There is no
    * resolved path, folder target, shared claim, repository setup or Studio tool.
    *
    * @generated from field: bool global_chat = 83;
@@ -484,7 +484,7 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   globalChat: boolean;
 
   /**
-   * The repository chat whose edits the client staged for this new project's lead.
+   * The repository chat whose edits the runner staged for this new project's lead.
    *
    * @generated from field: string promotion_source_agent_id = 91;
    */
@@ -570,7 +570,7 @@ export declare type AgentTerminalReport = Message<"lgtm.link.v1.AgentTerminalRep
   startId: string;
 
   /**
-   * The client run that holds the keeper.
+   * The runner run that holds the keeper.
    *
    * @generated from field: string run_id = 3;
    */
@@ -660,7 +660,7 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
 
   /**
    * The files that the owner attached, at most 10. The keeper receives the prompt only after the
-   * client wrote and checked every file. Stage 2, part 8.
+   * runner wrote and checked every file. Stage 2, part 8.
    *
    * @generated from field: repeated lgtm.link.v1.MessageAttachment attachments = 5;
    */
@@ -682,7 +682,7 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
 export declare const PromptSchema: GenMessage<Prompt>;
 
 /**
- * MessageAttachment is a file that the owner attached to a message. The client fetches its bytes
+ * MessageAttachment is a file that the owner attached to a message. The runner fetches its bytes
  * with LinkService.ReadAttachment. Stage 2, part 8.
  *
  * @generated from message lgtm.link.v1.MessageAttachment
@@ -743,7 +743,7 @@ export declare const MessageAttachmentSchema: GenMessage<MessageAttachment>;
  * server for its next Prompt. Otherwise Done means MessageDelivered was buffered.
  *
  * The server stores a message to a working agent as a user item of its active turn, and that
- * message belongs to the active turn until the client says otherwise.
+ * message belongs to the active turn until the runner says otherwise.
  * - When the named turn still runs and the harness offers steering, the runner calls the steering
  *   method. When the adapter answers that the message entered the turn, the runner reports
  *   MessageDelivered with MESSAGE_DELIVERY_OUTCOME_STEERED.
@@ -927,7 +927,7 @@ export declare type ContextObserved = Message<"lgtm.link.v1.ContextObserved"> & 
   startId: string;
 
   /**
-   * The client run that produced the reading.
+   * The runner run that produced the reading.
    *
    * @generated from field: string run_id = 3;
    */
@@ -1381,7 +1381,7 @@ export declare type HarnessDescription = Message<"lgtm.link.v1.HarnessDescriptio
 
   /**
    * The opaque identifier of the account that the harness is signed in with, 64 lowercase
-   * hexadecimal characters. The client derives it with a local keyed hash. Absent when the
+   * hexadecimal characters. The runner derives it with a local keyed hash. Absent when the
    * account's identity is unknown.
    *
    * @generated from field: optional string account_id = 7;
@@ -1405,7 +1405,7 @@ export declare type HarnessDescription = Message<"lgtm.link.v1.HarnessDescriptio
   account?: string | undefined;
 
   /**
-   * The permission levels that the harness offers, in ascending order, from the client's profile
+   * The permission levels that the harness offers, in ascending order, from the runner's profile
    * of the harness. A level that the harness has no mode for is left out (issue 272, decision of
    * 2026-12-05). The server refuses a start or a change at a level that the latest description
    * leaves out. The base of the size limit includes this list.
@@ -1543,7 +1543,7 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
   startId: string;
 
   /**
-   * The client run that produced the start evidence.
+   * The runner run that produced the start evidence.
    *
    * @generated from field: string run_id = 3;
    */
@@ -1628,7 +1628,7 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
 
   /**
    * The 32-byte StartAgent.files_sha256 verified and installed in this start's private
-   * profile, before the client adds its own launch settings. Empty without a receipt.
+   * profile, before the runner adds its own launch settings. Empty without a receipt.
    *
    * @generated from field: bytes applied_files_sha256 = 14;
    */
@@ -1715,7 +1715,7 @@ export declare type AgentStartFailed = Message<"lgtm.link.v1.AgentStartFailed"> 
   startId: string;
 
   /**
-   * The client run that produced the failure evidence.
+   * The runner run that produced the failure evidence.
    *
    * @generated from field: string run_id = 3;
    */
@@ -1778,7 +1778,7 @@ export declare const AgentStartFailedSchema: GenMessage<AgentStartFailed>;
  * its command result. At a full buffer, pause reading and hold at most 65,536 pending bytes per
  * agent. A stop still kills the process. Drain accepted output before AgentEnded. Put the stop
  * note on the active or last turn, including turn 1 during startup. Use the restarted note if
- * the client dies before buffering the output.
+ * the runner dies before buffering the output.
  *
  * Keep the streaming filter active across input pieces. Timer flushes preserve the filter's
  * pending character or possible match. Apply the filter before counting offsets, batch filtered
@@ -2185,7 +2185,7 @@ export declare const TurnEndedSchema: GenMessage<TurnEnded>;
 
 /**
  * AgentEnded confirms a natural end, a stop or cleanup after settlement only after the
- * client excludes concurrent launch, observes the guard and the full managed group gone
+ * runner excludes concurrent launch, observes the guard and the full managed group gone
  * and durably refuses later use of the start.
  * A new run can confirm an earlier or unknown start after checking saved guards, excluding
  * in-flight launch and durably refusing use of that start. This is cleanup only and supplies
@@ -2212,7 +2212,7 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
   startId: string;
 
   /**
-   * The client run that produced this evidence, including on replay.
+   * The runner run that produced this evidence, including on replay.
    *
    * @generated from field: string run_id = 3;
    */
@@ -2256,27 +2256,27 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
 export declare const AgentEndedSchema: GenMessage<AgentEnded>;
 
 /**
- * The client reports whether the restored registry account opened a session.
+ * The runner reports whether the restored registry account opened a session.
  *
  * @generated from message lgtm.link.v1.RegistryAccountCheck
  */
 export declare type RegistryAccountCheck = Message<"lgtm.link.v1.RegistryAccountCheck"> & {
   /**
-   * The saved account revision that the client checked.
+   * The saved account revision that the runner checked.
    *
    * @generated from field: uint64 revision = 1;
    */
   revision: bigint;
 
   /**
-   * True when the restored account opened a session on this client.
+   * True when the restored account opened a session on this runner.
    *
    * @generated from field: bool works = 2;
    */
   works: boolean;
 
   /**
-   * The failed step, if the client could identify it.
+   * The failed step, if the runner could identify it.
    *
    * @generated from field: lgtm.v1.RegistryCheckFailure failure = 3;
    */
@@ -2310,7 +2310,7 @@ export declare type CheckoutRecovery = Message<"lgtm.link.v1.CheckoutRecovery"> 
   branch: string;
 
   /**
-   * The exact recorded client worktree.
+   * The exact recorded runner worktree.
    *
    * @generated from field: string worktree_path = 3;
    */
@@ -2338,7 +2338,7 @@ export declare type CheckoutRecovery = Message<"lgtm.link.v1.CheckoutRecovery"> 
 export declare const CheckoutRecoverySchema: GenMessage<CheckoutRecovery>;
 
 /**
- * AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
+ * AgentRunMode is how the runner runs a harness for one start. The interactive run mode slice.
  *
  * @generated from enum lgtm.link.v1.AgentRunMode
  */
@@ -2359,7 +2359,7 @@ export enum AgentRunMode {
 
   /**
    * The harness's own terminal program under a pseudo-terminal in a keeper. A new session uses an
-   * identifier that the client chooses when the harness accepts one. A resume opens
+   * identifier that the runner chooses when the harness accepts one. A resume opens
    * resume_session_id in the native program. The goal and later prompts are typed into the
    * program.
    *
@@ -2859,14 +2859,14 @@ export enum TurnOutcome {
 export declare const TurnOutcomeSchema: GenEnum<TurnOutcome>;
 
 /**
- * AgentReportReason contains client observations. The server keeps its own state reasons.
+ * AgentReportReason contains runner observations. The server keeps its own state reasons.
  * A start failure uses adapter missing, signed out, choice refused, start timed out, folder
  * missing, folder changed, process ended, session missing, instructions missing, worktree refused
  * or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
- * client restarted, stopped or other. From revision 4, an end uses folder changed when the
+ * runner restarted, stopped or other. From revision 4, an end uses folder changed when the
  * agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
  * A start failure or end uses start report refused when the adapter reports unexpected entries.
- * From stage 1, a start failure and an end may use machine restarted, an end may use client
+ * From stage 1, a start failure and an end may use machine restarted, an end may use runner
  * updated, and a start failure may use account changed.
  *
  * @generated from enum lgtm.link.v1.AgentReportReason
@@ -2934,14 +2934,14 @@ export enum AgentReportReason {
   CANCEL_IGNORED = 8,
 
   /**
-   * A later client run confirmed cleanup of an older run's start.
+   * A later runner run confirmed cleanup of an older run's start.
    *
-   * @generated from enum value: AGENT_REPORT_REASON_CLIENT_RESTARTED = 9;
+   * @generated from enum value: AGENT_REPORT_REASON_RUNNER_RESTARTED = 9;
    */
-  CLIENT_RESTARTED = 9,
+  RUNNER_RESTARTED = 9,
 
   /**
-   * The client confirmed a requested stop.
+   * The runner confirmed a requested stop.
    *
    * @generated from enum value: AGENT_REPORT_REASON_STOPPED = 10;
    */
@@ -2977,7 +2977,7 @@ export enum AgentReportReason {
   WORKTREE_REFUSED = 14,
 
   /**
-   * The client proved by the boot identity that the start's processes ended with a restart of the
+   * The runner proved by the boot identity that the start's processes ended with a restart of the
    * machine.
    *
    * @generated from enum value: AGENT_REPORT_REASON_MACHINE_RESTARTED = 15;
@@ -2985,12 +2985,12 @@ export enum AgentReportReason {
   MACHINE_RESTARTED = 15,
 
   /**
-   * A new client program could not keep the agent: its handover failed, or its keeper speaks
+   * A new runner program could not keep the agent: its handover failed, or its keeper speaks
    * another version of the keeper protocol.
    *
-   * @generated from enum value: AGENT_REPORT_REASON_CLIENT_UPDATED = 16;
+   * @generated from enum value: AGENT_REPORT_REASON_RUNNER_UPDATED = 16;
    */
-  CLIENT_UPDATED = 16,
+  RUNNER_UPDATED = 16,
 
   /**
    * The account that the harness is signed in with differs from the start's account_id, or could

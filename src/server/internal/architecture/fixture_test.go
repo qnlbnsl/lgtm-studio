@@ -65,7 +65,7 @@ func makeScan(revision string, files map[string]string) *linkv1.ArchitectureScan
 	return scan
 }
 
-// packScan compresses a scan as a client does.
+// packScan compresses a scan as a runner does.
 func packScan(t testing.TB, scan *linkv1.ArchitectureScan) []byte {
 	t.Helper()
 	raw, err := proto.Marshal(scan)
@@ -83,13 +83,13 @@ func packScan(t testing.TB, scan *linkv1.ArchitectureScan) []byte {
 	return out.Bytes()
 }
 
-// clientScan is one scan that the fake client holds.
-type clientScan struct {
+// runnerScan is one scan that the fake runner holds.
+type runnerScan struct {
 	polls  int
 	result []byte
 }
 
-// fakeHub plays the client of a checkout. It answers the five Architecture calls.
+// fakeHub plays the runner of a checkout. It answers the five Architecture calls.
 type fakeHub struct {
 	t  testing.TB
 	mu sync.Mutex
@@ -98,8 +98,8 @@ type fakeHub struct {
 	// calls holds the action of every call, in order.
 	calls []string
 	// starts counts the start calls that began a scan.
-	scans map[string]*clientScan
-	// next is the scan that the next start produces, and progress is how many times the client
+	scans map[string]*runnerScan
+	// next is the scan that the next start produces, and progress is how many times the runner
 	// answers RUNNING before it is done.
 	next     *linkv1.ArchitectureScan
 	progress int
@@ -108,7 +108,7 @@ type fakeHub struct {
 	hold bool
 	// afterStart runs under the hub lock after the next start reply is built.
 	afterStart func()
-	// forget answers UNKNOWN to every poll and read, as a client does after a restart.
+	// forget answers UNKNOWN to every poll and read, as a runner does after a restart.
 	forget bool
 	// corrupt damages every part of a result.
 	corrupt bool
@@ -130,7 +130,7 @@ type fakeHub struct {
 }
 
 func newFakeHub(t testing.TB) *fakeHub {
-	return &fakeHub{t: t, offline: map[string]bool{}, scans: map[string]*clientScan{},
+	return &fakeHub{t: t, offline: map[string]bool{}, scans: map[string]*runnerScan{},
 		next: makeScan("rev1", map[string]string{"web/app.ts": "1", "server/main.go": "1", "legacy/old.go": "1", ".env": "1"})}
 }
 
@@ -146,7 +146,7 @@ func (h *fakeHub) Online(machineID string) bool {
 	return !h.offline[machineID]
 }
 
-// count returns how many calls of an action the client received. An empty action counts all.
+// count returns how many calls of an action the runner received. An empty action counts all.
 func (h *fakeHub) count(action string) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -162,7 +162,7 @@ func (h *fakeHub) count(action string) int {
 	return n
 }
 
-func (h *fakeHub) status(jobID string, scan *clientScan) *linkv1.ArchitectureScanStatus {
+func (h *fakeHub) status(jobID string, scan *runnerScan) *linkv1.ArchitectureScanStatus {
 	status := &linkv1.ArchitectureScanStatus{JobId: jobID, Revision: h.next.GetRevision(), Preview: h.preview}
 	switch {
 	case h.scanError != "":
@@ -187,7 +187,7 @@ func (h *fakeHub) Call(ctx context.Context, machineID string, req machinecalls.R
 	h.mu.Lock()
 	if h.offline[machineID] {
 		h.mu.Unlock()
-		return machinecalls.Result{}, connect.NewError(connect.CodeUnavailable, errors.New("The client is not connected."))
+		return machinecalls.Result{}, connect.NewError(connect.CodeUnavailable, errors.New("The runner is not connected."))
 	}
 	h.paths = append(h.paths, req.Call.GetCheckoutPath())
 	reply := func(result *linkv1.ArchitectureCallReply) (machinecalls.Result, error) {
@@ -221,7 +221,7 @@ func (h *fakeHub) Call(ctx context.Context, machineID string, req machinecalls.R
 		}
 		scan := h.scans[action.Start.GetJobId()]
 		if scan == nil {
-			scan = &clientScan{result: packScan(h.t, h.next)}
+			scan = &runnerScan{result: packScan(h.t, h.next)}
 			h.scans[action.Start.GetJobId()] = scan
 		}
 		status := h.status(action.Start.GetJobId(), scan)
@@ -254,7 +254,7 @@ func (h *fakeHub) Call(ctx context.Context, machineID string, req machinecalls.R
 		}
 		if scan == nil || forget {
 			return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{
-				Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: "The client holds no scan of this job.",
+				Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: "The runner holds no scan of this job.",
 			}}}}, nil
 		}
 		if action.Read.GetLength() > 1<<20 || req.Download != int(action.Read.GetLength()) {
@@ -298,7 +298,7 @@ type fakeChats struct {
 	interrupts []string
 	// ended holds the chats whose agent failed without a turn.
 	ended map[string]bool
-	// refuseAgent makes every started agent fail without a turn, as an older client does.
+	// refuseAgent makes every started agent fail without a turn, as an older runner does.
 	busy        bool
 	refuseAgent bool
 	startErr    error
@@ -1066,7 +1066,7 @@ func (f *fixture) submit(agentID string, plan *lgtmv1.ArchitecturePlan) *linkv1.
 }
 
 // turnEnds reports the end of a turn of an agent on a machine, inside a write as Link does.
-// describe calls architecture_describe as the agent on the checkout's client.
+// describe calls architecture_describe as the agent on the checkout's runner.
 func (f *fixture) describe(agentID string, descriptions ...*lgtmv1.ArchitecturePlanDescription) *linkv1.CallToolResponse {
 	f.t.Helper()
 	return f.tool(agentID, f.machine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Describe{
@@ -1109,7 +1109,7 @@ func (f *fixture) cancel(id string) *lgtmv1.ArchitectureJob {
 	return response.Msg.GetJob()
 }
 
-// lookup reads the overview as an agent of the first repository's client.
+// lookup reads the overview as an agent of the first repository's runner.
 func (f *fixture) lookup(agentID string) *linkv1.CallToolResponse {
 	f.t.Helper()
 	return f.tool(agentID, f.machine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Lookup{

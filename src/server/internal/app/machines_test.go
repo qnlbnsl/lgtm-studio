@@ -39,8 +39,8 @@ func TestServerServesMachines(t *testing.T) {
 
 	t.Run("watch needs a session", func(t *testing.T) {
 		// Serial. The cases share the running server and its machine state.
-		client := lgtmv1connect.NewClientServiceClient(unsigned, s.URL)
-		stream, err := client.WatchClients(t.Context(), connect.NewRequest(&webv1.WatchClientsRequest{}))
+		client := lgtmv1connect.NewRunnerServiceClient(unsigned, s.URL)
+		stream, err := client.WatchRunners(t.Context(), connect.NewRequest(&webv1.WatchRunnersRequest{}))
 		if err == nil {
 			defer stream.Close()
 			if stream.Receive() {
@@ -83,7 +83,7 @@ func TestServerServesMachines(t *testing.T) {
 		// Serial. The cases share the running server and its machine state.
 		clients := s.Clients(t)
 		if clients == nil {
-			t.Fatal("The fixture did not provide a signed-in ClientService client.")
+			t.Fatal("The fixture did not provide a signed-in RunnerService runner.")
 		}
 		watch := fixtureMachinesWatch(t, clients)
 		if list := fixtureMachinesSnapshot(t, watch); len(list) != 0 {
@@ -94,7 +94,7 @@ func TestServerServesMachines(t *testing.T) {
 			t.Fatalf("The live watch ended before the Join appeared: %v", watch.Err())
 		}
 		saved := watch.Msg().GetSaved()
-		if saved.GetId() != joined || saved.GetState() != webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL {
+		if saved.GetId() != joined || saved.GetState() != webv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL {
 			t.Error("The live watch did not show the newly joined machine as waiting.")
 		}
 	})
@@ -106,12 +106,12 @@ func TestRestartKeepsMachines(t *testing.T) {
 	originalKey := bytes.Clone(s.SigningPublicKey)
 	clients := s.Clients(t)
 	if clients == nil {
-		t.Fatal("The fixture did not provide a signed-in ClientService client.")
+		t.Fatal("The fixture did not provide a signed-in RunnerService runner.")
 	}
 	id := joinFixtureMachine(t, s, clients)
-	reply, err := clients.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: id, Name: "Box"}))
-	if err != nil || reply.Msg.GetClient().GetState() != webv1.ClientState_CLIENT_STATE_OFFLINE {
-		t.Fatalf("Approving the machine before restart did not return an offline client: %v", err)
+	reply, err := clients.ApproveRunner(t.Context(), connect.NewRequest(&webv1.ApproveRunnerRequest{Id: id, Name: "Box"}))
+	if err != nil || reply.Msg.GetRunner().GetState() != webv1.RunnerState_RUNNER_STATE_OFFLINE {
+		t.Fatalf("Approving the machine before restart did not return an offline runner: %v", err)
 	}
 
 	s.Restart(t)
@@ -121,15 +121,15 @@ func TestRestartKeepsMachines(t *testing.T) {
 	watch := fixtureMachinesWatch(t, clients)
 	list := fixtureMachinesSnapshot(t, watch)
 	if len(list) != 1 || list[0].GetId() != id || list[0].GetName() != "Box" ||
-		list[0].GetState() != webv1.ClientState_CLIENT_STATE_OFFLINE ||
+		list[0].GetState() != webv1.RunnerState_RUNNER_STATE_OFFLINE ||
 		list[0].GetTokenId() != "" {
 		t.Error("Restart did not preserve the approved, offline machine in the website's snapshot.")
 	}
 }
 
-func joinFixtureMachine(t *testing.T, s *servertest.Server, clients lgtmv1connect.ClientServiceClient) string {
+func joinFixtureMachine(t *testing.T, s *servertest.Server, clients lgtmv1connect.RunnerServiceClient) string {
 	t.Helper()
-	reply, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	reply, err := clients.CreateRunnerToken(t.Context(), connect.NewRequest(&webv1.CreateRunnerTokenRequest{}))
 	if err != nil {
 		t.Fatalf("Creating a token through the running server failed: %v", err)
 	}
@@ -147,7 +147,7 @@ func joinFixtureMachine(t *testing.T, s *servertest.Server, clients lgtmv1connec
 
 	link := s.Link()
 	if link == nil {
-		t.Fatal("The fixture did not provide a LinkService client.")
+		t.Fatal("The fixture did not provide a LinkService runner.")
 	}
 	var sentCookie atomic.Bool
 	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
@@ -173,11 +173,11 @@ func joinFixtureMachine(t *testing.T, s *servertest.Server, clients lgtmv1connec
 	return joined.Msg.GetMachineId()
 }
 
-func fixtureMachinesWatch(t *testing.T, clients lgtmv1connect.ClientServiceClient) *connect.ServerStreamForClient[webv1.WatchClientsResponse] {
+func fixtureMachinesWatch(t *testing.T, clients lgtmv1connect.RunnerServiceClient) *connect.ServerStreamForClient[webv1.WatchRunnersResponse] {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
-	stream, err := clients.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+	stream, err := clients.WatchRunners(ctx, connect.NewRequest(&webv1.WatchRunnersRequest{}))
 	if err != nil {
 		t.Fatalf("Opening the signed-in watch failed: %v", err)
 	}
@@ -185,10 +185,10 @@ func fixtureMachinesWatch(t *testing.T, clients lgtmv1connect.ClientServiceClien
 	return stream
 }
 
-func fixtureMachinesSnapshot(t *testing.T, stream *connect.ServerStreamForClient[webv1.WatchClientsResponse]) []*webv1.Client {
+func fixtureMachinesSnapshot(t *testing.T, stream *connect.ServerStreamForClient[webv1.WatchRunnersResponse]) []*webv1.Runner {
 	t.Helper()
 	if !stream.Receive() || stream.Msg().GetAll() == nil {
 		t.Fatalf("The signed-in watch did not return its snapshot: %v", stream.Err())
 	}
-	return stream.Msg().GetAll().GetClients()
+	return stream.Msg().GetAll().GetRunners()
 }

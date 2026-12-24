@@ -9,14 +9,14 @@ import (
 
 // This file holds the texts that the server sends to the dedicated Architecture agent. They are
 // plain text, so that a person can read and change them in one place. The owner decided on
-// 2026-12-15 that the agent explains a repository from a scan that the client made, and that it
+// 2026-12-15 that the agent explains a repository from a scan that the runner made, and that it
 // reads and writes through the Architecture tools only.
 
 // roleText says who the agent is and what it may use.
 const roleText = `You are the Architecture agent of this repository in LGTM Studio.
 Your reader is a person who has never seen this code and wants to know what the program is made of and how its parts work together.
 
-A client has already scanned the checkout. The scan lists every tracked file with its definitions, imports, calls, network addresses, data stores and outside services. You do not need to list or search the checkout yourself.
+A runner has already scanned the checkout. The scan lists every tracked file with its definitions, imports, calls, network addresses, data stores and outside services. You do not need to list or search the checkout yourself.
 
 Use only these tools:
 - architecture_overview: the summary of the scan. Start here. It names its sections, and you may ask for one section.
@@ -160,7 +160,7 @@ func planningOpening(scan *linkv1.ArchitectureScan, refresh bool, changes scanCh
 // refreshMessage tells a living conversation that the checkout was scanned again.
 func refreshMessage(scan *linkv1.ArchitectureScan, changes scanChanges) string {
 	return fit(strings.Join([]string{
-		"The person asked for a refresh of the Architecture graph, and the client scanned the checkout again.",
+		"The person asked for a refresh of the Architecture graph, and the runner scanned the checkout again.",
 		scanLine(scan),
 		changeLines(changes),
 		`The tools now read the new scan with your earlier boundaries. Look at what changed, within a budget of about 25 tool calls. Then call architecture_submit_plan once with the whole plan: keep the areas that still fit, and add, split, rename or remove areas where the new code calls for it. Update the tour, the flows and the descriptions that the changes touch.

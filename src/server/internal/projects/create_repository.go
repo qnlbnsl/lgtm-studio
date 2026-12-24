@@ -18,7 +18,7 @@ var (
 	repositoryNamePattern     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	errRepositoryRootUnusable = store.NewDomainError("The folder path cannot be used.")
 	// errRepositoryNameReserved refuses to make or clone a repository whose folder would take a
-	// folder that the client keeps in its repositories folder.
+	// folder that the runner keeps in its repositories folder.
 	errRepositoryNameReserved = store.NewDomainError("A repository on a machine cannot be named merges or worktrees.")
 	// errRepositoryDestinationAttached refuses to make a repository at a path where the server holds
 	// an attached folder (issue 2033). It is the sentence of a name that exists on the machine.
@@ -46,7 +46,7 @@ func attachedDestination(ctx context.Context, tx *store.Tx, machineID, root, nam
 	return false, rows.Err()
 }
 
-// reservedRepositoryFolders are the folders that the client keeps in its repositories folder: the
+// reservedRepositoryFolders are the folders that the runner keeps in its repositories folder: the
 // temporary worktrees of merges and the worktrees of agents. A clone or a new repository under one
 // of these names would share its folder with them. The names count in any case, because a macOS
 // file system ignores case by default.
@@ -70,7 +70,7 @@ func (s *Service) CreateRepository(ctx context.Context, req *connect.Request[web
 	var response webv1.CreateRepositoryResponse
 	if err := s.runFolderOperation(ctx, req.Header(), folderRequest{
 		kind: "create", procedure: lgtmv1connect.ProjectServiceCreateRepositoryProcedure,
-		machineID: req.Msg.GetClientId(), requestedName: req.Msg.GetName(),
+		machineID: req.Msg.GetRunnerId(), requestedName: req.Msg.GetName(),
 	}, &response); err != nil {
 		return nil, err
 	}

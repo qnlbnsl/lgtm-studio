@@ -443,7 +443,7 @@ func TestAgentStopIntentReceipt(t *testing.T) {
 			t.Error("A second offline stop did not keep one intent with its own empty receipt.")
 		}
 
-		// A restart of the client fails nothing by itself. Its inventory, which does not report the
+		// A restart of the runner fails nothing by itself. Its inventory, which does not report the
 		// lead's start, fails the lead and reuses the owner's intent for cleanup.
 		f.commands.connect(machine)
 		run := recordsID(t)

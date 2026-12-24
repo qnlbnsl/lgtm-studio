@@ -32,7 +32,7 @@ func TestMachineSignOutCancelsPendingRestore(t *testing.T) {
 		}
 		f.report(t, f.peer, output(old, 0, "login prompt"))
 		if _, err := f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{
-			SignInId: id, ClientId: &f.peer,
+			SignInId: id, RunnerId: &f.peer,
 		})); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +94,7 @@ func TestMachineSignOutBeforeFirstSession(t *testing.T) {
 		signOut := func(target string) {
 			t.Helper()
 			if _, err := f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{
-				SignInId: id, ClientId: &target,
+				SignInId: id, RunnerId: &target,
 			})); err != nil {
 				t.Fatal(err)
 			}

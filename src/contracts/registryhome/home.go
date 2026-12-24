@@ -27,7 +27,7 @@ func ValidSessionSize(data []byte) bool {
 	return ok
 }
 
-// Document is carried only by the private session-document arm of the client link.
+// Document is carried only by the private session-document arm of the runner link.
 type Document struct {
 	NativeACP bool              `json:"nativeAcp,omitempty"`
 	Agent     string            `json:"acpRegistryAccount"`

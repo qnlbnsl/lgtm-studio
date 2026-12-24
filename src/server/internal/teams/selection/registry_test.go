@@ -132,7 +132,7 @@ func TestShippedHarnessChoicesWithoutEfforts(t *testing.T) {
 	if got := registry.Harnesses(); !slices.Equal(got, []string{"claude", "codex", "antigravity", "cursor"}) {
 		t.Errorf("The harness order was %v.", got)
 	}
-	capture, err := os.Open("../../../../client/internal/runner/testdata/harnesses/cursor/exchange.jsonl")
+	capture, err := os.Open("../../../../runner/internal/agents/testdata/harnesses/cursor/exchange.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}

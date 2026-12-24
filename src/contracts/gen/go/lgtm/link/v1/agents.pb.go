@@ -16,7 +16,7 @@
 // leaves the saved commit unchanged.
 //
 // Run one streaming filter before logging or buffering, including for an early harness
-// description. Screen the client key, connection tokens and readable harness sign-in values.
+// description. Screen the runner key, connection tokens and readable harness sign-in values.
 // Mask display text, including the adapter version, and screen session identifiers as keys.
 // Withhold unsafe keys and refuse folders whose required name, path, branch or commit is unsafe.
 // Strip origin credentials before checking the origin. Keep harness standard error local.
@@ -27,10 +27,10 @@
 // tool name are keys. A key that holds a secret is left out, never changed. RequestAsked and
 // RequestClosed in requests.proto carry them.
 //
-// From stage 1, each agent runs in a keeper of its own that outlives the client process. A new
-// client process that finds a command of an agent that the older process began and did not finish
+// From stage 1, each agent runs in a keeper of its own that outlives the runner process. A new
+// runner process that finds a command of an agent that the older process began and did not finish
 // asks the agent's keeper first. A command that the keeper took is answered with the keeper's
-// outcome, and the client waits for it when the keeper has none yet. A command that the keeper
+// outcome, and the runner waits for it when the keeper has none yet. A command that the keeper
 // never took is handed to it then, because it never reached the agent. A command of an agent whose
 // keeper is gone is answered with COMMAND_OUTCOME_INTERRUPTED, as before. The keeper protocol is
 // lgtm.keeper.v1 in keeper.proto.
@@ -59,7 +59,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
+// AgentRunMode is how the runner runs a harness for one start. The interactive run mode slice.
 type AgentRunMode int32
 
 const (
@@ -68,7 +68,7 @@ const (
 	// Through the harness's ACP adapter.
 	AgentRunMode_AGENT_RUN_MODE_ACP AgentRunMode = 1
 	// The harness's own terminal program under a pseudo-terminal in a keeper. A new session uses an
-	// identifier that the client chooses when the harness accepts one. A resume opens
+	// identifier that the runner chooses when the harness accepts one. A resume opens
 	// resume_session_id in the native program. The goal and later prompts are typed into the
 	// program.
 	AgentRunMode_AGENT_RUN_MODE_INTERACTIVE AgentRunMode = 2
@@ -739,14 +739,14 @@ func (TurnOutcome) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{10}
 }
 
-// AgentReportReason contains client observations. The server keeps its own state reasons.
+// AgentReportReason contains runner observations. The server keeps its own state reasons.
 // A start failure uses adapter missing, signed out, choice refused, start timed out, folder
 // missing, folder changed, process ended, session missing, instructions missing, worktree refused
 // or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
-// client restarted, stopped or other. From revision 4, an end uses folder changed when the
+// runner restarted, stopped or other. From revision 4, an end uses folder changed when the
 // agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
 // A start failure or end uses start report refused when the adapter reports unexpected entries.
-// From stage 1, a start failure and an end may use machine restarted, an end may use client
+// From stage 1, a start failure and an end may use machine restarted, an end may use runner
 // updated, and a start failure may use account changed.
 type AgentReportReason int32
 
@@ -768,9 +768,9 @@ const (
 	AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED AgentReportReason = 7
 	// The harness failed to end the turn during the cancellation grace.
 	AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED AgentReportReason = 8
-	// A later client run confirmed cleanup of an older run's start.
-	AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED AgentReportReason = 9
-	// The client confirmed a requested stop.
+	// A later runner run confirmed cleanup of an older run's start.
+	AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED AgentReportReason = 9
+	// The runner confirmed a requested stop.
 	AgentReportReason_AGENT_REPORT_REASON_STOPPED AgentReportReason = 10
 	// No more specific fixed reason applies.
 	AgentReportReason_AGENT_REPORT_REASON_OTHER AgentReportReason = 11
@@ -781,12 +781,12 @@ const (
 	AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING AgentReportReason = 13
 	// The worktree of the start's branch could not be made.
 	AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED AgentReportReason = 14
-	// The client proved by the boot identity that the start's processes ended with a restart of the
+	// The runner proved by the boot identity that the start's processes ended with a restart of the
 	// machine.
 	AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED AgentReportReason = 15
-	// A new client program could not keep the agent: its handover failed, or its keeper speaks
+	// A new runner program could not keep the agent: its handover failed, or its keeper speaks
 	// another version of the keeper protocol.
-	AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED AgentReportReason = 16
+	AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED AgentReportReason = 16
 	// The account that the harness is signed in with differs from the start's account_id, or could
 	// not be verified.
 	AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED AgentReportReason = 17
@@ -818,14 +818,14 @@ var (
 		6:  "AGENT_REPORT_REASON_FOLDER_CHANGED",
 		7:  "AGENT_REPORT_REASON_PROCESS_ENDED",
 		8:  "AGENT_REPORT_REASON_CANCEL_IGNORED",
-		9:  "AGENT_REPORT_REASON_CLIENT_RESTARTED",
+		9:  "AGENT_REPORT_REASON_RUNNER_RESTARTED",
 		10: "AGENT_REPORT_REASON_STOPPED",
 		11: "AGENT_REPORT_REASON_OTHER",
 		12: "AGENT_REPORT_REASON_SESSION_MISSING",
 		13: "AGENT_REPORT_REASON_INSTRUCTIONS_MISSING",
 		14: "AGENT_REPORT_REASON_WORKTREE_REFUSED",
 		15: "AGENT_REPORT_REASON_MACHINE_RESTARTED",
-		16: "AGENT_REPORT_REASON_CLIENT_UPDATED",
+		16: "AGENT_REPORT_REASON_RUNNER_UPDATED",
 		17: "AGENT_REPORT_REASON_ACCOUNT_CHANGED",
 		18: "AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE",
 		19: "AGENT_REPORT_REASON_MEMORY_LIMIT",
@@ -843,14 +843,14 @@ var (
 		"AGENT_REPORT_REASON_FOLDER_CHANGED":        6,
 		"AGENT_REPORT_REASON_PROCESS_ENDED":         7,
 		"AGENT_REPORT_REASON_CANCEL_IGNORED":        8,
-		"AGENT_REPORT_REASON_CLIENT_RESTARTED":      9,
+		"AGENT_REPORT_REASON_RUNNER_RESTARTED":      9,
 		"AGENT_REPORT_REASON_STOPPED":               10,
 		"AGENT_REPORT_REASON_OTHER":                 11,
 		"AGENT_REPORT_REASON_SESSION_MISSING":       12,
 		"AGENT_REPORT_REASON_INSTRUCTIONS_MISSING":  13,
 		"AGENT_REPORT_REASON_WORKTREE_REFUSED":      14,
 		"AGENT_REPORT_REASON_MACHINE_RESTARTED":     15,
-		"AGENT_REPORT_REASON_CLIENT_UPDATED":        16,
+		"AGENT_REPORT_REASON_RUNNER_UPDATED":        16,
 		"AGENT_REPORT_REASON_ACCOUNT_CHANGED":       17,
 		"AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE": 18,
 		"AGENT_REPORT_REASON_MEMORY_LIMIT":          19,
@@ -1022,7 +1022,7 @@ func (ToolStatus) EnumDescriptor() ([]byte, []int) {
 // The complete AgentStarts event may use up to 2,359,296 bytes. Its OpenRequest may use
 // up to 2,359,312 bytes on the wire and after decompression.
 //
-// From stage 1, a start whose keeper outlived an earlier client process, and which the reporting
+// From stage 1, a start whose keeper outlived an earlier runner process, and which the reporting
 // process has attached, is reported with kept set and with the reporting process's run. The new
 // process numbers its first AgentStarts before it takes the first report from any keeper, so every
 // report of a kept start arrives with a run that the server has already adopted.
@@ -1035,7 +1035,7 @@ func (ToolStatus) EnumDescriptor() ([]byte, []int) {
 // the gate is closed commits no partial state.
 // Settle the snapshot in the applying write after replay and run promotion with the machine
 // locked. A held start missing from the server gets a durable cleanup stop even if it has not
-// spawned. This blocks new starts on the machine until matching cleanup confirms. The client
+// spawned. This blocks new starts on the machine until matching cleanup confirms. The runner
 // refuses a queued start in a held checkout until it buffers the cleanup confirmation.
 // Continue the stop loop for final leads with held starts. A recorded live lead whose exact
 // start and producing run are absent or no longer live fails with
@@ -1045,7 +1045,7 @@ func (ToolStatus) EnumDescriptor() ([]byte, []int) {
 // alone never releases a reservation.
 type AgentStarts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Every start the client still holds on this machine.
+	// Every start the runner still holds on this machine.
 	Starts        []*HeldAgentStart `protobuf:"bytes,1,rep,name=starts,proto3" json:"starts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1095,16 +1095,16 @@ type HeldAgentStart struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The identifier of the StartAgent command.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The producing client run, or the current run for a start preparing to spawn.
+	// The producing runner run, or the current run for a start preparing to spawn.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// Whether any process in the managed group lives.
 	ProcessAlive bool `protobuf:"varint,4,opt,name=process_alive,json=processAlive,proto3" json:"process_alive,omitempty"`
-	// True when the start's keeper outlived an earlier client process and the reporting process has
+	// True when the start's keeper outlived an earlier runner process and the reporting process has
 	// attached it. run_id then names the reporting process's run, and the server adopts a living
 	// start of a working or idle agent into that run.
 	Kept bool `protobuf:"varint,5,opt,name=kept,proto3" json:"kept,omitempty"`
 	// For a kept start, the numbers of the requests that still wait in its keeper, at most 16. The
-	// server keeps those requests open and closes the start's other open requests as client
+	// server keeps those requests open and closes the start's other open requests as runner
 	// restarted. Empty for a start that is not kept.
 	OpenRequests  []uint64 `protobuf:"varint,6,rep,packed,name=open_requests,json=openRequests,proto3" json:"open_requests,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1201,10 +1201,10 @@ func (x *HeldAgentStart) GetOpenRequests() []uint64 {
 // LinkService.GetStartInstructions and compares their SHA-256 before it writes the goal. A start
 // whose instructions cannot be fetched, or do not match, within the start's 120 seconds fails with
 // AGENT_REPORT_REASON_INSTRUCTIONS_MISSING. From stage 1, a start with a tool_set other than
-// AGENT_TOOL_SET_UNSPECIFIED gets one MCP server named lgtm, the client program in the role tools,
+// AGENT_TOOL_SET_UNSPECIFIED gets one MCP server named lgtm, the runner program in the role tools,
 // and the rule that allows its tools. The tool server lists only the tools of that set.
 //
-// From revision 4, a start with worktree_branch makes a new worktree in the client's workspace,
+// From revision 4, a start with worktree_branch makes a new worktree in the runner's workspace,
 // in a folder named after the agent, and runs there. resolved_path and folder_target then name the
 // lead's checkout, which the runner validates as below and reads without claiming it. The new
 // worktree is checked against the same whole set of roots. When the
@@ -1219,7 +1219,7 @@ func (x *HeldAgentStart) GetOpenRequests() []uint64 {
 //
 // From stage 1, a start with account_id checks the account that the harness is signed in with
 // before it writes the first message. A different or unverifiable account fails the start with
-// AGENT_REPORT_REASON_ACCOUNT_CHANGED, and the client describes the harness again.
+// AGENT_REPORT_REASON_ACCOUNT_CHANGED, and the runner describes the harness again.
 //
 // From stage 2, a start of a harness that the server holds sign-ins for runs with the sign-in that
 // sign_in_id names, fetched with LinkService.GetSignIn into a harness folder of the agent's own. A
@@ -1291,7 +1291,7 @@ type StartAgent struct {
 	// harness without sign-ins of the server. Stage 2, part 6.
 	SignInId *string `protobuf:"bytes,18,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
 	// The name and address that Git records for the agent's commits, and whether Git signs them.
-	// Absent for the checkout's own setting. Stage 2, part 9. The client sets it in the environment
+	// Absent for the checkout's own setting. Stage 2, part 9. The runner sets it in the environment
 	// of the agent's processes, as GitIdentity describes.
 	GitIdentity *GitIdentity `protobuf:"bytes,19,opt,name=git_identity,json=gitIdentity,proto3,oneof" json:"git_identity,omitempty"`
 	// True when the agent's commits carry no credit lines of agents. Stage 2, part 9.
@@ -1306,7 +1306,7 @@ type StartAgent struct {
 	// Further folders that the sandbox gives the agent to read and not to write, at most 16.
 	// Stage 2, part 12.
 	ReadOnlyFolders []string `protobuf:"bytes,23,rep,name=read_only_folders,json=readOnlyFolders,proto3" json:"read_only_folders,omitempty"`
-	// How the client runs the harness. Unspecified means AGENT_RUN_MODE_ACP. A start in
+	// How the runner runs the harness. Unspecified means AGENT_RUN_MODE_ACP. A start in
 	// AGENT_RUN_MODE_INTERACTIVE of a harness whose last HarnessesFound did not report interactive
 	// fails with AGENT_REPORT_REASON_OTHER. The interactive run mode slice.
 	RunMode AgentRunMode `protobuf:"varint,24,opt,name=run_mode,json=runMode,proto3,enum=lgtm.link.v1.AgentRunMode" json:"run_mode,omitempty"`
@@ -1314,19 +1314,19 @@ type StartAgent struct {
 	// chosen by the server. Present exactly when run_mode is AGENT_RUN_MODE_INTERACTIVE. The server
 	// attaches to it with AttachTerminal on the service stream. The interactive run mode slice.
 	TerminalId *string `protobuf:"bytes,25,opt,name=terminal_id,json=terminalId,proto3,oneof" json:"terminal_id,omitempty"`
-	// The writer fence of the agent's conversation, the server's control revision. The client keeps
+	// The writer fence of the agent's conversation, the server's control revision. The runner keeps
 	// the highest fence that it accepted for each agent. It refuses a start with a lower fence, and
 	// it closes the writer of an earlier start of the same agent before the new writer opens the
 	// session. Zero for a start that names no fence. The interactive run mode slice.
 	WriterFence uint64 `protobuf:"varint,26,opt,name=writer_fence,json=writerFence,proto3" json:"writer_fence,omitempty"`
 	// True for a start that belongs to a change of run mode: the replacement start and the start that
-	// restores the earlier mode. The client saves the decision before it admits the start, and the
+	// restores the earlier mode. The runner saves the decision before it admits the start, and the
 	// start's release keeps the checkout as it is, after a failed start too. The interactive parity
 	// design, rule 5.
 	KeepCheckout bool `protobuf:"varint,27,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
-	// The folder at resolved_path: the attached folder, or an agent's worktree that the client made.
+	// The folder at resolved_path: the attached folder, or an agent's worktree that the runner made.
 	// With worktree_branch it is the lead's attached folder, from which the new worktree is made only
-	// after the check. The client refuses a start whose attached folder is gone with
+	// after the check. The runner refuses a start whose attached folder is gone with
 	// AGENT_REPORT_REASON_FOLDER_MISSING, and one that is not a Git repository or holds another
 	// repository with AGENT_REPORT_REASON_FOLDER_CHANGED, each with the sentence of FolderTarget as
 	// its error message. Issues 1718 and 2033.
@@ -1339,10 +1339,10 @@ type StartAgent struct {
 	RestoreSessionBackup bool `protobuf:"varint,81,opt,name=restore_session_backup,json=restoreSessionBackup,proto3" json:"restore_session_backup,omitempty"`
 	// The stable conversation identifier on a chat's initial start and every resume.
 	ChatId string `protobuf:"bytes,82,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
-	// A global chat uses an isolated, client-created scratch directory. There is no
+	// A global chat uses an isolated, runner-created scratch directory. There is no
 	// resolved path, folder target, shared claim, repository setup or Studio tool.
 	GlobalChat bool `protobuf:"varint,83,opt,name=global_chat,json=globalChat,proto3" json:"global_chat,omitempty"`
-	// The repository chat whose edits the client staged for this new project's lead.
+	// The repository chat whose edits the runner staged for this new project's lead.
 	PromotionSourceAgentId string `protobuf:"bytes,91,opt,name=promotion_source_agent_id,json=promotionSourceAgentId,proto3" json:"promotion_source_agent_id,omitempty"`
 	// Expose repository design registration to this import project or deliverable lead.
 	ImportLead bool `protobuf:"varint,92,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
@@ -1682,7 +1682,7 @@ type AgentTerminalReport struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The identifier of the StartAgent command.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The client run that holds the keeper.
+	// The runner run that holds the keeper.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The terminal from StartAgent.terminal_id.
 	TerminalId string `protobuf:"bytes,4,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
@@ -1802,7 +1802,7 @@ type Prompt struct {
 	// The message, at most 32,768 bytes. It is nonblank unless the prompt carries attachments.
 	Text string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	// The files that the owner attached, at most 10. The keeper receives the prompt only after the
-	// client wrote and checked every file. Stage 2, part 8.
+	// runner wrote and checked every file. Stage 2, part 8.
 	Attachments []*MessageAttachment `protobuf:"bytes,5,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	// The thread revision when the server selected this waiting message for a turn.
 	// A later selection may name an older message item. A zero value uses turn-number order.
@@ -1883,7 +1883,7 @@ func (x *Prompt) GetDispatchOrder() uint64 {
 	return 0
 }
 
-// MessageAttachment is a file that the owner attached to a message. The client fetches its bytes
+// MessageAttachment is a file that the owner attached to a message. The runner fetches its bytes
 // with LinkService.ReadAttachment. Stage 2, part 8.
 type MessageAttachment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1980,7 +1980,7 @@ func (x *MessageAttachment) GetSha256() []byte {
 // server for its next Prompt. Otherwise Done means MessageDelivered was buffered.
 //
 // The server stores a message to a working agent as a user item of its active turn, and that
-// message belongs to the active turn until the client says otherwise.
+// message belongs to the active turn until the runner says otherwise.
 //   - When the named turn still runs and the harness offers steering, the runner calls the steering
 //     method. When the adapter answers that the message entered the turn, the runner reports
 //     MessageDelivered with MESSAGE_DELIVERY_OUTCOME_STEERED.
@@ -2251,7 +2251,7 @@ type ContextObserved struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The identifier of the StartAgent command.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The client run that produced the reading.
+	// The runner run that produced the reading.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The tokens of the conversation's context after the last model response.
 	UsedTokens uint64 `protobuf:"varint,4,opt,name=used_tokens,json=usedTokens,proto3" json:"used_tokens,omitempty"`
@@ -2977,7 +2977,7 @@ type HarnessDescription struct {
 	// True when the encoded size limit omitted choices.
 	Cut bool `protobuf:"varint,6,opt,name=cut,proto3" json:"cut,omitempty"`
 	// The opaque identifier of the account that the harness is signed in with, 64 lowercase
-	// hexadecimal characters. The client derives it with a local keyed hash. Absent when the
+	// hexadecimal characters. The runner derives it with a local keyed hash. Absent when the
 	// account's identity is unknown.
 	AccountId *string `protobuf:"bytes,7,opt,name=account_id,json=accountId,proto3,oneof" json:"account_id,omitempty"`
 	// The first complete reading of the account's limits. Absent when none was read. When present,
@@ -2986,7 +2986,7 @@ type HarnessDescription struct {
 	// The account that the harness signed in with, as the harness names it, at most 256 bytes.
 	// Absent when the harness names none. Stage 2, part 6.
 	Account *string `protobuf:"bytes,9,opt,name=account,proto3,oneof" json:"account,omitempty"`
-	// The permission levels that the harness offers, in ascending order, from the client's profile
+	// The permission levels that the harness offers, in ascending order, from the runner's profile
 	// of the harness. A level that the harness has no mode for is left out (issue 272, decision of
 	// 2026-12-05). The server refuses a start or a change at a level that the latest description
 	// leaves out. The base of the size limit includes this list.
@@ -3271,7 +3271,7 @@ type AgentStarted struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The identifier of the StartAgent command.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The client run that produced the start evidence.
+	// The runner run that produced the start evidence.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The required session identifier, screened as a key and bounded at 256 bytes.
 	SessionId string `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -3301,7 +3301,7 @@ type AgentStarted struct {
 	// The observation remains separate from the requested selection. A mismatch blocks completion.
 	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,13,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
 	// The 32-byte StartAgent.files_sha256 verified and installed in this start's private
-	// profile, before the client adds its own launch settings. Empty without a receipt.
+	// profile, before the runner adds its own launch settings. Empty without a receipt.
 	AppliedFilesSha256 []byte `protobuf:"bytes,14,opt,name=applied_files_sha256,json=appliedFilesSha256,proto3" json:"applied_files_sha256,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
@@ -3529,7 +3529,7 @@ type AgentStartFailed struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The identifier of the StartAgent command.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The client run that produced the failure evidence.
+	// The runner run that produced the failure evidence.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The fixed start failure reason.
 	Reason AgentReportReason `protobuf:"varint,4,opt,name=reason,proto3,enum=lgtm.link.v1.AgentReportReason" json:"reason,omitempty"`
@@ -3647,7 +3647,7 @@ func (x *AgentStartFailed) GetObservedSelection() *v1.ModelObservedSelection {
 // its command result. At a full buffer, pause reading and hold at most 65,536 pending bytes per
 // agent. A stop still kills the process. Drain accepted output before AgentEnded. Put the stop
 // note on the active or last turn, including turn 1 during startup. Use the restarted note if
-// the client dies before buffering the output.
+// the runner dies before buffering the output.
 //
 // Keep the streaming filter active across input pieces. Timer flushes preserve the filter's
 // pending character or possible match. Apply the filter before counting offsets, batch filtered
@@ -4333,7 +4333,7 @@ func (x *TurnEnded) GetProjectChatChangesIncomplete() bool {
 }
 
 // AgentEnded confirms a natural end, a stop or cleanup after settlement only after the
-// client excludes concurrent launch, observes the guard and the full managed group gone
+// runner excludes concurrent launch, observes the guard and the full managed group gone
 // and durably refuses later use of the start.
 // A new run can confirm an earlier or unknown start after checking saved guards, excluding
 // in-flight launch and durably refusing use of that start. This is cleanup only and supplies
@@ -4347,7 +4347,7 @@ type AgentEnded struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The start whose cleanup is confirmed.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// The client run that produced this evidence, including on replay.
+	// The runner run that produced this evidence, including on replay.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The fixed end reason.
 	Reason AgentReportReason `protobuf:"varint,4,opt,name=reason,proto3,enum=lgtm.link.v1.AgentReportReason" json:"reason,omitempty"`
@@ -4442,14 +4442,14 @@ func (x *AgentEnded) GetObservedSelection() *v1.ModelObservedSelection {
 	return nil
 }
 
-// The client reports whether the restored registry account opened a session.
+// The runner reports whether the restored registry account opened a session.
 type RegistryAccountCheck struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The saved account revision that the client checked.
+	// The saved account revision that the runner checked.
 	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// True when the restored account opened a session on this client.
+	// True when the restored account opened a session on this runner.
 	Works bool `protobuf:"varint,2,opt,name=works,proto3" json:"works,omitempty"`
-	// The failed step, if the client could identify it.
+	// The failed step, if the runner could identify it.
 	Failure       v1.RegistryCheckFailure `protobuf:"varint,3,opt,name=failure,proto3,enum=lgtm.v1.RegistryCheckFailure" json:"failure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4513,7 +4513,7 @@ type CheckoutRecovery struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The branch already assigned to the worktree.
 	Branch string `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
-	// The exact recorded client worktree.
+	// The exact recorded runner worktree.
 	WorktreePath string `protobuf:"bytes,3,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
 	// The attached repository on this machine.
 	RepositoryPath string `protobuf:"bytes,4,opt,name=repository_path,json=repositoryPath,proto3" json:"repository_path,omitempty"`
@@ -4992,7 +4992,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\"AGENT_REPORT_REASON_FOLDER_CHANGED\x10\x06\x12%\n" +
 	"!AGENT_REPORT_REASON_PROCESS_ENDED\x10\a\x12&\n" +
 	"\"AGENT_REPORT_REASON_CANCEL_IGNORED\x10\b\x12(\n" +
-	"$AGENT_REPORT_REASON_CLIENT_RESTARTED\x10\t\x12\x1f\n" +
+	"$AGENT_REPORT_REASON_RUNNER_RESTARTED\x10\t\x12\x1f\n" +
 	"\x1bAGENT_REPORT_REASON_STOPPED\x10\n" +
 	"\x12\x1d\n" +
 	"\x19AGENT_REPORT_REASON_OTHER\x10\v\x12'\n" +
@@ -5000,7 +5000,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"(AGENT_REPORT_REASON_INSTRUCTIONS_MISSING\x10\r\x12(\n" +
 	"$AGENT_REPORT_REASON_WORKTREE_REFUSED\x10\x0e\x12)\n" +
 	"%AGENT_REPORT_REASON_MACHINE_RESTARTED\x10\x0f\x12&\n" +
-	"\"AGENT_REPORT_REASON_CLIENT_UPDATED\x10\x10\x12'\n" +
+	"\"AGENT_REPORT_REASON_RUNNER_UPDATED\x10\x10\x12'\n" +
 	"#AGENT_REPORT_REASON_ACCOUNT_CHANGED\x10\x11\x12-\n" +
 	")AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE\x10\x12\x12$\n" +
 	" AGENT_REPORT_REASON_MEMORY_LIMIT\x10\x13\x12,\n" +

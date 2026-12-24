@@ -74,7 +74,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 	valid := fixture{report: stored, receipt: finished, version: "1"}
 	open := func(t *testing.T, rows fixture) (string, *bolt.DB) {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "client.db")
+		path := filepath.Join(t.TempDir(), "runner.db")
 		db, err := bolt.Open(path, 0600, nil)
 		if err != nil {
 			t.Fatal("Could not create the synthetic store.")
@@ -188,7 +188,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 	})
 	t.Run("MissingFile", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "client.db")
+		path := filepath.Join(t.TempDir(), "runner.db")
 		refuse(t, path)
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Error("The reader created the missing database.")
@@ -196,7 +196,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 	})
 	t.Run("DamagedFile", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "client.db")
+		path := filepath.Join(t.TempDir(), "runner.db")
 		if os.WriteFile(path, []byte("truncated"), 0600) != nil {
 			t.Fatal("Could not write the damaged fixture.")
 		}

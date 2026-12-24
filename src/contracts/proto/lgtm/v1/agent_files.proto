@@ -222,7 +222,7 @@ message SaveSkillRequest {
   optional string repository_id = 6;
   // Only these roles receive the skill. An empty list includes all roles.
   repeated AgentRole roles = 7;
-  // A client must explicitly clear an existing restriction.
+  // A runner must explicitly clear an existing restriction.
   bool replace_roles = 8;
 }
 
@@ -378,7 +378,7 @@ message GetAgentSetupResponse {
   bytes files_sha256 = 8;
   // True when this machine reported installing the matching files for this start.
   bool files_applied = 9;
-  // The client selected for this start.
+  // The runner selected for this start.
   string machine_id = 10;
 }
 

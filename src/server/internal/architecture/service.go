@@ -20,7 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// Machines sends machine calls and knows which clients are connected. The hub of service streams
+// Machines sends machine calls and knows which runners are connected. The hub of service streams
 // implements it.
 type Machines interface {
 	Call(ctx context.Context, machineID string, req machinecalls.Request) (machinecalls.Result, error)
@@ -35,14 +35,14 @@ type Parts interface {
 // Limits holds the timing and the bounds of the part. A zero field means the production value. A
 // test lowers them.
 type Limits struct {
-	// PollMin and PollMax bound the pause between two questions to a scanning client (1 and 3
+	// PollMin and PollMax bound the pause between two questions to a scanning runner (1 and 3
 	// seconds).
 	PollMin, PollMax time.Duration
 	// Tick is how often the runner looks for running jobs that no process drives (2 seconds).
 	Tick time.Duration
 	// Lease is how long a process's claim on a job holds without renewal (20 seconds).
 	Lease time.Duration
-	// OfflineGrace is how long a job waits for a client that does not answer (30 seconds).
+	// OfflineGrace is how long a job waits for a runner that does not answer (30 seconds).
 	OfflineGrace time.Duration
 	// PlanningLimit bounds the agent's step of a job (20 minutes).
 	PlanningLimit time.Duration
@@ -168,7 +168,7 @@ func New(options Options) (*Service, error) {
 	return s, nil
 }
 
-// SetMachines installs the hub that reaches the clients. Call it before the server serves.
+// SetMachines installs the hub that reaches the runners. Call it before the server serves.
 func (s *Service) SetMachines(machines Machines) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,7 +196,7 @@ func (s *Service) chats() Conversations {
 	return s.conversations
 }
 
-// online reports whether a client is connected.
+// online reports whether a runner is connected.
 func (s *Service) online(machineID string) bool {
 	hub := s.hub()
 	return hub != nil && machineID != "" && hub.Online(machineID)
@@ -223,7 +223,7 @@ func (s *Service) agentExited(ctx context.Context, tx *store.Tx, machineID strin
 		id = event.GetAgentStartFailed().GetAgentId()
 	}
 	repo, known, err := repoOfAgent(ctx, tx, id)
-	if err != nil || !known || repo.clientID != machineID || repo.chatID == "" {
+	if err != nil || !known || repo.runnerID != machineID || repo.chatID == "" {
 		return err
 	}
 	return changed(tx, repo.repositoryID)

@@ -12,7 +12,7 @@ import (
 )
 
 // DeliverLocal runs only after CheckImport verifies the integrated revision.
-// An interrupted reply is safe to retry. The client accepts the same commit.
+// An interrupted reply is safe to retry. The runner accepts the same commit.
 func (s *Service) DeliverLocal(ctx context.Context, tx *store.Tx, project, head string) (bool, error) {
 	var base, branch, source string
 	var p place

@@ -18,11 +18,13 @@ type packet map[string]any
 // website cookie or the database. One instance serves one speaker connection.
 type codec interface {
 	hello(*voicev1.HostFrame, []string) *voicev1.ProviderFrame
+	// session returns the fixed settings that the server signs in with.
+	session(*voicev1.Configure) (packet, error)
 	encode(*voicev1.HostFrame) ([]packet, error)
 	decode([]byte) ([]*voicev1.ProviderFrame, error)
 }
 
-// Both in-process providers advertise the voices in their shipped manifest.
+// The built-in provider advertises the voices in its shipped manifest.
 // This handshake is local. It sends no audio or lead data over the network.
 func builtInOffer(f *voicev1.HostFrame, names []string) *voicev1.ProviderFrame {
 	offer := &voicev1.Capabilities{Version: 1, SampleRatesHz: []uint32{24000}, Interruptions: true, ToolCalls: true}
@@ -47,8 +49,7 @@ func (c *call) negotiate() error {
 	return nil
 }
 
-// Both built-ins translate the same Studio definitions. Only advertised
-// functions can become a typed request on this connection.
+// Only advertised functions can become a typed request on this connection.
 type toolSet map[string]protoreflect.FieldDescriptor
 
 func namedTools(descriptions []*voicev1.ToolDescription) (toolSet, []packet, error) {

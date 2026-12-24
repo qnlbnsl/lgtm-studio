@@ -33,7 +33,7 @@ var reservedPaths = map[string][][]string{
 	},
 }
 
-// refusedEnvironmentPrefixes start the names that the client's agent_environment refuses.
+// refusedEnvironmentPrefixes start the names that the runner's agent_environment refuses.
 var refusedEnvironmentPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_"}
 
 var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

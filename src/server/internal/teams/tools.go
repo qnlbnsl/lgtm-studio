@@ -97,7 +97,7 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 
 	reply, err := p.call(ctx, tx, machineID, req)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
-		// The start gate opens again shortly, and the client tries the call again.
+		// The start gate opens again shortly, and the runner tries the call again.
 		return nil, connect.NewError(connect.CodeUnavailable, errStartsNotReady)
 	}
 	if err != nil {
@@ -110,6 +110,28 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 }
 
 // call runs the tool. A *agents.WorkerRefusal becomes the reply's refusal.
+// closeImportReport refuses to end an import whose lesson is unresolved. The refusal also undoes the
+// end of the import, because both are in one savepoint.
+func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) error {
+	if p.CloseImportReport == nil {
+		return nil
+	}
+	accepted, err := proto.Marshal(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}})
+	if err != nil {
+		return err
+	}
+	var reported bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tool_call_receipts WHERE agent_id=$1 AND start_id=$2 AND reply=$3)",
+		req.GetAgentId(), req.GetStartId(), accepted).Scan(&reported); err != nil {
+		return err
+	}
+	sentence, err := p.CloseImportReport(ctx, tx, machineID, req, reported)
+	if err != nil || sentence == "" {
+		return err
+	}
+	return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}
+}
+
 func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	var reply *linkv1.CallToolResponse
 	err := tx.Savepoint(ctx, func(child *store.Tx) error {
@@ -186,7 +208,17 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
-	// A stop command can be in flight when another call reaches the server.
+	// A stop command can be in flight when another call reaches the server. The agent keeps the
+	// replies of its earlier calls, because receipt replay runs first, and does nothing new.
+	if p.Stopping != nil {
+		stopping, err := p.Stopping(ctx, tx, machineID, leadID, req.GetStartId())
+		if err != nil {
+			return nil, err
+		}
+		if stopping {
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "This agent is stopping. No further tool call is accepted."}
+		}
+	}
 	// Only a server with repository tools can archive a lead. Receipt
 	// replay runs first, so a lost finish reply is safe.
 	if p.parts().repositories != nil {
@@ -217,6 +249,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Session recording is off or this report is invalid. Skip the report and continue."}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}}, nil
+	case *linkv1.CallToolRequest_SaveHandoff:
+		if err := agents.SaveHandoff(ctx, tx, machineID, req); err != nil {
+			return nil, err
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SaveHandoff{SaveHandoff: &linkv1.SaveHandoffResult{}}}, nil
 	case *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		return p.runRepositoryChat(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_Architecture:
@@ -270,6 +307,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	case *linkv1.CallToolRequest_FinishImport:
 		id, status, err := board.FinishImport(ctx, tx, machineID, req)
 		if err != nil {
+			return nil, err
+		}
+		if err := p.closeImportReport(ctx, tx, machineID, req); err != nil {
 			return nil, err
 		}
 		repositories := p.parts().repositories
@@ -601,17 +641,17 @@ var failureSentences = map[string]string{
 	"folder_changed":         "The folder was replaced while the agent worked.",
 	"process_ended":          "The harness's process died.",
 	"cancel_ignored":         "The harness ignored a cancellation.",
-	"client_restarted":       "The client restarted.",
+	"runner_restarted":       "The runner restarted.",
 	"machine_did_not_answer": "The machine did not answer.",
 	"machine_removed":        "The machine was removed.",
 	"history_restored":       "The machine's history was restored to the server's state.",
-	"process_not_reported":   "The client did not report the harness's process.",
+	"process_not_reported":   "The runner did not report the harness's process.",
 	"session_missing":        "The saved session is missing.",
 	"instructions_missing":   "The start's instructions could not be fetched or did not match.",
 	"worktree_refused":       "The worktree could not be made.",
 	"account_changed":        "Studio could not verify the selected account on this machine. Check the sign-in before trying again.",
 	"machine_restarted":      "The machine restarted, and LGTM Studio could not resume the agent.",
-	"client_updated":         "The client was updated, and LGTM Studio could not resume the agent.",
+	"runner_updated":         "The runner was updated, and LGTM Studio could not resume the agent.",
 }
 
 // FailureSentence returns the server's fixed sentence for a stored failure reason of an agent.

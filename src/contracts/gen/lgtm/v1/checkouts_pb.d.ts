@@ -88,16 +88,16 @@ export declare type Checkout = Message<"lgtm.v1.Checkout"> & {
   /**
    * The machine that holds the checkout.
    *
-   * @generated from field: string client_id = 5;
+   * @generated from field: string runner_id = 5;
    */
-  clientId: string;
+  runnerId: string;
 
   /**
    * The machine's name.
    *
-   * @generated from field: string client_name = 6;
+   * @generated from field: string runner_name = 6;
    */
-  clientName: string;
+  runnerName: string;
 
   /**
    * The agent that works in the checkout. Absent without one.
@@ -2380,7 +2380,7 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   setupRead: RepositorySetupRead;
 
   /**
-   * True when the client supports the isolated import branch.
+   * True when the runner supports the isolated import branch.
    *
    * @generated from field: bool isolated_setup = 19;
    */
@@ -2394,7 +2394,7 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   importTip: string;
 
   /**
-   * The client supports checked local delivery and found no Git remotes.
+   * The runner supports checked local delivery and found no Git remotes.
    *
    * @generated from field: bool local_import_delivery = 21;
    */
@@ -2455,7 +2455,7 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   screenFiles: number;
 
   /**
-   * Set by the server on a reply to the website. The client does not send it.
+   * Set by the server on a reply to the website. The runner does not send it.
    *
    * @generated from field: repeated lgtm.v1.ImportPartEstimate estimates = 30;
    */

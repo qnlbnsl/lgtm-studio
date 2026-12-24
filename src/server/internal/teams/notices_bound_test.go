@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"fmt"
+	"google.golang.org/protobuf/proto"
 	"strings"
 	"testing"
 
@@ -99,7 +100,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 				return err
 			}
 			if _, err := work.FinishTask(ctx, tx, "builder-1", &linkv1.FinishTaskRequest{
-				TaskId: id, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Done.",
+				TaskId: id, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Done.", Commit: proto.String(strings.Repeat("a", 40)), TreeId: proto.String(strings.Repeat("c", 40)),
 			}); err != nil {
 				return err
 			}

@@ -86,11 +86,11 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	c := conversation{chatID: &chatID, opening: &goal}
 	switch req.Scope {
 	case webv1.ChatScope_CHAT_SCOPE_GLOBAL:
-		if req.RepositoryId != "" || req.ProjectId != "" || !leadReportID.MatchString(req.ClientId) || !validSignInID(req.SignInId) || (req.Harness != "codex" && req.Harness != "claude") {
+		if req.RepositoryId != "" || req.ProjectId != "" || !leadReportID.MatchString(req.RunnerId) || !validSignInID(req.SignInId) || (req.Harness != "codex" && req.Harness != "claude") {
 			return "", errGlobalChatAction
 		}
 		c.role = roleGlobalChat
-		agent.ClientId, agent.Harness, agent.SignInId = req.ClientId, req.Harness, &req.SignInId
+		agent.RunnerId, agent.Harness, agent.SignInId = req.RunnerId, req.Harness, &req.SignInId
 		agent.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		agent.ModelId, agent.EffortId = optionalChoice(req.ModelId), optionalChoice(req.EffortId)
 		if s.modelPolicy != nil {
@@ -112,7 +112,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		// Discover the machine before locking the parent. A repository chat's
 		// internal project is the repository agent's, never an arbitrary project.
 		err = tx.QueryRow(ctx, `SELECT id,machine_id FROM projects WHERE NOT archived AND NOT deleted AND
- ((kind='repository' AND repository_id=$1) OR (kind IS DISTINCT FROM 'repository' AND id=$2))`, req.RepositoryId, req.ProjectId).Scan(&agent.ProjectId, &agent.ClientId)
+ ((kind='repository' AND repository_id=$1) OR (kind IS DISTINCT FROM 'repository' AND id=$2))`, req.RepositoryId, req.ProjectId).Scan(&agent.ProjectId, &agent.RunnerId)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", errChatParent
 		}
@@ -122,7 +122,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	default:
 		return "", errChatParent
 	}
-	machine, err := s.registry.Lock(ctx, tx, agent.ClientId)
+	machine, err := s.registry.Lock(ctx, tx, agent.RunnerId)
 	if errors.Is(err, machines.ErrNoMachine) {
 		return "", errResumeMachineRemoved
 	}
@@ -143,7 +143,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
  FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id AND a.machine_id=p.machine_id
  JOIN repositories r ON r.id=p.repository_id
  WHERE p.id=$1 AND p.machine_id=$2 AND NOT p.archived AND NOT p.deleted AND NOT r.removed AND a.role='lead'
- FOR SHARE OF p,a,r`, agent.ProjectId, agent.ClientId).Scan(&c.parent, &agent.Harness, &agent.SignInId, &agent.ModelId, &agent.EffortId, &agent.RunMode, &c.ownerDefault)
+ FOR SHARE OF p,a,r`, agent.ProjectId, agent.RunnerId).Scan(&c.parent, &agent.Harness, &agent.SignInId, &agent.ModelId, &agent.EffortId, &agent.RunMode, &c.ownerDefault)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", errChatParent
 		}
@@ -158,7 +158,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	if req.StudioWorkspace {
 		// The owner picks the account, never a path or a permission override.
 		// Bind the checkout to its canonical lead even when it uses a different harness.
-		if agent.ClientId != req.ClientId || agent.PermissionLevel < webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
+		if agent.RunnerId != req.RunnerId || agent.PermissionLevel < webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
 			return "", errChatParent
 		}
 		var portable bool
@@ -176,7 +176,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		return "", err
 	}
 	if c.ownerDefault {
-		if err = modelpolicy.CheckOwnerOptions(ctx, tx, agent.ClientId, agent.ModelId != nil || agent.EffortId != nil); err != nil {
+		if err = modelpolicy.CheckOwnerOptions(ctx, tx, agent.RunnerId, agent.ModelId != nil || agent.EffortId != nil); err != nil {
 			return "", errChoiceUnavailable
 		}
 	} else {
@@ -185,7 +185,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 				return "", err
 			}
 		}
-		offered, err := s.OfferedLevels(ctx, tx, agent.ClientId, agent.Harness)
+		offered, err := s.OfferedLevels(ctx, tx, agent.RunnerId, agent.Harness)
 		if err != nil {
 			return "", err
 		}
@@ -218,7 +218,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	if err != nil {
 		return "", err
 	}
-	folder, err := s.chatFolder(ctx, tx, agent.ClientId, agent.ProjectId, c.role, start)
+	folder, err := s.chatFolder(ctx, tx, agent.RunnerId, agent.ProjectId, c.role, start)
 	if err != nil {
 		return "", err
 	}
@@ -228,12 +228,12 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	}
 	binding, binds := s.commands.(accountStartBinding)
 	if binds {
-		if err = binding.PrepareAgentStart(ctx, tx, agent.ClientId, start); err != nil {
+		if err = binding.PrepareAgentStart(ctx, tx, agent.RunnerId, start); err != nil {
 			return "", err
 		}
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
-	startID, err := s.commands.EnqueueCommand(ctx, tx, agent.ClientId, command, resumeStartTTL)
+	startID, err := s.commands.EnqueueCommand(ctx, tx, agent.RunnerId, command, resumeStartTTL)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
 		return "", errResumeNotReady
 	}
@@ -244,12 +244,12 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		return "", err
 	}
 	if binds {
-		if err = binding.AgentStartEnqueued(ctx, tx, agent.ClientId, startID, start); err != nil {
+		if err = binding.AgentStartEnqueued(ctx, tx, agent.RunnerId, startID, start); err != nil {
 			return "", err
 		}
 	}
 	if !start.GlobalChat {
-		if err = s.saveStartSetup(ctx, tx, instructions, plan, agent.ClientId, id, startID); err != nil {
+		if err = s.saveStartSetup(ctx, tx, instructions, plan, agent.RunnerId, id, startID); err != nil {
 			return "", err
 		}
 		if err = folder.reserve(ctx, tx, id, startID); err != nil {
@@ -275,11 +275,28 @@ func (s *Service) checkChatMachine(ctx context.Context, tx *store.Tx, m machines
 	if err := proto.Unmarshal(m.Facts, &facts); err != nil {
 		return err
 	}
-	held, err := s.CountHeldLeads(ctx, tx, m.ID)
+	return s.checkCapacity(ctx, tx, m.ID, facts.AgentLimit)
+}
+
+// checkMachineCapacity refuses another agent on a full machine. The caller holds the machine lock.
+func (s *Service) checkMachineCapacity(ctx context.Context, tx *store.Tx, machineID string) error {
+	m, err := s.registry.Lock(ctx, tx, machineID)
 	if err != nil {
 		return err
 	}
-	if held >= facts.AgentLimit {
+	var facts linkv1.Facts
+	if err := proto.Unmarshal(m.Facts, &facts); err != nil {
+		return err
+	}
+	return s.checkCapacity(ctx, tx, machineID, facts.AgentLimit)
+}
+
+func (s *Service) checkCapacity(ctx context.Context, tx *store.Tx, machineID string, limit uint32) error {
+	held, err := s.CountHeldLeads(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
+	if held >= limit {
 		return errChatCapacity
 	}
 	return nil
@@ -297,16 +314,16 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 		if e != nil {
 			return e
 		}
-		r, err = s.resolveResumeModels(ctx, tx, a.ClientId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent)
+		r, err = s.resolveResumeModels(ctx, tx, a.RunnerId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent)
 	} else {
-		if err = modelpolicy.CheckClient(ctx, tx, a.ClientId, false); err != nil {
+		if err = modelpolicy.CheckRunner(ctx, tx, a.RunnerId, false); err != nil {
 			return errChoiceUnavailable
 		}
 		request, e := modelpolicy.WorkRequest(webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, 0, 0, nil)
 		if e != nil {
 			return e
 		}
-		request.TargetMachine, request.TargetSignIn = a.ClientId, a.GetSignInId()
+		request.TargetMachine, request.TargetSignIn = a.RunnerId, a.GetSignInId()
 		r, err = s.modelPolicy.ResolveInTx(ctx, tx, modelpolicy.ResolveRequest{Request: request, LaunchID: a.Id, AssignmentID: a.Id})
 	}
 	if err != nil {
@@ -361,7 +378,7 @@ func (s *Service) chatInstructions(ctx context.Context, tx *store.Tx, project, n
 		return roles.Instructions{}, nil, nil
 	}
 	if start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
-		return s.composeStart(ctx, tx, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, name, project, start.Harness, start)
+		return s.composeStart(ctx, tx, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, name, project, start.Harness, start, roles.SprintStart{})
 	}
 	return s.roles.ComposeProjectChat(ctx, tx, project, start)
 }

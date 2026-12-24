@@ -109,7 +109,7 @@ func TestRealGraphIsDrawnFromTheScanAlone(t *testing.T) {
 	job := f.succeed(false)
 	info := f.state(f.repo).GetGraph()
 	if info.GetId() != job.graphID || info.GetRepositoryId() != f.repo || info.GetJobId() != job.id || info.GetAgentReviewed() ||
-		info.GetCounts().GetFiles() == 0 || info.GetRootId() == "" || info.GetClientName() != "desk" || !strings.HasPrefix(info.GetRevision(), "1111") {
+		info.GetCounts().GetFiles() == 0 || info.GetRootId() == "" || info.GetRunnerName() != "desk" || !strings.HasPrefix(info.GetRevision(), "1111") {
 		t.Fatalf("The description of the real graph is incomplete: %v", info)
 	}
 	board, err := f.board(job.graphID)
@@ -140,7 +140,7 @@ func TestRealGraphIsDrawnFromTheScanAlone(t *testing.T) {
 	}
 	trace, err := f.svc.TraceArchitecturePath(t.Context(), connect.NewRequest(&lgtmv1.TraceArchitecturePathRequest{GraphId: job.graphID, From: "web/src/main.tsx", To: "web/src/api/client.ts"}))
 	if err != nil || len(trace.Msg.GetFlow().GetSteps()) < 2 {
-		t.Fatalf("The import from the entry to the client is not a path: %v %v", trace, err)
+		t.Fatalf("The import from the entry to the runner is not a path: %v %v", trace, err)
 	}
 	summary, err := f.summary(f.repo, "")
 	if err != nil || summary.GetInfo().GetId() != job.graphID || len(summary.GetProcesses()) != 2 {

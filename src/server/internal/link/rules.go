@@ -13,5 +13,6 @@ var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 func validJoinRequest(msg *linkv1.JoinRequest) bool {
 	return canonicalUUID.MatchString(msg.GetTokenId()) &&
 		len(msg.GetTokenSecret()) == sha256.Size &&
-		len(msg.GetMachinePublicKey()) == ed25519.PublicKeySize
+		len(msg.GetMachinePublicKey()) == ed25519.PublicKeySize &&
+		(len(msg.GetHostKey()) == 0 || len(msg.GetHostKey()) == sha256.Size)
 }

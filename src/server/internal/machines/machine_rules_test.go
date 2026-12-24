@@ -70,20 +70,20 @@ VALUES ('01930000-0000-7000-8000-000000000001', $1, 'crate', 'waiting', 1, $2)`,
 UPDATE machines SET approval = 'approved', approved_at = clock_timestamp() WHERE id = $1`, m.ID), "23514")
 
 	if err := exec(`
-INSERT INTO client_join_tokens (id, secret_sha256, created_at, expires_at)
+INSERT INTO runner_join_tokens (id, secret_sha256, created_at, expires_at)
 VALUES ('rule-token', $1, clock_timestamp(), clock_timestamp() + interval '15 minutes')`, make([]byte, 32)); err != nil {
 		t.Fatalf("making a token failed: %v", err)
 	}
 	for what, statement := range map[string]string{
-		"a use time alone":           `UPDATE client_join_tokens SET used_at = clock_timestamp() WHERE id = 'rule-token'`,
-		"a used key alone":           `UPDATE client_join_tokens SET used_key = decode(repeat('01', 32), 'hex') WHERE id = 'rule-token'`,
-		"a machine alone":            `UPDATE client_join_tokens SET used_by = 'machine' WHERE id = 'rule-token'`,
-		"a use time without machine": `UPDATE client_join_tokens SET used_at = clock_timestamp(), used_key = decode(repeat('01', 32), 'hex') WHERE id = 'rule-token'`,
+		"a use time alone":           `UPDATE runner_join_tokens SET used_at = clock_timestamp() WHERE id = 'rule-token'`,
+		"a used key alone":           `UPDATE runner_join_tokens SET used_key = decode(repeat('01', 32), 'hex') WHERE id = 'rule-token'`,
+		"a machine alone":            `UPDATE runner_join_tokens SET used_by = 'machine' WHERE id = 'rule-token'`,
+		"a use time without machine": `UPDATE runner_join_tokens SET used_at = clock_timestamp(), used_key = decode(repeat('01', 32), 'hex') WHERE id = 'rule-token'`,
 	} {
 		requireState(what, exec(statement), "23514")
 	}
 	if err := exec(`
-UPDATE client_join_tokens SET used_at = clock_timestamp(), used_key = decode(repeat('01', 32), 'hex'), used_by = 'machine'
+UPDATE runner_join_tokens SET used_at = clock_timestamp(), used_key = decode(repeat('01', 32), 'hex'), used_by = 'machine'
 WHERE id = 'rule-token'`); err != nil {
 		t.Errorf("setting the three columns together failed: %v", err)
 	}

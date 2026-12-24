@@ -95,14 +95,14 @@ class ProtocolTest(unittest.TestCase):
             stand_in = root / "agy-stand-in"
             stand_in.write_text(f"#!{sys.executable}\nFIXTURE = {str(FIXTURE)!r}\n" + STAND_IN)
             stand_in.chmod(0o700)
-            client = root / "lgtm-client"
-            subprocess.run(["go", "build", "-o", str(client), "./src/client/cmd/lgtm-client"],
+            runner = root / "lgtm-runner"
+            subprocess.run(["go", "build", "-o", str(runner), "./src/runner/cmd/lgtm-runner"],
                            cwd=capture.ROOT, check=True, capture_output=True, timeout=120)
             output = root / "output"
             command = ["bash", str(script.with_name("antigravity.sh")), "--agy", str(stand_in),
                        "--profile-dir", str(root), "--scope-file", str(root / "scope"),
                        "--output-dir", str(output), "--resume", "--role-append", "--permissions",
-                       "--discovery", "--canary", "--canary-client", str(client), "--timeout", "10"]
+                       "--discovery", "--canary", "--canary-runner", str(runner), "--timeout", "10"]
             run = subprocess.run(command, capture_output=True, text=True, timeout=30)
             evidence = json.loads((output / "preflight-observations.jsonl").read_text())
             for check in ("resume", "roleAppend", "permissions", "discovery"):

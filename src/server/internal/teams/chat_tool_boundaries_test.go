@@ -98,7 +98,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 	exec("UPDATE agents SET project_id = '' WHERE id = $1", project)
 	call(boardCall(project, "empty-scope", read), false)
 
-	// Use the real worker authorization check for calls that bypass the client list.
+	// Use the real worker authorization check for calls that bypass the runner list.
 	f.part = teams.New(nil)
 	for _, agent := range []string{project, repo, global} {
 		req := toolCall(testStart, "worker", &linkv1.StartWorkerRequest{})

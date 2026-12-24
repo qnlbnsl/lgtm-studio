@@ -238,7 +238,7 @@ func TestAddSignInKeepsTheTokenOnlyInOpenBao(t *testing.T) {
 	if first.GetPosition() != 0 || !first.GetEnabled() || first.GetHarness() != HarnessClaude {
 		t.Fatalf("The new sign-in is %v, want an enabled Claude Code sign-in at position 0.", first)
 	}
-	if len(first.GetMachines()) != 1 || first.GetMachines()[0].GetClientId() != machine ||
+	if len(first.GetMachines()) != 1 || first.GetMachines()[0].GetRunnerId() != machine ||
 		first.GetMachines()[0].GetState() != lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED {
 		t.Fatalf("The machines of the new sign-in are %v, want the one machine with Claude Code, not checked.", first.GetMachines())
 	}
@@ -344,7 +344,7 @@ func TestUpdateSignInMovesRenamesAndTurnsOff(t *testing.T) {
 	}
 
 	if _, err := f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
-		SignInId: a.GetId(), ClientId: machine, Preferred: true,
+		SignInId: a.GetId(), RunnerId: machine, Preferred: true,
 	})); err != nil {
 		t.Fatalf("Marking A for new agents failed: %v", err)
 	}
@@ -357,7 +357,7 @@ func TestUpdateSignInMovesRenamesAndTurnsOff(t *testing.T) {
 		t.Fatalf("A after it was turned off is %v, want turned off and unmarked.", reply.Msg.GetSignIn())
 	}
 	_, err = f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
-		SignInId: a.GetId(), ClientId: machine, Preferred: true,
+		SignInId: a.GetId(), RunnerId: machine, Preferred: true,
 	}))
 	requireCode(t, err, connect.CodeFailedPrecondition)
 }
@@ -375,7 +375,7 @@ func TestPreferredMarkAndSignOut(t *testing.T) {
 	mark := func(id string) {
 		t.Helper()
 		if _, err := f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
-			SignInId: id, ClientId: machine, Preferred: true,
+			SignInId: id, RunnerId: machine, Preferred: true,
 		})); err != nil {
 			t.Fatalf("Marking a sign-in for new agents failed: %v", err)
 		}
@@ -390,11 +390,11 @@ func TestPreferredMarkAndSignOut(t *testing.T) {
 		t.Fatalf("The marks after marking B are %v, want only B.", preferred)
 	}
 	_, err := f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
-		SignInId: waiting.GetId(), ClientId: machine, Preferred: true,
+		SignInId: waiting.GetId(), RunnerId: machine, Preferred: true,
 	}))
 	requireCode(t, err, connect.CodeFailedPrecondition)
 	_, err = f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
-		SignInId: a.GetId(), ClientId: "0190a000-0000-7000-8000-000000000000", Preferred: true,
+		SignInId: a.GetId(), RunnerId: "0190a000-0000-7000-8000-000000000000", Preferred: true,
 	}))
 	requireCode(t, err, connect.CodeNotFound)
 
@@ -414,7 +414,7 @@ func TestPreferredMarkAndSignOut(t *testing.T) {
 		}
 	}
 	_, err = f.service.SetMachinePreferred(t.Context(), request(f, &lgtmv1.SetMachinePreferredRequest{
-		SignInId: b.GetId(), ClientId: machine, Preferred: true,
+		SignInId: b.GetId(), RunnerId: machine, Preferred: true,
 	}))
 	requireCode(t, err, connect.CodeFailedPrecondition)
 }

@@ -21,9 +21,9 @@ func TestProjectClient(t *testing.T) {
 	waiting := e.create(t, 0x21, "waiting-box", true)
 	t.Run("waiting", func(t *testing.T) {
 		// Serial. The cases share the machine records and their state.
-		want := &lgtmv1.Client{
+		want := &lgtmv1.Runner{
 			Id: waiting.ID, Name: "waiting-box", TokenId: "token-waiting-box", HostsServer: true,
-			State: lgtmv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL,
+			State: lgtmv1.RunnerState_RUNNER_STATE_WAITING_FOR_APPROVAL,
 		}
 		if got := machines.Project(e.mustGet(t, waiting.ID)); !proto.Equal(got, want) {
 			t.Fatalf("Project returned %v, want waiting machine %v.", got, want)
@@ -36,9 +36,9 @@ func TestProjectClient(t *testing.T) {
 	}
 	t.Run("approved without presence", func(t *testing.T) {
 		// Serial. The cases share the machine records and their state.
-		want := &lgtmv1.Client{
+		want := &lgtmv1.Runner{
 			Id: waiting.ID, Name: "Approved Box", HostsServer: true,
-			State: lgtmv1.ClientState_CLIENT_STATE_OFFLINE,
+			State: lgtmv1.RunnerState_RUNNER_STATE_OFFLINE,
 		}
 		if got := machines.Project(e.mustGet(t, waiting.ID)); !proto.Equal(got, want) {
 			t.Fatalf("Project returned %v, want offline machine %v.", got, want)
@@ -66,7 +66,7 @@ func TestProjectClient(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Serial. The cases share the machine records and their state.
 			facts, err := proto.Marshal(&linkv1.Facts{
-				Os: "Linux", Cores: 8, MemoryBytes: tc.bytes, ClientVersion: "0.3.1", Workspace: "workspace", AgentLimit: 3,
+				Os: "Linux", Cores: 8, MemoryBytes: tc.bytes, RunnerVersion: "0.3.1", Workspace: "workspace", AgentLimit: 3,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -77,9 +77,9 @@ UPDATE machines SET facts = $2, harnesses = $3, harnesses_scanned = true,
 			if err != nil {
 				t.Fatalf("Setting the fixture's reported facts failed: %v", err)
 			}
-			want := &lgtmv1.Client{
+			want := &lgtmv1.Runner{
 				Id: waiting.ID, Name: "Approved Box", HostsServer: true,
-				State: lgtmv1.ClientState_CLIENT_STATE_OFFLINE, Address: "192.0.2.14", LastSeen: timestamppb.New(lastSeen),
+				State: lgtmv1.RunnerState_RUNNER_STATE_OFFLINE, Address: "192.0.2.14", LastSeen: timestamppb.New(lastSeen),
 				Os: "Linux", Cores: 8, MemoryGigabytes: tc.wantGB, Version: "0.3.1", Workspace: "workspace", AgentLimit: 3,
 				HarnessesScanned: true, Harnesses: []*lgtmv1.InstalledHarness{
 					{Harness: "codex", Version: &version, Path: &path}, {Harness: "claude"},

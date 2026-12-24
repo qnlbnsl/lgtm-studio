@@ -58,6 +58,11 @@ status=0
 xargs -a "$work/tests" -P "$pool" -L 1 bash -c '
     number=$1 folder=$2 name=$3
     cd -- "$folder"
+    # The temporary folder can be in memory too, so a test waits up to two minutes while less than a quarter is free.
+    for ((waited = 0; waited < 120; waited++)); do
+        awk "/^MemTotal/ {total = \$2} /^MemAvailable/ {free = \$2} END {exit !(free * 4 < total)}" /proc/meminfo 2>/dev/null || break
+        sleep 1
+    done
     begin=$(date +%s.%N)
     result=ok
     "$GO_TEST_POOL_WORK/bin/$number.test" -test.run "^$name\$" -test.count=1 $GO_TEST_POOL_FLAGS \

@@ -14,20 +14,19 @@ An older document in `docs/` records what was true when it was written. It is no
 
 The owner decided on 2026-11-23 that the product is three parts:
 
-- **The website** is `src/frontend/`. It is a static build in Preact, Vite and TypeScript.
+- **The website** is `src/client/ui/`. It is a static build in Preact, Vite and TypeScript.
 - **The server** holds the state and answers the website.
-- **The client** is the program on each machine that runs agents.
+- **The runner** is the program on each machine that runs agents. It was called the client until 2026-12-23.
 
 The three meet only through the contract in `src/contracts/`, which is written in Protocol Buffers.
 
-The owner decided on 2026-11-24 that the server and the client are written from scratch in Go.
+The owner decided on 2026-11-24 that the server and the runner are written from scratch in Go.
 The design in progress is in `docs/specs/`, in the newest file about the Go rewrite.
 
 ## Where things are
 
 - The retired TypeScript engine and its prototype are available in Git history at `6581dded7`.
-- `src/mock-server/` is a server with sample data for the website.
-- A screen is designed in `src/frontend/`.
+- A screen is designed in `src/client/ui/`.
 - A change to what the parts exchange starts in `src/contracts/proto/`.
 
 ## Habits

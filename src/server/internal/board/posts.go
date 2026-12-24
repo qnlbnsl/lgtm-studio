@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -460,6 +461,71 @@ func (b *Board) post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	return b.submit(ctx, tx, d, saved)
 }
 
+// repeatAfter is the time after which an agent may send an unanswered action again.
+const repeatAfter = 15 * time.Minute
+
+// checkRepeat refuses a post that would wake its recipient again for what the author already asked.
+// An earlier post that woke nobody, such as one to a stopped agent, does not count.
+// The kind and the flags do not matter, because another label makes no new request. A question
+// repeats while it is open. An action needs no answer, so it repeats for repeatAfter, or until its
+// recipient replies to that post. Another message of the recipient says nothing about it.
+func checkRepeat(ctx context.Context, tx *store.Tx, d draft) error {
+	if !d.needsReply && !d.actionRequired || d.eventKey != "" {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT p.id, p.text FROM posts p
+WHERE p.project_id = $1 AND p.author_agent_id = $2 AND NOT p.purged AND p.woke AND p.to_owner = $3 AND p.to_agent_ids = $4
+    AND coalesce(p.task_id, '') = $5 AND (p.status = 2 OR p.action_required AND p.event_key IS NULL AND p.sent_at > $6
+        AND NOT EXISTS (SELECT 1 FROM posts r WHERE r.reply_to_post_id = p.id AND r.author_agent_id = ANY(p.to_agent_ids)))
+ORDER BY p.sent_at DESC, p.id`, d.project.ID, d.author.ID, d.toOwner, nonNil(d.toAgents), taskIDOf(d.task), time.Now().Add(-repeatAfter))
+	if err != nil {
+		return err
+	}
+	type sent struct{ ID, Text string }
+	earlier, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sent])
+	if err != nil {
+		return err
+	}
+	for _, post := range earlier {
+		if samePost(post.Text, d.text) {
+			return invalid("You already sent this as post " + post.ID + ", and it is still waiting. Continue with other work, or finish your turn.")
+		}
+	}
+	return nil
+}
+
+// Undelivered records that the wake of a post never reached its agent, so its author may send it
+// again.
+func Undelivered(ctx context.Context, tx *store.Tx, postID string) error {
+	_, err := tx.Exec(ctx, "UPDATE posts SET woke = false WHERE id = $1", postID)
+	return err
+}
+
+func taskIDOf(task *taskRow) string {
+	if task == nil {
+		return ""
+	}
+	return task.ID
+}
+
+// samePost compares two texts without their case, their spacing, quotation marks around a word and
+// the punctuation that ends one. Every other sign can change what is asked: x < 10 is not x > 10,
+// and +5 is not -5.
+func samePost(a, b string) bool {
+	words := func(text string) []string {
+		list := strings.Fields(strings.ToLower(text))
+		for i, word := range list {
+			plain := strings.TrimRight(strings.Trim(word, "\"'`“”‘’"), ".,;:!?\"'`“”‘’")
+			if strings.ContainsFunc(plain, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) {
+				list[i] = plain
+			}
+		}
+		return list
+	}
+	return slices.Equal(words(a), words(b))
+}
+
 func (b *Board) submit(ctx context.Context, tx *store.Tx, d draft, saved bool) (*linkv1.PostResult, error) {
 	if err := d.routePost(); err != nil {
 		return nil, err
@@ -477,6 +543,9 @@ func (b *Board) submit(ctx context.Context, tx *store.Tx, d draft, saved bool) (
 		if open >= maxOpenPosts {
 			return nil, errPostOpen
 		}
+	}
+	if err := checkRepeat(ctx, tx, d); err != nil {
+		return nil, err
 	}
 	if !saved {
 		if err := saveChannel(ctx, tx, d.channel); err != nil {
@@ -604,6 +673,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15,
 		return "", nil, err
 	}
 
+	if d.toOwner {
+		if _, err := tx.Exec(ctx, "UPDATE posts SET woke = true WHERE id = $1", id); err != nil {
+			return "", nil, err
+		}
+	}
 	woken := []string{}
 	deliver := b.wakeFunc()
 	if len(wake) == 0 {
@@ -644,6 +718,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15,
 		}
 		if ok {
 			woken = append(woken, agentID)
+		}
+	}
+	if len(woken) > 0 {
+		if _, err := tx.Exec(ctx, "UPDATE posts SET woke = true WHERE id = $1", id); err != nil {
+			return "", nil, err
 		}
 	}
 	return id, woken, nil

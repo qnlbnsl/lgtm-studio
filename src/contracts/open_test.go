@@ -223,7 +223,7 @@ func TestProofExamplesHoldTogether(t *testing.T) {
 	}
 }
 
-// The capability is absent on an older server and is ignored by an older client.
+// The capability is absent on an older server and is ignored by an older runner.
 func TestPickerMissingPathCapability(t *testing.T) {
 	t.Parallel()
 	welcome := newMessage(t, "lgtm.link.v1.Welcome")

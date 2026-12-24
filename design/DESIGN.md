@@ -1,13 +1,13 @@
 # LGTM Studio’s website design
 
 The owner selected Field for light mode and Dusk for dark mode on 2026-11-05.
-The owner decided on 2026-12-02 that the website in `src/frontend/` is the
+The owner decided on 2026-12-02 that the website in `src/client/ui/` is the
 reference for this document.
 
 ## What is approved
 
 Field and Dusk are the two palettes in
-[`src/frontend/src/css/tokens.css`](../src/frontend/src/css/tokens.css).
+[`src/client/ui/src/css/tokens.css`](../src/client/ui/src/css/tokens.css).
 The website applies the same layout and state names in both modes.
 The screens below describe the controls the frontend provides.
 Some views appear only when the connected server offers the corresponding feature.
@@ -788,7 +788,7 @@ The website starts in Compact. A row is 30 pixels high. A control is
 28 pixels high. A region inset is 10 pixels. A group gap is 20 pixels.
 A large control is 34 pixels high. Regular changes those values to 36,
 32, 12, 24, and 38 pixels respectively. The values live in
-`src/frontend/src/css/tokens.css` under `--row`, `--control`,
+`src/client/ui/src/css/tokens.css` under `--row`, `--control`,
 `--inset`, `--gap-group`, and `--control-lg`. The top bar and tab
 row have separate tokens. Individual components can specify their own
 row or control size.

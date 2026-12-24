@@ -42,7 +42,7 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 				credentialRevision := uint64(1)
 				inventoryRevision := "snapshot"
 				signInID := storetest.Scalar[string](t, f.observer, "SELECT sign_in_id FROM agents WHERE id=$1", lead.agent)
-				p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+				p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
 					inv := modelpolicy.Inventory{Revision: inventoryRevision}
 					for _, mode := range []string{"acp", "interactive"} {
 						inv.Placements = append(inv.Placements, md.Placement{MachineID: lead.machine, SignInID: signInID, CredentialRevision: credentialRevision, InventoryRevision: inventoryRevision, Harness: "claude", RunMode: mode, EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "claude-opus-5-5", Canonical: "claude-opus-5-5", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}})

@@ -1,9 +1,9 @@
-// Package foldertarget names the folder that a command to a machine uses, so that the client
+// Package foldertarget names the folder that a command to a machine uses, so that the runner
 // checks it before it runs or writes there (issue 1718), and it holds the server's half of the rule
 // of identity of an attached folder (issue 2033).
 //
 // The rule of identity, as the orchestrator decided on 2026-12-06 in review round 1 of issue 2033,
-// is the same on the client (folders.sharesRoot) and here:
+// is the same on the runner (folders.sharesRoot) and here:
 //
 //  1. The folder at the saved path exists and is a Git repository; otherwise the refusal says which
 //     of the two it is not.
@@ -31,7 +31,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// The client's sentences of an attached folder that it refused, one for each fault (issue 2033).
+// The runner's sentences of an attached folder that it refused, one for each fault (issue 2033).
 const (
 	FolderGoneSentence       = "The folder at this path is gone."
 	NotGitRepositorySentence = "The folder at this path is not a Git repository."
@@ -41,7 +41,7 @@ const (
 // MaxRoots is the most root commits that a report or a target carries.
 const MaxRoots = 32
 
-// Sentence returns detail when it is one of the client's sentences of a refused folder, and
+// Sentence returns detail when it is one of the runner's sentences of a refused folder, and
 // otherwise fallback, so that a machine's text never reaches the owner unchecked.
 func Sentence(detail, fallback string) string {
 	switch detail {
@@ -196,8 +196,8 @@ func Workspace() *linkv1.FolderTarget {
 	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE}
 }
 
-// Worktree names a worktree that the client made for an agent from the attached folder whose roots
-// are roots. The worktree shares that history, so the client checks it with the whole set (review 2
+// Worktree names a worktree that the runner made for an agent from the attached folder whose roots
+// are roots. The worktree shares that history, so the runner checks it with the whole set (review 2
 // of issue 2033).
 func Worktree(roots []string) *linkv1.FolderTarget {
 	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE, RootCommits: slices.Clone(roots)}
@@ -231,7 +231,7 @@ SELECT id, root_commits FROM repository_folders WHERE machine_id = $1 AND resolv
 
 // ForPath names the folder at path on a machine for a command that can run in either kind: the
 // attached folder there by its root commits, or an agent's worktree there. A path that the server
-// knows as neither gets no target, which the client refuses.
+// knows as neither gets no target, which the runner refuses.
 func ForPath(ctx context.Context, q Querier, machineID, path string) (*linkv1.FolderTarget, error) {
 	attached, err := AttachedAt(ctx, q, machineID, path)
 	if attached != nil || err != nil {

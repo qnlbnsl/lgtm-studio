@@ -18,7 +18,7 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	if err := CheckClient(ctx, tx, machine, false); err != nil {
+	if err := CheckRunner(ctx, tx, machine, false); err != nil {
 		return err
 	}
 	p := start.GetLaunchPolicy()
@@ -62,7 +62,7 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
 		return err
 	}
-	if err = s.checkTaskBinding(ctx, tx, r, agent); err != nil {
+	if err = s.checkTaskBinding(ctx, tx, r, agent, "claimed"); err != nil {
 		return err
 	}
 	var original ResolveRequest
@@ -98,7 +98,7 @@ func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original Reso
 	req.UseConfiguredRunModes = false
 	req.RunMode = r.Placement.RunMode
 	result, err := s.catalog().Resolve(req)
-	if err != nil || result.Selection == nil || !samePlacement(r.Placement, placementPB(result.Selection.Placement)) {
+	if err != nil || result.Selection == nil || !SamePlacement(r.Placement, placementPB(result.Selection.Placement)) {
 		return ErrAssignment
 	}
 	return nil

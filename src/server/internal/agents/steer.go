@@ -520,6 +520,9 @@ func recordUndeliveredPost(ctx context.Context, tx *store.Tx, agent string, item
 	if err := tx.QueryRow(ctx, "SELECT post_id FROM thread_items WHERE agent_id=$1 AND number=$2", agent, item).Scan(&post); err != nil || post == nil {
 		return err
 	}
+	if err := board.Undelivered(ctx, tx, *post); err != nil {
+		return err
+	}
 	// An Answer can retire a pending question before transport. This
 	// is expected cancellation, not a model availability failure.
 	if active, err := board.PendingDelivery(ctx, tx, *post, agent); err != nil || !active {
@@ -557,8 +560,8 @@ RETURNING turn, revision`, agentID, item, running).Scan(&turn, &revision)
 }
 
 // withholdWaitingMessages marks every message of an agent that still waits as not delivered and
-// adds its note. An agent that ended will never receive such a message: after a client restart
-// the old runner may have died before it wrote it, and no MessageDelivered follows. An agent that
+// adds its note. An agent that ended will never receive such a message: after a runner restart
+// the old agent supervisor may have died before it wrote it, and no MessageDelivered follows. An agent that
 // is marked to resume by itself keeps its waiting messages instead, because its automatic resume
 // sends them again: settleLeadState leaves them, and only a refused automatic resume withholds
 // them here.

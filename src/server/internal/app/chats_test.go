@@ -70,7 +70,7 @@ func TestChatPromotionThroughLink(t *testing.T) {
 	facts := projectFacts(folder, "catalog", "https://git.example.test/team/catalog")
 	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add", nil, facts), machine.ID, folder).Repository.Id
 	parent, err := f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{
-		ClientId: machine.ID, RepositoryId: repo, Harness: "codex", Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
+		RunnerId: machine.ID, RepositoryId: repo, Harness: "codex", Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 		Goal: "Maintain the catalog.",
 	}, "parent"))
 	if err != nil {

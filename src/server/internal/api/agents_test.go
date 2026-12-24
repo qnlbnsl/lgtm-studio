@@ -40,6 +40,7 @@ var agentRouterRoutes = []projectRoute{
 	{"WatchThread", webrpc.AgentServiceWatchThreadProcedure, true},
 	{"WatchHarnessChoices", webrpc.AgentServiceWatchHarnessChoicesProcedure, true},
 	{"SendMessage", webrpc.AgentServiceSendMessageProcedure, false},
+	{"RequestHandoff", webrpc.AgentServiceRequestHandoffProcedure, false},
 	{"CancelReply", webrpc.AgentServiceCancelReplyProcedure, false},
 	{"StopAgent", webrpc.AgentServiceStopAgentProcedure, false},
 	{"WatchProjects", webrpc.ProjectServiceWatchProjectsProcedure, true},
@@ -117,6 +118,10 @@ func (p agentRouterProbe) SendMessage(ctx context.Context, req *connect.Request[
 	return connect.NewResponse(&webv1.SendMessageResponse{}), p.calls.enter(ctx, webrpc.AgentServiceSendMessageProcedure, req.Msg, req.Msg.GetText())
 }
 
+func (p agentRouterProbe) RequestHandoff(ctx context.Context, req *connect.Request[webv1.RequestHandoffRequest]) (*connect.Response[webv1.RequestHandoffResponse], error) {
+	return connect.NewResponse(&webv1.RequestHandoffResponse{}), p.calls.enter(ctx, webrpc.AgentServiceRequestHandoffProcedure, req.Msg, "")
+}
+
 func (p agentRouterProbe) CancelReply(ctx context.Context, req *connect.Request[webv1.CancelReplyRequest]) (*connect.Response[webv1.CancelReplyResponse], error) {
 	return connect.NewResponse(&webv1.CancelReplyResponse{}), p.calls.enter(ctx, webrpc.AgentServiceCancelReplyProcedure, req.Msg, "")
 }
@@ -185,15 +190,14 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 				res := serveRequest(handler, jsonProcedure(t, webrpc.SessionServiceGetServerProcedure, "{}"))
 				var reply struct {
 					Contract uint32
-					Sample   bool
 					Services []string
 				}
 				if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &reply) != nil {
 					t.Fatalf("GetServer returned HTTP %d or an invalid reply.", res.Code)
 				}
 				slices.Sort(reply.Services)
-				if reply.Contract != 2 || reply.Sample || !slices.Equal(reply.Services, tc.want) {
-					t.Errorf("GetServer must return revision 2, sample false and exactly the mounted service names. Got revision %d, sample %t and %d names, want %d names.", reply.Contract, reply.Sample, len(reply.Services), len(tc.want))
+				if reply.Contract != 3 || !slices.Equal(reply.Services, tc.want) {
+					t.Errorf("GetServer must return revision 3 and exactly the mounted service names. Got revision %d and %d names, want %d names.", reply.Contract, len(reply.Services), len(tc.want))
 				}
 			})
 		}
@@ -377,9 +381,9 @@ func agentRouterTextRequest(procedure, text string) proto.Message {
 	case webrpc.AgentServiceCreateModelProjectIntentProcedure:
 		return &webv1.CreateModelProjectIntentRequest{RepositoryId: projectRepositoryID, Goal: text}
 	case webrpc.AgentServiceSendMessageProcedure:
-		return &webv1.SendMessageRequest{AgentId: projectClientID, Text: text}
+		return &webv1.SendMessageRequest{AgentId: projectRunnerID, Text: text}
 	case webrpc.ProjectServiceCreateProjectProcedure:
-		return &webv1.CreateProjectRequest{ClientId: projectClientID, RepositoryId: projectRepositoryID, Harness: "claude", Goal: text}
+		return &webv1.CreateProjectRequest{RunnerId: projectRunnerID, RepositoryId: projectRepositoryID, Harness: "claude", Goal: text}
 	default:
 		return nil
 	}

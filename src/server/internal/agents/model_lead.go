@@ -16,12 +16,12 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return nil
 	}
 	if projects.OwnerHarnessDefault(ctx) {
-		if err := modelpolicy.CheckOwnerOptions(ctx, tx, lead.ClientId, lead.ModelId != nil || lead.EffortId != nil); err != nil {
+		if err := modelpolicy.CheckOwnerOptions(ctx, tx, lead.RunnerId, lead.ModelId != nil || lead.EffortId != nil); err != nil {
 			return projects.ErrLeadChoiceUnavailable
 		}
 		return nil
 	}
-	if err := modelpolicy.CheckClient(ctx, tx, lead.ClientId, false); err != nil {
+	if err := modelpolicy.CheckRunner(ctx, tx, lead.RunnerId, false); err != nil {
 		return projects.ErrLeadChoiceUnavailable
 	}
 	agentStart, fromAgent := projects.AgentStart(ctx)
@@ -29,7 +29,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		if (msg.ModelOverrides != nil || msg.Harness != "" || msg.ModelId != nil || msg.EffortId != nil) && agentStart.UserModelGrantID == "" {
 			return modelpolicy.ErrAssignment
 		}
-	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, lead.ClientId, msg); err != nil {
+	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, lead.RunnerId, msg); err != nil {
 		if modelpolicy.Refusal(err) {
 			return projects.ErrLeadChoiceUnavailable
 		}
@@ -45,7 +45,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	}
 	req.ImportPlanning = projects.ImportPlanning(ctx)
 	req.ProjectID = lead.ProjectId
-	req.TargetMachine = lead.ClientId
+	req.TargetMachine = lead.RunnerId
 	req.TargetSignIn = msg.GetSignInId()
 	if msg.GetRunMode() == v1.RunMode_RUN_MODE_UNSPECIFIED {
 		req.UseConfiguredRunModes, req.RunMode = true, ""
@@ -132,7 +132,7 @@ func (s *Service) OwnerModelChoice(ctx context.Context, tx *store.Tx, msg *v1.Cr
 		msg.GetSignInId() == "" || msg.Harness == "" || (msg.ModelId == nil && msg.EffortId == nil) {
 		return false, nil
 	}
-	desc, err := readOwnerHarnessDescription(ctx, tx, msg.ClientId, msg.Harness, msg.GetSignInId())
+	desc, err := readOwnerHarnessDescription(ctx, tx, msg.RunnerId, msg.Harness, msg.GetSignInId())
 	if err != nil || desc == nil {
 		return false, err
 	}

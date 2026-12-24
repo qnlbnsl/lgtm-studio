@@ -1,4 +1,4 @@
--- The receipt of each tool call of an agent's start. A call that the client repeats after a lost
+-- The receipt of each tool call of an agent's start. A call that the runner repeats after a lost
 -- reply carries the same call identifier, and the server returns the stored reply instead of
 -- acting again. The same identifier with another request is refused. A call of a later start
 -- removes the receipts of the agent's earlier starts, because Link refuses their calls.

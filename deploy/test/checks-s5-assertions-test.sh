@@ -51,10 +51,10 @@ run_launcher_case() (
     if [[ $variant == receipt-above ]]; then
         # A copy of the launcher reads a shared shape with one more ordering pair.
         launcher=$case_dir/tree/deploy/test/checks-s5.sh
-        mkdir -p -- "$case_dir/tree/deploy/test" "$case_dir/tree/src/linktest/testdata" &&
+        mkdir -p -- "$case_dir/tree/deploy/test" "$case_dir/tree/src/server/integration/link/testdata" &&
             cp -- "$test_dir/checks-s5.sh" "$launcher" &&
             jq '.above.retained_cutoff = ["welcome.last_event_number"]' "$cutover_shape" \
-                >"$case_dir/tree/src/linktest/testdata/s5-cutover-receipt.json" || return 1
+                >"$case_dir/tree/src/server/integration/link/testdata/s5-cutover-receipt.json" || return 1
     fi
 
     source "$test_dir/sprint4-fixture.sh" || return 1
@@ -441,7 +441,7 @@ prepare_driver_records() {
         done
         action=pass
         [[ $terminal != failed ]] || action=fail
-        printf '{"Action":"%s","Package":"./src/linktest"}\n' "$action"
+        printf '{"Action":"%s","Package":"./src/server/integration/link"}\n' "$action"
     } >"$case_dir/go-events" || return 1
 
     # This stand-in emits records only for the intended test in the selected checkout.
@@ -452,7 +452,7 @@ set -u
 name=$(<"$case_dir/expected-test")
 if [[ $# != 9 || $1 != test || $2 != -mod=readonly || $3 != -count=1 ||
     $4 != -timeout || $5 != 20m || $6 != -json || $7 != -run || $8 != "^$name\$" ||
-    $9 != ./src/linktest || $PWD != "$case_dir/fixture/candidate" ||
+    $9 != ./src/server/integration/link || $PWD != "$case_dir/fixture/candidate" ||
     ${LGTM_S5_CANDIDATE_COMMIT:-} != "$(<"$case_dir/expected-commit")" ||
     ${LGTM_S5_HTTPS_ORIGIN:-} != https://127.0.0.1:43181 ||
     ${LGTM_S5_HTTPS_ROOT:-} != "$case_dir/fixture/state/web-root.crt" ]]; then
@@ -472,16 +472,16 @@ prepare_cutover_records() {
     mkdir -- "$LGTM_S5_RECEIPT_DIR" || return 1
     planted_value=synthetic-receipt-value
     jq -nc --arg commit "$commit" '{
-        candidate_commit:$commit, link_revision:5,
+        candidate_commit:$commit, link_revision:7,
         refusal:{code:"failed_precondition",reason:"link_revision_mismatch",
-                 message:"The server speaks revision 5 of the link."},
-        welcome:{link_revision:5,last_event_number:41},
+                 message:"The server speaks revision 7 of the link."},
+        welcome:{link_revision:7,last_event_number:41},
         retained_cutoff:47, fresh_report_number:53
     }' >"$case_dir/admission.json" &&
         jq -c '. + {certificate:{
-            initial:{welcome_revision:5},
+            initial:{welcome_revision:7},
             rotated:{refusal:"certificate_key_mismatch",forwarded_requests:0},
-            restored:{welcome_revision:5}
+            restored:{welcome_revision:7}
         }}' "$case_dir/admission.json" >"$case_dir/expected-receipt.json" || return 1
     if [[ $outcome == secret-field ]]; then
         jq -c --arg value "$planted_value" '.welcome.connection_token = $value' \
@@ -511,8 +511,8 @@ prepare_cutover_records() {
 
     jq -nc --arg commit "$commit" '
         def trusted: {join:{status:0},relay:[
-            {action:"forwarded",direction:"up",frame:"open",link_revision:5,connection_id:1,stream_id:"s"},
-            {action:"forwarded",direction:"down",frame:"welcome",link_revision:5,connection_id:1,stream_id:"s"}
+            {action:"forwarded",direction:"up",frame:"open",link_revision:7,connection_id:1,stream_id:"s"},
+            {action:"forwarded",direction:"down",frame:"welcome",link_revision:7,connection_id:1,stream_id:"s"}
         ]};
         {candidate_commit:$commit, initial:trusted, restored:trusted,
          rotated:{join:{status:1,refusal:"certificate_key_mismatch"},relay:[],forwarded_requests:0}}
@@ -588,9 +588,9 @@ reject_wrong_candidate() {
     run_launcher_case wrong-candidate head && run_launcher_case wrong-candidate selection
 }
 
-run_client_launch() (
+run_runner_launch() (
     local file=$1 invocation=$2 variant=${3:-version}
-    local case_dir=$WORK/client-${1%.sh}-$2-$variant
+    local case_dir=$WORK/runner-${1%.sh}-$2-$variant
     local bash_path launch_status=0
     bash_path=$(type -P bash) || return 1
     mkdir -p -- "$case_dir"/{inherited/bin,inherited/config,state} || return 1
@@ -619,7 +619,7 @@ run_client_launch() (
 
     local executable
     export PATH="$case_dir/inherited/bin"
-    # The smoke functions also need their ordinary shell utilities outside the client.
+    # The smoke functions also need their ordinary shell utilities outside the runner.
     for executable in bash chmod cp dirname env id jq ln mkdir mktemp readlink realpath rm stat timeout; do
         PATH=$original_path ln -s -- "$(PATH=$original_path type -P "$executable")" "$PATH/$executable" ||
             return 1
@@ -631,7 +631,7 @@ run_client_launch() (
     source "$test_dir/$file" || return 1
     scratch=$case_dir
     state_home=$case_dir/state
-    client_bin=$case_dir/client
+    runner_bin=$case_dir/runner
     web_url=http://127.0.0.1:43179
     token=synthetic-join-value
     fixture_ids=() fixture_tokens=() fixture_pids=()
@@ -654,12 +654,12 @@ run_client_launch() (
         fi
     }
 
-    # The substitute client observes what the actual launch functions pass to
+    # The substitute runner observes what the actual launch functions pass to
     # it. Its only allowed version probe is the local Git stand-in.
-    printf '#!%s\ncase_dir=%q\ninvocation=%q\n' "$bash_path" "$case_dir" "$invocation" >"$client_bin"
-    local client_script='
-[[ $1 == "$invocation" && ${LGTM_CLIENT_STATE_DIR:-} == "$case_dir/"*/lgtm-client ]] || exit 1
-: >"$case_dir/client-entered"
+    printf '#!%s\ncase_dir=%q\ninvocation=%q\n' "$bash_path" "$case_dir" "$invocation" >"$runner_bin"
+    local runner_script='
+[[ $1 == "$invocation" && ${LGTM_RUNNER_STATE_DIR:-} == "$case_dir/"*/lgtm-runner ]] || exit 1
+: >"$case_dir/runner-entered"
 claude_path=$(type -P claude)
 if [[ $claude_path == "$case_dir/inherited/bin/claude" ]]; then
     "$claude_path" --version >/dev/null 2>&1 || exit 1
@@ -677,8 +677,8 @@ done
 [[ $PATH != *"$case_dir/inherited/bin"* ]] || exit 1
 : >"$case_dir/environment-isolated"
 '
-    printf '%s\n' "$client_script" >>"$client_bin"
-    chmod 0700 "$client_bin" || return 1
+    printf '%s\n' "$runner_script" >>"$runner_bin"
+    chmod 0700 "$runner_bin" || return 1
 
     if [[ $variant != version ]]; then
         local jar=$case_dir/session.cookies
@@ -690,28 +690,28 @@ done
             (enroll_machine synthetic) >"$case_dir/log" 2>&1 || launch_status=$?
         fi
         ((launch_status != 0)) &&
-            [[ ! -e $case_dir/enrollment-requested && ! -e $case_dir/client-entered &&
+            [[ ! -e $case_dir/enrollment-requested && ! -e $case_dir/runner-entered &&
                 ! -e $case_dir/external &&
                 $(<"$case_dir/log") == 'The smoke check requires a trusted Git-only directory.' ]]
         return
     fi
 
     if [[ $invocation == run ]]; then
-        start_client synthetic || return 1
-        wait "$client_pid" || launch_status=$?
+        start_runner synthetic || return 1
+        wait "$runner_pid" || launch_status=$?
     elif [[ $file == checks.sh ]]; then
-        client_join "$state_home" || launch_status=$?
+        runner_join "$state_home" || launch_status=$?
     else
         rpc() {
             http_code=200
             body='{"tokenId":"fixture-token-id","token":"synthetic-join-value"}'
         }
         open_watch() { return 0; }
-        wait_client() { record='{"id":"fixture-machine"}'; }
+        wait_runner() { record='{"id":"fixture-machine"}'; }
         (enroll_machine synthetic) || launch_status=$?
     fi
 
-    ((launch_status == 0)) && [[ -e $case_dir/client-entered && -e $case_dir/version-probed &&
+    ((launch_status == 0)) && [[ -e $case_dir/runner-entered && -e $case_dir/version-probed &&
         -e $case_dir/environment-isolated && ! -e $case_dir/inherited/discovery-marker ]]
 )
 
@@ -730,8 +730,8 @@ assert_git_prerequisite() {
         for variant in default writable-directory writable-target extra-entry; do
             assertion=${script%.sh}-git-$variant
             ASSERTIONS+=("$assertion")
-            check "$assertion" 'The Git prerequisite refuses this path before enrolling or launching a client.' \
-                run_client_launch "$script" join "$variant" || :
+            check "$assertion" 'The Git prerequisite refuses this path before enrolling or launching a runner.' \
+                run_runner_launch "$script" join "$variant" || :
         done
     done
 }
@@ -945,9 +945,9 @@ CASES
 }
 
 # The test writer added the cases below for issues 1759, 1760 and 1761 and for
-# the certificate predicate, which now expects revision 5. They share the record shape with the
-# paired test in src/linktest.
-cutover_shape=$test_dir/../../src/linktest/testdata/s5-cutover-receipt.json
+# the certificate predicate, which now expects revision 7. They share the record shape with the
+# paired test in src/server/integration/link.
+cutover_shape=$test_dir/../../src/server/integration/link/testdata/s5-cutover-receipt.json
 
 # A receipt variant changes the folders, the interpreter or the record of the
 # accepted control. It runs inside run_launcher_case, so it sees its locals.
@@ -984,9 +984,9 @@ prepare_receipt_variant() {
                 | if $field == "" then . else delpaths([$field | split(".")]) end
             ' "$cutover_shape" >"$case_dir/admission.json" &&
                 jq -c '. + {certificate:{
-                    initial:{welcome_revision:5},
+                    initial:{welcome_revision:7},
                     rotated:{refusal:"certificate_key_mismatch",forwarded_requests:0},
-                    restored:{welcome_revision:5}
+                    restored:{welcome_revision:7}
                 }}' "$case_dir/admission.json" >"$case_dir/expected-receipt.json" || return 1
             ;;
     esac
@@ -1200,7 +1200,7 @@ assert_receipt_after_teardown() {
 }
 
 shape_readers() {
-    grep -Fq '"testdata/s5-cutover-receipt.json"' "$test_dir/../../src/linktest/sprint_five_cutover_test.go" &&
+    grep -Fq '"testdata/s5-cutover-receipt.json"' "$test_dir/../../src/server/integration/link/sprint_five_cutover_test.go" &&
         jq -e '.test == "TestSprintFiveCutoverAdmission" and (.fields | type == "object")
             and (.example | type == "object")' "$cutover_shape" >/dev/null
 }
@@ -1217,7 +1217,7 @@ assert_receipt_shape() {
     done < <(jq -r '[.fields | paths | join(".")] | .[]' "$cutover_shape")
 }
 
-# The certificate predicate expects revision 5 in its matcher, its messages,
+# The certificate predicate expects revision 7 in its matcher, its messages,
 # its offline fixture and its wait for Welcome. Revision 3 is the earlier one that it refuses.
 certificate_case() (
     local certificate_observation certificate_reason='' stub_window
@@ -1228,14 +1228,14 @@ certificate_case() (
     }
     case $1 in
         current)
-            certificate_observation=$(certificate_offline_observation | revision 5) &&
+            certificate_observation=$(certificate_offline_observation | revision 7) &&
                 off_loopback_certificate_pin
             ;;
         welcome-three)
-            certificate_observation=$(certificate_offline_observation | revision 5 |
+            certificate_observation=$(certificate_offline_observation | revision 7 |
                 jq -c '(.initial.relay[] | select(.frame == "welcome")).link_revision = 3') || exit 1
             ! off_loopback_certificate_pin &&
-                [[ $certificate_reason == 'The initial matching leaf'*'revision 5'* &&
+                [[ $certificate_reason == 'The initial matching leaf'*'revision 7'* &&
                     $certificate_reason != *'revision 3'* ]]
             ;;
         all-three)
@@ -1245,14 +1245,14 @@ certificate_case() (
         offline-fixture)
             certificate_offline_observation | jq -e '
                 [.. | objects | select(has("link_revision")) | .link_revision]
-                | length > 0 and all(. == 5)' >/dev/null
+                | length > 0 and all(. == 7)' >/dev/null
             ;;
         wait-welcome)
             # A test-controlled clock: each wait moves past the 30-second limit.
             sleep() { SECONDS=$((SECONDS + 31)); }
             # The function under test declares its own local named window.
             certificate_window() { printf '%s\n' "$stub_window"; }
-            stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":5}]'
+            stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":7}]'
             certificate_wait_welcome m || exit 1
             stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":3}]'
             ! certificate_wait_welcome m
@@ -1269,14 +1269,14 @@ assert_certificate_revision() {
     ASSERTIONS+=(certificate-revision)
     check certificate-revision 'The offline certificate gate passes.' \
         bash "$test_dir/sprint4-certificate.sh" --assertions || :
-    check certificate-revision 'An observation of revision 5 Open and Welcome frames passes the predicate.' \
+    check certificate-revision 'An observation of revision 7 Open and Welcome frames passes the predicate.' \
         certificate_case current || :
-    check certificate-revision 'A revision 3 Welcome on a revision 5 Open fails its phase with a revision 5 message.' \
+    check certificate-revision 'A revision 3 Welcome on a revision 7 Open fails its phase with a revision 7 message.' \
         certificate_case welcome-three || :
     check certificate-revision 'An observation of revision 3 frames fails the predicate.' certificate_case all-three || :
-    check certificate-revision 'The offline certificate fixture forwards only revision 5 frames.' \
+    check certificate-revision 'The offline certificate fixture forwards only revision 7 frames.' \
         certificate_case offline-fixture || :
-    check certificate-revision 'The wait for Welcome accepts revision 5 and refuses revision 3.' \
+    check certificate-revision 'The wait for Welcome accepts revision 7 and refuses revision 3.' \
         certificate_case wait-welcome || :
     check certificate-revision 'The standalone certificate run collects through certificate_live_on_fixture.' \
         certificate_case live-on-fixture || :
@@ -1633,14 +1633,14 @@ case "$#" in
             --receipt-signal) assert_receipt_signal ;;
             --certificate-collector) assert_certificate_collector ;;
             --receipt-after-teardown) assert_receipt_after_teardown ;;
-            --client-environment)
+            --runner-environment)
                 original_path=$PATH
                 for script in checks.sh checks-s4.sh; do
                     for invocation in join run; do
                         assertion=${script%.sh}-$invocation-discovery
                         ASSERTIONS+=("$assertion")
-                        check "$assertion" 'The isolated client runs the allowed version probe without the inherited discovery marker.' \
-                            run_client_launch "$script" "$invocation" || :
+                        check "$assertion" 'The isolated runner runs the allowed version probe without the inherited discovery marker.' \
+                            run_runner_launch "$script" "$invocation" || :
                     done
                 done
                 assert_git_prerequisite

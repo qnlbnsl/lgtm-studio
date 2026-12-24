@@ -88,7 +88,7 @@ func listed(ctx context.Context, q querier) ([]record, error) {
 // view is a record as the website sees it. A closing terminal shows as ended.
 func (r record) view() *lgtmv1.Terminal {
 	t := &lgtmv1.Terminal{
-		Id: r.id, Name: r.name, ClientId: r.machineID, FolderLabel: r.folderLabel,
+		Id: r.id, Name: r.name, RunnerId: r.machineID, FolderLabel: r.folderLabel,
 		AgentId: r.agentID, OpenedAt: timestamppb.New(r.openedAt), ExitCode: r.exitCode, Place: &lgtmv1.TerminalPlace{},
 	}
 	switch r.placeKind {
@@ -97,7 +97,7 @@ func (r record) view() *lgtmv1.Terminal {
 	case "repository":
 		t.Place.Place = &lgtmv1.TerminalPlace_RepositoryId{RepositoryId: r.placeID}
 	default:
-		t.Place.Place = &lgtmv1.TerminalPlace_ClientId{ClientId: r.placeID}
+		t.Place.Place = &lgtmv1.TerminalPlace_RunnerId{RunnerId: r.placeID}
 	}
 	switch r.checkoutKind {
 	case "agent":
@@ -212,11 +212,11 @@ func resolvePlace(ctx context.Context, q querier, req *lgtmv1.TerminalPlace) (pl
 		if err != nil {
 			return place{}, err
 		}
-	case *lgtmv1.TerminalPlace_ClientId:
-		if !validIdentifier(where.ClientId) || checkout != nil {
+	case *lgtmv1.TerminalPlace_RunnerId:
+		if !validIdentifier(where.RunnerId) || checkout != nil {
 			return place{}, errInvalid
 		}
-		p.kind, p.id, p.machineID = "machine", where.ClientId, where.ClientId
+		p.kind, p.id, p.machineID = "machine", where.RunnerId, where.RunnerId
 		var facts []byte
 		err := q.QueryRow(ctx, `SELECT coalesce(nullif(name, ''), host_name), facts FROM machines WHERE id = $1`, p.id).Scan(&p.label, &facts)
 		if errors.Is(err, pgx.ErrNoRows) {

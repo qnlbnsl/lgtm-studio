@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -50,7 +51,7 @@ func TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit(t *testing.T
 				return policy.Observe(ctx, tx, builder1, "start", &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: r.Selection, Placement: r.Placement})
 			})
 			finish := func(ctx context.Context, tx *store.Tx) error {
-				_, err := f.board.FinishTask(ctx, tx, builder1, &linkv1.FinishTaskRequest{TaskId: id, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The parser is implemented."})
+				_, err := f.board.FinishTask(ctx, tx, builder1, &linkv1.FinishTaskRequest{TaskId: id, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The parser is implemented.", Commit: proto.String(strings.Repeat("a", 40)), TreeId: proto.String(strings.Repeat("c", 40))})
 				return err
 			}
 			drift := func(ctx context.Context, tx *store.Tx) error {

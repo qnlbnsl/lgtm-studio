@@ -214,8 +214,8 @@ func (s *Service) CallTool(ctx context.Context, req *connect.Request[linkv1.Call
 				return nil, wrongUnaryStart()
 			}
 			if run != "" && run != admittedRun {
-				// A restarted client relays the calls that its keepers held, with its new run. The
-				// agent names the older run until the client's inventory adopts the start, so the
+				// A restarted runner relays the calls that its keepers held, with its new run. The
+				// agent names the older run until the runner's inventory adopts the start, so the
 				// call waits for that inventory (issue 1870). After it, the start is not current.
 				var inventoryReceived bool
 				if err := tx.QueryRow(ctx, `
@@ -225,13 +225,18 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 				if inventoryReceived {
 					return nil, wrongUnaryStart()
 				}
-				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the client's inventory yet."))
+				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the runner's inventory yet."))
 			}
 			if run == "" {
 				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the agent's start yet."))
 			}
 			if msg.GetBrowserTab() != nil {
 				if s.browserTab == nil || agentState != "working" {
+					return nil, wrongUnaryStart()
+				}
+				if stopping, err := s.agentStopping(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId()); err != nil {
+					return nil, err
+				} else if stopping {
 					return nil, wrongUnaryStart()
 				}
 				// The relay must never hold the machine lock while the desktop answers,
@@ -404,7 +409,7 @@ func (s *Service) ReadAttachment(ctx context.Context, req *connect.Request[linkv
 		validAgentTarget(msg.GetAgentId(), msg.GetStartId()) && runUUID.MatchString(msg.GetAttachmentId()) &&
 			proto.Size(msg) <= attachmentRequestLimit, attachmentReplyLimit,
 		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.ReadAttachmentResponse, error) {
-			// The attachment belongs to the start, not to a run, so a restarted client reads it
+			// The attachment belongs to the start, not to a run, so a restarted runner reads it
 			// again before the server applies its inventory.
 			agentState, _, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
 			if err != nil {
