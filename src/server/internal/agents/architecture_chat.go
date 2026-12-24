@@ -32,7 +32,6 @@ const architectureAgentName = "Architecture"
 var (
 	errArchitectureAgent = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		"Only the Architecture agent of a repository has the Architecture tools.")
-	errExplorerTools    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Explorers inspect the checkout and return findings in their final answer. Studio tools are unavailable.")
 	errArchitectureOnly = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		"The Architecture agent has only the Architecture tools.")
 )
@@ -149,10 +148,10 @@ WHERE id = $1 AND machine_id = $2 AND architecture_chat AND role = $3 AND NOT ch
 // caller is a dedicated Architecture agent, and a refusal that the agent reads.
 func CheckArchitectureTool(ctx context.Context, q machines.Querier, machineID, agentID string, architectureTool bool) (bool, error) {
 	var marked bool
-	var state, role string
+	var state string
 	err := q.QueryRow(ctx, `
-SELECT architecture_chat AND role = $3 AND NOT chat_retired, state, role FROM agents WHERE id = $1 AND machine_id = $2`,
-		agentID, machineID, roleGlobalChat).Scan(&marked, &state, &role)
+SELECT architecture_chat AND role = $3 AND NOT chat_retired, state FROM agents WHERE id = $1 AND machine_id = $2`,
+		agentID, machineID, roleGlobalChat).Scan(&marked, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		marked, err = false, nil
 	}
@@ -160,9 +159,6 @@ SELECT architecture_chat AND role = $3 AND NOT chat_retired, state, role FROM ag
 		return false, err
 	}
 	switch {
-	// This is the one caller check before dispatching any Studio tool.
-	case role == "explorer":
-		return false, errExplorerTools
 	case architectureTool && !marked:
 		return false, errArchitectureAgent
 	case !architectureTool && marked:
@@ -173,27 +169,27 @@ SELECT architecture_chat AND role = $3 AND NOT chat_retired, state, role FROM ag
 	return marked, nil
 }
 
-// MapToolRepository returns the repository of a lead, a team lead or a builder that may call the
+// MapToolRepository returns the repository of an agent that may call the
 // map tools, which read the saved Architecture map of the repository of the agent's own project
 // (2026-12-18). The agent must be live on this machine, outside a chat, in a work project that is
-// neither archived nor deleted. Test writers, reviewers, chats, the repository agent and the
-// dedicated Architecture agent get false.
+// neither archived nor deleted. Chats, the repository agent and the dedicated Architecture agent get
+// false. The Workflow part checked before that the agent's profile has the tool.
 func MapToolRepository(ctx context.Context, q machines.Querier, machineID, agentID string) (string, bool, error) {
 	if machineID == "" || agentID == "" {
 		return "", false, nil
 	}
-	var repositoryID, role string
+	var repositoryID string
 	err := q.QueryRow(ctx, `
-SELECT p.repository_id, a.role FROM agents AS a JOIN projects AS p ON p.id = a.project_id
+SELECT p.repository_id FROM agents AS a JOIN projects AS p ON p.id = a.project_id
 WHERE a.id = $1 AND a.machine_id = $2 AND a.chat_id IS NULL AND NOT a.architecture_chat
     AND a.state IN ('idle', 'working') AND NOT p.archived AND NOT p.deleted
     AND coalesce(p.kind, '') <> 'repository' AND p.repository_id IS NOT NULL`,
-		agentID, machineID).Scan(&repositoryID, &role)
+		agentID, machineID).Scan(&repositoryID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	return repositoryID, mapToolRole(role), nil
+	return repositoryID, true, nil
 }

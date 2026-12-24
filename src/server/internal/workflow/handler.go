@@ -1,0 +1,723 @@
+package workflow
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
+)
+
+// Workflows answers WorkflowService.
+type Workflows struct {
+	service  *Service
+	machines Machines
+	callIDs  CallIDs
+	sessions *auth.Sessions
+	follower *store.Follower
+	shutdown context.Context
+
+	// saves serializes the owner's saves, so that a file and its version are written together.
+	saves sync.Mutex
+}
+
+var _ lgtmv1connect.WorkflowServiceHandler = (*Workflows)(nil)
+
+// NewWorkflows returns the handler of WorkflowService. The watches end when shutdown ends.
+func NewWorkflows(service *Service, machines Machines, callIDs CallIDs, sessions *auth.Sessions, follower *store.Follower, shutdown context.Context) *Workflows {
+	return &Workflows{service: service, machines: machines, callIDs: callIDs, sessions: sessions, follower: follower, shutdown: shutdown}
+}
+
+// ListDefinitions lists the shipped definitions, the global ones and the ones of a repository, or of
+// every repository.
+func (w *Workflows) ListDefinitions(ctx context.Context, req *connect.Request[webv1.ListDefinitionsRequest]) (*connect.Response[webv1.ListDefinitionsResponse], error) {
+	response := &webv1.ListDefinitionsResponse{}
+	err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		response = &webv1.ListDefinitionsResponse{}
+		runs := map[definitionKey]uint32{}
+		rows, err := tx.Query(ctx, `
+SELECT 'workflow', workflow_scope, workflow_repository_id, workflow_id, count(*) FROM workflow_runs WHERE state = 'open' GROUP BY 1, 2, 3, 4
+UNION ALL
+SELECT 'agent', a.profile_scope, a.profile_repository_id, a.profile_id, count(DISTINCT a.run_id)
+FROM workflow_run_agents a JOIN workflow_runs r ON r.id = a.run_id WHERE r.state = 'open' GROUP BY 1, 2, 3, 4`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var k definitionKey
+			var n int64
+			if err := rows.Scan(&k.kind, &k.scope, &k.repositoryID, &k.id, &n); err != nil {
+				rows.Close()
+				return err
+			}
+			runs[k] = uint32(n)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, p := range shippedProfiles() {
+			response.Entries = append(response.Entries, &webv1.DefinitionEntry{Ref: refOf("agent", "shipped", "", p.GetId()), Name: p.GetName(),
+				Purpose: p.GetPurpose(), Current: shippedVersion(), Runs: runs[definitionKey{"agent", "shipped", "", p.GetId()}]})
+		}
+		for _, e := range shippedWorkflows() {
+			if e.Workflow.GetId() == repositoryAgent {
+				continue
+			}
+			response.Entries = append(response.Entries, &webv1.DefinitionEntry{Ref: proto.CloneOf(e.Ref), Name: e.Workflow.GetName(),
+				Current: shippedVersion(), Runs: runs[definitionKey{"workflow", "shipped", "", e.Workflow.GetId()}]})
+		}
+		stored, err := tx.Query(ctx, `
+SELECT `+definitionColumns+` FROM definitions WHERE scope = 'global' OR $1 = '' OR repository_id = $1
+ORDER BY kind, scope, repository_id, id, version DESC`, req.Msg.GetRepositoryId())
+		if err != nil {
+			return err
+		}
+		defer stored.Close()
+		var last *webv1.DefinitionEntry
+		var key definitionKey
+		for stored.Next() {
+			d, err := scanDefinition(stored)
+			if err != nil {
+				return err
+			}
+			if last == nil || d.definitionKey != key {
+				key, last = d.definitionKey, entryOf(d)
+				last.Runs = runs[key]
+				response.Entries = append(response.Entries, last)
+			}
+			switch {
+			case d.state == stateProposed && last.Proposed == nil && last.Current == nil:
+				last.Proposed = d.wire()
+			case d.state == stateApproved && last.Current == nil:
+				last.Current = d.wire()
+			}
+		}
+		if err := stored.Err(); err != nil {
+			return err
+		}
+		choices, err := tx.Query(ctx, "SELECT repository_id, workflow_id FROM workflow_choices WHERE $1 = '' OR repository_id = $1 ORDER BY repository_id", req.Msg.GetRepositoryId())
+		if err != nil {
+			return err
+		}
+		defer choices.Close()
+		for choices.Next() {
+			c := &webv1.WorkflowChoice{}
+			if err := choices.Scan(&c.RepositoryId, &c.WorkflowId); err != nil {
+				return err
+			}
+			response.Choices = append(response.Choices, c)
+		}
+		return choices.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(response), nil
+}
+
+func shippedVersion() *webv1.DefinitionVersion {
+	return &webv1.DefinitionVersion{State: webv1.DefinitionState_DEFINITION_STATE_APPROVED}
+}
+
+// GetDefinition reads one definition at its current version, at its proposed one when it has no
+// current one, or at another kept version.
+func (w *Workflows) GetDefinition(ctx context.Context, req *connect.Request[webv1.GetDefinitionRequest]) (*connect.Response[webv1.GetDefinitionResponse], error) {
+	k, err := keyOf(req.Msg.GetRef())
+	if err != nil {
+		return nil, err
+	}
+	response := &webv1.GetDefinitionResponse{Version: shippedVersion()}
+	if k.scope == "shipped" {
+		if k.kind == "agent" {
+			p := shippedProfile(k.id)
+			if p == nil {
+				return nil, refuse(connect.CodeNotFound, sentenceNotFound)
+			}
+			response.Definition = &webv1.GetDefinitionResponse_Profile{Profile: proto.CloneOf(p)}
+			return connect.NewResponse(response), nil
+		}
+		e, ok := ShippedWorkflow(k.id)
+		if !ok {
+			return nil, refuse(connect.CodeNotFound, sentenceNotFound)
+		}
+		response.Definition = &webv1.GetDefinitionResponse_Workflow{Workflow: proto.CloneOf(e.Workflow)}
+		return connect.NewResponse(response), nil
+	}
+	var versions []stored
+	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		versions, err = readVersions(ctx, tx, k)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	var chosen *stored
+	for i, d := range versions {
+		response.Versions = append(response.Versions, d.wire())
+		if req.Msg.Version != nil && d.version == req.Msg.GetVersion() || req.Msg.Version == nil && chosen == nil && d.state == stateApproved {
+			chosen = &versions[i]
+		}
+	}
+	if chosen == nil && req.Msg.Version == nil && len(versions) > 0 {
+		chosen = &versions[0]
+	}
+	if chosen == nil {
+		return nil, refuse(connect.CodeNotFound, sentenceNotFound)
+	}
+	response.Version = chosen.wire()
+	if k.kind == "agent" {
+		p, err := parseProfile(chosen.body)
+		if err != nil {
+			return nil, refuse(connect.CodeInternal, err.Error())
+		}
+		response.Definition = &webv1.GetDefinitionResponse_Profile{Profile: p}
+	} else {
+		parsed, err := Parse(chosen.body)
+		if err != nil {
+			return nil, refuse(connect.CodeInternal, err.Error())
+		}
+		response.Definition = &webv1.GetDefinitionResponse_Workflow{Workflow: parsed}
+	}
+	return connect.NewResponse(response), nil
+}
+
+// problems checks an unsaved definition. A workflow must be able to become a workflow file.
+func problems(k definitionKey, profile *webv1.AgentProfile, wf *webv1.Workflow) []string {
+	var list []string
+	id := ""
+	switch {
+	case k.kind == "agent" && profile != nil:
+		list, id = ProfileProblems(profile), profile.GetId()
+	case k.kind == "workflow" && wf != nil:
+		list, id = Problems(wf), wf.GetId()
+		if len(list) == 0 {
+			if body, err := Marshal(wf); err != nil || len(body) > MaxFileBytes {
+				list = append(list, sentenceTooLarge)
+			}
+		}
+	default:
+		return []string{sentenceInvalidRequest}
+	}
+	if id != k.id {
+		list = append(list, "The content's identifier is not the definition's identifier.")
+	}
+	if id == repositoryAgent {
+		list = append(list, "The identifier "+repositoryAgent+" belongs to Studio.")
+	}
+	return list
+}
+
+// CheckDefinition returns the problems of an unsaved definition, and for a workflow the steps that
+// the profiles cannot do.
+func (w *Workflows) CheckDefinition(ctx context.Context, req *connect.Request[webv1.CheckDefinitionRequest]) (*connect.Response[webv1.CheckDefinitionResponse], error) {
+	k, err := keyOf(req.Msg.GetRef())
+	if err != nil {
+		return nil, err
+	}
+	response := &webv1.CheckDefinitionResponse{Problems: problems(k, req.Msg.GetProfile(), req.Msg.GetWorkflow())}
+	if wf := req.Msg.GetWorkflow(); wf != nil && len(response.Problems) == 0 {
+		if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			profiles := map[string]*webv1.AgentProfile{}
+			for _, place := range wf.GetAgents() {
+				p, found, err := findProfile(ctx, tx, k.repositoryID, place.GetProfile())
+				if err != nil {
+					return err
+				}
+				if found {
+					profiles[place.GetId()] = p.profile
+				}
+			}
+			response.Diagnostics = Diagnose(wf, profiles, nil)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return connect.NewResponse(response), nil
+}
+
+// SaveDefinition saves the next version, approved by the owner who saves it.
+func (w *Workflows) SaveDefinition(ctx context.Context, req *connect.Request[webv1.SaveDefinitionRequest]) (*connect.Response[webv1.SaveDefinitionResponse], error) {
+	k, err := keyOf(req.Msg.GetRef())
+	if err != nil {
+		return nil, err
+	}
+	if k.scope == "shipped" {
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceShippedReadOnly)
+	}
+	profile, wf := req.Msg.GetProfile(), req.Msg.GetWorkflow()
+	if list := problems(k, profile, wf); len(list) > 0 {
+		return nil, notValid(list)
+	}
+	body, name, sum, err := content(profile, wf)
+	if err != nil {
+		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
+	}
+	// The identifier of the save makes a repeated request find its own version.
+	saveID, err := w.callIDs.CallID(ctx, req.Header(), req.Spec().Procedure, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	w.saves.Lock()
+	defer w.saves.Unlock()
+	var versions []stored
+	check := func(ctx context.Context, tx RowsQuerier) (done uint32, next uint32, err error) {
+		if versions, err = readVersions(ctx, tx, k); err != nil {
+			return 0, 0, err
+		}
+		next = 1
+		current := uint32(0)
+		for i, d := range versions {
+			if i == 0 {
+				next = d.version + 1
+			}
+			if d.saveID == saveID {
+				return d.version, 0, nil
+			}
+			if current == 0 && d.state == stateApproved {
+				current = d.version
+			}
+		}
+		if current != req.Msg.GetBaseVersion() {
+			return 0, 0, refuse(connect.CodeAborted, sentenceChanged)
+		}
+		return 0, next, nil
+	}
+	var done uint32
+	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		done, _, err = check(ctx, tx)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if done != 0 {
+		return connect.NewResponse(&webv1.SaveDefinitionResponse{Version: done}), nil
+	}
+	if k.scope == "repository" {
+		if err := w.writeFiles(ctx, k, profile, body); err != nil {
+			return nil, err
+		}
+	}
+	var saved uint32
+	if err := w.service.write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		done, next, err := check(ctx, tx)
+		if err != nil || done != 0 {
+			saved = done
+			return err
+		}
+		saved = next
+		return insertVersion(ctx, tx, stored{definitionKey: k, version: next, name: name, body: body, sum: sum[:], state: stateApproved, saveID: saveID, savedAt: w.service.now()})
+	}); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.SaveDefinitionResponse{Version: saved}), nil
+}
+
+func (w *Workflows) writeFiles(ctx context.Context, k definitionKey, profile *webv1.AgentProfile, body []byte) error {
+	files, err := w.filesOf(ctx, k.repositoryID)
+	if err != nil {
+		return err
+	}
+	if k.kind == "workflow" {
+		return files.write(ctx, "workflows/"+k.id+".json", body)
+	}
+	manifest, prompt, err := ProfileFiles(profile)
+	if err != nil {
+		return err
+	}
+	if err := files.write(ctx, "agents/"+k.id+"/agent.yaml", manifest); err != nil {
+		return err
+	}
+	return files.write(ctx, "agents/"+k.id+"/prompt.md", prompt)
+}
+
+// filesOf returns the main checkout of a repository on a connected machine. The folder of the
+// repository's own agent comes first.
+func (w *Workflows) filesOf(ctx context.Context, repositoryID string) (machineFiles, error) {
+	if !repositoryFileID.MatchString(repositoryID) {
+		return machineFiles{}, refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
+	}
+	var folders []machineFiles
+	if err := w.service.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		folders = nil
+		rows, err := tx.Query(ctx, `
+SELECT f.machine_id, f.resolved_path FROM repository_folders f
+LEFT JOIN projects p ON p.folder_id = f.id AND p.kind = 'repository' AND NOT p.archived AND NOT p.deleted
+WHERE f.repository_id = $1 ORDER BY p.id IS NULL, f.id`, repositoryID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			f := machineFiles{machines: w.machines}
+			if err := rows.Scan(&f.machineID, &f.checkout); err != nil {
+				return err
+			}
+			folders = append(folders, f)
+		}
+		return rows.Err()
+	}); err != nil {
+		return machineFiles{}, err
+	}
+	if len(folders) == 0 {
+		return machineFiles{}, refuse(connect.CodeNotFound, sentenceNoRepository)
+	}
+	for _, f := range folders {
+		if w.machines != nil && w.machines.Online(f.machineID) {
+			return f, nil
+		}
+	}
+	return machineFiles{}, machinecalls.NotConnected()
+}
+
+// DecideDefinition is the owner's decision of a version.
+func (w *Workflows) DecideDefinition(ctx context.Context, req *connect.Request[webv1.DecideDefinitionRequest]) (*connect.Response[webv1.DecideDefinitionResponse], error) {
+	k, err := keyOf(req.Msg.GetRef())
+	if err != nil {
+		return nil, err
+	}
+	if k.scope == "shipped" {
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceShippedReadOnly)
+	}
+	_, err = w.service.once(ctx, req, req.Msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		return nil, w.service.decideDefinition(ctx, tx, k, req.Msg.GetVersion(), req.Msg.GetDecision())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.DecideDefinitionResponse{}), nil
+}
+
+func (s *Service) decideDefinition(ctx context.Context, tx *store.Tx, k definitionKey, version uint32, decision webv1.DefinitionDecision) error {
+	versions, err := readVersions(ctx, tx, k)
+	if err != nil {
+		return err
+	}
+	if decision == webv1.DefinitionDecision_DEFINITION_DECISION_RETIRE {
+		if len(versions) == 0 {
+			return refuse(connect.CodeNotFound, sentenceNotFound)
+		}
+		// A revoked version stays revoked, because runs can still keep it.
+		_, err := tx.Exec(ctx, `UPDATE definitions SET state = 'retired'
+WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> 'revoked'`, k.kind, k.scope, k.repositoryID, k.id)
+		return err
+	}
+	var state string
+	for _, d := range versions {
+		if d.version == version {
+			state = d.state
+		}
+	}
+	next := ""
+	switch {
+	case state == "":
+		return refuse(connect.CodeNotFound, sentenceNotFound)
+	case decision == webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE:
+		if state != stateApproved && state != stateRetired {
+			return refuse(connect.CodeFailedPrecondition, sentenceNotApproved)
+		}
+		next = stateRevoked
+	case decision != webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE && decision != webv1.DefinitionDecision_DEFINITION_DECISION_REJECT:
+		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
+	case state != stateProposed:
+		return refuse(connect.CodeFailedPrecondition, sentenceNotProposed)
+	case decision == webv1.DefinitionDecision_DEFINITION_DECISION_APPROVE:
+		next = stateApproved
+	default:
+		next = stateRejected
+	}
+	if _, err := tx.Exec(ctx, `UPDATE definitions SET state = $6 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND version = $5`,
+		k.kind, k.scope, k.repositoryID, k.id, int32(version), next); err != nil {
+		return err
+	}
+	if next != stateRevoked {
+		return nil
+	}
+	// The pages of the runs under the revoked version show it.
+	rows, err := tx.Query(ctx, `
+SELECT DISTINCT r.project_id FROM workflow_runs r LEFT JOIN workflow_run_agents a ON a.run_id = r.id
+WHERE r.state = 'open' AND ($1 = 'workflow' AND r.workflow_scope = $2 AND r.workflow_repository_id = $3 AND r.workflow_id = $4 AND r.workflow_version = $5
+    OR $1 = 'agent' AND a.profile_scope = $2 AND a.profile_repository_id = $3 AND a.profile_id = $4 AND a.profile_version = $5)`,
+		k.kind, k.scope, k.repositoryID, k.id, int32(version))
+	if err != nil {
+		return err
+	}
+	var projects []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		projects = append(projects, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range projects {
+		if err := record(tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReadRepositoryDefinitions reads a repository's definitions at the commit of its main checkout.
+func (w *Workflows) ReadRepositoryDefinitions(ctx context.Context, req *connect.Request[webv1.ReadRepositoryDefinitionsRequest]) (*connect.Response[webv1.ReadRepositoryDefinitionsResponse], error) {
+	response, err := w.readRepository(ctx, req.Msg.GetRepositoryId(), "")
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(response), nil
+}
+
+// ReadAt reads a repository's definitions at a commit, as an import selected it.
+func (w *Workflows) ReadAt(ctx context.Context, repositoryID, commit string) error {
+	_, err := w.readRepository(ctx, repositoryID, commit)
+	return err
+}
+
+func (w *Workflows) readRepository(ctx context.Context, repositoryID, commit string) (*webv1.ReadRepositoryDefinitionsResponse, error) {
+	files, err := w.filesOf(ctx, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if commit == "" {
+		if commit, err = files.head(ctx); err != nil {
+			return nil, err
+		}
+	}
+	response := &webv1.ReadRepositoryDefinitionsResponse{Commit: commit}
+	if commit == "" {
+		// A repository without a commit has no definitions.
+		return response, nil
+	}
+	list, invalid, err := files.definitions(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+	response.Problems = invalid
+	err = w.service.write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		response.Proposed = nil
+		proposed, err := propose(ctx, tx, repositoryID, commit, list, w.service.now())
+		for _, d := range proposed {
+			entry := entryOf(d)
+			entry.Proposed = d.wire()
+			response.Proposed = append(response.Proposed, entry)
+		}
+		return err
+	})
+	return response, err
+}
+
+// ListAgentActions lists the tools and permissions that a profile can name.
+func (w *Workflows) ListAgentActions(context.Context, *connect.Request[webv1.ListAgentActionsRequest]) (*connect.Response[webv1.ListAgentActionsResponse], error) {
+	response := &webv1.ListAgentActionsResponse{}
+	for _, p := range agentactions.All() {
+		if len(p.Tools) == 0 {
+			response.Actions = append(response.Actions, &webv1.AgentAction{Permission: p.Name, Description: p.Description})
+		}
+		for _, tool := range p.Tools {
+			response.Actions = append(response.Actions, &webv1.AgentAction{Tool: tool, Permission: p.Name, Description: p.Description})
+		}
+	}
+	return connect.NewResponse(response), nil
+}
+
+// ChooseWorkflow chooses the workflow of a repository's later projects or of one project.
+func (w *Workflows) ChooseWorkflow(ctx context.Context, req *connect.Request[webv1.ChooseWorkflowRequest]) (*connect.Response[webv1.ChooseWorkflowResponse], error) {
+	s, id := w.service, req.Msg.GetWorkflowId()
+	_, err := s.once(ctx, req, req.Msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		if repositoryID := req.Msg.GetRepositoryId(); repositoryID != "" {
+			if id == "" {
+				_, err := tx.Exec(ctx, "DELETE FROM workflow_choices WHERE repository_id = $1", repositoryID)
+				return nil, err
+			}
+			if err := choosable(ctx, tx, repositoryID, id); err != nil {
+				return nil, err
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO workflow_choices (repository_id, workflow_id) VALUES ($1, $2)
+ON CONFLICT (repository_id) DO UPDATE SET workflow_id = EXCLUDED.workflow_id`, repositoryID, id)
+			return nil, err
+		}
+		return nil, s.replaceRun(ctx, tx, req.Msg.GetProjectId(), id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.ChooseWorkflowResponse{}), nil
+}
+
+// choosable refuses a workflow that does not exist, or that only Studio gives to a project.
+func choosable(ctx context.Context, q Querier, repositoryID, id string) error {
+	_, found, err := findWorkflow(ctx, q, repositoryID, id)
+	if err != nil {
+		return err
+	}
+	if !found || id == RepositoryImport || id == repositoryAgent {
+		return errNoWorkflow
+	}
+	return nil
+}
+
+func (s *Service) replaceRun(ctx context.Context, tx *store.Tx, projectID, workflowID string) error {
+	var repositoryID, leadID string
+	var special bool
+	if err := tx.QueryRow(ctx, `SELECT repository_id, lead_agent_id, import_request_id IS NOT NULL OR coalesce(kind = 'repository', false)
+FROM projects WHERE id = $1 FOR UPDATE`, projectID).Scan(&repositoryID, &leadID, &special); err != nil {
+		return errNoProject
+	}
+	if special {
+		return refuse(connect.CodeFailedPrecondition, "Studio chooses the workflow of this project.")
+	}
+	if err := choosable(ctx, tx, repositoryID, workflowID); err != nil {
+		return err
+	}
+	var living bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM agents WHERE project_id = $1 AND state NOT IN ('failed', 'stopped'))", projectID).Scan(&living); err != nil {
+		return err
+	}
+	if living {
+		return refuse(connect.CodeFailedPrecondition, sentenceAgentsWork)
+	}
+	r, found, err := newestRun(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	if found && r.state == "open" {
+		if err := s.endRun(ctx, tx, r, "stopped"); err != nil {
+			return err
+		}
+	}
+	if err := s.OpenRun(ctx, tx, projectID, workflowID); err != nil {
+		return err
+	}
+	if s.Replaced != nil {
+		if err := s.Replaced(ctx, tx, projectID); err != nil {
+			return err
+		}
+	}
+	_, _, err = s.AssignFirst(ctx, tx, projectID, leadID)
+	return err
+}
+
+// DecideStep is the owner's decision of a step.
+func (w *Workflows) DecideStep(ctx context.Context, req *connect.Request[webv1.DecideStepRequest]) (*connect.Response[webv1.DecideStepResponse], error) {
+	_, err := w.service.once(ctx, req, req.Msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		return nil, w.service.decideAsOwner(ctx, tx, req.Msg)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.DecideStepResponse{}), nil
+}
+
+// RetryStep begins a step again that stands still.
+func (w *Workflows) RetryStep(ctx context.Context, req *connect.Request[webv1.RetryStepRequest]) (*connect.Response[webv1.RetryStepResponse], error) {
+	_, err := w.service.once(ctx, req, req.Msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		return nil, w.service.retryStep(ctx, tx, req.Msg)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.RetryStepResponse{}), nil
+}
+
+// CancelQueuedStart takes one waiting start out of the queue.
+func (w *Workflows) CancelQueuedStart(ctx context.Context, req *connect.Request[webv1.CancelQueuedStartRequest]) (*connect.Response[webv1.CancelQueuedStartResponse], error) {
+	s := w.service
+	_, err := s.once(ctx, req, req.Msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		list, err := Waiting(ctx, tx, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, q := range list {
+			if q.ID == req.Msg.GetId() {
+				return nil, s.EndWaiting(ctx, tx, q, "cancelled", "The owner cancelled the start.", "")
+			}
+		}
+		return nil, refuse(connect.CodeNotFound, "The start does not wait.")
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.CancelQueuedStartResponse{}), nil
+}
+
+var errSignIn = refuse(connect.CodeUnauthenticated, "Sign in again.")
+
+// WatchWorkflowRun sends a project's newest run, then the run again after each change of it.
+func (w *Workflows) WatchWorkflowRun(ctx context.Context, req *connect.Request[webv1.WatchWorkflowRunRequest], stream *connect.ServerStream[webv1.WatchWorkflowRunResponse]) error {
+	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
+	projectID := req.Msg.GetProjectId()
+	if projectID == "" || len(projectID) > maxProjectIDBytes {
+		return errProjectID
+	}
+	verifier, ok := api.SessionVerifier(ctx)
+	if !ok {
+		return errSignIn
+	}
+	if w.follower == nil {
+		return connect.NewError(connect.CodeUnavailable, store.ErrFeedUnavailable)
+	}
+	if w.shutdown != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(w.shutdown, cancel)()
+	}
+	load := func(ctx context.Context, tx *store.ReadTx, _ string) (*webv1.WorkflowRun, bool, error) {
+		return runView(ctx, tx, projectID)
+	}
+	source := watch.Source[*webv1.WorkflowRun]{
+		Topic: topicRuns, Scope: projectID, Load: load,
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.WorkflowRun, error) {
+			run, found, err := load(ctx, tx, "")
+			if err != nil || !found {
+				return nil, err
+			}
+			return []*webv1.WorkflowRun{run}, nil
+		},
+		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
+			err := w.sessions.CheckInRead(ctx, tx, verifier)
+			if errors.Is(err, auth.ErrNoSession) {
+				return watch.ErrWatchUnauthorized
+			}
+			return err
+		},
+	}
+	err := watch.Serve(ctx, w.service.db, w.follower, source, func(ctx context.Context, m watch.Message[*webv1.WorkflowRun]) error {
+		response := &webv1.WatchWorkflowRunResponse{Position: &webv1.FeedPosition{Value: uint64(m.Position)}}
+		switch {
+		case m.Snapshot != nil:
+			response.Change = &webv1.WatchWorkflowRunResponse_All{All: &webv1.WorkflowRunList{Runs: m.Snapshot.Records}}
+		case m.Saved != nil:
+			response.Change = &webv1.WatchWorkflowRunResponse_Saved{Saved: *m.Saved}
+		default:
+			response.Change = &webv1.WatchWorkflowRunResponse_RemovedId{RemovedId: m.RemovedKey}
+		}
+		return transport.Send(ctx, func() error { return stream.Send(response) })
+	})
+	switch {
+	case errors.Is(err, watch.ErrWatchUnauthorized):
+		return errSignIn
+	case errors.Is(err, watch.ErrAuthorizationUnavailable), errors.Is(err, store.ErrFeedUnavailable):
+		return connect.NewError(connect.CodeUnavailable, err)
+	case errors.Is(err, store.ErrWatchLagged):
+		return connect.NewError(connect.CodeAborted, store.ErrWatchLagged)
+	}
+	return outcome(nil, err)
+}

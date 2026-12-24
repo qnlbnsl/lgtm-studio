@@ -5,7 +5,6 @@ syntax = "proto3";
 package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
-import "lgtm/v1/agents.proto";
 import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 
@@ -888,6 +887,66 @@ message Workflow {
   repeated WorkflowMove moves = 4;
   // The settings of the workflow.
   WorkflowSettings settings = 5;
+  // The identifier of the workflow, which is the name of its file: lowercase letters, digits and
+  // "-", at most 64 bytes.
+  string id = 100;
+  // The places of the workflow's agents, at most 32. The first place is the one that starts with the
+  // project. A place joins a profile with what its agent may do in this workflow. No other field and
+  // no role grants a start, a delegation, a result or an approval.
+  repeated WorkflowAgent agents = 101;
+  // The steps that the server runs itself, at most 32. A workflow has phases, steps, or both.
+  repeated WorkflowStep steps = 102;
+  // The most agents that a run has at one time, over every delegation. Zero uses the server's
+  // default. It is apart from the capacity of a machine.
+  uint32 agent_limit = 103;
+}
+
+// WorkflowAgent is one place of a workflow: a profile and its authority in this workflow.
+message WorkflowAgent {
+  // The identifier of the place, at most 64 bytes, unique in the workflow.
+  string id = 1;
+  // The identifier of the profile. It is found in the order repository, global, shipped.
+  string profile = 2;
+  // The places whose agents this agent may start and stop.
+  repeated string starts = 3;
+  // The places whose agents this agent may give a task to.
+  repeated string delegates_to = 4;
+  // The places whose results this agent may read.
+  repeated string results_from = 5;
+  // The phases that this agent may move work out of, and the steps that it may decide.
+  repeated string approves = 6;
+  // The most agents of this place at one time in a run. Zero uses the server's default.
+  uint32 limit = 7;
+}
+
+// WorkflowRequirement is an action that a step cannot do without.
+message WorkflowRequirement {
+  // The name of a Studio tool or of a permission.
+  string action = 1;
+  // What the action is needed on, such as the name of an action of the repository. It may be empty.
+  string target = 2;
+}
+
+// WorkflowStep is one step that the server runs: it starts the agent of a place, waits for its
+// result, and starts the steps that follow. A lead is not needed for it.
+message WorkflowStep {
+  // The identifier of the step, unique among the phases, blocks and steps of the workflow.
+  string id = 1;
+  // The step's name.
+  string name = 2;
+  // The place whose agent does the step. Empty for a step that the owner decides.
+  string agent = 3;
+  // What the agent does in this step, at most 24 kibibytes.
+  string instructions = 4;
+  // The actions that the step cannot do without.
+  repeated WorkflowRequirement requires = 5;
+  // The steps whose accepted results this step needs. A step without any starts with the run.
+  repeated string after = 6;
+  // True for a step that accepts or refuses the results of the steps it follows. Its agent must be
+  // allowed to approve the step. A refusal starts those steps again.
+  bool decision = 7;
+  // The most attempts of the step. Zero means three.
+  uint32 max_attempts = 8;
 }
 
 // WorkflowPhase is one phase of a workflow.
@@ -907,20 +966,29 @@ message WorkflowPhase {
   // The blocks of the phase, in their order, at most 32. A phase without blocks is one block: the
   // phase's own steps, done by its lead. Stage 2, part 9, sprint D.
   repeated WorkflowBlock blocks = 7;
+  // The place whose agent does the steps of a phase without blocks, and moves work out of it.
+  string agent = 100;
+  // The actions that the phase cannot do without.
+  repeated WorkflowRequirement requires = 101;
 }
 
-// WorkflowBlock is one block of a phase: a part of the phase's work that an agent of one role does.
+// WorkflowBlock is one block of a phase: a part of the phase's work that the agent of one place does.
 // Stage 2, part 9, sprint D.
 message WorkflowBlock {
   // The block's identifier, at most 64 bytes, unique among the blocks of the workflow.
   string id = 1;
   // The block's name.
   string name = 2;
-  // The role of the agent that does the block. The role of a repository's own agent is not one.
-  AgentRole role = 3;
-  // The block's steps: the instructions that the agent of its role receives. The steps of a phase
-  // and of its blocks hold at most 24 kibibytes together.
+  // The place of the block's agent replaced its role on 2026-12-24.
+  reserved 3;
+  reserved "role";
+  // The block's steps: the instructions that its agent receives. The steps of a phase and of its
+  // blocks hold at most 24 kibibytes together.
   string steps = 4;
+  // The place whose agent does the block.
+  string agent = 100;
+  // The actions that the block cannot do without.
+  repeated WorkflowRequirement requires = 101;
 }
 
 // WorkflowMove is one move between phases.
@@ -1006,9 +1074,9 @@ enum WorkflowSource {
   WORKFLOW_SOURCE_UNSPECIFIED = 0;
   // The workflow that ships with LGTM Studio.
   WORKFLOW_SOURCE_SHIPPED = 1;
-  // The server's file for the whole server.
+  // A global definition of the server.
   WORKFLOW_SOURCE_SERVER = 2;
-  // The server's file for one repository.
+  // The approved version of the repository's file.
   WORKFLOW_SOURCE_REPOSITORY = 3;
 }
 

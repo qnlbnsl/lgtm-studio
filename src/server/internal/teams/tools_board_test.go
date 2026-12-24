@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -53,7 +54,7 @@ func boardToolsFixtureOn(t *testing.T, db *store.Store, workers *fakeWorkers) to
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
-    deleted boolean NOT NULL DEFAULT false, import_request_id text);
+    deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL)`); err != nil {
 			return err
@@ -67,11 +68,11 @@ INSERT INTO agents VALUES ($2, 'p1', $1, 'Project lead', 'lead', NULL, 'claude',
 	}); err != nil {
 		t.Fatalf("The stand-in tables could not be made: %v", err)
 	}
-	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 	part := teams.NewWithWorkers(boardWorkers{workers})
-	work := board.New(db, nil, workflow.NewService(db, workflow.New("", nil)))
+	work := board.New(db, nil, workflow.NewService(db))
 	part.SetBoard(work)
 	// The project enters 1 Define as the write that creates a project makes it enter (issue 1894).
 	// The owner agrees the end result, so that the project leaves 1 Define and its lead may plan.
@@ -182,11 +183,11 @@ func TestBoardTools(t *testing.T) {
 	}
 
 	// Each set of tools is refused to the other role, by kind.
-	refused(testLead, &linkv1.ClaimTaskRequest{}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER)
+	refused(testLead, &linkv1.ClaimTaskRequest{}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED)
 	refused(testLead, &linkv1.FinishTaskRequest{TaskId: added[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Done."},
-		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER)
-	refused(testWorker, &linkv1.PlanSprintRequest{Name: "Another", Goal: "Another goal."}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD)
-	refused(testWorker, &linkv1.AssignTaskRequest{TaskId: added[1].GetTaskId(), WorkerId: testWorker}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD)
+		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED)
+	refused(testWorker, &linkv1.PlanSprintRequest{Name: "Another", Goal: "Another goal."}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED)
+	refused(testWorker, &linkv1.AssignTaskRequest{TaskId: added[1].GetTaskId(), WorkerId: testWorker}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED)
 	// A rule of the Board: the worker holds a task, so it cannot claim another.
 	refused(testWorker, &linkv1.ClaimTaskRequest{TaskId: proto.String(added[1].GetTaskId())},
 		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER)
@@ -238,7 +239,7 @@ func TestSQLiteBoardPreviewRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := boardToolsFixtureOn(t, db, &fakeWorkers{})
-	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	planned, err := f.call(t, boardCall(testLead, "plan", &linkv1.PlanSprintRequest{Name: "Home", Goal: "- [screen:home] Capture the home page."}))

@@ -19,21 +19,21 @@ func (s *Service) SetMapConsent(read MapConsentFunc) {
 	s.mapConsent = read
 }
 
-// MapToolsAtStart decides whether a start of an agent of the role in the project offers map_find,
+// MapToolsAtStart decides whether a start of an agent in the project can offer map_find,
 // map_show and map_path (StartAgent.map_tools). It is the one decision for a new lead, an import
 // lead, a new worker and a resume.
 //
-// The tools are offered only when a call would be answered at the start: the role is a lead, a team
-// lead or a builder, the project meets the condition of MapToolRepository (a work project that is
+// The tools are offered only when a call would be answered at the start: the agent's profile has
+// them, which the caller checks, the project meets the condition of MapToolRepository (a work project that is
 // neither archived nor deleted and has a repository), and the owner shared that repository's map
-// with agents. The roles and the consent come from the specification of 2026-12-18; that the
+// with agents. The consent comes from the specification of 2026-12-18; that the
 // offer follows the consent is a choice of the parity work of 2026-12-19 (issue 2447).
 //
 // The offer holds for the session that the start opens. A change of the consent reaches an agent
 // at its next start or resume, and each call is checked again by MapToolRepository and by the
 // Architecture part, so a running session whose consent was taken back has its calls refused.
-func (s *Service) MapToolsAtStart(ctx context.Context, tx *store.Tx, projectID, role string) (bool, error) {
-	if s.mapConsent == nil || !mapToolRole(role) || projectID == "" {
+func (s *Service) MapToolsAtStart(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
+	if s.mapConsent == nil || projectID == "" {
 		return false, nil
 	}
 	var repositoryID string

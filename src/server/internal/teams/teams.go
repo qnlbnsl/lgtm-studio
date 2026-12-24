@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 //go:embed migrations/*.sql
@@ -52,6 +53,7 @@ type Part struct {
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.
 	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest, reported bool) (string, error)
 	workers           Workers
+	workflows         *workflow.Service
 }
 
 // New makes the Teams part over the Agents part.

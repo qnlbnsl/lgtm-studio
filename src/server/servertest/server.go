@@ -48,9 +48,6 @@ type Options struct {
 	ConfigurePostgres func(*pgxpool.Config)
 	// Limits sets the service time limits for each launch. A zero field uses the production value.
 	Limits app.Limits
-	// WorkflowsFolder names the folder of workflow files that replace the shipped build loop for
-	// the whole server (build-loop.json) or for one repository (repositories/<identifier>.json).
-	WorkflowsFolder string
 	// GitHubAPI is the base address of a stand-in of GitHub's API for the Connections service.
 	// Empty means GitHub.
 	GitHubAPI string
@@ -152,9 +149,6 @@ func Start(t testing.TB, options Options) *Server {
 	env["LGTM_WEB_PASSWORD"] = options.Password
 	env["LGTM_LISTEN_ADDR"] = listen
 	env["LGTM_PUBLIC_URL"] = "http://" + listen
-	if options.WorkflowsFolder != "" {
-		env["LGTM_WORKFLOWS_FOLDER"] = options.WorkflowsFolder
-	}
 	cfg, err := config.Load(func(name string) (string, bool) {
 		value, ok := env[name]
 		return value, ok

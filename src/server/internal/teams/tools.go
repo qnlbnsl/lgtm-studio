@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // lastAnswerLimit is the most bytes of a worker's last answer that read_worker returns.
@@ -42,9 +43,16 @@ var (
 // with another request gets already_exists. A rule that the agent broke is a refusal in the reply,
 // which is stored as the call's receipt like any other reply.
 func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	// The current assignment of the caller decides every call, before a stored reply is returned and
+	// before any tool reads its caller. The end of a step ends the authority for it, so the retry of
+	// that one call gets its stored reply below.
+	refused := workflow.Authorize(ctx, tx, req)
+	ends := req.GetReturnResult() != nil || req.GetDecideStep() != nil
+	if refused != nil && !ends {
+		return workflowReply(refused)
+	}
 	// The dedicated Architecture agent reaches the Architecture tools and no other tool, and no
-	// other agent reaches them (decision of 2026-12-15). The rule is checked here, before a stored
-	// reply is returned and before any other tool reads its caller.
+	// other agent reaches them (decision of 2026-12-15).
 	if refusal, err := p.architectureRule(ctx, tx, machineID, req); refusal != nil || err != nil {
 		return refusal, err
 	}
@@ -94,6 +102,9 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	case !errors.Is(err, pgx.ErrNoRows):
 		return nil, err
 	}
+	if refused != nil {
+		return workflowReply(refused)
+	}
 
 	reply, err := p.call(ctx, tx, machineID, req)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
@@ -109,7 +120,15 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	return reply, link.SaveToolReceipt(ctx, tx, req, hash, reply)
 }
 
-// call runs the tool. A *agents.WorkerRefusal becomes the reply's refusal.
+// workflowReply turns a refusal of the Workflow part into the reply of the call.
+func workflowReply(err error) (*linkv1.CallToolResponse, error) {
+	var refusal *workflow.Refusal
+	if !errors.As(err, &refusal) {
+		return nil, err
+	}
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: refusal.Kind, Sentence: refusal.Sentence}}}, nil
+}
+
 // closeImportReport refuses to end an import whose lesson is unresolved. The refusal also undoes the
 // end of the import, because both are in one savepoint.
 func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) error {
@@ -132,6 +151,8 @@ func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, machineID st
 	return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}
 }
 
+// call runs the tool. A *agents.WorkerRefusal becomes the reply's refusal. A start that finds no
+// place waits in the queue.
 func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	var reply *linkv1.CallToolResponse
 	err := tx.Savepoint(ctx, func(child *store.Tx) error {
@@ -139,6 +160,14 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 		reply, err = p.run(ctx, child, machineID, req)
 		return err
 	})
+	var full *agents.NoPlace
+	if errors.As(err, &full) {
+		return p.queueStart(ctx, tx, machineID, req, full)
+	}
+	var own *workflow.Refusal
+	if errors.As(err, &own) {
+		return workflowReply(err)
+	}
 	if modelpolicy.Refusal(err) {
 		sentence := err.Error()
 		if req.GetAssignTask() != nil && errors.Is(err, modelpolicy.ErrAssignment) {
@@ -231,7 +260,20 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "The Import lead is archived."}
 		}
 	}
-	switch req.GetTool().(type) {
+	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep:
+		if p.workflows == nil {
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The Workflow part is not installed."))
+		}
+		if _, err := agents.CheckToolAgent(ctx, tx, machineID, leadID); err != nil {
+			return nil, err
+		}
+		if result, ok := tool.(*linkv1.CallToolRequest_ReturnResult); ok {
+			reply, err := p.workflows.ReturnResult(ctx, tx, leadID, result.ReturnResult)
+			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReturnResult{ReturnResult: reply}}, err
+		}
+		reply, err := p.workflows.DecideOwnStep(ctx, tx, leadID, req.GetDecideStep())
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_DecideStep{DecideStep: reply}}, err
 	case *linkv1.CallToolRequest_StartImportPreview:
 		if preview := p.parts().importPreview; preview != nil {
 			return preview(ctx, tx, machineID, req)
@@ -289,8 +331,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	if personal, ok := req.GetTool().(*linkv1.CallToolRequest_RequestPersonalFile); ok {
 		return p.requestPersonalFile(ctx, tx, machineID, leadID, personal.RequestPersonalFile)
 	}
-	if set, ok := boardToolSet(req); ok {
-		return p.runBoard(ctx, tx, machineID, leadID, set, req)
+	if boardTool(req) {
+		return p.runBoard(ctx, tx, machineID, leadID, req)
 	}
 	if repositoryTool(req) {
 		return p.runRepository(ctx, tx, machineID, leadID, req)
@@ -298,8 +340,10 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	if testruns.IsTool(req) {
 		return p.runTests(ctx, tx, machineID, leadID, req)
 	}
-	if err := p.workers.CheckCaller(ctx, tx, machineID, leadID); err != nil {
-		return nil, err
+	if !fromQueue(ctx) {
+		if err := p.workers.CheckCaller(ctx, tx, machineID, leadID); err != nil {
+			return nil, err
+		}
 	}
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_RepairCheckout:
@@ -326,7 +370,13 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return readPromotedChat(ctx, tx, machineID, req)
 
 	case *linkv1.CallToolRequest_StartWorker:
-		request := tool.StartWorker
+		caller, request, err := p.placeStart(ctx, tx, leadID, tool.StartWorker)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.waitTurn(ctx, tx, caller, request); err != nil {
+			return nil, err
+		}
 		discoveryProject, err := prepareDiscovery(ctx, tx, leadID, request)
 		if err != nil {
 			return nil, err
@@ -406,9 +456,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			PreviousReviewer: previous,
 			DiscoveryPart:    request.GetDiscoveryPart(),
 			ReadOnlyBoundary: request.ReadOnlyBoundary, TaskID: request.GetTaskId(), WorkArea: request.GetWorkArea(), ComplexityReason: request.GetComplexityReason(), RequiredCapabilities: request.GetRequiredCapabilities(), PairedAssignmentID: request.GetPairedAssignmentId(), ReviewedSubjectID: request.GetReviewedSubjectId(), UserModelGrantID: request.GetUserModelGrantId(),
-			LeadID: leadID,
-			Role:   agentRole(request.GetRole()),
-			Task:   task, AssignmentLabel: titles.FromText(assignment), AssignmentSprintID: sprint,
+			LeadID: leadID, Agent: request.GetAgent(), Queued: fromQueue(ctx),
+			Role: agentRole(request.GetRole()),
+			Task: task, AssignmentLabel: titles.FromText(assignment), AssignmentSprintID: sprint,
 			Harness: request.GetHarness(),
 			// The fallbacks are passed as the lead ordered them. The Agents part checks the list.
 			FallbackHarnesses: request.GetFallbackHarnesses(),
@@ -481,6 +531,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		if work := p.work(); work != nil && !started.Continuing && started.StartID != "" {
 			if err := work.Opening(ctx, tx, leadID, started.ID, request.GetTaskId(), request.GetTask()); err != nil {
+				return nil, err
+			}
+		}
+		if caller != nil && !fromQueue(ctx) {
+			if err := p.workflows.StartedNow(ctx, tx, caller.RunID, startWork(request), started.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -664,22 +719,8 @@ func FailureSentence(reason string) string {
 
 // The tools of the Board, from stage 1, part 3.
 
-// toolSet is the set of tools that a tool of the Board belongs to.
-type toolSet int
-
-const (
-	// setLead holds the tools of a lead only.
-	setLead toolSet = iota + 1
-	// setWorker holds the tools of a worker only.
-	setWorker
-	// setEvery holds the tools that every agent with tools has.
-	setEvery
-)
-
 var (
 	errBoardMissing = errors.New("The Board part is not installed.")
-	errNotALead     = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD, Sentence: "Only a lead has this tool."}
-	errNotAWorker   = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER, Sentence: "Only a worker has this tool."}
 	errTeamPlans    = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
 		Sentence: "Only the project lead plans a sprint. A team lead leads the sprint that it was started for."}
 	errTeamSprint = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
@@ -896,28 +937,26 @@ func (p *Part) SetReviews(rounds *reviews.Reviews) {
 
 var errReviewsMissing = errors.New("The Reviews part is not installed.")
 
-// boardToolSet returns the set of a tool of the Board, or false for another tool.
-func boardToolSet(req *linkv1.CallToolRequest) (toolSet, bool) {
+// boardTool reports whether the call names a tool of the Board.
+func boardTool(req *linkv1.CallToolRequest) bool {
 	switch req.GetTool().(type) {
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
 		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
 		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
-		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
-		return setLead, true
-	case *linkv1.CallToolRequest_ClaimTask, *linkv1.CallToolRequest_FinishTask:
-		return setWorker, true
-	case *linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask,
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound,
+		*linkv1.CallToolRequest_ClaimTask, *linkv1.CallToolRequest_FinishTask,
+		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask,
 		*linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts:
-		return setEvery, true
+		return true
 	default:
-		return 0, false
+		return false
 	}
 }
 
-// runBoard answers a tool of the Board. The caller is a working lead or worker of the machine. A
-// tool of the other set is refused as "not a lead" or "not a worker". The Board checks every other
-// rule, and its refusal becomes the reply's refusal.
-func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID string, set toolSet, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+// runBoard answers a tool of the Board. The caller is a working agent of the machine, whose
+// assignment has the tool. The Board checks every other rule, and its refusal becomes the reply's
+// refusal.
+func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	work := p.work()
 	if work == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errBoardMissing)
@@ -925,13 +964,6 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 	role, err := agents.CheckBoardAgent(ctx, tx, machineID, req)
 	if err != nil {
 		return nil, err
-	}
-	lead := role == "lead" || role == roleTeamLead
-	switch {
-	case set == setLead && !lead:
-		return nil, errNotALead
-	case set == setWorker && lead:
-		return nil, errNotAWorker
 	}
 	if role == roleTeamLead {
 		if err := checkTeamScope(ctx, tx, callerID, req); err != nil {

@@ -521,12 +521,18 @@ var webProcedures = map[string]bool{
 	// The generated commit message, stage 2, part 9, sprint B.
 	lgtmv1connect.GitServiceGenerateCommitMessageProcedure: true,
 
-	lgtmv1connect.WorkflowServiceListWorkflowsProcedure:         true,
-	lgtmv1connect.WorkflowServiceGetWorkflowDefinitionProcedure: true,
-	lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:      true,
-	lgtmv1connect.WorkflowServiceSaveWorkflowProcedure:          true,
-	lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure:        true,
-	lgtmv1connect.WorkflowServiceSetWorkflowFolderProcedure:     true,
+	lgtmv1connect.WorkflowServiceListDefinitionsProcedure:           true,
+	lgtmv1connect.WorkflowServiceGetDefinitionProcedure:             true,
+	lgtmv1connect.WorkflowServiceCheckDefinitionProcedure:           true,
+	lgtmv1connect.WorkflowServiceSaveDefinitionProcedure:            true,
+	lgtmv1connect.WorkflowServiceDecideDefinitionProcedure:          true,
+	lgtmv1connect.WorkflowServiceReadRepositoryDefinitionsProcedure: true,
+	lgtmv1connect.WorkflowServiceListAgentActionsProcedure:          true,
+	lgtmv1connect.WorkflowServiceChooseWorkflowProcedure:            true,
+	lgtmv1connect.WorkflowServiceWatchWorkflowRunProcedure:          true,
+	lgtmv1connect.WorkflowServiceDecideStepProcedure:                true,
+	lgtmv1connect.WorkflowServiceRetryStepProcedure:                 true,
+	lgtmv1connect.WorkflowServiceCancelQueuedStartProcedure:         true,
 
 	// The terminals, stage 2, part 9, sprint C.
 	lgtmv1connect.TerminalServiceWatchTerminalsProcedure:      true,
@@ -1044,12 +1050,18 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewWorkflowServiceHandler(options.Workflows,
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
-			lgtmv1connect.WorkflowServiceListWorkflowsProcedure,
-			lgtmv1connect.WorkflowServiceGetWorkflowDefinitionProcedure,
-			lgtmv1connect.WorkflowServiceValidateWorkflowProcedure,
-			lgtmv1connect.WorkflowServiceSaveWorkflowProcedure,
-			lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure,
-			lgtmv1connect.WorkflowServiceSetWorkflowFolderProcedure)
+			lgtmv1connect.WorkflowServiceListDefinitionsProcedure,
+			lgtmv1connect.WorkflowServiceGetDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceCheckDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceSaveDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceDecideDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceReadRepositoryDefinitionsProcedure,
+			lgtmv1connect.WorkflowServiceListAgentActionsProcedure,
+			lgtmv1connect.WorkflowServiceChooseWorkflowProcedure,
+			lgtmv1connect.WorkflowServiceWatchWorkflowRunProcedure,
+			lgtmv1connect.WorkflowServiceDecideStepProcedure,
+			lgtmv1connect.WorkflowServiceRetryStepProcedure,
+			lgtmv1connect.WorkflowServiceCancelQueuedStartProcedure)
 	}
 	if options.Tests != nil {
 		_, handler := lgtmv1connect.NewTestServiceHandler(options.Tests,
@@ -1420,7 +1432,7 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.GitServiceGetGitStatusProcedure] != nil {
 			services = append(services, lgtmv1connect.GitServiceName)
 		}
-		if r.web[lgtmv1connect.WorkflowServiceListWorkflowsProcedure] != nil {
+		if r.web[lgtmv1connect.WorkflowServiceListDefinitionsProcedure] != nil {
 			services = append(services, lgtmv1connect.WorkflowServiceName)
 		}
 		if r.web[lgtmv1connect.TestServiceWatchTestRunsProcedure] != nil {
@@ -1506,7 +1518,7 @@ func webReadMaxBytes(procedure string) int {
 		return fileWriteReadMaxBytes
 	case lgtmv1connect.SignInServiceAddSignInProcedure, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure:
 		return signInSecretReadMaxBytes
-	case lgtmv1connect.WorkflowServiceSaveWorkflowProcedure, lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:
+	case lgtmv1connect.WorkflowServiceSaveDefinitionProcedure, lgtmv1connect.WorkflowServiceCheckDefinitionProcedure:
 		return workflowReadMaxBytes
 	case lgtmv1connect.TerminalServiceUploadTerminalImageProcedure:
 		return 11 << 20 // 8 MiB plus base64 and request framing.

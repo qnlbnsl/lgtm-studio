@@ -2,13 +2,15 @@ package board
 
 import (
 	"context"
+	"testing"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
-	"testing"
 )
 
 func TestTaskModelClassificationPersistsAndAdvances(t *testing.T) {
@@ -64,7 +66,7 @@ func TestReviewSubjectClassificationPersists(t *testing.T) {
 
 func TestWebsiteTaskKeepsBlockedAssignmentResolution(t *testing.T) {
 	t.Parallel()
-	f := newFixtureAt(t, workflow.Migrations(), Migrations(), modelpolicy.Migrations())
+	f := newFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations(), modelpolicy.Migrations())
 	sprint := f.plan(lead, "Model projection")
 	id := f.add(sprint.SprintId, &linkv1.TaskSpec{Title: "Build it", Brief: "Keep the original request.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM})[0].TaskId
 	requested := &v1.ModelResolution{Id: "resolution", AssignmentId: "assignment", TaskId: id, Selection: &v1.ModelSelection{ModelId: "approved-model"}}

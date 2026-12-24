@@ -9,6 +9,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -39,7 +40,7 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id t
 		t.Fatal(err)
 	}
 
-	if err := db.Migrate(t.Context(), workflow.Migrations(), migrationsBefore(t, Migrations(), "0011_")); err != nil {
+	if err := db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), migrationsBefore(t, Migrations(), "0011_")); err != nil {
 		t.Fatalf("The schema could not migrate to version 10: %v", err)
 	}
 	if err := exec("old tasks", `
@@ -52,7 +53,7 @@ VALUES ('t1', 'p1', 's1', 1, 'Unsized', 'Build it.', 1, '{}', '{}', '', 5, 0, 'q
 		t.Fatalf("The tasks of version 10 could not be stored: %v", err)
 	}
 
-	if err := db.Migrate(t.Context(), workflow.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 	var hasPoints bool

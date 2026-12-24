@@ -132,9 +132,6 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 
 	grant := webv1.LeadGrantKind(req.GetGrant())
 	if grant != webv1.LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED {
-		if role != "lead" && role != "team_lead" {
-			return nil, askInvalid("Only a lead asks for a grant of the project.")
-		}
 		state, err := projects.ReadLeadGrant(ctx, tx, projectID, grant)
 		if err != nil {
 			return nil, err

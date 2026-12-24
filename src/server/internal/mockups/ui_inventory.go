@@ -105,7 +105,7 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) [
 
 // The same import and selection checks apply before every drawing tool.
 func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.ImportExtras, error) {
-	if c.projectID == "" || (role != "lead" && role != "team_lead") {
+	if c.projectID == "" {
 		return nil, nil
 	}
 	var allowed bool

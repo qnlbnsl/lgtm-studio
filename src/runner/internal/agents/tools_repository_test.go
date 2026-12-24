@@ -22,7 +22,7 @@ var wantProjectTools = []string{"start_project", "list_projects", "read_project"
 	"merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal", "remove_plan_goal", "set_read_up"}
 
 func TestRepositoryChatPostSchema(t *testing.T) {
-	chat := startToolScope(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY})
+	chat := startToolScope(withTools(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}))
 	for _, d := range chat.definitions() {
 		if d["name"] != "post" {
 			continue
@@ -352,7 +352,7 @@ func TestRepositoryToolRelay(t *testing.T) {
 		r.workers.Wait()
 	}()
 	l := newLead(agent, start, "run-1")
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}.scope()
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()

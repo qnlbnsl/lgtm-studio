@@ -21,12 +21,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestReadImportExtras(t *testing.T) {
 	t.Parallel()
-	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations())
+	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations())
 	checkReadImportExtras(t, db)
 }
 
@@ -37,7 +39,7 @@ func TestReadImportExtrasSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkReadImportExtras(t, db)
@@ -162,7 +164,7 @@ func TestSQLiteFinishImportReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx, projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
+	if err = db.Migrate(ctx, projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	seedImportLead(t, db)
@@ -209,7 +211,7 @@ func TestFinishImportSettlesTheLesson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := base.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations(), settings.Migrations()); err != nil {
+	if err := base.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations(), settings.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	base.Close()

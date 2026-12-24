@@ -3,12 +3,13 @@ package mockups
 import (
 	"bytes"
 	"context"
-	"google.golang.org/protobuf/proto"
 	"image"
 	"image/color"
 	"image/png"
 	"math/rand/v2"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"

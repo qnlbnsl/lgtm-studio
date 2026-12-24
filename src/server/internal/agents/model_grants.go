@@ -1,14 +1,15 @@
 package agents
 
 import (
-	"connectrpc.com/connect"
 	"context"
 	"fmt"
+	"slices"
+
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
-	"slices"
 )
 
 func (s *Service) CreateModelProjectIntent(ctx context.Context, r *connect.Request[v1.CreateModelProjectIntentRequest]) (*connect.Response[v1.CreateModelProjectIntentResponse], error) {

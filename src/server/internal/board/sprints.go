@@ -33,9 +33,6 @@ func (b *Board) callerLead(ctx context.Context, tx *store.Tx, callerID string) (
 	if err != nil {
 		return Agent{}, project{}, err
 	}
-	if !caller.IsLead() {
-		return Agent{}, project{}, errNotLead
-	}
 	p, found, err := b.lockProject(ctx, tx, caller.ProjectID, true)
 	if err == nil && !found {
 		err = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The lead's project was not found.")
@@ -138,9 +135,6 @@ RETURNING number`,
 		first.GetId(), int32(first.GetLane()), rankStep, nonNil(req.GetDependsOnSprintIds()), req.GetPlan(),
 		emptyNil(req.PlanPath), sum, fixReason != nil, fixReason, statementNumbers(req.GetStatements())).Scan(&number)
 	if err != nil {
-		return nil, err
-	}
-	if err := b.keepRoleTexts(ctx, tx, id); err != nil {
 		return nil, err
 	}
 	if err := recordSprint(tx, p, id); err != nil {

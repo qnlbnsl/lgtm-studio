@@ -18,6 +18,12 @@ import (
 // has ended already. The removal of a repository stops the agents of the repository's own project
 // with it (issue 1537).
 func (s *Service) StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error {
+	// No waiting start follows the stop.
+	if s.Workflows != nil {
+		if err := s.Workflows.CancelWaiting(ctx, tx, projectID); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, `
 SELECT DISTINCT machine_id FROM agents WHERE project_id = $1 AND state NOT IN ('failed', 'stopped')`, projectID)
 	if err != nil {

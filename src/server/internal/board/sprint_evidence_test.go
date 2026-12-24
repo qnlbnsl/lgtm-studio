@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -173,7 +174,7 @@ INSERT INTO test_runs VALUES ('later','check','passed','{"unit":{}}','{"Logic":[
 // The old review and an otherwise identical new review have different rules.
 func TestLegacyReviewAndOwnerOverride(t *testing.T) {
 	t.Parallel()
-	f := newFixtureAt(t, workflow.Migrations(), migrationsBefore(t, Migrations(), "0017"), migrationsBefore(t, testruns.Migrations(), "0006"))
+	f := newFixtureAt(t, workflow.Migrations(), roles.Migrations(), migrationsBefore(t, Migrations(), "0017"), migrationsBefore(t, testruns.Migrations(), "0006"))
 	old := f.plan("lead-2", "Older review").GetSprintId()
 	current := f.plan("lead-2", "Current review").GetSprintId()
 	f.write("Create the merge tables needed for the test migration", func(ctx context.Context, tx *store.Tx) error {
@@ -190,7 +191,7 @@ VALUES ($1,'p2',$1,1,'Review','Check',3,'{}','{}','',1,'done',false,repeat('c',4
 		})
 	}
 	done(old)
-	if err := f.migrate(workflow.Migrations(), Migrations(), testruns.Migrations()); err != nil {
+	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations(), testruns.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	done(current)

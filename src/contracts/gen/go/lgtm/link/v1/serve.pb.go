@@ -2876,7 +2876,9 @@ func (x *CallCredit) GetChunks() uint32 {
 type ListFolder struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The folder relative to the checkout's root. Empty for the root.
-	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// A full hexadecimal object name, to list the folder at a commit. Absent for the working tree.
+	Commit        *string `protobuf:"bytes,100,opt,name=commit,proto3,oneof" json:"commit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2914,6 +2916,13 @@ func (*ListFolder) Descriptor() ([]byte, []int) {
 func (x *ListFolder) GetPath() string {
 	if x != nil {
 		return x.Path
+	}
+	return ""
+}
+
+func (x *ListFolder) GetCommit() string {
+	if x != nil && x.Commit != nil {
+		return *x.Commit
 	}
 	return ""
 }
@@ -8910,10 +8919,12 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
 	"CallCredit\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x16\n" +
-	"\x06chunks\x18\x02 \x01(\rR\x06chunks\" \n" +
+	"\x06chunks\x18\x02 \x01(\rR\x06chunks\"H\n" +
 	"\n" +
 	"ListFolder\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\"d\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
+	"\x06commit\x18d \x01(\tH\x00R\x06commit\x88\x01\x01B\t\n" +
+	"\a_commit\"d\n" +
 	"\x0fListFolderReply\x123\n" +
 	"\aentries\x18\x01 \x03(\v2\x19.lgtm.link.v1.FolderEntryR\aentries\x12\x1c\n" +
 	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\x8d\x01\n" +
@@ -9824,6 +9835,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*CallReply_Architecture)(nil),
 	}
 	file_lgtm_link_v1_serve_proto_msgTypes[8].OneofWrappers = []any{}
+	file_lgtm_link_v1_serve_proto_msgTypes[10].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[15].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[19].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[20].OneofWrappers = []any{}

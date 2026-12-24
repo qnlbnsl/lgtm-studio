@@ -591,6 +591,22 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "saveHandoff";
   } | {
     /**
+     * Returns the result of the caller's step. The caller's assignment names the step.
+     *
+     * @generated from field: lgtm.link.v1.ReturnResultRequest return_result = 100;
+     */
+    value: ReturnResultRequest;
+    case: "returnResult";
+  } | {
+    /**
+     * Accepts or refuses the results that the caller's step decides about.
+     *
+     * @generated from field: lgtm.link.v1.DecideStepRequest decide_step = 101;
+     */
+    value: DecideStepRequest;
+    case: "decideStep";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository.
      *
@@ -1116,6 +1132,18 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "saveHandoff";
   } | {
     /**
+     * @generated from field: lgtm.link.v1.ReturnResultResult return_result = 100;
+     */
+    value: ReturnResultResult;
+    case: "returnResult";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.DecideStepResult decide_step = 101;
+     */
+    value: DecideStepResult;
+    case: "decideStep";
+  } | {
+    /**
      * What the Architecture tool answered.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolResult architecture = 70;
@@ -1562,6 +1590,14 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: string team_name = 21;
    */
   teamName: string;
+
+  /**
+   * The place of the workflow whose agent is started. Empty selects the one place of the role that
+   * the caller may start.
+   *
+   * @generated from field: string agent = 100;
+   */
+  agent: string;
 };
 
 /**
@@ -1642,6 +1678,21 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: lgtm.v1.ModelResolution model_resolution = 9;
    */
   modelResolution?: ModelResolution | undefined;
+
+  /**
+   * The waiting start, when no place is free. worker_id is then empty, and the server starts the
+   * worker by itself when a place is free.
+   *
+   * @generated from field: string queued_start_id = 100;
+   */
+  queuedStartId: string;
+
+  /**
+   * Why the start waits.
+   *
+   * @generated from field: string queued_reason = 101;
+   */
+  queuedReason: string;
 };
 
 /**
@@ -7582,6 +7633,93 @@ export declare type SaveHandoffResult = Message<"lgtm.link.v1.SaveHandoffResult"
 export declare const SaveHandoffResultSchema: GenMessage<SaveHandoffResult>;
 
 /**
+ * ReturnResultRequest returns the result of the caller's step.
+ *
+ * @generated from message lgtm.link.v1.ReturnResultRequest
+ */
+export declare type ReturnResultRequest = Message<"lgtm.link.v1.ReturnResultRequest"> & {
+  /**
+   * The result, at most 20,480 bytes. The next step receives it.
+   *
+   * @generated from field: string result = 1;
+   */
+  result: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReturnResultRequest.
+ * Use `create(ReturnResultRequestSchema)` to create a new message.
+ */
+export declare const ReturnResultRequestSchema: GenMessage<ReturnResultRequest>;
+
+/**
+ * ReturnResultResult confirms the result.
+ *
+ * @generated from message lgtm.link.v1.ReturnResultResult
+ */
+export declare type ReturnResultResult = Message<"lgtm.link.v1.ReturnResultResult"> & {
+  /**
+   * The step that the result was accepted for.
+   *
+   * @generated from field: string step_id = 1;
+   */
+  stepId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReturnResultResult.
+ * Use `create(ReturnResultResultSchema)` to create a new message.
+ */
+export declare const ReturnResultResultSchema: GenMessage<ReturnResultResult>;
+
+/**
+ * DecideStepRequest decides about the results of the steps before the caller's step.
+ *
+ * @generated from message lgtm.link.v1.DecideStepRequest
+ */
+export declare type DecideStepRequest = Message<"lgtm.link.v1.DecideStepRequest"> & {
+  /**
+   * True to accept.
+   *
+   * @generated from field: bool approved = 1;
+   */
+  approved: boolean;
+
+  /**
+   * The reason, at most 4,096 bytes. Required for a refusal.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideStepRequest.
+ * Use `create(DecideStepRequestSchema)` to create a new message.
+ */
+export declare const DecideStepRequestSchema: GenMessage<DecideStepRequest>;
+
+/**
+ * DecideStepResult confirms the decision.
+ *
+ * @generated from message lgtm.link.v1.DecideStepResult
+ */
+export declare type DecideStepResult = Message<"lgtm.link.v1.DecideStepResult"> & {
+  /**
+   * The step that was decided.
+   *
+   * @generated from field: string step_id = 1;
+   */
+  stepId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideStepResult.
+ * Use `create(DecideStepResultSchema)` to create a new message.
+ */
+export declare const DecideStepResultSchema: GenMessage<DecideStepResult>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -8220,6 +8358,21 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
    */
   REQUEST_FOR_OWNER = 55,
+
+  /**
+   * The caller's assignment does not allow the call: its profile, its place in the workflow, or its
+   * run does not give the tool, the permission or the target.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NOT_ASSIGNED = 100;
+   */
+  NOT_ASSIGNED = 100,
+
+  /**
+   * The caller's step is not at the attempt that the caller was given.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_STEP_NOT_CURRENT = 101;
+   */
+  STEP_NOT_CURRENT = 101,
 }
 
 /**

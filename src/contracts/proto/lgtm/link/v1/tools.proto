@@ -195,6 +195,10 @@ message CallToolRequest {
     FinishImportRequest finish_import = 80;
     // Save the handoff that the owner requested before the computer stops.
     SaveHandoffRequest save_handoff = 81;
+    // Returns the result of the caller's step. The caller's assignment names the step.
+    ReturnResultRequest return_result = 100;
+    // Accepts or refuses the results that the caller's step decides about.
+    DecideStepRequest decide_step = 101;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
@@ -335,6 +339,8 @@ message CallToolResponse {
     FinishImportResult finish_import = 80;
     // The handoff was saved.
     SaveHandoffResult save_handoff = 81;
+    ReturnResultResult return_result = 100;
+    DecideStepResult decide_step = 101;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -466,6 +472,9 @@ message StartWorkerRequest {
   string discovery_part = 20;
   // Short name of the team when starting a team lead. A replacement inherits the existing name.
   string team_name = 21;
+  // The place of the workflow whose agent is started. Empty selects the one place of the role that
+  // the caller may start.
+  string agent = 100;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -492,6 +501,11 @@ message StartWorkerResult {
   bool same_vendor = 8;
   // The durable resolution committed with the assignment or start.
   lgtm.v1.ModelResolution model_resolution = 9;
+  // The waiting start, when no place is free. worker_id is then empty, and the server starts the
+  // worker by itself when a place is free.
+  string queued_start_id = 100;
+  // Why the start waits.
+  string queued_reason = 101;
 }
 
 // MessageWorkerRequest is retained for old receipts. New calls must use PostRequest.
@@ -864,6 +878,11 @@ enum ToolRefusalKind {
   // personal file, an allow that the lead's own level would not do without asking, or an allow
   // that a denying rule of the project matches. Issue 1904.
   TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
+  // The caller's assignment does not allow the call: its profile, its place in the workflow, or its
+  // run does not give the tool, the permission or the target.
+  TOOL_REFUSAL_KIND_NOT_ASSIGNED = 100;
+  // The caller's step is not at the attempt that the caller was given.
+  TOOL_REFUSAL_KIND_STEP_NOT_CURRENT = 101;
 }
 
 // PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
@@ -2719,3 +2738,29 @@ message SaveHandoffRequest {
 
 // SaveHandoffResult acknowledges the saved handoff.
 message SaveHandoffResult {}
+
+// ReturnResultRequest returns the result of the caller's step.
+message ReturnResultRequest {
+  // The result, at most 20,480 bytes. The next step receives it.
+  string result = 1;
+}
+
+// ReturnResultResult confirms the result.
+message ReturnResultResult {
+  // The step that the result was accepted for.
+  string step_id = 1;
+}
+
+// DecideStepRequest decides about the results of the steps before the caller's step.
+message DecideStepRequest {
+  // True to accept.
+  bool approved = 1;
+  // The reason, at most 4,096 bytes. Required for a refusal.
+  string reason = 2;
+}
+
+// DecideStepResult confirms the decision.
+message DecideStepResult {
+  // The step that was decided.
+  string step_id = 1;
+}

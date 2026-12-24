@@ -612,6 +612,11 @@ message Project {
   bool import_scope_ready = 28;
   // Only import projects have a status. Studio derives it from verified work.
   ImportStatus import_status = 29;
+  // True for a project that has no repository. Its agents work in a private folder that the machine
+  // keeps for the project, and repository_id names no repository that a list shows.
+  bool without_repository = 100;
+  // The identifier of the workflow of the project's newest run.
+  string workflow_id = 101;
 }
 
 // The lifecycle of an import project.
@@ -821,6 +826,12 @@ message CreateProjectRequest {
   // The owner selected an offline source and accepted stopping it on reconnect.
   string recover_disconnected_start_id = 18;
   reserved 19;
+  // The workflow of the project. Empty uses the repository's choice, and then the shipped build
+  // loop. A project without a repository must name one.
+  string workflow_id = 100;
+  // True for a project without a repository. repository_id, merge_target and plan_goal_id are then
+  // absent.
+  bool without_repository = 101;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

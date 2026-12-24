@@ -33,7 +33,8 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	// The Import lead reads Extras and ends the session with a report.
 	// Revision 6 adds inventory, capture, checks, review and flows.
 	// Any agent saves the handoff that a clean exit requested.
-	const wantTools = 62
+	// An agent returns the result of its step, and another one accepts or refuses it.
+	const wantTools = 64
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

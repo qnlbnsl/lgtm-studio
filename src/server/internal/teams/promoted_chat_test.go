@@ -13,11 +13,13 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestReadPromotedChat(t *testing.T) {
 	t.Parallel()
-	db := migrated.NewStore(t, "teams_promoted_chat", projects.Migrations(), agents.Migrations(), teams.Migrations())
+	db := migrated.NewStore(t, "teams_promoted_chat", projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations())
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	exec := func(sql string) {
 		t.Helper()
@@ -90,7 +92,7 @@ VALUES ('team', 1, 1, now(), 1, 'user', 'Review');`)
 
 	// Use the same call identifier to prove that no cached result bypasses a fresh check.
 	req.AgentId, req.StartId = "team", "team-start"
-	if call(nil).GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD {
+	if call(nil).GetRefusal() == nil {
 		t.Fatal("The team lead could read the project lead's conversation.")
 	}
 	req.AgentId, req.StartId = "lead", "start"

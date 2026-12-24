@@ -1912,7 +1912,12 @@ type Project struct {
 	// The lead has settled discovery and every scope choice, including any deliberate omissions.
 	ImportScopeReady bool `protobuf:"varint,28,opt,name=import_scope_ready,json=importScopeReady,proto3" json:"import_scope_ready,omitempty"`
 	// Only import projects have a status. Studio derives it from verified work.
-	ImportStatus  ImportStatus `protobuf:"varint,29,opt,name=import_status,json=importStatus,proto3,enum=lgtm.v1.ImportStatus" json:"import_status,omitempty"`
+	ImportStatus ImportStatus `protobuf:"varint,29,opt,name=import_status,json=importStatus,proto3,enum=lgtm.v1.ImportStatus" json:"import_status,omitempty"`
+	// True for a project that has no repository. Its agents work in a private folder that the machine
+	// keeps for the project, and repository_id names no repository that a list shows.
+	WithoutRepository bool `protobuf:"varint,100,opt,name=without_repository,json=withoutRepository,proto3" json:"without_repository,omitempty"`
+	// The identifier of the workflow of the project's newest run.
+	WorkflowId    string `protobuf:"bytes,101,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2141,6 +2146,20 @@ func (x *Project) GetImportStatus() ImportStatus {
 		return x.ImportStatus
 	}
 	return ImportStatus_IMPORT_STATUS_UNSPECIFIED
+}
+
+func (x *Project) GetWithoutRepository() bool {
+	if x != nil {
+		return x.WithoutRepository
+	}
+	return false
+}
+
+func (x *Project) GetWorkflowId() string {
+	if x != nil {
+		return x.WorkflowId
+	}
+	return ""
 }
 
 // ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
@@ -2574,8 +2593,14 @@ type CreateProjectRequest struct {
 	RecoverBackupId string `protobuf:"bytes,17,opt,name=recover_backup_id,json=recoverBackupId,proto3" json:"recover_backup_id,omitempty"`
 	// The owner selected an offline source and accepted stopping it on reconnect.
 	RecoverDisconnectedStartId string `protobuf:"bytes,18,opt,name=recover_disconnected_start_id,json=recoverDisconnectedStartId,proto3" json:"recover_disconnected_start_id,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// The workflow of the project. Empty uses the repository's choice, and then the shipped build
+	// loop. A project without a repository must name one.
+	WorkflowId string `protobuf:"bytes,100,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`
+	// True for a project without a repository. repository_id, merge_target and plan_goal_id are then
+	// absent.
+	WithoutRepository bool `protobuf:"varint,101,opt,name=without_repository,json=withoutRepository,proto3" json:"without_repository,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -2732,6 +2757,20 @@ func (x *CreateProjectRequest) GetRecoverDisconnectedStartId() string {
 		return x.RecoverDisconnectedStartId
 	}
 	return ""
+}
+
+func (x *CreateProjectRequest) GetWorkflowId() string {
+	if x != nil {
+		return x.WorkflowId
+	}
+	return ""
+}
+
+func (x *CreateProjectRequest) GetWithoutRepository() bool {
+	if x != nil {
+		return x.WithoutRepository
+	}
+	return false
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -5505,7 +5544,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xad\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xfd\n" +
 	"\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
@@ -5537,7 +5576,10 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x18import_github_repository\x18\x1a \x01(\tR\x16importGithubRepository\x12A\n" +
 	"\x0eimport_choices\x18\x1b \x03(\v2\x1a.lgtm.v1.ImportScopeChoiceR\rimportChoices\x12,\n" +
 	"\x12import_scope_ready\x18\x1c \x01(\bR\x10importScopeReady\x12:\n" +
-	"\rimport_status\x18\x1d \x01(\x0e2\x15.lgtm.v1.ImportStatusR\fimportStatusB\t\n" +
+	"\rimport_status\x18\x1d \x01(\x0e2\x15.lgtm.v1.ImportStatusR\fimportStatus\x12-\n" +
+	"\x12without_repository\x18d \x01(\bR\x11withoutRepository\x12\x1f\n" +
+	"\vworkflow_id\x18e \x01(\tR\n" +
+	"workflowIdB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +
@@ -5593,7 +5635,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
 	"repository\x121\n" +
-	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xb8\a\n" +
+	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\x88\b\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -5615,7 +5657,10 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x15owner_harness_default\x18\x0f \x01(\bR\x13ownerHarnessDefault\x12-\n" +
 	"\x10recover_agent_id\x18\x10 \x01(\tH\aR\x0erecoverAgentId\x88\x01\x01\x12*\n" +
 	"\x11recover_backup_id\x18\x11 \x01(\tR\x0frecoverBackupId\x12A\n" +
-	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartIdB\v\n" +
+	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartId\x12\x1f\n" +
+	"\vworkflow_id\x18d \x01(\tR\n" +
+	"workflowId\x12-\n" +
+	"\x12without_repository\x18e \x01(\bR\x11withoutRepositoryB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +

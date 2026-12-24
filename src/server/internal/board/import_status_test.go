@@ -16,7 +16,7 @@ func TestImportStatusSQLite(t *testing.T) {
 	f.write("end and resume", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
  ALTER TABLE projects ADD COLUMN import_session blob;
- ALTER TABLE projects ADD COLUMN kind text DEFAULT 'import';
+ UPDATE projects SET kind = 'import';
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';

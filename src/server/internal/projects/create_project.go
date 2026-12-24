@@ -76,9 +76,9 @@ type AgentLifecycle interface {
 	// OfferedLevels returns the permission levels that the harness offers on the machine, from its
 	// latest description, or nil when no description is known (issue 272).
 	OfferedLevels(ctx context.Context, tx *store.Tx, machineID, harness string) (selection.Levels, error)
-	// MapToolsAtStart decides whether a start of an agent of the role in the project offers the map
-	// tools: only when the project and the owner's consent allow a call (issue 2447).
-	MapToolsAtStart(ctx context.Context, tx *store.Tx, projectID, role string) (bool, error)
+	// MapToolsAtStart decides whether a start of an agent in the project can offer the map tools:
+	// only when the project and the owner's consent allow a call (issue 2447).
+	MapToolsAtStart(ctx context.Context, tx *store.Tx, projectID string) (bool, error)
 }
 
 // ErrLeadChoiceUnavailable reports that the requested harness choice is unavailable.
@@ -99,10 +99,12 @@ func (s *Service) SetAgentLifecycle(lifecycle AgentLifecycle) {
 // ProjectStages is the Board's part of a new project. Both calls run in the write that creates the
 // project, which holds the lock of the project's machine.
 type ProjectStages interface {
-	// EnterFirstPhase puts the project into the first project phase of its workflow, after the
-	// project's row and before its lead, and returns the message with that phase's steps and the phase's
-	// name. It is nil when the workflow has no phase of the project.
-	EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (*webv1.PhaseSteps, error)
+	// BeginProject starts the run of the project's workflow, gives the lead the workflow's first
+	// place, and puts the project into its first phase or step. It runs after the project's row and
+	// before its lead. It returns the message with the instructions of that phase or step and its
+	// name, or nil when the workflow has none for the lead. An empty workflow uses the repository's
+	// choice.
+	BeginProject(ctx context.Context, tx *store.Tx, projectID, leadID, workflowID string) (*webv1.PhaseSteps, error)
 	// FirstStartQueued records the change of the project's stage and the phase of the start's
 	// opening turn, after the lead's start passed every step that can refuse it.
 	FirstStartQueued(ctx context.Context, tx *store.Tx, projectID, agentID, startID string, turn int64) error
@@ -177,7 +179,10 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 	if err != nil {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
-	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+	var refusal *connect.Error
+	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) (_ []byte, err error) {
+		// The store removes the details of a foreign error, so the refusal of the workflow is kept.
+		defer func() { refusal = workflow.Public(err) }()
 		// A request that names no level gives the lead the settings' lead level.
 		level := permission
 		if msg.PermissionLevel == nil {
@@ -188,6 +193,9 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		}
 		return s.startProject(ctx, tx, msg, level)
 	})
+	if refusal != nil {
+		return nil, refusal
+	}
 	if err != nil {
 		return nil, createProjectError(err)
 	}
@@ -273,6 +281,9 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 	if msg.RunMode != nil {
 		// A sign-in identifier never holds an equals sign, so the run mode never reads as one.
 		fields = append(fields, "run_mode="+strconv.FormatInt(int64(msg.GetRunMode()), 10))
+	}
+	if msg.WorkflowId != "" || msg.WithoutRepository {
+		fields = append(fields, "workflow="+strconv.FormatBool(msg.WithoutRepository)+msg.WorkflowId)
 	}
 	var fingerprint []byte
 	for _, field := range fields {
@@ -605,7 +616,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	var leadSteps *webv1.PhaseSteps
 	if s.stages != nil {
-		steps, err := s.stages.EnterFirstPhase(ctx, tx, id)
+		steps, err := s.stages.BeginProject(ctx, tx, id, leadID, msg.GetWorkflowId())
 		if err != nil {
 			return nil, err
 		}
@@ -683,7 +694,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	// A lead, also an import lead, reads the saved Architecture map with the owner's consent. The
 	// repository agent does not, because its project is of the kind repository (issue 2447).
-	if start.MapTools, err = s.agents.MapToolsAtStart(ctx, tx, id, "lead"); err != nil {
+	if start.MapTools, err = s.agents.MapToolsAtStart(ctx, tx, id); err != nil {
 		return nil, err
 	}
 	if msg.RecoverAgentId != nil {
@@ -736,6 +747,13 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	var instructions roles.Instructions
 	var plan roles.StartPlan
+	// The lead gets the prompt and the tools of its place in the workflow.
+	var pinned string
+	if s.stages != nil {
+		if pinned, err = workflow.Equip(ctx, tx, start, ""); err != nil {
+			return nil, err
+		}
+	}
 	if s.roles != nil {
 		// The repository agent is stored as a lead, and its instructions are those of its own role.
 		role := lead.Role
@@ -745,7 +763,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		// With the part of agent files, the lead's instructions carry the owner's text of its role
 		// and the guardrail text of its project, and its start the hash of its agent files. Stage 2,
 		// part 10.
-		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, lead.Harness, start, ""); err != nil {
+		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, lead.Harness, start, pinned); err != nil {
 			return nil, err
 		}
 	}

@@ -25,6 +25,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -184,7 +186,8 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "ui.sqlite"))
 	must(err)
 	defer db.Close()
-	must(db.Migrate(ctx, machines.Migrations(), projects.Migrations(), mockups.Migrations()))
+	must(db.Migrate(ctx, machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations()))
+	workflowtest.RoleTexts(t, db)
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		must(db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }))
@@ -249,6 +252,8 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 		}
 		return reply.Msg
 	}
+	workflowtest.Caller(t, db, uiLead)
+	workflowtest.Caller(t, db, uiTeam)
 	inventory := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: &pb.RecordUiInventoryRequest{Cell: "web", Components: []*pb.UiComponent{{Name: "Button", SourcePath: "web/button.ts", States: []string{"Default"}}}}}}
 	inventory.GetRecordUiInventory().Components[0].Name = "Missing"
 	if reply := call(uiLead, 112, inventory); reply.GetRefusal() == nil {

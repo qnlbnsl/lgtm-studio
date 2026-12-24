@@ -51,6 +51,43 @@ FROM project_stages WHERE project_id = $1`, projectID).
 	return s, err == nil, err
 }
 
+// BeginProject starts the run of a new project's workflow, gives the project's lead the workflow's
+// first place, and puts the project into its first phase or step. It returns the message with the
+// instructions of that phase or step.
+func (b *Board) BeginProject(ctx context.Context, tx *store.Tx, projectID, leadID, workflowID string) (*webv1.PhaseSteps, error) {
+	if err := b.workflows.OpenRun(ctx, tx, projectID, workflowID); err != nil {
+		return nil, err
+	}
+	_, step, err := b.workflows.AssignFirst(ctx, tx, projectID, leadID)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := b.EnterFirstPhase(ctx, tx, projectID)
+	if err != nil || steps != nil {
+		return steps, err
+	}
+	return step, nil
+}
+
+// restartStage puts a project whose owner chose another workflow into that workflow's first phase.
+// An unfinished sprint keeps the workflow that planned it, so the choice waits for its end.
+func (b *Board) restartStage(ctx context.Context, tx *store.Tx, projectID string) error {
+	var unfinished bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM sprints WHERE project_id = $1 AND lane <> $2)", projectID, int32(webv1.SprintLane_SPRINT_LANE_DONE)).Scan(&unfinished); err != nil {
+		return err
+	}
+	if unfinished {
+		return publicError(codeFailedPrecondition, "The project has an unfinished sprint. Finish it before you choose another workflow.")
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM project_stages WHERE project_id = $1", projectID); err != nil {
+		return err
+	}
+	if _, err := b.EnterFirstPhase(ctx, tx, projectID); err != nil {
+		return err
+	}
+	return recordStage(tx, projectID)
+}
+
 // EnterFirstPhase puts a new project into the first project phase of its effective workflow and
 // keeps a copy of that workflow. It returns the message with the steps of that phase, which a move
 // into a phase sends too, so that the project's lead hears it after its goal in its first turn, with
@@ -157,7 +194,7 @@ SELECT s.phase_id, s.workflow_sha256, p.id, p.import_request_id IS NOT NULL, p.g
 FROM projects p JOIN project_stages s ON s.project_id = p.id
 WHERE p.lead_agent_id = $1`, agentID).Scan(&stage.PhaseID, &stage.Workflow, &stage.ProjectID, &importing, &goal)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return workflow.OpeningStep(ctx, tx, agentID)
 	}
 	if err != nil {
 		return nil, err

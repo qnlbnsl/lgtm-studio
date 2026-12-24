@@ -9,7 +9,7 @@ import (
 var wantUIImportTools = []string{"record_ui_inventory", "capture_ui_page", "check_ui_item", "decide_ui_region", "add_ui_flow"}
 
 func TestUIImportToolScope(t *testing.T) {
-	for _, s := range []toolScope{{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, teamLead: true, importLead: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, importWorker: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}} {
+	for _, s := range []testScope{{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, teamLead: true, importLead: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, importWorker: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}} {
 		for _, name := range wantUIImportTools {
 			if slices.Contains(s.names(), name) != s.importLead {
 				t.Error(name, s)

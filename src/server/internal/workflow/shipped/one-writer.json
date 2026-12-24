@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "one-writer",
+  "name": "One writer",
+  "agent_limit": 1,
+  "agents": [
+    {
+      "id": "writer",
+      "profile": "writer"
+    }
+  ],
+  "steps": [
+    {
+      "id": "write",
+      "name": "Write",
+      "agent": "writer",
+      "instructions": "Do what the goal of the project asks for, in the folder of the project. Return a short summary of the result and the names of the files that hold it.",
+      "requires": [
+        {
+          "action": "repository.write"
+        },
+        {
+          "action": "return_result"
+        }
+      ]
+    }
+  ]
+}

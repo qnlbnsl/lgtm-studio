@@ -99,24 +99,24 @@ type repositoryAgent struct {
 	permission                  webv1.PermissionLevel
 }
 
-// The canonical repository agent and its chats share the repository's tools.
-// The caller must be working on the machine in the repository's own project.
+// The caller's assignment has the tools of the repository's projects. The caller must be working on
+// the machine, and the tools act on the repository of its project.
 func checkRepositoryAgent(ctx context.Context, tx *store.Tx, machineID, agentID string) (repositoryAgent, error) {
-	var role, state, kind string
+	var role, state string
 	var archived bool
 	caller := repositoryAgent{id: agentID}
 	err := tx.QueryRow(ctx, `
-SELECT a.role, a.state, p.repository_id, coalesce(p.kind, ''), p.archived, p.id
+SELECT a.role, a.state, p.repository_id, p.archived, p.id
 FROM agents a JOIN projects p ON p.id = a.project_id
 WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).
-		Scan(&role, &state, &caller.repositoryID, &kind, &archived, &caller.projectID)
+		Scan(&role, &state, &caller.repositoryID, &archived, &caller.projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return repositoryAgent{}, errNotARepositoryAgent
 	}
 	if err != nil {
 		return repositoryAgent{}, err
 	}
-	if (role != "lead" && role != "repository_chat") || kind != "repository" || archived {
+	if archived {
 		return repositoryAgent{}, errNotARepositoryAgent
 	}
 	if role == "repository_chat" {

@@ -30,6 +30,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 const (
@@ -112,23 +114,23 @@ type createProjectAgentsDouble struct {
 	mu    sync.Mutex
 	steps map[string]*webv1.PhaseSteps
 	// noMapTools is the answer of the Agents part's decision on the map tools, turned around so
-	// that the zero value offers them. mapAsks are the projects and roles that it was asked for.
+	// that the zero value offers them. mapAsks are the projects that it was asked for.
 	noMapTools bool
 	mapAsks    []string
 }
 
-func (d *createProjectAgentsDouble) MapToolsAtStart(_ context.Context, _ *store.Tx, projectID, role string) (bool, error) {
+func (d *createProjectAgentsDouble) MapToolsAtStart(_ context.Context, _ *store.Tx, projectID string) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.mapAsks = append(d.mapAsks, projectID+" "+role)
+	d.mapAsks = append(d.mapAsks, projectID)
 	return !d.noMapTools, nil
 }
 
-// askedForMapTools reports whether the decision on the map tools was asked for the project and role.
-func (d *createProjectAgentsDouble) askedForMapTools(projectID, role string) bool {
+// askedForMapTools reports whether the decision on the map tools was asked for the project.
+func (d *createProjectAgentsDouble) askedForMapTools(projectID string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return slices.Contains(d.mapAsks, projectID+" "+role)
+	return slices.Contains(d.mapAsks, projectID)
 }
 
 func (d *createProjectAgentsDouble) OfferedLevels(_ context.Context, _ *store.Tx, _, harness string) (selection.Levels, error) {
@@ -428,7 +430,7 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
 		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")
 	}
-	if !f.agents.askedForMapTools(projectID, "lead") {
+	if !f.agents.askedForMapTools(projectID) {
 		t.Error("The start of the lead did not ask the Agents part whether the new project's lead gets the map tools.")
 	}
 	if !proto.Equal(f.readCreateReceipt(t, key), reply) {
@@ -1204,12 +1206,13 @@ INSERT INTO permission_settings (id, lead_level, worker_level, rules_answer) VAL
 // into the first phase runs before the lead is stored, and that the queued start is reported after
 // the lead's start is bound, and it records the order of both calls.
 type createStagesDouble struct {
-	t     *testing.T
-	steps string
-	calls []string
+	t         *testing.T
+	workflows *workflow.Service
+	steps     string
+	calls     []string
 }
 
-func (d *createStagesDouble) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (*webv1.PhaseSteps, error) {
+func (d *createStagesDouble) BeginProject(ctx context.Context, tx *store.Tx, projectID, leadID, _ string) (*webv1.PhaseSteps, error) {
 	var leads int
 	if err := tx.QueryRow(ctx, `
 SELECT count(*) FROM project_test_leads l JOIN projects p ON p.lead_agent_id = l.id WHERE p.id = $1`, projectID).Scan(&leads); err != nil {
@@ -1217,6 +1220,12 @@ SELECT count(*) FROM project_test_leads l JOIN projects p ON p.lead_agent_id = l
 	}
 	if leads != 0 {
 		d.t.Errorf("The Board's entry ran after the lead of %s was stored.", projectID)
+	}
+	if err := d.workflows.OpenRun(ctx, tx, projectID, ""); err != nil {
+		return nil, err
+	}
+	if _, _, err := d.workflows.AssignFirst(ctx, tx, projectID, leadID); err != nil {
+		return nil, err
 	}
 	d.calls = append(d.calls, "enter")
 	if d.steps == "" {
@@ -1247,7 +1256,14 @@ func firstPhaseFixture(t *testing.T, steps string) (*createProjectFixture, *proj
 	repo := seedSprintFiveRepository(t, f.observer)
 	f.addFolder(t, f.machine, repo, "/work/first-phase", nil)
 	s := f.projectService(t, f.db, f.commands)
-	stages := &createStagesDouble{t: t, steps: steps}
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
+		projects.Migrations(), requests.Migrations(), workflow.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	workflowtest.RoleTexts(t, f.db)
+	workflowtest.Exec(t, f.db, `CREATE TABLE sprints (id text PRIMARY KEY, phase_id text);
+CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text)`)
+	stages := &createStagesDouble{t: t, workflows: workflow.NewService(f.db), steps: steps}
 	s.SetProjectStages(stages)
 	return f, s, repo, stages
 }

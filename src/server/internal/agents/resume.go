@@ -1186,12 +1186,13 @@ func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, a
 	}
 	if part != "" {
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
-		start.MapTools = false
 	}
-	sprint := roles.SprintStart{AgentID: agentID}
-	// A project lead moves on to the next unfinished sprint. A worker keeps the sprint of its start.
-	if s.SprintRoleText != nil && role != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
-		if sprint.SprintID, err = roles.SprintOf(ctx, tx, agentID); err != nil {
+	// The sprint of the agent's task or assignment decides which phase its start is checked for.
+	var sprint string
+	if s.Workflows != nil {
+		if err := tx.QueryRow(ctx, `
+SELECT coalesce((SELECT t.sprint_id FROM tasks t WHERE t.holder_agent_id = a.id AND t.state = 'claimed' ORDER BY t.id LIMIT 1), a.assignment_sprint_id, '')
+FROM agents a WHERE a.id = $1`, agentID).Scan(&sprint); err != nil {
 			return roles.Instructions{}, nil, err
 		}
 	}

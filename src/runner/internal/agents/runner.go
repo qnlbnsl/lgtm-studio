@@ -837,6 +837,8 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	}
 	switch {
 	case !l.held:
+	case unknownTool(request) != "":
+		l.preparationRefusal = "The client on this machine does not have the tool " + unknownTool(request) + ". Update the client."
 	case interactiveRefused(request):
 		// An interactive start of an unproven harness or platform fails with "other" (link
 		// StartAgent.run_mode).

@@ -57,7 +57,7 @@ func TestMapToolsAreListedOnlyForStartsThatHaveThem(t *testing.T) {
 		}
 	}
 	// The map tools take the arguments of the lookups of the same kind, with their own description.
-	scope := startToolScope(&linkv1.StartAgent{ToolSet: worker, MapTools: true})
+	scope := startToolScope(withTools(&linkv1.StartAgent{ToolSet: worker, MapTools: true}))
 	for _, definition := range scope.definitions() {
 		name, _ := definition["name"].(string)
 		if !slices.Contains(mapToolNames, name) {
@@ -135,7 +135,7 @@ func TestMapToolsRelayOnlyLookupsOverTheSocket(t *testing.T) {
 	})
 	builder := func(agent, start string, mapTools bool) *mcpHarness {
 		l := newLead(agent, start, run)
-		l.toolScope = startToolScope(&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, MapTools: mapTools})
+		l.toolScope = startToolScope(withTools(&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, MapTools: mapTools}))
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()

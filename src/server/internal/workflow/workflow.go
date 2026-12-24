@@ -1,29 +1,26 @@
-// Package workflow holds the Workflow part: the build loop that ships with the server, the checks
-// of a valid workflow file, the order of overrides, the copy of a workflow that a sprint keeps,
-// and GetWorkflow.
+// Package workflow holds the agent profiles and the workflows as data, the runs of workflows, and
+// what each agent may do in its run.
 //
-// A workflow is a file of JSON that uses the names of the contract's Workflow message. The server
-// ships one workflow, the build loop, in build-loop.json. The server's settings may name a folder
-// of workflow files. A file build-loop.json in that folder replaces the shipped workflow for the
-// whole server, and a file repositories/<repository identifier>.json replaces it for the projects
-// of one repository. The first valid file in the order repository, server, shipped is a project's
-// effective workflow.
+// A definition is an agent profile or a workflow. Some ship with the server, some are global and kept
+// by the server, and some are files of a repository. Every version is kept. A run keeps the versions
+// that it started with. The authority of an agent is its current assignment: the profile that its run
+// keeps, and the place of the workflow that it has. A role grants nothing.
 package workflow
 
 import (
 	"bytes"
 	"crypto/sha256"
-	_ "embed"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
@@ -42,6 +39,10 @@ const (
 	// MaxBlocks is the largest number of blocks of one phase.
 	MaxBlocks = 32
 
+	// MaxAgents is the largest number of places of a workflow, and MaxServerSteps of its steps.
+	MaxAgents      = 32
+	MaxServerSteps = 32
+
 	maxNameBytes  = 256
 	maxLabelBytes = 256
 	maxPhases     = 64
@@ -52,17 +53,6 @@ const (
 // phaseID is the form of the identifier of a phase or a block: lowercase letters, digits, "_" and
 // "-".
 var phaseID = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
-
-//go:embed build-loop.json
-var shippedFile []byte
-
-//go:embed repository-import.json
-var importFile []byte
-
-func importWorkflow() (Effective, error) {
-	w, err := Parse(importFile)
-	return Effective{Workflow: w, Source: webv1.WorkflowSource_WORKFLOW_SOURCE_SHIPPED, Body: importFile, SHA256: sha256.Sum256(importFile)}, err
-}
 
 // Parse reads a workflow file and checks that it is valid. The error is one sentence for the
 // owner that names what is wrong; it never quotes the file beyond the name of a field.
@@ -82,6 +72,9 @@ func Parse(data []byte) (*webv1.Workflow, error) {
 	}
 	return &workflow, nil
 }
+
+// maxStepAttempts bounds how often a step is done again.
+const maxStepAttempts = 20
 
 // shortReason keeps the decoder's reason to one bounded line.
 func shortReason(reason string) string {
@@ -108,10 +101,10 @@ func Check(w *webv1.Workflow) error {
 // Problems returns every reason why a workflow is not valid, in the order of the file, each naming
 // its place. A valid workflow has none.
 //
-// A valid workflow has the format version 1 and a name. It has at most 64 phases, at least one of
-// them of a sprint. Each phase has a unique identifier, a name, a scope, a lane, and steps of at
+// A valid workflow has the format version 1 and a name. It has at most 64 phases, and with
+// phases at least one of them is of a sprint. Each phase has a unique identifier, a name, a scope, a lane, and steps of at
 // most 24 kibibytes. A phase has at most 32 blocks. Each block has an identifier that is unique
-// among the blocks of the workflow, a name, and a role that does work of a project. The steps of a
+// among the blocks of the workflow, a name, and an agent of the workflow. The steps of a
 // phase and of its blocks hold at most 24 kibibytes together. Each scope that has phases has
 // exactly one first phase. Each move leaves and enters known phases of one scope, names only blocks
 // of those phases, is made by the lead or the owner, names a gate from the server's list that
@@ -129,9 +122,19 @@ func Problems(w *webv1.Workflow) []string {
 	if !validLine(w.GetName(), maxNameBytes) {
 		add("The workflow's name is missing or not valid.")
 	}
+	if !definitionID.MatchString(w.GetId()) {
+		add("The workflow's identifier is missing or not valid.")
+	}
 	phases := w.GetPhases()
-	if len(phases) == 0 || len(phases) > maxPhases {
-		add("The workflow must have from 1 to %d phases.", maxPhases)
+	if len(phases) > maxPhases {
+		add("The workflow has more than %d phases.", maxPhases)
+	}
+	if len(phases) == 0 && len(w.GetSteps()) == 0 {
+		add("The workflow has no phase and no step.")
+	}
+	agents := map[string]bool{}
+	for _, agent := range w.GetAgents() {
+		agents[agent.GetId()] = true
 	}
 	scopes := make(map[string]webv1.PhaseScope, len(phases))
 	firsts := map[webv1.PhaseScope]int{}
@@ -165,7 +168,11 @@ func Problems(w *webv1.Workflow) []string {
 		if !validText(phase.GetSteps(), MaxStepsBytes) {
 			add("The steps of the phase %q are longer than %d bytes or not valid text.", id, MaxStepsBytes)
 		}
-		problems = append(problems, blockProblems(phase, blocks)...)
+		if len(phase.GetBlocks()) == 0 && !agents[phase.GetAgent()] {
+			add("The phase %q names no agent of the workflow.", id)
+		}
+		problems = append(problems, requirementProblems("phase", id, phase.GetRequires())...)
+		problems = append(problems, blockProblems(phase, blocks, agents)...)
 		scopes[id] = phase.GetScope()
 		if phase.GetFirst() {
 			firsts[phase.GetScope()]++
@@ -176,7 +183,7 @@ func Problems(w *webv1.Workflow) []string {
 		for _, s := range scopes {
 			has = has || s == scope
 		}
-		if scope == webv1.PhaseScope_PHASE_SCOPE_SPRINT && !has {
+		if scope == webv1.PhaseScope_PHASE_SCOPE_SPRINT && !has && len(phases) > 0 {
 			add("The workflow has no phase of a sprint.")
 		}
 		if has && firsts[scope] != 1 {
@@ -203,6 +210,11 @@ func Problems(w *webv1.Workflow) []string {
 		}
 		seen[key] = true
 	}
+	problems = append(problems, agentProblems(w, scopes, blocks)...)
+	problems = append(problems, stepProblems(w, scopes, blocks, agents)...)
+	if len(phases) == 0 {
+		return problems
+	}
 	settings := w.GetSettings()
 	if settings == nil {
 		add("The workflow has no settings.")
@@ -222,7 +234,7 @@ func Problems(w *webv1.Workflow) []string {
 
 // blockProblems returns the problems of the blocks of one phase, and adds each block that has a
 // valid, new identifier to blocks.
-func blockProblems(phase *webv1.WorkflowPhase, blocks map[string]string) []string {
+func blockProblems(phase *webv1.WorkflowPhase, blocks map[string]string, agents map[string]bool) []string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	id := phase.GetId()
@@ -247,9 +259,10 @@ func blockProblems(phase *webv1.WorkflowPhase, blocks map[string]string) []strin
 		if !validLine(block.GetName(), maxNameBytes) {
 			add("The block %q has a name that is missing or not valid.", blockID)
 		}
-		if !workRole(block.GetRole()) {
-			add("The block %q names no role that does work of a project.", blockID)
+		if !agents[block.GetAgent()] {
+			add("The block %q names no agent of the workflow.", blockID)
 		}
+		problems = append(problems, requirementProblems("block", blockID, block.GetRequires())...)
 		if !validText(block.GetSteps(), MaxStepsBytes) {
 			add("The steps of the block %q are not valid text.", blockID)
 		}
@@ -260,15 +273,166 @@ func blockProblems(phase *webv1.WorkflowPhase, blocks map[string]string) []strin
 	return problems
 }
 
-// workRole reports whether an agent of the role does the work of a project: a lead or a worker. A
-// repository's own agent does not.
-func workRole(role webv1.AgentRole) bool {
-	switch role {
-	case webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, webv1.AgentRole_AGENT_ROLE_BUILDER,
-		webv1.AgentRole_AGENT_ROLE_TEST_WRITER, webv1.AgentRole_AGENT_ROLE_REVIEWER:
-		return true
+// requirementProblems returns the problems of the actions that a part of a workflow declares.
+func requirementProblems(kind, id string, requires []*webv1.WorkflowRequirement) []string {
+	var problems []string
+	if len(requires) > MaxBlocks {
+		return []string{fmt.Sprintf("The %s %q declares more than %d actions.", kind, id, MaxBlocks)}
 	}
-	return false
+	for _, r := range requires {
+		_, tool := agentactions.Of(r.GetAction())
+		if !tool && !agentactions.Known(r.GetAction()) {
+			problems = append(problems, fmt.Sprintf("The %s %q declares the unknown action %q.", kind, id, r.GetAction()))
+		}
+		if r.GetTarget() != "" && !validLine(r.GetTarget(), maxNameBytes) {
+			problems = append(problems, fmt.Sprintf("The %s %q declares a target that is not valid.", kind, id))
+		}
+	}
+	return problems
+}
+
+// agentProblems returns the problems of the places of a workflow. Each place has a unique
+// identifier and a profile, and names only places, phases and steps of the workflow.
+func agentProblems(w *webv1.Workflow, scopes map[string]webv1.PhaseScope, blocks map[string]string) []string {
+	var problems []string
+	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+	places := w.GetAgents()
+	if len(places) == 0 || len(places) > MaxAgents {
+		add("The workflow must have from 1 to %d agents.", MaxAgents)
+		return problems
+	}
+	known := map[string]bool{}
+	for i, place := range places {
+		id := place.GetId()
+		if len(id) > MaxIDBytes || !phaseID.MatchString(id) {
+			add("Agent %d has an identifier that is not valid.", i+1)
+		} else if known[id] {
+			add("Agent %d repeats the identifier %q.", i+1, id)
+		}
+		known[id] = true
+		if !definitionID.MatchString(place.GetProfile()) {
+			add("The agent %q names no profile.", id)
+		}
+	}
+	steps := map[string]bool{}
+	for _, step := range w.GetSteps() {
+		steps[step.GetId()] = true
+	}
+	for _, place := range places {
+		for _, other := range slices.Concat(place.GetStarts(), place.GetDelegatesTo(), place.GetResultsFrom()) {
+			if !known[other] {
+				add("The agent %q names the agent %q, which the workflow does not have.", place.GetId(), other)
+			}
+		}
+		if slices.Contains(place.GetStarts(), places[0].GetId()) {
+			add("The agent %q starts %q, which starts with the project.", place.GetId(), places[0].GetId())
+		}
+		for _, id := range place.GetApproves() {
+			if _, phase := scopes[id]; !phase && !steps[id] {
+				add("The agent %q approves %q, which is no phase and no step of the workflow.", place.GetId(), id)
+			}
+		}
+	}
+	for _, move := range w.GetMoves() {
+		if _, phase := scopes[move.GetFromPhaseId()]; !phase || move.GetBy() != webv1.MoveActor_MOVE_ACTOR_LEAD {
+			continue
+		}
+		if !slices.ContainsFunc(places, func(p *webv1.WorkflowAgent) bool {
+			return slices.Contains(p.GetApproves(), move.GetFromPhaseId())
+		}) {
+			add("No agent may move work out of the phase %q.", move.GetFromPhaseId())
+		}
+	}
+	return problems
+}
+
+// stepProblems returns the problems of the steps that the server runs.
+func stepProblems(w *webv1.Workflow, scopes map[string]webv1.PhaseScope, blocks map[string]string, agents map[string]bool) []string {
+	var problems []string
+	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+	steps := w.GetSteps()
+	if len(steps) == 0 {
+		return nil
+	}
+	if len(w.GetPhases()) > 0 {
+		add("A workflow has phases or steps, and not both.")
+	}
+	if len(steps) > MaxServerSteps {
+		add("The workflow has more than %d steps.", MaxServerSteps)
+		return problems
+	}
+	known := map[string]bool{}
+	first := 0
+	for i, step := range steps {
+		id := step.GetId()
+		_, phase := scopes[id]
+		if len(id) > MaxIDBytes || !phaseID.MatchString(id) || phase || blocks[id] != "" {
+			add("Step %d has an identifier that is not valid.", i+1)
+			continue
+		}
+		if known[id] {
+			add("Step %d repeats the identifier %q.", i+1, id)
+			continue
+		}
+		if !validLine(step.GetName(), maxNameBytes) {
+			add("The step %q has a name that is missing or not valid.", id)
+		}
+		if !validText(step.GetInstructions(), MaxStepsBytes) {
+			add("The instructions of the step %q are longer than %d bytes or not valid text.", id, MaxStepsBytes)
+		}
+		if step.GetMaxAttempts() > maxStepAttempts {
+			add("The step %q has more than %d attempts.", id, maxStepAttempts)
+		}
+		switch {
+		case step.GetAgent() == "" && !step.GetDecision():
+			add("The step %q names no agent.", id)
+		case step.GetAgent() != "" && !agents[step.GetAgent()]:
+			add("The step %q names an agent that the workflow does not have.", id)
+		case step.GetDecision() && step.GetAgent() != "" && !slices.Contains(Place(w, step.GetAgent()).GetApproves(), id):
+			add("The agent of the step %q may not approve it.", id)
+		}
+		if step.GetDecision() && len(step.GetAfter()) == 0 {
+			add("The step %q decides about no earlier step.", id)
+		}
+		if len(step.GetAfter()) == 0 {
+			first++
+			if step.GetAgent() != w.GetAgents()[0].GetId() && step.GetAgent() != "" {
+				add("The first step %q must be of the first agent, which starts with the project.", id)
+			}
+		}
+		// A step follows only steps above it, so the steps have no circle.
+		for _, before := range step.GetAfter() {
+			if !known[before] {
+				add("The step %q follows %q, which is no step above it.", id, before)
+			}
+		}
+		problems = append(problems, requirementProblems("step", id, step.GetRequires())...)
+		known[id] = true
+	}
+	if first != 1 {
+		add("The workflow must have exactly one first step.")
+	}
+	return problems
+}
+
+// Place returns the place of the given identifier, or nil.
+func Place(w *webv1.Workflow, id string) *webv1.WorkflowAgent {
+	for _, place := range w.GetAgents() {
+		if place.GetId() == id {
+			return place
+		}
+	}
+	return nil
+}
+
+// Step returns the step of the given identifier, or nil.
+func Step(w *webv1.Workflow, id string) *webv1.WorkflowStep {
+	for _, step := range w.GetSteps() {
+		if step.GetId() == id {
+			return step
+		}
+	}
+	return nil
 }
 
 // checkMove returns the first problem of one move, or an empty string. blocks maps each block to
@@ -338,8 +502,8 @@ func Phase(w *webv1.Workflow, id string) *webv1.WorkflowPhase {
 }
 
 // Blocks returns the blocks of a phase in their order. A phase without blocks is one block with the
-// phase's identifier, name and steps, done by its lead: the project lead for a phase of the project
-// and the team lead for a phase of a sprint. The caller must not change the blocks.
+// phase's identifier, name and steps, done by the agent of the phase. The caller must not change the
+// blocks.
 func Blocks(phase *webv1.WorkflowPhase) []*webv1.WorkflowBlock {
 	if phase == nil {
 		return nil
@@ -347,11 +511,7 @@ func Blocks(phase *webv1.WorkflowPhase) []*webv1.WorkflowBlock {
 	if len(phase.GetBlocks()) > 0 {
 		return phase.GetBlocks()
 	}
-	role := webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
-	if phase.GetScope() == webv1.PhaseScope_PHASE_SCOPE_PROJECT {
-		role = webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
-	}
-	return []*webv1.WorkflowBlock{{Id: phase.GetId(), Name: phase.GetName(), Role: role, Steps: phase.GetSteps()}}
+	return []*webv1.WorkflowBlock{{Id: phase.GetId(), Name: phase.GetName(), Agent: phase.GetAgent(), Steps: phase.GetSteps(), Requires: phase.GetRequires()}}
 }
 
 // Block returns the block of the given identifier in a workflow, or nil.
@@ -393,56 +553,20 @@ type Effective struct {
 	Workflow *webv1.Workflow
 	// Source is where the workflow came from.
 	Source webv1.WorkflowSource
-	// File is the file's name relative to the server's folder of workflow files. It is empty for
-	// the shipped workflow.
-	File string
-	// Body is the file's bytes: the copy that a sprint keeps.
+	// Ref and Version name the version of the definition. The version is 0 for a shipped one.
+	Ref     *webv1.DefinitionRef
+	Version uint32
+	// Body is the content's bytes: the copy that a run and a sprint keep.
 	Body []byte
 	// SHA256 is the SHA-256 of Body.
 	SHA256 [sha256.Size]byte
-	// Problems lists each override that was not valid and was passed over.
-	Problems []Problem
-}
-
-// Problem is an override that was not valid.
-type Problem struct {
-	Source webv1.WorkflowSource
-	File   string
-	Reason string
 }
 
 // Response returns the answer of GetWorkflow for the effective workflow.
 func (e Effective) Response() *webv1.GetWorkflowResponse {
-	problems := make([]*webv1.WorkflowProblem, 0, len(e.Problems))
-	for _, p := range e.Problems {
-		problems = append(problems, &webv1.WorkflowProblem{Source: p.Source, File: p.File, Reason: p.Reason})
-	}
 	return &webv1.GetWorkflowResponse{
 		Workflow: proto.CloneOf(e.Workflow),
 		Source:   e.Source,
-		File:     e.File,
 		Sha256:   append([]byte(nil), e.SHA256[:]...),
-		Problems: problems,
 	}
-}
-
-var shipped = sync.OnceValue(func() Effective {
-	workflow, err := Parse(shippedFile)
-	if err != nil {
-		// The file is part of the server's build, and a test reads it.
-		panic(err)
-	}
-	return Effective{
-		Workflow: workflow,
-		Source:   webv1.WorkflowSource_WORKFLOW_SOURCE_SHIPPED,
-		Body:     shippedFile,
-		SHA256:   sha256.Sum256(shippedFile),
-	}
-})
-
-// Shipped returns the workflow that ships with the server.
-func Shipped() Effective {
-	e := shipped()
-	e.Problems = nil
-	return e
 }

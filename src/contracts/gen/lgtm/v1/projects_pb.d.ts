@@ -826,6 +826,21 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: lgtm.v1.ImportStatus import_status = 29;
    */
   importStatus: ImportStatus;
+
+  /**
+   * True for a project that has no repository. Its agents work in a private folder that the machine
+   * keeps for the project, and repository_id names no repository that a list shows.
+   *
+   * @generated from field: bool without_repository = 100;
+   */
+  withoutRepository: boolean;
+
+  /**
+   * The identifier of the workflow of the project's newest run.
+   *
+   * @generated from field: string workflow_id = 101;
+   */
+  workflowId: string;
 };
 
 /**
@@ -1275,6 +1290,22 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: string recover_disconnected_start_id = 18;
    */
   recoverDisconnectedStartId: string;
+
+  /**
+   * The workflow of the project. Empty uses the repository's choice, and then the shipped build
+   * loop. A project without a repository must name one.
+   *
+   * @generated from field: string workflow_id = 100;
+   */
+  workflowId: string;
+
+  /**
+   * True for a project without a repository. repository_id, merge_target and plan_goal_id are then
+   * absent.
+   *
+   * @generated from field: bool without_repository = 101;
+   */
+  withoutRepository: boolean;
 };
 
 /**

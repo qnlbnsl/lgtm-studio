@@ -9,6 +9,7 @@ import (
 	"io/fs"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -67,5 +68,10 @@ func Kept(ctx context.Context, q Querier, sum []byte) (*webv1.Workflow, error) {
 	if got := sha256.Sum256(body); !bytes.Equal(got[:], sum) {
 		return nil, errors.New("The sprint's copy of its workflow does not match its SHA-256.")
 	}
-	return Parse(body)
+	// The copy was checked when it was kept. A copy from before a change of the format still opens.
+	w := &webv1.Workflow{}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, w); err != nil {
+		return nil, errors.New("The sprint's copy of its workflow cannot be read.")
+	}
+	return w, nil
 }

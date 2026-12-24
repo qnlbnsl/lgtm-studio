@@ -284,7 +284,18 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 	case *linkv1.CallToolResponse_Architecture:
 		// The agent reads the server's text as it is, not as a JSON value.
 		return architectureResult(nil, result.Architecture)
+	case *linkv1.CallToolResponse_ReturnResult:
+		value = map[string]string{"step_id": result.ReturnResult.GetStepId()}
+	case *linkv1.CallToolResponse_DecideStep:
+		value = map[string]string{"step_id": result.DecideStep.GetStepId()}
 	case *linkv1.CallToolResponse_StartWorker:
+		if result.StartWorker.GetQueuedStartId() != "" {
+			value = map[string]string{
+				"queued_start_id": result.StartWorker.GetQueuedStartId(), "waits_because": result.StartWorker.GetQueuedReason(),
+				"note": "The worker is not started yet. Studio starts it when a place is free. Do not start it again.",
+			}
+			break
+		}
 		// An empty model or effort is the harness's default.
 		fields := map[string]any{
 			"worker_id": result.StartWorker.GetWorkerId(), "name": result.StartWorker.GetName(),
@@ -505,28 +516,6 @@ func enumWord(name, prefix string) string {
 	return strings.ToLower(strings.TrimPrefix(name, prefix))
 }
 
-var workerRoles = map[string]linkv1.WorkerRole{
-	"explorer":    linkv1.WorkerRole_WORKER_ROLE_EXPLORER,
-	"builder":     linkv1.WorkerRole_WORKER_ROLE_BUILDER,
-	"test_writer": linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER,
-	"reviewer":    linkv1.WorkerRole_WORKER_ROLE_REVIEWER,
-	"team_lead":   linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD,
-}
-
-var workerComplexities = map[string]linkv1.WorkerComplexity{
-	"low":    linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW,
-	"medium": linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
-	"high":   linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH,
-}
-
-var permissionLevels = map[string]linkv1.PermissionLevel{
-	"read_only":               linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
-	"ask_before_every_change": linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE,
-	"edit_without_asking":     linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING,
-	"automatic_review":        linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
-	"full_access":             linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS,
-}
-
 // maxRunActionInputs is the most workflow_dispatch inputs of run_action, as GitHub allows.
 const maxRunActionInputs = 25
 
@@ -596,8 +585,8 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
-			if name == "start_worker" && request.GetStartWorker().Role == 0 {
-				return nil, "The argument role must be explorer, builder, test_writer, reviewer or team_lead."
+			if name == "start_worker" && request.GetStartWorker().Role == 0 && request.GetStartWorker().Agent == "" {
+				return nil, "Give the argument agent, or a role of explorer, builder, test_writer, reviewer or team_lead."
 			}
 		}
 		return request, refusal
@@ -652,7 +641,8 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		return request, refusal
 	}
-	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "finish_import" || name == "read_import_extras" || name == "defer_import_baseline" {
+	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "finish_import" || name == "read_import_extras" || name == "defer_import_baseline" ||
+		name == "return_result" || name == "decide_step" {
 		return boardToolRequest(name, raw)
 	}
 	if projectTools[name] || testTools[name] || askTools[name] || name == answerWorkerTool {
@@ -664,27 +654,11 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	}
 	request := &linkv1.CallToolRequest{}
 	var arguments struct {
-		Role            *string `json:"role"`
-		Task            *string `json:"task"`
-		Harness         *string `json:"harness"`
-		ModelID         *string `json:"model_id"`
-		EffortID        *string `json:"effort_id"`
-		PermissionLevel *string `json:"permission_level"`
-		Complexity      *string `json:"complexity"`
-		Branch          *string `json:"branch"`
-		InLeadCheckout  *bool   `json:"in_lead_checkout"`
-		WorkerID        *string `json:"worker_id"`
-		RequestsFrom    *uint32 `json:"requests_from"`
-		Text            *string `json:"text"`
-		TaskID          *string `json:"task_id"`
-		SprintID        *string `json:"sprint_id"`
-
-		// FallbackHarnesses is the only argument that is a list.
-		FallbackHarnesses []string `json:"fallback_harnesses"`
+		WorkerID     *string `json:"worker_id"`
+		RequestsFrom *uint32 `json:"requests_from"`
 	}
 	if err := json.Unmarshal(raw, &arguments); err != nil {
-		return nil, "The arguments must be an object whose values are text, in_lead_checkout is true or false, " +
-			"requests_from is a whole number from 0, and fallback_harnesses is a list of text."
+		return nil, "The arguments must be an object. worker_id is text, and requests_from is a whole number from 0."
 	}
 	// json.Unmarshal drops a key that the struct does not name and matches keys without regard to
 	// case. The schema declares a closed object, so a key that it does not list is refused, as the
@@ -698,45 +672,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		return *value
 	}
-	optional := func(value *string) *string {
-		if value == nil || *value == "" {
-			return nil
-		}
-		return value
-	}
 	switch name {
-	case "start_worker":
-		role, known := workerRoles[text(arguments.Role)]
-		if !known {
-			return nil, "The argument role must be explorer, builder, test_writer, reviewer or team_lead."
-		}
-		start := &linkv1.StartWorkerRequest{
-			Role: role, Task: text(arguments.Task), Harness: text(arguments.Harness),
-			ModelId: optional(arguments.ModelID), EffortId: optional(arguments.EffortID),
-			Branch: optional(arguments.Branch), InLeadCheckout: arguments.InLeadCheckout != nil && *arguments.InLeadCheckout,
-			FallbackHarnesses: arguments.FallbackHarnesses, TaskId: optional(arguments.TaskID),
-			SprintId: optional(arguments.SprintID),
-		}
-		if level := optional(arguments.PermissionLevel); level != nil {
-			value, known := permissionLevels[*level]
-			if !known {
-				return nil, "The argument permission_level must be read_only, ask_before_every_change, " +
-					"edit_without_asking, automatic_review or full_access."
-			}
-			start.PermissionLevel = &value
-		}
-		if word := optional(arguments.Complexity); word != nil {
-			value, known := workerComplexities[*word]
-			if !known {
-				return nil, "The argument complexity must be low, medium or high."
-			}
-			start.Complexity = value
-		}
-		request.Tool = &linkv1.CallToolRequest_StartWorker{StartWorker: start}
-	case "message_worker":
-		request.Tool = &linkv1.CallToolRequest_MessageWorker{MessageWorker: &linkv1.MessageWorkerRequest{
-			WorkerId: text(arguments.WorkerID), Text: text(arguments.Text),
-		}}
 	case "read_worker":
 		read := &linkv1.ReadWorkerRequest{WorkerId: text(arguments.WorkerID)}
 		if arguments.RequestsFrom != nil {
@@ -750,16 +686,8 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	default:
 		return nil, fmt.Sprintf("The tool %q does not exist.", strings.ToValidUTF8(truncateUTF8(name, 128), ""))
 	}
-	for _, value := range []*string{arguments.Task, arguments.Harness, arguments.ModelID, arguments.EffortID,
-		arguments.Branch, arguments.WorkerID, arguments.Text, arguments.TaskID, arguments.SprintID} {
-		if value != nil && strings.ContainsRune(*value, 0) {
-			return nil, "An argument holds a zero byte."
-		}
-	}
-	for _, value := range arguments.FallbackHarnesses {
-		if strings.ContainsRune(value, 0) {
-			return nil, "An argument holds a zero byte."
-		}
+	if strings.ContainsRune(text(arguments.WorkerID), 0) {
+		return nil, "An argument holds a zero byte."
 	}
 	return request, ""
 }
@@ -843,8 +771,9 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"explicit ad hoc classification. Omit harness, model_id, effort_id and fallback_harnesses for the saved assignment policy. "+
 			"Use user_model_grant_id only for an exact owner grant for this start. Imports prefer a different reviewer vendor. "+
 			"Model policy requires an owner exception for the author's vendor.", map[string]any{
+			"agent": str("The agent of your workflow to start, by its identifier. Use it when your workflow has more than one agent of a role."),
 			"role": map[string]any{"type": "string", "enum": []string{"explorer", "builder", "test_writer", "reviewer", "team_lead"},
-				"description": "The worker's role. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
+				"description": "The worker's role. Give it or agent. Your workflow decides which agents you can start. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
 					"the workers of its sprints."},
 			"team_name": str("For a team lead, a short name for the work, such as Design system. Omit on other roles."),
 			"discovery_part": map[string]any{"type": "string", "enum": []string{"products", "dependencies", "interface", "tests"},
@@ -868,7 +797,14 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
-		}, "role")},
+		})},
+		{"return_result", object("Return the result of your step. The next step receives it. Your step ends with it.", map[string]any{
+			"result": map[string]any{"type": "string", "maxLength": 20480, "description": "The whole result, in words."},
+		}, "result")},
+		{"decide_step", object("Accept or refuse the result of the step before yours. A refusal starts that step again with your reason.", map[string]any{
+			"approved": map[string]any{"type": "boolean", "description": "True to accept the result."},
+			"reason":   map[string]any{"type": "string", "maxLength": 4096, "description": "The reason. Required for a refusal."},
+		}, "approved")},
 		{"message_worker", object("Retired. Use post with to_agent_ids.", map[string]any{
 			"worker_id": worker["worker_id"],
 			"text":      map[string]any{"type": "string", "maxLength": 32768, "description": "The message."},
@@ -1112,25 +1048,6 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	}
 	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request, s.setup.toolNames)
 }
-
-// The tools of each set (items s1-loop-A-C1, s1-repo-C3, s1-loop-B-C1 and s1-loop-C-C1). A lead has
-// its workers' tools and every tool of the board except claim_task and finish_task, with
-// write_end_result and move_project of sprint B, and the review rounds of sprint C. Team leads omit project-wide decisions. A worker has the tools of its
-// tasks and the posts. The repository agent shares the lead's general tools and has its own
-// project and plan tools. Project chats have read-only board tools. Import checks use the managed preview.
-var (
-	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "save_handoff", browserTabTool}
-	leadAndRepositoryToolNames = []string{"start_worker", "read_worker", "stop_worker", "list_workers",
-		answerWorkerTool, "plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
-		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
-	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
-	leadToolNames       = append([]string{readPromotedChatTool, "repair_checkout"}, leadAndRepositoryToolNames...)
-	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
-		"stop_project", "merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal",
-		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")
-)
 
 // boardTools are the twelve tools of the board of sprint A, the two tools of sprint B and the two
 // tools of sprint C. Their requests and results are written field by field under the contract's
@@ -1418,92 +1335,48 @@ func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *
 	return response, nil
 }
 
-// A repository chat has the repository tool set, but no workers or board
-// authority. Keep that distinction on the private tool socket for both modes.
+// toolScope is what the tool server of a start offers: the tools that the server pinned to the
+// agent's assignment, and the marks that change what a tool's description says.
 type toolScope struct {
 	toolSet        linkv1.AgentToolSet
+	tools          []string
 	repositoryChat bool
 	importLead     bool
-	teamLead       bool
-	importWorker   bool
-	// mapTools adds map_find, map_show and map_path to the set of a lead or a worker.
-	mapTools bool
 }
 
 func startToolScope(start *linkv1.StartAgent) toolScope {
 	return toolScope{
 		toolSet:        start.GetToolSet(),
-		teamLead:       start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		importWorker:   start.GetImportWorker() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
+		tools:          start.GetTools(),
 		importLead:     start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 		repositoryChat: start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
-		mapTools: start.GetMapTools() && start.GetChatId() == "" && !start.GetGlobalChat() &&
-			(start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER),
 	}
 }
 
-func teamControlTool(name string) bool {
-	switch name {
-	case "start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", answerWorkerTool:
-		return true
-	}
-	return name != "post" && boardTools[name] && !slices.Contains(projectChatToolNames, name)
-}
-
+// names returns the tools of the start. A start without a tool set offers none.
 func (s toolScope) names() []string {
-	names := s.setNames()
-	// Match the server's stored-role checks before advertising a tool to any harness.
-	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool {
-		switch name {
-		case "plan_sprint", "write_end_result", "move_project", readPromotedChatTool, "set_read_up", "defer_import_baseline", "read_import_extras", "finish_import":
-			return s.teamLead
-		case "record_mocks", "reply_on_mockup":
-			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
-		case "start_review_round", "close_review_round":
-			return s.importLead
-		case "ask_owner", "run_tests", "read_test_run":
-			return s.importWorker || (s.importLead && s.teamLead)
-		case browserTabTool:
-			return s.importLead || s.importWorker
-		case "propose_promotion":
-			return !s.repositoryChat
-		}
-		return false
-	})
-	if s.mapTools && (s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER) {
-		return append(names, mapToolNames...)
-	}
-	return names
-}
-
-func (s toolScope) setNames() []string {
-	switch s.toolSet {
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
-		if s.importLead {
-			return append(slices.Clone(leadToolNames), "record_ui_inventory", "capture_ui_page", "check_ui_item", "decide_ui_region", "add_ui_flow", "record_design", "set_read_up", "start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import")
-		}
-		return leadToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
-		if s.repositoryChat {
-			return slices.DeleteFunc(slices.Clone(repositoryToolNames), teamControlTool)
-		}
-		return repositoryToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
-		return workerToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:
-		return projectChatToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE:
-		// The dedicated Architecture agent has its ten tools and no other (tools_architecture.go).
-		return architectureToolNames
-	default:
+	if s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 		return nil
 	}
+	return s.tools
 }
 
-// toolsOfSet returns the definitions of the tools of one set, in the order of toolDefinitions. A
-// start without tools lists none.
-func toolsOfSet(set linkv1.AgentToolSet) []map[string]any {
-	return toolScope{toolSet: set}.definitions()
+// unknownTool returns the first tool of a start that this program does not have, or "".
+func unknownTool(start *linkv1.StartAgent) string {
+	if len(start.GetTools()) == 0 {
+		return ""
+	}
+	known := map[string]bool{}
+	for _, definition := range toolDefinitions() {
+		name, _ := definition["name"].(string)
+		known[name] = true
+	}
+	for _, name := range start.GetTools() {
+		if !known[name] {
+			return name
+		}
+	}
+	return ""
 }
 
 func (s toolScope) definitions() []map[string]any {

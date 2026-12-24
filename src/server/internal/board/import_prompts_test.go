@@ -9,6 +9,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -160,7 +161,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := fixtureOn(t, db, workflow.Migrations(), Migrations())
+	f := fixtureOn(t, db, workflow.Migrations(), roles.Migrations(), Migrations())
 	f.write("check direct import approvals", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
  CREATE TABLE requests(id text, project_id text, open boolean, outcome smallint);

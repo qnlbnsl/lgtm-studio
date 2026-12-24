@@ -39,7 +39,7 @@ func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
 		r.workers.Wait()
 	})
 	l := newLead(agent, start, run)
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER}.scope()
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
