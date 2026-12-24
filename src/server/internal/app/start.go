@@ -659,7 +659,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	requestService.SetAgentMessages(agentService.SendOwnerAnswer)
 	requestService.SetExtrasNotice(agentService.SendNotice)
-	requestService.SetReviewGrants(modelPolicy.GrantSameVendorReview)
+	requestService.SetReviewPermissions(work)
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)

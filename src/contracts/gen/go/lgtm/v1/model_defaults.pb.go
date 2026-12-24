@@ -2878,7 +2878,7 @@ func (x *ModelGrantScope) GetReviewedSubjectId() string {
 }
 
 // ModelOverrideGrant lets one reviewer of the author's vendor start once for one review task. The
-// server issues it when the owner accepts a request with Request.same_vendor_review.
+// server issues it when the owner accepts a request with Request.same_vendor_reviewer.
 type ModelOverrideGrant struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The server-issued opaque grant identifier.

@@ -86,7 +86,7 @@ const grant = request({
 const sameVendor = request({
   id: 'mi-req-vendor', agentId: lead.id,
   body: { case: 'question', value: { message: '', questions: [{ header: 'Review', text: 'May the same vendor review task 1.1?', options: [] }] } },
-  taskId: task.id, sprintId: sprint.id, sameVendorReview: true,
+  taskId: task.id, sprintId: sprint.id, sameVendorReviewer: { harness: 'claude', modelId: 'claude-opus-5-5', effortId: 'high', signInId: 'account' },
 });
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -341,7 +341,7 @@ linesTest('a request card offers explicit answers beside the recommendation and 
   // A lead that found no reviewer of another vendor asks for one review by the author's vendor.
   await page.getByRole('button', { name: 'Show Review', ...exact }).click();
   const vendor = page.getByRole('region', { name: 'Question: Review', ...exact });
-  await vendor.getByRole('radio', { name: 'Allow one reviewer from the author\'s vendor for this review', ...exact }).check();
+  await vendor.getByRole('radio', { name: 'Allow one review by Opus 5.5, high effort, from the author\'s vendor', ...exact }).check();
   await vendor.getByRole('button', { name: 'Send answer', ...exact }).click();
   await expect.poll(() => site.server.callsOf('answerRequest').map((c) => c.body).at(-1)).toEqual({ requestId: sameVendor.id, answer: 'accept', value: true });
 });

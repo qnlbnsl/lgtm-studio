@@ -20,7 +20,7 @@ func (s *Service) CheckModelGrantAuthority(ctx context.Context, tx *store.Tx, id
 
 func (s *Service) appliedModelNote(ctx context.Context, tx *store.Tx, g *v1.ModelOverrideGrant, r *v1.ModelResolution) error {
 	var agent string
-	if err := tx.QueryRow(ctx, `SELECT p.lead_agent_id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE t.id=$1`, g.Scope.TaskId).Scan(&agent); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT lead_agent_id FROM projects WHERE id=$1", g.Scope.PolicyScope.GetProjectId()).Scan(&agent); err != nil {
 		return err
 	}
 	var turn int64

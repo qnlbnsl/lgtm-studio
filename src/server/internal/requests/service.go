@@ -50,8 +50,8 @@ type Service struct {
 	// tellAgent tells an agent the owner's answer to its ask_owner. Stage 2, part 9, sprint I.
 	tellAgent    AgentMessageFunc
 	notifyExtras AgentMessageFunc
-	// grantReview issues the grant of an accepted same_vendor_review.
-	grantReview ReviewGrantFunc
+	// reviews checks and allows the same-vendor reviews that leads ask for.
+	reviews ReviewPermissions
 }
 
 // NewService creates the Requests service for one server.

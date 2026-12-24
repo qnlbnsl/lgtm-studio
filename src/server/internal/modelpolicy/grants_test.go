@@ -26,10 +26,10 @@ func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
 		}
 		return nil
 	}
-	run := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.Reviewer, Area: md.Any, Complexity: md.Medium}, RunMode: "acp", ReviewedSubjectID: "subject", AuthorVendors: []string{"openai"}}, TaskID: "review", ClassificationRevision: 1, AssignmentID: "assignment", LaunchID: "launch"}
+	run := reviewStart(t, s, db, "launch")
 	consume := func(r ResolveRequest, rollback bool) error {
 		return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			_, err := s.ResolveGranted(ctx, tx, r, granted)
+			_, err := s.ResolveGranted(ctx, tx, r, granted, "work")
 			if err == nil && rollback {
 				return ErrAssignment
 			}
@@ -51,10 +51,8 @@ func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	changed := run
-	changed.ClassificationRevision = 2
-	if consume(changed, false) == nil {
-		t.Fatal("A grant authorized changed task boundaries.")
+	if err := consume(reviewStart(t, s, db, "launch"), false); !errors.Is(err, ErrReviewChanged) {
+		t.Fatalf("A grant for changed task boundaries returned %v.", err)
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE tasks SET classification_revision=1 WHERE id='review'")
@@ -67,7 +65,7 @@ func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
 	}
 	if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var clean bool
-		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM model_policy_resolutions)=0 AND (SELECT count(*) FROM model_policy_thread_notes)=0 AND (SELECT consumed_resolution_id IS NULL FROM model_policy_grants WHERE id=$1)`, granted).Scan(&clean); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM model_policy_resolutions WHERE launch_id<>'author')=0 AND (SELECT count(*) FROM model_policy_thread_notes)=0 AND (SELECT consumed_resolution_id IS NULL FROM model_policy_grants WHERE id=$1)`, granted).Scan(&clean); err != nil {
 			return err
 		}
 		if !clean {
@@ -101,7 +99,7 @@ func TestReviewGrantNeedsAnOpenReviewOfTheProject(t *testing.T) {
 	reviewTasks(t, db)
 	for _, task := range []struct{ project, id string }{{"project", "build"}, {"project", "closed"}, {"other", "review"}, {"project", "missing"}} {
 		err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			_, err := s.GrantSameVendorReview(ctx, tx, task.project, task.id, "request")
+			_, err := s.PermitReview(ctx, tx, ReviewAsk{Project: task.project, Task: task.id}, "work")
 			return err
 		})
 		if !errors.Is(err, ErrAssignment) {
@@ -110,11 +108,88 @@ func TestReviewGrantNeedsAnOpenReviewOfTheProject(t *testing.T) {
 	}
 }
 
+// The owner allows one version of the work and one reviewer. A change of either after the question
+// or after the answer ends the permission, and the grant stays unused.
+func TestReviewGrantHoldsTheWorkAndTheReviewer(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"work", "model", "effort", "account"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			s, db := fixture(t)
+			model, effort, account := "gpt-6.1-sol", []string{"medium", "high"}, "local"
+			s.options.Inventory = func(context.Context, Querier) (Inventory, error) {
+				return Inventory{Revision: "snapshot", Placements: []md.Placement{{
+					MachineID: "machine", SignInID: account, CredentialRevision: 1, Harness: "codex", RunMode: "acp", InventoryRevision: "snapshot",
+					EligibleMachine: true, SignedIn: true, Authorized: true,
+					Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: effort, Tiers: []string{"standard"}}},
+				}}}, nil
+			}
+			s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
+			reviewTasks(t, db)
+			ask := reviewAsk(t, s, db)
+			granted := reviewGrant(t, s, db)
+			run, work := reviewStart(t, s, db, "launch"), "work"
+			switch change {
+			case "work":
+				work = "other work"
+			case "model":
+				model = "gpt-6-astra"
+			case "effort":
+				effort = []string{"low"}
+			case "account":
+				account = "second"
+			}
+			use := func(work string) error {
+				return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+					_, err := s.ResolveGranted(ctx, tx, run, granted, work)
+					return err
+				})
+			}
+			if err := use(work); !errors.Is(err, ErrReviewChanged) && !errors.Is(err, ErrAssignment) {
+				t.Fatalf("A start after a change of the %s returned %v.", change, err)
+			}
+			err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				_, err := s.GrantSameVendorReview(ctx, tx, ask, work, "request")
+				return err
+			})
+			if !errors.Is(err, ErrReviewChanged) && !errors.Is(err, ErrAssignment) {
+				t.Fatalf("An acceptance after a change of the %s returned %v.", change, err)
+			}
+			model, effort, account = "gpt-6.1-sol", []string{"medium", "high"}, "local"
+			if err := use("work"); err != nil {
+				t.Fatalf("The refused start used the grant: %v", err)
+			}
+		})
+	}
+}
+
+// Two starts at the same time with one grant give one reviewer.
+func TestReviewGrantStartsOneReviewer(t *testing.T) {
+	t.Parallel()
+	s, db := fixture(t)
+	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
+	reviewTasks(t, db)
+	granted := reviewGrant(t, s, db)
+	done := make(chan error, 2)
+	for _, launch := range []string{"first", "second"} {
+		run := reviewStart(t, s, db, launch)
+		go func() {
+			done <- db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				_, err := s.ResolveGranted(ctx, tx, run, granted, "work")
+				return err
+			})
+		}()
+	}
+	if first, second := <-done, <-done; (first == nil) == (second == nil) {
+		t.Fatalf("Two starts with one grant returned %v and %v.", first, second)
+	}
+}
+
 func reviewTasks(t *testing.T, db *store.Store) {
 	t.Helper()
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `CREATE TABLE tasks(id text PRIMARY KEY,project_id text,kind int,state text NOT NULL DEFAULT 'queued',subject_task_id text,series_id text,round int,classification_revision bigint NOT NULL DEFAULT 1);
-INSERT INTO tasks(id,project_id,kind,subject_task_id) VALUES('review','project',3,'subject'),('other-review','project',3,'subject'),('build','project',1,NULL);
+		_, err := tx.Exec(ctx, `CREATE TABLE tasks(id text PRIMARY KEY,project_id text,kind integer,complexity integer DEFAULT 2,work_area integer DEFAULT 4,required_capabilities integer[] DEFAULT '{}',complexity_reason text DEFAULT 'A bounded change.',classification_revision bigint NOT NULL DEFAULT 1,tests_task_id text,paired_build_task_id text,subject_task_id text,series_id text,round integer,files text[] DEFAULT '{}',whole_flow_review boolean DEFAULT false,read_only_boundary boolean DEFAULT false,state text NOT NULL DEFAULT 'queued');
+INSERT INTO tasks(id,project_id,kind,subject_task_id) VALUES('subject','project',1,NULL),('review','project',3,'subject'),('other-review','project',3,'subject'),('build','project',1,NULL);
 INSERT INTO tasks(id,project_id,kind,subject_task_id,state) VALUES('closed','project',3,'subject','done')`)
 		return err
 	}); err != nil {
@@ -122,12 +197,63 @@ INSERT INTO tasks(id,project_id,kind,subject_task_id,state) VALUES('closed','pro
 	}
 }
 
+// reviewStart is the start of a reviewer for the review task. Its first use binds the author.
+func reviewStart(t *testing.T, s *Service, db *store.Store, launch string) ResolveRequest {
+	t.Helper()
+	var run ResolveRequest
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if err := bindAuthor(ctx, tx, s); err != nil {
+			return err
+		}
+		var err error
+		run, err = s.TaskRequest(ctx, tx, "review")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run.Request.RunMode, run.Request.TargetMachine, run.AssignmentID, run.LaunchID = "acp", "machine", launch, launch
+	return run
+}
+
+func bindAuthor(ctx context.Context, tx *store.Tx, s *Service) error {
+	var bound bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM model_policy_assignments WHERE task_id='subject')").Scan(&bound); err != nil || bound {
+		return err
+	}
+	r, err := s.ResolveInTx(ctx, tx, ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.Builder, Area: "backend", Complexity: md.Medium}, RunMode: "acp"}, TaskID: "subject", LaunchID: "author", AssignmentID: "author"})
+	if err != nil {
+		return err
+	}
+	if err = s.BindAssignment(ctx, tx, "author", "author-start", r); err != nil {
+		return err
+	}
+	return s.Observe(ctx, tx, "author", "author-start", &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement)})
+}
+
+// reviewAsk is the lead's question for the review task.
+func reviewAsk(t *testing.T, s *Service, db *store.Store) ReviewAsk {
+	t.Helper()
+	ask := ReviewAsk{Lead: "lead", Project: "project", Task: "review"}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if err := bindAuthor(ctx, tx, s); err != nil {
+			return err
+		}
+		var err error
+		ask.Permission, err = s.PermitReview(ctx, tx, ask, "work")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return ask
+}
+
 func reviewGrant(t *testing.T, s *Service, db *store.Store) string {
 	t.Helper()
+	ask := reviewAsk(t, s, db)
 	var id string
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		id, err = s.GrantSameVendorReview(ctx, tx, "project", "review", "request")
+		id, err = s.GrantSameVendorReview(ctx, tx, ask, "work", "request")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -141,12 +267,12 @@ func TestReviewSameVendorOnlyGrant(t *testing.T) {
 	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
 	reviewTasks(t, db)
 	granted := reviewGrant(t, s, db)
-	run := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.Reviewer, Area: md.Any, Complexity: md.Medium}, RunMode: "acp", ReviewedSubjectID: "subject", AuthorVendors: []string{"openai"}}, TaskID: "review", ClassificationRevision: 1, AssignmentID: "review-assignment", LaunchID: "review-launch"}
+	run := reviewStart(t, s, db, "review-launch")
 	consume := func() (*v1.ModelResolution, error) {
 		var out *v1.ModelResolution
 		err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			out, err = s.ResolveGranted(ctx, tx, run, granted)
+			out, err = s.ResolveGranted(ctx, tx, run, granted, "work")
 			return err
 		})
 		return out, err

@@ -86,6 +86,11 @@ var (
 		"the reviewed work's can start on the machine, and the workflow requires a review of another vendor.")
 	errWorkerAskSameVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
 		"the author's can review this task now. Ask the owner with ask_owner, the review's task_id and same_vendor_review true.")
+	errWorkerAskSameVendorImport = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
+		"the author's can review this deliverable now. Ask the owner with ask_owner, the same reviewed_subject_id, work_area, complexity and "+
+		"required_capabilities, and same_vendor_review true.")
+	errWorkerReviewChanged = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "The review or the chosen reviewer "+
+		"changed after the owner allowed it. Ask the owner again with ask_owner and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
 	errWorkerPlacementFolder = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The repository has no folder on the machine for new agents.")
 	errWorkerPlacementShared = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout must run on the lead's machine.")
@@ -102,10 +107,12 @@ type WorkerStart struct {
 	PreviousReviewer                                                string
 	DiscoveryPart                                                   string
 	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
-	ReadOnlyBoundary                                                bool
-	WorkArea                                                        webv1.ModelWorkArea
-	ComplexityReason                                                string
-	RequiredCapabilities                                            []webv1.ModelCapability
+	// ReviewWork is the version of the reviewed work of a start with a grant, from the Board.
+	ReviewWork           string
+	ReadOnlyBoundary     bool
+	WorkArea             webv1.ModelWorkArea
+	ComplexityReason     string
+	RequiredCapabilities []webv1.ModelCapability
 	// LeadID is the calling agent. StartWorker checks that it is a working lead of the machine.
 	LeadID string
 	// Role is explorer, builder, test writer, reviewer or team lead.
@@ -469,7 +476,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			}
 		}
 		if request.UserModelGrantID != "" {
-			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID)
+			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID, request.ReviewWork)
+			if errors.Is(err, modelpolicy.ErrReviewChanged) {
+				err = errWorkerReviewChanged
+			}
 		} else {
 			resolution, err = s.modelPolicy.ResolveInTx(ctx, tx, r)
 		}
@@ -481,7 +491,8 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED) {
 				cause = errWorkerUsageLimit
 			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
-				cause = errWorkerNoOtherVendor
+				// Only the review of an import deliverable has no task.
+				cause = errWorkerAskSameVendorImport
 				if request.TaskID != "" {
 					cause = errWorkerAskSameVendor
 				}

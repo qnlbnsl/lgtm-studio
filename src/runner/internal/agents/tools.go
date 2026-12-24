@@ -1238,7 +1238,10 @@ func askToolDefinitions(str func(string) map[string]any,
 				"or start_work to start workers. Absent for another question."},
 			"same_vendor_review": map[string]any{"type": "boolean", "description": "For a lead whose start of a reviewer was " +
 				"refused because no other vendor can review: true asks the owner to allow a reviewer of the author's vendor for the " +
-				"review task in task_id. The owner's acceptance gives you the user_model_grant_id of one start."},
+				"review task in task_id, or for the import team in reviewed_subject_id with the work_area, complexity and " +
+				"required_capabilities of the refused start. The owner's acceptance gives you the user_model_grant_id of one start."},
+			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"},
+				"description": "The complexity of the import review. Only with same_vendor_review and reviewed_subject_id."},
 		}, "question")},
 		{"request_personal_file", object("Ask the owner for a copy of a file of your repository that the owner "+
 			"labelled Personal, which reads as missing in your folder. The owner allows or denies the request. When "+

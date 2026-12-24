@@ -1316,7 +1316,7 @@ export declare const ModelGrantScopeSchema: GenMessage<ModelGrantScope>;
 
 /**
  * ModelOverrideGrant lets one reviewer of the author's vendor start once for one review task. The
- * server issues it when the owner accepts a request with Request.same_vendor_review.
+ * server issues it when the owner accepts a request with Request.same_vendor_reviewer.
  *
  * @generated from message lgtm.v1.ModelOverrideGrant
  */

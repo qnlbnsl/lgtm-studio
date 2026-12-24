@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,7 +12,9 @@ import (
 
 // The checks LB6 and LB7 of sprint B on a machine with only Claude Code signed in: the review of a
 // finished tests task is refused, the lead asks the owner for a reviewer of the same vendor with
-// ask_owner, and the acceptance lets one such reviewer start. The test writer that finished the tests task cannot hold its
+// ask_owner, and the acceptance lets one such reviewer start. The permission holds the model that the
+// owner saw and the work: a change of the model while the question is open and a change of the review
+// after the answer each end it, and the lead asks again. The test writer that finished the tests task cannot hold its
 // review, and is refused the build task that names its tests, by claim_task and by assign_task.
 //
 // The rule "other required" comes from a kept copy of the sprint's workflow, because the server
@@ -37,7 +40,16 @@ func TestPartThreeBOneVendor(t *testing.T) {
 				sevenCall(sprintSevenCall{Tool: "ask_owner", Result: "asked", ArgumentsFile: "ask"}),
 				sevenText("the lead asked the owner"),
 			}, {
+				sevenCall(sprintSevenCall{Tool: "ask_owner", Result: "asked-again", ArgumentsFile: "ask-again"}),
+				sevenText("the lead asked for the changed model"),
+			}, {
+				sevenCall(sprintSevenCall{Tool: "update_task", Result: "updated", ArgumentsFile: "update"}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "stale", ArgumentsFile: "start-stale"}),
+				sevenCall(sprintSevenCall{Tool: "ask_owner", Result: "asked-last", ArgumentsFile: "ask-last"}),
+				sevenText("the lead asked for the changed review"),
+			}, {
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "preferred", ArgumentsFile: "start-preferred"}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "second", ArgumentsFile: "start-second"}),
 				sevenText("the lead started the review"),
 			}}
 		case 1:
@@ -98,7 +110,7 @@ func TestPartThreeBOneVendor(t *testing.T) {
 	}
 
 	// LB6. Under "other required", the review cannot start without a harness of another vendor.
-	restore := f.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
+	f.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
 		partThreeBSetReviewVendor(t, workflow, webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED)
 	})
 	f.writeArguments(t, leadStart, "start-required", map[string]any{"role": "reviewer", "task_id": review.GetId()})
@@ -109,26 +121,65 @@ func TestPartThreeBOneVendor(t *testing.T) {
 		t.Fatalf("The refusal %q does not say how to ask the owner.", sentence)
 	}
 
-	// The lead asks the owner, whose acceptance allows one reviewer of the same vendor for this review.
-	restore()
-	f.writeArguments(t, leadStart, "ask", map[string]any{"question": "May the author's vendor review its tests?",
-		"task_id": review.GetId(), "same_vendor_review": true})
-	asked := partThreeAText(f.succeeded(t, leadStart, "asked"), "request_id")
-	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
-	answered, err := stageOneAnswer(t, requests, &webv1.AnswerRequestRequest{RequestId: asked,
-		Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}})
-	if err != nil || !answered.GetSameVendorReview() || answered.GetTaskId() != review.GetId() {
-		t.Fatalf("The owner's acceptance returned %v (%v).", answered, err)
+	// The lead asks the owner, and the review's model changes before the answer. The acceptance gives
+	// no permission, and the lead asks again.
+	ask := func(name, result string) string {
+		t.Helper()
+		f.writeArguments(t, leadStart, name, map[string]any{"question": "May the author's vendor review its tests?",
+			"task_id": review.GetId(), "same_vendor_review": true})
+		return partThreeAText(f.succeeded(t, leadStart, result), "request_id")
 	}
-	var grant string
-	f.waitThread(t, lead, "the owner's permission for the review", func(items []*webv1.ThreadItem) bool {
-		for _, item := range items {
-			if _, rest, found := strings.Cut(item.GetText(), `user_model_grant_id "`); found && strings.Contains(item.GetText(), review.GetLabel()) {
-				grant, _, _ = strings.Cut(rest, `"`)
-			}
+	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	accept := func(id, model string) {
+		t.Helper()
+		answered, err := stageOneAnswer(t, requests, &webv1.AnswerRequestRequest{RequestId: id,
+			Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}})
+		if err != nil || answered.GetTaskId() != review.GetId() || answered.GetSameVendorReviewer().GetHarness() != "claude" ||
+			model != "" && answered.GetSameVendorReviewer().GetModelId() != model {
+			t.Fatalf("The owner's acceptance returned %v (%v).", answered, err)
 		}
-		return grant != ""
-	})
+	}
+	// told waits for the message of an answer and returns the part after the mark.
+	told := func(mark string, skip ...string) string {
+		t.Helper()
+		var rest string
+		f.waitThread(t, lead, "the message with "+mark, func(items []*webv1.ThreadItem) bool {
+			for _, item := range items {
+				_, after, found := strings.Cut(item.GetText(), mark)
+				after, _, _ = strings.Cut(after, `"`)
+				if found && !slices.Contains(skip, after) {
+					rest = after
+					return true
+				}
+			}
+			return false
+		})
+		return rest
+	}
+	const grantMark = `user_model_grant_id "`
+	asked := ask("ask", "asked")
+	saveSettingsModel(t, f.server, &project, &webv1.ModelWorkKey{WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_REVIEWER, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_ANY,
+		Complexity: webv1.ModelComplexity(review.GetComplexity()) + webv1.ModelComplexity_MODEL_COMPLEXITY_NONE}, settingsSonnet, "medium")
+	accept(asked, "")
+	told("the chosen reviewer changed after your question")
+
+	// The second permission holds the changed model. The lead then changes the review itself, so the
+	// start is refused and says to ask again.
+	accept(ask("ask-again", "asked-again"), settingsSonnet)
+	stale := told(grantMark)
+	f.writeArguments(t, leadStart, "update", map[string]any{"task_id": review.GetId(), "done_when": "Every token has a test, and so does the end of the file."})
+	f.succeeded(t, leadStart, "updated")
+	f.writeArguments(t, leadStart, "start-stale", map[string]any{"role": "reviewer", "task_id": review.GetId(), "user_model_grant_id": stale})
+	if sentence := f.refusedWith(t, leadStart, lead, "stale", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR,
+		func(request *linkv1.CallToolRequest) bool {
+			return request.GetStartWorker().GetUserModelGrantId() == stale
+		},
+	); !strings.Contains(sentence, "Ask the owner again") {
+		t.Fatalf("The refusal %q does not say to ask again.", sentence)
+	}
+
+	accept(ask("ask-last", "asked-last"), settingsSonnet)
+	grant := told(grantMark, stale)
 	f.writeArguments(t, leadStart, "start-preferred", map[string]any{"role": "reviewer", "task_id": review.GetId(),
 		"user_model_grant_id": grant})
 	started := f.succeeded(t, leadStart, "preferred")
@@ -136,10 +187,15 @@ func TestPartThreeBOneVendor(t *testing.T) {
 	if partThreeAText(started, "harness") != "claude" || started["same_vendor"] != true {
 		t.Fatalf("start_worker for the review returned %v, want a reviewer on Claude Code marked same_vendor.", started)
 	}
-	if _, command := f.startAgentOf(t, reviewer); command.GetHarness() != "claude" {
-		t.Fatalf("The reviewer started on %q, want Claude Code.", command.GetHarness())
+	if _, command := f.startAgentOf(t, reviewer); command.GetHarness() != "claude" || command.GetModelId() != settingsSonnet {
+		t.Fatalf("The reviewer started on %q with %q, want the allowed one.", command.GetHarness(), command.GetModelId())
 	}
 	f.task(t, project, review.GetLabel(), "the review held by the reviewer with the mark same_vendor", func(task *webv1.Task) bool {
 		return task.GetState() == webv1.TaskState_TASK_STATE_CLAIMED && task.GetHolderAgentId() == reviewer && task.GetSameVendor()
 	})
+	// The permission covered one start.
+	f.writeArguments(t, leadStart, "start-second", map[string]any{"role": "reviewer", "task_id": review.GetId(), "user_model_grant_id": grant})
+	if record := f.called(t, leadStart, "second"); !record.refused() {
+		t.Fatalf("A second start with the same permission returned %v.", record)
+	}
 }

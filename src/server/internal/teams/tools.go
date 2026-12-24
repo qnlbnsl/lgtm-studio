@@ -417,6 +417,16 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
 		}
+		if start.UserModelGrantID != "" {
+			if verification.Sprint != "" {
+				start.ReviewWork, _, err = board.ImportReviewWork(ctx, tx, leadID, start.ReviewedSubjectID)
+			} else {
+				start.ReviewWork, err = board.ReviewWork(ctx, tx, start.TaskID)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 		var started agents.StartedWorker
 		var label *string
 		// Reassignment, its model binding and the message share one savepoint.

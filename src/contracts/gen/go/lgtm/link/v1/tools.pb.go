@@ -13252,12 +13252,21 @@ type AskOwnerRequest struct {
 	ImportChoice string `protobuf:"bytes,12,opt,name=import_choice,json=importChoice,proto3" json:"import_choice,omitempty"`
 	// The exact option labels of active products. Never an owner answer.
 	ActiveProducts []string `protobuf:"bytes,13,rep,name=active_products,json=activeProducts,proto3" json:"active_products,omitempty"`
-	// True to ask for a reviewer of the author's vendor for the review task of task_id, after
-	// TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. Only a lead may ask. The owner's acceptance reaches the
-	// lead with the user_model_grant_id of one start.
+	// True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
+	// review is the review task of task_id, or the submitted import deliverable of the team in
+	// reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
+	// user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
 	SameVendorReview bool `protobuf:"varint,150,opt,name=same_vendor_review,json=sameVendorReview,proto3" json:"same_vendor_review,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+	ReviewedSubjectId string `protobuf:"bytes,151,opt,name=reviewed_subject_id,json=reviewedSubjectId,proto3" json:"reviewed_subject_id,omitempty"`
+	// The classification of a review without a task, as the lead gives it to start_worker.
+	WorkArea v1.ModelWorkArea `protobuf:"varint,152,opt,name=work_area,json=workArea,proto3,enum=lgtm.v1.ModelWorkArea" json:"work_area,omitempty"`
+	// The complexity of that review.
+	Complexity WorkerComplexity `protobuf:"varint,153,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
+	// The capabilities that that review requires.
+	RequiredCapabilities []v1.ModelCapability `protobuf:"varint,154,rep,packed,name=required_capabilities,json=requiredCapabilities,proto3,enum=lgtm.v1.ModelCapability" json:"required_capabilities,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *AskOwnerRequest) Reset() {
@@ -13379,6 +13388,34 @@ func (x *AskOwnerRequest) GetSameVendorReview() bool {
 		return x.SameVendorReview
 	}
 	return false
+}
+
+func (x *AskOwnerRequest) GetReviewedSubjectId() string {
+	if x != nil {
+		return x.ReviewedSubjectId
+	}
+	return ""
+}
+
+func (x *AskOwnerRequest) GetWorkArea() v1.ModelWorkArea {
+	if x != nil {
+		return x.WorkArea
+	}
+	return v1.ModelWorkArea(0)
+}
+
+func (x *AskOwnerRequest) GetComplexity() WorkerComplexity {
+	if x != nil {
+		return x.Complexity
+	}
+	return WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED
+}
+
+func (x *AskOwnerRequest) GetRequiredCapabilities() []v1.ModelCapability {
+	if x != nil {
+		return x.RequiredCapabilities
+	}
+	return nil
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
@@ -16716,7 +16753,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12ReadTestRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"'\n" +
 	"\x11ReadTestRunResult\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\xbb\x04\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xb3\x06\n" +
 	"\x0fAskOwnerRequest\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x126\n" +
@@ -16733,7 +16770,13 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	" \x01(\x0e2\x1b.lgtm.link.v1.LeadGrantKindR\x05grant\x12#\n" +
 	"\rimport_choice\x18\f \x01(\tR\fimportChoice\x12'\n" +
 	"\x0factive_products\x18\r \x03(\tR\x0eactiveProducts\x12-\n" +
-	"\x12same_vendor_review\x18\x96\x01 \x01(\bR\x10sameVendorReviewB\x11\n" +
+	"\x12same_vendor_review\x18\x96\x01 \x01(\bR\x10sameVendorReview\x12/\n" +
+	"\x13reviewed_subject_id\x18\x97\x01 \x01(\tR\x11reviewedSubjectId\x124\n" +
+	"\twork_area\x18\x98\x01 \x01(\x0e2\x16.lgtm.v1.ModelWorkAreaR\bworkArea\x12?\n" +
+	"\n" +
+	"complexity\x18\x99\x01 \x01(\x0e2\x1e.lgtm.link.v1.WorkerComplexityR\n" +
+	"complexity\x12N\n" +
+	"\x15required_capabilities\x18\x9a\x01 \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x14requiredCapabilitiesB\x11\n" +
 	"\x0f_recommendationB\f\n" +
 	"\n" +
 	"_rationaleB\n" +
@@ -17608,33 +17651,36 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	148, // 247: lgtm.link.v1.RunTestsResult.legs:type_name -> lgtm.link.v1.TestLegStatus
 	211, // 248: lgtm.link.v1.AskOwnerRequest.options:type_name -> lgtm.link.v1.QuestionOption
 	25,  // 249: lgtm.link.v1.AskOwnerRequest.grant:type_name -> lgtm.link.v1.LeadGrantKind
-	159, // 250: lgtm.link.v1.ReadPromotedChatResult.messages:type_name -> lgtm.link.v1.PromotedChatMessage
-	26,  // 251: lgtm.link.v1.PromotedChatMessage.author:type_name -> lgtm.link.v1.PromotedChatAuthor
-	212, // 252: lgtm.link.v1.RepairCheckoutResult.assignment:type_name -> lgtm.link.v1.CheckoutRecovery
-	213, // 253: lgtm.link.v1.ReadImportExtrasResult.extras:type_name -> lgtm.v1.ImportExtras
-	214, // 254: lgtm.link.v1.ReadImportExtrasResult.inventory:type_name -> lgtm.v1.RepositoryInventory
-	195, // 255: lgtm.link.v1.ReadImportExtrasResult.preview_failure:type_name -> lgtm.v1.ImportPreviewFailure
-	186, // 256: lgtm.link.v1.ReadImportExtrasResult.remaining:type_name -> lgtm.link.v1.ImportRemainder
-	168, // 257: lgtm.link.v1.RecordUiInventoryRequest.components:type_name -> lgtm.link.v1.UiComponent
-	169, // 258: lgtm.link.v1.RecordUiInventoryRequest.screens:type_name -> lgtm.link.v1.UiScreen
-	170, // 259: lgtm.link.v1.RecordUiInventoryResult.items:type_name -> lgtm.link.v1.UiItem
-	215, // 260: lgtm.link.v1.CaptureUiPageRequest.script:type_name -> lgtm.link.v1.UiPageScript
-	174, // 261: lgtm.link.v1.CaptureUiPageResult.instances:type_name -> lgtm.link.v1.UiInstanceNode
-	177, // 262: lgtm.link.v1.CheckUiItemResult.entries:type_name -> lgtm.link.v1.UiReviewEntry
-	178, // 263: lgtm.link.v1.UiReviewEntry.scores:type_name -> lgtm.link.v1.UiScores
-	27,  // 264: lgtm.link.v1.UiReviewEntry.verdict:type_name -> lgtm.link.v1.UiVerdict
-	27,  // 265: lgtm.link.v1.DecideUiRegionRequest.verdict:type_name -> lgtm.link.v1.UiVerdict
-	27,  // 266: lgtm.link.v1.DecideUiRegionResult.verdict:type_name -> lgtm.link.v1.UiVerdict
-	161, // 267: lgtm.link.v1.FinishImportRequest.retrospective:type_name -> lgtm.link.v1.SubmitSessionReportRequest
-	216, // 268: lgtm.link.v1.FinishImportResult.status:type_name -> lgtm.v1.ImportStatus
-	186, // 269: lgtm.link.v1.ImportSession.remaining:type_name -> lgtm.link.v1.ImportRemainder
-	217, // 270: lgtm.link.v1.ImportRemainder.cells:type_name -> lgtm.v1.ImportExtraChoice
-	218, // 271: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
-	272, // [272:272] is the sub-list for method output_type
-	272, // [272:272] is the sub-list for method input_type
-	272, // [272:272] is the sub-list for extension type_name
-	272, // [272:272] is the sub-list for extension extendee
-	0,   // [0:272] is the sub-list for field type_name
+	197, // 250: lgtm.link.v1.AskOwnerRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	4,   // 251: lgtm.link.v1.AskOwnerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	198, // 252: lgtm.link.v1.AskOwnerRequest.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	159, // 253: lgtm.link.v1.ReadPromotedChatResult.messages:type_name -> lgtm.link.v1.PromotedChatMessage
+	26,  // 254: lgtm.link.v1.PromotedChatMessage.author:type_name -> lgtm.link.v1.PromotedChatAuthor
+	212, // 255: lgtm.link.v1.RepairCheckoutResult.assignment:type_name -> lgtm.link.v1.CheckoutRecovery
+	213, // 256: lgtm.link.v1.ReadImportExtrasResult.extras:type_name -> lgtm.v1.ImportExtras
+	214, // 257: lgtm.link.v1.ReadImportExtrasResult.inventory:type_name -> lgtm.v1.RepositoryInventory
+	195, // 258: lgtm.link.v1.ReadImportExtrasResult.preview_failure:type_name -> lgtm.v1.ImportPreviewFailure
+	186, // 259: lgtm.link.v1.ReadImportExtrasResult.remaining:type_name -> lgtm.link.v1.ImportRemainder
+	168, // 260: lgtm.link.v1.RecordUiInventoryRequest.components:type_name -> lgtm.link.v1.UiComponent
+	169, // 261: lgtm.link.v1.RecordUiInventoryRequest.screens:type_name -> lgtm.link.v1.UiScreen
+	170, // 262: lgtm.link.v1.RecordUiInventoryResult.items:type_name -> lgtm.link.v1.UiItem
+	215, // 263: lgtm.link.v1.CaptureUiPageRequest.script:type_name -> lgtm.link.v1.UiPageScript
+	174, // 264: lgtm.link.v1.CaptureUiPageResult.instances:type_name -> lgtm.link.v1.UiInstanceNode
+	177, // 265: lgtm.link.v1.CheckUiItemResult.entries:type_name -> lgtm.link.v1.UiReviewEntry
+	178, // 266: lgtm.link.v1.UiReviewEntry.scores:type_name -> lgtm.link.v1.UiScores
+	27,  // 267: lgtm.link.v1.UiReviewEntry.verdict:type_name -> lgtm.link.v1.UiVerdict
+	27,  // 268: lgtm.link.v1.DecideUiRegionRequest.verdict:type_name -> lgtm.link.v1.UiVerdict
+	27,  // 269: lgtm.link.v1.DecideUiRegionResult.verdict:type_name -> lgtm.link.v1.UiVerdict
+	161, // 270: lgtm.link.v1.FinishImportRequest.retrospective:type_name -> lgtm.link.v1.SubmitSessionReportRequest
+	216, // 271: lgtm.link.v1.FinishImportResult.status:type_name -> lgtm.v1.ImportStatus
+	186, // 272: lgtm.link.v1.ImportSession.remaining:type_name -> lgtm.link.v1.ImportRemainder
+	217, // 273: lgtm.link.v1.ImportRemainder.cells:type_name -> lgtm.v1.ImportExtraChoice
+	218, // 274: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	275, // [275:275] is the sub-list for method output_type
+	275, // [275:275] is the sub-list for method input_type
+	275, // [275:275] is the sub-list for extension type_name
+	275, // [275:275] is the sub-list for extension extendee
+	0,   // [0:275] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }

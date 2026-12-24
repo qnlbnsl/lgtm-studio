@@ -1,2 +1,2 @@
--- A lead asks for a reviewer of the author's vendor for the review task of task_id.
-ALTER TABLE requests ADD COLUMN same_vendor_review boolean NOT NULL DEFAULT false;
+-- The review and the reviewer of the author's vendor that a lead asks the owner to allow.
+ALTER TABLE requests ADD COLUMN review_permission text;

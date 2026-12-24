@@ -4257,7 +4257,7 @@
   "ui.brief_card.folder": "Folder",
   "ui.brief_card.folder_2": "folder",
   "ui.brief_card.grant_plan": "Grant: the leads of this project may plan",
-  "ui.brief_card.grant_same_vendor": "Allow one reviewer from the author's vendor for this review",
+  "ui.brief_card.grant_same_vendor": "Allow one review by {model}, {effort} effort, from the author's vendor",
   "ui.brief_card.grant_start": "Grant: the leads of this project may start work",
   "ui.brief_card.held_brief": "Held: {brief}",
   "ui.brief_card.hidden_by_the_harness_you_cannot": "Hidden by the harness. You cannot see this tool's input.",

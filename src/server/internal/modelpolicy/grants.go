@@ -2,6 +2,7 @@ package modelpolicy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -14,16 +15,98 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// GrantSameVendorReview lets one reviewer of the author's vendor start for one review task within
-// an hour. The caller has read the owner's acceptance of the request in the same write, so no text
-// of an agent is an authority.
-func (s *Service) GrantSameVendorReview(ctx context.Context, tx *store.Tx, project, task, request string) (string, error) {
+// ErrReviewChanged refuses a same-vendor review whose work or reviewer is not the one that the
+// owner allowed.
+var ErrReviewChanged = store.NewDomainError("The review changed after the owner allowed it.")
+
+// ReviewPermission is what the owner allows with one same-vendor review: one version of the work and
+// the reviewer that the model policy chooses for it. A change of any field ends the permission.
+type ReviewPermission struct {
+	Machine, Task, Subject string
+	// Classification is the revision of the review task's classification.
+	Classification uint64
+	// Work is the version of the work and of the review's instructions, from the Board.
+	Work                            string
+	Harness, Model, Effort, Account string
+}
+
+// ReviewAsk is a lead's question for a same-vendor review, kept with the owner's request. A review
+// without a task names its subject and its classification.
+type ReviewAsk struct {
+	Lead, Project, Task, Subject string
+	WorkArea                     v1.ModelWorkArea
+	Complexity                   linkv1.WorkerComplexity
+	Capabilities                 []v1.ModelCapability
+	Permission                   ReviewPermission
+}
+
+// PermitReview returns the permission that the ask stands for now, on the project's machine for new
+// agents. It returns ErrAssignment for a review that cannot start and when no model fits.
+func (s *Service) PermitReview(ctx context.Context, tx *store.Tx, ask ReviewAsk, work string) (ReviewPermission, error) {
 	if err := Lock(ctx, tx); err != nil {
-		return "", err
+		return ReviewPermission{}, err
 	}
-	subject, classification, err := ReviewSubject(ctx, tx, project, task)
+	var r ResolveRequest
+	var err error
+	if ask.Task != "" {
+		if _, _, err = ReviewSubject(ctx, tx, ask.Project, ask.Task); err == nil {
+			r, err = s.TaskRequest(ctx, tx, ask.Task)
+		}
+	} else if r.Request, err = WorkRequest(v1.AgentRole_AGENT_ROLE_REVIEWER, ask.WorkArea, ask.Complexity, ask.Capabilities); err == nil {
+		r.Request.ProjectID, r.Request.ReviewedSubjectID = ask.Project, ask.Subject
+		err = s.ReviewContext(ctx, tx, &r.Request, "")
+	}
+	if err != nil {
+		return ReviewPermission{}, err
+	}
+	if err := tx.QueryRow(ctx, "SELECT coalesce(new_agents_machine_id, machine_id) FROM projects WHERE id = $1", ask.Project).Scan(&r.Request.TargetMachine); err != nil {
+		return ReviewPermission{}, err
+	}
+	r.Request.RunMode = "acp"
+	return s.permission(ctx, tx, r, work)
+}
+
+// permission resolves the reviewer that a start would get with the owner's exception. It stores nothing.
+func (s *Service) permission(ctx context.Context, q Querier, r ResolveRequest, work string) (ReviewPermission, error) {
+	_, _, project, repository, err := s.checkScope(ctx, q, scopePB("project", r.Request.ProjectID))
+	if err != nil {
+		return ReviewPermission{}, err
+	}
+	const pending = "pending"
+	r.Request.ExactChoice, r.Request.GrantID = nil, pending
+	r.Request.ReviewException = &md.ReviewException{GrantID: pending, ProjectID: project, RepositoryID: repository, SubjectID: r.Request.ReviewedSubjectID}
+	req, _, err := s.request(ctx, q, r.Request)
+	if err != nil {
+		return ReviewPermission{}, err
+	}
+	result, err := s.catalog().Resolve(req)
+	if err != nil {
+		return ReviewPermission{}, invalid
+	}
+	if result.Selection == nil {
+		return ReviewPermission{}, ErrAssignment
+	}
+	if r.TaskID == "" {
+		// Only a task keeps its classification. The chosen reviewer carries that of the lead's call.
+		r.ClassificationRevision = 0
+	}
+	c := result.Selection
+	return ReviewPermission{
+		Machine: r.Request.TargetMachine, Task: r.TaskID, Subject: r.Request.ReviewedSubjectID, Classification: r.ClassificationRevision, Work: work,
+		Harness: c.Rung.Harness, Model: c.Rung.ModelID, Effort: c.Rung.Effort, Account: c.Placement.SignInID,
+	}, nil
+}
+
+// GrantSameVendorReview lets one reviewer of the author's vendor start within an hour for the
+// review that the lead asked about, while its permission still holds. The caller has read the
+// owner's acceptance of the request in the same write, so no text of an agent is an authority.
+func (s *Service) GrantSameVendorReview(ctx context.Context, tx *store.Tx, ask ReviewAsk, work, request string) (string, error) {
+	permission, err := s.PermitReview(ctx, tx, ask, work)
 	if err != nil {
 		return "", err
+	}
+	if permission != ask.Permission {
+		return "", ErrReviewChanged
 	}
 	id, err := store.NewID()
 	if err != nil {
@@ -35,13 +118,17 @@ func (s *Service) GrantSameVendorReview(ctx context.Context, tx *store.Tx, proje
 	}
 	record, err := proto.Marshal(&v1.ModelOverrideGrant{
 		Id: id, UserId: "owner", RequestId: request, AllowSameVendorReview: true,
-		Scope:    &v1.ModelGrantScope{PolicyScope: scopePB("project", project), TaskId: task, ReviewedSubjectId: subject},
+		Scope:    &v1.ModelGrantScope{PolicyScope: scopePB("project", ask.Project), TaskId: permission.Task, ReviewedSubjectId: permission.Subject},
 		IssuedAt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(time.Hour)),
 	})
 	if err != nil {
 		return "", err
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO model_policy_grants(id,grant_record,classification_revision) VALUES($1,$2,$3)", id, record, classification)
+	data, err := json.Marshal(permission)
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO model_policy_grants(id,grant_record,permission) VALUES($1,$2,$3)", id, record, string(data))
 	return id, err
 }
 
@@ -90,15 +177,15 @@ func (s *Service) CheckGrantAuthority(ctx context.Context, q Querier, id string)
 }
 
 // ResolveGranted consumes one exact, scoped grant in the command's transaction.
-// Only the immutable launch-and-attempt replay may read a consumed grant again.
-func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveRequest, id string) (*v1.ModelResolution, error) {
+// Only the immutable launch-and-attempt replay may read a consumed grant again. work is the version
+// of the work that the start hands to the reviewer.
+func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveRequest, id, work string) (*v1.ModelResolution, error) {
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
 	var data []byte
-	var consumed *string
-	var classification uint64
-	if err := tx.QueryRow(ctx, "SELECT grant_record,consumed_resolution_id,classification_revision FROM model_policy_grants WHERE id=$1 FOR UPDATE", id).Scan(&data, &consumed, &classification); err != nil {
+	var consumed, granted *string
+	if err := tx.QueryRow(ctx, "SELECT grant_record,consumed_resolution_id,permission FROM model_policy_grants WHERE id=$1 FOR UPDATE", id).Scan(&data, &consumed, &granted); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, denied
 		}
@@ -111,7 +198,7 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 	if err := s.grantAuthority(ctx, tx, g); err != nil {
 		return nil, err
 	}
-	if !g.AllowSameVendorReview || g.Scope.TaskId == "" || g.Scope.TaskId != r.TaskID || g.Scope.ReviewedSubjectId != r.Request.ReviewedSubjectID {
+	if !g.AllowSameVendorReview || g.Scope.ReviewedSubjectId == "" || g.Scope.TaskId != r.TaskID || g.Scope.ReviewedSubjectId != r.Request.ReviewedSubjectID {
 		return nil, denied
 	}
 	kind, _, project, repository, err := s.checkScope(ctx, tx, g.Scope.PolicyScope)
@@ -137,12 +224,13 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 		}
 		return s.ResolveInTx(ctx, tx, r)
 	}
-	var current uint64
-	if err = tx.QueryRow(ctx, "SELECT classification_revision FROM tasks WHERE id=$1", g.Scope.TaskId).Scan(&current); err != nil {
-		return nil, err
-	}
-	if classification == 0 || classification != current || r.ClassificationRevision != current {
+	// A grant without a permission comes from no request that the owner accepted.
+	var allowed ReviewPermission
+	if granted == nil || g.RequestId == "" {
 		return nil, denied
+	}
+	if err = json.Unmarshal([]byte(*granted), &allowed); err != nil {
+		return nil, err
 	}
 	var now time.Time
 	if err = tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&now); err != nil {
@@ -150,6 +238,16 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 	}
 	if g.ExpiresAt == nil || !now.Before(g.ExpiresAt.AsTime()) {
 		return nil, denied
+	}
+	if err = s.lockInventory(ctx, tx); err != nil {
+		return nil, err
+	}
+	current, err := s.permission(ctx, tx, r, work)
+	if err != nil {
+		return nil, err
+	}
+	if current != allowed {
+		return nil, ErrReviewChanged
 	}
 	out, err := s.ResolveInTx(ctx, tx, r)
 	if err != nil {

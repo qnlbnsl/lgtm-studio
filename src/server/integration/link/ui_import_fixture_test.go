@@ -49,6 +49,21 @@ func newUIFixture(t *testing.T) *uiFixture {
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" || os.Getenv("LGTM_REVIEW_BROWSER_URL") == "" || os.Getenv("LGTM_OPENPENCIL_TOOLS_URL") == "" {
 		t.Fatal("Incomplete UI import fixture")
 	}
+	f := newScriptedImport(t)
+	// Share one bundled face with Chromium so neither renderer needs a network font.
+	font := f.editor(nil, nil, `import {readdirSync,readFileSync} from "node:fs";
+ const dir="/src/packages/core/assets/";
+ const file=readdirSync(dir).find(f=>/\.(ttf|woff2)$/i.test(f));
+ await Bun.write(Bun.stdout,readFileSync(dir+file))`)
+	restAWrite(t, f.checkout, "face", font)
+	sprintNineCommit(t, f.checkout, "Add the shared font")
+	return f
+}
+
+// newScriptedImport commits the sample order application, whose import the test drives through the
+// tool sockets of its agents. It needs no design editor.
+func newScriptedImport(t *testing.T) *uiFixture {
+	t.Helper()
 	a := newRestAWithOptions(t, true, servertest.Options{EphemeralDisplayPorts: true})
 	f := &uiFixture{restAFixture: a, t: t}
 	scripts := &sprintNineFixture{sprintSevenFixture: a.sprintSevenFixture, starts: make(map[string]int)}
@@ -73,12 +88,6 @@ func newUIFixture(t *testing.T) *uiFixture {
 	if err := os.CopyFS(a.checkout, os.DirFS("testdata/ui-import")); err != nil {
 		t.Fatal(err)
 	}
-	// Share one bundled face with Chromium so neither renderer needs a network font.
-	font := f.editor(nil, nil, `import {readdirSync,readFileSync} from "node:fs";
- const dir="/src/packages/core/assets/";
- const file=readdirSync(dir).find(f=>/\.(ttf|woff2)$/i.test(f));
- await Bun.write(Bun.stdout,readFileSync(dir+file))`)
-	restAWrite(t, a.checkout, "face", font)
 	sprintNineCommit(t, a.checkout, "Sample order application")
 	return f
 }
