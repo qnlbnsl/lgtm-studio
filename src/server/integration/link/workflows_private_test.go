@@ -135,6 +135,7 @@ func TestWorkflowPrivateFolderStaysPrivate(t *testing.T) {
 	folder := scalar[string](t, f.db, "SELECT id FROM repository_folders WHERE repository_id = (SELECT id FROM repositories WHERE scratch)")
 	client := copyProjectHTTPClient(f.server.HTTPClient)
 
+	restAChange(t, "enable previews", f.page.SetRunnerRoles, &webv1.SetRunnerRolesRequest{Id: f.id, RunsAgents: true, RunsPreviews: true})
 	previews := lgtmv1connect.NewPreviewServiceClient(client, f.server.URL)
 	command, _ := buildRestGProduct(t).command(t)
 	saved, err := previews.SavePreview(t.Context(), partThreeBKeyed(&webv1.SavePreviewRequest{ProjectId: project.GetProjectId(), Name: "Note", Command: command, Port: restGFreePort(t)}))
