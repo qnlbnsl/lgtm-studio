@@ -572,13 +572,11 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	}
 	freshSession := !handoff && lead.resumeOpensNewSession()
 	withoutTurn := handoff || req.automatic && req.withoutTurn && !freshSession
-	// An empty manual retry can recover the owner's last unstarted turn. A
-	// new draft supersedes it. Never carry it across a change of session or
-	// account, or mix it into a handoff, restart or model-policy retry.
-	if message == "" && !unattended && !handoff && req.modelRetry == nil &&
-		lead.beforeStart && lead.failureReason != "session_missing" && !(hadSession && freshSession) &&
-		savedSignIn != "" && savedSignIn == start.GetSignInId() {
-		message, err = failedOwnerOpening(ctx, tx, agentID, savedStart, start.Harness)
+	// A message of the owner that opened the last start did not reach the agent when that start never
+	// ran. It opens this one, whatever changed since, such as the session, the account or the model.
+	// A new message replaces it.
+	if message == "" && !withoutTurn {
+		message, err = unreadOwnerOpening(ctx, tx, agentID, savedStart)
 		if err != nil {
 			return 0, err
 		}
@@ -695,7 +693,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		start.ResumeSessionId = lead.sessionID
 		start.Goal = ""
 	case req.crash:
-		// The crash opening stays fixed. Each surviving owner item needs
+		// The crash opening is fixed unless the owner's own is still unread. Each surviving owner item needs
 		// its own receipt from the replacement writer.
 		if resolution != nil {
 			if _, err := prepareRestartQueue(ctx, tx, agentID, true); err != nil {
@@ -703,19 +701,24 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 			}
 		}
 		start.ResumeSessionId = lead.sessionID
-		message = crashRestartMessage
-		start.Goal = crashRestartMessage
+		if message == "" {
+			message = crashRestartMessage
+		}
+		start.Goal = message
 	case req.automatic:
-		// The resumed turn opens with the fixed message of a restart. The messages that never
+		// The resumed turn opens with the owner's unread message, or else with the fixed message of a
+		// restart. The messages that never
 		// reported their delivery follow it in the order of their items: inside the opening
 		// message while they fit, and then each as a message of its own.
 		start.ResumeSessionId = lead.sessionID
-		message = restartMessage
-		carried, resent, err = readCarriedMessages(ctx, tx, agentID)
+		if message == "" {
+			message = restartMessage
+		}
+		carried, resent, err = readCarriedMessages(ctx, tx, agentID, len(message))
 		if err != nil {
 			return 0, err
 		}
-		start.Goal = restartMessage
+		start.Goal = message
 		for _, waiting := range carried {
 			start.Goal += "\n\n" + waiting.Text
 		}
@@ -900,21 +903,21 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
 }
 
-// failedOwnerOpening reads only the failed start's own resume item. A
-// late start report or delivery rules it out, even after a start timeout.
+// unreadOwnerOpening returns the owner's message that opened the last start of an agent, when that
+// start never ran. A late start report or delivery rules it out, even after a start timeout.
 // Never search backwards for another turn that might already have run.
-func failedOwnerOpening(ctx context.Context, tx *store.Tx, agentID, startID, harness string) (string, error) {
+func unreadOwnerOpening(ctx context.Context, tx *store.Tx, agentID, startID string) (string, error) {
 	var message string
 	err := tx.QueryRow(ctx, `
 SELECT t.text FROM agents a
 JOIN thread_items t ON t.agent_id = a.id AND t.number = a.start_turn AND t.start_id = a.start_id
 JOIN thread_items n ON n.agent_id = a.id AND n.number = t.number - 1
-WHERE a.id = $1 AND a.start_id = $2 AND a.harness = $3
+WHERE a.id = $1 AND a.start_id = $2
     AND a.run_id IS NULL AND a.started_at IS NULL
-    AND n.kind = 'note' AND n.note_kind = $4
+    AND n.kind = 'note' AND n.note_kind = $3
     AND t.kind = 'user' AND t.origin = 'owner' AND t.delivery = 'sent' AND t.turn = t.number AND t.turn_opened_at IS NULL
     AND t.answered_request_id IS NULL AND t.post_id IS NULL AND t.terminal_turn_id IS NULL`,
-		agentID, startID, harness, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED).Scan(&message)
+		agentID, startID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED).Scan(&message)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -926,16 +929,15 @@ WHERE a.id = $1 AND a.start_id = $2 AND a.harness = $3
 // held, and the resume moves it to the new start (issue 134). A message whose Prompt or Steer was
 // queued may have reached the agent, so it starts with the line that says it may be a repeat. A
 // message that waited for Send now without being sent starts without it. The messages that fit
-// beside the fixed message of a restart are carried in the opening message. From the first
+// beside the opening message, which has size bytes, are carried in it. From the first
 // message that does not fit on, every message is resent as a message of its own, so that no
 // message passes an earlier one.
-func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
+func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string, size int) (carried, resent []carriedMessage, err error) {
 	waiting, err := prepareRestartQueue(ctx, tx, agentID, false)
 	if err != nil {
 		return nil, nil, err
 	}
 	waiting = markedRepeats(waiting)
-	size := len(restartMessage)
 	for i, message := range waiting {
 		size += 2 + len(message.Text)
 		if size > messageTextLimit {

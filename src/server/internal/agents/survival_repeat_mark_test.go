@@ -31,7 +31,7 @@ func TestCarriedMessagesMarkPossibleRepeats(t *testing.T) {
 	var carried, resent []carriedMessage
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		carried, resent, err = readCarriedMessages(ctx, tx, lead.agent)
+		carried, resent, err = readCarriedMessages(ctx, tx, lead.agent, len(restartMessage))
 		return err
 	})
 	if len(carried) != 2 || len(resent) != 0 {
@@ -58,7 +58,7 @@ func TestCarriedMessagesKeepAttachmentsForPrompt(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		carried, resent, err := readCarriedMessages(ctx, tx, lead.agent)
+		carried, resent, err := readCarriedMessages(ctx, tx, lead.agent, len(restartMessage))
 		if err != nil {
 			return err
 		}

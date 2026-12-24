@@ -4210,7 +4210,8 @@ Both chat layouts show the failure detail.
 The server combined the original goal and a new message in one transcript item.
 A later retry could show the goal as a Studio message and drop the follow-up.
 The transcript now keeps the owner’s message separate from the launch instructions.
-A manual retry without new text can recover the last undelivered opening on the same account.
+A Resume without new text sends the last undelivered opening again.
+Since 2026-12-24, this also holds after a new conversation, another account, a new sign-in secret, a stop before the start and an automatic restart.
 A new draft replaces it.
 
 ## 2277. Concurrent usage checks could mix accounts

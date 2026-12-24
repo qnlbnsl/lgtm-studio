@@ -80,6 +80,10 @@ func TestModelPolicyChecksFetchedCredentialRevision(t *testing.T) {
 		if (err == nil) != tc.ok {
 			t.Errorf("account %q revision %d accepted=%t", tc.id, tc.revision, err == nil)
 		}
+		// The owner reads that the sign-in changed, not that the harness refused a choice.
+		if want := linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED; err != nil && startupReason(err) != want {
+			t.Errorf("account %q revision %d ended with %v, want %v", tc.id, tc.revision, startupReason(err), want)
+		}
 	}
 }
 

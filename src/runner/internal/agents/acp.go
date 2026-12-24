@@ -74,6 +74,8 @@ func (e acpStartError) Error() string {
 		return "The adapter reported an unexpected tool server, plugin, or skill."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED:
 		return "The harness could not use a requested choice."
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
+		return "The sign-in is not the one that was selected."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:
 		return "The harness is signed out."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING:
@@ -89,6 +91,7 @@ const (
 	acpFolderChanged      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
 	acpStartReportRefused = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED)
 	acpChoiceRefused      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+	acpAccountChanged     = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED)
 	acpSignedOut          = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT)
 	acpProcessEnded       = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED)
 	acpSetupFailed        = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
