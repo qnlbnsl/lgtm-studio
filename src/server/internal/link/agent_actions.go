@@ -417,7 +417,7 @@ func validStartScope(start *linkv1.StartAgent) bool {
 		start.ResolvedPath == "" && start.FirstCommit == nil && start.FolderTarget == nil &&
 		start.SharedClaimAgentId == nil && !start.KeepCheckout && !start.RestoreSessionBackup &&
 		start.GitIdentity == nil && !start.RemoveCredits && len(start.ReadOnlyFolders) == 0 &&
-		len(start.InstructionsSha256) == 0 && len(start.FilesSha256) == 0 && len(start.ApprovedRepositoryFiles) == 0
+		len(start.FilesSha256) == 0 && len(start.ApprovedRepositoryFiles) == 0
 }
 
 // maxApprovedRepositoryFiles bounds the approved contents of a repository file that a start

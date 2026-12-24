@@ -83,29 +83,7 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 		f.describe(t, false)
 	}
 
-	// The machine restarts. Each process was recorded by the runner for this check's own agents.
-	var keepers []survivalKeeperRecord
-	var guards []sprintNineGuardRecord
-	for _, start := range []string{leadStart, workerStart} {
-		keepers, guards = append(keepers, survivalKeeperOf(t, f.opts.StateDir, start)), append(guards, survivalGuard(t, f.opts.StateDir, start))
-	}
-	_ = unix.Kill(-f.proc.pid, unix.SIGKILL)
-	for index := range keepers {
-		_ = unix.Kill(keepers[index].KeeperPID, unix.SIGKILL)
-		_ = unix.Kill(guards[index].SupervisorPID, unix.SIGKILL)
-		_ = unix.Kill(-guards[index].GroupID, unix.SIGKILL)
-	}
-	receive(t, f.proc.done, "the killed runner to exit")
-	receive(t, f.leg.done, "the killed runner's stream to close")
-	for index := range keepers {
-		waitFor(t, survivalKeeperBudget, "every process of the agents to end", func() bool {
-			return !lifecycleProcessAlive(keepers[index].KeeperPID) && !lifecycleProcessAlive(guards[index].SupervisorPID) &&
-				!sprintFiveGroupAlive(guards[index].GroupID)
-		})
-	}
-	survivalNewBoot(t, f.opts.StateDir)
-	f.proc = f.startProcess(t, nil)
-	f.leg = f.nextWelcomed(t, "the stream of the runner after the restart of the machine")
+	f.restartMachine(t, nil, leadStart, workerStart)
 
 	for _, id := range []string{lead, worker} {
 		f.log.wait(t, sprintSixWait, "the agent to fail as machine restarted", id, func(agent *webv1.Agent) bool {
@@ -144,6 +122,34 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 	}
 	f.idle(t, lead)
 	f.requireRefusedRecovery(t, lead, worker)
+}
+
+// restartMachine ends the runner and every process of the starts, as a restart of the machine does, and
+// starts the runner again. Each process was recorded by the runner for this check's own agents.
+func (f *sprintNineFixture) restartMachine(t *testing.T, holds []string, starts ...string) {
+	t.Helper()
+	var keepers []survivalKeeperRecord
+	var guards []sprintNineGuardRecord
+	for _, start := range starts {
+		keepers, guards = append(keepers, survivalKeeperOf(t, f.opts.StateDir, start)), append(guards, survivalGuard(t, f.opts.StateDir, start))
+	}
+	_ = unix.Kill(-f.proc.pid, unix.SIGKILL)
+	for index := range keepers {
+		_ = unix.Kill(keepers[index].KeeperPID, unix.SIGKILL)
+		_ = unix.Kill(guards[index].SupervisorPID, unix.SIGKILL)
+		_ = unix.Kill(-guards[index].GroupID, unix.SIGKILL)
+	}
+	receive(t, f.proc.done, "the killed runner to exit")
+	receive(t, f.leg.done, "the killed runner's stream to close")
+	for index := range keepers {
+		waitFor(t, survivalKeeperBudget, "every process of the agents to end", func() bool {
+			return !lifecycleProcessAlive(keepers[index].KeeperPID) && !lifecycleProcessAlive(guards[index].SupervisorPID) &&
+				!sprintFiveGroupAlive(guards[index].GroupID)
+		})
+	}
+	survivalNewBoot(t, f.opts.StateDir)
+	f.proc = f.startProcess(t, holds)
+	f.leg = f.nextWelcomed(t, "the stream of the runner after the restart of the machine")
 }
 
 // testSurvivalResumedByItself checks V6 after the restart of the machine.

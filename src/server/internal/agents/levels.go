@@ -31,25 +31,45 @@ var errLevelAboveLead = store.NewDomainError("The level is above the lead's.")
 // level, a level that waits to be applied, and, for a worker, the level that its lead passes on. A raised
 // level that waits does not count until it is applied, because the lowest one wins.
 func EffectiveLevel(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error) {
-	var level webv1.PermissionLevel
-	err := q.QueryRow(ctx, `
-SELECT least(a.permission_level, a.requested_level, `+workflow.PassedLevel("l")+`)
-FROM agents AS a
-LEFT JOIN agents AS l ON a.role <> 'lead' AND l.id = a.started_by_agent_id
-WHERE a.id = $1`, agentID).Scan(&level)
+	return levelUnderLeads(ctx, q, agentID, "least(a.permission_level, a.requested_level)")
+}
+
+// HighestLevel returns the highest level that an agent's session has or gets: the applied one, one that waits
+// to be applied, and one that a replaced change may have set.
+func HighestLevel(ctx context.Context, q machines.Querier, agentID string) (level webv1.PermissionLevel, err error) {
+	err = q.QueryRow(ctx, "SELECT greatest(permission_level, requested_level, level_ceiling) FROM agents WHERE id = $1", agentID).Scan(&level)
 	return level, err
 }
 
 // passedLevel returns the most that an agent which this one starts can get. It is the level that the
-// owner or a lead gave the agent, also when the agent's own profile permits it only to read.
+// owner or a lead gave the agent, also when the agent's own profile permits it only to read, and no
+// more than what each lead above it passes on now.
 func passedLevel(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error) {
-	var level webv1.PermissionLevel
-	err := q.QueryRow(ctx, `
-SELECT least(`+workflow.PassedLevel("a")+`, `+workflow.PassedLevel("l")+`)
-FROM agents AS a
-LEFT JOIN agents AS l ON a.role <> 'lead' AND l.id = a.started_by_agent_id
-WHERE a.id = $1`, agentID).Scan(&level)
-	return level, err
+	return levelUnderLeads(ctx, q, agentID, workflow.PassedLevel("a"))
+}
+
+// levelUnderLeads returns the lowest of an agent's own level, which own selects, and of the levels that
+// the leads above it pass on.
+func levelUnderLeads(ctx context.Context, q machines.Querier, agentID, own string) (webv1.PermissionLevel, error) {
+	var lowest webv1.PermissionLevel
+	for id := agentID; ; own = workflow.PassedLevel("a") {
+		var level webv1.PermissionLevel
+		var leadID *string
+		err := q.QueryRow(ctx, "SELECT "+own+", CASE WHEN a.role <> 'lead' THEN a.started_by_agent_id END FROM agents a WHERE a.id = $1", id).Scan(&level, &leadID)
+		if id != agentID && errors.Is(err, pgx.ErrNoRows) {
+			return lowest, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if id == agentID || level < lowest {
+			lowest = level
+		}
+		if leadID == nil {
+			return lowest, nil
+		}
+		id = *leadID
+	}
 }
 
 // levelAgent is what a change of level reads of an agent.
@@ -186,6 +206,30 @@ func levelWriteError(err error) error {
 	return agentActionWriteError(err)
 }
 
+// readOnlyReason returns why an agent works only at the read-only level, or an empty text: its profile or its
+// place in the workflow permits no more, or the task that it holds only reads.
+func (s *Service) readOnlyReason(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+	if s.Workflows != nil {
+		if only, err := workflow.LevelCeiling(ctx, tx, agentID); err != nil || only != "" {
+			return only, err
+		}
+	}
+	return s.readOnlyTask(ctx, tx, agentID)
+}
+
+// readOnlyTask returns the reason of a held task that only reads, or an empty text.
+func (s *Service) readOnlyTask(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+	if s.WorkerBoard == nil {
+		return "", nil
+	}
+	var title string
+	err := tx.QueryRow(ctx, "SELECT title FROM tasks WHERE holder_agent_id = $1 AND read_only_boundary ORDER BY id LIMIT 1", agentID).Scan(&title)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return `The task "` + title + `" only reads, so the agent that holds it works only at the read-only level.`, err
+}
+
 // setAgentLevel applies the owner's level in one write under the lock of the agent's machine.
 func (s *Service) setAgentLevel(ctx context.Context, tx *store.Tx, agentID string, level webv1.PermissionLevel) error {
 	var machineID, role string
@@ -221,8 +265,8 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	} else if !offered.Offers(level) {
 		return selection.ErrLevelNotOffered
 	}
-	if s.Workflows != nil && level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-		only, err := workflow.LevelCeiling(ctx, tx, agentID)
+	if level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		only, err := s.readOnlyReason(ctx, tx, agentID)
 		if err != nil {
 			return err
 		}
@@ -256,7 +300,7 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	if err := s.changeLevel(ctx, tx, machineID, agent, level); err != nil {
 		return err
 	}
-	if _, err := workflow.LimitGrant(ctx, tx, agentID, level, level); err != nil {
+	if err := workflow.LimitGrant(ctx, tx, agentID, level); err != nil {
 		return err
 	}
 	// A project lead and a team lead start workers. An agent that started none lowers nothing.
@@ -311,11 +355,13 @@ SELECT `+levelAgentColumns+` FROM agents WHERE started_by_agent_id = $1 AND role
 			if err := s.changeLevel(ctx, tx, worker.machineID, worker, lowered); err != nil {
 				return err
 			}
-			passed, err := workflow.LimitGrant(ctx, tx, worker.id, lowered, queue[0].ceiling)
+			// A worker that only reads keeps the level that it was given, and passes it on again when
+			// this lead is raised (passedLevel).
+			passed, err := workflow.GivenLevel(ctx, tx, worker.id, lowered)
 			if err != nil {
 				return err
 			}
-			queue = append(queue, parent{worker.id, passed})
+			queue = append(queue, parent{worker.id, min(passed, queue[0].ceiling)})
 		}
 	}
 	return nil

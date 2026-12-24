@@ -133,12 +133,12 @@ func validatePolicyCredentials(s *linkv1.StartAgent, material *harnessSignIn) er
 	}
 	if strings.HasPrefix(p.Placement.GetSignInId(), "local:") {
 		if material != nil && material.SignInID != "" {
-			return acpChoiceRefused
+			return acpAccountChanged
 		}
 		return nil
 	}
 	if material == nil || material.SignInID != p.Placement.GetSignInId() || !material.coversRevision(p.Placement.GetCredentialRevision()) {
-		return acpDiagnostic{acpChoiceRefused, "The sign-in or its revision changed after the server selected the account."}
+		return acpDiagnostic{acpAccountChanged, "The sign-in or its revision changed after the server selected the account."}
 	}
 	return nil
 }

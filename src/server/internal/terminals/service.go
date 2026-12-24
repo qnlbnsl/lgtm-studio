@@ -294,10 +294,16 @@ func (s *Service) followSwitch(ctx context.Context) {
 	}
 }
 
-// closeAll closes every terminal that has not ended.
+// closeAll closes every terminal that has not ended, while terminals are off. The switch is read again
+// with the terminals: the owner can turn them on after the reading that called for the end, and a
+// terminal that opened since then stays.
 func (s *Service) closeAll(ctx context.Context) {
 	var ids []string
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		values, err := settings.Read(ctx, tx)
+		if err != nil || values.GetTerminalsEnabled() {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT id FROM terminals WHERE state IN ('open', 'starting') AND agent_id IS NULL`)
 		if err != nil {
 			return err

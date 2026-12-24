@@ -1105,6 +1105,27 @@ export declare type ListSuggestedChangesRequest = Message<"lgtm.v1.ListSuggested
    * @generated from field: string repository_id = 1;
    */
   repositoryId: string;
+
+  /**
+   * The profile of one change. With it the response holds that change alone.
+   *
+   * @generated from field: lgtm.v1.DefinitionRef ref = 180;
+   */
+  ref?: DefinitionRef | undefined;
+
+  /**
+   * The version that brought the change, as SuggestedChange names it. Required with ref.
+   *
+   * @generated from field: lgtm.v1.DefinitionVersionRef change = 181;
+   */
+  change?: DefinitionVersionRef | undefined;
+
+  /**
+   * How many of the newest receivers of that change to skip. Only with ref.
+   *
+   * @generated from field: uint32 receiver_offset = 182;
+   */
+  receiverOffset: number;
 };
 
 /**
@@ -1183,7 +1204,8 @@ export declare type SuggestedChange = Message<"lgtm.v1.SuggestedChange"> & {
   state: SuggestedChangeState;
 
   /**
-   * The newest runs and conversations that received the change, at most 20.
+   * The runs and conversations that received the change, the newest first, at most 20 from the
+   * offset of the request.
    *
    * @generated from field: repeated lgtm.v1.SuggestedChangeReceiver receivers = 7;
    */
@@ -1205,7 +1227,7 @@ export declare const SuggestedChangeSchema: GenMessage<SuggestedChange>;
 
 /**
  * SuggestedChangeReceiver is a run, or a conversation without a run, of which an agent opened its
- * session with the change.
+ * session with the text of the change in its instructions.
  *
  * @generated from message lgtm.v1.SuggestedChangeReceiver
  */
@@ -2231,7 +2253,8 @@ export enum SuggestedChangeState {
   PROPOSED = 2,
 
   /**
-   * Neither has it, because it was withdrawn, reverted, retired or refused.
+   * Neither has it, because it was withdrawn, reverted, retired or refused, or because another edit
+   * took its text out.
    *
    * @generated from enum value: SUGGESTED_CHANGE_STATE_ENDED = 3;
    */

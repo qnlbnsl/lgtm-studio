@@ -455,6 +455,12 @@ message WriteDefinitionFilesResponse {}
 message ListSuggestedChangesRequest {
   // The repository whose own profiles are listed too. Empty lists those of every repository.
   string repository_id = 1;
+  // The profile of one change. With it the response holds that change alone.
+  DefinitionRef ref = 180;
+  // The version that brought the change, as SuggestedChange names it. Required with ref.
+  DefinitionVersionRef change = 181;
+  // How many of the newest receivers of that change to skip. Only with ref.
+  uint32 receiver_offset = 182;
 }
 
 // ListSuggestedChangesResponse returns the changes.
@@ -470,7 +476,8 @@ enum SuggestedChangeState {
   SUGGESTED_CHANGE_STATE_ACTIVE = 1;
   // A proposed version of the repository's profile has the change.
   SUGGESTED_CHANGE_STATE_PROPOSED = 2;
-  // Neither has it, because it was withdrawn, reverted, retired or refused.
+  // Neither has it, because it was withdrawn, reverted, retired or refused, or because another edit
+  // took its text out.
   SUGGESTED_CHANGE_STATE_ENDED = 3;
 }
 
@@ -489,14 +496,15 @@ message SuggestedChange {
   google.protobuf.Timestamp saved_at = 5;
   // The state.
   SuggestedChangeState state = 6;
-  // The newest runs and conversations that received the change, at most 20.
+  // The runs and conversations that received the change, the newest first, at most 20 from the
+  // offset of the request.
   repeated SuggestedChangeReceiver receivers = 7;
   // How many runs and conversations received the change.
   uint32 received = 8;
 }
 
 // SuggestedChangeReceiver is a run, or a conversation without a run, of which an agent opened its
-// session with the change.
+// session with the text of the change in its instructions.
 message SuggestedChangeReceiver {
   // The project of the run. Empty for a conversation.
   string project_id = 1;

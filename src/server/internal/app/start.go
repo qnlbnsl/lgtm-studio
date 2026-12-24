@@ -213,6 +213,11 @@ func StartWithLinkSeams(ctx context.Context, cfg config.Config, log *slog.Logger
 	}, seams)
 }
 
+// migrations lists the parts of the database in the order that a start applies them.
+func migrations() []store.Migrations {
+	return []store.Migrations{auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations()}
+}
+
 // startup carries the state of one start, so a failure can release what was taken in reverse order.
 type startup struct {
 	ctx      context.Context
@@ -311,7 +316,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations())
+	err = s.Migrate(migration, migrations()...)
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
@@ -967,7 +972,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	agentService.SetStartGit(gitChoice)
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
-	work.SetEffectiveLevel(agents.EffectiveLevel)
+	work.SetLevels(agents.EffectiveLevel, agents.HighestLevel)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
 	work.SetImportSettings(testruns.PromoteImport)

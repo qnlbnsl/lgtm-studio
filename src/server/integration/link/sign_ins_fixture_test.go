@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -359,6 +360,9 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 		// An isolated adapter cannot write markers outside its allowed folders.
 		config.Journal, config.Marks, config.SignIns.Report = "", "", ""
 	}
+	if start.GetGlobalChat() {
+		config.Journal = m.chatJournal(id, start)
+	}
 	config.SessionID = "sign-in-session-" + id
 	if m.native {
 		config.SignIns.Native = true
@@ -510,6 +514,12 @@ func (m *signInMachine) startCount() int {
 func (m *signInMachine) journal(t *testing.T, startID string) []sprintSixFrame {
 	t.Helper()
 	return readSprintSixJournal(t, m.marker(startID, "journal"))
+}
+
+// chatJournal is the journal of a global chat's start. The chat can write into its own harness folder.
+func (m *signInMachine) chatJournal(startID string, start *linkv1.StartAgent) string {
+	key := sha256.Sum256([]byte(start.GetAgentId() + "\x00" + start.GetChatId()))
+	return filepath.Join(m.opts.StateDir, "harness-homes", fmt.Sprintf("chat-%x", key), startID+"-journal")
 }
 
 // agentHome is the agent's own harness folder in the runner's state folder (rule 22).

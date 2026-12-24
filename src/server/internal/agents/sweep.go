@@ -378,9 +378,9 @@ WITH next AS (
     UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1
     WHERE id = $1 RETURNING id, start_id, last_item_number, thread_revision
 )
-INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, delivery, start_id, answered_request_id)
-SELECT id, last_item_number, $2, transaction_timestamp(), thread_revision, 'user', $3, 'owner', 'not_delivered', start_id, $4 FROM next`,
-			agentID, answer.Turn, answer.Text, answer.RequestID); err != nil {
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, delivery, start_id, answered_request_id, undelivered_reason)
+SELECT id, last_item_number, $2, transaction_timestamp(), thread_revision, 'user', $3, 'owner', 'not_delivered', start_id, $4, $5 FROM next`,
+			agentID, answer.Turn, answer.Text, answer.RequestID, undeliveredReplaced); err != nil {
 			return err
 		}
 	}

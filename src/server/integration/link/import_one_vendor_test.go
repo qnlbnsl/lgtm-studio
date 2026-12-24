@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -243,6 +245,62 @@ func TestImportFinishWithoutAChange(t *testing.T) {
 	builder.call("finish_task", uiArgs{"task_id": f.tasks[0], "outcome": "complete", "summary": "The guide is complete already."})
 	if got := scalar[string](t, f.db, "SELECT coalesce(head_commit, 'none') FROM tasks WHERE id=$1", f.tasks[0]); got != head {
 		t.Fatalf("The task holds the head %s, want %s.", got, head)
+	}
+}
+
+// A builder that holds a task that only reads stays read-only: the owner's change of its level is refused with
+// the reason. After the finish the owner can raise it.
+func TestImportReadOnlyTaskLimitsTheLevel(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	f.sql("UPDATE tasks SET read_only_boundary=true WHERE id=$1", f.tasks[0])
+	builder := f.builder(f.tasks[0])
+	id := scalar[string](t, f.db, "SELECT id FROM agents WHERE start_id=$1", builder.start)
+	raise := func() error {
+		_, err := f.scripts.agents.SetAgentLevel(t.Context(), partThreeBKeyed(&web.SetAgentLevelRequest{AgentId: id, Level: web.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING}))
+		return err
+	}
+	level := func() web.PermissionLevel {
+		return web.PermissionLevel(scalar[int32](t, f.db, "SELECT coalesce(requested_level, permission_level) FROM agents WHERE id=$1", id))
+	}
+	if err := raise(); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), `The task "Start guide" only reads`) {
+		t.Fatalf("The change of the level returned %v, want a refusal that names the task.", err)
+	}
+	if got := level(); got != web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		t.Fatalf("The builder works at %v.", got)
+	}
+	builder.call("finish_task", uiArgs{"task_id": f.tasks[0], "outcome": "complete", "summary": "The guide is complete."})
+	f.sql("UPDATE tasks SET holder_agent_id=NULL,state='done' WHERE id=$1", f.tasks[0])
+	if err := raise(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A builder that may edit gets no task that only reads, neither by its own claim nor from its lead. A worker
+// that the lead starts for the task gets it at read only.
+func TestImportReadOnlyTaskNeedsAReadOnlyWorker(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	reads, edits := f.tasks[0], f.tasks[1]
+	f.sql("UPDATE tasks SET read_only_boundary=true WHERE id=$1", reads)
+	builder := f.builder(edits)
+	builder.call("finish_task", uiArgs{"task_id": edits, "outcome": "handoff", "summary": "Another builder describes the stop."})
+	holder := func() string {
+		return scalar[string](t, f.db, "SELECT coalesce((SELECT a.id || ' ' || a.permission_level FROM tasks t JOIN agents a ON a.id=t.holder_agent_id WHERE t.id=$1), '')", reads)
+	}
+	existing := scalar[string](t, f.db, "SELECT id FROM agents WHERE start_id=$1", builder.start)
+	const way = "The lead starts a worker for the task with start_worker."
+	builder.refused("claim_task", uiArgs{"task_id": reads}, way)
+	f.team.refused("assign_task", uiArgs{"task_id": reads, "worker_id": existing}, way)
+	if got := holder(); got != "" {
+		t.Fatalf("The agent %s holds the task that only reads.", got)
+	}
+	if level := scalar[int32](t, f.db, "SELECT permission_level FROM agents WHERE id=$1", existing); web.PermissionLevel(level) <= web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		t.Fatalf("The refusal lowered the builder to %v.", web.PermissionLevel(level))
+	}
+	started := scalar[string](t, f.db, "SELECT id FROM agents WHERE start_id=$1", f.builder(reads).start)
+	if got, want := holder(), fmt.Sprintf("%s %d", started, web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY); got != want {
+		t.Fatalf("The task is held by %q, want %q.", got, want)
 	}
 }
 

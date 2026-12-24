@@ -205,7 +205,15 @@ VALUES ($1, $2, coalesce((SELECT max(number) FROM workflow_runs WHERE project_id
 	if err := saveLimits(ctx, tx, id, e.Workflow); err != nil {
 		return err
 	}
-	for i, place := range e.Workflow.GetAgents() {
+	if err := pinProfiles(ctx, tx, id, repositoryID, e.Workflow); err != nil {
+		return err
+	}
+	return record(tx, projectID)
+}
+
+// pinProfiles stores the current version of each place's profile for a run.
+func pinProfiles(ctx context.Context, tx *store.Tx, runID, repositoryID string, w *webv1.Workflow) error {
+	for i, place := range w.GetAgents() {
 		p, found, err := findProfile(ctx, tx, repositoryID, place.GetProfile())
 		if err != nil {
 			return err
@@ -219,11 +227,33 @@ VALUES ($1, $2, coalesce((SELECT max(number) FROM workflow_runs WHERE project_id
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO workflow_run_agents (run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body)
-VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, place.GetId(), p.profile.GetId(), p.scope, p.repo, int32(p.version), p.body); err != nil {
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (run_id, place) DO UPDATE SET profile_id = EXCLUDED.profile_id, profile_scope = EXCLUDED.profile_scope,
+    profile_repository_id = EXCLUDED.profile_repository_id, profile_version = EXCLUDED.profile_version, body = EXCLUDED.body`, runID, place.GetId(), p.profile.GetId(), p.scope, p.repo, int32(p.version), p.body); err != nil {
 			return err
 		}
 	}
-	return record(tx, projectID)
+	return nil
+}
+
+// RenewProfiles gives a repository's own agent, whose new conversation begins, the current version of
+// its profile. Its run lasts as long as the repository, so the places of the agents that it starts
+// later take their current versions too. An agent that runs or is resumed keeps its own version. It
+// does nothing for another agent.
+func (s *Service) RenewProfiles(ctx context.Context, tx *store.Tx, agentID string) error {
+	a, err := lockedAssignment(ctx, tx, agentID)
+	if err != nil || a == nil || a.run.workflow.GetId() != repositoryAgent || a.run.state != "open" || a.PlaceID != a.run.workflow.GetAgents()[0].GetId() {
+		return err
+	}
+	var repositoryID string
+	if err := tx.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id = $1", a.run.projectID).Scan(&repositoryID); err != nil {
+		return err
+	}
+	if err := pinProfiles(ctx, tx, a.RunID, repositoryID, a.run.workflow); err != nil {
+		return err
+	}
+	_, err = s.Assign(ctx, tx, a.run.projectID, agentID, a.PlaceID, "", 0)
+	return err
 }
 
 // resolve returns the workflow that a new run of a project uses, and the project's repository.

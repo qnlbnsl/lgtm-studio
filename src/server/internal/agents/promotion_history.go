@@ -60,7 +60,7 @@ WHERE agent_id = $1 AND number = 1 AND kind = 'user' AND start_id IS NULL`, lead
 	const columns = `number, turn, began_at, revision, kind, text, tool_title, tool_status,
     tool_revision, note_kind, note_subject, origin, origin_agent_id, delivery, start_id,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut, request_id, message_references,
-    post_id, terminal_turn_id, steps_phase, steps, answered_request_id`
+    post_id, terminal_turn_id, steps_phase, steps, answered_request_id, undelivered_reason`
 	if _, err := tx.Exec(ctx, `
 INSERT INTO thread_items (agent_id, `+columns+`)
 SELECT $2, `+columns+` FROM thread_items WHERE agent_id = $1`, sourceID, leadID); err != nil {

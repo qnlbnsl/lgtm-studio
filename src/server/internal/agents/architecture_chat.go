@@ -57,17 +57,20 @@ func architectureChat(ctx context.Context, q machines.Querier, agentID string) (
 }
 
 // StartArchitectureChat starts the dedicated Architecture agent of a repository for the chat
-// chatID, in the caller's transaction. The request names the runner, the harness, the account,
+// chatID, in the caller's transaction. It gets the repository's version of its profile. The request names the runner, the harness, the account,
 // and optionally the model and the effort. Its text is the opening message. The start carries the
 // tool set AGENT_TOOL_SET_ARCHITECTURE, and every rule of a global chat applies to it.
 //
 // It reads no web session, so a job can call it after its scan arrives.
-func (s *Service) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest) (string, error) {
+func (s *Service) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID, repositoryID string, req *webv1.CreateChatRequest) (string, error) {
+	if repositoryID == "" {
+		return "", errChatParent
+	}
 	start := &webv1.CreateChatRequest{
 		Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: req.GetText(), RunnerId: req.GetRunnerId(), Harness: req.GetHarness(),
 		SignInId: req.GetSignInId(), ModelId: req.GetModelId(), EffortId: req.GetEffortId(),
 	}
-	return ownSentence(s.startChat(ctx, tx, chatID, start, "", true))
+	return ownSentence(s.startChat(ctx, tx, chatID, start, "", repositoryID))
 }
 
 // SendArchitectureMessage adds a message to the dedicated Architecture agent as the person would

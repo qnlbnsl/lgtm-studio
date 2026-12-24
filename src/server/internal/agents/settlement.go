@@ -104,14 +104,14 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 	case link.CommandPrompt:
 		switch {
 		case promptNotDelivered(outcome):
-			_, waited, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", false)
+			_, waited, err := giveUpMessage(ctx, tx, target.agentID, target.startID, target.turn, false, undeliveredRefused)
 			if err != nil {
 				return err
 			}
 			if !waited {
 				// A Prompt to an idle agent has no waiting row: its message reads as not delivered
 				// beside the note, so that a late receipt does not mark it as begun.
-				if err := settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered"); err != nil {
+				if err := settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", undeliveredRefused); err != nil {
 					return err
 				}
 			}
@@ -155,7 +155,7 @@ SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item =
 		target.agentID, target.turn).Scan(&waiting); err != nil || waiting {
 		return err
 	}
-	return settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered")
+	return settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", undeliveredRefused)
 }
 
 func unsettledStartReason(outcome link.SettlementOutcome) string {

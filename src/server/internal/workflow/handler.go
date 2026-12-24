@@ -345,7 +345,7 @@ func problems(k definitionKey, profile *webv1.AgentProfile, wf *webv1.Workflow) 
 	if id != k.id {
 		list = append(list, "The content's identifier is not the definition's identifier.")
 	}
-	if id == repositoryAgent {
+	if k.kind == "workflow" && id == repositoryAgent {
 		list = append(list, "The identifier "+repositoryAgent+" belongs to Studio.")
 	}
 	return list

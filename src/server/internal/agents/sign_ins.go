@@ -452,7 +452,7 @@ func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, 
 	if _, err := s.setupRenewed(ctx, tx, agentID); err != nil {
 		return err
 	}
-	if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+	if err := withholdWaitingMessages(ctx, tx, agentID, note == webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED); err != nil {
 		return err
 	}
 	var subject *string

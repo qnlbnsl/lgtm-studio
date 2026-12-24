@@ -198,6 +198,12 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 		if err := s.openedTurn(ctx, tx, report.AgentId, report.StartId, *opened); err != nil {
 			return err
 		}
+		// An ACP agent starts with its opening message, and an interactive program reads it later.
+		if c.startMode == modeACP {
+			if err := settleOpenedWith(ctx, tx, report.AgentId, report.StartId, *opened, true); err != nil {
+				return err
+			}
+		}
 	}
 	if err := s.projects.RecordLeadBranch(ctx, tx, report.AgentId, report.CheckedOutBranch); err != nil {
 		return err
@@ -398,6 +404,10 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		}
 	}
 	if err := recordProjectChatChanges(ctx, tx, report); err != nil {
+		return err
+	}
+	// A program that ran the opening turn had every message that the turn opened with.
+	if err := settleOpenedWith(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, true); err != nil {
 		return err
 	}
 	// The requests of the ended turn stop waiting before a waiting message begins the next turn.
@@ -679,15 +689,8 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
-	if marked {
-		// A direct prompt to an idle agent has no waiting row. Keep an
-		// interrupted owner answer only while its receipt is still missing.
-		if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
-SELECT a.id, t.number, a.start_id, true, 1 FROM agents a
-JOIN thread_items t ON t.agent_id = a.id AND t.number = a.active_turn AND t.start_id = a.start_id
-WHERE a.id = $1 AND t.answered_request_id IS NOT NULL AND t.delivery = 'sent'
-ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
+	if state == "failed" {
+		if err := keepUnreadPrompt(ctx, tx, agentID); err != nil {
 			return err
 		}
 	}
@@ -707,7 +710,12 @@ ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
 		}
 	}
 	if (state == "failed" || state == "stopped") && !marked && !keepWaiting {
-		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+		if reason == "process_ended" {
+			if err := settleExhaustedMessages(ctx, tx, agentID); err != nil {
+				return err
+			}
+		}
+		if err := withholdWaitingMessages(ctx, tx, agentID, state == "stopped"); err != nil {
 			return err
 		}
 	}

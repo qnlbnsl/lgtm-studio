@@ -26,7 +26,10 @@ type ReviewPermission struct {
 	// Classification is the revision of the review task's classification.
 	Classification uint64
 	// Work is the version of the work and of the review's instructions, from the Board.
-	Work                            string
+	Work string
+	// Commit is the head of the lead's checkout for the review of a whole round, and empty for any
+	// other review, whose commit Work holds. The reviewer starts from it.
+	Commit                          string `json:",omitempty"`
 	Harness, Model, Effort, Account string
 }
 
@@ -37,6 +40,7 @@ type ReviewAsk struct {
 	WorkArea                     v1.ModelWorkArea
 	Complexity                   linkv1.WorkerComplexity
 	Capabilities                 []v1.ModelCapability
+	Commit                       string
 	Permission                   ReviewPermission
 }
 
@@ -63,7 +67,9 @@ func (s *Service) PermitReview(ctx context.Context, tx *store.Tx, ask ReviewAsk,
 		return ReviewPermission{}, err
 	}
 	r.Request.RunMode = "acp"
-	return s.permission(ctx, tx, r, work)
+	permission, err := s.permission(ctx, tx, r, work)
+	permission.Commit = ask.Commit
+	return permission, err
 }
 
 // permission resolves the reviewer that a start would get with the owner's exception. It stores nothing.
@@ -145,6 +151,21 @@ WHERE id=$1 AND project_id=$2 AND kind=$3 AND state NOT IN ('done','dropped')`,
 		return "", 0, ErrAssignment
 	}
 	return subject, classification, err
+}
+
+// GrantedCommit returns the commit that the reviewer of a round starts from with an owner's
+// permission. It is empty for any other review and for an unknown grant.
+func GrantedCommit(ctx context.Context, q Querier, grant string) (string, error) {
+	var granted *string
+	if err := q.QueryRow(ctx, "SELECT permission FROM model_policy_grants WHERE id=$1", grant).Scan(&granted); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	var allowed ReviewPermission
+	if granted == nil {
+		return "", nil
+	}
+	err := json.Unmarshal([]byte(*granted), &allowed)
+	return allowed.Commit, err
 }
 
 func (s *Service) grantAuthority(ctx context.Context, q Querier, g *v1.ModelOverrideGrant) error {
@@ -246,6 +267,8 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 	if err != nil {
 		return nil, err
 	}
+	// The start takes the allowed commit, wherever the lead's checkout is now.
+	current.Commit = allowed.Commit
 	if current != allowed {
 		return nil, ErrReviewChanged
 	}

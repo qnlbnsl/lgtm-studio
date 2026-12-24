@@ -517,8 +517,8 @@ func TestSaveOverASuggestionKeepsIt(t *testing.T) {
 		if text := f.machine.files[scribePrompt]; text != "The first text." {
 			t.Fatalf("The suggestion wrote %q.", text)
 		}
-		f.mustEdit(ownScribe, 2, "The first text.\n\nRule one, in short.")
-		if text := f.machine.files[scribePrompt]; !strings.HasSuffix(text, "Rule one, in short.") {
+		f.mustEdit(ownScribe, 2, "The first text.\n\nRule one. Keep it short.")
+		if text := f.machine.files[scribePrompt]; !strings.HasSuffix(text, "Rule one. Keep it short.") {
 			t.Fatalf("The save wrote %q.", text)
 		}
 		if c := f.change(ownScribe, "one"); c.GetState() != proposed {

@@ -116,16 +116,24 @@ func FitLevel(ctx context.Context, tx *store.Tx, agentID string, level webv1.Per
 	return level, err
 }
 
-// LimitGrant lowers the level that an agent below its given level passes on. It returns the level that
-// the agents which it started can have.
-func LimitGrant(ctx context.Context, tx *store.Tx, agentID string, own, ceiling webv1.PermissionLevel) (webv1.PermissionLevel, error) {
-	var granted int32
-	err := tx.QueryRow(ctx, `UPDATE workflow_assignments SET granted_level = CASE WHEN granted_level > $2 THEN $2 ELSE granted_level END
-WHERE agent_id = $1 AND granted_level IS NOT NULL RETURNING granted_level`, agentID, int32(ceiling)).Scan(&granted)
-	if errors.Is(err, pgx.ErrNoRows) {
+// LimitGrant lowers the level that an agent below its given level passes on, when the owner lowers it.
+func LimitGrant(ctx context.Context, tx *store.Tx, agentID string, level webv1.PermissionLevel) error {
+	_, err := tx.Exec(ctx, "UPDATE workflow_assignments SET granted_level = $2 WHERE agent_id = $1 AND granted_level > $2", agentID, int32(level))
+	return err
+}
+
+// GivenLevel returns the level that an agent was given, which is above its own level when its profile or
+// its place permits it only to read.
+func GivenLevel(ctx context.Context, q Querier, agentID string, own webv1.PermissionLevel) (webv1.PermissionLevel, error) {
+	var given *int32
+	err := q.QueryRow(ctx, "SELECT granted_level FROM workflow_assignments WHERE agent_id = $1", agentID).Scan(&given)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && given == nil {
 		return own, nil
 	}
-	return webv1.PermissionLevel(granted), err
+	if err != nil {
+		return 0, err
+	}
+	return webv1.PermissionLevel(*given), nil
 }
 
 // PassedLevel is the level that the agent of the table alias passes on to the agents that it starts.

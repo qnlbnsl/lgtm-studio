@@ -792,7 +792,7 @@ const (
 	// another version of the keeper protocol.
 	AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED AgentReportReason = 16
 	// The account that the harness is signed in with differs from the start's account_id, or could
-	// not be verified.
+	// not be verified, or the start's sign-in changed after the server selected it.
 	AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED AgentReportReason = 17
 	// The machine's sandbox did not pass its probe, or a harness's own sandbox does not start inside
 	// it at the start's level. Stage 2, part 12.
