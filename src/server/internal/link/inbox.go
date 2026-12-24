@@ -888,7 +888,7 @@ func validFolderSeen(seen *linkv1.FolderSeen) bool {
 	case *linkv1.FolderSeen_Facts:
 		return result != nil && validFolderFacts(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
-		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
+		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY || result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
 			result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
 				result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE)
 	default:
