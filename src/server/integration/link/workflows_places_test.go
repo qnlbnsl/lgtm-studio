@@ -3,6 +3,7 @@ package linktest
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,20 +22,22 @@ func fileText(path string) string {
 
 // The machine runs one agent, and each step needs one. The idle agent of a finished step gives its
 // place to the next step, also when it leads the project. The next step finds the committed work, and
-// a file that the first agent did not commit stays where it is.
+// a file that the first agent did not commit stays where it is, also when Git ignores it. After the run
+// each clean folder is given back.
 func TestWorkflowStepsTakeTurnsOnOnePlace(t *testing.T) {
 	t.Parallel()
 	const own, shared = webv1.AgentFolder_AGENT_FOLDER_OWN, webv1.AgentFolder_AGENT_FOLDER_LEAD
 	for name, c := range map[string]struct {
-		agent                      string
-		folder                     webv1.AgentFolder
-		withoutRepository, unsaved bool
+		agent                               string
+		folder                              webv1.AgentFolder
+		withoutRepository, unsaved, ignored bool
 	}{
 		"the same agent place":             {agent: "main", folder: own},
 		"another agent place":              {agent: "next", folder: own, unsaved: true},
 		"no repository":                    {agent: "next", folder: own, withoutRepository: true},
 		"the lead's checkout":              {agent: "next", folder: shared},
 		"the lead's checkout with a draft": {agent: "next", folder: shared, unsaved: true},
+		"an ignored draft":                 {agent: "next", folder: shared, unsaved: true, ignored: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -55,6 +58,7 @@ func TestWorkflowStepsTakeTurnsOnOnePlace(t *testing.T) {
 			project := f.create(t, "three", "Write a note", !c.withoutRepository)
 			agent := project.GetLeadAgentId()
 			var before string
+			var folders []string
 			for _, step := range []string{"do", "more", "end"} {
 				if step != "do" {
 					run := f.waitRun(t, project.GetProjectId(), "the step "+step, stepIs(step, stepWorking, 1))
@@ -63,6 +67,9 @@ func TestWorkflowStepsTakeTurnsOnOnePlace(t *testing.T) {
 				start, _ := f.startAgentOf(t, agent)
 				folder := f.where(t, start, "where").Folder
 				if step != "do" {
+					if c.folder == shared && folder != folders[0] {
+						t.Fatalf("The step %s works in %s, want the lead's folder.", step, folder)
+					}
 					if text := fileText(filepath.Join(folder, before+".txt")); text != before {
 						t.Fatalf("The step %s finds the committed work of the step %s %s.", step, before, text)
 					}
@@ -75,6 +82,12 @@ func TestWorkflowStepsTakeTurnsOnOnePlace(t *testing.T) {
 					t.Fatal(err)
 				}
 				workflowGit(t, folder, "add", step+".txt")
+				if c.ignored {
+					if err := os.WriteFile(filepath.Join(folder, ".gitignore"), []byte("draft.txt\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					workflowGit(t, folder, "add", ".gitignore")
+				}
 				workflowGit(t, folder, "commit", "--quiet", "-m", "Do the step "+step)
 				if c.unsaved {
 					if err := os.WriteFile(filepath.Join(folder, "draft.txt"), []byte("draft of "+step), 0o600); err != nil {
@@ -83,12 +96,26 @@ func TestWorkflowStepsTakeTurnsOnOnePlace(t *testing.T) {
 				}
 				f.release(t, start, "go")
 				f.waitAgent(t, agent, webv1.AgentState_AGENT_STATE_STOPPED)
-				if c.unsaved && fileText(filepath.Join(folder, "draft.txt")) != "draft of "+step {
+				folders = append(folders, folder)
+				if last := step == "end"; c.unsaved && !last && fileText(filepath.Join(folder, "draft.txt")) != "draft of "+step {
 					t.Fatalf("The draft of the step %s is gone.", step)
 				}
 				before = step
 			}
 			f.waitRun(t, project.GetProjectId(), "the end of the run", func(run *webv1.WorkflowRun) bool { return run.GetState() == runFinished })
+			left := c.unsaved && !c.ignored
+			defer func() {
+				if t.Failed() {
+					for _, folder := range folders {
+						t.Logf("The folder %s holds do.txt: %s.", filepath.Base(folder), fileText(filepath.Join(folder, "do.txt")))
+					}
+					t.Log(f.stops(t), scalar[string](t, f.db, "SELECT string_agg(a.id || ' ' || a.state || ' ' || a.holds_folder || ' ' || coalesce(a.worktree_path, '-') || ' ' || w.folder_kept, '; ') FROM agents a JOIN workflow_assignments w ON w.agent_id = a.id"))
+				}
+			}()
+			waitFor(t, sprintSixWait, "the folders after the run", func() bool {
+				return !slices.ContainsFunc(folders, func(folder string) bool { return (fileText(filepath.Join(folder, "do.txt")) == "do") != left }) &&
+					scalar[int](t, f.db, "SELECT count(*) FROM agents WHERE holds_folder") == 0
+			})
 		})
 	}
 }
