@@ -24,6 +24,7 @@ A proposed version does nothing until the owner approves it on the Workflows pag
 A file that is not committed is never proposed.
 
 A save of a repository's definition on the Workflows page writes the files into its main checkout and commits nothing.
+The owner's save is also the approval, so later runs use that version.
 The save is refused when the files there differ from the version that the owner opened.
 
 ## Which workflow a project uses
