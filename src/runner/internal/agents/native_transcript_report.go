@@ -15,7 +15,7 @@ import (
 )
 
 func (s *nativeSession) openTranscriptTurn(turn *nativeTurn) {
-	turn.t.chat = s.r.beginProjectChatTurn(s.r.ctx, s.l)
+	turn.t.checkout = s.r.beginCheckoutTurn(s.r.ctx, s.l)
 	if !turn.owned() {
 		return
 	}

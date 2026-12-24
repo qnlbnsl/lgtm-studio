@@ -350,11 +350,14 @@ func (r *Runner) toolSetOf(secret string) (toolScope, error) {
 func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
-	var agent, start, run, folder string
+	var agent, start, run, folder, closing string
 	var scope toolScope
 	if l != nil {
 		scope = l.toolScope
 		agent, start, run = l.agent, l.id, l.run
+		if l.turn != nil {
+			closing = l.turn.closing
+		}
 		if l.checkout != nil {
 			folder = l.checkout.Path
 		}
@@ -450,7 +453,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_SubmitSessionReport, *linkv1.CallToolRequest_SaveHandoff:
+	case *linkv1.CallToolRequest_SubmitSessionReport:
+		// The report answers the request of the turn that calls. A call that reaches the server late
+		// therefore never answers for other work.
+		request.Tool, request.ClosingRequestId = tool, closing
+	case *linkv1.CallToolRequest_SaveHandoff:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_AskOwner:
 		// The server checks whether this agent may ask the owner.

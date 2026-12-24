@@ -1807,8 +1807,11 @@ type Prompt struct {
 	// The thread revision when the server selected this waiting message for a turn.
 	// A later selection may name an older message item. A zero value uses turn-number order.
 	DispatchOrder uint64 `protobuf:"varint,6,opt,name=dispatch_order,json=dispatchOrder,proto3" json:"dispatch_order,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The request for a closing report that this prompt asks. It is empty for every other prompt. The
+	// runner returns it with the report that the agent files in this turn.
+	ClosingRequestId string `protobuf:"bytes,140,opt,name=closing_request_id,json=closingRequestId,proto3" json:"closing_request_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Prompt) Reset() {
@@ -1881,6 +1884,13 @@ func (x *Prompt) GetDispatchOrder() uint64 {
 		return x.DispatchOrder
 	}
 	return 0
+}
+
+func (x *Prompt) GetClosingRequestId() string {
+	if x != nil {
+		return x.ClosingRequestId
+	}
+	return ""
 }
 
 // MessageAttachment is a file that the owner attached to a message. The runner fetches its bytes
@@ -4232,8 +4242,11 @@ type TurnEnded struct {
 	ProjectChatChangedPaths []string `protobuf:"bytes,10,rep,name=project_chat_changed_paths,json=projectChatChangedPaths,proto3" json:"project_chat_changed_paths,omitempty"`
 	// True when observation failed or the changed path list was truncated.
 	ProjectChatChangesIncomplete bool `protobuf:"varint,11,opt,name=project_chat_changes_incomplete,json=projectChatChangesIncomplete,proto3" json:"project_chat_changes_incomplete,omitempty"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	// True when the runner saw that a file or the commit of the agent's checkout changed during the
+	// turn. Another agent in the same checkout can cause it too.
+	CheckoutChanged bool `protobuf:"varint,140,opt,name=checkout_changed,json=checkoutChanged,proto3" json:"checkout_changed,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TurnEnded) Reset() {
@@ -4339,6 +4352,13 @@ func (x *TurnEnded) GetProjectChatChangedPaths() []string {
 func (x *TurnEnded) GetProjectChatChangesIncomplete() bool {
 	if x != nil {
 		return x.ProjectChatChangesIncomplete
+	}
+	return false
+}
+
+func (x *TurnEnded) GetCheckoutChanged() bool {
+	if x != nil {
+		return x.CheckoutChanged
 	}
 	return false
 }
@@ -4684,14 +4704,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\x0e2 .lgtm.link.v1.AgentTerminalStateR\x05state\x12\x1f\n" +
 	"\vdialog_text\x18\a \x01(\tR\n" +
 	"dialogText\x12N\n" +
-	"\x12observed_selection\x18\b \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xd0\x01\n" +
+	"\x12observed_selection\x18\b \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xff\x01\n" +
 	"\x06Prompt\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\x04R\x04turn\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12A\n" +
 	"\vattachments\x18\x05 \x03(\v2\x1f.lgtm.link.v1.MessageAttachmentR\vattachments\x12%\n" +
-	"\x0edispatch_order\x18\x06 \x01(\x04R\rdispatchOrder\"\xc9\x01\n" +
+	"\x0edispatch_order\x18\x06 \x01(\x04R\rdispatchOrder\x12-\n" +
+	"\x12closing_request_id\x18\x8c\x01 \x01(\tR\x10closingRequestId\"\xc9\x01\n" +
 	"\x11MessageAttachment\x12#\n" +
 	"\rattachment_id\x18\x01 \x01(\tR\fattachmentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -4893,7 +4914,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.lgtm.link.v1.OutputNoteKindR\x04kind\x12\x1d\n" +
 	"\asubject\x18\x02 \x01(\tH\x00R\asubject\x88\x01\x01B\n" +
 	"\n" +
-	"\b_subject\"\x92\x04\n" +
+	"\b_subject\"\xbe\x04\n" +
 	"\tTurnEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4906,7 +4927,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x12observed_selection\x18\t \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x12;\n" +
 	"\x1aproject_chat_changed_paths\x18\n" +
 	" \x03(\tR\x17projectChatChangedPaths\x12E\n" +
-	"\x1fproject_chat_changes_incomplete\x18\v \x01(\bR\x1cprojectChatChangesIncompleteB\x13\n" +
+	"\x1fproject_chat_changes_incomplete\x18\v \x01(\bR\x1cprojectChatChangesIncomplete\x12*\n" +
+	"\x10checkout_changed\x18\x8c\x01 \x01(\bR\x0fcheckoutChangedB\x13\n" +
 	"\x11_terminal_turn_id\"\xc6\x02\n" +
 	"\n" +
 	"AgentEnded\x12\x19\n" +

@@ -849,7 +849,7 @@ func (s *nativeSession) finishNativeTurn(turn *nativeTurn, outcome linkv1.TurnOu
 	}
 	s.flushTranscriptText(turn)
 	report := s.transcriptTurnEnd(turn, outcome)
-	turn.t.chat.report(s.r.ctx, s.r.opts.Filter, report)
+	turn.t.checkout.report(s.r.ctx, s.r.opts.Filter, report)
 	if message != "" {
 		report.ErrorMessage = message
 	}
@@ -1087,6 +1087,7 @@ func (r *Runner) admitNativePrompt(l *lead, request *linkv1.Prompt, canStart fun
 		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionUnsupported, nil }), nil
 	}
 	t := newRunnerTurn(turn)
+	t.closing = request.GetClosingRequestId()
 	l.turn, l.latest = t, max(l.latest, turn)
 	l.dispatchOrder = max(l.dispatchOrder, dispatchOrder)
 	typed := &nativeTurn{t: t, text: request.GetText(), dispatched: dispatchOrder != 0, displaced: waitForOwner}

@@ -57,6 +57,7 @@ message lgtm.link.v1.Prompt
   4 text string
   5 attachments lgtm.link.v1.MessageAttachment repeated
   6 dispatch_order uint64
+  140 closing_request_id string
 message lgtm.link.v1.CancelTurn
   1 agent_id string
   2 start_id string
@@ -192,6 +193,7 @@ message lgtm.link.v1.TurnEnded
   9 observed_selection lgtm.v1.ModelObservedSelection
   10 project_chat_changed_paths string repeated
   11 project_chat_changes_incomplete bool
+  140 checkout_changed bool
 enum lgtm.link.v1.TurnOutcome
   0 TURN_OUTCOME_UNSPECIFIED
   1 TURN_OUTCOME_FINISHED

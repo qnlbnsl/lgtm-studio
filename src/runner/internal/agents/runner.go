@@ -130,7 +130,7 @@ type Options struct {
 	// A keeper's own state disappears on release. Its repository chat records
 	// promotion evidence in the runner's private state alongside other chats.
 	promotionStateDir string
-	promotionGit      string
+	git               string
 	// keepMarker is the runner's marker of the keeper's start, where a keeper's agent supervisor saves the
 	// decision to keep the checkout (native_close.go).
 	keepMarker      string

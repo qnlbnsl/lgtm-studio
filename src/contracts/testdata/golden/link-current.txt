@@ -105,6 +105,7 @@ message lgtm.link.v1.CallToolRequest
   80 finish_import lgtm.link.v1.FinishImportRequest oneof=tool
   81 save_handoff lgtm.link.v1.SaveHandoffRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
+  140 closing_request_id string
   reserved 45-45
   reserved propose_models
 message lgtm.link.v1.CallToolResponse

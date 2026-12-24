@@ -673,6 +673,14 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
    * @generated from field: uint64 dispatch_order = 6;
    */
   dispatchOrder: bigint;
+
+  /**
+   * The request for a closing report that this prompt asks. It is empty for every other prompt. The
+   * runner returns it with the report that the agent files in this turn.
+   *
+   * @generated from field: string closing_request_id = 140;
+   */
+  closingRequestId: string;
 };
 
 /**
@@ -2184,6 +2192,14 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: bool project_chat_changes_incomplete = 11;
    */
   projectChatChangesIncomplete: boolean;
+
+  /**
+   * True when the runner saw that a file or the commit of the agent's checkout changed during the
+   * turn. Another agent in the same checkout can cause it too.
+   *
+   * @generated from field: bool checkout_changed = 140;
+   */
+  checkoutChanged: boolean;
 };
 
 /**

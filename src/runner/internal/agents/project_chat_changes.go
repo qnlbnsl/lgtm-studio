@@ -13,12 +13,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
-// A project chat shares its worktree. Compare file metadata only for the duration
-// of its turn, including files that were already dirty. A concurrent edit can
-// appear in the result, so the notice describes the time of the changes.
-type projectChatTurn struct {
+// checkoutTurn holds the checkout of an agent as it was before its turn. Studio counts only a real
+// change of a file or of the commit as work, and a harness names no file that a command changed. The
+// comparison covers file metadata for the duration of the turn, including files that were already
+// dirty. A concurrent edit of another agent in the same checkout can appear in it.
+type checkoutTurn struct {
 	checkout *folders.Reserved
+	git      string
+	commit   string
 	before   map[string]chatFile
+	// paths is true for a project chat, which shares its worktree with the lead. Its report also
+	// names the changed files for the lead.
+	paths bool
 }
 
 type chatFile struct {
@@ -27,30 +33,57 @@ type chatFile struct {
 	modified int64
 }
 
-func (r *Runner) beginProjectChatTurn(ctx context.Context, l *lead) *projectChatTurn {
+func (r *Runner) beginCheckoutTurn(ctx context.Context, l *lead) *checkoutTurn {
 	r.mu.Lock()
-	project, checkout := l.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, l.checkout
+	paths, checkout := l.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, l.checkout
 	r.mu.Unlock()
-	if !project {
-		return nil
+	// A keeper gets the path of Git from its runner, because its own environment may name none.
+	git := r.opts.git
+	if git == "" {
+		git = worktreeGit()
 	}
-	return &projectChatTurn{checkout: checkout, before: projectChatFiles(ctx, checkout)}
+	if checkout == nil || git == "" {
+		if !paths {
+			return nil
+		}
+		return &checkoutTurn{paths: true}
+	}
+	turn := &checkoutTurn{checkout: checkout, git: git, paths: paths}
+	turn.commit, turn.before = turn.read(ctx)
+	return turn
+}
+
+// read returns the commit of the checkout and its files. The files are nil when they are unknown.
+func (turn *checkoutTurn) read(ctx context.Context) (string, map[string]chatFile) {
+	if turn.checkout == nil {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	// The commit comes first, because the files of a large repository can take the whole time.
+	commit, err := worktreeGitOutput(ctx, turn.git, turn.checkout.Path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil {
+		commit = ""
+	}
+	files := checkoutFiles(ctx, turn.git, turn.checkout)
+	if !acpDirectoryMatches(turn.checkout.Dir) {
+		return "", nil
+	}
+	return commit, files
 }
 
 // Ask Git for tracked and non-ignored paths without touching its index. Large or
 // unavailable checkouts produce an incomplete notice, never a failed turn.
-func projectChatFiles(ctx context.Context, checkout *folders.Reserved) map[string]chatFile {
-	if checkout == nil || !acpDirectoryMatches(checkout.Dir) {
+func checkoutFiles(ctx context.Context, git string, checkout *folders.Reserved) map[string]chatFile {
+	if !acpDirectoryMatches(checkout.Dir) {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
 	root, err := os.OpenRoot(checkout.Path)
 	if err != nil {
 		return nil
 	}
 	defer root.Close()
-	paths, err := worktreeGitOutputLimit(ctx, worktreeGit(), checkout.Path, 8<<20,
+	paths, err := worktreeGitOutputLimit(ctx, git, checkout.Path, 8<<20,
 		"ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil || !acpDirectoryMatches(checkout.Dir) {
 		return nil
@@ -77,20 +110,17 @@ func projectChatFiles(ctx context.Context, checkout *folders.Reserved) map[strin
 	return files
 }
 
-func (turn *projectChatTurn) report(ctx context.Context, filter OutputFilter, ended *linkv1.TurnEnded) {
+func (turn *checkoutTurn) report(ctx context.Context, filter OutputFilter, ended *linkv1.TurnEnded) {
 	if turn == nil {
 		return
 	}
 	// The runner retains the last turn until the next prompt, which can be hours later.
 	before := turn.before
 	turn.before = nil
-	if before == nil {
-		ended.ProjectChatChangesIncomplete = true
-		return
-	}
-	after := projectChatFiles(ctx, turn.checkout)
-	if after == nil {
-		ended.ProjectChatChangesIncomplete = true
+	commit, after := turn.read(ctx)
+	ended.CheckoutChanged = commit != "" && turn.commit != "" && commit != turn.commit
+	if before == nil || after == nil {
+		ended.ProjectChatChangesIncomplete = turn.paths
 		return
 	}
 	var paths []string
@@ -103,6 +133,10 @@ func (turn *projectChatTurn) report(ctx context.Context, filter OutputFilter, en
 		if _, found := after[name]; !found {
 			paths = append(paths, name)
 		}
+	}
+	ended.CheckoutChanged = ended.CheckoutChanged || len(paths) > 0
+	if !turn.paths {
+		return
 	}
 	slices.Sort(paths)
 	total := 0

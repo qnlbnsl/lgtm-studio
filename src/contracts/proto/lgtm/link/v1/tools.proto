@@ -201,6 +201,10 @@ message CallToolRequest {
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
+  // The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+  // The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+  // turn and for every other tool.
+  string closing_request_id = 140;
 }
 
 // CallToolResponse is the one typed result of a tool call, or its refusal.

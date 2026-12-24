@@ -1989,9 +1989,13 @@ type CallToolRequest struct {
 	//	*CallToolRequest_FinishImport
 	//	*CallToolRequest_SaveHandoff
 	//	*CallToolRequest_Architecture
-	Tool          isCallToolRequest_Tool `protobuf_oneof:"tool"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Tool isCallToolRequest_Tool `protobuf_oneof:"tool"`
+	// The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+	// The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+	// turn and for every other tool.
+	ClosingRequestId string `protobuf:"bytes,140,opt,name=closing_request_id,json=closingRequestId,proto3" json:"closing_request_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CallToolRequest) Reset() {
@@ -2615,6 +2619,13 @@ func (x *CallToolRequest) GetArchitecture() *ArchitectureToolRequest {
 		}
 	}
 	return nil
+}
+
+func (x *CallToolRequest) GetClosingRequestId() string {
+	if x != nil {
+		return x.ClosingRequestId
+	}
+	return ""
 }
 
 type isCallToolRequest_Tool interface {
@@ -15725,7 +15736,7 @@ var File_lgtm_link_v1_tools_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/browser.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x12lgtm/v1/work.proto\x1a\x15lgtm/v1/preview.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x92%\n" +
+	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/browser.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x12lgtm/v1/work.proto\x1a\x15lgtm/v1/preview.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xc1%\n" +
 	"\x0fCallToolRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -15807,7 +15818,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\vadd_ui_flow\x18G \x01(\v2\x1e.lgtm.link.v1.AddUiFlowRequestH\x00R\taddUiFlow\x12H\n" +
 	"\rfinish_import\x18P \x01(\v2!.lgtm.link.v1.FinishImportRequestH\x00R\ffinishImport\x12E\n" +
 	"\fsave_handoff\x18Q \x01(\v2 .lgtm.link.v1.SaveHandoffRequestH\x00R\vsaveHandoff\x12K\n" +
-	"\farchitecture\x18F \x01(\v2%.lgtm.link.v1.ArchitectureToolRequestH\x00R\farchitectureB\x06\n" +
+	"\farchitecture\x18F \x01(\v2%.lgtm.link.v1.ArchitectureToolRequestH\x00R\farchitecture\x12-\n" +
+	"\x12closing_request_id\x18\x8c\x01 \x01(\tR\x10closingRequestIdB\x06\n" +
 	"\x04toolJ\x04\b-\x10.R\x0epropose_models\"\xfa$\n" +
 	"\x10CallToolResponse\x12H\n" +
 	"\x0emodel_bindings\x18\x01 \x03(\v2!.lgtm.v1.ModelContinuationBindingR\rmodelBindings\x12D\n" +

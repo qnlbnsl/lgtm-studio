@@ -377,6 +377,9 @@ message Prompt {
   // The thread revision when the server selected this waiting message for a turn.
   // A later selection may name an older message item. A zero value uses turn-number order.
   uint64 dispatch_order = 6;
+  // The request for a closing report that this prompt asks. It is empty for every other prompt. The
+  // runner returns it with the report that the agent files in this turn.
+  string closing_request_id = 140;
 }
 
 // MessageAttachment is a file that the owner attached to a message. The runner fetches its bytes
@@ -1026,6 +1029,9 @@ message TurnEnded {
   repeated string project_chat_changed_paths = 10;
   // True when observation failed or the changed path list was truncated.
   bool project_chat_changes_incomplete = 11;
+  // True when the runner saw that a file or the commit of the agent's checkout changed during the
+  // turn. Another agent in the same checkout can cause it too.
+  bool checkout_changed = 140;
 }
 
 // TurnOutcome gives the observed end of a turn.

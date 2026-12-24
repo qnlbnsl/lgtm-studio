@@ -28,15 +28,28 @@ func TestProjectChatChanges(t *testing.T) {
 	write("untouched", "unrelated change")
 	r := &Runner{}
 	l := &lead{checkout: f.openLead(t)}
+	// Every other agent reports only whether its turn changed a file or the commit.
 	for _, other := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY} {
 		l.toolSet = other
-		if r.beginProjectChatTurn(t.Context(), l) != nil {
-			t.Fatal("A different agent inspected the worktree for a chat.")
+		for name, change := range map[string]func(){
+			"nothing":          func() {},
+			"an ignored file":  func() { write("ignored", string(other.String())) },
+			"a file":           func() { write("dirty", "an edit of "+other.String()) },
+			"only the commit":  func() { f.commit(t, other.String()) },
+			"a file and a new": func() { write("new "+other.String(), "new") },
+		} {
+			turn, ended := r.beginCheckoutTurn(t.Context(), l), new(linkv1.TurnEnded)
+			change()
+			turn.report(t.Context(), OutputFilter{}, ended)
+			if want := name != "nothing" && name != "an ignored file"; ended.CheckoutChanged != want || len(ended.ProjectChatChangedPaths) != 0 || ended.ProjectChatChangesIncomplete {
+				t.Fatalf("The turn that changed %s reported %v.", name, ended)
+			}
 		}
 	}
+	write("dirty", "someone's earlier edit")
 	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT
 	filter := OutputFilter{SafeKey: func(name string) bool { return !strings.Contains(name, "sensitive") }}
-	turn := r.beginProjectChatTurn(t.Context(), l)
+	turn := r.beginCheckoutTurn(t.Context(), l)
 	write("dirty", "changed during this chat")
 	write("added", "new")
 	write("ignored", "skip")
@@ -53,7 +66,7 @@ func TestProjectChatChanges(t *testing.T) {
 		t.Fatal("The observation changed the index.")
 	}
 	report = new(linkv1.TurnEnded)
-	r.beginProjectChatTurn(t.Context(), l).report(t.Context(), filter, report)
+	r.beginCheckoutTurn(t.Context(), l).report(t.Context(), filter, report)
 	if len(report.ProjectChatChangedPaths) > 0 || report.ProjectChatChangesIncomplete {
 		t.Fatal("An unchanged turn must leave the lead alone.")
 	}

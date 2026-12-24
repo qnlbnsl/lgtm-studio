@@ -599,6 +599,15 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     value: ArchitectureToolRequest;
     case: "architecture";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+   * The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+   * turn and for every other tool.
+   *
+   * @generated from field: string closing_request_id = 140;
+   */
+  closingRequestId: string;
 };
 
 /**
