@@ -143,6 +143,15 @@ func (tx *Tx) Record(change ChangeRef) error {
 	return tx.err
 }
 
+// Changes counts the references that this write has recorded, with those outside the savepoint.
+func (tx *Tx) Changes() int {
+	count := 0
+	for write := tx; write != nil; write = write.outer {
+		count += len(write.changes)
+	}
+	return count
+}
+
 // RecordOnce records a reference if this write has not already recorded it, also outside the savepoint.
 func (tx *Tx) RecordOnce(change ChangeRef) error {
 	if tx.err != nil {

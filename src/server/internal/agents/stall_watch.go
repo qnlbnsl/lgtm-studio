@@ -858,6 +858,9 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 		// Each agent files the closing report that it owes and stops after that turn. The lead comes
 		// last, so that the team stays idle for the next sweep while a worker cannot be asked yet.
 		for _, agent := range append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID}) {
+			if waits = tx.Changes() >= sweepChanges; waits {
+				break
+			}
 			if on[agent.MachineID].ID != "" {
 				step, err := s.settleSession(ctx, tx, agent.MachineID, agent.ID, true)
 				if err != nil {

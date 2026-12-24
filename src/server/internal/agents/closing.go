@@ -398,8 +398,9 @@ func (s *Service) AwaitPlace(ctx context.Context, tx *store.Tx, refusal *WorkerR
 	return s.placesFreed(ctx, tx, refusal.MachineID)
 }
 
-// placesFreed tells each lead that waits for a place on the machine when that place is free. The
-// caller holds the lock of the machine.
+// placesFreed tells each lead that waits for a place on the machine when that place is free. A lead
+// that cannot be told keeps its wait, and the next sweep tries again. The caller holds the lock of the
+// machine.
 func (s *Service) placesFreed(ctx context.Context, tx *store.Tx, machineID string) error {
 	if s.Closings == nil {
 		return nil
@@ -419,20 +420,21 @@ SELECT count(*) FROM agents WHERE machine_id = $1
     AND (state NOT IN ('failed', 'stopped') OR holds_folder OR resume_mark IS NOT NULL)`, machineID).Scan(&held); err != nil {
 		return err
 	}
-	places, err := s.Closings.FreePlaces(ctx, tx, machineID, held < facts.GetAgentLimit())
+	room := held < facts.GetAgentLimit()
+	places, err := s.Closings.FreePlaces(ctx, tx, machineID, room)
 	if err != nil {
 		return err
 	}
-	for _, place := range places {
+	return sweepEach(ctx, tx, "free place", places, func(p settings.FreePlace) string { return p.LeadID }, func(tx *store.Tx, place settings.FreePlace) error {
 		text := machine.Name + " has a free place for an agent."
 		if place.Agent != "" {
 			text = place.Agent + " has ended. Its place is free."
 		}
-		if err := s.SendNotice(ctx, tx, machineID, place.LeadID, place.LeadID, text); err != nil {
+		if err := s.Closings.Heard(ctx, tx, machineID, place, room); err != nil {
 			return err
 		}
-	}
-	return nil
+		return s.SendNotice(ctx, tx, machineID, place.LeadID, place.LeadID, text)
+	})
 }
 
 // placeGone names no machine, because its record is gone by then.
@@ -448,12 +450,12 @@ func (s *Service) placesGone(ctx context.Context, tx *store.Tx, machineID string
 	if err != nil {
 		return err
 	}
-	for _, lead := range leads {
-		if err := s.SendNotice(ctx, tx, machineID, lead, lead, placeGone); err != nil {
+	return sweepEach(ctx, tx, "place on a removed machine", leads, func(lead string) string { return lead }, func(tx *store.Tx, lead string) error {
+		if err := s.Closings.HeardGone(ctx, tx, machineID, lead); err != nil {
 			return err
 		}
-	}
-	return nil
+		return s.SendNotice(ctx, tx, machineID, lead, lead, placeGone)
+	})
 }
 
 // checkPlaces finds the places that became free in any other way, such as a higher limit of the
@@ -471,7 +473,7 @@ func (s *Service) checkPlaces(ctx context.Context) error {
 	}
 	var failure error
 	for _, machineID := range waited {
-		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := s.sweepWrites(ctx, func(ctx context.Context, tx *store.Tx) error {
 			if _, err := s.registry.Lock(ctx, tx, machineID); errors.Is(err, machines.ErrNoMachine) {
 				return s.placesGone(ctx, tx, machineID)
 			}

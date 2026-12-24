@@ -159,23 +159,51 @@ func (t stopTarget) id() string { return t.AgentID }
 
 // sweepEach does one part of the sweep for each item, in a savepoint of its own. An item that cannot
 // be handled is logged and undone, and never stops the rest of the sweep. The next sweep tries it
-// again. An error that repeats the write passes through.
+// again. An error that repeats the write passes through. A write that has recorded sweepChanges takes
+// no other item, and sweepWrites or the next sweep goes on.
 func sweepEach[T any](ctx context.Context, tx *store.Tx, part string, items []T, id func(T) string, do func(*store.Tx, T) error) error {
 	for _, item := range items {
-		if err := sweepAlone(ctx, tx, part, id(item), func(tx *store.Tx) error { return do(tx, item) }); err != nil {
+		if tx.Changes() >= sweepChanges {
+			return nil
+		}
+		if _, err := sweepAlone(ctx, tx, part, id(item), func(tx *store.Tx) error { return do(tx, item) }); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func sweepAlone(ctx context.Context, tx *store.Tx, part, id string, do func(*store.Tx) error) error {
+// sweepAlone reports whether the item was done.
+func sweepAlone(ctx context.Context, tx *store.Tx, part, id string, do func(*store.Tx) error) (bool, error) {
 	err := tx.Savepoint(ctx, do)
 	var stored *store.Error
 	if err == nil || ctx.Err() != nil || errors.As(err, &stored) && stored.Retryable() {
-		return err
+		return err == nil, err
 	}
 	sweepFailed(ctx, part, id, err)
+	return false, nil
+}
+
+const (
+	// sweepChanges is how many changes a write records before it leaves the other items to another
+	// write. The rest of the limit is for its last item and for what else the caller records.
+	sweepChanges = store.MaxWriteChanges / 2
+	// maxSweepWrites bounds the writes of one part of a sweep. The next sweep goes on.
+	maxSweepWrites = 256
+)
+
+// sweepWrites repeats a write until it has taken every item. An item that is done never comes back.
+func (s *Service) sweepWrites(ctx context.Context, write func(context.Context, *store.Tx) error) error {
+	for range maxSweepWrites {
+		full := false
+		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			err := write(ctx, tx)
+			full = tx.Changes() >= sweepChanges
+			return err
+		}); err != nil || !full {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -184,7 +212,7 @@ func sweepFailed(ctx context.Context, part, id string, err error) {
 }
 
 func (s *Service) sweepMachine(ctx context.Context, machineID string, now *time.Time, rules stallRules) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	return s.sweepWrites(ctx, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if errors.Is(err, machines.ErrNoMachine) {
 			return nil
@@ -427,6 +455,10 @@ ORDER BY n.id`, machineID, leadID)
 		if blocked[notice.LeadID] {
 			continue
 		}
+		if tx.Changes() >= sweepChanges {
+			// The next sweep sends the rest.
+			break
+		}
 		if notice.OlderRun {
 			// The inventory decides whether the lead was kept, and sends the notice when it is.
 			blocked[notice.LeadID] = true
@@ -442,13 +474,17 @@ ORDER BY n.id`, machineID, leadID)
 		if leadID == "" {
 			// A notice that cannot be delivered holds back only its own lead.
 			var refused error
-			err = sweepAlone(ctx, tx, "notice", notice.LeadID, func(tx *store.Tx) error {
+			var done bool
+			done, err = sweepAlone(ctx, tx, "notice", notice.LeadID, func(tx *store.Tx) error {
 				err := deliver(tx)
 				if errors.Is(err, modelpolicy.ErrAssignment) {
 					refused, err = err, nil
 				}
 				return err
 			})
+			if !done {
+				result = noticePending
+			}
 			if err == nil {
 				err = refused
 			}

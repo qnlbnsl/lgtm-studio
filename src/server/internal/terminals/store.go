@@ -21,6 +21,9 @@ import (
 // topic names the terminals in the change feed. The key of a change is the terminal's identifier.
 const topic = "terminals"
 
+// refreshKey is the key of a change that gives every watch of the terminals a new snapshot.
+const refreshKey = "!refresh"
+
 // The states of a terminal's record. See migrations/0001_terminals.sql.
 const (
 	stateStarting = "starting"

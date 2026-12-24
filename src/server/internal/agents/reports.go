@@ -679,7 +679,7 @@ ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
 			return err
 		}
 		if terminalID != nil {
-			if err := terminals.EndAgent(ctx, tx, *terminalID, agentID); err != nil {
+			if err := terminals.EndAgent(ctx, tx, *terminalID, agentID, false); err != nil {
 				return err
 			}
 		}

@@ -39,7 +39,7 @@ SELECT id, active_turn, terminal_id FROM agents a WHERE machine_id = $1 AND (
 			}
 		}
 		if lead.TerminalID != nil {
-			if err := terminals.EndAgent(ctx, tx, *lead.TerminalID, lead.ID); err != nil {
+			if err := terminals.EndAgent(ctx, tx, *lead.TerminalID, lead.ID, true); err != nil {
 				return err
 			}
 		}

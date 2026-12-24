@@ -301,11 +301,11 @@ func (*Closings) Asked(ctx context.Context, tx *store.Tx, agentID, id string, tu
 	if err != nil || !found {
 		return err
 	}
+	// An assignment whose message has not reached the agent does not begin with the request.
+	if _, err := tx.Exec(ctx, "UPDATE session_work SET first_turn=NULL WHERE agent_id=$1 AND closing_id='' AND first_turn=$2", agentID, turn); err != nil {
+		return err
+	}
 	if c.id == "" || c.attempts == 0 {
-		// An assignment whose message has not reached the agent does not begin with the request.
-		if _, err := tx.Exec(ctx, "UPDATE session_work SET first_turn=NULL WHERE agent_id=$1 AND closing_id='' AND first_turn=$2", agentID, turn); err != nil {
-			return err
-		}
 		if id, err = cover(ctx, tx, agentID, id, c); err != nil {
 			return err
 		}
@@ -544,43 +544,56 @@ func (*Closings) WaitedMachines(ctx context.Context, q machines.Querier) ([]stri
 
 // FreePlace is a place that a lead waited for. Agent is the name of the agent that held it, or empty
 // when the machine has room again.
-type FreePlace struct{ LeadID, Agent string }
+type FreePlace struct{ LeadID, AgentID, Agent string }
 
-// FreePlaces takes the waits whose place is free now, each once. A lead that waited for an agent and
-// for room on its machine gets only the place of the agent. room is true when the machine may
-// run another agent. An agent that ended keeps its place while it holds its folder, or while Studio
+// FreePlaces lists the waits whose place is free now. Heard ends each of them. A lead that waited for
+// an agent and for room on its machine gets only the place of the agent. room is true when the machine
+// may run another agent. An agent that ended keeps its place while it holds its folder, or while Studio
 // resumes it. The caller holds the lock of the machine.
 func (*Closings) FreePlaces(ctx context.Context, tx *store.Tx, machineID string, room bool) ([]FreePlace, error) {
-	const free = ` FROM session_closing_waits AS w WHERE w.machine_id=$1 AND ` + waiting + ` AND (w.agent_id='' AND $2 OR w.agent_id<>'' AND NOT EXISTS (
-    SELECT 1 FROM agents a WHERE a.id=w.agent_id AND (a.state NOT IN ('stopped','failed') OR a.holds_folder OR a.resume_mark IS NOT NULL)))`
-	rows, err := tx.Query(ctx, "SELECT w.lead_id, coalesce((SELECT a.name FROM agents a WHERE a.id=w.agent_id),'')"+free+" ORDER BY w.lead_id, w.agent_id", machineID, room)
+	rows, err := tx.Query(ctx, `SELECT w.lead_id, w.agent_id, coalesce((SELECT a.name FROM agents a WHERE a.id=w.agent_id),'')
+FROM session_closing_waits w WHERE w.machine_id=$1 AND `+waiting+` AND (w.agent_id='' AND $2 OR w.agent_id<>'' AND NOT EXISTS (
+    SELECT 1 FROM agents a WHERE a.id=w.agent_id AND (a.state NOT IN ('stopped','failed') OR a.holds_folder OR a.resume_mark IS NOT NULL)))
+ORDER BY w.lead_id, w.agent_id`, machineID, room)
 	if err != nil {
 		return nil, err
 	}
 	places, err := pgx.CollectRows(rows, pgx.RowToStructByPos[FreePlace])
-	if err != nil || len(places) == 0 {
+	if err != nil {
 		return nil, err
 	}
-	places = slices.DeleteFunc(places, func(place FreePlace) bool {
-		return place.Agent == "" && slices.ContainsFunc(places, func(other FreePlace) bool { return other.LeadID == place.LeadID && other.Agent != "" })
-	})
-	_, err = tx.Exec(ctx, "DELETE"+free, machineID, room)
-	return places, err
+	agents := map[string]bool{}
+	for _, place := range places {
+		agents[place.LeadID] = agents[place.LeadID] || place.AgentID != ""
+	}
+	return slices.DeleteFunc(places, func(place FreePlace) bool { return place.AgentID == "" && agents[place.LeadID] }), nil
 }
 
-// PlacesGone takes the waits for a place on a removed machine and returns their leads. The wait of an
-// ended lead lasts until the lead is resumed. No lead of the removed machine is, so its waits end.
+// Heard ends the wait of a lead that is told of the place in this write, and with room also its wait
+// for any place on the machine.
+func (*Closings) Heard(ctx context.Context, tx *store.Tx, machineID string, place FreePlace, room bool) error {
+	_, err := tx.Exec(ctx, "DELETE FROM session_closing_waits WHERE machine_id=$1 AND lead_id=$2 AND (agent_id=$3 OR agent_id='' AND $4)", machineID, place.LeadID, place.AgentID, room)
+	return err
+}
+
+// PlacesGone lists the leads that wait for a place on a removed machine. HeardGone ends their waits.
+// The wait of an ended lead lasts until the lead is resumed. No lead of the removed machine is, so its
+// waits end here.
 func (*Closings) PlacesGone(ctx context.Context, tx *store.Tx, machineID string) ([]string, error) {
+	if _, err := tx.Exec(ctx, "DELETE FROM session_closing_waits WHERE machine_id=$1 AND lead_id IN (SELECT id FROM agents WHERE machine_id=$1 AND state IN ('stopped','failed'))", machineID); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, "SELECT DISTINCT w.lead_id FROM session_closing_waits w WHERE w.machine_id=$1 AND "+waiting+" ORDER BY w.lead_id", machineID)
 	if err != nil {
 		return nil, err
 	}
-	leads, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
-	}
-	_, err = tx.Exec(ctx, "DELETE FROM session_closing_waits AS w WHERE w.machine_id=$1 AND "+waiting+" OR EXISTS (SELECT 1 FROM agents l WHERE l.id=w.lead_id AND l.machine_id=$1)", machineID)
-	return leads, err
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// HeardGone ends the waits of a lead that is told in this write that the machine was removed.
+func (*Closings) HeardGone(ctx context.Context, tx *store.Tx, machineID, leadID string) error {
+	_, err := tx.Exec(ctx, "DELETE FROM session_closing_waits WHERE machine_id=$1 AND lead_id=$2", machineID, leadID)
+	return err
 }
 
 // cover links the waiting work of the agent to a request, which is the open row that was never asked,

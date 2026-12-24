@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -773,6 +774,19 @@ func TestOneRequestCoversSeveralAssignments(t *testing.T) {
 				f.ask("worker", 4)
 				f.names("worker", next)
 			},
+			"an assignment without a turn when the request is repeated": func(f *closingFixture) {
+				first := given(f, 1, 1)
+				f.ask("worker", 2)
+				f.endWith("worker", finished, true)
+				later := f.task("worker", 2)
+				f.ask("worker", 3)
+				f.names("worker", first...)
+				file(f, "The first review.")
+				f.next("worker", ClosingSettled)
+				f.opened("worker", 4)
+				f.ask("worker", 5)
+				f.names("worker", later)
+			},
 			"an assignment after the request, and a late receipt": func(f *closingFixture) {
 				first := given(f, 1, 2)
 				f.ask("worker", 3)
@@ -988,6 +1002,9 @@ func TestFreePlaces(t *testing.T) {
 					if err == nil && !slices.Equal(got, want) {
 						t.Fatalf("%s: %v, want %v", what, got, want)
 					}
+					for _, place := range got {
+						err = errors.Join(err, f.c.Heard(ctx, tx, "machine", place, room))
+					}
 					return err
 				})
 			}
@@ -1000,7 +1017,7 @@ func TestFreePlaces(t *testing.T) {
 			f.exec("UPDATE agents SET state='failed' WHERE id='lead'")
 			free("an ended lead", true)
 			f.exec("UPDATE agents SET state='idle' WHERE id='lead'")
-			free("both waits", true, FreePlace{"lead", "Builder 1"})
+			free("both waits", true, FreePlace{"lead", "worker", "Builder 1"})
 			free("no wait", true)
 			await("")
 			f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.GotPlace(ctx, tx, "lead", "worker") })
@@ -1015,7 +1032,7 @@ func TestFreePlaces(t *testing.T) {
 				if err == nil && !slices.Equal(leads, []string{"lead"}) {
 					t.Fatal(leads)
 				}
-				return err
+				return errors.Join(err, f.c.HeardGone(ctx, tx, "machine", "lead"))
 			})
 			free("a removed machine", true)
 
@@ -1031,6 +1048,9 @@ func TestFreePlaces(t *testing.T) {
 					leads, err := f.c.PlacesGone(ctx, tx, "machine")
 					if err == nil && !slices.Equal(leads, want) {
 						t.Fatalf("%v hear of the removal, want %v.", leads, want)
+					}
+					for _, lead := range leads {
+						err = errors.Join(err, f.c.HeardGone(ctx, tx, "machine", lead))
 					}
 					return err
 				})
