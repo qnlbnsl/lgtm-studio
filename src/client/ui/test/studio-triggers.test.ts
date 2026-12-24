@@ -55,3 +55,9 @@ it('keeps withdrawal available on a dirty feature branch without a setup and dur
   expect(root.textContent).toContain('Setup changed');
   expect(root.textContent).not.toContain('Approved at');
 });
+
+it('labels expired deliveries separately from skipped workflow steps', async () => {
+  const actions = await import('../src/server/actions');
+  expect(actions.runStateWord({ state: actions.RunState.SKIPPED, tests: undefined })).toBe('Not run');
+  expect(actions.stateWord(actions.RunState.SKIPPED, undefined)).toBe('Skipped');
+});

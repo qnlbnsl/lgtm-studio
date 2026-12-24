@@ -120,6 +120,7 @@ type Options struct {
 
 // Part keeps the action runs and answers ActionService.
 type Part struct {
+	started      time.Time
 	prepareMerge func(context.Context, string) error
 	lgtmv1connect.UnimplementedActionServiceHandler
 
@@ -146,7 +147,8 @@ var _ lgtmv1connect.ActionServiceHandler = (*Part)(nil)
 // New creates the Actions part.
 func New(options Options) *Part {
 	return &Part{
-		store: options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: options.Shutdown,
+		started: time.Now(),
+		store:   options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: options.Shutdown,
 		commands: options.Commands, lockFn: options.Lock, limits: options.Limits.withDefaults(),
 		wake: make(chan struct{}, 1),
 	}

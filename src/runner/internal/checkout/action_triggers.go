@@ -35,9 +35,10 @@ func (c *Checkout) studioWorkflows(ctx context.Context, inv *web.RepositoryInven
 		file := &web.StudioWorkflow{Path: name}
 		if mapped[name] {
 			blob, code, err := gitRun(ctx, c.git, c.Path, nil, 1<<20, "--no-replace-objects", "cat-file", "blob", inv.Head+":"+name)
-			if code == 0 && err == nil && len(blob) <= 1<<20 {
-				file.WorkflowSha256 = fmt.Sprintf("%x", sha256.Sum256(blob))
+			if code != 0 || err != nil || len(blob) > 1<<20 {
+				return fmt.Errorf("cannot read mapped workflow")
 			}
+			file.WorkflowSha256 = fmt.Sprintf("%x", sha256.Sum256(blob))
 		}
 		inv.StudioWorkflows = append(inv.StudioWorkflows, file)
 	}
@@ -60,10 +61,11 @@ func (c *Checkout) TriggerSnapshot(ctx context.Context, branch, commit string) (
 		return nil, err
 	}
 	inv.Branch = branch
-	inv.Head, _ = c.resolveCommit(ctx, ref)
-	if inv.Head == "" {
-		return inv, nil
+	head, ok := c.resolveCommit(ctx, ref)
+	if !ok {
+		return nil, fmt.Errorf("cannot resolve trigger branch")
 	}
+	inv.Head = head
 	c.readSetup(ctx, inv)
 	if inv.SetupRead == web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE {
 		return nil, fmt.Errorf("cannot read trigger setup")
@@ -74,5 +76,5 @@ func (c *Checkout) TriggerSnapshot(ctx context.Context, branch, commit string) (
 		}
 	}
 	// Only a mapped file's digest matters to the server.
-	return &web.RepositoryInventory{Branch: branch, Head: inv.Head, SetupObject: inv.SetupObject, Invalid: inv.Invalid, ActionTriggers: inv.ActionTriggers, StudioWorkflows: inv.StudioWorkflows}, nil
+	return &web.RepositoryInventory{Branch: branch, Head: inv.Head, SetupRead: inv.SetupRead, SetupObject: inv.SetupObject, Invalid: inv.Invalid, ActionTriggers: inv.ActionTriggers, StudioWorkflows: inv.StudioWorkflows}, nil
 }

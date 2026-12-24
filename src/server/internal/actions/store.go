@@ -222,6 +222,7 @@ type newRun struct {
 	pullAction     string
 	studioEvent    string
 	subscriptionID string
+	studioEventKey string
 	studioDigest   string
 	inputs         map[string]any
 }
@@ -289,11 +290,11 @@ func createRun(ctx context.Context, tx *store.Tx, r newRun) (string, error) {
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, cancel_in_progress, workflow_sha256, subscription_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, cancel_in_progress, workflow_sha256, subscription_id, studio_event_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 		id, projectID, r.where.repositoryID, r.path, clip(displayName, maxNameBytes), r.commit, clip(r.where.branch, 255), r.where.machineID,
 		r.where.checkoutPath, int16(r.where.role(r.path)), r.starter, agentID, r.trigger, action.eventName, payload, name,
-		clip(group, maxNameBytes), cancel, options.WorkflowSHA256, r.subscriptionID); err != nil {
+		clip(group, maxNameBytes), cancel, options.WorkflowSHA256, r.subscriptionID, r.studioEventKey); err != nil {
 		return "", err
 	}
 	if err := recordRun(tx, r.where.place, id); err != nil {

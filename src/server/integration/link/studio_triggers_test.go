@@ -128,6 +128,17 @@ jobs:
 		t.Fatalf("removed mapping queued a run, total %d", n)
 	}
 	update("save_triggers", true, mapping)
+	update("approve_trigger", true, mapping)
+	// Recover an old waiting delivery with the runner connected. The same
+	// watch the Actions page uses must show the expiry without starting it.
+	execute(t, f.db, `INSERT INTO action_triggers(key,event_commit,handled_at)
+ VALUES('studio:merge_finished:expired',$1,clock_timestamp()-interval '25 hours')`, source)
+	execute(t, f.db, `INSERT INTO studio_deliveries(event_key,subscription_id,project_id)
+ SELECT 'studio:merge_finished:expired',id,$1 FROM studio_action_triggers WHERE repository_id=$2`, project, f.repositoryID)
+	expired := runs.wait(t, "the expired Studio event", func(r *web.ActionRun) bool { return r.Path == file && r.Id != run.Id })
+	if expired.State != web.RunState_RUN_STATE_SKIPPED || !strings.Contains(expired.Reason, "24 hours") || expired.StartedAt != nil || expired.EndedAt == nil || expired.Commit != source {
+		t.Fatal(expired)
+	}
 	update("save_triggers", true)
 	if got := scan(); len(got.Inventory.ActionTriggers)+len(got.ApprovedTriggers) != 0 {
 		t.Fatal(got)

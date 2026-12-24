@@ -82,7 +82,7 @@ func TestSQLiteStudioEvents(t *testing.T) {
 	p.SetMachines(probe)
 	deliver := func() {
 		t.Helper()
-		if err := p.fireStudio(ctx); err != nil {
+		if err := p.studioPass().deliverPending(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -144,6 +144,24 @@ func TestSQLiteStudioEvents(t *testing.T) {
 	if seen["branch"] != 1 || seen[studioevents.TaskCompleted] != 2 || seen[studioevents.ReviewFinished] != 1 || seen[studioevents.MergeFinished] != 1 {
 		t.Fatal(seen)
 	}
+	// SQLite must also accept visible expiry when no commit was ever found.
+	exec(`INSERT INTO studio_action_triggers VALUES($1,'repo','folder','main',$2,$2,$1,$3,$4)`, studioevents.TaskCompleted, headOne, checkYml, fixtureDigest)
+	exec("UPDATE tasks SET last_event_number=6")
+	write(func(ctx context.Context, tx *store.Tx) error { return p.TaskCompleted(ctx, tx, "task", "") })
+	exec("UPDATE action_triggers SET handled_at=$1", p.limits.Now().Add(-triggerHorizon))
+	if err := p.expireStudio(ctx); err != nil {
+		t.Fatal(err)
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		var reason string
+		if err := tx.QueryRow(ctx, "SELECT reason FROM action_runs WHERE state=7 AND commit=''").Scan(&reason); err != nil {
+			return err
+		}
+		if reason != studioLifetime {
+			t.Fatal(reason)
+		}
+		return nil
+	})
 }
 
 // The approval folder has the authoritative main ref. Only the project's
@@ -153,13 +171,16 @@ type studioMachines struct{ removed bool }
 func (*studioMachines) Online(string) bool { return true }
 func (m *studioMachines) Call(_ context.Context, machine string, req machinecalls.Request) (machinecalls.Result, error) {
 	scan := req.Call.GetRepositoryScan()
-	inv := &web.RepositoryInventory{}
+	inv := &web.RepositoryInventory{Branch: scan.TriggerBranch}
 	if machine == "builder" || machine == desk {
 		inv.Head = scan.TriggerCommit
 		if scan.TriggerBranch == "project-branch" {
 			inv.Head = headTwo
 		}
-	} else if scan.TriggerBranch == "main" && !m.removed {
+	} else if scan.TriggerBranch == "main" && m.removed {
+		inv.Head, inv.SetupRead = headOne, web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING
+	} else if scan.TriggerBranch == "main" {
+		inv.SetupRead = web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 		inv.Head, inv.SetupObject = headOne, headOne
 		inv.StudioWorkflows = []*web.StudioWorkflow{{Path: checkYml, WorkflowSha256: fixtureDigest}}
 		for _, e := range []string{studioevents.TaskCompleted, studioevents.ReviewFinished, studioevents.MergeFinished} {
@@ -184,7 +205,7 @@ func TestStudioSelectsProjectWorktree(t *testing.T) {
 		}))
 		f.step(f.part.fireStudio(ctx))
 		machines.removed = removed
-		f.step(f.part.dispatch(ctx))
+		f.step(f.part.studioPass().dispatchStudio(ctx))
 		sent := f.link.sent()
 		if removed {
 			if len(sent) != 0 {

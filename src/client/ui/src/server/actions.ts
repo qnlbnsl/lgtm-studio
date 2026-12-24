@@ -49,6 +49,9 @@ const STATE_WORD: Record<RunState, string> = {
 export const stateWord = (state: RunState, tests: { failed: number } | undefined): string =>
   STATE_WORD[state === RunState.FAILED && !(tests && tests.failed > 0) ? RunState.ERRORED : state] ?? '';
 /** True while a run, a job or a step has not ended. */
+export const runStateWord = (run: Pick<ActionRun, 'state' | 'tests'>): string =>
+  run.state === RunState.SKIPPED ? t('action_runs.state.not_run') : stateWord(run.state, run.tests);
+
 export const open = (state: RunState): boolean => state === RunState.QUEUED || state === RunState.RUNNING || state === RunState.UNSPECIFIED;
 
 /** The file's name without its folder and its ending, which names the action in an address. */

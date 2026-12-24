@@ -67,3 +67,12 @@ func TestStudioTriggerCommitProbe(t *testing.T) {
 		t.Fatal("failed listing reported no workflows")
 	}
 }
+
+func TestStudioTriggerUnreadableMain(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	write(t, filepath.Join(f.main, ".git", "refs", "heads", "main"), "broken\n")
+	if inv, err := c.TriggerSnapshot(t.Context(), "main", ""); err == nil || inv != nil {
+		t.Fatalf("broken ref returned a setup: %v, %v", inv, err)
+	}
+}

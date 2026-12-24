@@ -115,7 +115,7 @@ jobs:
 	f.writeArguments(t, lead, "p1-closed-args", map[string]any{"series_id": series, "round": 1})
 	f.work.succeeded(t, lead, "p1-closed")
 	if event, ran := next("the closed round"); event != "studio:review_finished" || ran != later {
-		t.Errorf("The closed round ran %q.", event)
+		t.Errorf("The closed round ran %q at %q, wanted %q.", event, ran, later)
 	}
 
 	// Task completed: the builder's commit is in its own worktree.

@@ -774,6 +774,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return err
 		},
 	})
+	if err := actionService.ReconcileDatabase(st.life); err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := actionService.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}

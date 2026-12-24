@@ -153,7 +153,8 @@ RETURNING history_first_frame_pending`, machineID, stream.reset).Scan(&stream.fi
 		}
 		ready := stream.Mark >= stream.replayThrough
 		if err := s.dispatchAdmission(ctx, tx, Admission{
-			MachineID: machineID, StreamID: streamID, RunID: announcement.ID,
+			ServerRestored: stream.Mark > stream.previousMark,
+			MachineID:      machineID, StreamID: streamID, RunID: announcement.ID,
 			FirstEventNumber: announcement.FirstEventNumber, Ready: ready,
 		}); err != nil {
 			return err

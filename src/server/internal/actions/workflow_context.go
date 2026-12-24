@@ -392,16 +392,16 @@ func workflowRunMatches(tr triggers, name, branch string) bool {
 
 // retryWorkflow queues a second attempt of the failed workflow. The caller holds the failed
 // run's row, so recording the end and scheduling the retry are atomic on replay.
-func retryWorkflow(ctx context.Context, tx *store.Tx, run runRecord) error {
+func (p *Part) retryWorkflow(ctx context.Context, tx *store.Tx, run runRecord) error {
 	var name string
 	var attempt int16
-	var superseded bool
+	var superseded, studio bool
 	if err := tx.QueryRow(ctx, `
-SELECT r.workflow_name, r.attempt, r.concurrency_group <> '' AND EXISTS (
+SELECT r.workflow_name, r.attempt, r.subscription_id<>'', r.concurrency_group <> '' AND EXISTS (
     SELECT FROM action_runs later WHERE later.repository_id = r.repository_id
-      AND later.concurrency_group = r.concurrency_group AND later.cancel_in_progress
+      AND later.concurrency_group = r.concurrency_group AND later.cancel_in_progress AND (later.sent OR later.subscription_id='')
       AND (later.created_at, later.id) > (r.created_at, r.id))
-FROM action_runs r WHERE r.id = $1`, run.id).Scan(&name, &attempt, &superseded); err != nil {
+FROM action_runs r WHERE r.id = $1`, run.id).Scan(&name, &attempt, &studio, &superseded); err != nil {
 		return err
 	}
 	if attempt != 1 || name == "" || superseded {
@@ -427,20 +427,30 @@ FROM action_runs r WHERE r.id = $1`, run.id).Scan(&name, &attempt, &superseded);
 	if !retry {
 		return nil
 	}
+	if studio {
+		if err := lockStudio(ctx, tx, run.repositoryID); err != nil {
+			return err
+		}
+	}
 	id, err := store.NewID()
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt, retry_of, workflow_sha256,subscription_id)
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt, retry_of, workflow_sha256,subscription_id,studio_event_key)
 SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id, workflow_sha256,subscription_id
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id, workflow_sha256,subscription_id,studio_event_key
 FROM action_runs WHERE id = $1`, run.id, id); err != nil {
 		return err
 	}
 	if err := recordRun(tx, run.place, id); err != nil {
 		return err
+	}
+	if studio {
+		if err := p.trimStudio(ctx, tx, run.repositoryID); err != nil {
+			return err
+		}
 	}
 	return pruneRuns(ctx, tx, run.place)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -131,8 +132,8 @@ func CheckCommandWorkflow(ctx context.Context, tx *store.Tx, machineID string, c
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM action_runs r JOIN action_approvals a
         ON a.repository_id = r.repository_id AND a.path = r.path AND a.workflow_sha256 = r.workflow_sha256
         WHERE r.id = $1 AND r.machine_id = $2 AND r.path = $3 AND r.workflow_sha256 = $4
-        AND (r.subscription_id='' OR EXISTS(SELECT 1 FROM studio_action_triggers WHERE id=r.subscription_id))
+        AND (r.subscription_id='' OR EXISTS(SELECT 1 FROM studio_action_triggers t JOIN action_triggers e ON e.key=r.studio_event_key WHERE t.id=r.subscription_id AND e.handled_at>$6))
         AND r.commit = $5 AND r.sent AND NOT r.cancel_sent AND r.state <= 2 FOR UPDATE)`,
-		command.GetRunId(), machineID, command.GetFile(), command.GetWorkflowSha256(), command.GetCommit()).Scan(&ok)
+		command.GetRunId(), machineID, command.GetFile(), command.GetWorkflowSha256(), command.GetCommit(), time.Now().Add(-triggerHorizon)).Scan(&ok)
 	return ok, err
 }

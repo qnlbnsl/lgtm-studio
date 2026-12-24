@@ -151,6 +151,8 @@ func withFeedRefresh(ctx context.Context) context.Context {
 }
 
 type Admission struct {
+	// The runner has acknowledged events beyond the database history.
+	ServerRestored             bool
 	MachineID, StreamID, RunID string
 	FirstEventNumber           uint64
 	Ready                      bool
