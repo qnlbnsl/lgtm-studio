@@ -156,6 +156,7 @@ export function repoOf(s: State, p: Project): Repo {
   if (!repo && p.removedRepositoryName) {
     return { id: p.repo, name: p.removedRepositoryName, main: '', prefix: '', folders: {} };
   }
+  if (!repo && p.withoutRepository) return { id: '', name: tx('app.project_tree.no_repository'), main: '', prefix: '', folders: {} };
   return repo!;
 }
 // ---- the main checkout of a repository ----------------------------------------------

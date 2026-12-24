@@ -31,7 +31,8 @@ func (f *sprintSevenFixture) builderInstructions(t *testing.T, lead, task string
 	return text
 }
 
-// A saved role text reaches the next builder, survives a refused oversized edit, and can be restored.
+// A saved role text reaches the next project's builders, survives a refused oversized edit, and can be
+// restored. A project's run keeps the text that it began with.
 func testSprintSevenRoleText(t *testing.T) {
 	f := newSprintSevenFixture(t, lifecycleOptions{})
 	configureGovernedLead(t, f.sprintSixFixture, false)
@@ -54,11 +55,15 @@ func testSprintSevenRoleText(t *testing.T) {
 	if shipped == "" {
 		t.Fatal("The builder has no shipped text.")
 	}
-	tasks := []string{"the first builder's task", "the second builder's task", "the third builder's task"}
+	tasks := []string{"the first builder's task", "the second builder's task", "the third builder's task", "the fourth builder's task"}
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
-		if n == 0 {
+		// The first lead starts three builders. The lead of the second project starts the fourth.
+		if n == 0 || n == 4 {
 			for index, task := range tasks {
+				if (index == 3) != (n == 4) {
+					continue
+				}
 				config.Turns = append(config.Turns, []sprintSevenAction{
 					sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started-" + string(rune('1'+index)),
 						Arguments: modelPolicyWorkerArguments("builder", task)}),
@@ -90,8 +95,13 @@ func testSprintSevenRoleText(t *testing.T) {
 		t.Fatalf("Restoring the shipped builder text failed: %v.", err)
 	}
 	f.nextBuilder(t, lead, leadStart, "started-3")
-	if text := f.builderInstructions(t, lead, tasks[2]); !strings.Contains(text, shipped) || strings.Contains(text, replacing) {
-		t.Fatal("The restored shipped text did not reach the next builder's session.")
+	if text := f.builderInstructions(t, lead, tasks[2]); !strings.Contains(text, replacing) || strings.Contains(text, shipped) {
+		t.Fatal("The restored text changed a run that had begun with the saved text.")
+	}
+	later, laterStart, _ := f.createLead(t, "sprint seven restored role text goal")
+	f.started(t, laterStart, "started-4")
+	if text := f.builderInstructions(t, later, tasks[3]); !strings.Contains(text, shipped) || strings.Contains(text, replacing) {
+		t.Fatal("The restored shipped text did not reach the next project's builder.")
 	}
 }
 

@@ -337,4 +337,6 @@ func TestAskOwnerSurvivesModeChangeAfterRestart(t *testing.T) {
 	f.requireRefused(t, current, accept, errNotWaiting)
 }
 
-func (*commandsDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error { return nil }
+func (*commandsDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error {
+	return nil
+}

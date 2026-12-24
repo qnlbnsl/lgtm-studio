@@ -183,7 +183,7 @@ export function projectAgentRecords(s: State): void {
     const repo = repos.get(project.repositoryId);
     const lead = records.agents.get(project.leadAgentId);
     const { removedRepositoryName } = project;
-    if ((!repo && !removedRepositoryName) || !lead || lead.chatId || lead.projectId !== project.id) continue;
+    if ((!repo && !removedRepositoryName && !project.withoutRepository) || !lead || lead.chatId || lead.projectId !== project.id) continue;
     // The repository agent is the lead of the repository's own project. That project is no project of the
     // tree or of All projects: the agent shows under its repository, and its workers beside it.
     if (project.kind === ProjectKind.REPOSITORY && !removedRepositoryName) {
@@ -211,6 +211,7 @@ export function projectAgentRecords(s: State): void {
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
       ...(removedRepositoryName && { removedRepositoryName }),
+      ...(project.withoutRepository && { withoutRepository: true }),
     });
     agents.push(displayAgent(lead, 'project-lead'));
     // A project has two levels below its lead: the project lead's workers and team leads, and each team lead's

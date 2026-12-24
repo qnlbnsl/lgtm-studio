@@ -20,6 +20,7 @@ import { LeadSignInMenu, useLeadSignIn } from './signins';
 import { Dialog, registerDialog, Avatar, Menu, type MenuItem } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
 import { workflowsOffered } from './server/workflows';
+import * as wf from './server/workflows';
 import { usageOffered } from './server/usage';
 import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
@@ -186,6 +187,7 @@ function NewProject({ s, d }: DialogProps) {
 // keeps the repository that the reply confirmed. Each stage keeps its own request key, so an explicit
 // click after a lost reply sends the same request again. An edit replaces only the stages it changes.
 const NEW_REPOSITORY = '__new';
+const NO_REPOSITORY = '__none';
 const DEFAULT_LEAD_HARNESS = 'claude';
 // The lead's permission level is part of the pick. A new harness or model keeps it.
 interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string; permissionLevel?: PermissionLevel; signInId?: string }
@@ -193,7 +195,7 @@ interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; ef
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 // The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
 interface RecoveryPick { scope: SessionScope; lookup: string; agentId: string; backupId: string; disconnectedStartId: string; projectName: string }
-interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; runnerId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
+interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; runnerId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; workflowId?: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
 // What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
@@ -225,6 +227,19 @@ const replayCheckInterval = 1000;
 // server sends no permission settings (stage 1, part 2).
 const defaultLeadLevel = (scope: SessionScope | null): PermissionLevel =>
   (scope && currentPermissionSettings(scope)?.leadLevel) || PermissionLevel.AUTOMATIC_REVIEW;
+
+// The workflows that a project can take, the repository's own before the global and the shipped ones, and the one that it takes without a pick.
+function useProjectWorkflows(scope: SessionScope | null, repositoryId: string): { list: { id: string; name: string }[]; own: string } {
+  const [read, setRead] = useState<{ entries: wf.DefinitionEntry[]; choices: Record<string, string> }>({ entries: [], choices: {} });
+  useEffect(() => {
+    if (!scope || !wf.workflowsOffered()) return;
+    let active = true;
+    wf.listDefinitions().then((r) => { if (active && scope.isCurrent()) setRead({ entries: r.entries, choices: Object.fromEntries(r.choices.map((c) => [c.repositoryId, c.workflowId])) }); }, () => {});
+    return () => { active = false; };
+  }, [scope]);
+  const list = wf.workflowsFor(read.entries, repositoryId).map((e) => ({ id: e.ref!.id, name: e.name || e.ref!.id }));
+  return { list, own: read.choices[repositoryId] || 'build-loop' };
+}
 
 function RealNewProject({ s, d }: DialogProps) {
   const carried: CreationDraft | undefined = d.draft;
@@ -279,6 +294,9 @@ function RealNewProject({ s, d }: DialogProps) {
     return { ...pick, harness: option.harness, modelId: model?.id, effortId: effort?.id };
   };
   const lead = leadFor(form.current);
+  const flows = useProjectWorkflows(scope, repo === NEW_REPOSITORY || repo === NO_REPOSITORY ? '' : repo);
+  // The owner's pick. A project without a repository starts with one agent that writes, and any other with the repository's choice.
+  const workflowFor = (f: CreationForm): string | undefined => f.workflowId ?? (f.repo === NO_REPOSITORY && flows.list.some((x) => x.id === 'one-writer') ? 'one-writer' : undefined);
 
   const isCurrent = () => !!scope?.isCurrent() && store.state.dialog === d;
   const setProgress = (next: CreationProgress | null) => {
@@ -292,10 +310,12 @@ function RealNewProject({ s, d }: DialogProps) {
     const next = { ...previous, ...patch };
     const repositoryChanged = next.runnerId !== previous.runnerId || next.repo !== previous.repo ||
       (next.repo === NEW_REPOSITORY && next.name !== previous.name);
+    // A workflow belongs to its repository, so another repository starts with its own choice.
+    if (next.repo !== previous.repo) next.workflowId = undefined;
     if (repositoryChanged || next.lead.harness !== previous.lead.harness || next.lead.signInId !== previous.lead.signInId ||
         next.runMode === RunMode.INTERACTIVE) next.recovery = undefined;
     const projectChanged = repositoryChanged || next.recovery !== previous.recovery || next.explicitHarness !== previous.explicitHarness || next.goal !== previous.goal || !sameLead(next.lead, previous.lead) ||
-      next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget;
+      next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget || next.workflowId !== previous.workflowId;
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
     const waiting = creation.current?.phase === 'joining';
@@ -329,16 +349,18 @@ function RealNewProject({ s, d }: DialogProps) {
     if (!choice || (f.recovery && !checkpoint)) return undefined;
     // A repository that the first stage just confirmed needs no watch. A watched one needs the current snapshot.
     const snapshot = f.repo === NEW_REPOSITORY ? undefined : server.currentRepositorySnapshot();
-    const repositoryId = f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
+    const without = f.repo === NO_REPOSITORY;
+    const repositoryId = without ? '' : f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
       : snapshot && byId(snapshot.repos, f.repo)?.folders[f.runnerId] ? f.repo : undefined;
-    if (!repositoryId) return undefined;
+    if (!repositoryId && !without) return undefined;
     const target = f.mergeTarget.trim();
     return {
-      runnerId: f.runnerId, repositoryId, goal: f.goal, harness: choice.harness,
+      runnerId: f.runnerId, ...(without ? { withoutRepository: true } : { repositoryId }), goal: f.goal,
+      ...(workflowFor(f) && { workflowId: workflowFor(f) }), harness: choice.harness,
       ...(checkpoint && { recoverAgentId: checkpoint.agentId, recoverBackupId: checkpoint.backupId,
         recoverDisconnectedStartId: checkpoint.disconnectedStartId }),
       ownerHarnessDefault: !!f.explicitHarness && leadSignIn.rows.some((a) => a.id === leadSignIn.id && !!a.registryId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
-      ...(target && { mergeTarget: target }),
+      ...(target && !without && { mergeTarget: target }),
       ...(f.planGoalId && { planGoalId: f.planGoalId }),
       ...(choice.modelId !== undefined && { modelId: choice.modelId }),
       ...(choice.effortId !== undefined && { effortId: choice.effortId }),
@@ -368,12 +390,13 @@ function RealNewProject({ s, d }: DialogProps) {
     const { receipt, intent } = waiting.stage;
     if (!receipt || !projectReady(receipt.projectId, receipt.leadAgentId)) return;
     const joined = store.state.projects.some((p) =>
-      p.id === receipt.projectId && p.lead === receipt.leadAgentId && p.repo === intent.body.repositoryId);
+      p.id === receipt.projectId && p.lead === receipt.leadAgentId && p.repo === (intent.body.repositoryId ?? ''));
     if (!joined) return;
     creation.current = null;
     project.current = null;
     act.closeDialog();
-    go(`/p/${receipt.projectId}/end-result`);
+    // Another workflow can have no phases, so its project opens at the view that fits it.
+    go(`/p/${receipt.projectId}` + ((intent.body.workflowId || flows.own) === 'build-loop' ? '/end-result' : ''));
     // The server chose the project's branch when it created the project.
     const branch = server.projectRecord(receipt.projectId)?.branch;
     if (branch) act.toast(tx('repositories.new_project.works_on_branch', { branch }));
@@ -486,13 +509,14 @@ function RealNewProject({ s, d }: DialogProps) {
     if (form.current!.submitted) return;
     const patch: Partial<CreationForm> = {};
     if (!byId(s.machines, runnerId)) patch.runnerId = defaultFolderMachine(s.machines, d.machine);
-    if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
+    if (repo !== NEW_REPOSITORY && repo !== NO_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
     if ((patch.runnerId !== undefined && patch.runnerId !== runnerId) || (patch.repo !== undefined && patch.repo !== repo)) edit(patch);
   });
 
   const m = byId(s.machines, runnerId); const r = byId(s.repos, repo);
   const isNew = repo === NEW_REPOSITORY;
-  const hasRepo = isNew || !!r?.folders[runnerId];
+  const without = repo === NO_REPOSITORY;
+  const hasRepo = isNew || without || !!r?.folders[runnerId];
   const options = scope ? realLeadChoiceOptions(scope, runnerId) : [];
   const harness = leadHarness(lead, options);
   const leadSignIn = useLeadSignIn(harness, runnerId, lead.signInId);
@@ -500,7 +524,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const account = leadSignIn.rows.find((row) => row.id === leadSignIn.id);
   const verified = account && verifiedOn(account, runnerId);
   const portable = harness === 'claude' || harness === 'codex';
-  const lookup = !isNew && hasRepo && verified && portable ? JSON.stringify([repo, runnerId, harness, leadSignIn.id]) : '';
+  const lookup = !isNew && !without && hasRepo && verified && portable ? JSON.stringify([repo, runnerId, harness, leadSignIn.id]) : '';
   const [refresh, setRefresh] = useState(0);
   // Losing verification and regaining it starts a new read even when the lookup key returns to its old value.
   const request = useMemo(() => ({ scope, lookup, refresh }), [scope, lookup, refresh]);
@@ -607,12 +631,13 @@ function RealNewProject({ s, d }: DialogProps) {
       {chip('folder-git-2', <select id="np-repo" aria-label={tx('dialogs.real_new_project.repository')} value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
         {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[runnerId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
         <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
+        <option value={NO_REPOSITORY}>{tx('app.project_tree.no_repository')}</option>
       </select>)}
       {isNew && chip('pencil', <input id="np-newrepo" class="np-name" aria-label={tx('dialogs.real_new_project.new_repository_name')} placeholder={tx('dialogs.real_new_project.new_repository_name')}
         value={name} autocomplete="off" spellcheck={false} onInput={(e) => edit({ name: e.currentTarget.value })} />, undefined, false)}
-      <span class="np-sep" aria-hidden="true">→</span>
+      {!without && <><span class="np-sep" aria-hidden="true">→</span>
       {chip('git-merge', <input id="np-merge" aria-label={tx('repositories.code.merge_into')} value={mergeTarget} placeholder={r?.main || tx('dialogs.real_new_project.main')}
-        autocomplete="off" spellcheck={false} onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />, undefined, false)}
+        autocomplete="off" spellcheck={false} onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />, undefined, false)}</>}
     </div>
     <div class="np-composer">
       <textarea id="np-goal" rows={3} aria-label={tx('dialogs.real_new_project.goal')} placeholder={tx('dialogs.real_new_project.goal')} value={goal}
@@ -639,7 +664,11 @@ function RealNewProject({ s, d }: DialogProps) {
       </div>
     </div>
     <div class="np-chips">
-      {!isNew && hasRepo && harness && <Menu class="pick" label={tx('recovery.conversation')} width={340} disabled={busy}
+      {flows.list.length > 0 && chip('workflow', <select id="np-workflow" aria-label={tx('dialogs.real_new_project.workflow')} value={workflowFor(form.current) || flows.own}
+        onChange={(e) => edit({ workflowId: e.currentTarget.value })}>
+        {flows.list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>)}
+      {!isNew && !without && hasRepo && harness && <Menu class="pick" label={tx('recovery.conversation')} width={340} disabled={busy}
         trigger={trigger(recovery ? tx('recovery.continue', { project: recovery.projectName }) : tx('recovery.fresh'), 'history')} items={conversationItems} />}
       {chip('shield-check', <select id="np-permission" aria-label={tx('dialogs.real_new_project.permission')} value={level}
         onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>
@@ -721,7 +750,7 @@ export function ProjectCode({ s, project }: { s: State; project: Project }) {
         <dd class="mono">{letters}-{project.prefix}</dd>
       </>}
     </dl>
-    {work && <form class="field" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    {work && !project.withoutRepository && <form class="field" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label for={'merge-target-' + project.id}>{tx('repositories.code.merge_into')}</label>
       <div class="row" style="gap:var(--space-2)">
         <input id={'merge-target-' + project.id} class="input mono grow" value={target} autocomplete="off" spellcheck={false}

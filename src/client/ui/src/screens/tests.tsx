@@ -583,18 +583,19 @@ export function useTestBellEntries(s: State): TestBellEntries {
   const entries: TestBellEntries['entries'] = [];
   let proposals = 0; let failed = 0;
   for (const row of rows) {
-    const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? tx('tests.bell.a_repository');
+    const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? s.projects.find((p) => p.id === row.projectId)?.name ?? tx('tests.bell.a_repository');
+    const testsPage = row.repositoryId ? `/r/${row.repositoryId}/tests` : `/p/${row.projectId}/actions`;
     const { entry } = row;
     if (entry.case === 'proposal') {
       proposals++;
       const seen = entry.value.seenAt ? timestampMs(entry.value.seenAt) : 0;
       entries.push({ id: 'test-proposal:' + entry.value.id, label: tx('tests.bell.proposal', { repo }),
-        hint: seen ? tx('workflow.run_detail.ago', { ago: ago(seen, now) }) : '', onSelect: () => go(`/r/${row.repositoryId}/tests`) });
+        hint: seen ? tx('workflow.run_detail.ago', { ago: ago(seen, now) }) : '', onSelect: () => go(testsPage) });
     } else if (entry.case === 'failedRun') {
       failed++;
       const run = entry.value;
       entries.push({ id: 'test-run:' + run.id, label: tx('tests.bell.failed_run', { outcome: tests.runWord(run.state), repo }),
-        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `/r/${row.repositoryId}/tests?run=${run.id}`) });
+        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `${testsPage}?run=${run.id}`) });
     }
   }
   return { entries, proposals, failed };

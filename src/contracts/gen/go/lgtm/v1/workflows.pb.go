@@ -910,7 +910,7 @@ func (x *ListDefinitionsResponse) GetChoices() []*WorkflowChoice {
 // WorkflowChoice is the workflow that a repository's later projects use.
 type WorkflowChoice struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The repository. Empty for the projects without a repository.
+	// The repository.
 	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// The identifier of the workflow.
 	WorkflowId    string `protobuf:"bytes,2,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`

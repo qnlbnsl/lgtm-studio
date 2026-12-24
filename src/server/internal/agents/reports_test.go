@@ -1224,4 +1224,6 @@ func (f *leadReportsFixture) requireMark(t *testing.T, machine string, mark int6
 	}
 }
 
-func (*runPromotionCommandDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error { return nil }
+func (*runPromotionCommandDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error {
+	return nil
+}

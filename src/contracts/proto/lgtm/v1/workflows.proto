@@ -192,7 +192,7 @@ message ListDefinitionsResponse {
 
 // WorkflowChoice is the workflow that a repository's later projects use.
 message WorkflowChoice {
-  // The repository. Empty for the projects without a repository.
+  // The repository.
   string repository_id = 1;
   // The identifier of the workflow.
   string workflow_id = 2;

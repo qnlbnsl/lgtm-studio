@@ -142,7 +142,7 @@ function pause(signal: AbortSignal, delay: number): Promise<void> {
 }
 
 /** One kind of watch: its feeds by key, how a frame names its rows, and how a row names itself. */
-function feeds<Row>(open: (scope: SessionScope, key: string, signal: AbortSignal) => AsyncIterable<Frame<Row>>, idOf: (row: Row) => string, changed?: () => void) {
+export function feeds<Row>(open: (scope: SessionScope, key: string, signal: AbortSignal) => AsyncIterable<Frame<Row>>, idOf: (row: Row) => string, changed?: () => void, offered = testsOffered) {
   const all = new Map<string, Feed<Row>>();
   async function follow(f: Feed<Row>): Promise<void> {
     const signal = AbortSignal.any([f.scope.signal, f.controller.signal]);
@@ -191,7 +191,7 @@ function feeds<Row>(open: (scope: SessionScope, key: string, signal: AbortSignal
   };
   /** Follows one feed while the calling component is mounted. */
   function use(scope: SessionScope | null, key: string | null): { rows: Row[]; ready: boolean } {
-    const on = !!scope && !!key && testsOffered();
+    const on = !!scope && !!key && offered();
     const [, redraw] = useState(0);
     useEffect(() => {
       if (!scope || !key || !on) return undefined;
@@ -215,7 +215,7 @@ const runFeeds = feeds<TestRun>((scope, key, signal) => {
 const bellFeeds = feeds<TestBellEntry>((scope, _key, signal) =>
   mapFrames<TestBellEntryList, TestBellEntry>(scope.clients.tests.watchTestBell({}, { signal }), (all) => all.entries), bellId);
 
-async function* mapFrames<All, Row>(
+export async function* mapFrames<All, Row>(
   source: AsyncIterable<{ change: { case: 'all'; value: All } | { case: 'saved'; value: Row } | { case: 'removedId'; value: string } | { case: undefined; value?: undefined } }>,
   rows: (all: All) => Row[],
 ): AsyncIterable<Frame<Row>> {
@@ -230,9 +230,9 @@ export function bellId(entry: TestBellEntry): string {
   return entry.entry.case ? entry.entry.value.id : '';
 }
 
-/** The newest 50 runs of a project, newest first, while the calling component is mounted. */
+/** The newest 50 runs of a project, newest first, while the calling component is mounted. A project without a repository names none. */
 export function useTestRuns(scope: SessionScope | null, repositoryId: string | undefined, projectId?: string): { runs: TestRun[]; ready: boolean } {
-  const { rows, ready } = runFeeds.use(scope, repositoryId ? JSON.stringify([repositoryId, projectId ?? '']) : null);
+  const { rows, ready } = runFeeds.use(scope, repositoryId || projectId ? JSON.stringify([repositoryId ?? '', projectId ?? '']) : null);
   return { runs: rows.sort(newestFirst), ready };
 }
 const created = (run: TestRun) => (run.createdAt ? timestampMs(run.createdAt) : 0);

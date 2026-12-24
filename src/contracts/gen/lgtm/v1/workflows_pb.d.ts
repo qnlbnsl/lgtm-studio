@@ -317,7 +317,7 @@ export declare const ListDefinitionsResponseSchema: GenMessage<ListDefinitionsRe
  */
 export declare type WorkflowChoice = Message<"lgtm.v1.WorkflowChoice"> & {
   /**
-   * The repository. Empty for the projects without a repository.
+   * The repository.
    *
    * @generated from field: string repository_id = 1;
    */

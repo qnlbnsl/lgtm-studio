@@ -195,7 +195,7 @@ func (s *Service) resolveObjects(ctx context.Context, checkout place, commit str
 }
 
 var (
-	errDesignCheckout     = errors.New("The repository's design records are written from its main checkout.")
+	errDesignCheckout = errors.New("The repository's design records are written from its main checkout.")
 	errDesignProject  = errors.New("Record the design from the active import project on its checkout machine.")
 	errPreviewOptions = errors.New("Invalid preview options. Use a desktop or phone viewport, at most three click selectors, four root data attributes and sixteen distinct CSS property names. Use a style selector only with properties. Omit the cursor.")
 	errLiveSelection  = errors.New("For a live preview provide a preview ID and a relative route starting with /. Omit screen, component and state.")
