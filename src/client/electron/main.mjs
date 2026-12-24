@@ -23,6 +23,7 @@ import { installTray } from './tray.mjs';
 import { describeWork, finishLocalWork, stopLocalWork } from './work.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getServer, signIn as signInCall } from './calls.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const launchFolder = join(here, 'launch');
@@ -72,16 +73,16 @@ async function signIn(contents) {
   if (!password) return 'the password file is empty';
   debug.registerSecret(password);
   const code = `(async () => {
-    const call = (method, body) => fetch('/lgtm.v1.SessionService/' + method, {
+    const call = (path, body) => fetch(path, {
       method: 'POST', credentials: 'include',
       headers: { 'content-type': 'application/json', 'connect-protocol-version': '1' },
       body: JSON.stringify(body),
     }).then((r) => r.json());
-    const server = await call('GetServer', {});
+    const server = await call('${getServer}', {});
     if (server.product !== '${PRODUCT}') return 'the address does not answer as an LGTM Studio server, so the password was not sent';
     if (server.contract !== ${WEB_CONTRACT}) return 'the server speaks another contract revision, so the password was not sent';
     if (server.signedIn) return 'already signed in';
-    const reply = await call('SignIn', { password: ${JSON.stringify(password)} });
+    const reply = await call('${signInCall}', { password: ${JSON.stringify(password)} });
     return reply.result === 'SIGN_IN_RESULT_SIGNED_IN' ? 'signed in' : 'the server refused the password';
   })()`;
   try {

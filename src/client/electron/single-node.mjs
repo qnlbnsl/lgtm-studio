@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from 'node:https';
 import { X509Certificate } from 'node:crypto';
+import { approveRunner, getServer, signIn } from './calls.mjs';
 
 export const localWebsite = 'https://127.0.0.1:18878';
 
@@ -137,17 +138,17 @@ function exchange(ca, path, body, cookie, requestKey) {
 export async function startSingleNode(here, data, signal, onExit, runnerEnv = process.env, onProgress = () => {}, ask = exchange) {
   await prepareStack(here, data, signal, onProgress);
   const ca = await readFile(join(data, 'website.crt'));
-  const server = await ask(ca, '/lgtm.v1.SessionService/GetServer', {});
+  const server = await ask(ca, getServer, {});
   checkContract(server.body);
   if (!existsSync(join(data, 'runner/identity.json'))) await prepareStack(here, data, signal, onProgress, 'enroll');
   const approval = join(data, 'approve-local');
   if (existsSync(approval)) {
     const identity = JSON.parse(await readFile(join(data, 'runner/identity.json'), 'utf8'));
     const password = (await readFile(join(data, 'website.password'), 'utf8')).trim();
-    const login = await ask(ca, '/lgtm.v1.SessionService/SignIn', { password });
+    const login = await ask(ca, signIn, { password });
     const cookie = login.cookies?.map(value => value.split(';')[0]).join('; ');
     if (!cookie || !identity.machineId) throw new Error('Studio could not authorize its local runner.');
-    await ask(ca, '/lgtm.v1.RunnerService/ApproveRunner', {
+    await ask(ca, approveRunner, {
       id: identity.machineId, name: 'This computer', runsAgents: true, runsTests: true,
     }, cookie, 'desktop-local-' + identity.machineId);
     await unlink(approval);

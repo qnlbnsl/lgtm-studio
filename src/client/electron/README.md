@@ -131,6 +131,7 @@ Changing profiles never transfers the database, protected secrets or runner iden
 
 Run `node --test *.test.mjs` in this directory on Linux with loopback sockets available.
 The launch window test, `launch.test.mjs`, also needs the root dependencies of the repository for Playwright.
+The test `calls.test.mjs` compares the calls of the desktop with the generated contract. `pnpm --filter @lgtm/api test` runs it too.
 Set `STUDIO_TEST_WEB` to the production website build directory to exercise its actual assets during the startup tests.
 The Windows fixtures simulate the runner program and its guest status.
 They never import a distribution.

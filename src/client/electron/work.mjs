@@ -4,13 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import * as calls from './calls.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-const runners = '/lgtm.v1.RunnerService/WatchRunners';
-const agents = '/lgtm.v1.AgentService/WatchAgents';
-const terminals = '/lgtm.v1.TerminalService/WatchTerminals';
-const repositories = '/lgtm.v1.ProjectService/WatchRepositories';
-const tests = '/lgtm.v1.TestService/WatchTestRuns';
 const hasRunner = role => ['single', 'both', 'client'].includes(role);
 const liveAgent = agent => ['AGENT_STATE_STARTING', 'AGENT_STATE_WORKING', 'AGENT_STATE_IDLE'].includes(agent.state);
 const livePart = part => ['TEST_PART_STATE_PREPARING', 'TEST_PART_STATE_RUNNING'].includes(part.state);
@@ -105,9 +101,9 @@ async function snapshot(fetch, signal, stopping = false) {
   }
   const runs = [];
   const readTests = async () => {
-    const repos = await list(repositories, 'repositories');
+    const repos = await list(calls.watchRepositories, 'repositories');
     await each(repos ?? [], signal, async repo => {
-      const latest = await list(tests, 'runs', { repositoryId: repo.id });
+      const latest = await list(calls.watchTestRuns, 'runs', { repositoryId: repo.id });
       for (const run of latest ?? []) {
         if (run.state !== 'TEST_RUN_STATE_RUNNING') continue;
         const valid = Array.isArray(run.legs ?? []) && (run.legs ?? []).every(leg =>
@@ -118,8 +114,8 @@ async function snapshot(fetch, signal, stopping = false) {
     }).catch(() => { incomplete = true; });
   };
   const [machines, sessions, shells] = await Promise.all([
-    stopping ? null : list(runners, 'runners'), list(agents, 'agents'),
-    stopping ? null : list(terminals, 'terminals'), readTests(),
+    stopping ? null : list(calls.watchRunners, 'runners'), list(calls.watchAgents, 'agents'),
+    stopping ? null : list(calls.watchTerminals, 'terminals'), readTests(),
   ]);
   return { machines, agents: sessions, sessions: sessions?.filter(liveAgent), shells, runs, incomplete };
 }
@@ -258,7 +254,7 @@ export async function finishLocalWork({ role, fetch, runnerDir, workerId }, { si
     await each(requests, signal, async agent => {
       // An agent that still starts, or has no such tool, refuses. The next look asks again.
       try {
-        const { requestId } = await call(fetch, signal, '/lgtm.v1.AgentService/RequestHandoff', { agentId: agent.id });
+        const { requestId } = await call(fetch, signal, calls.requestHandoff, { agentId: agent.id });
         asked.set(agent.id, requestId);
         sent++;
       } catch { signal.throwIfAborted(); }
@@ -316,8 +312,8 @@ export async function stopLocalWork({ role, fetch, runnerDir, workerId }) {
   const localAgents = (sessions ?? []).filter(agent => agent.runnerId === id);
   const localRuns = runs.filter(run => localRun(run, id));
   const requests = [
-    ...localAgents.filter(agent => !agent.stopping).map(agent => ['/lgtm.v1.AgentService/StopAgent', { agentId: agent.id }]),
-    ...localRuns.map(run => ['/lgtm.v1.TestService/StopTestRun', { runId: run.id }]),
+    ...localAgents.filter(agent => !agent.stopping).map(agent => [calls.stopAgent, { agentId: agent.id }]),
+    ...localRuns.map(run => [calls.stopTestRun, { runId: run.id }]),
   ];
   await each(requests, signal, async ([path, body]) => {
     // A turn can end between the snapshot and this request. Verify the result
@@ -331,13 +327,13 @@ export async function stopLocalWork({ role, fetch, runnerDir, workerId }) {
     await sleep(delay, undefined, { signal });
     delay = Math.min(1000, delay * 2);
     if (pending.size) {
-      const { all } = await watch(fetch, agents, {}, signal);
+      const { all } = await watch(fetch, calls.watchAgents, {}, signal);
       for (const agent of all.agents ?? []) {
         if (agent.runnerId === id && ['AGENT_STATE_STOPPED', 'AGENT_STATE_FAILED'].includes(agent.state)) pending.delete(agent.id);
       }
     }
     await each([...repos], signal, async repositoryId => {
-      const { all } = await watch(fetch, tests, { repositoryId }, signal);
+      const { all } = await watch(fetch, calls.watchTestRuns, { repositoryId }, signal);
       const requested = localRuns.filter(run => run.repo.id === repositoryId);
       if (requested.every(run => all.runs?.some(item => item.id === run.id && item.finishedAt))) repos.delete(repositoryId);
     });
