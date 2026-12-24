@@ -493,7 +493,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 // A keeper without Git forwards the request to the runner for this check.
 func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
-	finish.HeadCommit = finishHead(ctx, folder)
+	finish.HeadCommit, finish.UncommittedChanges = finishHead(ctx, folder)
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
 		finish.GetCommit() != "" || len(finish.FilesChanged) > 0 || finish.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES {
 		return nil
@@ -508,18 +508,28 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 	return nil
 }
 
-// finishHead returns the commit at the head of the worker's checkout, or nil when it cannot be read.
-// A review of a task that names no commit reads exactly this one.
-func finishHead(ctx context.Context, folder string) *string {
+// finishHead returns the commit at the head of the worker's checkout, and whether the checkout holds
+// uncommitted changes. The commit is nil with such changes, because it does not contain the work, and
+// when the checkout cannot be read. A review of a task that names no commit reads exactly this one.
+func finishHead(ctx context.Context, folder string) (commit *string, uncommitted bool) {
 	git := findWorktreeGit()
 	if folder == "" || git == "" {
-		return nil
+		return nil, false
+	}
+	status, err := finishStatus(ctx, git, folder)
+	if err != nil || status != "" {
+		return nil, err == nil
 	}
 	head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil || !fullCommitName(head) {
-		return nil
+		return nil, false
 	}
-	return &head
+	return &head, false
+}
+
+// finishStatus lists the staged, unstaged and new files of a checkout. It is empty for a clean one.
+func finishStatus(ctx context.Context, git, folder string) (string, error) {
+	return worktreeGitOutput(ctx, git, folder, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
 }
 
 // finishTree returns the tree of a finish's commit, which the server's gate looks up among the
@@ -538,7 +548,7 @@ func finishTree(ctx context.Context, folder, commit string) *string {
 	}
 	// A tested commit ceases to describe the checkout after even an unstaged
 	// edit. Include new files as well as staged and tracked changes.
-	status, err := worktreeGitOutput(ctx, git, folder, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
+	status, err := finishStatus(ctx, git, folder)
 	if err != nil || status != "" {
 		return nil
 	}

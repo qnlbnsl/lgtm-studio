@@ -3563,12 +3563,20 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
 
   /**
    * The commit at the head of the worker's checkout at the finish. The runner fills it, never the
-   * agent. It is the reviewed revision of a task that names no commit. Absent when the runner cannot
-   * read it.
+   * agent. It is the reviewed revision of a task that names no commit. Absent when the
+   * checkout holds uncommitted changes, or when the runner cannot read it.
    *
    * @generated from field: optional string head_commit = 150;
    */
   headCommit?: string | undefined;
+
+  /**
+   * True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
+   * fills it, never the agent. False also when the runner cannot read the checkout.
+   *
+   * @generated from field: bool uncommitted_changes = 151;
+   */
+  uncommittedChanges: boolean;
 };
 
 /**

@@ -1337,8 +1337,18 @@ func kindWord(kind linkv1.TaskKind) string {
 
 // checkWorkSaved refuses a completion that leaves nothing to check. It holds with the tests of the
 // project off, because a commit is then the only record of the work. A task of an import may only
-// inspect, and its own review checks it.
+// inspect, and its own review checks it at the head of the checkout. That head must hold the work, so
+// uncommitted changes are refused there too.
 func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
+	if req.GetUncommittedChanges() && !task.ReadOnlyBoundary && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW {
+		var importing bool
+		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
+			return err
+		}
+		if importing {
+			return invalid("Your checkout holds uncommitted changes. Commit them in a worktree of your own, or let your lead commit a shared checkout. Then finish the task again.")
+		}
+	}
 	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
 	if req.GetCommit() != "" || task.ReadOnlyBoundary || !works && len(req.GetFilesChanged()) == 0 {
 		return nil
