@@ -17,6 +17,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
@@ -1031,5 +1032,46 @@ func TestOrdinaryFirstSaveNamesTheInheritedVersion(t *testing.T) {
 		if _, err := f.send(draft); err != nil {
 			t.Fatal(err)
 		}
+	})
+}
+
+// The chats without a repository have global versions only. A save in the editor, a commit that somebody made
+// and a commit that an import takes propose none for a repository, and the other files are still read.
+func TestRepositoryHasNoVersionOfAChatWithoutOne(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newRepositoryFixture(t, db)
+		f.mustEdit(ownScribe, 0, "The first text.")
+		var want []string
+		for _, id := range []string{workflow.ProfileGlobalChat, workflow.ProfileStarterChat} {
+			f.mustEdit(globalAgent(id), 0, "The first text.")
+			save := f.drafted(agentRef(webv1.DefinitionScope_DEFINITION_SCOPE_REPOSITORY, "repository", id), 0, "A text.")
+			shown, err := f.page.CheckDefinition(t.Context(), connect.NewRequest(&webv1.CheckDefinitionRequest{Ref: save.GetRef(),
+				Definition: &webv1.CheckDefinitionRequest_Profile{Profile: save.GetProfile()}}))
+			if err != nil || !slices.Equal(shown.Msg.GetProblems(), []string{"This agent belongs to no repository."}) || len(shown.Msg.GetFiles()) != 0 {
+				t.Errorf("The check of %s gave %v, %v.", id, shown, err)
+			}
+			save.FilesSha256 = shown.Msg.GetFilesSha256()
+			before := maps.Clone(f.machine.files)
+			if _, err = f.send(save); connect.CodeOf(err) != connect.CodeInvalidArgument || !maps.Equal(before, f.machine.files) {
+				t.Errorf("The save of %s gave %v and left the files %v.", id, err, f.machine.files)
+			}
+			folder := ".lgtm/agents/" + id
+			f.machine.files[folder+"/agent.yaml"], f.machine.files[folder+"/prompt.md"] = f.machine.files[scribeManifest], f.machine.files[scribePrompt]
+			want = append(want, folder+": This agent belongs to no repository.")
+		}
+		f.machine.commit("import")
+		number, problems, err := workflow.NewWorkflows(f.service, f.machine, headerCallIDs{}, nil, nil, nil).ReadImport(t.Context(), "repository", "machine", "/checkout", "import")
+		slices.Sort(problems)
+		if err != nil || number != 1 || !slices.Equal(problems, want) {
+			t.Errorf("The import proposed %d definitions with the problems %q, %v.", number, problems, err)
+		}
+		f.machine.commit("first")
+		problems = f.readsWith("first", 1)
+		slices.Sort(problems)
+		if !slices.Equal(problems, want) {
+			t.Errorf("The commit has the problems %q.", problems)
+		}
+		f.expect("After the reading", ownScribe, 0, 1, "first")
 	})
 }

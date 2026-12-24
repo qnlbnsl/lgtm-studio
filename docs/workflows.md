@@ -15,6 +15,7 @@ Personal and self-hosted installations behave alike.
 
 A repository's definition comes before a global one with the same identifier, and a global one comes before a shipped one.
 A global definition is never written into a repository.
+A repository has no version of the global chat's profile or of the starter chat's profile, because these chats belong to no repository, so Studio refuses such a save and names such a committed file as not valid.
 
 ## How a repository's definition becomes active
 
@@ -32,6 +33,7 @@ That is the global or the shipped version while a repository has no version of i
 A save is refused when that version is no longer the one to start from, for example because another tab saved a version.
 A suggestion, its withdrawal and the unchanged return to an earlier version write no file by themselves.
 The page of such a version has **Write files**, which puts its files into the main checkout.
+An ordinary edit that removes or rewords the text that a suggestion added ends that suggestion.
 
 Before a save or **Write files**, the page names each file that Studio will write and shows its edit.
 The code that writes the files also computes this list.
