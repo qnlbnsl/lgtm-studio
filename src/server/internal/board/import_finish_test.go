@@ -2,10 +2,14 @@ package board
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -47,4 +51,69 @@ func TestImportFinishNeedsTheObservedHead(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// A completion that goes to review needs a commit, because its reviewer starts there and the owner's
+// permission holds it. An inspection in a shared checkout with uncommitted files has none until the
+// lead commits. Work that no review follows still finishes.
+func TestReviewedFinishNeedsACommit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	reviewed := true
+	f.board.SetProjectValues(func(context.Context, *store.Tx, string) (*webv1.ProjectSettings, error) {
+		return &webv1.ProjectSettings{AgentReview: proto.Bool(reviewed)}, nil
+	})
+	exec := func(query string, args ...any) {
+		t.Helper()
+		f.write("change the task", func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, query, args...)
+			return err
+		})
+	}
+	inspect := func(number int) string {
+		t.Helper()
+		sprint := f.plan(lead, fmt.Sprintf("Inspection %d", number)).GetSprintId()
+		task := f.add(sprint, build("inspect", nil))[0].GetTaskId()
+		exec("UPDATE tasks SET read_only_boundary = true WHERE id = $1", task)
+		if _, err := f.claim(builder1, &task); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	finish := func(task string, req *linkv1.FinishTaskRequest) (*linkv1.FinishTaskResult, error) {
+		req.TaskId, req.Summary = task, "Read the lexer."
+		return call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
+			return f.board.FinishTask(ctx, tx, builder1, req)
+		})
+	}
+	complete, blocked := linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED
+	head := strings.Repeat("1", 40)
+	task := inspect(1)
+	for _, test := range []struct {
+		req  *linkv1.FinishTaskRequest
+		want string
+	}{
+		{&linkv1.FinishTaskRequest{Outcome: complete, UncommittedChanges: true}, "let your lead commit a shared checkout"},
+		{&linkv1.FinishTaskRequest{Outcome: complete}, "finish it as blocked"},
+	} {
+		if _, err := finish(task, test.req); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST) || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("The finish without a commit returned %v, want %q.", err, test.want)
+		}
+		if state := f.task(task).GetState(); state != webv1.TaskState_TASK_STATE_CLAIMED {
+			t.Fatalf("The refused finish left the task in the state %v.", state)
+		}
+	}
+	result, err := finish(task, &linkv1.FinishTaskRequest{Outcome: complete, HeadCommit: &head})
+	if err != nil || result.GetState() != linkv1.TaskState_TASK_STATE_REVIEW {
+		t.Fatalf("The finish at the lead's commit returned %v, %v.", result, err)
+	}
+	exec("UPDATE tasks SET holder_agent_id = NULL, state = 'done' WHERE id = $1", task)
+	if result, err := finish(inspect(2), &linkv1.FinishTaskRequest{Outcome: blocked, UncommittedChanges: true}); err != nil || result.GetState() != linkv1.TaskState_TASK_STATE_BLOCKED {
+		t.Fatalf("The blocked finish returned %v, %v.", result, err)
+	}
+	exec("UPDATE tasks SET holder_agent_id = NULL WHERE state = 'blocked'")
+	reviewed = false
+	if result, err := finish(inspect(3), &linkv1.FinishTaskRequest{Outcome: complete, UncommittedChanges: true}); err != nil || result.GetState() != linkv1.TaskState_TASK_STATE_DONE {
+		t.Fatalf("The finish that no review follows returned %v, %v.", result, err)
+	}
 }

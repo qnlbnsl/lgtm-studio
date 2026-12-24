@@ -1238,6 +1238,16 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 				response, err = toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 			}
 		}
+		// The head of a lead's question for a reviewer comes from the client for the same reason.
+		if ask := request.GetAskOwner(); ask != nil && ask.HeadCommit == nil {
+			r.mu.Lock()
+			folder := ""
+			if l.checkout != nil {
+				folder = l.checkout.Path
+			}
+			r.mu.Unlock()
+			observeReviewAsk(ctx, folder, ask)
+		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)
 			if err == nil && response.GetRepairCheckout().GetAssignment() != nil {

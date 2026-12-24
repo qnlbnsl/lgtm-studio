@@ -1351,14 +1351,22 @@ func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1
 // clean checkout. The task may only inspect, so it needs no commit of its own, and its review reads
 // that head. A commit that the agent names must be the same one.
 func checkImportWork(req *linkv1.FinishTaskRequest) error {
-	head := req.GetHeadCommit()
+	if err := checkHeadKnown(req); err != nil {
+		return err
+	}
+	if head := req.GetHeadCommit(); req.GetCommit() != "" && req.GetCommit() != head {
+		return invalid("The commit is not the head of your checkout, which is " + head + ". Finish the task with that commit, or check out the commit that holds the work.")
+	}
+	return nil
+}
+
+// checkHeadKnown refuses a completion when the runner did not read a head in a clean checkout.
+func checkHeadKnown(req *linkv1.FinishTaskRequest) error {
 	switch {
 	case req.GetUncommittedChanges():
 		return invalid("Your checkout holds uncommitted changes. Commit them in a worktree of your own, or let your lead commit a shared checkout. Then finish the task again.")
-	case !commitForm.MatchString(head):
+	case !commitForm.MatchString(req.GetHeadCommit()):
 		return invalid("The runner could not read your checkout. Finish the task again. If it is refused again, finish it as blocked and say why.")
-	case req.GetCommit() != "" && req.GetCommit() != head:
-		return invalid("The commit is not the head of your checkout, which is " + head + ". Finish the task with that commit, or check out the commit that holds the work.")
 	}
 	return nil
 }
@@ -1476,17 +1484,24 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
-		if b.modelPolicy != nil {
-			if err := b.modelPolicy.CompleteAssignment(ctx, tx, worker.ID, task.ID); err != nil {
-				return nil, err
-			}
-		}
 		review, err := goesToReview(ctx, tx, task)
 		if err != nil {
 			return nil, err
 		}
 		if review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0) {
 			state = stateReview
+			// The reviewer starts at the commit of the work, and the owner's permission holds it. An
+			// inspection of a shared checkout can have none.
+			if task.revision() == "" {
+				if err := checkHeadKnown(req); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if b.modelPolicy != nil {
+			if err := b.modelPolicy.CompleteAssignment(ctx, tx, worker.ID, task.ID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	holder := &worker.ID

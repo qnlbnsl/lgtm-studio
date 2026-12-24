@@ -2402,6 +2402,10 @@ message AskOwnerRequest {
   WorkerComplexity complexity = 153;
   // The capabilities that that review requires.
   repeated lgtm.v1.ModelCapability required_capabilities = 154;
+  // The commit at the head of the asking agent's checkout, which the runner names itself. It is
+  // present only with same_vendor_review. The permission for the review of a whole round holds it,
+  // and the reviewer starts from it. Absent when the runner cannot read the checkout.
+  optional string head_commit = 180;
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.

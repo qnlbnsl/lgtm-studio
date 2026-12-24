@@ -1083,6 +1083,7 @@ message lgtm.link.v1.AskOwnerRequest
   152 work_area lgtm.v1.ModelWorkArea
   153 complexity lgtm.link.v1.WorkerComplexity
   154 required_capabilities lgtm.v1.ModelCapability repeated
+  180 head_commit string optional
   reserved 11-11
 message lgtm.link.v1.AskOwnerResult
   1 request_id string

@@ -6497,6 +6497,15 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
    * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 154;
    */
   requiredCapabilities: ModelCapability[];
+
+  /**
+   * The commit at the head of the asking agent's checkout, which the runner names itself. It is
+   * present only with same_vendor_review. The permission for the review of a whole round holds it,
+   * and the reviewer starts from it. Absent when the runner cannot read the checkout.
+   *
+   * @generated from field: optional string head_commit = 180;
+   */
+  headCommit?: string | undefined;
 };
 
 /**

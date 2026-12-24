@@ -13448,8 +13448,12 @@ type AskOwnerRequest struct {
 	Complexity WorkerComplexity `protobuf:"varint,153,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
 	// The capabilities that that review requires.
 	RequiredCapabilities []v1.ModelCapability `protobuf:"varint,154,rep,packed,name=required_capabilities,json=requiredCapabilities,proto3,enum=lgtm.v1.ModelCapability" json:"required_capabilities,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The commit at the head of the asking agent's checkout, which the runner names itself. It is
+	// present only with same_vendor_review. The permission for the review of a whole round holds it,
+	// and the reviewer starts from it. Absent when the runner cannot read the checkout.
+	HeadCommit    *string `protobuf:"bytes,180,opt,name=head_commit,json=headCommit,proto3,oneof" json:"head_commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AskOwnerRequest) Reset() {
@@ -13599,6 +13603,13 @@ func (x *AskOwnerRequest) GetRequiredCapabilities() []v1.ModelCapability {
 		return x.RequiredCapabilities
 	}
 	return nil
+}
+
+func (x *AskOwnerRequest) GetHeadCommit() string {
+	if x != nil && x.HeadCommit != nil {
+		return *x.HeadCommit
+	}
+	return ""
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
@@ -17303,7 +17314,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12ReadTestRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"'\n" +
 	"\x11ReadTestRunResult\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\xb3\x06\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xea\x06\n" +
 	"\x0fAskOwnerRequest\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x126\n" +
@@ -17326,14 +17337,17 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
 	"complexity\x18\x99\x01 \x01(\x0e2\x1e.lgtm.link.v1.WorkerComplexityR\n" +
 	"complexity\x12N\n" +
-	"\x15required_capabilities\x18\x9a\x01 \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x14requiredCapabilitiesB\x11\n" +
+	"\x15required_capabilities\x18\x9a\x01 \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x14requiredCapabilities\x12%\n" +
+	"\vhead_commit\x18\xb4\x01 \x01(\tH\x04R\n" +
+	"headCommit\x88\x01\x01B\x11\n" +
 	"\x0f_recommendationB\f\n" +
 	"\n" +
 	"_rationaleB\n" +
 	"\n" +
 	"\b_task_idB\f\n" +
 	"\n" +
-	"_statementJ\x04\b\v\x10\f\"/\n" +
+	"_statementB\x0e\n" +
+	"\f_head_commitJ\x04\b\v\x10\f\"/\n" +
 	"\x0eAskOwnerResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\"-\n" +

@@ -115,6 +115,21 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	if err := observeFinish(t.Context(), "", forged); err != nil || forged.HeadCommit != nil {
 		t.Fatalf("A finish without a checkout named the head %q (%v).", forged.GetHeadCommit(), err)
 	}
+	// A lead's question for a reviewer names the head too, with uncommitted files or without.
+	if err := os.WriteFile(filepath.Join(root, "untracked.go"), []byte("package x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ask := &linkv1.AskOwnerRequest{SameVendorReview: true, HeadCommit: &head}
+	if observeReviewAsk(t.Context(), root, ask); ask.GetHeadCommit() != tested {
+		t.Fatalf("The question for a reviewer named the head %q, want %q.", ask.GetHeadCommit(), tested)
+	}
+	if err := os.Remove(filepath.Join(root, "untracked.go")); err != nil {
+		t.Fatal(err)
+	}
+	ask.SameVendorReview = false
+	if observeReviewAsk(t.Context(), root, ask); ask.HeadCommit != nil {
+		t.Fatalf("Another question named the head %q.", ask.GetHeadCommit())
+	}
 	// A status that cannot be read is unknown: the runner names no head and claims no changes.
 	index := filepath.Join(root, ".git", "index")
 	saved, err := os.ReadFile(index)

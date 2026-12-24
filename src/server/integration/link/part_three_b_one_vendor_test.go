@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -265,5 +266,67 @@ func TestPartThreeBOneVendorWithoutACommit(t *testing.T) {
 	head := sprintSevenGit(t, f.where(t, reviewerStart, "place").Folder, "rev-parse", "HEAD")
 	if command.GetWorktreeStartPoint() != finished || head != finished {
 		t.Fatalf("The reviewer started at %q and reads %s, want the finished commit %s.", command.GetWorktreeStartPoint(), head, finished)
+	}
+}
+
+// The review of a whole round reads the lead's branch. The owner allows a review of the head that the
+// runner read when the lead asked, and the reviewer starts there after the lead's branch moved on.
+func TestRoundReviewStartsAtTheAllowedCommit(t *testing.T) {
+	t.Parallel()
+	governed := newSweepFixture(t, time.Hour)
+	configureGovernedLead(t, governed.sprintSixFixture, false)
+	f := &partThreeCFixture{partThreeBFixture: governed.partThreeBFixture}
+	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		switch n {
+		case 0:
+			config.Turns = [][]sprintSevenAction{{
+				{Where: "place"},
+				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
+				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
+					"name": "Parser", "goal": "Parse the language."}}),
+				sevenCall(sprintSevenCall{Tool: "start_review_round", Result: "round", ArgumentsFile: "open-round"}),
+				sevenCall(sprintSevenCall{Tool: "add_tasks", Result: "added", ArgumentsFile: "tasks"}),
+				sevenCall(sprintSevenCall{Tool: "ask_owner", Result: "asked", ArgumentsFile: "ask"}),
+				sevenText("the lead asked the owner"),
+			}, {
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "shared", ArgumentsFile: "start-shared"}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", ArgumentsFile: "start-reviewer"}),
+				sevenText("the lead started the review"),
+			}}
+		case 1:
+			config.Turns = [][]sprintSevenAction{{{Where: "place"}, sevenText("the reviewer read the work")}}
+		}
+		return config
+	}
+	lead, leadStart, project := f.createLead(t, "round with one vendor goal")
+	folder := f.where(t, leadStart, "place").Folder
+	f.agree(t, project, leadStart)
+	sprint := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
+	f.writeArguments(t, leadStart, "open-round", map[string]any{"sprint_id": sprint, "kind": "plan"})
+	f.succeeded(t, leadStart, "round")
+	allowed := sprintSevenGit(t, folder, "rev-parse", "HEAD")
+	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprint, "tasks": []any{partThreeCReviewTask("correctness")}})
+	review := partThreeATaskIDs(t, f.succeeded(t, leadStart, "added"))["1.1"]
+	f.writeArguments(t, leadStart, "ask", map[string]any{"question": "May the author's vendor review it?", "task_id": review, "same_vendor_review": true})
+	asked := partThreeAText(f.succeeded(t, leadStart, "asked"), "request_id")
+	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	if _, err := stageOneAnswer(t, requests, &webv1.AnswerRequestRequest{RequestId: asked, Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}}); err != nil {
+		t.Fatal(err)
+	}
+	restAWrite(t, folder, "PLAN.md", []byte("Written after the approval.\n"))
+	sprintNineCommit(t, folder, "Later plan")
+	grant := scalar[string](t, f.db, "SELECT id FROM model_policy_grants")
+	f.writeArguments(t, leadStart, "start-shared", map[string]any{"role": "reviewer", "task_id": review, "user_model_grant_id": grant, "in_lead_checkout": true})
+	if sentence := f.refusedWith(t, leadStart, lead, "shared", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		func(request *linkv1.CallToolRequest) bool { return request.GetStartWorker().GetInLeadCheckout() }); !strings.Contains(sentence, "Omit in_lead_checkout") {
+		t.Fatalf("The start in the lead's checkout was refused with %q.", sentence)
+	}
+	f.writeArguments(t, leadStart, "start-reviewer", map[string]any{"role": "reviewer", "task_id": review, "user_model_grant_id": grant})
+	reviewerStart, command := f.startAgentOf(t, partThreeAText(f.succeeded(t, leadStart, "started"), "worker_id"))
+	head := sprintSevenGit(t, f.where(t, reviewerStart, "place").Folder, "rev-parse", "HEAD")
+	if command.GetWorktreeStartPoint() != allowed || head != allowed {
+		t.Fatalf("The reviewer started at %q and reads %s, want the allowed commit %s.", command.GetWorktreeStartPoint(), head, allowed)
 	}
 }

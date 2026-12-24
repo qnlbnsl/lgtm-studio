@@ -163,6 +163,41 @@ func TestReviewGrantHoldsTheWorkAndTheReviewer(t *testing.T) {
 	}
 }
 
+// The permission for the review of a round holds the commit of the question. A question about another
+// commit gives no permission, and the start gets the commit back.
+func TestReviewGrantHoldsTheCommit(t *testing.T) {
+	t.Parallel()
+	s, db := fixture(t)
+	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
+	reviewTasks(t, db)
+	ask, run := reviewAsk(t, s, db), reviewStart(t, s, db, "launch")
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		ask.Commit = "first"
+		if ask.Permission, err = s.PermitReview(ctx, tx, ask, "work"); err != nil {
+			return err
+		}
+		moved := ask
+		moved.Commit = "second"
+		if _, err := s.GrantSameVendorReview(ctx, tx, moved, "work", "request"); !errors.Is(err, ErrReviewChanged) {
+			t.Errorf("A permission for another commit returned %v.", err)
+		}
+		id, err := s.GrantSameVendorReview(ctx, tx, ask, "work", "request")
+		if err != nil {
+			return err
+		}
+		if _, err := s.ResolveGranted(ctx, tx, run, id, "work"); err != nil {
+			return err
+		}
+		if commit, err := GrantedCommit(ctx, tx, id); err != nil || commit != "first" {
+			t.Errorf("The start gets the commit %q (%v).", commit, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Two starts at the same time with one grant give one reviewer.
 func TestReviewGrantStartsOneReviewer(t *testing.T) {
 	t.Parallel()
