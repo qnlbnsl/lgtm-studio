@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -229,7 +230,9 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 		if err != nil {
 			return nil, err
 		}
-		below, err := t.diagnose(ctx, tx, r.workflow, profiles, project, line, func(step string) bool { return attempts[step].state == "working" || attempts[step].state == "done" })
+		inForce := maps.Clone(profiles)
+		maps.DeleteFunc(inForce, func(place string, _ *webv1.AgentProfile) bool { return agents[place].GetRevoked() })
+		below, err := t.diagnose(ctx, tx, r.workflow, inForce, project, line, func(step string) bool { return attempts[step].state == "working" || attempts[step].state == "done" })
 		if err != nil {
 			return nil, err
 		}

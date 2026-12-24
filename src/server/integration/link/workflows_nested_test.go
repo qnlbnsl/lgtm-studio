@@ -123,75 +123,100 @@ func TestNestedWorkflowOnAMachineWithOnePlace(t *testing.T) {
 	}
 }
 
-// The owner revokes the workflow above while the machine of the agent below is away. The page counts that
-// agent before. The waiting start below is cancelled at once. The machine hears the stop when it connects,
+// The owner revokes the workflow above, or a profile that only the run above keeps, while the machine of the
+// agent below is away. The page counts that agent before. A revoked profile of no run above changes nothing. The waiting start below is cancelled at once. The machine hears the stop when it connects,
 // the agent's calls are refused, its process ends, and its uncommitted file stays.
 func TestNestedRevocationWithTheMachineAway(t *testing.T) {
 	t.Parallel()
-	f := newWorkflowsFixture(t)
-	f.limitAgents(t, 1)
-	f.saveNested(t, []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft")},
-		[]*webv1.WorkflowStep{agentStep("build", "Build", "main"), agentStep("left", "Left", "main", "build"), agentStep("right", "Right", "main", "build")})
-	hold := []sprintSevenAction{{Where: "where"}, sevenWait("go"), returnResult("result", "Too late."), sevenWait("end")}
-	f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {returnResult("result", "Done."), sevenText("Finished")}, "Left": hold, "Right": hold})
-	project := f.create(t, "outer", "Write a note", true)
-	at := func(run *webv1.WorkflowRun) (working, queued string) {
-		for _, step := range []string{"left", "right"} {
-			switch stepAt(run, "make", step).GetState() {
-			case stepWorking:
-				working = step
-			case webv1.WorkflowStepState_WORKFLOW_STEP_STATE_QUEUED:
-				queued = step
+	running := func(versions []*webv1.DefinitionVersion, version uint32) uint32 {
+		i := slices.IndexFunc(versions, func(v *webv1.DefinitionVersion) bool { return v.GetVersion() == version })
+		return versions[i].GetRunningAgents()
+	}
+	for name, c := range map[string]struct {
+		ref           *webv1.DefinitionRef
+		version       uint32
+		says, refused string
+	}{
+		"the workflow above": {globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, "outer"), 2, "revoked version 2 of the workflow Outer", "revoked version 2 of the workflow Outer"},
+		"a profile above":    {globalRef(webv1.DefinitionKind_DEFINITION_KIND_AGENT, "granter"), 1, "revoked version 1 of the profile Profile granter", "The run of this agent's assignment has ended."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ref, version, says, refused := c.ref, c.version, c.says, c.refused
+			f := newWorkflowsFixture(t)
+			f.limitAgents(t, 1)
+			f.saveNested(t, []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft")},
+				[]*webv1.WorkflowStep{agentStep("build", "Build", "main"), agentStep("left", "Left", "main", "build"), agentStep("right", "Right", "main", "build")})
+			granter := ownPlace("grants", "granter", nil)
+			f.saveProfile(t, 0, starterProfile("granter", "Do your step."))
+			f.saveProfile(t, 0, starterProfile("stranger", "Do your step."))
+			f.saveWorkflow(t, 1, &webv1.Workflow{Id: "outer", Name: "Outer", Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil), granter},
+				Steps: []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft")}})
+			hold := []sprintSevenAction{{Where: "where"}, sevenWait("go"), returnResult("result", "Too late."), sevenWait("end")}
+			f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {returnResult("result", "Done."), sevenText("Finished")}, "Left": hold, "Right": hold})
+			project := f.create(t, "outer", "Write a note", true)
+			at := func(run *webv1.WorkflowRun) (working, queued string) {
+				for _, step := range []string{"left", "right"} {
+					switch stepAt(run, "make", step).GetState() {
+					case stepWorking:
+						working = step
+					case webv1.WorkflowStepState_WORKFLOW_STEP_STATE_QUEUED:
+						queued = step
+					}
+				}
+				return working, queued
 			}
-		}
-		return working, queued
-	}
-	run := f.waitRun(t, project.GetProjectId(), "one of the two steps to work while the other one waits", func(run *webv1.WorkflowRun) bool {
-		working, queued := at(run)
-		return working != "" && queued != ""
-	})
-	working, _ := at(run)
-	agent := stepAt(run, "make", working).GetAgentId()
-	start, _ := f.startAgentOf(t, agent)
-	folder := f.where(t, start, "where").Folder
-	if err := os.WriteFile(filepath.Join(folder, "unsaved.txt"), []byte("kept"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ref := globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, "outer")
-	shown, err := f.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := shown.Msg.GetVersions()[0].GetRunningAgents(); n < 1 {
-		t.Errorf("The page counts %d agents that a revocation stops.", n)
-	}
-	waitFor(t, sprintSixWait, "the run of the agent below", func() bool {
-		return scalar[bool](t, f.db, "SELECT run_id IS NOT NULL FROM agents WHERE id = $1", agent)
-	})
-	late := &linkv1.CallToolRequest{StartId: start, RunId: scalar[string](t, f.db, "SELECT run_id FROM agents WHERE id = $1", agent),
-		Tool: &linkv1.CallToolRequest_ReturnResult{ReturnResult: &linkv1.ReturnResultRequest{Result: "Too late."}}}
+			run := f.waitRun(t, project.GetProjectId(), "one of the two steps to work while the other one waits", func(run *webv1.WorkflowRun) bool {
+				working, queued := at(run)
+				return working != "" && queued != ""
+			})
+			working, _ := at(run)
+			agent := stepAt(run, "make", working).GetAgentId()
+			start, _ := f.startAgentOf(t, agent)
+			folder := f.where(t, start, "where").Folder
+			if err := os.WriteFile(filepath.Join(folder, "unsaved.txt"), []byte("kept"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			shown, err := f.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: ref}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := running(shown.Msg.GetVersions(), version); n < 1 {
+				t.Errorf("The page counts %d agents that a revocation stops.", n)
+			}
+			waitFor(t, sprintSixWait, "the run of the agent below", func() bool {
+				return scalar[bool](t, f.db, "SELECT run_id IS NOT NULL FROM agents WHERE id = $1", agent)
+			})
+			late := &linkv1.CallToolRequest{StartId: start, RunId: scalar[string](t, f.db, "SELECT run_id FROM agents WHERE id = $1", agent),
+				Tool: &linkv1.CallToolRequest_ReturnResult{ReturnResult: &linkv1.ReturnResultRequest{Result: "Too late."}}}
 
-	f.cut(t)
-	waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
-	f.decide(t, ref, 1, webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE)
-	run = f.runOf(t, project.GetProjectId())
-	if make := stepAt(run, "make"); make.GetState() != stepBlocked || !strings.Contains(make.GetWaitsFor(), "revoked version 1 of the workflow Outer") || make.GetResolver() != "the owner" {
-		t.Errorf("The step above says %q to %q.", make.GetWaitsFor(), make.GetResolver())
-	}
-	if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_queued_starts WHERE state = 'waiting'"); n != 0 {
-		t.Errorf("%d starts still wait.", n)
-	}
-	waitFor(t, sprintSixWait, "the stored stop of the agent below", func() bool { return f.stopIntents(t, agent) == 1 })
-	f.reopen(t)
-	if refusal := f.forge(t, agent, late); !strings.Contains(refusal.GetSentence(), "revoked version 1 of the workflow Outer") {
-		t.Errorf("A call of the agent below was answered with %v.", refusal)
-	}
-	f.log.wait(t, sprintSixWait, "the agent below to stop", agent, func(a *webv1.Agent) bool { return a.GetState() == webv1.AgentState_AGENT_STATE_STOPPED })
-	if text := fileText(filepath.Join(folder, "unsaved.txt")); text != "kept" {
-		t.Fatalf("The checkout of the stopped agent lost its work: %s", text)
-	}
-	if n := scalar[int](t, f.db, "SELECT count(*) FROM agents"); n != 3 {
-		t.Errorf("The project has %d agents. A step began after the revocation.", n)
+			f.cut(t)
+			waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
+			f.decide(t, globalRef(webv1.DefinitionKind_DEFINITION_KIND_AGENT, "stranger"), 1, webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE)
+			if state := stepAt(f.runOf(t, project.GetProjectId()), "make").GetState(); state != stepWorking {
+				t.Fatalf("The revocation of another profile left the step above %v.", state)
+			}
+			f.decide(t, ref, version, webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE)
+			run = f.runOf(t, project.GetProjectId())
+			if make := stepAt(run, "make"); make.GetState() != stepBlocked || !strings.Contains(make.GetWaitsFor(), says) || make.GetResolver() != "the owner" {
+				t.Errorf("The step above says %q to %q.", make.GetWaitsFor(), make.GetResolver())
+			}
+			if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_queued_starts WHERE state = 'waiting'"); n != 0 {
+				t.Errorf("%d starts still wait.", n)
+			}
+			waitFor(t, sprintSixWait, "the stored stop of the agent below", func() bool { return f.stopIntents(t, agent) == 1 })
+			f.reopen(t)
+			if refusal := f.forge(t, agent, late); !strings.Contains(refusal.GetSentence(), refused) {
+				t.Errorf("A call of the agent below was answered with %v.", refusal)
+			}
+			f.log.wait(t, sprintSixWait, "the agent below to stop", agent, func(a *webv1.Agent) bool { return a.GetState() == webv1.AgentState_AGENT_STATE_STOPPED })
+			if text := fileText(filepath.Join(folder, "unsaved.txt")); text != "kept" {
+				t.Fatalf("The checkout of the stopped agent lost its work: %s", text)
+			}
+			if n := scalar[int](t, f.db, "SELECT count(*) FROM agents"); n != 3 {
+				t.Errorf("The project has %d agents. A step began after the revocation.", n)
+			}
+		})
 	}
 }
 

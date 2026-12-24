@@ -200,6 +200,17 @@ func (f *treeFixture) decide(d webv1.DefinitionDecision, ref *webv1.DefinitionRe
 	}
 }
 
+// retry begins a step of the top run again, as the owner does.
+func (f *treeFixture) retry(step string, attempt uint32) {
+	f.t.Helper()
+	f.keys++
+	req := connect.NewRequest(&webv1.RetryStepRequest{RunId: f.view().GetId(), StepId: step, Attempt: attempt})
+	req.Header().Set("Lgtm-Request-Key", fmt.Sprint("key-", f.keys))
+	if _, err := f.page.RetryStep(f.t.Context(), req); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func globalWorkflow(id string) *webv1.DefinitionRef {
 	return &webv1.DefinitionRef{Kind: webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_GLOBAL, Id: id}
 }
@@ -316,14 +327,8 @@ workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state
 			if at(run, "make").GetCanStartAgain() != want {
 				t.Fatalf("The owner can begin the step again: %t, want %t.", !want, want)
 			}
-			if !want {
-				return
-			}
-			f.keys++
-			req := connect.NewRequest(&webv1.RetryStepRequest{RunId: run.GetId(), StepId: "make", Attempt: at(run, "make").GetAttempt()})
-			req.Header().Set("Lgtm-Request-Key", fmt.Sprint("key-", f.keys))
-			if _, err := f.page.RetryStep(t.Context(), req); err != nil {
-				t.Fatal(err)
+			if want {
+				f.retry("make", at(run, "make").GetAttempt())
 			}
 		}
 		again(false)
@@ -458,6 +463,92 @@ func TestRevocationReachesTheRunsBelow(t *testing.T) {
 		if make := at(f.view(), "make"); make.GetState() != webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED || !strings.Contains(make.GetWaitsFor(), "revoked version 1 of the workflow Outer") ||
 			make.GetResolver() == "" {
 			t.Errorf("The step above says %q to %q.", make.GetWaitsFor(), make.GetResolver())
+		}
+	})
+}
+
+// The runs below rest on every profile that a run above keeps. The owner revokes one that no agent below
+// uses itself: all runs below end in the same write, and the step says why. It begins again with what is
+// left. A profile that no run above keeps changes nothing.
+func TestRevokedProfileAboveEndsTheRunsBelow(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		grants := []string{"repository.read", "repository.write", "result.return", "tests.run"}
+		f.profile("tester", []string{"return_result", "run_tests"}, grants...)
+		f.profile("granter", []string{"return_result", "run_tests"}, grants...)
+		f.profile("stranger", []string{"return_result", "run_tests"}, grants...)
+		deepest := builds("deepest", 9, works("polish"), works("wait", "polish"))
+		deepest.Agents[0].Profile = "tester"
+		workflowtest.Save(t, db, deepest)
+		inner := builds("inner", 9, starts("deep", "deepest"))
+		inner.Agents[0].Profile = "tester"
+		workflowtest.Save(t, db, inner)
+		outer := builds("outer", 9, works("draft"), starts("make", "inner", "draft"), works("beside", "draft"))
+		// No step above uses this place. Its profile alone lets the runs below run tests.
+		outer.Agents = append(outer.Agents, &webv1.WorkflowAgent{Id: "tests", Profile: "granter", Folder: webv1.AgentFolder_AGENT_FOLDER_OWN, Work: webv1.AgentWork_AGENT_WORK_TESTS,
+			WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND})
+		workflowtest.Save(t, db, outer)
+		f.open("outer")
+		f.returns("lead", "The draft.")
+		f.begin("polish", "one")
+		tests := func(agent string) error {
+			return f.attempt(func(ctx context.Context, tx *store.Tx) error {
+				return workflow.Authorize(ctx, tx, &linkv1.CallToolRequest{AgentId: agent, Tool: &linkv1.CallToolRequest_RunTests{RunTests: &linkv1.RunTestsRequest{}}})
+			})
+		}
+		stopped := func() (list []string) {
+			f.write(func(ctx context.Context, tx *store.Tx) (err error) {
+				list, err = workflow.RevokedAgents(ctx, tx)
+				return err
+			})
+			return list
+		}
+		counts := func(profile string, want uint32) {
+			t.Helper()
+			reply, err := f.page.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: globalAgent(profile)}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := reply.Msg.GetVersions()[0].GetRunningAgents(); n != want {
+				t.Fatalf("The page of the profile %s counts %d agents that would stop, want %d.", profile, n, want)
+			}
+		}
+		counts("stranger", 0)
+		f.decide(webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE, globalAgent("stranger"), 1)
+		if err := tests("one"); err != nil || len(stopped()) != 0 {
+			t.Fatalf("A profile of no run above stopped the agent below: %v.", err)
+		}
+		counts("granter", 1)
+		f.decide(webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE, globalAgent("granter"), 1)
+		if tests("one") == nil || f.result("one", "Too late.") == nil {
+			t.Fatal("The agent below still acts.")
+		}
+		if list := stopped(); strings.Join(list, " ") != "one" {
+			t.Errorf("The agents %q are stopped.", list)
+		}
+		if n := f.count("SELECT count(*) FROM workflow_runs WHERE state = 'open'"); n != 1 {
+			t.Errorf("%d runs are open, want the top one.", n)
+		}
+		// The start beside belongs to the run above, whose own profile stays.
+		if n := f.count("SELECT count(*) FROM workflow_queued_starts WHERE state = 'waiting'"); n != 1 {
+			t.Errorf("%d starts wait, want the one of the run above.", n)
+		}
+		make := at(f.view(), "make")
+		if make.GetState() != webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED || !strings.Contains(make.GetWaitsFor(), "revoked version 1 of the profile granter") ||
+			make.GetResolver() != "the owner" || !make.GetCanStartAgain() {
+			t.Fatalf("The step above is %v.", make)
+		}
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'one'")
+		f.retry("make", 1)
+		if _, reason := f.begin("polish", "two"); reason != "" {
+			t.Fatalf("The step did not begin again: %s", reason)
+		}
+		if err := tests("two"); err == nil || !strings.Contains(err.Error(), "no agent of the workflow above has") {
+			t.Errorf("The new run kept the permission of the revoked profile: %v", err)
+		}
+		if list := stopped(); len(list) != 0 {
+			t.Errorf("The agents %q of the new run are stopped.", list)
 		}
 	})
 }

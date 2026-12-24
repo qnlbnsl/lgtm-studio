@@ -143,6 +143,10 @@ A step that needs such a permission is blocked, and its message names the step a
 The owner's level for the project is the most for every level of the tree.
 
 One rule holds for the end of a run: a started run is open only while the step above works on the attempt that started it.
+A started run rests on the workflow of every run above it and on every profile that those runs keep.
+When the owner revokes one of them, the runs below end, also when no agent below uses that profile itself.
+The step above is blocked with that reason, and the owner can begin it again.
+The new run then has the permissions of the profiles that are left.
 A revocation, the end of the project, another workflow for the project and a new attempt of the step above end every run below in the same write.
 Their waiting starts are cancelled, and the server stores a stop for each of their agents.
 A machine that is offline receives the stop when it connects, and every Studio call of such an agent is refused before that.

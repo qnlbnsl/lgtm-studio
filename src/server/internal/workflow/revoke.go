@@ -13,13 +13,17 @@ import (
 )
 
 // under joins every agent that still works or holds its folder to each definition d whose version it works
-// under: the version of its profile, of its run's workflow, and of the workflow of every run above.
+// under: the version of its profile, of its run's workflow, and of the workflow of every run above. A
+// profile that a run above keeps counts too until it is revoked. The revocation ends the runs below, and a
+// run that the owner starts there afterwards has nothing from that profile.
 const under = `(WITH RECURSIVE line (agent_id, run_id) AS (
         SELECT a.id, w.run_id FROM agents a JOIN workflow_assignments w ON w.agent_id = a.id WHERE a.state NOT IN ('failed', 'stopped') OR a.holds_folder
         UNION ALL SELECT line.agent_id, r.parent_run_id FROM line JOIN workflow_runs r ON r.id = line.run_id WHERE r.parent_run_id IS NOT NULL
     ) SELECT agent_id, run_id FROM line) AS l JOIN agents a ON a.id = l.agent_id JOIN workflow_assignments w ON w.agent_id = a.id
 LEFT JOIN workflow_runs r ON r.id = l.run_id
 JOIN definitions d ON (d.kind = 'agent' AND d.scope = w.profile_scope AND d.repository_id = w.profile_repository_id AND d.id = w.profile_id AND d.version = w.profile_version)
+    OR (d.kind = 'agent' AND d.state <> 'revoked' AND l.run_id <> w.run_id AND EXISTS (SELECT 1 FROM workflow_run_agents p WHERE p.run_id = l.run_id
+        AND d.scope = p.profile_scope AND d.repository_id = p.profile_repository_id AND d.id = p.profile_id AND d.version = p.profile_version))
     OR (d.kind = 'workflow' AND d.scope = r.workflow_scope AND d.repository_id = r.workflow_repository_id AND d.id = r.workflow_id AND d.version = r.workflow_version)`
 
 // cutOff are the agents of the runs that ended because the step above went on without them. An agent that
@@ -56,9 +60,10 @@ func workingUnder(ctx context.Context, q RowsQuerier, k definitionKey) (map[stri
 }
 
 // revokeRuns ends what the open runs do under a version that was revoked: their waiting starts are
-// cancelled, and their steps are blocked. A run that a step started has no owner to choose another
-// workflow, so it ends and blocks that step. Every run below ends too. The agents are stopped by their own
-// list, RevokedAgents.
+// cancelled, and their steps are blocked. Every run below ends, because its authority rests on the workflow
+// and on every profile of the runs above it. When the workflow of a run that a step started is revoked, that
+// run has no owner to choose another one, so it ends too and blocks the step. The agents are stopped by their
+// own list, RevokedAgents.
 func (s *Service) revokeRuns(ctx context.Context, tx *store.Tx, k definitionKey, version uint32, name string) error {
 	rows, err := tx.Query(ctx, `
 SELECT r.id, coalesce(a.place, '') FROM workflow_runs r LEFT JOIN workflow_run_agents a ON a.run_id = r.id
@@ -99,16 +104,19 @@ ORDER BY r.id`, k.kind, k.scope, k.repositoryID, k.id, int32(version))
 			continue
 		}
 		reason := revokedSentence(k.kind, strconv.FormatUint(uint64(version), 10), name, r.parentRun != "")
-		if k.kind == "workflow" {
-			if err := s.endBelow(ctx, tx, id, "", reason, true); err != nil {
+		below := reason
+		if k.kind == "agent" {
+			below = "The owner revoked version " + strconv.FormatUint(uint64(version), 10) + " of the profile " + name +
+				", and the workflow of this step relied on it. The owner can begin the step again without that profile."
+		}
+		if err := s.endBelow(ctx, tx, id, "", below, true); err != nil {
+			return err
+		}
+		if k.kind == "workflow" && r.parentRun != "" {
+			if err := s.endRun(ctx, tx, r, "stopped", reason); err != nil {
 				return err
 			}
-			if r.parentRun != "" {
-				if err := s.endRun(ctx, tx, r, "stopped", reason); err != nil {
-					return err
-				}
-				continue
-			}
+			continue
 		}
 		affected := func(place string) bool { return k.kind == "workflow" || slices.Contains(places[id], place) }
 		waiting, err := Waiting(ctx, tx, id)
@@ -130,10 +138,13 @@ ORDER BY r.id`, k.kind, k.scope, k.repositoryID, k.id, int32(version))
 			}
 		}
 		for _, step := range r.workflow.GetSteps() {
-			if k.kind != "workflow" && !affected(step.GetAgent()) {
+			why := reason
+			if step.GetWorkflow() != "" {
+				why = below
+			} else if !affected(step.GetAgent()) {
 				continue
 			}
-			if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'blocked', result = $3 WHERE run_id = $1 AND step_id = $2 AND state IN ('working', 'decision')", id, step.GetId(), reason); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'blocked', result = $3 WHERE run_id = $1 AND step_id = $2 AND state IN ('working', 'decision')", id, step.GetId(), why); err != nil {
 				return err
 			}
 		}

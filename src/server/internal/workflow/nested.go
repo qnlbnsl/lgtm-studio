@@ -350,9 +350,10 @@ func stepRequest(runID, stepID string, attempt int) *parentStep {
 // result, so they do not come from the workflow above.
 var ownRun = []string{agentactions.ResultReturn, agentactions.StepDecide, agentactions.SessionRecord}
 
-// permissionsOf returns what a child of a run may have: the permissions of the profiles that the run keeps.
+// permissionsOf returns what a child of a run may have: the permissions of the profiles that the run keeps
+// and that the owner did not revoke.
 func permissionsOf(ctx context.Context, q RowsQuerier, runID string) ([]string, error) {
-	profiles, err := keptProfiles(ctx, q, runID)
+	profiles, err := activeProfiles(ctx, q, runID)
 	allowed := slices.Clone(ownRun)
 	for _, p := range profiles {
 		allowed = append(allowed, p.GetPermissions()...)
@@ -360,9 +361,10 @@ func permissionsOf(ctx context.Context, q RowsQuerier, runID string) ([]string, 
 	return allowed, err
 }
 
-// keptProfiles returns the profiles that a run keeps, by place.
-func keptProfiles(ctx context.Context, q RowsQuerier, runID string) (map[string]*webv1.AgentProfile, error) {
-	rows, err := q.Query(ctx, "SELECT place, body FROM workflow_run_agents WHERE run_id = $1", runID)
+// activeProfiles returns the profiles that a run keeps, by place, without the revoked ones.
+func activeProfiles(ctx context.Context, q RowsQuerier, runID string) (map[string]*webv1.AgentProfile, error) {
+	rows, err := q.Query(ctx, `SELECT place, body FROM workflow_run_agents p WHERE run_id = $1 AND NOT EXISTS (SELECT 1 FROM definitions d
+    WHERE d.kind = 'agent' AND d.scope = p.profile_scope AND d.repository_id = p.profile_repository_id AND d.id = p.profile_id AND d.version = p.profile_version AND d.state = 'revoked')`, runID)
 	if err != nil {
 		return nil, err
 	}
