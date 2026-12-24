@@ -357,9 +357,11 @@ func (p *studioPass) deliverStudio(ctx context.Context, d studioDelivery) error 
 			return err
 		})
 	}
-	return p.pause(ctx, d, !offline || p.remaining < remaining)
+	return p.pause(ctx, d, commit == "" || !offline || p.remaining < remaining)
 }
 
+// A task without a commit already read the approved branch. Back off
+// even when its own machine is offline. Admission resets this delay.
 // Rotate offline deliveries to the back of the queue without charging
 // an attempt. Failed Git probes still get exponential backoff.
 func (p *studioPass) pause(ctx context.Context, d studioDelivery, attempted bool) error {
