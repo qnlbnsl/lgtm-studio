@@ -754,13 +754,15 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 					return err
 				}
 				// A later sweep tries again when the check of the sign-in is on its way (issue 2577).
-				if waits, err := s.waitsForSignInCheck(ctx, tx, machineID, agent.ID, err, false); err != nil {
-					return err
-				} else if waits {
-					continue
-				}
-				if err := s.noteNotStarted(ctx, tx, agent.ID, agent.LastTurn, err); err != nil {
-					return err
+				if !errors.Is(err, errActionNoAgent) {
+					if waits, err := s.waitsForSignInCheck(ctx, tx, machineID, agent.ID, err, false); err != nil {
+						return err
+					} else if waits {
+						continue
+					}
+					if err := s.noteNotStarted(ctx, tx, agent.ID, agent.LastTurn, err); err != nil {
+						return err
+					}
 				}
 			default:
 				return err
