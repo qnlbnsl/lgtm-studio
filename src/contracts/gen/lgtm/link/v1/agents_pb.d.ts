@@ -1633,6 +1633,15 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: bytes applied_files_sha256 = 14;
    */
   appliedFilesSha256: Uint8Array;
+
+  /**
+   * The guide to the tools of the start, at most 32,768 bytes. The runner made it from the tools that
+   * it offers to the agent and gave it to the session after the server's instructions. Empty for a
+   * start without tools, and when the report has no room for it.
+   *
+   * @generated from field: string tool_guide = 140;
+   */
+  toolGuide: string;
 };
 
 /**

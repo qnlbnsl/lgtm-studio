@@ -13840,7 +13840,10 @@ type SubmitSessionReportRequest struct {
 	// A concrete change to consider.
 	Improvement string `protobuf:"bytes,4,opt,name=improvement,proto3" json:"improvement,omitempty"`
 	// One of rule, skill, workflow, product, reliability or other.
-	Category      string `protobuf:"bytes,5,opt,name=category,proto3" json:"category,omitempty"`
+	Category string `protobuf:"bytes,5,opt,name=category,proto3" json:"category,omitempty"`
+	// Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+	// it settles the closing report as a lesson does.
+	NoLesson      string `protobuf:"bytes,140,opt,name=no_lesson,json=noLesson,proto3" json:"no_lesson,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13906,6 +13909,13 @@ func (x *SubmitSessionReportRequest) GetImprovement() string {
 func (x *SubmitSessionReportRequest) GetCategory() string {
 	if x != nil {
 		return x.Category
+	}
+	return ""
+}
+
+func (x *SubmitSessionReportRequest) GetNoLesson() string {
+	if x != nil {
+		return x.NoLesson
 	}
 	return ""
 }
@@ -16764,7 +16774,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x06author\x18\x03 \x01(\x0e2 .lgtm.link.v1.PromotedChatAuthorR\x06author\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\"*\n" +
 	"\x10BrowserTabResult\x12\x16\n" +
-	"\x06result\x18\x01 \x01(\tR\x06result\"\xbc\x01\n" +
+	"\x06result\x18\x01 \x01(\tR\x06result\"\xda\x01\n" +
 	"\x1aSubmitSessionReportRequest\x12\x18\n" +
 	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12&\n" +
 	"\x0fwhat_went_wrong\x18\x02 \x01(\tR\rwhatWentWrong\x12\x1e\n" +
@@ -16772,7 +16782,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"prevention\x18\x03 \x01(\tR\n" +
 	"prevention\x12 \n" +
 	"\vimprovement\x18\x04 \x01(\tR\vimprovement\x12\x1a\n" +
-	"\bcategory\x18\x05 \x01(\tR\bcategory\"\x1b\n" +
+	"\bcategory\x18\x05 \x01(\tR\bcategory\x12\x1c\n" +
+	"\tno_lesson\x18\x8c\x01 \x01(\tR\bnoLesson\"\x1b\n" +
 	"\x19SubmitSessionReportResult\"4\n" +
 	"\x15RepairCheckoutRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"r\n" +

@@ -1100,6 +1100,14 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
    * @generated from field: string model_review_state = 10;
    */
   modelReviewState: string;
+
+  /**
+   * The newest sessions of the last 30 days that closed, or wait to close, without their report.
+   * At most 50, and none when only suggestions are asked for.
+   *
+   * @generated from field: repeated lgtm.v1.UnfiledSessionReport unfiled = 140;
+   */
+  unfiled: UnfiledSessionReport[];
 };
 
 /**
@@ -1107,6 +1115,62 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
  * Use `create(ListSessionReportsResponseSchema)` to create a new message.
  */
 export declare const ListSessionReportsResponseSchema: GenMessage<ListSessionReportsResponse>;
+
+/**
+ * UnfiledSessionReport is one stretch of work whose closing report is missing. It holds no text of
+ * the session.
+ *
+ * @generated from message lgtm.v1.UnfiledSessionReport
+ */
+export declare type UnfiledSessionReport = Message<"lgtm.v1.UnfiledSessionReport"> & {
+  /**
+   * The agent that did the work.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The project of the agent. Empty for none.
+   *
+   * @generated from field: string project_id = 2;
+   */
+  projectId: string;
+
+  /**
+   * The repository of the work. Empty for none.
+   *
+   * @generated from field: string repository_id = 3;
+   */
+  repositoryId: string;
+
+  /**
+   * Why the report is missing.
+   *
+   * @generated from field: lgtm.v1.UnfiledReason reason = 4;
+   */
+  reason: UnfiledReason;
+
+  /**
+   * True while Studio asks the agent again.
+   *
+   * @generated from field: bool pending = 5;
+   */
+  pending: boolean;
+
+  /**
+   * When the reason was recorded.
+   *
+   * @generated from field: google.protobuf.Timestamp recorded_at = 6;
+   */
+  recordedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.UnfiledSessionReport.
+ * Use `create(UnfiledSessionReportSchema)` to create a new message.
+ */
+export declare const UnfiledSessionReportSchema: GenMessage<UnfiledSessionReport>;
 
 /**
  * ConfigureSessionReportsRequest replaces both opt-in choices.
@@ -1320,6 +1384,14 @@ export declare type ApproveSessionSuggestionRequest = Message<"lgtm.v1.ApproveSe
    * @generated from field: string suggestion = 2;
    */
   suggestion: string;
+
+  /**
+   * The change that the approval makes to the instructions of later agents. Absent approves the
+   * suggestion without a change.
+   *
+   * @generated from field: lgtm.v1.InstructionText apply = 140;
+   */
+  apply?: InstructionText | undefined;
 };
 
 /**
@@ -1327,6 +1399,226 @@ export declare type ApproveSessionSuggestionRequest = Message<"lgtm.v1.ApproveSe
  * Use `create(ApproveSessionSuggestionRequestSchema)` to create a new message.
  */
 export declare const ApproveSessionSuggestionRequestSchema: GenMessage<ApproveSessionSuggestionRequest>;
+
+/**
+ * InstructionText is a text that the owner adds to the instructions of agents, and who gets it.
+ *
+ * @generated from message lgtm.v1.InstructionText
+ */
+export declare type InstructionText = Message<"lgtm.v1.InstructionText"> & {
+  /**
+   * The text, from 1 to 2,000 bytes.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+
+  /**
+   * The repository whose agents get the text. Empty for the agents of every repository.
+   *
+   * @generated from field: string repository_id = 2;
+   */
+  repositoryId: string;
+
+  /**
+   * The identifier of the agent profile that gets the text, such as "builder". Empty for every
+   * profile.
+   *
+   * @generated from field: string profile = 3;
+   */
+  profile: string;
+};
+
+/**
+ * Describes the message lgtm.v1.InstructionText.
+ * Use `create(InstructionTextSchema)` to create a new message.
+ */
+export declare const InstructionTextSchema: GenMessage<InstructionText>;
+
+/**
+ * InstructionChange is one applied change with its history.
+ *
+ * @generated from message lgtm.v1.InstructionChange
+ */
+export declare type InstructionChange = Message<"lgtm.v1.InstructionChange"> & {
+  /**
+   * The identifier of the change.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The suggestion that the owner approved, as the review worded it.
+   *
+   * @generated from field: string suggestion = 2;
+   */
+  suggestion: string;
+
+  /**
+   * The revisions, newest first, at most 50. The first is in force.
+   *
+   * @generated from field: repeated lgtm.v1.InstructionRevision revisions = 3;
+   */
+  revisions: InstructionRevision[];
+};
+
+/**
+ * Describes the message lgtm.v1.InstructionChange.
+ * Use `create(InstructionChangeSchema)` to create a new message.
+ */
+export declare const InstructionChangeSchema: GenMessage<InstructionChange>;
+
+/**
+ * InstructionRevision is one kept revision of a change.
+ *
+ * @generated from message lgtm.v1.InstructionRevision
+ */
+export declare type InstructionRevision = Message<"lgtm.v1.InstructionRevision"> & {
+  /**
+   * The number of the revision, from 1.
+   *
+   * @generated from field: uint32 number = 1;
+   */
+  number: number;
+
+  /**
+   * The text and its scope. Absent for a revision that withdraws the change.
+   *
+   * @generated from field: lgtm.v1.InstructionText content = 2;
+   */
+  content?: InstructionText | undefined;
+
+  /**
+   * When the owner saved the revision.
+   *
+   * @generated from field: google.protobuf.Timestamp saved_at = 3;
+   */
+  savedAt?: Timestamp | undefined;
+
+  /**
+   * How many starts of agents received the revision.
+   *
+   * @generated from field: uint32 received = 4;
+   */
+  received: number;
+
+  /**
+   * The agent that received the revision last. Empty until one has.
+   *
+   * @generated from field: string last_agent_id = 5;
+   */
+  lastAgentId: string;
+
+  /**
+   * When that agent received it.
+   *
+   * @generated from field: google.protobuf.Timestamp last_received_at = 6;
+   */
+  lastReceivedAt?: Timestamp | undefined;
+
+  /**
+   * How many starts went without the revision, because their instructions had no room for it.
+   *
+   * @generated from field: uint32 left_out = 7;
+   */
+  leftOut: number;
+};
+
+/**
+ * Describes the message lgtm.v1.InstructionRevision.
+ * Use `create(InstructionRevisionSchema)` to create a new message.
+ */
+export declare const InstructionRevisionSchema: GenMessage<InstructionRevision>;
+
+/**
+ * ListInstructionChangesRequest names the scope of the list.
+ *
+ * @generated from message lgtm.v1.ListInstructionChangesRequest
+ */
+export declare type ListInstructionChangesRequest = Message<"lgtm.v1.ListInstructionChangesRequest"> & {
+  /**
+   * Show the changes that the agents of this repository get. Empty shows every change.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ListInstructionChangesRequest.
+ * Use `create(ListInstructionChangesRequestSchema)` to create a new message.
+ */
+export declare const ListInstructionChangesRequestSchema: GenMessage<ListInstructionChangesRequest>;
+
+/**
+ * ListInstructionChangesResponse returns the changes, the newest first.
+ *
+ * @generated from message lgtm.v1.ListInstructionChangesResponse
+ */
+export declare type ListInstructionChangesResponse = Message<"lgtm.v1.ListInstructionChangesResponse"> & {
+  /**
+   * At most 200 changes.
+   *
+   * @generated from field: repeated lgtm.v1.InstructionChange changes = 1;
+   */
+  changes: InstructionChange[];
+};
+
+/**
+ * Describes the message lgtm.v1.ListInstructionChangesResponse.
+ * Use `create(ListInstructionChangesResponseSchema)` to create a new message.
+ */
+export declare const ListInstructionChangesResponseSchema: GenMessage<ListInstructionChangesResponse>;
+
+/**
+ * SaveInstructionChangeRequest saves the next revision of a change.
+ *
+ * @generated from message lgtm.v1.SaveInstructionChangeRequest
+ */
+export declare type SaveInstructionChangeRequest = Message<"lgtm.v1.SaveInstructionChangeRequest"> & {
+  /**
+   * The identifier of the change.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The number of the revision that the owner saw. Another one refuses the request.
+   *
+   * @generated from field: uint32 revision = 2;
+   */
+  revision: number;
+
+  /**
+   * The new text and scope. A revert sends those of an earlier revision. Absent withdraws the
+   * change.
+   *
+   * @generated from field: lgtm.v1.InstructionText content = 3;
+   */
+  content?: InstructionText | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SaveInstructionChangeRequest.
+ * Use `create(SaveInstructionChangeRequestSchema)` to create a new message.
+ */
+export declare const SaveInstructionChangeRequestSchema: GenMessage<SaveInstructionChangeRequest>;
+
+/**
+ * SaveInstructionChangeResponse acknowledges the revision.
+ *
+ * @generated from message lgtm.v1.SaveInstructionChangeResponse
+ */
+export declare type SaveInstructionChangeResponse = Message<"lgtm.v1.SaveInstructionChangeResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SaveInstructionChangeResponse.
+ * Use `create(SaveInstructionChangeResponseSchema)` to create a new message.
+ */
+export declare const SaveInstructionChangeResponseSchema: GenMessage<SaveInstructionChangeResponse>;
 
 /**
  * ApproveSessionSuggestionResponse acknowledges the decision.
@@ -1505,6 +1797,81 @@ export enum UpdateCheck {
 export declare const UpdateCheckSchema: GenEnum<UpdateCheck>;
 
 /**
+ * UnfiledReason says why a session has no closing report.
+ *
+ * @generated from enum lgtm.v1.UnfiledReason
+ */
+export enum UnfiledReason {
+  /**
+   * Not used.
+   *
+   * @generated from enum value: UNFILED_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent finished its closing turn and called no report tool.
+   *
+   * @generated from enum value: UNFILED_REASON_NOT_FILED = 1;
+   */
+  NOT_FILED = 1,
+
+  /**
+   * The server refused the report of the closing turn.
+   *
+   * @generated from enum value: UNFILED_REASON_REFUSED = 2;
+   */
+  REFUSED = 2,
+
+  /**
+   * The closing turn failed, was refused by the harness, or lost its sign-in.
+   *
+   * @generated from enum value: UNFILED_REASON_TURN_FAILED = 3;
+   */
+  TURN_FAILED = 3,
+
+  /**
+   * The owner cancelled the closing turn.
+   *
+   * @generated from enum value: UNFILED_REASON_CANCELLED = 4;
+   */
+  CANCELLED = 4,
+
+  /**
+   * The agent's account is out of usage.
+   *
+   * @generated from enum value: UNFILED_REASON_USAGE_LIMIT = 5;
+   */
+  USAGE_LIMIT = 5,
+
+  /**
+   * The machine did not take the request for the report.
+   *
+   * @generated from enum value: UNFILED_REASON_NOT_DELIVERED = 6;
+   */
+  NOT_DELIVERED = 6,
+
+  /**
+   * The agent was stopped before it reported.
+   *
+   * @generated from enum value: UNFILED_REASON_STOPPED = 7;
+   */
+  STOPPED = 7,
+
+  /**
+   * The agent failed before it reported.
+   *
+   * @generated from enum value: UNFILED_REASON_FAILED = 8;
+   */
+  FAILED = 8,
+}
+
+/**
+ * Describes the enum lgtm.v1.UnfiledReason.
+ */
+export declare const UnfiledReasonSchema: GenEnum<UnfiledReason>;
+
+/**
  * SettingsService reads and changes the settings of the service, and reads its status. Every call
  * requires a website session. Each call that changes something requires Lgtm-Request-Key under
  * the rules of AgentService. GetServer lists lgtm.v1.SettingsService when the server has it.
@@ -1625,7 +1992,8 @@ export declare const SettingsService: GenService<{
     output: typeof ReviewSessionReportsResponseSchema;
   },
   /**
-   * ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+   * ApproveSessionSuggestion approves a suggestion. With apply, the text joins the instructions of
+   * the agents that start later. Without it, the approval only keeps the suggestion for follow-up.
    *
    * @generated from rpc lgtm.v1.SettingsService.ApproveSessionSuggestion
    */
@@ -1633,6 +2001,28 @@ export declare const SettingsService: GenService<{
     methodKind: "unary";
     input: typeof ApproveSessionSuggestionRequestSchema;
     output: typeof ApproveSessionSuggestionResponseSchema;
+  },
+  /**
+   * ListInstructionChanges lists the changes that the owner applied to the instructions of agents,
+   * with their revisions and the agents that received them.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.ListInstructionChanges
+   */
+  listInstructionChanges: {
+    methodKind: "unary";
+    input: typeof ListInstructionChangesRequestSchema;
+    output: typeof ListInstructionChangesResponseSchema;
+  },
+  /**
+   * SaveInstructionChange saves the next revision of an applied change, or withdraws it. A running
+   * agent keeps the text that it started with.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.SaveInstructionChange
+   */
+  saveInstructionChange: {
+    methodKind: "unary";
+    input: typeof SaveInstructionChangeRequestSchema;
+    output: typeof SaveInstructionChangeResponseSchema;
   },
   /**
    * DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.

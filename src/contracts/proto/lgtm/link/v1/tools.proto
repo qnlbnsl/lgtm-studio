@@ -2440,6 +2440,9 @@ message SubmitSessionReportRequest {
   string improvement = 4;
   // One of rule, skill, workflow, product, reliability or other.
   string category = 5;
+  // Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+  // it settles the closing report as a lesson does.
+  string no_lesson = 140;
 }
 
 // SubmitSessionReportResult acknowledges a saved retrospective.

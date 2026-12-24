@@ -6618,6 +6618,14 @@ export declare type SubmitSessionReportRequest = Message<"lgtm.link.v1.SubmitSes
    * @generated from field: string category = 5;
    */
   category: string;
+
+  /**
+   * Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+   * it settles the closing report as a lesson does.
+   *
+   * @generated from field: string no_lesson = 140;
+   */
+  noLesson: string;
 };
 
 /**

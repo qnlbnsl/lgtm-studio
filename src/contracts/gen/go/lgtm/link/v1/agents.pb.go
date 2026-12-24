@@ -3303,8 +3303,12 @@ type AgentStarted struct {
 	// The 32-byte StartAgent.files_sha256 verified and installed in this start's private
 	// profile, before the runner adds its own launch settings. Empty without a receipt.
 	AppliedFilesSha256 []byte `protobuf:"bytes,14,opt,name=applied_files_sha256,json=appliedFilesSha256,proto3" json:"applied_files_sha256,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The guide to the tools of the start, at most 32,768 bytes. The runner made it from the tools that
+	// it offers to the agent and gave it to the session after the server's instructions. Empty for a
+	// start without tools, and when the report has no room for it.
+	ToolGuide     string `protobuf:"bytes,140,opt,name=tool_guide,json=toolGuide,proto3" json:"tool_guide,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentStarted) Reset() {
@@ -3433,6 +3437,13 @@ func (x *AgentStarted) GetAppliedFilesSha256() []byte {
 		return x.AppliedFilesSha256
 	}
 	return nil
+}
+
+func (x *AgentStarted) GetToolGuide() string {
+	if x != nil {
+		return x.ToolGuide
+	}
+	return ""
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.
@@ -4789,7 +4800,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\flaunch_tiers\x18\a \x03(\x0e2\x18.lgtm.v1.ModelLaunchTierR\vlaunchTiers\x12J\n" +
 	"\x16fixed_effort_semantics\x18\b \x01(\x0e2\x14.lgtm.v1.ModelEffortR\x14fixedEffortSemanticsB\x12\n" +
 	"\x10_canonical_modelB\x11\n" +
-	"\x0f_model_provider\"\xc7\x05\n" +
+	"\x0f_model_provider\"\xe7\x05\n" +
 	"\fAgentStarted\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4806,7 +4817,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x19skipped_read_only_folders\x18\v \x03(\tR\x16skippedReadOnlyFolders\x12!\n" +
 	"\froot_commits\x18\f \x03(\tR\vrootCommits\x12N\n" +
 	"\x12observed_selection\x18\r \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x120\n" +
-	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256B\x15\n" +
+	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256\x12\x1e\n" +
+	"\n" +
+	"tool_guide\x18\x8c\x01 \x01(\tR\ttoolGuideB\x15\n" +
 	"\x13_checked_out_branchB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

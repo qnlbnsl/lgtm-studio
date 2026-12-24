@@ -41,8 +41,15 @@ service SettingsService {
   rpc DeleteSessionReport(DeleteSessionReportRequest) returns (DeleteSessionReportResponse);
   // ReviewSessionReports reconciles the evidence without editing any skill or workflow.
   rpc ReviewSessionReports(ReviewSessionReportsRequest) returns (ReviewSessionReportsResponse);
-  // ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+  // ApproveSessionSuggestion approves a suggestion. With apply, the text joins the instructions of
+  // the agents that start later. Without it, the approval only keeps the suggestion for follow-up.
   rpc ApproveSessionSuggestion(ApproveSessionSuggestionRequest) returns (ApproveSessionSuggestionResponse);
+  // ListInstructionChanges lists the changes that the owner applied to the instructions of agents,
+  // with their revisions and the agents that received them.
+  rpc ListInstructionChanges(ListInstructionChangesRequest) returns (ListInstructionChangesResponse);
+  // SaveInstructionChange saves the next revision of an applied change, or withdraws it. A running
+  // agent keeps the text that it started with.
+  rpc SaveInstructionChange(SaveInstructionChangeRequest) returns (SaveInstructionChangeResponse);
   // DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
   rpc DismissSessionSuggestion(DismissSessionSuggestionRequest) returns (DismissSessionSuggestionResponse);
   // GetServerStatus reads the status of the server. It only reads.
@@ -401,6 +408,48 @@ message ListSessionReportsResponse {
   string review_runner_id = 9;
   // Whether the latest optional model pass is queued, completed or unavailable.
   string model_review_state = 10;
+  // The newest sessions of the last 30 days that closed, or wait to close, without their report.
+  // At most 50, and none when only suggestions are asked for.
+  repeated UnfiledSessionReport unfiled = 140;
+}
+
+// UnfiledReason says why a session has no closing report.
+enum UnfiledReason {
+  // Not used.
+  UNFILED_REASON_UNSPECIFIED = 0;
+  // The agent finished its closing turn and called no report tool.
+  UNFILED_REASON_NOT_FILED = 1;
+  // The server refused the report of the closing turn.
+  UNFILED_REASON_REFUSED = 2;
+  // The closing turn failed, was refused by the harness, or lost its sign-in.
+  UNFILED_REASON_TURN_FAILED = 3;
+  // The owner cancelled the closing turn.
+  UNFILED_REASON_CANCELLED = 4;
+  // The agent's account is out of usage.
+  UNFILED_REASON_USAGE_LIMIT = 5;
+  // The machine did not take the request for the report.
+  UNFILED_REASON_NOT_DELIVERED = 6;
+  // The agent was stopped before it reported.
+  UNFILED_REASON_STOPPED = 7;
+  // The agent failed before it reported.
+  UNFILED_REASON_FAILED = 8;
+}
+
+// UnfiledSessionReport is one stretch of work whose closing report is missing. It holds no text of
+// the session.
+message UnfiledSessionReport {
+  // The agent that did the work.
+  string agent_id = 1;
+  // The project of the agent. Empty for none.
+  string project_id = 2;
+  // The repository of the work. Empty for none.
+  string repository_id = 3;
+  // Why the report is missing.
+  UnfiledReason reason = 4;
+  // True while Studio asks the agent again.
+  bool pending = 5;
+  // When the reason was recorded.
+  google.protobuf.Timestamp recorded_at = 6;
 }
 
 // ConfigureSessionReportsRequest replaces both opt-in choices.
@@ -460,7 +509,75 @@ message ApproveSessionSuggestionRequest {
   string id = 1;
   // Refuse a proposal rewritten since it was displayed.
   string suggestion = 2;
+  // The change that the approval makes to the instructions of later agents. Absent approves the
+  // suggestion without a change.
+  InstructionText apply = 140;
 }
+
+// InstructionText is a text that the owner adds to the instructions of agents, and who gets it.
+message InstructionText {
+  // The text, from 1 to 2,000 bytes.
+  string text = 1;
+  // The repository whose agents get the text. Empty for the agents of every repository.
+  string repository_id = 2;
+  // The identifier of the agent profile that gets the text, such as "builder". Empty for every
+  // profile.
+  string profile = 3;
+}
+
+// InstructionChange is one applied change with its history.
+message InstructionChange {
+  // The identifier of the change.
+  string id = 1;
+  // The suggestion that the owner approved, as the review worded it.
+  string suggestion = 2;
+  // The revisions, newest first, at most 50. The first is in force.
+  repeated InstructionRevision revisions = 3;
+}
+
+// InstructionRevision is one kept revision of a change.
+message InstructionRevision {
+  // The number of the revision, from 1.
+  uint32 number = 1;
+  // The text and its scope. Absent for a revision that withdraws the change.
+  InstructionText content = 2;
+  // When the owner saved the revision.
+  google.protobuf.Timestamp saved_at = 3;
+  // How many starts of agents received the revision.
+  uint32 received = 4;
+  // The agent that received the revision last. Empty until one has.
+  string last_agent_id = 5;
+  // When that agent received it.
+  google.protobuf.Timestamp last_received_at = 6;
+  // How many starts went without the revision, because their instructions had no room for it.
+  uint32 left_out = 7;
+}
+
+// ListInstructionChangesRequest names the scope of the list.
+message ListInstructionChangesRequest {
+  // Show the changes that the agents of this repository get. Empty shows every change.
+  string repository_id = 1;
+}
+
+// ListInstructionChangesResponse returns the changes, the newest first.
+message ListInstructionChangesResponse {
+  // At most 200 changes.
+  repeated InstructionChange changes = 1;
+}
+
+// SaveInstructionChangeRequest saves the next revision of a change.
+message SaveInstructionChangeRequest {
+  // The identifier of the change.
+  string id = 1;
+  // The number of the revision that the owner saw. Another one refuses the request.
+  uint32 revision = 2;
+  // The new text and scope. A revert sends those of an earlier revision. Absent withdraws the
+  // change.
+  InstructionText content = 3;
+}
+
+// SaveInstructionChangeResponse acknowledges the revision.
+message SaveInstructionChangeResponse {}
 
 // ApproveSessionSuggestionResponse acknowledges the decision.
 message ApproveSessionSuggestionResponse {}
