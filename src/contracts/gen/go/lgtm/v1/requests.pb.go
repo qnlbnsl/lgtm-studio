@@ -664,9 +664,12 @@ type Request struct {
 	Statement *uint32 `protobuf:"varint,21,opt,name=statement,proto3,oneof" json:"statement,omitempty"`
 	// The grant of the project that the lead asks for. Unspecified for none. "Accept" records the
 	// grant in the project's settings. Sprint I.
-	Grant         LeadGrantKind `protobuf:"varint,22,opt,name=grant,proto3,enum=lgtm.v1.LeadGrantKind" json:"grant,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Grant LeadGrantKind `protobuf:"varint,22,opt,name=grant,proto3,enum=lgtm.v1.LeadGrantKind" json:"grant,omitempty"`
+	// True when a lead asks to review the task of task_id with a reviewer of the author's vendor.
+	// "Accept" lets one such reviewer start for that review within an hour.
+	SameVendorReview bool `protobuf:"varint,150,opt,name=same_vendor_review,json=sameVendorReview,proto3" json:"same_vendor_review,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -862,6 +865,13 @@ func (x *Request) GetGrant() LeadGrantKind {
 		return x.Grant
 	}
 	return LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED
+}
+
+func (x *Request) GetSameVendorReview() bool {
+	if x != nil {
+		return x.SameVendorReview
+	}
+	return false
 }
 
 type isRequest_Body interface {
@@ -3106,7 +3116,7 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vRequestList\x12,\n" +
-	"\brequests\x18\x01 \x03(\v2\x10.lgtm.v1.RequestR\brequests\"\xff\a\n" +
+	"\brequests\x18\x01 \x03(\v2\x10.lgtm.v1.RequestR\brequests\"\xae\b\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
@@ -3136,7 +3146,8 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\atask_id\x18\x13 \x01(\tH\x06R\x06taskId\x88\x01\x01\x12 \n" +
 	"\tsprint_id\x18\x14 \x01(\tH\aR\bsprintId\x88\x01\x01\x12!\n" +
 	"\tstatement\x18\x15 \x01(\rH\bR\tstatement\x88\x01\x01\x12,\n" +
-	"\x05grant\x18\x16 \x01(\x0e2\x16.lgtm.v1.LeadGrantKindR\x05grantB\x06\n" +
+	"\x05grant\x18\x16 \x01(\x0e2\x16.lgtm.v1.LeadGrantKindR\x05grant\x12-\n" +
+	"\x12same_vendor_review\x18\x96\x01 \x01(\bR\x10sameVendorReviewB\x06\n" +
 	"\x04bodyB\f\n" +
 	"\n" +
 	"_closed_atB\t\n" +

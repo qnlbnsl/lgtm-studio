@@ -36,7 +36,6 @@ type AgentProjectStart struct {
 	MachineID, RepositoryID, StartedBy string
 	Goal, Harness                      string
 	WorkArea                           webv1.ModelWorkArea
-	UserModelGrantID                   string
 	// ModelID and EffortID are absent for the adapter's default.
 	ModelID, EffortID *string
 	Permission        webv1.PermissionLevel

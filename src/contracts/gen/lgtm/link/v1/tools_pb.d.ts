@@ -1536,7 +1536,8 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   reviewedSubjectId: string;
 
   /**
-   * The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+   * The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+   * named harness, model or effort.
    *
    * @generated from field: optional string user_model_grant_id = 18;
    */
@@ -4436,13 +4437,6 @@ export declare type StartProjectRequest = Message<"lgtm.link.v1.StartProjectRequ
    * @generated from field: lgtm.v1.ModelWorkArea work_area = 9;
    */
   workArea: ModelWorkArea;
-
-  /**
-   * The one-start grant. This call cannot save persistent defaults.
-   *
-   * @generated from field: optional string user_model_grant_id = 10;
-   */
-  userModelGrantId?: string | undefined;
 };
 
 /**
@@ -6361,6 +6355,15 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
    * @generated from field: repeated string active_products = 13;
    */
   activeProducts: string[];
+
+  /**
+   * True to ask for a reviewer of the author's vendor for the review task of task_id, after
+   * TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. Only a lead may ask. The owner's acceptance reaches the
+   * lead with the user_model_grant_id of one start.
+   *
+   * @generated from field: bool same_vendor_review = 150;
+   */
+  sameVendorReview: boolean;
 };
 
 /**

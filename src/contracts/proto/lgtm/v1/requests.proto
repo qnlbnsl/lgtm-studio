@@ -139,6 +139,9 @@ message Request {
   // The grant of the project that the lead asks for. Unspecified for none. "Accept" records the
   // grant in the project's settings. Sprint I.
   LeadGrantKind grant = 22;
+  // True when a lead asks to review the task of task_id with a reviewer of the author's vendor.
+  // "Accept" lets one such reviewer start for that review within an hour.
+  bool same_vendor_review = 150;
 }
 
 // LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.

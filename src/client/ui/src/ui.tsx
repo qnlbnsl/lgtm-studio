@@ -626,14 +626,15 @@ interface CardProps { s: State; r: Request; openThread?: OpenThread; who?: boole
  */
 interface AskedBrief {
   recommendation?: string; rationale?: string; references: string[]; taskId?: string; sprintId?: string; statement?: number;
-  grant: LeadGrantKind; accepted: boolean;
+  grant: LeadGrantKind; sameVendorReview: boolean; accepted: boolean;
 }
 function askedBrief(r: Request): AskedBrief | undefined {
   const record = (r as Request & { record?: RequestRecord }).record;
   if (!record || record.body.case !== 'question') return undefined;
   return {
     recommendation: record.recommendation, rationale: record.rationale, references: record.references, taskId: record.taskId,
-    sprintId: record.sprintId, statement: record.statement, grant: record.grant, accepted: record.answer?.answer.case === 'accepted',
+    sprintId: record.sprintId, statement: record.statement, grant: record.grant, sameVendorReview: record.sameVendorReview,
+    accepted: record.answer?.answer.case === 'accepted',
   };
 }
 /** True when a request from the server has a recommendation, evidence, blocked work or a grant, so BriefCard draws it. */
@@ -644,7 +645,8 @@ export function briefOfServer(r: Request): boolean {
 }
 /** The answer that "Accept" gives: the option that the recommendation names, or the recommendation or the grant itself. */
 function askedRecommendation(b: AskedBrief, options: RequestOption[]): RequestOption | null {
-  const grant = b.grant === LeadGrantKind.PLAN ? tx('ui.brief_card.grant_plan') : b.grant === LeadGrantKind.START_WORK ? tx('ui.brief_card.grant_start') : undefined;
+  const grant = b.sameVendorReview ? tx('ui.brief_card.grant_same_vendor')
+    : b.grant === LeadGrantKind.PLAN ? tx('ui.brief_card.grant_plan') : b.grant === LeadGrantKind.START_WORK ? tx('ui.brief_card.grant_start') : undefined;
   const label = grant ?? b.recommendation;
   if (label === undefined) return null;
   return options.find((o) => o.label === label) ?? { id: 'accept', label, primary: true };
@@ -656,7 +658,7 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   const questions = r.record.body.case === 'question' ? r.record.body.value.questions : [];
   const brief = askedBrief(r);
   const recommended = brief && questions.length === 1 ? askedRecommendation(brief, r.options ?? []) : null;
-  const grant = brief && brief.grant !== LeadGrantKind.UNSPECIFIED;
+  const grant = brief && (brief.sameVendorReview || brief.grant !== LeadGrantKind.UNSPECIFIED);
   const importKind = brief && r.record.body.case === 'question' ? r.record.body.value.importChoice : '';
   const [picks, setPicks] = useState<number[][]>(() => {
     const form = r.record.body.case === 'question' ? r.record.body.value : null;

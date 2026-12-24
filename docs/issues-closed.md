@@ -27298,6 +27298,20 @@ Agents of a separate Studio wrote this repair and its tests, and another agent o
 The checks are `project-view-row.spec.ts` and `chosen-lead.spec.ts`.
 Where: `TalkPick` in `src/client/ui/src/screens/mission.tsx`.
 
+## 2555. No screen lets the owner allow a reviewer of the same vendor
+
+Found on 2026-12-23 when Studio was used to change Studio with Codex as the only signed-in harness. Closed on 2026-12-24.
+The model policy refuses a reviewer from the vendor of the author unless the owner grants an exception.
+The server had a call for that grant, and no screen used it.
+The lead asked the owner a question and got the answer yes, which did not create a grant.
+The refusal now tells the lead to ask with `ask_owner`, the review's task and `same_vendor_review`.
+The owner's card names the permission. Accepting it issues a grant for one reviewer, which ends after an hour, and gives it to the lead.
+Any other answer issues no grant.
+The three calls that no screen used, `GrantModelOverride`, `RevokeModelOverride` and `CreateModelProjectIntent`, are removed.
+An owner who wants another model for an agent sets it on the Models page.
+The checks are `TestPartThreeBOneVendor`, `TestAskOwner`, `TestReviewGrantNeedsAnOpenReviewOfTheProject` and `mock-lines.spec.ts`.
+Where: `ask_owner.go` in `src/server/internal/requests` and `grants.go` in `src/server/internal/modelpolicy`.
+
 ## 2577. Idle agents stay stopped after a refused sign-in token is replaced
 
 Found on 2026-12-23 while a failed `TestSignInRefusedAndRepaired` was examined. Closed on 2026-12-24.

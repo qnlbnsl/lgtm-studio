@@ -854,15 +854,15 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
 			"task_id": str("A task of the board that the worker holds from its start. Its first message is the task's brief. " +
 				"Absent for a worker without a task."),
-			"harness": str("Omit. A legacy value must match the exact owner grant."),
+			"harness": str("Omit. Studio chooses the harness."),
 			"fallback_harnesses": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 8,
-				"description": "Omit even with a grant. The saved assignment policy disallows fallback lists."},
-			"user_model_grant_id": map[string]any{"type": "string", "maxLength": 128, "description": "Omit unless the owner issued this one-start grant for the exact assignment."},
+				"description": "Omit. The saved assignment policy disallows fallback lists."},
+			"user_model_grant_id": map[string]any{"type": "string", "maxLength": 128, "description": "Omit unless the owner allowed a reviewer of the author's vendor for this review. The grant covers one start."},
 			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}, "description": "How demanding the task is: " +
 				"low for a small, mechanical task, medium for an ordinary one, high for design, a subtle fault or a hard review. " +
 				"Required with work_area and complexity_reason for ad hoc workers. A board task supplies its saved classification. Omit for team leads."},
-			"model_id":  str("Omit. A legacy model must match the exact owner grant."),
-			"effort_id": str("Omit. A legacy effort must match the exact owner grant."),
+			"model_id":  str("Omit. Studio chooses the model."),
+			"effort_id": str("Omit. Studio chooses the effort."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
 				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. Under ask_before_every_change, [design:path] registration and inspection can proceed. Only [design-edit:path] requires OpenPencil save permission at team launch. If an edit is blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
@@ -1236,6 +1236,9 @@ func askToolDefinitions(str func(string) map[string]any,
 			"grant": map[string]any{"type": "string", "enum": []string{"plan", "start_work"}, "description": "For a lead " +
 				"whose project asks before it: the grant that the question asks for, plan to create sprints and teams, " +
 				"or start_work to start workers. Absent for another question."},
+			"same_vendor_review": map[string]any{"type": "boolean", "description": "For a lead whose start of a reviewer was " +
+				"refused because no other vendor can review: true asks the owner to allow a reviewer of the author's vendor for the " +
+				"review task in task_id. The owner's acceptance gives you the user_model_grant_id of one start."},
 		}, "question")},
 		{"request_personal_file", object("Ask the owner for a copy of a file of your repository that the owner "+
 			"labelled Personal, which reads as missing in your folder. The owner allows or denies the request. When "+
@@ -1787,10 +1790,9 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"works in a new worktree of your main checkout, on a branch of the project's own made from the head of the merge "+
 			"target. Start a project only for work that the owner asked for. Returns the project's identifier, name and branch, "+
 			"the lead's identifier, and the lead's model and effort; an empty model_id or effort_id is the harness's default.", map[string]any{
-			"goal":                text(32768, "The project's goal. It is the lead's first message."),
-			"work_area":           words("The kind of work for the lead's governed assignment.", "none", "contracts", "backend", "migrations", "mobile_ui", "native_ios", "debugging", "infra", "planning", "docs_research"),
-			"user_model_grant_id": text(128, "A server-issued user grant for this exact project start. Legacy model choices require this authority."),
-			"harness":             map[string]any{"type": "string", "maxLength": 32, "description": "The lead's harness, claude or codex."},
+			"goal":      text(32768, "The project's goal. It is the lead's first message."),
+			"work_area": words("The kind of work for the lead's governed assignment.", "none", "contracts", "backend", "migrations", "mobile_ui", "native_ios", "debugging", "infra", "planning", "docs_research"),
+			"harness":   map[string]any{"type": "string", "maxLength": 32, "description": "The lead's harness, claude or codex."},
 			"complexity": words("How demanding the project is: low, medium or high. LGTM Studio chooses the lead's model and effort "+
 				"from it.", "low", "medium", "high"),
 			"model_id":  str("The lead's model. Absent for LGTM Studio's choice by complexity."),

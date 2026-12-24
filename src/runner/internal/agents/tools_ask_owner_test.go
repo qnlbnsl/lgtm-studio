@@ -30,7 +30,7 @@ func TestAskOwnerInEverySet(t *testing.T) {
 			t.Fatalf("the set %s does not list ask_owner", set)
 		}
 		for _, argument := range []string{"question", "header", "options", "multiple", "recommendation", "rationale",
-			"references", "task_id", "statement", "grant"} {
+			"references", "task_id", "statement", "grant", "same_vendor_review"} {
 			if properties[argument] == nil {
 				t.Fatalf("ask_owner of the set %s has no argument %s", set, argument)
 			}
@@ -99,6 +99,8 @@ func TestAskOwnerRequest(t *testing.T) {
 		{`{"question":"May I plan the sprints?","grant":"plan","multiple":true}`,
 			&linkv1.AskOwnerRequest{Question: "May I plan the sprints?", Multiple: true,
 				Grant: linkv1.LeadGrantKind_LEAD_GRANT_KIND_PLAN}},
+		{`{"question":"May the same vendor review task 1.2?","task_id":"task-2","same_vendor_review":true}`,
+			&linkv1.AskOwnerRequest{Question: "May the same vendor review task 1.2?", TaskId: optional("task-2"), SameVendorReview: true}},
 		// An empty optional text is absent, and null is an absent argument.
 		{`{"question":"Go on?","recommendation":"","rationale":"","task_id":"","statement":null,"references":[]}`,
 			&linkv1.AskOwnerRequest{Question: "Go on?"}},

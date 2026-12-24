@@ -1203,7 +1203,7 @@ export declare type ModelResolution = Message<"lgtm.v1.ModelResolution"> & {
   failure: ModelRejectionCode;
 
   /**
-   * The consumed grant reference, if any.
+   * The launch whose exact choice this resolution repeats, if any.
    *
    * @generated from field: string user_model_grant_id = 16;
    */
@@ -1259,7 +1259,7 @@ export declare type ModelResolution = Message<"lgtm.v1.ModelResolution"> & {
   approvedPolicyRevision: string;
 
   /**
-   * The independently scoped same-vendor exception, when separate from an exact-choice grant.
+   * The consumed same-vendor exception, if any.
    *
    * @generated from field: string review_exception_grant_id = 24;
    */
@@ -1294,35 +1294,14 @@ export declare type ModelGrantScope = Message<"lgtm.v1.ModelGrantScope"> & {
   policyScope?: ModelDefaultsScope | undefined;
 
   /**
-   * The one task, when granting a task start.
+   * The one review task whose reviewer may start.
    *
    * @generated from field: string task_id = 2;
    */
   taskId: string;
 
   /**
-   * The one project-start intent.
-   *
-   * @generated from field: string project_start_id = 3;
-   */
-  projectStartId: string;
-
-  /**
-   * The new project repository, when applicable.
-   *
-   * @generated from field: string repository_id = 4;
-   */
-  repositoryId: string;
-
-  /**
-   * The saved creation intent for a project not yet created.
-   *
-   * @generated from field: string creation_intent_id = 5;
-   */
-  creationIntentId: string;
-
-  /**
-   * The exact subject of a same-vendor exception.
+   * The exact subject of the exception.
    *
    * @generated from field: string reviewed_subject_id = 6;
    */
@@ -1336,61 +1315,8 @@ export declare type ModelGrantScope = Message<"lgtm.v1.ModelGrantScope"> & {
 export declare const ModelGrantScopeSchema: GenMessage<ModelGrantScope>;
 
 /**
- * CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
- *
- * @generated from message lgtm.v1.CreateModelProjectIntentRequest
- */
-export declare type CreateModelProjectIntentRequest = Message<"lgtm.v1.CreateModelProjectIntentRequest"> & {
-  /**
-   * The repository requiring current policy write authority.
-   *
-   * @generated from field: string repository_id = 1;
-   */
-  repositoryId: string;
-
-  /**
-   * The exact project goal, at most 32,768 bytes.
-   *
-   * @generated from field: string goal = 2;
-   */
-  goal: string;
-
-  /**
-   * The lead's work area. Unspecified means none.
-   *
-   * @generated from field: lgtm.v1.ModelWorkArea work_area = 3;
-   */
-  workArea: ModelWorkArea;
-};
-
-/**
- * Describes the message lgtm.v1.CreateModelProjectIntentRequest.
- * Use `create(CreateModelProjectIntentRequestSchema)` to create a new message.
- */
-export declare const CreateModelProjectIntentRequestSchema: GenMessage<CreateModelProjectIntentRequest>;
-
-/**
- * CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
- *
- * @generated from message lgtm.v1.CreateModelProjectIntentResponse
- */
-export declare type CreateModelProjectIntentResponse = Message<"lgtm.v1.CreateModelProjectIntentResponse"> & {
-  /**
-   * The saved intent, which expires after one hour and authorizes only one launch.
-   *
-   * @generated from field: string intent_id = 1;
-   */
-  intentId: string;
-};
-
-/**
- * Describes the message lgtm.v1.CreateModelProjectIntentResponse.
- * Use `create(CreateModelProjectIntentResponseSchema)` to create a new message.
- */
-export declare const CreateModelProjectIntentResponseSchema: GenMessage<CreateModelProjectIntentResponse>;
-
-/**
- * ModelOverrideGrant is a bounded model-policy record.
+ * ModelOverrideGrant lets one reviewer of the author's vendor start once for one review task. The
+ * server issues it when the owner accepts a request with Request.same_vendor_review.
  *
  * @generated from message lgtm.v1.ModelOverrideGrant
  */
@@ -1417,13 +1343,6 @@ export declare type ModelOverrideGrant = Message<"lgtm.v1.ModelOverrideGrant"> &
   scope?: ModelGrantScope | undefined;
 
   /**
-   * The exact selection. It never supplies a fallback ladder.
-   *
-   * @generated from field: lgtm.v1.ModelSelection selection = 4;
-   */
-  selection?: ModelSelection | undefined;
-
-  /**
    * An exception limited to the recorded subject.
    *
    * @generated from field: bool allow_same_vendor_review = 5;
@@ -1431,39 +1350,11 @@ export declare type ModelOverrideGrant = Message<"lgtm.v1.ModelOverrideGrant"> &
   allowSameVendorReview: boolean;
 
   /**
-   * The authenticated control that issued the grant.
-   *
-   * @generated from field: lgtm.v1.ModelGrantSurface authority_surface = 6;
-   */
-  authoritySurface: ModelGrantSurface;
-
-  /**
-   * The thread containing the user instruction.
-   *
-   * @generated from field: string thread_agent_id = 7;
-   */
-  threadAgentId: string;
-
-  /**
-   * The actual user message, when present.
-   *
-   * @generated from field: uint64 user_message_item = 8;
-   */
-  userMessageItem: bigint;
-
-  /**
    * The grant expiry.
    *
    * @generated from field: google.protobuf.Timestamp expires_at = 9;
    */
   expiresAt?: Timestamp | undefined;
-
-  /**
-   * The revocation time, if revoked.
-   *
-   * @generated from field: google.protobuf.Timestamp revoked_at = 10;
-   */
-  revokedAt?: Timestamp | undefined;
 
   /**
    * The one consuming resolution.
@@ -1478,6 +1369,13 @@ export declare type ModelOverrideGrant = Message<"lgtm.v1.ModelOverrideGrant"> &
    * @generated from field: google.protobuf.Timestamp issued_at = 12;
    */
   issuedAt?: Timestamp | undefined;
+
+  /**
+   * The request that the owner accepted.
+   *
+   * @generated from field: string request_id = 150;
+   */
+  requestId: string;
 };
 
 /**
@@ -2295,115 +2193,6 @@ export declare type SetModelDefaultsResponse = Message<"lgtm.v1.SetModelDefaults
 export declare const SetModelDefaultsResponseSchema: GenMessage<SetModelDefaultsResponse>;
 
 /**
- * GrantModelOverrideRequest is a bounded model-policy record.
- *
- * @generated from message lgtm.v1.GrantModelOverrideRequest
- */
-export declare type GrantModelOverrideRequest = Message<"lgtm.v1.GrantModelOverrideRequest"> & {
-  /**
-   * The target requiring current write authority, including at consumption.
-   *
-   * @generated from field: lgtm.v1.ModelGrantScope scope = 1;
-   */
-  scope?: ModelGrantScope | undefined;
-
-  /**
-   * The exact choice, subject to all hard rules.
-   *
-   * @generated from field: lgtm.v1.ModelSelection selection = 2;
-   */
-  selection?: ModelSelection | undefined;
-
-  /**
-   * The explicit subject-scoped exception.
-   *
-   * @generated from field: bool allow_same_vendor_review = 3;
-   */
-  allowSameVendorReview: boolean;
-
-  /**
-   * The authenticated authority surface.
-   *
-   * @generated from field: lgtm.v1.ModelGrantSurface authority_surface = 4;
-   */
-  authoritySurface: ModelGrantSurface;
-
-  /**
-   * The thread holding the instruction.
-   *
-   * @generated from field: string thread_agent_id = 5;
-   */
-  threadAgentId: string;
-
-  /**
-   * The actual user message, never a quote supplied by a lead.
-   *
-   * @generated from field: uint64 user_message_item = 6;
-   */
-  userMessageItem: bigint;
-};
-
-/**
- * Describes the message lgtm.v1.GrantModelOverrideRequest.
- * Use `create(GrantModelOverrideRequestSchema)` to create a new message.
- */
-export declare const GrantModelOverrideRequestSchema: GenMessage<GrantModelOverrideRequest>;
-
-/**
- * GrantModelOverrideResponse is a bounded model-policy record.
- *
- * @generated from message lgtm.v1.GrantModelOverrideResponse
- */
-export declare type GrantModelOverrideResponse = Message<"lgtm.v1.GrantModelOverrideResponse"> & {
-  /**
-   * The issued grant.
-   *
-   * @generated from field: lgtm.v1.ModelOverrideGrant grant = 1;
-   */
-  grant?: ModelOverrideGrant | undefined;
-};
-
-/**
- * Describes the message lgtm.v1.GrantModelOverrideResponse.
- * Use `create(GrantModelOverrideResponseSchema)` to create a new message.
- */
-export declare const GrantModelOverrideResponseSchema: GenMessage<GrantModelOverrideResponse>;
-
-/**
- * RevokeModelOverrideRequest is a bounded model-policy record.
- *
- * @generated from message lgtm.v1.RevokeModelOverrideRequest
- */
-export declare type RevokeModelOverrideRequest = Message<"lgtm.v1.RevokeModelOverrideRequest"> & {
-  /**
-   * The unused grant to revoke.
-   *
-   * @generated from field: string grant_id = 1;
-   */
-  grantId: string;
-};
-
-/**
- * Describes the message lgtm.v1.RevokeModelOverrideRequest.
- * Use `create(RevokeModelOverrideRequestSchema)` to create a new message.
- */
-export declare const RevokeModelOverrideRequestSchema: GenMessage<RevokeModelOverrideRequest>;
-
-/**
- * RevokeModelOverrideResponse is a bounded model-policy record.
- *
- * @generated from message lgtm.v1.RevokeModelOverrideResponse
- */
-export declare type RevokeModelOverrideResponse = Message<"lgtm.v1.RevokeModelOverrideResponse"> & {
-};
-
-/**
- * Describes the message lgtm.v1.RevokeModelOverrideResponse.
- * Use `create(RevokeModelOverrideResponseSchema)` to create a new message.
- */
-export declare const RevokeModelOverrideResponseSchema: GenMessage<RevokeModelOverrideResponse>;
-
-/**
  * ModelWakeOutcome retains one recipient's continuation evidence or durable wake refusal.
  *
  * @generated from message lgtm.v1.ModelWakeOutcome
@@ -2945,31 +2734,4 @@ export enum ModelRejectionCode {
  * Describes the enum lgtm.v1.ModelRejectionCode.
  */
 export declare const ModelRejectionCodeSchema: GenEnum<ModelRejectionCode>;
-
-/**
- * ModelGrantSurface enumerates the supported policy values. Unspecified is never a permission.
- *
- * @generated from enum lgtm.v1.ModelGrantSurface
- */
-export enum ModelGrantSurface {
-  /**
-   * @generated from enum value: MODEL_GRANT_SURFACE_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED = 0,
-
-  /**
-   * @generated from enum value: MODEL_GRANT_SURFACE_USER_MESSAGE = 1;
-   */
-  USER_MESSAGE = 1,
-
-  /**
-   * @generated from enum value: MODEL_GRANT_SURFACE_TASK_MODEL_CARD = 2;
-   */
-  TASK_MODEL_CARD = 2,
-}
-
-/**
- * Describes the enum lgtm.v1.ModelGrantSurface.
- */
-export declare const ModelGrantSurfaceSchema: GenEnum<ModelGrantSurface>;
 

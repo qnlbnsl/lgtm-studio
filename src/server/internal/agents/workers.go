@@ -85,6 +85,8 @@ var (
 		"and effort is close to a usage limit of its account.")
 	errWorkerNoOtherVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No harness of another vendor than "+
 		"the reviewed work's can start on the machine, and the workflow requires a review of another vendor.")
+	errWorkerAskSameVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
+		"the author's can review this task now. Ask the owner with ask_owner, the review's task_id and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
 	errWorkerPlacementFolder = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The repository has no folder on the machine for new agents.")
 	errWorkerPlacementShared = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout must run on the lead's machine.")
@@ -481,6 +483,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 				cause = errWorkerUsageLimit
 			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
 				cause = errWorkerNoOtherVendor
+				if request.TaskID != "" {
+					cause = errWorkerAskSameVendor
+				}
 			}
 			return StartedWorker{}, s.modelPolicy.RefusedStart(ctx, tx, resolution, cause)
 		}

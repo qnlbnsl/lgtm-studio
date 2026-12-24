@@ -6398,17 +6398,6 @@ The agent step shows its Continue button before the page has read the accounts o
 A click in that moment stays on the step and says that no agent is signed in, although one is.
 The step needs to tell accounts that are still loading from a server without a signed-in agent.
 
-## 2555. No screen lets the owner allow a reviewer of the same vendor
-
-Found on 2026-12-23 when Studio was used to change Studio with Codex as the only signed-in harness. State: open.
-The model policy refuses a reviewer from the vendor of the author unless the owner grants an exception.
-The server has a call for that grant, `GrantModelOverride`, and no screen uses it.
-The lead asked the owner a question and got the answer yes, which does not create a grant.
-An owner with one vendor therefore cannot finish a first review.
-The workflow's own setting, "other preferred", says that the same vendor is used with a mark when no other is available.
-What must hold: an owner with one vendor can finish a review from the website.
-The owner decides whether the exception stays a grant for each review or follows the workflow's setting.
-
 ## 2556. The desktop blames the server when its own folder has the wrong permissions
 
 Found on 2026-12-23 when Studio was used to change Studio. State: open.
@@ -6479,7 +6468,7 @@ A crash or an update takes another path, where Studio can keep the process or re
 That path has not been tested for a reviewer with such a permission.
 A new permission for each start is the safe default and stays in force.
 The owner can decide whether it should also cover a resume of the same agent, task and commit.
-This belongs with issue 2555.
+This belonged with issue 2555, which is closed.
 
 ## 2572. The sandbox shows an agent a clean main checkout as thousands of deleted files
 

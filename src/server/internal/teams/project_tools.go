@@ -287,7 +287,6 @@ func startProject(ctx context.Context, tx *store.Tx, repositories Repositories, 
 		MergeTarget: request.MergeTarget, PlanGoalID: request.PlanGoalId,
 	}
 	start.WorkArea = request.WorkArea
-	start.UserModelGrantID = request.GetUserModelGrantId()
 	if governed, ok := repositories.(interface{ ModelPolicyEnabled() bool }); ok && governed.ModelPolicyEnabled() {
 		start.ModelID, start.EffortID = request.ModelId, request.EffortId
 		started, err := repositories.StartProject(ctx, tx, start)

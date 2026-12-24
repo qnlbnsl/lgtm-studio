@@ -1071,6 +1071,7 @@ message lgtm.link.v1.AskOwnerRequest
   10 grant lgtm.link.v1.LeadGrantKind
   12 import_choice string
   13 active_products string repeated
+  150 same_vendor_review bool
   reserved 11-11
 message lgtm.link.v1.AskOwnerResult
   1 request_id string

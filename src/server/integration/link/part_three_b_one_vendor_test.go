@@ -6,11 +6,12 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
 // The checks LB6 and LB7 of sprint B on a machine with only Claude Code signed in: the review of a
-// finished tests task needs an explicit same-vendor grant under "other preferred", and
-// is refused under "other required". The test writer that finished the tests task cannot hold its
+// finished tests task is refused, the lead asks the owner for a reviewer of the same vendor with
+// ask_owner, and the acceptance lets one such reviewer start. The test writer that finished the tests task cannot hold its
 // review, and is refused the build task that names its tests, by claim_task and by assign_task.
 //
 // The rule "other required" comes from a kept copy of the sprint's workflow, because the server
@@ -33,6 +34,9 @@ func TestPartThreeBOneVendor(t *testing.T) {
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "writer-started", ArgumentsFile: "start-writer"}),
 				sevenCall(sprintSevenCall{Tool: "assign_task", Result: "assigned-build", ArgumentsFile: "assign-build"}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "required", ArgumentsFile: "start-required"}),
+				sevenCall(sprintSevenCall{Tool: "ask_owner", Result: "asked", ArgumentsFile: "ask"}),
+				sevenText("the lead asked the owner"),
+			}, {
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "preferred", ArgumentsFile: "start-preferred"}),
 				sevenText("the lead started the review"),
 			}}
@@ -98,23 +102,35 @@ func TestPartThreeBOneVendor(t *testing.T) {
 		partThreeBSetReviewVendor(t, workflow, webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED)
 	})
 	f.writeArguments(t, leadStart, "start-required", map[string]any{"role": "reviewer", "task_id": review.GetId()})
-	f.refusedWith(t, leadStart, lead, "required", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR,
-		func(request *linkv1.CallToolRequest) bool { return request.GetStartWorker() != nil })
-
-	// The owner grants the same-vendor exception for this review alone.
-	restore()
-	granted, err := f.agents.GrantModelOverride(t.Context(), partThreeBKeyed(&webv1.GrantModelOverrideRequest{
-		Scope: &webv1.ModelGrantScope{
-			PolicyScope: &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ProjectId{ProjectId: project}},
-			TaskId:      review.GetId(), ReviewedSubjectId: ids["1.1"],
-		},
-		AllowSameVendorReview: true, AuthoritySurface: webv1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD,
-	}))
-	if err != nil {
-		t.Fatal(err)
+	if sentence := f.refusedWith(t, leadStart, lead, "required", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR,
+		func(request *linkv1.CallToolRequest) bool {
+			return request.GetStartWorker().GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER
+		}); !strings.Contains(sentence, "same_vendor_review") {
+		t.Fatalf("The refusal %q does not say how to ask the owner.", sentence)
 	}
+
+	// The lead asks the owner, whose acceptance allows one reviewer of the same vendor for this review.
+	restore()
+	f.writeArguments(t, leadStart, "ask", map[string]any{"question": "May the author's vendor review its tests?",
+		"task_id": review.GetId(), "same_vendor_review": true})
+	asked := partThreeAText(f.succeeded(t, leadStart, "asked"), "request_id")
+	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	answered, err := stageOneAnswer(t, requests, &webv1.AnswerRequestRequest{RequestId: asked,
+		Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}})
+	if err != nil || !answered.GetSameVendorReview() || answered.GetTaskId() != review.GetId() {
+		t.Fatalf("The owner's acceptance returned %v (%v).", answered, err)
+	}
+	var grant string
+	f.waitThread(t, lead, "the owner's permission for the review", func(items []*webv1.ThreadItem) bool {
+		for _, item := range items {
+			if _, rest, found := strings.Cut(item.GetText(), `user_model_grant_id "`); found && strings.Contains(item.GetText(), review.GetLabel()) {
+				grant, _, _ = strings.Cut(rest, `"`)
+			}
+		}
+		return grant != ""
+	})
 	f.writeArguments(t, leadStart, "start-preferred", map[string]any{"role": "reviewer", "task_id": review.GetId(),
-		"user_model_grant_id": granted.Msg.GetGrant().GetId()})
+		"user_model_grant_id": grant})
 	started := f.succeeded(t, leadStart, "preferred")
 	reviewer := partThreeAText(started, "worker_id")
 	if partThreeAText(started, "harness") != "claude" || started["same_vendor"] != true {

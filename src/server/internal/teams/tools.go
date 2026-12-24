@@ -73,9 +73,6 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 			return nil, connect.NewError(connect.CodeAlreadyExists, errCallReused)
 		}
 		grant := req.GetStartWorker().GetUserModelGrantId()
-		if r := req.GetStartProject(); r != nil {
-			grant = r.GetUserModelGrantId()
-		}
 		if checker, ok := p.workers.(interface {
 			CheckModelGrantAuthority(context.Context, *store.Tx, string) error
 		}); ok && grant != "" {

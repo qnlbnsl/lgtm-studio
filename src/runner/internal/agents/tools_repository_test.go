@@ -78,9 +78,9 @@ func TestRepositoryToolRequests(t *testing.T) {
 		want      *linkv1.CallToolRequest
 	}{
 		{"start_project", `{"goal":"Import the data.","harness":"codex","complexity":"high","model_id":"gpt-6.2-sol","effort_id":"high",` +
-			`"permission_level":"edit_without_asking","merge_target":"lgtm/work","plan_goal_id":"g-1","work_area":"backend","user_model_grant_id":"grant-1"}`,
+			`"permission_level":"edit_without_asking","merge_target":"lgtm/work","plan_goal_id":"g-1","work_area":"backend"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartProject{StartProject: &linkv1.StartProjectRequest{
-				Goal: "Import the data.", Harness: "codex", WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, UserModelGrantId: optional("grant-1"), Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH,
+				Goal: "Import the data.", Harness: "codex", WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH,
 				ModelId: optional("gpt-6.2-sol"), EffortId: optional("high"),
 				PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING.Enum(),
 				MergeTarget:     optional("lgtm/work"), PlanGoalId: optional("g-1")}}}},

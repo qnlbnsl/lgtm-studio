@@ -4706,7 +4706,8 @@ type StartWorkerRequest struct {
 	PairedAssignmentId string `protobuf:"bytes,16,opt,name=paired_assignment_id,json=pairedAssignmentId,proto3" json:"paired_assignment_id,omitempty"`
 	// The exact reviewed subject.
 	ReviewedSubjectId string `protobuf:"bytes,17,opt,name=reviewed_subject_id,json=reviewedSubjectId,proto3" json:"reviewed_subject_id,omitempty"`
-	// The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+	// The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+	// named harness, model or effort.
 	UserModelGrantId *string `protobuf:"bytes,18,opt,name=user_model_grant_id,json=userModelGrantId,proto3,oneof" json:"user_model_grant_id,omitempty"`
 	// An explicit boundary that permits inspection and forbids code changes.
 	ReadOnlyBoundary bool `protobuf:"varint,19,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
@@ -9700,11 +9701,9 @@ type StartProjectRequest struct {
 	// The line of the plan that the project carries. Absent without one.
 	PlanGoalId *string `protobuf:"bytes,8,opt,name=plan_goal_id,json=planGoalId,proto3,oneof" json:"plan_goal_id,omitempty"`
 	// The lead area. Unspecified explicitly means none.
-	WorkArea v1.ModelWorkArea `protobuf:"varint,9,opt,name=work_area,json=workArea,proto3,enum=lgtm.v1.ModelWorkArea" json:"work_area,omitempty"`
-	// The one-start grant. This call cannot save persistent defaults.
-	UserModelGrantId *string `protobuf:"bytes,10,opt,name=user_model_grant_id,json=userModelGrantId,proto3,oneof" json:"user_model_grant_id,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	WorkArea      v1.ModelWorkArea `protobuf:"varint,9,opt,name=work_area,json=workArea,proto3,enum=lgtm.v1.ModelWorkArea" json:"work_area,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartProjectRequest) Reset() {
@@ -9801,13 +9800,6 @@ func (x *StartProjectRequest) GetWorkArea() v1.ModelWorkArea {
 		return x.WorkArea
 	}
 	return v1.ModelWorkArea(0)
-}
-
-func (x *StartProjectRequest) GetUserModelGrantId() string {
-	if x != nil && x.UserModelGrantId != nil {
-		return *x.UserModelGrantId
-	}
-	return ""
 }
 
 // StartProjectResult names the project and its lead.
@@ -13260,8 +13252,12 @@ type AskOwnerRequest struct {
 	ImportChoice string `protobuf:"bytes,12,opt,name=import_choice,json=importChoice,proto3" json:"import_choice,omitempty"`
 	// The exact option labels of active products. Never an owner answer.
 	ActiveProducts []string `protobuf:"bytes,13,rep,name=active_products,json=activeProducts,proto3" json:"active_products,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// True to ask for a reviewer of the author's vendor for the review task of task_id, after
+	// TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. Only a lead may ask. The owner's acceptance reaches the
+	// lead with the user_model_grant_id of one start.
+	SameVendorReview bool `protobuf:"varint,150,opt,name=same_vendor_review,json=sameVendorReview,proto3" json:"same_vendor_review,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *AskOwnerRequest) Reset() {
@@ -13376,6 +13372,13 @@ func (x *AskOwnerRequest) GetActiveProducts() []string {
 		return x.ActiveProducts
 	}
 	return nil
+}
+
+func (x *AskOwnerRequest) GetSameVendorReview() bool {
+	if x != nil {
+		return x.SameVendorReview
+	}
+	return false
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
@@ -16431,7 +16434,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\tstatement\x18\x01 \x01(\tR\tstatement\x12\x16\n" +
 	"\x06points\x18\x02 \x01(\rR\x06points\x12#\n" +
 	"\rshare_percent\x18\x03 \x01(\rR\fsharePercent\x12\x14\n" +
-	"\x05stuck\x18\x04 \x01(\bR\x05stuck\"\xc2\x04\n" +
+	"\x05stuck\x18\x04 \x01(\bR\x05stuck\"\x91\x04\n" +
 	"\x13StartProjectRequest\x12\x12\n" +
 	"\x04goal\x18\x01 \x01(\tR\x04goal\x12\x1c\n" +
 	"\aharness\x18\x02 \x01(\tB\x02\x18\x01R\aharness\x12\"\n" +
@@ -16444,16 +16447,14 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\fmerge_target\x18\a \x01(\tH\x03R\vmergeTarget\x88\x01\x01\x12%\n" +
 	"\fplan_goal_id\x18\b \x01(\tH\x04R\n" +
 	"planGoalId\x88\x01\x01\x123\n" +
-	"\twork_area\x18\t \x01(\x0e2\x16.lgtm.v1.ModelWorkAreaR\bworkArea\x122\n" +
-	"\x13user_model_grant_id\x18\n" +
-	" \x01(\tH\x05R\x10userModelGrantId\x88\x01\x01B\v\n" +
+	"\twork_area\x18\t \x01(\x0e2\x16.lgtm.v1.ModelWorkAreaR\bworkAreaB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
 	"\x11_permission_levelB\x0f\n" +
 	"\r_merge_targetB\x0f\n" +
-	"\r_plan_goal_idB\x16\n" +
-	"\x14_user_model_grant_id\"\xf5\x01\n" +
+	"\r_plan_goal_idJ\x04\b\n" +
+	"\x10\vR\x13user_model_grant_id\"\xf5\x01\n" +
 	"\x12StartProjectResult\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -16715,7 +16716,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12ReadTestRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"'\n" +
 	"\x11ReadTestRunResult\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\x8c\x04\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xbb\x04\n" +
 	"\x0fAskOwnerRequest\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x126\n" +
@@ -16731,7 +16732,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x05grant\x18\n" +
 	" \x01(\x0e2\x1b.lgtm.link.v1.LeadGrantKindR\x05grant\x12#\n" +
 	"\rimport_choice\x18\f \x01(\tR\fimportChoice\x12'\n" +
-	"\x0factive_products\x18\r \x03(\tR\x0eactiveProductsB\x11\n" +
+	"\x0factive_products\x18\r \x03(\tR\x0eactiveProducts\x12-\n" +
+	"\x12same_vendor_review\x18\x96\x01 \x01(\bR\x10sameVendorReviewB\x11\n" +
 	"\x0f_recommendationB\f\n" +
 	"\n" +
 	"_rationaleB\n" +

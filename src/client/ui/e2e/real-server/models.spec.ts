@@ -5,7 +5,7 @@ import { agentStart } from './agent-files';
 type Selection = { modelId: string; effortId: string };
 type Resolution = { id: string; projectId: string; assignmentId: string; selection: Selection;
   winningSource?: { scope?: { projectId?: string; repositoryId?: string; serviceId?: string } };
-  scopeFallbacks?: { attentionItemId: string }[]; userModelGrantId?: string };
+  scopeFallbacks?: { attentionItemId: string }[] };
 type State = { repository: string; folder: string; machine: string; openItems: number; resolutions: Resolution[];
   settings: { modelDefaults: { acknowledgedListVersion: string; initialSignInSnapshotId?: string } }[];
   agents: { requested: Resolution; observations?: unknown[]; modelDiscrepancy?: boolean }[];
@@ -254,17 +254,16 @@ for (const width of [1440, 390]) {
   });
 }
 
-test('a repository lead can choose an exact model only with the owner’s recorded grant', async ({ page }) => {
+test('a repository lead cannot choose the model of a project that it starts', async ({ page }) => {
   await signIn(page);
   const context = await state(page);
-  const goal = 'A project authorized by the owner’s model grant.';
+  const goal = 'A project on a named model.';
   const summary = 'The repository has a test suite and a sample screen.';
   await plan(page.request, { turns: [[
     { call: { tool: 'set_read_up', result: 'import-summary', arguments: { text: summary } } },
     text('The repository lead is ready.'),
   ],
     [{ call: { tool: 'start_project', result: 'ungranted-project', arguments: { goal, harness: 'claude', model_id: 'claude-sonnet-5-5', effort_id: 'medium', work_area: 'backend' } } }],
-    [{ call: { tool: 'start_project', result: 'granted-project', arguments_file: 'granted-project-arguments' } }],
   ] });
   const repositoryProject = await rpc(page, 'ProjectService', 'CreateProject', {
     runnerId: context.machine, repositoryId: context.repository, goal: 'Coordinate the repository.',
@@ -280,7 +279,7 @@ test('a repository lead can choose an exact model only with the owner’s record
   await expect.poll(async () => (await scan()).agentState).toBe('idle');
   await page.goto('/#/r/' + context.repository + '/center');
   await expect(page.getByLabel('Repository summary', exact)).toHaveCount(0);
-  const note = await rpc(page, 'AgentService', 'SendMessage', { agentId: lead, text: 'Use Sonnet at medium effort for the next backend project.' });
+  await rpc(page, 'AgentService', 'SendMessage', { agentId: lead, text: 'Use Sonnet at medium effort for the next backend project.' });
   let refused: { result?: { isError?: boolean } } | undefined;
   await expect.poll(async () => {
     const response = await page.request.get('/.harness/record?name=ungranted-project');
@@ -288,27 +287,6 @@ test('a repository lead can choose an exact model only with the owner’s record
     return !!refused;
   }).toBe(true);
   expect(refused!.result?.isError, JSON.stringify(refused)).toBe(true);
-  const before = (await state(page)).resolutions.length;
-  const intent = await rpc(page, 'AgentService', 'CreateModelProjectIntent', { repositoryId: context.repository, goal, workArea: 'MODEL_WORK_AREA_BACKEND' });
-  const granted = await rpc(page, 'AgentService', 'GrantModelOverride', {
-    scope: { policyScope: { repositoryId: context.repository }, repositoryId: context.repository, projectStartId: intent.intentId, creationIntentId: intent.intentId },
-    selection: { harness: 'claude', modelId: 'claude-sonnet-5-5', canonicalModel: 'claude-sonnet-5-5', effort: 'MODEL_EFFORT_MEDIUM', effortId: 'medium', launchTier: 'MODEL_LAUNCH_TIER_STANDARD' },
-    authoritySurface: 'MODEL_GRANT_SURFACE_USER_MESSAGE', threadAgentId: lead, userMessageItem: note.item,
-  });
-  expect(granted.grant.userId).toBeTruthy();
-  expect((await page.request.post('/.harness/arguments?name=granted-project-arguments', { data: {
-    goal, harness: 'claude', model_id: 'claude-sonnet-5-5', effort_id: 'medium', work_area: 'backend', user_model_grant_id: granted.grant.id,
-  } })).status()).toBe(204);
-  await plan(page.request, { turns: [[text('The granted project is running.')]] });
-  await rpc(page, 'AgentService', 'SendMessage', { agentId: lead, text: 'The structured grant is ready.' });
-  await expect.poll(async () => (await state(page)).resolutions.length).toBe(before + 1);
-  const resolution = (await state(page)).resolutions.find((r) => r.userModelGrantId === granted.grant.id)!;
-  expect(resolution.selection.modelId).toBe('claude-sonnet-5-5');
-  await agentStart(page.request, { project: resolution.projectId });
-  await expect.poll(async () => (await state(page)).agents.find((a) => a.requested.id === resolution.id)?.observations?.length ?? 0).toBeGreaterThan(0);
-  await page.goto(`/#/p/${resolution.projectId}/conversation`);
-  await expect(page.getByText('The granted project is running.', exact)).toBeVisible();
-  await rpc(page, 'AgentService', 'StopAgent', { agentId: resolution.assignmentId });
   await rpc(page, 'AgentService', 'StopAgent', { agentId: lead });
 });
 

@@ -277,6 +277,14 @@ export declare type Request = Message<"lgtm.v1.Request"> & {
    * @generated from field: lgtm.v1.LeadGrantKind grant = 22;
    */
   grant: LeadGrantKind;
+
+  /**
+   * True when a lead asks to review the task of task_id with a reviewer of the author's vendor.
+   * "Accept" lets one such reviewer start for that review within an hour.
+   *
+   * @generated from field: bool same_vendor_review = 150;
+   */
+  sameVendorReview: boolean;
 };
 
 /**

@@ -2,6 +2,7 @@ package modelpolicy
 
 import (
 	"context"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 )

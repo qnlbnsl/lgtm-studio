@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { InteractiveSupport, RunMode } from "./harness_settings_pb.js";
-import type { AgentModelSelection, ContextTarget, CreateModelProjectIntentRequestSchema, CreateModelProjectIntentResponseSchema, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
+import type { AgentModelSelection, ContextTarget, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/agents.proto.
@@ -790,13 +790,6 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: lgtm.v1.PhaseSteps phase_steps = 16;
    */
   phaseSteps?: PhaseSteps | undefined;
-
-  /**
-   * The structured user authority recorded on its original conversation item.
-   *
-   * @generated from field: lgtm.v1.ModelOverrideGrant model_override_grant = 17;
-   */
-  modelOverrideGrant?: ModelOverrideGrant | undefined;
 
   /**
    * The immutable selection that this thread item explains.
@@ -2877,37 +2870,6 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  * @generated from service lgtm.v1.AgentService
  */
 export declare const AgentService: GenService<{
-  /**
-   * Saves one user-authorized creation intent before a grant for a new project.
-   * Requires Lgtm-Request-Key and repository model-policy write authority.
-   *
-   * @generated from rpc lgtm.v1.AgentService.CreateModelProjectIntent
-   */
-  createModelProjectIntent: {
-    methodKind: "unary";
-    input: typeof CreateModelProjectIntentRequestSchema;
-    output: typeof CreateModelProjectIntentResponseSchema;
-  },
-  /**
-   * GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-   *
-   * @generated from rpc lgtm.v1.AgentService.GrantModelOverride
-   */
-  grantModelOverride: {
-    methodKind: "unary";
-    input: typeof GrantModelOverrideRequestSchema;
-    output: typeof GrantModelOverrideResponseSchema;
-  },
-  /**
-   * RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-   *
-   * @generated from rpc lgtm.v1.AgentService.RevokeModelOverride
-   */
-  revokeModelOverride: {
-    methodKind: "unary";
-    input: typeof RevokeModelOverrideRequestSchema;
-    output: typeof RevokeModelOverrideResponseSchema;
-  },
   /**
    * WatchAgents sends every agent, then each change. An agent is retained after its machine is
    * removed.

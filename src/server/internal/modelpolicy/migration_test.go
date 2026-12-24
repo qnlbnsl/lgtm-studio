@@ -1,9 +1,10 @@
 package modelpolicy
 
 import (
-	"connectrpc.com/connect"
 	"context"
 	"testing"
+
+	"connectrpc.com/connect"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"

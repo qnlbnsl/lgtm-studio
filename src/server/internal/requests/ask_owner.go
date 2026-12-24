@@ -13,6 +13,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -97,6 +98,9 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 	if _, known := linkv1.LeadGrantKind_name[int32(req.GetGrant())]; !known {
 		return askInvalid("The grant is not known.")
 	}
+	if req.GetSameVendorReview() && (req.GetGrant() != 0 || req.ImportChoice != "" || req.TaskId == nil) {
+		return askInvalid("A same_vendor_review names the review task in task_id and no other grant.")
+	}
 	return nil
 }
 
@@ -159,6 +163,16 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 		}
 		sprintID = &sprint
 	}
+	if req.GetSameVendorReview() {
+		if role != "lead" && role != "team_lead" {
+			return nil, askInvalid("Only a lead asks for a reviewer of the author's vendor.")
+		}
+		if _, _, err := modelpolicy.ReviewSubject(ctx, tx, projectID, req.GetTaskId()); errors.Is(err, modelpolicy.ErrAssignment) {
+			return nil, askInvalid("The task is not a review that can start.")
+		} else if err != nil {
+			return nil, err
+		}
+	}
 	var statement *int32
 	if req.Statement != nil {
 		var held bool
@@ -219,10 +233,10 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO requests (id, agent_id, project_id, machine_id, start_id, run_id, turn, number, thread_item,
-    asked_at, kind, body, action, by_tool, recommendation, rationale, reference_links, task_id, sprint_id, statement, lead_grant)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, transaction_timestamp(), $9, $10, 0, true, $11, $12, $13, $14, $15, $16, $17)`,
+    asked_at, kind, body, action, by_tool, recommendation, rationale, reference_links, task_id, sprint_id, statement, lead_grant, same_vendor_review)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, transaction_timestamp(), $9, $10, 0, true, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		id, agentID, projectID, machineID, *startID, run, turn, item, questionKind, body,
-		req.Recommendation, req.Rationale, references, req.TaskId, sprintID, statement, int16(grant)); err != nil {
+		req.Recommendation, req.Rationale, references, req.TaskId, sprintID, statement, int16(grant), req.GetSameVendorReview()); err != nil {
 		return nil, err
 	}
 	return &linkv1.AskOwnerResult{RequestId: id}, recordRequest(ctx, tx, link.UseFeedRefresh(ctx), id)
@@ -275,7 +289,7 @@ func deref(s *string) string {
 // acceptable reports whether "Accept" answers a request: a question of ask_owner with a
 // recommendation or a grant.
 func (s stored) acceptable() bool {
-	return s.byTool && (s.recommendation != nil || s.grant != 0)
+	return s.byTool && (s.recommendation != nil || s.grant != 0 || s.sameVendorReview)
 }
 
 // answeredByTool closes a question of ask_owner with the owner's answer, records an accepted
@@ -308,5 +322,40 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 			return err
 		}
 	}
-	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, toolAnswerText(request, question, msg))
+	text := toolAnswerText(request, question, msg)
+	if msg.GetAccept() && request.sameVendorReview {
+		if text, err = s.allowSameVendorReview(ctx, tx, request); err != nil {
+			return err
+		}
+	}
+	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, text)
+}
+
+// ReviewGrantFunc lets one reviewer of the author's vendor start for a review task, and returns
+// the identifier that start_worker names.
+type ReviewGrantFunc func(ctx context.Context, tx *store.Tx, projectID, taskID, requestID string) (string, error)
+
+// SetReviewGrants installs the issue of review grants before the server serves.
+func (s *Service) SetReviewGrants(grant ReviewGrantFunc) { s.grantReview = grant }
+
+// allowSameVendorReview gives the lead the grant that the owner accepted, and returns the message
+// that tells it.
+func (s *Service) allowSameVendorReview(ctx context.Context, tx *store.Tx, request stored) (string, error) {
+	if s.grantReview == nil {
+		return "", errInternal
+	}
+	var label string
+	err := tx.QueryRow(ctx, "SELECT s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id WHERE t.id = $1", deref(request.taskID)).Scan(&label)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	grant, err := s.grantReview(ctx, tx, request.projectID, deref(request.taskID), request.id)
+	if errors.Is(err, modelpolicy.ErrAssignment) {
+		return "The owner allowed a reviewer of the author's vendor, but the review no longer waits for one.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return "The owner allowed a reviewer of the author's vendor for task " + label + ". Call start_worker with task_id \"" +
+		deref(request.taskID) + "\" and user_model_grant_id \"" + grant + "\" within an hour. The grant covers one start.", nil
 }
