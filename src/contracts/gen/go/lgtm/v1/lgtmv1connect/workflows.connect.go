@@ -45,6 +45,12 @@ const (
 	// WorkflowServiceSaveDefinitionProcedure is the fully-qualified name of the WorkflowService's
 	// SaveDefinition RPC.
 	WorkflowServiceSaveDefinitionProcedure = "/lgtm.v1.WorkflowService/SaveDefinition"
+	// WorkflowServiceWriteDefinitionFilesProcedure is the fully-qualified name of the WorkflowService's
+	// WriteDefinitionFiles RPC.
+	WorkflowServiceWriteDefinitionFilesProcedure = "/lgtm.v1.WorkflowService/WriteDefinitionFiles"
+	// WorkflowServiceListSuggestedChangesProcedure is the fully-qualified name of the WorkflowService's
+	// ListSuggestedChanges RPC.
+	WorkflowServiceListSuggestedChangesProcedure = "/lgtm.v1.WorkflowService/ListSuggestedChanges"
 	// WorkflowServiceDecideDefinitionProcedure is the fully-qualified name of the WorkflowService's
 	// DecideDefinition RPC.
 	WorkflowServiceDecideDefinitionProcedure = "/lgtm.v1.WorkflowService/DecideDefinition"
@@ -85,8 +91,15 @@ type WorkflowServiceClient interface {
 	CheckDefinition(context.Context, *connect.Request[v1.CheckDefinitionRequest]) (*connect.Response[v1.CheckDefinitionResponse], error)
 	// SaveDefinition saves the next version of a global or repository definition, approved by the
 	// owner who saves it. For a repository it first writes the file in the main checkout, which the
-	// owner commits.
+	// owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
+	// version. For a repository such a save only proposes the version and writes no file.
 	SaveDefinition(context.Context, *connect.Request[v1.SaveDefinitionRequest]) (*connect.Response[v1.SaveDefinitionResponse], error)
+	// WriteDefinitionFiles writes the files of a proposed version of a repository into its main
+	// checkout, where the owner reviews and commits them. The version stays proposed.
+	WriteDefinitionFiles(context.Context, *connect.Request[v1.WriteDefinitionFilesRequest]) (*connect.Response[v1.WriteDefinitionFilesResponse], error)
+	// ListSuggestedChanges lists every suggestion that a version of a profile carried or proposes, with
+	// the runs that received it.
+	ListSuggestedChanges(context.Context, *connect.Request[v1.ListSuggestedChangesRequest]) (*connect.Response[v1.ListSuggestedChangesResponse], error)
 	// DecideDefinition approves or rejects a proposed version, revokes an approved version, or
 	// retires a definition so that later runs do not find it.
 	DecideDefinition(context.Context, *connect.Request[v1.DecideDefinitionRequest]) (*connect.Response[v1.DecideDefinitionResponse], error)
@@ -145,6 +158,18 @@ func NewWorkflowServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+WorkflowServiceSaveDefinitionProcedure,
 			connect.WithSchema(workflowServiceMethods.ByName("SaveDefinition")),
+			connect.WithClientOptions(opts...),
+		),
+		writeDefinitionFiles: connect.NewClient[v1.WriteDefinitionFilesRequest, v1.WriteDefinitionFilesResponse](
+			httpClient,
+			baseURL+WorkflowServiceWriteDefinitionFilesProcedure,
+			connect.WithSchema(workflowServiceMethods.ByName("WriteDefinitionFiles")),
+			connect.WithClientOptions(opts...),
+		),
+		listSuggestedChanges: connect.NewClient[v1.ListSuggestedChangesRequest, v1.ListSuggestedChangesResponse](
+			httpClient,
+			baseURL+WorkflowServiceListSuggestedChangesProcedure,
+			connect.WithSchema(workflowServiceMethods.ByName("ListSuggestedChanges")),
 			connect.WithClientOptions(opts...),
 		),
 		decideDefinition: connect.NewClient[v1.DecideDefinitionRequest, v1.DecideDefinitionResponse](
@@ -210,6 +235,8 @@ type workflowServiceClient struct {
 	getDefinition             *connect.Client[v1.GetDefinitionRequest, v1.GetDefinitionResponse]
 	checkDefinition           *connect.Client[v1.CheckDefinitionRequest, v1.CheckDefinitionResponse]
 	saveDefinition            *connect.Client[v1.SaveDefinitionRequest, v1.SaveDefinitionResponse]
+	writeDefinitionFiles      *connect.Client[v1.WriteDefinitionFilesRequest, v1.WriteDefinitionFilesResponse]
+	listSuggestedChanges      *connect.Client[v1.ListSuggestedChangesRequest, v1.ListSuggestedChangesResponse]
 	decideDefinition          *connect.Client[v1.DecideDefinitionRequest, v1.DecideDefinitionResponse]
 	readRepositoryDefinitions *connect.Client[v1.ReadRepositoryDefinitionsRequest, v1.ReadRepositoryDefinitionsResponse]
 	listAgentActions          *connect.Client[v1.ListAgentActionsRequest, v1.ListAgentActionsResponse]
@@ -239,6 +266,16 @@ func (c *workflowServiceClient) CheckDefinition(ctx context.Context, req *connec
 // SaveDefinition calls lgtm.v1.WorkflowService.SaveDefinition.
 func (c *workflowServiceClient) SaveDefinition(ctx context.Context, req *connect.Request[v1.SaveDefinitionRequest]) (*connect.Response[v1.SaveDefinitionResponse], error) {
 	return c.saveDefinition.CallUnary(ctx, req)
+}
+
+// WriteDefinitionFiles calls lgtm.v1.WorkflowService.WriteDefinitionFiles.
+func (c *workflowServiceClient) WriteDefinitionFiles(ctx context.Context, req *connect.Request[v1.WriteDefinitionFilesRequest]) (*connect.Response[v1.WriteDefinitionFilesResponse], error) {
+	return c.writeDefinitionFiles.CallUnary(ctx, req)
+}
+
+// ListSuggestedChanges calls lgtm.v1.WorkflowService.ListSuggestedChanges.
+func (c *workflowServiceClient) ListSuggestedChanges(ctx context.Context, req *connect.Request[v1.ListSuggestedChangesRequest]) (*connect.Response[v1.ListSuggestedChangesResponse], error) {
+	return c.listSuggestedChanges.CallUnary(ctx, req)
 }
 
 // DecideDefinition calls lgtm.v1.WorkflowService.DecideDefinition.
@@ -297,8 +334,15 @@ type WorkflowServiceHandler interface {
 	CheckDefinition(context.Context, *connect.Request[v1.CheckDefinitionRequest]) (*connect.Response[v1.CheckDefinitionResponse], error)
 	// SaveDefinition saves the next version of a global or repository definition, approved by the
 	// owner who saves it. For a repository it first writes the file in the main checkout, which the
-	// owner commits.
+	// owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
+	// version. For a repository such a save only proposes the version and writes no file.
 	SaveDefinition(context.Context, *connect.Request[v1.SaveDefinitionRequest]) (*connect.Response[v1.SaveDefinitionResponse], error)
+	// WriteDefinitionFiles writes the files of a proposed version of a repository into its main
+	// checkout, where the owner reviews and commits them. The version stays proposed.
+	WriteDefinitionFiles(context.Context, *connect.Request[v1.WriteDefinitionFilesRequest]) (*connect.Response[v1.WriteDefinitionFilesResponse], error)
+	// ListSuggestedChanges lists every suggestion that a version of a profile carried or proposes, with
+	// the runs that received it.
+	ListSuggestedChanges(context.Context, *connect.Request[v1.ListSuggestedChangesRequest]) (*connect.Response[v1.ListSuggestedChangesResponse], error)
 	// DecideDefinition approves or rejects a proposed version, revokes an approved version, or
 	// retires a definition so that later runs do not find it.
 	DecideDefinition(context.Context, *connect.Request[v1.DecideDefinitionRequest]) (*connect.Response[v1.DecideDefinitionResponse], error)
@@ -353,6 +397,18 @@ func NewWorkflowServiceHandler(svc WorkflowServiceHandler, opts ...connect.Handl
 		WorkflowServiceSaveDefinitionProcedure,
 		svc.SaveDefinition,
 		connect.WithSchema(workflowServiceMethods.ByName("SaveDefinition")),
+		connect.WithHandlerOptions(opts...),
+	)
+	workflowServiceWriteDefinitionFilesHandler := connect.NewUnaryHandler(
+		WorkflowServiceWriteDefinitionFilesProcedure,
+		svc.WriteDefinitionFiles,
+		connect.WithSchema(workflowServiceMethods.ByName("WriteDefinitionFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	workflowServiceListSuggestedChangesHandler := connect.NewUnaryHandler(
+		WorkflowServiceListSuggestedChangesProcedure,
+		svc.ListSuggestedChanges,
+		connect.WithSchema(workflowServiceMethods.ByName("ListSuggestedChanges")),
 		connect.WithHandlerOptions(opts...),
 	)
 	workflowServiceDecideDefinitionHandler := connect.NewUnaryHandler(
@@ -419,6 +475,10 @@ func NewWorkflowServiceHandler(svc WorkflowServiceHandler, opts ...connect.Handl
 			workflowServiceCheckDefinitionHandler.ServeHTTP(w, r)
 		case WorkflowServiceSaveDefinitionProcedure:
 			workflowServiceSaveDefinitionHandler.ServeHTTP(w, r)
+		case WorkflowServiceWriteDefinitionFilesProcedure:
+			workflowServiceWriteDefinitionFilesHandler.ServeHTTP(w, r)
+		case WorkflowServiceListSuggestedChangesProcedure:
+			workflowServiceListSuggestedChangesHandler.ServeHTTP(w, r)
 		case WorkflowServiceDecideDefinitionProcedure:
 			workflowServiceDecideDefinitionHandler.ServeHTTP(w, r)
 		case WorkflowServiceReadRepositoryDefinitionsProcedure:
@@ -460,6 +520,14 @@ func (UnimplementedWorkflowServiceHandler) CheckDefinition(context.Context, *con
 
 func (UnimplementedWorkflowServiceHandler) SaveDefinition(context.Context, *connect.Request[v1.SaveDefinitionRequest]) (*connect.Response[v1.SaveDefinitionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkflowService.SaveDefinition is not implemented"))
+}
+
+func (UnimplementedWorkflowServiceHandler) WriteDefinitionFiles(context.Context, *connect.Request[v1.WriteDefinitionFilesRequest]) (*connect.Response[v1.WriteDefinitionFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkflowService.WriteDefinitionFiles is not implemented"))
+}
+
+func (UnimplementedWorkflowServiceHandler) ListSuggestedChanges(context.Context, *connect.Request[v1.ListSuggestedChangesRequest]) (*connect.Response[v1.ListSuggestedChangesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkflowService.ListSuggestedChanges is not implemented"))
 }
 
 func (UnimplementedWorkflowServiceHandler) DecideDefinition(context.Context, *connect.Request[v1.DecideDefinitionRequest]) (*connect.Response[v1.DecideDefinitionResponse], error) {

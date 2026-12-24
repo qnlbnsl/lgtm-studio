@@ -12,7 +12,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 )
 
 //go:embed migrations/*.sql
@@ -71,5 +70,5 @@ WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3`, req.GetAgentId(), re
 	if err != nil {
 		return nil, err
 	}
-	return &linkv1.GetStartInstructionsResponse{Text: text}, changes.Received(ctx, tx, req.GetStartId())
+	return &linkv1.GetStartInstructionsResponse{Text: text}, nil
 }

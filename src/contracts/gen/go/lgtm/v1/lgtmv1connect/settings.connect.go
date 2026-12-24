@@ -71,12 +71,6 @@ const (
 	// SettingsServiceApproveSessionSuggestionProcedure is the fully-qualified name of the
 	// SettingsService's ApproveSessionSuggestion RPC.
 	SettingsServiceApproveSessionSuggestionProcedure = "/lgtm.v1.SettingsService/ApproveSessionSuggestion"
-	// SettingsServiceListInstructionChangesProcedure is the fully-qualified name of the
-	// SettingsService's ListInstructionChanges RPC.
-	SettingsServiceListInstructionChangesProcedure = "/lgtm.v1.SettingsService/ListInstructionChanges"
-	// SettingsServiceSaveInstructionChangeProcedure is the fully-qualified name of the
-	// SettingsService's SaveInstructionChange RPC.
-	SettingsServiceSaveInstructionChangeProcedure = "/lgtm.v1.SettingsService/SaveInstructionChange"
 	// SettingsServiceDismissSessionSuggestionProcedure is the fully-qualified name of the
 	// SettingsService's DismissSessionSuggestion RPC.
 	SettingsServiceDismissSessionSuggestionProcedure = "/lgtm.v1.SettingsService/DismissSessionSuggestion"
@@ -117,15 +111,9 @@ type SettingsServiceClient interface {
 	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
 	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
 	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
-	// ApproveSessionSuggestion approves a suggestion. With apply, the text joins the instructions of
-	// the agents that start later. Without it, the approval only keeps the suggestion for follow-up.
+	// ApproveSessionSuggestion approves a suggestion and only keeps it for follow-up. SaveDefinition of
+	// WorkflowService approves a suggestion with the version of a profile that carries it.
 	ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error)
-	// ListInstructionChanges lists the changes that the owner applied to the instructions of agents,
-	// with their revisions and the agents that received them.
-	ListInstructionChanges(context.Context, *connect.Request[v1.ListInstructionChangesRequest]) (*connect.Response[v1.ListInstructionChangesResponse], error)
-	// SaveInstructionChange saves the next revision of an applied change, or withdraws it. A running
-	// agent keeps the text that it started with.
-	SaveInstructionChange(context.Context, *connect.Request[v1.SaveInstructionChangeRequest]) (*connect.Response[v1.SaveInstructionChangeResponse], error)
 	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
 	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
@@ -219,18 +207,6 @@ func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(settingsServiceMethods.ByName("ApproveSessionSuggestion")),
 			connect.WithClientOptions(opts...),
 		),
-		listInstructionChanges: connect.NewClient[v1.ListInstructionChangesRequest, v1.ListInstructionChangesResponse](
-			httpClient,
-			baseURL+SettingsServiceListInstructionChangesProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("ListInstructionChanges")),
-			connect.WithClientOptions(opts...),
-		),
-		saveInstructionChange: connect.NewClient[v1.SaveInstructionChangeRequest, v1.SaveInstructionChangeResponse](
-			httpClient,
-			baseURL+SettingsServiceSaveInstructionChangeProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("SaveInstructionChange")),
-			connect.WithClientOptions(opts...),
-		),
 		dismissSessionSuggestion: connect.NewClient[v1.DismissSessionSuggestionRequest, v1.DismissSessionSuggestionResponse](
 			httpClient,
 			baseURL+SettingsServiceDismissSessionSuggestionProcedure,
@@ -272,8 +248,6 @@ type settingsServiceClient struct {
 	deleteSessionReport      *connect.Client[v1.DeleteSessionReportRequest, v1.DeleteSessionReportResponse]
 	reviewSessionReports     *connect.Client[v1.ReviewSessionReportsRequest, v1.ReviewSessionReportsResponse]
 	approveSessionSuggestion *connect.Client[v1.ApproveSessionSuggestionRequest, v1.ApproveSessionSuggestionResponse]
-	listInstructionChanges   *connect.Client[v1.ListInstructionChangesRequest, v1.ListInstructionChangesResponse]
-	saveInstructionChange    *connect.Client[v1.SaveInstructionChangeRequest, v1.SaveInstructionChangeResponse]
 	dismissSessionSuggestion *connect.Client[v1.DismissSessionSuggestionRequest, v1.DismissSessionSuggestionResponse]
 	getServerStatus          *connect.Client[v1.GetServerStatusRequest, v1.GetServerStatusResponse]
 	checkForUpdate           *connect.Client[v1.CheckForUpdateRequest, v1.CheckForUpdateResponse]
@@ -340,16 +314,6 @@ func (c *settingsServiceClient) ApproveSessionSuggestion(ctx context.Context, re
 	return c.approveSessionSuggestion.CallUnary(ctx, req)
 }
 
-// ListInstructionChanges calls lgtm.v1.SettingsService.ListInstructionChanges.
-func (c *settingsServiceClient) ListInstructionChanges(ctx context.Context, req *connect.Request[v1.ListInstructionChangesRequest]) (*connect.Response[v1.ListInstructionChangesResponse], error) {
-	return c.listInstructionChanges.CallUnary(ctx, req)
-}
-
-// SaveInstructionChange calls lgtm.v1.SettingsService.SaveInstructionChange.
-func (c *settingsServiceClient) SaveInstructionChange(ctx context.Context, req *connect.Request[v1.SaveInstructionChangeRequest]) (*connect.Response[v1.SaveInstructionChangeResponse], error) {
-	return c.saveInstructionChange.CallUnary(ctx, req)
-}
-
 // DismissSessionSuggestion calls lgtm.v1.SettingsService.DismissSessionSuggestion.
 func (c *settingsServiceClient) DismissSessionSuggestion(ctx context.Context, req *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error) {
 	return c.dismissSessionSuggestion.CallUnary(ctx, req)
@@ -396,15 +360,9 @@ type SettingsServiceHandler interface {
 	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
 	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
 	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
-	// ApproveSessionSuggestion approves a suggestion. With apply, the text joins the instructions of
-	// the agents that start later. Without it, the approval only keeps the suggestion for follow-up.
+	// ApproveSessionSuggestion approves a suggestion and only keeps it for follow-up. SaveDefinition of
+	// WorkflowService approves a suggestion with the version of a profile that carries it.
 	ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error)
-	// ListInstructionChanges lists the changes that the owner applied to the instructions of agents,
-	// with their revisions and the agents that received them.
-	ListInstructionChanges(context.Context, *connect.Request[v1.ListInstructionChangesRequest]) (*connect.Response[v1.ListInstructionChangesResponse], error)
-	// SaveInstructionChange saves the next revision of an applied change, or withdraws it. A running
-	// agent keeps the text that it started with.
-	SaveInstructionChange(context.Context, *connect.Request[v1.SaveInstructionChangeRequest]) (*connect.Response[v1.SaveInstructionChangeResponse], error)
 	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
 	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
@@ -494,18 +452,6 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(settingsServiceMethods.ByName("ApproveSessionSuggestion")),
 		connect.WithHandlerOptions(opts...),
 	)
-	settingsServiceListInstructionChangesHandler := connect.NewUnaryHandler(
-		SettingsServiceListInstructionChangesProcedure,
-		svc.ListInstructionChanges,
-		connect.WithSchema(settingsServiceMethods.ByName("ListInstructionChanges")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceSaveInstructionChangeHandler := connect.NewUnaryHandler(
-		SettingsServiceSaveInstructionChangeProcedure,
-		svc.SaveInstructionChange,
-		connect.WithSchema(settingsServiceMethods.ByName("SaveInstructionChange")),
-		connect.WithHandlerOptions(opts...),
-	)
 	settingsServiceDismissSessionSuggestionHandler := connect.NewUnaryHandler(
 		SettingsServiceDismissSessionSuggestionProcedure,
 		svc.DismissSessionSuggestion,
@@ -556,10 +502,6 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 			settingsServiceReviewSessionReportsHandler.ServeHTTP(w, r)
 		case SettingsServiceApproveSessionSuggestionProcedure:
 			settingsServiceApproveSessionSuggestionHandler.ServeHTTP(w, r)
-		case SettingsServiceListInstructionChangesProcedure:
-			settingsServiceListInstructionChangesHandler.ServeHTTP(w, r)
-		case SettingsServiceSaveInstructionChangeProcedure:
-			settingsServiceSaveInstructionChangeHandler.ServeHTTP(w, r)
 		case SettingsServiceDismissSessionSuggestionProcedure:
 			settingsServiceDismissSessionSuggestionHandler.ServeHTTP(w, r)
 		case SettingsServiceGetServerStatusProcedure:
@@ -623,14 +565,6 @@ func (UnimplementedSettingsServiceHandler) ReviewSessionReports(context.Context,
 
 func (UnimplementedSettingsServiceHandler) ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.ApproveSessionSuggestion is not implemented"))
-}
-
-func (UnimplementedSettingsServiceHandler) ListInstructionChanges(context.Context, *connect.Request[v1.ListInstructionChangesRequest]) (*connect.Response[v1.ListInstructionChangesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.ListInstructionChanges is not implemented"))
-}
-
-func (UnimplementedSettingsServiceHandler) SaveInstructionChange(context.Context, *connect.Request[v1.SaveInstructionChangeRequest]) (*connect.Response[v1.SaveInstructionChangeResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.SaveInstructionChange is not implemented"))
 }
 
 func (UnimplementedSettingsServiceHandler) DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error) {

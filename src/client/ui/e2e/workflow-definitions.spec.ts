@@ -1,7 +1,7 @@
 // Agent profiles, the versions of definitions and the owner's decisions about them, and the run of a project.
 import { create } from '@bufbuild/protobuf';
 import { WorkflowSchema, type Workflow } from '@lgtm/api/work';
-import { AgentProfileSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowStepState, type AgentProfile } from '@lgtm/api/workflows';
+import { AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowStepState, type AgentProfile } from '@lgtm/api/workflows';
 import { expect } from '@playwright/test';
 import { repository, workflowTest as test } from './support/workflow-server';
 
@@ -47,6 +47,41 @@ test('A changed file of a repository waits for the owner, who sees the change be
   expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ ref: { ...ref, repositoryId: repository.id }, version: 2, decision: DefinitionDecision.APPROVE });
   await expect(page.locator('.wfb-proposal')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Purpose', ...exact })).toBeVisible();
+});
+
+test('A proposed change of a repository shows its files and is approved only from a commit', async ({ page, site }) => {
+  const ref = { kind: DefinitionKind.AGENT, scope: DefinitionScope.REPOSITORY, repositoryId: repository.id, id: 'writer' };
+  const cause = create(DefinitionCauseSchema, { cause: { case: 'suggestion', value: { id: 'lesson', text: 'Name the file first.' } } });
+  site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') },
+    { version: 2, savedAt: Date.now(), profile: profile('Write one page.\n\nName the file first.'), state: DefinitionState.PROPOSED, cause, before: profile('Write one page.') }]);
+  await page.goto(`${site.origin}/#/workflows/agent/repo:${repository.id}/writer?version=2`);
+  const proposal = page.locator('.wfb-proposal');
+  await expect(proposal).toContainText('Not in a commit');
+  await expect(proposal).toContainText('Suggestion: Name the file first.');
+  await expect(proposal).toContainText('.lgtm/agents/writer/prompt.md');
+  await expect(proposal.locator('.af-line.add')).toHaveText(['+ ', '+ Name the file first.']);
+  const approve = proposal.getByRole('button', { name: 'Approve version 2', ...exact });
+  await expect(approve).toBeDisabled();
+  await proposal.getByRole('button', { name: 'Write files', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('writeDefinitionFiles')).toMatchObject([{ body: { ref, version: 2 } }]);
+  await proposal.getByRole('button', { name: 'Read files', ...exact }).click();
+  await expect(proposal).toContainText('fedcba987');
+  await approve.click();
+  await expect(proposal).toHaveCount(0);
+  expect(site.server.callsOf('decideDefinition')[0]!.body).toMatchObject({ ref, version: 2, decision: DefinitionDecision.APPROVE });
+});
+
+test('A return to an earlier version shows its difference and is saved as a new version', async ({ page, site }) => {
+  site.server.state.overrides.set('1//writer', [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.') }, { version: 2, savedAt: Date.now(), profile: profile('Write ten pages.') }]);
+  await page.goto(`${site.origin}/#/workflows/agent/global/writer`);
+  await page.getByRole('row').filter({ hasText: 'Version 1' }).getByRole('button', { name: 'Open in editor', ...exact }).click();
+  const changes = page.getByRole('region', { name: 'Changes', ...exact });
+  await expect(changes).toContainText('Based on Every project · Version 2');
+  await expect(changes.locator('.af-line.add')).toHaveText('+ Write one page.');
+  await page.getByRole('button', { name: 'Save as version 3', ...exact }).click();
+  await expect(page.locator('.wfb-state')).toHaveText('Saved as version 3');
+  expect(site.server.callsOf('saveDefinition')[0]!.body).toMatchObject({ baseVersion: 2, cause: { case: 'revertsTo', value: 1 } });
+  await expect(page.getByRole('row').filter({ hasText: 'Version 3' })).toContainText('Returns to version 1');
 });
 
 test('A revocation says how many agents stop before the owner confirms it', async ({ page, site }) => {

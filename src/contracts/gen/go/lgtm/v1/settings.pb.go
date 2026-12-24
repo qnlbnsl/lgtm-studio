@@ -2754,10 +2754,7 @@ type ApproveSessionSuggestionRequest struct {
 	// The group head.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Refuse a proposal rewritten since it was displayed.
-	Suggestion string `protobuf:"bytes,2,opt,name=suggestion,proto3" json:"suggestion,omitempty"`
-	// The change that the approval makes to the instructions of later agents. Absent approves the
-	// suggestion without a change.
-	Apply         *InstructionText `protobuf:"bytes,140,opt,name=apply,proto3" json:"apply,omitempty"`
+	Suggestion    string `protobuf:"bytes,2,opt,name=suggestion,proto3" json:"suggestion,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2806,436 +2803,6 @@ func (x *ApproveSessionSuggestionRequest) GetSuggestion() string {
 	return ""
 }
 
-func (x *ApproveSessionSuggestionRequest) GetApply() *InstructionText {
-	if x != nil {
-		return x.Apply
-	}
-	return nil
-}
-
-// InstructionText is a text that the owner adds to the instructions of agents, and who gets it.
-type InstructionText struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The text, from 1 to 2,000 bytes.
-	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// The repository whose agents get the text. Empty for the agents of every repository.
-	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	// The identifier of the agent profile that gets the text, such as "builder". Empty for every
-	// profile.
-	Profile       string `protobuf:"bytes,3,opt,name=profile,proto3" json:"profile,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *InstructionText) Reset() {
-	*x = InstructionText{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[36]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *InstructionText) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*InstructionText) ProtoMessage() {}
-
-func (x *InstructionText) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[36]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use InstructionText.ProtoReflect.Descriptor instead.
-func (*InstructionText) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{36}
-}
-
-func (x *InstructionText) GetText() string {
-	if x != nil {
-		return x.Text
-	}
-	return ""
-}
-
-func (x *InstructionText) GetRepositoryId() string {
-	if x != nil {
-		return x.RepositoryId
-	}
-	return ""
-}
-
-func (x *InstructionText) GetProfile() string {
-	if x != nil {
-		return x.Profile
-	}
-	return ""
-}
-
-// InstructionChange is one applied change with its history.
-type InstructionChange struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The identifier of the change.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The suggestion that the owner approved, as the review worded it.
-	Suggestion string `protobuf:"bytes,2,opt,name=suggestion,proto3" json:"suggestion,omitempty"`
-	// The revisions, newest first, at most 50. The first is in force.
-	Revisions     []*InstructionRevision `protobuf:"bytes,3,rep,name=revisions,proto3" json:"revisions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *InstructionChange) Reset() {
-	*x = InstructionChange{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[37]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *InstructionChange) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*InstructionChange) ProtoMessage() {}
-
-func (x *InstructionChange) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[37]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use InstructionChange.ProtoReflect.Descriptor instead.
-func (*InstructionChange) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{37}
-}
-
-func (x *InstructionChange) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *InstructionChange) GetSuggestion() string {
-	if x != nil {
-		return x.Suggestion
-	}
-	return ""
-}
-
-func (x *InstructionChange) GetRevisions() []*InstructionRevision {
-	if x != nil {
-		return x.Revisions
-	}
-	return nil
-}
-
-// InstructionRevision is one kept revision of a change.
-type InstructionRevision struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The number of the revision, from 1.
-	Number uint32 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
-	// The text and its scope. Absent for a revision that withdraws the change.
-	Content *InstructionText `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
-	// When the owner saved the revision.
-	SavedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
-	// How many starts of agents received the revision.
-	Received uint32 `protobuf:"varint,4,opt,name=received,proto3" json:"received,omitempty"`
-	// The agent that received the revision last. Empty until one has.
-	LastAgentId string `protobuf:"bytes,5,opt,name=last_agent_id,json=lastAgentId,proto3" json:"last_agent_id,omitempty"`
-	// When that agent received it.
-	LastReceivedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_received_at,json=lastReceivedAt,proto3" json:"last_received_at,omitempty"`
-	// How many starts went without the revision, because their instructions had no room for it.
-	LeftOut       uint32 `protobuf:"varint,7,opt,name=left_out,json=leftOut,proto3" json:"left_out,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *InstructionRevision) Reset() {
-	*x = InstructionRevision{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[38]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *InstructionRevision) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*InstructionRevision) ProtoMessage() {}
-
-func (x *InstructionRevision) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[38]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use InstructionRevision.ProtoReflect.Descriptor instead.
-func (*InstructionRevision) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{38}
-}
-
-func (x *InstructionRevision) GetNumber() uint32 {
-	if x != nil {
-		return x.Number
-	}
-	return 0
-}
-
-func (x *InstructionRevision) GetContent() *InstructionText {
-	if x != nil {
-		return x.Content
-	}
-	return nil
-}
-
-func (x *InstructionRevision) GetSavedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.SavedAt
-	}
-	return nil
-}
-
-func (x *InstructionRevision) GetReceived() uint32 {
-	if x != nil {
-		return x.Received
-	}
-	return 0
-}
-
-func (x *InstructionRevision) GetLastAgentId() string {
-	if x != nil {
-		return x.LastAgentId
-	}
-	return ""
-}
-
-func (x *InstructionRevision) GetLastReceivedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.LastReceivedAt
-	}
-	return nil
-}
-
-func (x *InstructionRevision) GetLeftOut() uint32 {
-	if x != nil {
-		return x.LeftOut
-	}
-	return 0
-}
-
-// ListInstructionChangesRequest names the scope of the list.
-type ListInstructionChangesRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Show the changes that the agents of this repository get. Empty shows every change.
-	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListInstructionChangesRequest) Reset() {
-	*x = ListInstructionChangesRequest{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[39]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListInstructionChangesRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListInstructionChangesRequest) ProtoMessage() {}
-
-func (x *ListInstructionChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[39]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListInstructionChangesRequest.ProtoReflect.Descriptor instead.
-func (*ListInstructionChangesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{39}
-}
-
-func (x *ListInstructionChangesRequest) GetRepositoryId() string {
-	if x != nil {
-		return x.RepositoryId
-	}
-	return ""
-}
-
-// ListInstructionChangesResponse returns the changes, the newest first.
-type ListInstructionChangesResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// At most 200 changes.
-	Changes       []*InstructionChange `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListInstructionChangesResponse) Reset() {
-	*x = ListInstructionChangesResponse{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[40]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListInstructionChangesResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListInstructionChangesResponse) ProtoMessage() {}
-
-func (x *ListInstructionChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[40]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListInstructionChangesResponse.ProtoReflect.Descriptor instead.
-func (*ListInstructionChangesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{40}
-}
-
-func (x *ListInstructionChangesResponse) GetChanges() []*InstructionChange {
-	if x != nil {
-		return x.Changes
-	}
-	return nil
-}
-
-// SaveInstructionChangeRequest saves the next revision of a change.
-type SaveInstructionChangeRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The identifier of the change.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The number of the revision that the owner saw. Another one refuses the request.
-	Revision uint32 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The new text and scope. A revert sends those of an earlier revision. Absent withdraws the
-	// change.
-	Content       *InstructionText `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SaveInstructionChangeRequest) Reset() {
-	*x = SaveInstructionChangeRequest{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[41]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SaveInstructionChangeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SaveInstructionChangeRequest) ProtoMessage() {}
-
-func (x *SaveInstructionChangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[41]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SaveInstructionChangeRequest.ProtoReflect.Descriptor instead.
-func (*SaveInstructionChangeRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{41}
-}
-
-func (x *SaveInstructionChangeRequest) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *SaveInstructionChangeRequest) GetRevision() uint32 {
-	if x != nil {
-		return x.Revision
-	}
-	return 0
-}
-
-func (x *SaveInstructionChangeRequest) GetContent() *InstructionText {
-	if x != nil {
-		return x.Content
-	}
-	return nil
-}
-
-// SaveInstructionChangeResponse acknowledges the revision.
-type SaveInstructionChangeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SaveInstructionChangeResponse) Reset() {
-	*x = SaveInstructionChangeResponse{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[42]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SaveInstructionChangeResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SaveInstructionChangeResponse) ProtoMessage() {}
-
-func (x *SaveInstructionChangeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[42]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SaveInstructionChangeResponse.ProtoReflect.Descriptor instead.
-func (*SaveInstructionChangeResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{42}
-}
-
 // ApproveSessionSuggestionResponse acknowledges the decision.
 type ApproveSessionSuggestionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3245,7 +2812,7 @@ type ApproveSessionSuggestionResponse struct {
 
 func (x *ApproveSessionSuggestionResponse) Reset() {
 	*x = ApproveSessionSuggestionResponse{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[43]
+	mi := &file_lgtm_v1_settings_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3257,7 +2824,7 @@ func (x *ApproveSessionSuggestionResponse) String() string {
 func (*ApproveSessionSuggestionResponse) ProtoMessage() {}
 
 func (x *ApproveSessionSuggestionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[43]
+	mi := &file_lgtm_v1_settings_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3270,7 +2837,7 @@ func (x *ApproveSessionSuggestionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveSessionSuggestionResponse.ProtoReflect.Descriptor instead.
 func (*ApproveSessionSuggestionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{43}
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{36}
 }
 
 // DismissSessionSuggestionRequest identifies a suggestion.
@@ -3286,7 +2853,7 @@ type DismissSessionSuggestionRequest struct {
 
 func (x *DismissSessionSuggestionRequest) Reset() {
 	*x = DismissSessionSuggestionRequest{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[44]
+	mi := &file_lgtm_v1_settings_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3298,7 +2865,7 @@ func (x *DismissSessionSuggestionRequest) String() string {
 func (*DismissSessionSuggestionRequest) ProtoMessage() {}
 
 func (x *DismissSessionSuggestionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[44]
+	mi := &file_lgtm_v1_settings_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3311,7 +2878,7 @@ func (x *DismissSessionSuggestionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissSessionSuggestionRequest.ProtoReflect.Descriptor instead.
 func (*DismissSessionSuggestionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{44}
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DismissSessionSuggestionRequest) GetId() string {
@@ -3337,7 +2904,7 @@ type DismissSessionSuggestionResponse struct {
 
 func (x *DismissSessionSuggestionResponse) Reset() {
 	*x = DismissSessionSuggestionResponse{}
-	mi := &file_lgtm_v1_settings_proto_msgTypes[45]
+	mi := &file_lgtm_v1_settings_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3349,7 +2916,7 @@ func (x *DismissSessionSuggestionResponse) String() string {
 func (*DismissSessionSuggestionResponse) ProtoMessage() {}
 
 func (x *DismissSessionSuggestionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_settings_proto_msgTypes[45]
+	mi := &file_lgtm_v1_settings_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3362,7 +2929,7 @@ func (x *DismissSessionSuggestionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissSessionSuggestionResponse.ProtoReflect.Descriptor instead.
 func (*DismissSessionSuggestionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{45}
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{38}
 }
 
 var File_lgtm_v1_settings_proto protoreflect.FileDescriptor
@@ -3562,40 +3129,12 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1d\n" +
 	"\x1bDeleteSessionReportResponse\"\x1d\n" +
 	"\x1bReviewSessionReportsRequest\"\x1e\n" +
-	"\x1cReviewSessionReportsResponse\"\x82\x01\n" +
+	"\x1cReviewSessionReportsResponse\"Q\n" +
 	"\x1fApproveSessionSuggestionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
 	"suggestion\x18\x02 \x01(\tR\n" +
-	"suggestion\x12/\n" +
-	"\x05apply\x18\x8c\x01 \x01(\v2\x18.lgtm.v1.InstructionTextR\x05apply\"d\n" +
-	"\x0fInstructionText\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\x12#\n" +
-	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x18\n" +
-	"\aprofile\x18\x03 \x01(\tR\aprofile\"\x7f\n" +
-	"\x11InstructionChange\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
-	"\n" +
-	"suggestion\x18\x02 \x01(\tR\n" +
-	"suggestion\x12:\n" +
-	"\trevisions\x18\x03 \x03(\v2\x1c.lgtm.v1.InstructionRevisionR\trevisions\"\xb9\x02\n" +
-	"\x13InstructionRevision\x12\x16\n" +
-	"\x06number\x18\x01 \x01(\rR\x06number\x122\n" +
-	"\acontent\x18\x02 \x01(\v2\x18.lgtm.v1.InstructionTextR\acontent\x125\n" +
-	"\bsaved_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x12\x1a\n" +
-	"\breceived\x18\x04 \x01(\rR\breceived\x12\"\n" +
-	"\rlast_agent_id\x18\x05 \x01(\tR\vlastAgentId\x12D\n" +
-	"\x10last_received_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\x12\x19\n" +
-	"\bleft_out\x18\a \x01(\rR\aleftOut\"D\n" +
-	"\x1dListInstructionChangesRequest\x12#\n" +
-	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"V\n" +
-	"\x1eListInstructionChangesResponse\x124\n" +
-	"\achanges\x18\x01 \x03(\v2\x1a.lgtm.v1.InstructionChangeR\achanges\"~\n" +
-	"\x1cSaveInstructionChangeRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\rR\brevision\x122\n" +
-	"\acontent\x18\x03 \x01(\v2\x18.lgtm.v1.InstructionTextR\acontent\"\x1f\n" +
-	"\x1dSaveInstructionChangeResponse\"\"\n" +
+	"suggestion\"\"\n" +
 	" ApproveSessionSuggestionResponse\"Q\n" +
 	"\x1fDismissSessionSuggestionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
@@ -3632,7 +3171,7 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x15UNFILED_REASON_FAILED\x10\b\x12\x1c\n" +
 	"\x18UNFILED_REASON_NO_ANSWER\x10\t\x12\"\n" +
 	"\x1eUNFILED_REASON_MACHINE_REMOVED\x10\n" +
-	"2\xea\r\n" +
+	"2\x97\f\n" +
 	"\x0fSettingsService\x12_\n" +
 	"\x12WatchModelDefaults\x12\".lgtm.v1.WatchModelDefaultsRequest\x1a#.lgtm.v1.WatchModelDefaultsResponse0\x01\x12W\n" +
 	"\x10SetModelDefaults\x12 .lgtm.v1.SetModelDefaultsRequest\x1a!.lgtm.v1.SetModelDefaultsResponse\x12e\n" +
@@ -3645,9 +3184,7 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x10AddSessionReport\x12 .lgtm.v1.AddSessionReportRequest\x1a!.lgtm.v1.AddSessionReportResponse\x12`\n" +
 	"\x13DeleteSessionReport\x12#.lgtm.v1.DeleteSessionReportRequest\x1a$.lgtm.v1.DeleteSessionReportResponse\x12c\n" +
 	"\x14ReviewSessionReports\x12$.lgtm.v1.ReviewSessionReportsRequest\x1a%.lgtm.v1.ReviewSessionReportsResponse\x12o\n" +
-	"\x18ApproveSessionSuggestion\x12(.lgtm.v1.ApproveSessionSuggestionRequest\x1a).lgtm.v1.ApproveSessionSuggestionResponse\x12i\n" +
-	"\x16ListInstructionChanges\x12&.lgtm.v1.ListInstructionChangesRequest\x1a'.lgtm.v1.ListInstructionChangesResponse\x12f\n" +
-	"\x15SaveInstructionChange\x12%.lgtm.v1.SaveInstructionChangeRequest\x1a&.lgtm.v1.SaveInstructionChangeResponse\x12o\n" +
+	"\x18ApproveSessionSuggestion\x12(.lgtm.v1.ApproveSessionSuggestionRequest\x1a).lgtm.v1.ApproveSessionSuggestionResponse\x12o\n" +
 	"\x18DismissSessionSuggestion\x12(.lgtm.v1.DismissSessionSuggestionRequest\x1a).lgtm.v1.DismissSessionSuggestionResponse\x12T\n" +
 	"\x0fGetServerStatus\x12\x1f.lgtm.v1.GetServerStatusRequest\x1a .lgtm.v1.GetServerStatusResponse\x12Q\n" +
 	"\x0eCheckForUpdate\x12\x1e.lgtm.v1.CheckForUpdateRequest\x1a\x1f.lgtm.v1.CheckForUpdateResponse\x12N\n" +
@@ -3666,7 +3203,7 @@ func file_lgtm_v1_settings_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_lgtm_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
+var file_lgtm_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_lgtm_v1_settings_proto_goTypes = []any{
 	(SiteApplyState)(0),                      // 0: lgtm.v1.SiteApplyState
 	(VaultState)(0),                          // 1: lgtm.v1.VaultState
@@ -3708,103 +3245,85 @@ var file_lgtm_v1_settings_proto_goTypes = []any{
 	(*ReviewSessionReportsRequest)(nil),      // 37: lgtm.v1.ReviewSessionReportsRequest
 	(*ReviewSessionReportsResponse)(nil),     // 38: lgtm.v1.ReviewSessionReportsResponse
 	(*ApproveSessionSuggestionRequest)(nil),  // 39: lgtm.v1.ApproveSessionSuggestionRequest
-	(*InstructionText)(nil),                  // 40: lgtm.v1.InstructionText
-	(*InstructionChange)(nil),                // 41: lgtm.v1.InstructionChange
-	(*InstructionRevision)(nil),              // 42: lgtm.v1.InstructionRevision
-	(*ListInstructionChangesRequest)(nil),    // 43: lgtm.v1.ListInstructionChangesRequest
-	(*ListInstructionChangesResponse)(nil),   // 44: lgtm.v1.ListInstructionChangesResponse
-	(*SaveInstructionChangeRequest)(nil),     // 45: lgtm.v1.SaveInstructionChangeRequest
-	(*SaveInstructionChangeResponse)(nil),    // 46: lgtm.v1.SaveInstructionChangeResponse
-	(*ApproveSessionSuggestionResponse)(nil), // 47: lgtm.v1.ApproveSessionSuggestionResponse
-	(*DismissSessionSuggestionRequest)(nil),  // 48: lgtm.v1.DismissSessionSuggestionRequest
-	(*DismissSessionSuggestionResponse)(nil), // 49: lgtm.v1.DismissSessionSuggestionResponse
-	(GithubAs)(0),                            // 50: lgtm.v1.GithubAs
-	(GithubMode)(0),                          // 51: lgtm.v1.GithubMode
-	(*ModelDefaults)(nil),                    // 52: lgtm.v1.ModelDefaults
-	(*FeedPosition)(nil),                     // 53: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),            // 54: google.protobuf.Timestamp
-	(*WatchModelDefaultsRequest)(nil),        // 55: lgtm.v1.WatchModelDefaultsRequest
-	(*SetModelDefaultsRequest)(nil),          // 56: lgtm.v1.SetModelDefaultsRequest
-	(*WatchModelDefaultsResponse)(nil),       // 57: lgtm.v1.WatchModelDefaultsResponse
-	(*SetModelDefaultsResponse)(nil),         // 58: lgtm.v1.SetModelDefaultsResponse
+	(*ApproveSessionSuggestionResponse)(nil), // 40: lgtm.v1.ApproveSessionSuggestionResponse
+	(*DismissSessionSuggestionRequest)(nil),  // 41: lgtm.v1.DismissSessionSuggestionRequest
+	(*DismissSessionSuggestionResponse)(nil), // 42: lgtm.v1.DismissSessionSuggestionResponse
+	(GithubAs)(0),                            // 43: lgtm.v1.GithubAs
+	(GithubMode)(0),                          // 44: lgtm.v1.GithubMode
+	(*ModelDefaults)(nil),                    // 45: lgtm.v1.ModelDefaults
+	(*FeedPosition)(nil),                     // 46: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),            // 47: google.protobuf.Timestamp
+	(*WatchModelDefaultsRequest)(nil),        // 48: lgtm.v1.WatchModelDefaultsRequest
+	(*SetModelDefaultsRequest)(nil),          // 49: lgtm.v1.SetModelDefaultsRequest
+	(*WatchModelDefaultsResponse)(nil),       // 50: lgtm.v1.WatchModelDefaultsResponse
+	(*SetModelDefaultsResponse)(nil),         // 51: lgtm.v1.SetModelDefaultsResponse
 }
 var file_lgtm_v1_settings_proto_depIdxs = []int32{
-	50, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
+	43, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
 	5,  // 1: lgtm.v1.ServiceSettings.git_messages:type_name -> lgtm.v1.GitMessagesModel
 	6,  // 2: lgtm.v1.ServiceSettings.stall:type_name -> lgtm.v1.StallWatch
-	51, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
-	52, // 4: lgtm.v1.ServiceSettings.model_defaults:type_name -> lgtm.v1.ModelDefaults
+	44, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
+	45, // 4: lgtm.v1.ServiceSettings.model_defaults:type_name -> lgtm.v1.ModelDefaults
 	20, // 5: lgtm.v1.ServiceSettings.setup_checklist:type_name -> lgtm.v1.SetupChecklist
 	4,  // 6: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
 	0,  // 7: lgtm.v1.ServiceSettingsView.site_apply_state:type_name -> lgtm.v1.SiteApplyState
 	10, // 8: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
 	7,  // 9: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
-	53, // 10: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	46, // 10: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
 	7,  // 11: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
 	4,  // 12: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
 	4,  // 13: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
-	54, // 14: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	47, // 14: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
 	1,  // 15: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
 	2,  // 16: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
 	19, // 17: lgtm.v1.SetupChecklist.repositories:type_name -> lgtm.v1.PortableRepository
 	20, // 18: lgtm.v1.PortableSetup.checklist:type_name -> lgtm.v1.SetupChecklist
 	21, // 19: lgtm.v1.GetPortableSetupResponse.setup:type_name -> lgtm.v1.PortableSetup
 	21, // 20: lgtm.v1.RestorePortableSetupRequest.setup:type_name -> lgtm.v1.PortableSetup
-	54, // 21: lgtm.v1.SessionReport.created_at:type_name -> google.protobuf.Timestamp
-	54, // 22: lgtm.v1.ListSessionReportsResponse.last_review_at:type_name -> google.protobuf.Timestamp
+	47, // 21: lgtm.v1.SessionReport.created_at:type_name -> google.protobuf.Timestamp
+	47, // 22: lgtm.v1.ListSessionReportsResponse.last_review_at:type_name -> google.protobuf.Timestamp
 	26, // 23: lgtm.v1.ListSessionReportsResponse.reports:type_name -> lgtm.v1.SessionReport
 	27, // 24: lgtm.v1.ListSessionReportsResponse.suggestions:type_name -> lgtm.v1.SessionSuggestion
 	30, // 25: lgtm.v1.ListSessionReportsResponse.unfiled:type_name -> lgtm.v1.UnfiledSessionReport
 	3,  // 26: lgtm.v1.UnfiledSessionReport.reason:type_name -> lgtm.v1.UnfiledReason
-	54, // 27: lgtm.v1.UnfiledSessionReport.recorded_at:type_name -> google.protobuf.Timestamp
-	40, // 28: lgtm.v1.ApproveSessionSuggestionRequest.apply:type_name -> lgtm.v1.InstructionText
-	42, // 29: lgtm.v1.InstructionChange.revisions:type_name -> lgtm.v1.InstructionRevision
-	40, // 30: lgtm.v1.InstructionRevision.content:type_name -> lgtm.v1.InstructionText
-	54, // 31: lgtm.v1.InstructionRevision.saved_at:type_name -> google.protobuf.Timestamp
-	54, // 32: lgtm.v1.InstructionRevision.last_received_at:type_name -> google.protobuf.Timestamp
-	41, // 33: lgtm.v1.ListInstructionChangesResponse.changes:type_name -> lgtm.v1.InstructionChange
-	40, // 34: lgtm.v1.SaveInstructionChangeRequest.content:type_name -> lgtm.v1.InstructionText
-	55, // 35: lgtm.v1.SettingsService.WatchModelDefaults:input_type -> lgtm.v1.WatchModelDefaultsRequest
-	56, // 36: lgtm.v1.SettingsService.SetModelDefaults:input_type -> lgtm.v1.SetModelDefaultsRequest
-	8,  // 37: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
-	11, // 38: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
-	22, // 39: lgtm.v1.SettingsService.GetPortableSetup:input_type -> lgtm.v1.GetPortableSetupRequest
-	24, // 40: lgtm.v1.SettingsService.RestorePortableSetup:input_type -> lgtm.v1.RestorePortableSetupRequest
-	28, // 41: lgtm.v1.SettingsService.ListSessionReports:input_type -> lgtm.v1.ListSessionReportsRequest
-	31, // 42: lgtm.v1.SettingsService.ConfigureSessionReports:input_type -> lgtm.v1.ConfigureSessionReportsRequest
-	33, // 43: lgtm.v1.SettingsService.AddSessionReport:input_type -> lgtm.v1.AddSessionReportRequest
-	35, // 44: lgtm.v1.SettingsService.DeleteSessionReport:input_type -> lgtm.v1.DeleteSessionReportRequest
-	37, // 45: lgtm.v1.SettingsService.ReviewSessionReports:input_type -> lgtm.v1.ReviewSessionReportsRequest
-	39, // 46: lgtm.v1.SettingsService.ApproveSessionSuggestion:input_type -> lgtm.v1.ApproveSessionSuggestionRequest
-	43, // 47: lgtm.v1.SettingsService.ListInstructionChanges:input_type -> lgtm.v1.ListInstructionChangesRequest
-	45, // 48: lgtm.v1.SettingsService.SaveInstructionChange:input_type -> lgtm.v1.SaveInstructionChangeRequest
-	48, // 49: lgtm.v1.SettingsService.DismissSessionSuggestion:input_type -> lgtm.v1.DismissSessionSuggestionRequest
-	13, // 50: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
-	15, // 51: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
-	17, // 52: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
-	57, // 53: lgtm.v1.SettingsService.WatchModelDefaults:output_type -> lgtm.v1.WatchModelDefaultsResponse
-	58, // 54: lgtm.v1.SettingsService.SetModelDefaults:output_type -> lgtm.v1.SetModelDefaultsResponse
-	9,  // 55: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
-	12, // 56: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
-	23, // 57: lgtm.v1.SettingsService.GetPortableSetup:output_type -> lgtm.v1.GetPortableSetupResponse
-	25, // 58: lgtm.v1.SettingsService.RestorePortableSetup:output_type -> lgtm.v1.RestorePortableSetupResponse
-	29, // 59: lgtm.v1.SettingsService.ListSessionReports:output_type -> lgtm.v1.ListSessionReportsResponse
-	32, // 60: lgtm.v1.SettingsService.ConfigureSessionReports:output_type -> lgtm.v1.ConfigureSessionReportsResponse
-	34, // 61: lgtm.v1.SettingsService.AddSessionReport:output_type -> lgtm.v1.AddSessionReportResponse
-	36, // 62: lgtm.v1.SettingsService.DeleteSessionReport:output_type -> lgtm.v1.DeleteSessionReportResponse
-	38, // 63: lgtm.v1.SettingsService.ReviewSessionReports:output_type -> lgtm.v1.ReviewSessionReportsResponse
-	47, // 64: lgtm.v1.SettingsService.ApproveSessionSuggestion:output_type -> lgtm.v1.ApproveSessionSuggestionResponse
-	44, // 65: lgtm.v1.SettingsService.ListInstructionChanges:output_type -> lgtm.v1.ListInstructionChangesResponse
-	46, // 66: lgtm.v1.SettingsService.SaveInstructionChange:output_type -> lgtm.v1.SaveInstructionChangeResponse
-	49, // 67: lgtm.v1.SettingsService.DismissSessionSuggestion:output_type -> lgtm.v1.DismissSessionSuggestionResponse
-	14, // 68: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
-	16, // 69: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
-	18, // 70: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
-	53, // [53:71] is the sub-list for method output_type
-	35, // [35:53] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	47, // 27: lgtm.v1.UnfiledSessionReport.recorded_at:type_name -> google.protobuf.Timestamp
+	48, // 28: lgtm.v1.SettingsService.WatchModelDefaults:input_type -> lgtm.v1.WatchModelDefaultsRequest
+	49, // 29: lgtm.v1.SettingsService.SetModelDefaults:input_type -> lgtm.v1.SetModelDefaultsRequest
+	8,  // 30: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
+	11, // 31: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
+	22, // 32: lgtm.v1.SettingsService.GetPortableSetup:input_type -> lgtm.v1.GetPortableSetupRequest
+	24, // 33: lgtm.v1.SettingsService.RestorePortableSetup:input_type -> lgtm.v1.RestorePortableSetupRequest
+	28, // 34: lgtm.v1.SettingsService.ListSessionReports:input_type -> lgtm.v1.ListSessionReportsRequest
+	31, // 35: lgtm.v1.SettingsService.ConfigureSessionReports:input_type -> lgtm.v1.ConfigureSessionReportsRequest
+	33, // 36: lgtm.v1.SettingsService.AddSessionReport:input_type -> lgtm.v1.AddSessionReportRequest
+	35, // 37: lgtm.v1.SettingsService.DeleteSessionReport:input_type -> lgtm.v1.DeleteSessionReportRequest
+	37, // 38: lgtm.v1.SettingsService.ReviewSessionReports:input_type -> lgtm.v1.ReviewSessionReportsRequest
+	39, // 39: lgtm.v1.SettingsService.ApproveSessionSuggestion:input_type -> lgtm.v1.ApproveSessionSuggestionRequest
+	41, // 40: lgtm.v1.SettingsService.DismissSessionSuggestion:input_type -> lgtm.v1.DismissSessionSuggestionRequest
+	13, // 41: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
+	15, // 42: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
+	17, // 43: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
+	50, // 44: lgtm.v1.SettingsService.WatchModelDefaults:output_type -> lgtm.v1.WatchModelDefaultsResponse
+	51, // 45: lgtm.v1.SettingsService.SetModelDefaults:output_type -> lgtm.v1.SetModelDefaultsResponse
+	9,  // 46: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
+	12, // 47: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
+	23, // 48: lgtm.v1.SettingsService.GetPortableSetup:output_type -> lgtm.v1.GetPortableSetupResponse
+	25, // 49: lgtm.v1.SettingsService.RestorePortableSetup:output_type -> lgtm.v1.RestorePortableSetupResponse
+	29, // 50: lgtm.v1.SettingsService.ListSessionReports:output_type -> lgtm.v1.ListSessionReportsResponse
+	32, // 51: lgtm.v1.SettingsService.ConfigureSessionReports:output_type -> lgtm.v1.ConfigureSessionReportsResponse
+	34, // 52: lgtm.v1.SettingsService.AddSessionReport:output_type -> lgtm.v1.AddSessionReportResponse
+	36, // 53: lgtm.v1.SettingsService.DeleteSessionReport:output_type -> lgtm.v1.DeleteSessionReportResponse
+	38, // 54: lgtm.v1.SettingsService.ReviewSessionReports:output_type -> lgtm.v1.ReviewSessionReportsResponse
+	40, // 55: lgtm.v1.SettingsService.ApproveSessionSuggestion:output_type -> lgtm.v1.ApproveSessionSuggestionResponse
+	42, // 56: lgtm.v1.SettingsService.DismissSessionSuggestion:output_type -> lgtm.v1.DismissSessionSuggestionResponse
+	14, // 57: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
+	16, // 58: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
+	18, // 59: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
+	44, // [44:60] is the sub-list for method output_type
+	28, // [28:44] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_settings_proto_init() }
@@ -3829,7 +3348,7 @@ func file_lgtm_v1_settings_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_settings_proto_rawDesc), len(file_lgtm_v1_settings_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   46,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

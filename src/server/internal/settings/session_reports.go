@@ -15,7 +15,6 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 )
 
 const reportPageSize = 100
@@ -155,7 +154,7 @@ func (s *Service) changeReports(ctx context.Context, h http.Header, procedure st
 	_, err = s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		return nil, write(ctx, tx)
 	})
-	for _, refusal := range []error{errRecommendationChanged, errReportsDisabled, changes.ErrStale, changes.ErrFull, changes.ErrInvalid} {
+	for _, refusal := range []error{errRecommendationChanged, errReportsDisabled} {
 		if errors.Is(err, refusal) {
 			return connect.NewError(connect.CodeFailedPrecondition, refusal)
 		}

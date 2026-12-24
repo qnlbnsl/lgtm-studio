@@ -13,8 +13,9 @@ import {
 } from '@lgtm/api/work';
 import { ModelWorkArea } from '@lgtm/api/model_defaults';
 import {
-  AgentProfileSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowService, WorkflowStepState,
-  type AgentAction, type AgentProfile, type CheckDefinitionResponse, type DefinitionEntry, type DefinitionVersion, type ListDefinitionsResponse,
+  AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, SuggestedChangeState, WorkflowRunState, WorkflowService, WorkflowStepState,
+  type AgentAction, type AgentProfile, type CheckDefinitionResponse, type DefinitionCause, type DefinitionEntry, type DefinitionFile, type DefinitionOrigin, type DefinitionVersion,
+  type ListDefinitionsResponse, type SuggestedChange,
   type ReadRepositoryDefinitionsResponse, type WorkflowDiagnostic, type WorkflowRun, type WorkflowRunList,
 } from '@lgtm/api/workflows';
 import { t } from '../texts';
@@ -25,10 +26,10 @@ import { feeds, mapFrames } from './tests';
 
 export {
   AgentFolder, AgentWork, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, ModelWorkArea, MoveActor, PhaseScope, ReviewVendorRule, SprintLane,
-  WorkflowRunState, WorkflowStepState,
+  SuggestedChangeState, WorkflowRunState, WorkflowStepState,
 };
 export type {
-  AgentAction, AgentProfile, DefinitionEntry, DefinitionVersion, Workflow, WorkflowAgent, WorkflowBlock, WorkflowDiagnostic, WorkflowMove, WorkflowPhase,
+  AgentAction, AgentProfile, DefinitionCause, DefinitionEntry, DefinitionFile, DefinitionVersion, SuggestedChange, Workflow, WorkflowAgent, WorkflowBlock, WorkflowDiagnostic, WorkflowMove, WorkflowPhase,
   WorkflowRequirement, WorkflowRun, WorkflowStep,
 };
 
@@ -83,8 +84,10 @@ export const refOf = (e: { ref?: { kind: DefinitionKind; scope: DefinitionScope;
   ({ kind: e.ref!.kind, scope: e.ref!.scope, repositoryId: e.ref!.repositoryId, id: e.ref!.id });
 const refKey = (r: Ref) => [r.kind, r.scope, r.repositoryId, r.id].join('/');
 
-/** A definition at one version, with its other versions. */
-export interface Opened<T> { value: T; version: number; versions: DefinitionVersion[] }
+/** A definition at one version, with its other versions, where the version comes from, and the files that a proposal changes. */
+export interface Opened<T> { value: T; version: number; versions: DefinitionVersion[]; origin?: DefinitionOrigin | undefined; files: DefinitionFile[] }
+/** The profile that the next change starts from. Its version is of `base`, which can be a wider scope than the change. */
+export interface Draft { profile: AgentProfile; base: Ref; version: number; sha256: Uint8Array }
 export type Definition = { case: 'profile'; value: AgentProfile } | { case: 'workflow'; value: Workflow };
 
 /** The workflows that a project of a repository can take: the repository's own before the global and the shipped one with the same identifier. */
@@ -100,14 +103,21 @@ export const listDefinitions = (): Promise<ListDefinitionsResponse> =>
 export async function readDefinition(ref: Ref, version?: number): Promise<Opened<Definition>> {
   const reply = await read((scope, options) => scope.clients.workflows.getDefinition({ ref, ...(version !== undefined ? { version } : {}) }, options));
   if (!reply.definition.case) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Internal);
-  return { value: reply.definition, version: reply.version?.version ?? 0, versions: reply.versions };
+  return { value: reply.definition, version: reply.version?.version ?? 0, versions: reply.versions, origin: reply.origin, files: reply.files };
+}
+
+/** The profile that a suggestion, a withdrawal or a return to an earlier version changes. */
+export async function readDraft(ref: Ref): Promise<Draft> {
+  const reply = await read((scope, options) => scope.clients.workflows.getDefinition({ ref, draft: true }, options));
+  if (reply.definition.case !== 'profile' || !reply.base) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Internal);
+  return { profile: reply.definition.value, base: refOf({ ref: reply.base }), version: reply.version?.version ?? 0, sha256: reply.version?.sha256 ?? new Uint8Array() };
 }
 
 /** The profile that a run keeps for one of its agents, with the prompt that its agents get. */
 export async function readRunProfile(runId: string, agent: string): Promise<Opened<Definition>> {
   const reply = await read((scope, options) => scope.clients.workflows.getRunProfile({ runId, agent }, options));
   if (!reply.profile) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Internal);
-  return { value: { case: 'profile', value: reply.profile }, version: reply.version, versions: [] };
+  return { value: { case: 'profile', value: reply.profile }, version: reply.version, versions: [], files: [] };
 }
 
 /** The rules that a draft breaks, and the actions that a step's profile lacks. */
@@ -119,6 +129,24 @@ export async function saveDefinition(ref: Ref, baseVersion: number, definition: 
   const intent = `save:${refKey(ref)}:${baseVersion}:${fingerprint(definition.value)}`;
   return (await change(intent, (scope, options) => scope.clients.workflows.saveDefinition({ ref, baseVersion, definition }, options))).version;
 }
+
+/** Saves a change of a profile with its cause. A repository's version is only proposed. */
+export async function saveCaused(ref: Ref, base: Draft, profile: AgentProfile, cause: DefinitionCause['cause']): Promise<number> {
+  const baseVersion = refKey(base.base) === refKey(ref) ? base.version : 0;
+  const reason = JSON.stringify(toJson(DefinitionCauseSchema, create(DefinitionCauseSchema, { cause })));
+  const intent = `cause:${refKey(ref)}:${refKey(base.base)}:${base.version}:${reason}:${fingerprint(profile)}`;
+  return (await change(intent, (scope, options) => scope.clients.workflows.saveDefinition(
+    { ref, baseVersion, baseSha256: base.sha256, definition: { case: 'profile', value: profile }, cause: { cause } }, options))).version;
+}
+
+/** Writes the files of a proposed version into the repository's main checkout. */
+export async function writeDefinitionFiles(ref: Ref, version: number): Promise<void> {
+  await change(`write:${refKey(ref)}:${version}`, (scope, options) => scope.clients.workflows.writeDefinitionFiles({ ref, version }, options));
+}
+
+/** Every suggestion that a version of a profile carried or proposes, with the runs that received it. */
+export const listSuggestedChanges = (repositoryId: string): Promise<SuggestedChange[]> =>
+  read((scope, options) => scope.clients.workflows.listSuggestedChanges({ repositoryId }, options)).then((r) => r.changes);
 
 /** The owner's decision of a version. Retiring version 0 retires every version of a definition. */
 export async function decideDefinition(ref: Ref, version: number, decision: DefinitionDecision): Promise<void> {

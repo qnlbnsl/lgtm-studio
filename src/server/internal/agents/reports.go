@@ -189,6 +189,11 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
 		return err
 	}
+	if s.Workflows != nil {
+		if err := s.Workflows.Received(ctx, tx, report.AgentId); err != nil {
+			return err
+		}
+	}
 	if opened != nil {
 		if err := s.openedTurn(ctx, tx, report.AgentId, report.StartId, *opened); err != nil {
 			return err

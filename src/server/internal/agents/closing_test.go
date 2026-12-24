@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 func newClosingFixture(t *testing.T) *actionsFixture {
@@ -34,10 +35,12 @@ func enableClosings(t *testing.T, f *actionsFixture) {
 	t.Helper()
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(),
 		settings.Migrations(), board.Migrations(), workflow.Migrations()), "The closing fixture could not add its schemas.")
-	storetest.Exec(t, f.observer, "CREATE TABLE chats (agent_id text PRIMARY KEY, repository_id text)")
+	storetest.Exec(t, f.observer, "CREATE TABLE chats (id text, agent_id text PRIMARY KEY, repository_id text)")
+	workflowtest.RoleTexts(t, f.db)
 	storetest.Exec(t, f.observer, "UPDATE session_report_settings SET enabled=true, enabled_at=clock_timestamp()-interval '1 day'")
 	f.service.Closings = &settings.Closings{}
 	f.service.WorkerBoard = board.New(f.db, f.registry, workflow.NewService(f.db))
+	workflowtest.Adopt(t, f.db)
 }
 
 func (f *actionsFixture) setRecording(t *testing.T, on bool) {
@@ -1140,5 +1143,82 @@ VALUES('question',$1,'channel',1,$2,1,'Which one?','{}',true,true,2)`, lead.proj
 	f.turnEnd(t, lead, lead.run, uint64(next), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	if again := sweep(quiet, 2); again.GetPrompt().GetClosingRequestId() == prompt.GetPrompt().GetClosingRequestId() {
 		t.Fatal("Two stretches of work have one request.")
+	}
+}
+
+// Only an agent that opened its session received the text of its profile. A start that failed, a report
+// of another start and a repeated report count nothing, and the run counts once.
+func TestOnlyAnOpenedSessionReceivesItsProfile(t *testing.T) {
+	f := newWorkersFixture(t, 8)
+	enableClosings(t, f.actionsFixture)
+	request := WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"}
+	received := func(want int) string {
+		t.Helper()
+		const of = " FROM workflow_run_agents WHERE place='builder' AND received_at IS NOT NULL"
+		if n := storetest.Scalar[int](t, f.observer, "SELECT count(*)"+of); n != want {
+			t.Fatalf("%d runs received the builder's profile, want %d.", n, want)
+		}
+		return storetest.Scalar[string](t, f.observer, "SELECT coalesce(max(received_at)::text, '')"+of)
+	}
+	begin := func() reportLead {
+		t.Helper()
+		started, err := f.start(t, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.workerReport(t, started)
+	}
+	opened := func(worker reportLead) {
+		t.Helper()
+		f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+			f.service.Workflows = workflow.NewService(f.db)
+			return f.service.ApplyAgentStarted(ctx, tx, worker.machine, worker.started(worker.run))
+		})
+		f.service.Workflows = nil
+	}
+	failed := begin()
+	f.release(t, failed)
+	received(0)
+	worker := begin()
+	other := worker
+	other.start = recordsID(t)
+	opened(other)
+	received(0)
+	opened(worker)
+	at := received(1)
+	opened(worker)
+	opened(begin())
+	if again := received(1); again != at {
+		t.Fatalf("The run received its profile at %s, and later at %s.", at, again)
+	}
+}
+
+// The server asks a finished agent for its report before it stops it. The end of that turn does not stop
+// the agent, because the step that waited for its place can be gone by then. The next check decides.
+func TestFinishedAgentIsDecidedAgainAfterItsReport(t *testing.T) {
+	f, _, team := newClosingTeam(t)
+	finished := func() {
+		t.Helper()
+		f.apply(t, team.machine, func(ctx context.Context, tx *store.Tx) error {
+			_, err := f.service.StopFinished(ctx, tx, team.agent)
+			return err
+		})
+	}
+	finished()
+	prompts := f.agentCommands(t, team, link.CommandPrompt)
+	if len(prompts) != 1 || f.ownerStopped(t, team.agent) {
+		t.Fatalf("The finished agent got %v, or it stopped before its report.", prompts)
+	}
+	finished()
+	if refusal := f.file(t, team, prompts[0]); refusal != "" {
+		t.Fatal(refusal)
+	}
+	f.turnEnd(t, team, team.run, prompts[0].GetPrompt().GetTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	if f.ownerStopped(t, team.agent) {
+		t.Fatal("The report stopped the agent without another decision.")
+	}
+	finished()
+	if !f.ownerStopped(t, team.agent) || len(f.agentCommands(t, team, link.CommandPrompt)) != 1 {
+		t.Fatal("The finished agent did not stop after its report.")
 	}
 }

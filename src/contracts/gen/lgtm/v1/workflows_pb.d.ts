@@ -200,6 +200,13 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
    * @generated from field: uint32 running_agents = 6;
    */
   runningAgents: number;
+
+  /**
+   * Why the version was saved. Absent for a version that the owner edited or that a file brought.
+   *
+   * @generated from field: lgtm.v1.DefinitionCause cause = 140;
+   */
+  cause?: DefinitionCause | undefined;
 };
 
 /**
@@ -207,6 +214,180 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
  * Use `create(DefinitionVersionSchema)` to create a new message.
  */
 export declare const DefinitionVersionSchema: GenMessage<DefinitionVersion>;
+
+/**
+ * DefinitionVersionRef names one version of one definition.
+ *
+ * @generated from message lgtm.v1.DefinitionVersionRef
+ */
+export declare type DefinitionVersionRef = Message<"lgtm.v1.DefinitionVersionRef"> & {
+  /**
+   * The definition.
+   *
+   * @generated from field: lgtm.v1.DefinitionRef ref = 1;
+   */
+  ref?: DefinitionRef | undefined;
+
+  /**
+   * The version. Zero for a shipped definition.
+   *
+   * @generated from field: uint32 version = 2;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message lgtm.v1.DefinitionVersionRef.
+ * Use `create(DefinitionVersionRefSchema)` to create a new message.
+ */
+export declare const DefinitionVersionRefSchema: GenMessage<DefinitionVersionRef>;
+
+/**
+ * AppliedSuggestion is a suggestion of the session reports that a version carries into a profile.
+ *
+ * @generated from message lgtm.v1.AppliedSuggestion
+ */
+export declare type AppliedSuggestion = Message<"lgtm.v1.AppliedSuggestion"> & {
+  /**
+   * The identifier of the suggestion.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The suggestion as the owner saw it. The server refuses one that was rewritten since.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+
+  /**
+   * The reports that support the suggestion. The server fills them in.
+   *
+   * @generated from field: repeated string report_ids = 3;
+   */
+  reportIds: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.AppliedSuggestion.
+ * Use `create(AppliedSuggestionSchema)` to create a new message.
+ */
+export declare const AppliedSuggestionSchema: GenMessage<AppliedSuggestion>;
+
+/**
+ * DefinitionCause says why a version of a profile was saved.
+ *
+ * @generated from message lgtm.v1.DefinitionCause
+ */
+export declare type DefinitionCause = Message<"lgtm.v1.DefinitionCause"> & {
+  /**
+   * Exactly one is present.
+   *
+   * @generated from oneof lgtm.v1.DefinitionCause.cause
+   */
+  cause: {
+    /**
+     * The version carries this suggestion.
+     *
+     * @generated from field: lgtm.v1.AppliedSuggestion suggestion = 1;
+     */
+    value: AppliedSuggestion;
+    case: "suggestion";
+  } | {
+    /**
+     * The version takes back the suggestion that this version brought.
+     *
+     * @generated from field: lgtm.v1.DefinitionVersionRef withdraws = 2;
+     */
+    value: DefinitionVersionRef;
+    case: "withdraws";
+  } | {
+    /**
+     * The version has the content of this earlier version.
+     *
+     * @generated from field: uint32 reverts_to = 3;
+     */
+    value: number;
+    case: "revertsTo";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.v1.DefinitionCause.
+ * Use `create(DefinitionCauseSchema)` to create a new message.
+ */
+export declare const DefinitionCauseSchema: GenMessage<DefinitionCause>;
+
+/**
+ * DefinitionOrigin records where a version with a cause comes from.
+ *
+ * @generated from message lgtm.v1.DefinitionOrigin
+ */
+export declare type DefinitionOrigin = Message<"lgtm.v1.DefinitionOrigin"> & {
+  /**
+   * Why the version was saved.
+   *
+   * @generated from field: lgtm.v1.DefinitionCause cause = 1;
+   */
+  cause?: DefinitionCause | undefined;
+
+  /**
+   * The version that the change started from. It belongs to another scope for the first version of a
+   * definition.
+   *
+   * @generated from field: lgtm.v1.DefinitionVersionRef base = 2;
+   */
+  base?: DefinitionVersionRef | undefined;
+
+  /**
+   * The profile before the change.
+   *
+   * @generated from field: lgtm.v1.AgentProfile before = 3;
+   */
+  before?: AgentProfile | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.DefinitionOrigin.
+ * Use `create(DefinitionOriginSchema)` to create a new message.
+ */
+export declare const DefinitionOriginSchema: GenMessage<DefinitionOrigin>;
+
+/**
+ * DefinitionFile is the edit of one file of a repository.
+ *
+ * @generated from message lgtm.v1.DefinitionFile
+ */
+export declare type DefinitionFile = Message<"lgtm.v1.DefinitionFile"> & {
+  /**
+   * The path in the repository.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The text of the file with the version.
+   *
+   * @generated from field: string content = 2;
+   */
+  content: string;
+
+  /**
+   * The text of the file with the version before it. Absent for a new file.
+   *
+   * @generated from field: optional string before = 3;
+   */
+  before?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.DefinitionFile.
+ * Use `create(DefinitionFileSchema)` to create a new message.
+ */
+export declare const DefinitionFileSchema: GenMessage<DefinitionFile>;
 
 /**
  * DefinitionEntry is one line of the list of definitions.
@@ -357,6 +538,15 @@ export declare type GetDefinitionRequest = Message<"lgtm.v1.GetDefinitionRequest
    * @generated from field: optional uint32 version = 2;
    */
   version?: number | undefined;
+
+  /**
+   * True to read the content that the next change of a profile starts from: its proposed version, its
+   * current one, or the one of the next scope, with the owner's text of a shipped role. The version is
+   * then the base of the change.
+   *
+   * @generated from field: bool draft = 140;
+   */
+  draft: boolean;
 };
 
 /**
@@ -407,6 +597,27 @@ export declare type GetDefinitionResponse = Message<"lgtm.v1.GetDefinitionRespon
    * @generated from field: repeated lgtm.v1.DefinitionVersion versions = 4;
    */
   versions: DefinitionVersion[];
+
+  /**
+   * Where the version comes from. Absent for a version without a cause.
+   *
+   * @generated from field: lgtm.v1.DefinitionOrigin origin = 140;
+   */
+  origin?: DefinitionOrigin | undefined;
+
+  /**
+   * The definition that a draft starts from. Absent without draft.
+   *
+   * @generated from field: lgtm.v1.DefinitionRef base = 141;
+   */
+  base?: DefinitionRef | undefined;
+
+  /**
+   * The edit of the repository's files that a proposed version makes. Empty for another version.
+   *
+   * @generated from field: repeated lgtm.v1.DefinitionFile files = 142;
+   */
+  files: DefinitionFile[];
 };
 
 /**
@@ -477,6 +688,13 @@ export declare type CheckDefinitionResponse = Message<"lgtm.v1.CheckDefinitionRe
    * @generated from field: repeated lgtm.v1.WorkflowDiagnostic diagnostics = 2;
    */
   diagnostics: WorkflowDiagnostic[];
+
+  /**
+   * The edit of the repository's files that the profile makes. Empty outside a repository.
+   *
+   * @generated from field: repeated lgtm.v1.DefinitionFile files = 140;
+   */
+  files: DefinitionFile[];
 };
 
 /**
@@ -596,6 +814,21 @@ export declare type SaveDefinitionRequest = Message<"lgtm.v1.SaveDefinitionReque
     value: Workflow;
     case: "workflow";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * Why a profile changes. Absent for an edit of the owner.
+   *
+   * @generated from field: lgtm.v1.DefinitionCause cause = 140;
+   */
+  cause?: DefinitionCause | undefined;
+
+  /**
+   * The SHA-256 of the content that the change started from, as a draft of GetDefinition gave it.
+   * Required with a cause. Another content refuses the save.
+   *
+   * @generated from field: bytes base_sha256 = 141;
+   */
+  baseSha256: Uint8Array;
 };
 
 /**
@@ -623,6 +856,213 @@ export declare type SaveDefinitionResponse = Message<"lgtm.v1.SaveDefinitionResp
  * Use `create(SaveDefinitionResponseSchema)` to create a new message.
  */
 export declare const SaveDefinitionResponseSchema: GenMessage<SaveDefinitionResponse>;
+
+/**
+ * WriteDefinitionFilesRequest names a proposed version of a repository.
+ *
+ * @generated from message lgtm.v1.WriteDefinitionFilesRequest
+ */
+export declare type WriteDefinitionFilesRequest = Message<"lgtm.v1.WriteDefinitionFilesRequest"> & {
+  /**
+   * The definition.
+   *
+   * @generated from field: lgtm.v1.DefinitionRef ref = 1;
+   */
+  ref?: DefinitionRef | undefined;
+
+  /**
+   * The proposed version.
+   *
+   * @generated from field: uint32 version = 2;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message lgtm.v1.WriteDefinitionFilesRequest.
+ * Use `create(WriteDefinitionFilesRequestSchema)` to create a new message.
+ */
+export declare const WriteDefinitionFilesRequestSchema: GenMessage<WriteDefinitionFilesRequest>;
+
+/**
+ * WriteDefinitionFilesResponse is empty.
+ *
+ * @generated from message lgtm.v1.WriteDefinitionFilesResponse
+ */
+export declare type WriteDefinitionFilesResponse = Message<"lgtm.v1.WriteDefinitionFilesResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.WriteDefinitionFilesResponse.
+ * Use `create(WriteDefinitionFilesResponseSchema)` to create a new message.
+ */
+export declare const WriteDefinitionFilesResponseSchema: GenMessage<WriteDefinitionFilesResponse>;
+
+/**
+ * ListSuggestedChangesRequest selects the changes.
+ *
+ * @generated from message lgtm.v1.ListSuggestedChangesRequest
+ */
+export declare type ListSuggestedChangesRequest = Message<"lgtm.v1.ListSuggestedChangesRequest"> & {
+  /**
+   * The repository whose own profiles are listed too. Empty lists those of every repository.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ListSuggestedChangesRequest.
+ * Use `create(ListSuggestedChangesRequestSchema)` to create a new message.
+ */
+export declare const ListSuggestedChangesRequestSchema: GenMessage<ListSuggestedChangesRequest>;
+
+/**
+ * ListSuggestedChangesResponse returns the changes.
+ *
+ * @generated from message lgtm.v1.ListSuggestedChangesResponse
+ */
+export declare type ListSuggestedChangesResponse = Message<"lgtm.v1.ListSuggestedChangesResponse"> & {
+  /**
+   * Every change, the newest first.
+   *
+   * @generated from field: repeated lgtm.v1.SuggestedChange changes = 1;
+   */
+  changes: SuggestedChange[];
+};
+
+/**
+ * Describes the message lgtm.v1.ListSuggestedChangesResponse.
+ * Use `create(ListSuggestedChangesResponseSchema)` to create a new message.
+ */
+export declare const ListSuggestedChangesResponseSchema: GenMessage<ListSuggestedChangesResponse>;
+
+/**
+ * SuggestedChange is one suggestion in one profile.
+ *
+ * @generated from message lgtm.v1.SuggestedChange
+ */
+export declare type SuggestedChange = Message<"lgtm.v1.SuggestedChange"> & {
+  /**
+   * The profile that has or had the change.
+   *
+   * @generated from field: lgtm.v1.DefinitionRef ref = 1;
+   */
+  ref?: DefinitionRef | undefined;
+
+  /**
+   * The profile's name.
+   *
+   * @generated from field: string profile_name = 2;
+   */
+  profileName: string;
+
+  /**
+   * The version that brought the change. It belongs to a global profile when a repository's profile
+   * was made from that one.
+   *
+   * @generated from field: lgtm.v1.DefinitionVersionRef change = 3;
+   */
+  change?: DefinitionVersionRef | undefined;
+
+  /**
+   * The suggestion.
+   *
+   * @generated from field: lgtm.v1.AppliedSuggestion suggestion = 4;
+   */
+  suggestion?: AppliedSuggestion | undefined;
+
+  /**
+   * When the change was saved.
+   *
+   * @generated from field: google.protobuf.Timestamp saved_at = 5;
+   */
+  savedAt?: Timestamp | undefined;
+
+  /**
+   * The state.
+   *
+   * @generated from field: lgtm.v1.SuggestedChangeState state = 6;
+   */
+  state: SuggestedChangeState;
+
+  /**
+   * The newest runs and conversations that received the change, at most 20.
+   *
+   * @generated from field: repeated lgtm.v1.SuggestedChangeReceiver receivers = 7;
+   */
+  receivers: SuggestedChangeReceiver[];
+
+  /**
+   * How many runs and conversations received the change.
+   *
+   * @generated from field: uint32 received = 8;
+   */
+  received: number;
+};
+
+/**
+ * Describes the message lgtm.v1.SuggestedChange.
+ * Use `create(SuggestedChangeSchema)` to create a new message.
+ */
+export declare const SuggestedChangeSchema: GenMessage<SuggestedChange>;
+
+/**
+ * SuggestedChangeReceiver is a run, or a conversation without a run, of which an agent opened its
+ * session with the change.
+ *
+ * @generated from message lgtm.v1.SuggestedChangeReceiver
+ */
+export declare type SuggestedChangeReceiver = Message<"lgtm.v1.SuggestedChangeReceiver"> & {
+  /**
+   * The project of the run. Empty for a conversation.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The number of the run in its project.
+   *
+   * @generated from field: uint32 run_number = 2;
+   */
+  runNumber: number;
+
+  /**
+   * The agent of the conversation. Empty for a run.
+   *
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * The name of the project or of the agent.
+   *
+   * @generated from field: string name = 4;
+   */
+  name: string;
+
+  /**
+   * The version of the profile that the run or the conversation keeps.
+   *
+   * @generated from field: uint32 profile_version = 5;
+   */
+  profileVersion: number;
+
+  /**
+   * When the first session with the change opened.
+   *
+   * @generated from field: google.protobuf.Timestamp received_at = 6;
+   */
+  receivedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SuggestedChangeReceiver.
+ * Use `create(SuggestedChangeReceiverSchema)` to create a new message.
+ */
+export declare const SuggestedChangeReceiverSchema: GenMessage<SuggestedChangeReceiver>;
 
 /**
  * DecideDefinitionRequest is the owner's decision.
@@ -1562,6 +2002,44 @@ export enum DefinitionState {
 export declare const DefinitionStateSchema: GenEnum<DefinitionState>;
 
 /**
+ * The states of a suggested change in a profile.
+ *
+ * @generated from enum lgtm.v1.SuggestedChangeState
+ */
+export enum SuggestedChangeState {
+  /**
+   * @generated from enum value: SUGGESTED_CHANGE_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The current version of the profile has the change, and later runs get it.
+   *
+   * @generated from enum value: SUGGESTED_CHANGE_STATE_ACTIVE = 1;
+   */
+  ACTIVE = 1,
+
+  /**
+   * A proposed version of the repository's profile has the change.
+   *
+   * @generated from enum value: SUGGESTED_CHANGE_STATE_PROPOSED = 2;
+   */
+  PROPOSED = 2,
+
+  /**
+   * Neither has it, because it was withdrawn, reverted, retired or refused.
+   *
+   * @generated from enum value: SUGGESTED_CHANGE_STATE_ENDED = 3;
+   */
+  ENDED = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.SuggestedChangeState.
+ */
+export declare const SuggestedChangeStateSchema: GenEnum<SuggestedChangeState>;
+
+/**
  * The decisions about a version of a definition.
  *
  * @generated from enum lgtm.v1.DefinitionDecision
@@ -1763,7 +2241,8 @@ export declare const WorkflowService: GenService<{
   /**
    * SaveDefinition saves the next version of a global or repository definition, approved by the
    * owner who saves it. For a repository it first writes the file in the main checkout, which the
-   * owner commits.
+   * owner commits. A save with a cause applies a suggestion, withdraws it, or returns to an earlier
+   * version. For a repository such a save only proposes the version and writes no file.
    *
    * @generated from rpc lgtm.v1.WorkflowService.SaveDefinition
    */
@@ -1771,6 +2250,28 @@ export declare const WorkflowService: GenService<{
     methodKind: "unary";
     input: typeof SaveDefinitionRequestSchema;
     output: typeof SaveDefinitionResponseSchema;
+  },
+  /**
+   * WriteDefinitionFiles writes the files of a proposed version of a repository into its main
+   * checkout, where the owner reviews and commits them. The version stays proposed.
+   *
+   * @generated from rpc lgtm.v1.WorkflowService.WriteDefinitionFiles
+   */
+  writeDefinitionFiles: {
+    methodKind: "unary";
+    input: typeof WriteDefinitionFilesRequestSchema;
+    output: typeof WriteDefinitionFilesResponseSchema;
+  },
+  /**
+   * ListSuggestedChanges lists every suggestion that a version of a profile carried or proposes, with
+   * the runs that received it.
+   *
+   * @generated from rpc lgtm.v1.WorkflowService.ListSuggestedChanges
+   */
+  listSuggestedChanges: {
+    methodKind: "unary";
+    input: typeof ListSuggestedChangesRequestSchema;
+    output: typeof ListSuggestedChangesResponseSchema;
   },
   /**
    * DecideDefinition approves or rejects a proposed version, revokes an approved version, or

@@ -30,8 +30,8 @@ type DoneLead struct {
 // repository agent has no phase. It is done when it answered its last message, waits for no answer
 // and no worker, and has been quiet since the time quiet. finish_import closes an import lead itself.
 // The leads are idle, except the lead of a finished project that ended before it was asked. owes
-// filters the other leads before any of them is locked.
-func (b *Board) CloseLeads(ctx context.Context, quiet time.Time, owes func(context.Context, machines.Querier, string) (bool, error), finish func(context.Context, *store.Tx, DoneLead) error) error {
+// filters the leads before any of them is locked.
+func (b *Board) CloseLeads(ctx context.Context, quiet time.Time, owes func(context.Context, machines.Querier, DoneLead) (bool, error), finish func(context.Context, *store.Tx, DoneLead) error) error {
 	var due []DoneLead
 	if err := b.db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		leads, err := doneLeads(ctx, q, quiet, "")
@@ -39,9 +39,7 @@ func (b *Board) CloseLeads(ctx context.Context, quiet time.Time, owes func(conte
 			return err
 		}
 		for _, l := range leads {
-			if l.Finished {
-				due = append(due, l)
-			} else if owed, err := owes(ctx, q, l.ID); err != nil {
+			if owed, err := owes(ctx, q, l); err != nil {
 				return err
 			} else if owed {
 				due = append(due, l)

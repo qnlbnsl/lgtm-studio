@@ -16,6 +16,8 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 // The columns of the other parts' tables that the closing reports read.
@@ -45,25 +47,26 @@ func newClosingFixture(t *testing.T, engine string) *closingFixture {
 			t.Fatal(err)
 		}
 		t.Cleanup(db.Close)
-		if err = db.Migrate(ctx, Migrations()); err != nil {
+		if err = db.Migrate(ctx, Migrations(), workflow.Migrations()); err != nil {
 			t.Fatal(err)
 		}
 	} else {
-		db = migrated.NewStore(t, "closings", Migrations())
+		db = migrated.NewStore(t, "closings", Migrations(), workflow.Migrations())
 	}
 	f := &closingFixture{t: t, db: db, service: NewService(db, nil, nil, ctx, Options{}), c: &Closings{}, requests: map[string]string{}}
 	f.write(func(ctx context.Context, tx *store.Tx) error {
 		for _, q := range []string{closingAgents, closingItems,
-			"CREATE TABLE projects(id text PRIMARY KEY,repository_id text,kind text)",
+			"CREATE TABLE projects(id text PRIMARY KEY,repository_id text,kind text,import_request_id text)",
 			"CREATE TABLE sprints(id text PRIMARY KEY,number integer)", "INSERT INTO sprints VALUES('sprint',1)",
 			"CREATE TABLE tasks(id text PRIMARY KEY,sprint_id text,number integer,title text)", "CREATE TABLE chats(agent_id text PRIMARY KEY,repository_id text)",
-			"INSERT INTO projects VALUES('project','repo',NULL),('repository','repo','repository')"} {
+			"INSERT INTO projects(id,repository_id,kind) VALUES('project','repo',NULL),('repository','repo','repository'),('import','repo','import')"} {
 			if _, err := tx.Exec(ctx, q); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	workflowtest.RoleTexts(t, db)
 	return f
 }
 
@@ -81,7 +84,18 @@ func (f *closingFixture) exec(query string, args ...any) {
 
 func (f *closingFixture) agent(id, role string) {
 	f.t.Helper()
-	f.exec("INSERT INTO agents(id,project_id,machine_id,start_id,state,role) VALUES($1,'project','machine','start','idle',$2)", id, role)
+	project := "project"
+	if role == "explorer" {
+		project = "import"
+	}
+	f.agentIn(id, role, project)
+}
+
+// agentIn makes an agent that has the place of its role in the shipped workflow of the project.
+func (f *closingFixture) agentIn(id, role, project string) {
+	f.t.Helper()
+	f.exec("INSERT INTO agents(id,project_id,machine_id,start_id,state,role) VALUES($1,$3,'machine','start','idle',$2)", id, role, project)
+	workflowtest.Caller(f.t, f.db, id)
 }
 
 // work opens a turn of a new assignment, in which a chat runs a command.
@@ -303,6 +317,14 @@ func TestClosings(t *testing.T) {
 				f.work(role, 1)
 				f.next(role, ClosingSettled)
 			}
+			// Neither does the global chat that proposes the starter files of a repository.
+			f.exec("INSERT INTO agents(id,project_id,machine_id,start_id,state,role) VALUES('starter',NULL,'machine','start','idle','global_chat')")
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				_, err := workflow.NewService(f.db).AssignConversation(ctx, tx, "starter", "", workflow.ProfileStarterChat)
+				return err
+			})
+			f.work("starter", 1)
+			f.next("starter", ClosingSettled)
 
 			// A report in the asked turn settles it, and a second one makes no second obligation.
 			f.ask("builder", 3)
@@ -965,8 +987,7 @@ func TestOwnWorkOwesAReport(t *testing.T) {
 				{"project lead", "lead", "project", false, use, ClosingSettled},
 				{"project lead on the board", "lead", "project", false, board, ClosingSettled},
 			} {
-				f.agent(test.id, test.role)
-				f.exec("UPDATE agents SET project_id=$2 WHERE id=$1", test.id, test.project)
+				f.agentIn(test.id, test.role, test.project)
 				if test.readOnly {
 					f.exec("UPDATE agents SET permission_level=$2 WHERE id=$1", test.id, int32(v1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
 				}
@@ -1072,6 +1093,85 @@ func TestFreePlaces(t *testing.T) {
 			f.exec("UPDATE agents SET state='idle' WHERE id IN ('away','gone')")
 			gone("away")
 			gone()
+		})
+	}
+}
+
+// The profile that a run pinned decides who owes a report, not a role. An agent whose profile lacks
+// the tool or its permission is never asked. A later version of the profile changes nothing for the run.
+func TestPinnedProfileDecidesWhoReports(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			f := newClosingFixture(t, engine)
+			f.record(true, "on")
+			profile := func(id string, version int, tools, permissions string) {
+				t.Helper()
+				body := fmt.Appendf(nil, `{"id":%q,"name":%q,"prompt":"Work.","tools":[%s],"permissions":[%s]}`, id, id, tools, permissions)
+				f.exec(`INSERT INTO definitions (kind, scope, repository_id, id, version, name, body, sha256, state, saved_at)
+VALUES ('agent', 'global', '', $1, $2, $1, $3, $4, 'approved', CURRENT_TIMESTAMP)`, id, version, body, make([]byte, 32))
+			}
+			const tool, permission = `"submit_session_report"`, `"session.record"`
+			profile("reports", 1, tool, permission)
+			profile("no-tool", 1, "", permission)
+			profile("no-permission", 1, tool, "")
+			agents := []*v1.WorkflowAgent{{Id: "main", Profile: "reports", Folder: v1.AgentFolder_AGENT_FOLDER_OWN, Work: v1.AgentWork_AGENT_WORK_BUILD}}
+			for _, id := range []string{"no-tool", "no-permission", "reports"} {
+				agents = append(agents, &v1.WorkflowAgent{Id: "place-" + id, Profile: id, Folder: v1.AgentFolder_AGENT_FOLDER_OWN, Work: v1.AgentWork_AGENT_WORK_BUILD})
+			}
+			for _, a := range agents {
+				a.WorkArea = v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND
+			}
+			agents[0].Starts = []string{"place-no-tool", "place-no-permission", "place-reports"}
+			workflowtest.Run(t, f.db, "project", &v1.Workflow{Version: 1, Id: "small", Name: "Small", Agents: agents, Steps: []*v1.WorkflowStep{
+				{Id: "draft", Name: "Draft", Agent: "main", Instructions: "Draft."}, {Id: "check", Name: "Check", Agent: "main", Instructions: "Check.", After: []string{"draft"}}}})
+			// Later versions swap the tool between the profiles.
+			profile("reports", 2, "", "")
+			profile("no-tool", 2, tool, permission)
+			assign := func(id, place, step string, attempt int) {
+				t.Helper()
+				f.write(func(ctx context.Context, tx *store.Tx) error {
+					_, err := workflow.NewService(f.db).Assign(ctx, tx, "project", id, place, step, attempt)
+					return err
+				})
+			}
+			for id, want := range map[string]ClosingStep{"no-tool": ClosingSettled, "no-permission": ClosingSettled, "reports": ClosingDue} {
+				f.exec("INSERT INTO agents(id,project_id,machine_id,start_id,state,role) VALUES($1,'project','machine','start','idle','builder')", id)
+				assign(id, "place-"+id, "", 0)
+				f.work(id, 1)
+				f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.ChangedBoard(ctx, tx, id) })
+				f.next(id, want)
+				f.write(func(ctx context.Context, tx *store.Tx) error {
+					if files, err := f.c.Files(ctx, tx, id); err != nil || files != (want == ClosingDue) {
+						t.Fatalf("%s files %v, %v", id, files, err)
+					}
+					return nil
+				})
+			}
+
+			// The lead of a workflow without phases owes one report for each attempt of a step.
+			f.exec("INSERT INTO agents(id,project_id,machine_id,start_id,state,role) VALUES('main','project','machine','start','idle','lead')")
+			turn := 0
+			for _, step := range []struct {
+				id      string
+				attempt int
+				name    string
+			}{{"draft", 1, "Draft"}, {"draft", 2, "Draft"}, {"check", 1, "Check"}} {
+				assign("main", "main", step.id, step.attempt)
+				f.next("main", ClosingSettled)
+				f.opened("main", turn+1)
+				f.opened("main", turn+2)
+				f.ask("main", turn+3)
+				f.names("main", step.name)
+				if refusal := f.submit("main", &linkv1.SubmitSessionReportRequest{NoLesson: "Nothing new."}); refusal != "" {
+					t.Fatal(refusal)
+				}
+				f.end("main", linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+				f.opened("main", turn+4)
+				f.next("main", ClosingSettled)
+				turn += 4
+			}
 		})
 	}
 }

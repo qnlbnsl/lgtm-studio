@@ -6,8 +6,10 @@ UPDATE session_report_settings SET enabled_at = CURRENT_TIMESTAMP WHERE enabled;
 CREATE TABLE session_work (
     id text PRIMARY KEY,
     agent_id text NOT NULL,
-    -- The task on the board, or empty for work without one.
+    -- The task on the board or the step of the workflow, or empty for work without one.
     name text NOT NULL DEFAULT '',
+    -- The attempt of a workflow's step, or empty for work outside a step.
+    step text NOT NULL DEFAULT '',
     -- The first turn of the work. Until then it owes nothing.
     first_turn bigint,
     -- The request in session_closings that covers the work, and so its report or its reason. It is

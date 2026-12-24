@@ -13,7 +13,6 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/changes"
 )
 
 var errRecommendationChanged = store.NewDomainError("This recommendation changed. Refresh and review it again.")
@@ -171,10 +170,7 @@ func regroup(ctx context.Context, tx *store.Tx) error {
 
 func (s *Service) ApproveSessionSuggestion(ctx context.Context, req *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error) {
 	err := s.changeReports(ctx, req.Header(), lgtmv1connect.SettingsServiceApproveSessionSuggestionProcedure, req.Msg, func(ctx context.Context, tx *store.Tx) error {
-		if err := decide(ctx, tx, req.Msg.Id, req.Msg.Suggestion, true); err != nil || req.Msg.Apply == nil {
-			return err
-		}
-		return changes.Save(ctx, tx, "", 0, req.Msg.Suggestion, req.Msg.Apply)
+		return decide(ctx, tx, req.Msg.Id, req.Msg.Suggestion, true)
 	})
 	if err != nil {
 		return nil, err
@@ -182,31 +178,27 @@ func (s *Service) ApproveSessionSuggestion(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&v1.ApproveSessionSuggestionResponse{}), nil
 }
 
-// SaveInstructionChange saves the next revision of an applied change, or withdraws it.
-func (s *Service) SaveInstructionChange(ctx context.Context, req *connect.Request[v1.SaveInstructionChangeRequest]) (*connect.Response[v1.SaveInstructionChangeResponse], error) {
-	err := s.changeReports(ctx, req.Header(), lgtmv1connect.SettingsServiceSaveInstructionChangeProcedure, req.Msg, func(ctx context.Context, tx *store.Tx) error {
-		if req.Msg.Id == "" || req.Msg.Revision == 0 {
-			return errInvalid
-		}
-		return changes.Save(ctx, tx, req.Msg.Id, req.Msg.Revision, "", req.Msg.Content)
-	})
+// ApplySuggestion approves a suggestion in the write that saves it into a profile, and returns the
+// reports that support it. An approved suggestion can be applied too, and again after a refusal.
+func ApplySuggestion(ctx context.Context, tx *store.Tx, id, text string) ([]string, error) {
+	err := decide(ctx, tx, id, text, true)
+	if errors.Is(err, errInvalid) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalid)
+	}
+	if err != nil && !errors.Is(err, errRecommendationChanged) {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT r.id FROM session_reports r JOIN session_reports h
+ ON h.id=$1 AND h.approved AND h.proposal=$2 AND r.approved AND (r.repository_id,r.category,lower(r.proposal))=(h.repository_id,h.category,lower(h.proposal))
+ ORDER BY r.created_at DESC, r.id`, id, text)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1.SaveInstructionChangeResponse{}), nil
-}
-
-// ListInstructionChanges lists the applied changes with the agents that received them.
-func (s *Service) ListInstructionChanges(ctx context.Context, req *connect.Request[v1.ListInstructionChangesRequest]) (*connect.Response[v1.ListInstructionChangesResponse], error) {
-	result := &v1.ListInstructionChangesResponse{}
-	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) (err error) {
-		result.Changes, err = changes.List(ctx, tx, req.Msg.RepositoryId)
-		return err
-	})
-	if err != nil {
-		return nil, settingsError(err)
+	reports, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err == nil && len(reports) == 0 {
+		err = connect.NewError(connect.CodeFailedPrecondition, errRecommendationChanged)
 	}
-	return connect.NewResponse(result), nil
+	return reports, err
 }
 
 // Serialize with review and deletion. Later evidence must survive a decision

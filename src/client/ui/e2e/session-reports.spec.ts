@@ -8,7 +8,9 @@ import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService, UnfiledReason, type AddSessionReportRequest } from '@lgtm/api/settings';
 import { expect } from '@playwright/test';
+import { DefinitionKind, DefinitionScope, WorkflowService } from '@lgtm/api/workflows';
 import { serveAgentServer } from './support/agent-server';
+import { definitionRoutes, workflowSample, type Kept } from './support/studio/workflows';
 import { serveWebsite, test } from './support/repository-server';
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -18,12 +20,19 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function reportsServer(pageOrigin: string, dashboard = false) {
   const approved = new Set<string>();
-  type Content = { text: string; repositoryId: string; profile: string };
-  const revisions: { number: number; content?: Content; received: number; lastAgentId: string }[] = [];
-  const revise = (content?: Content) => revisions.unshift({ number: revisions.length + 1, received: 0, lastAgentId: '',
-    content: content && { text: content.text, repositoryId: content.repositoryId, profile: content.profile } });
   const repos = ['shop', 'studio'].map(id => ({ id, name: id, mainBranch: 'main',
     folders: [{ id: 'folder-' + id, runnerId: 'machine', resolvedPath: '/checkout/' + id }] }));
+  // The profiles by their place, as the fixture of the workflow pages keeps them.
+  const places = new Map<string, Kept[]>();
+  const saves: Record<string, unknown>[] = [];
+  const definitions = definitionRoutes({ shipped: () => workflowSample().shipped, places, repositories: repos, written: new Set(), called: (method, context, body) => {
+    if (method !== 'saveDefinition') return;
+    record(context);
+    saves.push(body);
+    // The approval of a change is the approval of its suggestion.
+    const cause = body.cause as { case: string; value: { id: string } } | undefined;
+    if (cause?.case === 'suggestion') approved.add(cause.value.id);
+  } });
   const keys: (string | null)[] = [];
   const record = (context: HandlerContext) => keys.push(context.requestHeader.get('Lgtm-Request-Key'));
   const configurations: { enabled: boolean; automaticReview: boolean }[] = [];
@@ -40,7 +49,7 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName, ...(dashboard ? [AgentService.typeName, ChatService.typeName] : [])],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName, ...(dashboard ? [AgentService.typeName, ChatService.typeName, WorkflowService.typeName] : [])],
       }));
       router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { runners: dashboard ? [{ id: 'machine', name: 'Desktop', state: RunnerState.ONLINE }] : [] } } };
@@ -62,22 +71,12 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
         yield { change: { case: 'all', value: { agents: [] } } };
         await untilAborted(signal);
       });
-      router.rpc(SettingsService.method.approveSessionSuggestion, ({ id, apply }, context) => {
+      router.rpc(SettingsService.method.approveSessionSuggestion, ({ id }, context) => {
         record(context);
         approved.add(id);
-        if (apply) revise(apply);
         return {};
       });
-      router.rpc(SettingsService.method.listInstructionChanges, () => ({
-        changes: revisions.length ? [{ id: 'change', suggestion: 'Check shop before launch',
-          revisions: revisions.map(r => ({ ...r, savedAt: when, lastReceivedAt: r.received ? when : undefined })) }] : [],
-      }));
-      router.rpc(SettingsService.method.saveInstructionChange, ({ revision, content }, context) => {
-        record(context);
-        expect(revision).toBe(revisions[0]?.number);
-        revise(content);
-        return {};
-      });
+      definitions.register(router);
       router.rpc(SettingsService.method.listSessionReports, async ({ query, reportId, suggestionOffset, repositoryId, approved: decided }) => {
         const saved = configurations.at(-1);
         if (dashboard) {
@@ -128,7 +127,7 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
       });
     },
   });
-  return { ...peer, answers, approved, revisions, configurations, reads, lessons, deleted, dismissed, keys, automatic, reviews: () => reviews };
+  return { ...peer, answers, approved, places, saves, configurations, reads, lessons, deleted, dismissed, keys, automatic, reviews: () => reviews };
 }
 
 test.use({ ignoreHTTPSErrors: true });
@@ -334,37 +333,49 @@ test('Recommendations open evidence and keep repository decisions separate on Ho
       await list.getByRole('button', { name: 'Cancel' }).click();
       await list.getByRole('button', { name: 'Approve', exact: true }).click();
       const form = list.locator('.rec-change');
-      const wording = form.getByLabel('Text for the agents');
-      await expect(wording).toHaveValue('Check shop before launch');
-      await expect(form.getByLabel('Repository', { exact: true })).toHaveValue('shop');
-      await wording.fill('Run the launch check first.');
-      await form.getByLabel('Agents', { exact: true }).selectOption('test-writer');
+      const prompt = form.getByLabel('What the agent is told');
+      const difference = list.locator('.wfb-proposal-diff');
+      const target = list.locator('article').getByLabel('Repository', { exact: true });
+      await expect(target).toHaveValue('shop');
+      await target.selectOption('');
+      await list.getByLabel('Agent', { exact: true }).selectOption('test-writer');
+      await expect(form).toContainText('Based on LGTM Studio');
+      await expect(prompt).toHaveValue('You are the test writer.\n\nCheck shop before launch');
+      await expect(difference.locator('.af-line.add')).toHaveText(['+ ', '+ Check shop before launch']);
+      await prompt.fill('You are the test writer.\n\nRun the launch check first.');
       await form.getByRole('button', { name: 'Apply to agents' }).click();
-      await expect.poll(() => server.approved.has('shop')).toBe(true);
-      expect(server.revisions).toMatchObject([{ content: { text: 'Run the launch check first.', repositoryId: 'shop', profile: 'test-writer' } }]);
-      await list.getByRole('button', { name: 'Approved', exact: true }).click();
-      const applied = list.locator('.rec-applied article');
-      await expect(applied).toContainText('Test writer');
-      await expect(applied).toContainText('No agent has received it yet');
-      await info.attach('applied', { body: await page.screenshot(), contentType: 'image/png' });
-      Object.assign(server.revisions[0]!, { received: 1, lastAgentId: 'tester-1' });
-      await applied.getByRole('button', { name: 'Edit' }).click();
-      await wording.fill('Run the launch check twice.');
-      await form.getByLabel('Repository', { exact: true }).selectOption('');
-      await form.getByRole('button', { name: 'Save revision' }).click();
-      await expect(applied).toContainText('Revision 2');
-      await expect(applied).toContainText('All repositories');
-      await applied.getByRole('button', { name: 'History' }).click();
-      await applied.getByRole('listitem').getByRole('button', { name: 'Restore this revision' }).click();
-      await expect(applied).toContainText('Revision 3');
-      await expect(applied).toContainText('Run the launch check first.');
-      Object.assign(server.revisions[0]!, { received: 1, lastAgentId: 'tester-1' });
+      await expect(list.getByText('Saved as version 1', { exact: true })).toBeVisible();
+      expect(server.approved.has('shop')).toBe(true);
+      expect(server.saves).toMatchObject([{ ref: { kind: DefinitionKind.AGENT, scope: DefinitionScope.GLOBAL, repositoryId: '', id: 'test-writer' }, baseVersion: 0,
+        profile: { prompt: 'You are the test writer.\n\nRun the launch check first.' }, cause: { case: 'suggestion', value: { id: 'shop', text: 'Check shop before launch' } } }]);
+      const applied = list.locator('.rec-applied > article');
+      const kept = server.places.get('1//test-writer')!;
+      kept[0]!.profile!.prompt += ' Check shop before launch';
+      kept[0]!.received = [{ projectId: 'launch', runNumber: 2, name: 'Launch the shop', profileVersion: 1 }];
       await list.getByRole('button', { name: 'Pending', exact: true }).click();
       await list.getByRole('button', { name: 'Approved', exact: true }).click();
-      await expect(applied).toContainText('Received by 1 start, last by tester-1');
+      await expect(applied).toContainText('Test writer');
+      await expect(applied).toContainText('Active');
+      await applied.getByRole('button', { name: 'Received by 1 run or chat' }).click();
+      await expect(applied.getByRole('listitem')).toContainText('Run 2');
+      await expect(applied.getByRole('link', { name: 'Launch the shop' })).toHaveAttribute('href', /#\/p\/launch\/status$/);
+      await info.attach('applied', { body: await page.screenshot(), contentType: 'image/png' });
+
+      // The withdrawal starts with the added text taken out. An edit that came first is not overwritten.
       await applied.getByRole('button', { name: 'Withdraw' }).click();
-      await expect(applied).toContainText('Withdrawn');
-      expect(server.revisions[0]!.content).toBeUndefined();
+      await expect(prompt).toHaveValue('You are the test writer.');
+      await expect(form).toContainText('Based on Every project · Version 1');
+      const first = kept[0]!.profile!;
+      server.places.set('1//test-writer', [...kept, { version: 2, savedAt: Date.now(), profile: { ...first, prompt: 'Be brief. ' + first.prompt } }]);
+      await form.getByRole('button', { name: 'Withdraw' }).click();
+      await expect(form.getByRole('alert')).toContainText('changed since you opened it');
+      await expect(prompt).toHaveValue('Be brief. You are the test writer.');
+      await expect(form).toContainText('Based on Every project · Version 2');
+      await form.getByRole('button', { name: 'Withdraw' }).click();
+      await expect(list.getByText('Saved as version 3', { exact: true })).toBeVisible();
+      await expect(applied).toContainText('Ended');
+      await expect(applied.getByRole('button', { name: 'Withdraw' })).toHaveCount(0);
+      expect(server.saves.at(-1)).toMatchObject({ baseVersion: 2, cause: { case: 'withdraws', value: { version: 1 } } });
       await list.getByRole('button', { name: 'Start work' }).click();
       await expect(list.locator('textarea')).toHaveValue(/implement/);
       expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

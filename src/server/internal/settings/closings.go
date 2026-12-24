@@ -16,6 +16,7 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -49,10 +50,13 @@ const (
 	ClosingDue
 )
 
-// Closings enforces the closing reports of sessions. Who owes one follows from the assignment:
+// Closings enforces the closing reports of sessions. An agent owes one only when the profile that its
+// assignment pinned has the tool of the report with its permission. When it owes one follows from its
+// place in the workflow (workflow.DutyOf):
 //
-//   - A worker, a reviewer or a team lead owes a report for each assignment from its first turn on.
-//   - A project lead owes one when its project is finished.
+//   - An agent of a step, a worker, a reviewer or a team lead owes a report for each assignment from
+//     its first turn on.
+//   - The lead of a workflow with phases owes one when its project is finished.
 //   - A repository agent and a chat owe one after an edit, a command or a change of the board of their
 //     own. Nobody judges what a command changed.
 //
@@ -87,7 +91,7 @@ func lockRecording(ctx context.Context, tx *store.Tx) (enabled bool, err error) 
 }
 
 // readClosing reads the oldest open request of an agent and whether it owes another one. found is
-// false when recording is off, or when the role files no closing report.
+// false when recording is off, or when the agent's profile files no closing report.
 func readClosing(ctx context.Context, q machines.Querier, agentID string) (c closing, found bool, err error) {
 	err = q.QueryRow(ctx, `
 SELECT coalesce(a.project_id,''), coalesce(p.repository_id,c.repository_id,''), a.active_turn,
@@ -97,13 +101,16 @@ FROM session_report_settings s JOIN agents a ON a.id=$1
 LEFT JOIN projects p ON p.id=a.project_id LEFT JOIN chats c ON c.agent_id=a.id
 LEFT JOIN session_closings o ON o.id=(SELECT i.id FROM session_closings i WHERE i.agent_id=a.id AND i.state IN ('asked','interrupted')
     ORDER BY i.state, i.id LIMIT 1)
-WHERE s.id=1 AND s.enabled AND NOT a.chat_retired
-AND a.role IN ('lead','team_lead','builder','test_writer','reviewer','repository_chat','project_chat')`, agentID).
+WHERE s.id=1 AND s.enabled AND NOT a.chat_retired`, agentID).
 		Scan(&c.project, &c.repository, &c.active, &c.id, &c.state, &c.reason, &c.attempts, &c.worked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, false, nil
 	}
-	return c, err == nil, err
+	if err != nil {
+		return c, false, err
+	}
+	duty, err := workflow.DutyOf(ctx, q, agentID)
+	return c, err == nil && duty.Report != workflow.NoReport, err
 }
 
 // lockClosing is readClosing under the lock of the recording preference. It takes the lock only for
@@ -119,18 +126,21 @@ func lockClosing(ctx context.Context, tx *store.Tx, agentID string) (closing, bo
 	return readClosing(ctx, tx, agentID)
 }
 
-// owe records a stretch of work of an agent, when the condition holds for the agent a. The turn must
+// owe records a stretch of work of an agent with the duty, when the condition holds. The turn must
 // have begun while recording was on. A turn of zero is the running turn, or the last one of an idle
 // agent. With recording off it keeps nothing.
-func owe(ctx context.Context, tx *store.Tx, agentID string, turn int64, condition string, args ...any) error {
+func owe(ctx context.Context, tx *store.Tx, agentID string, duty workflow.ReportDuty, turn int64, condition string, args ...any) error {
 	from := `
 FROM agents a JOIN session_report_settings s ON s.id=1 AND s.enabled
 JOIN thread_items u ON u.agent_id=a.id AND u.number=CASE WHEN $2::bigint=0 THEN coalesce(a.active_turn,a.last_turn) ELSE $2 END
     AND coalesce(u.turn_opened_at,u.began_at)>=s.enabled_at
-WHERE a.id=$1 AND ` + condition + ` AND NOT EXISTS (SELECT 1 FROM session_work w WHERE w.agent_id=a.id AND ` + waits + `)`
+WHERE a.id=$1` + condition + ` AND NOT EXISTS (SELECT 1 FROM session_work w WHERE w.agent_id=a.id AND ` + waits + `)`
 	args = append([]any{agentID, turn}, args...)
 	var due bool
 	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1"+from+")", args...).Scan(&due); err != nil || !due {
+		return err
+	}
+	if has, err := workflow.DutyOf(ctx, tx, agentID); err != nil || has.Report != duty {
 		return err
 	}
 	if _, err := lockRecording(ctx, tx); err != nil {
@@ -144,43 +154,52 @@ WHERE a.id=$1 AND ` + condition + ` AND NOT EXISTS (SELECT 1 FROM session_work w
 	return err
 }
 
-const (
-	assignedRole = "a.role IN ('team_lead','builder','test_writer','reviewer')"
-	// ownWork holds for an agent without an assignment, outside the turn of a request. What such an
-	// agent does in that turn belongs to the request.
-	ownWork = `(a.role IN ('repository_chat','project_chat') OR a.role='lead' AND EXISTS (SELECT 1 FROM projects p WHERE p.id=a.project_id AND p.kind='repository'))
-    AND NOT EXISTS (SELECT 1 FROM session_closings o WHERE o.agent_id=a.id AND o.ask_turn>=u.number)`
-)
+// outsideRequest holds for a turn u of an agent a that no request asked. What an agent without an
+// assignment does in the turn of a request belongs to that request.
+const outsideRequest = " AND NOT EXISTS (SELECT 1 FROM session_closings o WHERE o.agent_id=a.id AND o.ask_turn>=u.number)"
 
 // Began records that a turn of the agent began, which is the first turn of every assignment that had
-// none. A worker whose assignment came before recording was switched on gets a record without a name.
+// none. An agent of a step gets one record for each attempt of a step. A worker whose assignment came
+// before recording was switched on gets a record without a name.
 func (*Closings) Began(ctx context.Context, tx *store.Tx, agentID string, turn int64) error {
-	const unknown = `
-FROM agents a JOIN session_report_settings s ON s.id=1 AND s.enabled WHERE a.id=$1 AND ` + assignedRole + ` AND NOT EXISTS (
+	var enabled bool
+	if err := tx.QueryRow(ctx, "SELECT enabled FROM session_report_settings WHERE id=1").Scan(&enabled); err != nil || !enabled {
+		return err
+	}
+	duty, err := workflow.DutyOf(ctx, tx, agentID)
+	if err != nil || duty.Report != workflow.ReportAssignment {
+		return err
+	}
+	unknown := `
+FROM agents a JOIN session_report_settings s ON s.id=1 AND s.enabled WHERE a.id=$1 AND NOT EXISTS (
     SELECT 1 FROM session_work w JOIN thread_items u ON u.agent_id=w.agent_id AND u.number=w.first_turn
-    WHERE w.agent_id=a.id AND coalesce(u.turn_opened_at,u.began_at)>=s.enabled_at)`
+    WHERE w.agent_id=a.id AND w.step=$2 AND ($2<>'' OR coalesce(u.turn_opened_at,u.began_at)>=s.enabled_at))`
 	var due bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM session_work WHERE agent_id=$1 AND first_turn IS NULL) OR EXISTS (SELECT 1"+unknown+")", agentID).
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM session_work WHERE agent_id=$1 AND first_turn IS NULL) OR EXISTS (SELECT 1"+unknown+")", agentID, duty.Step).
 		Scan(&due); err != nil || !due {
 		return err
 	}
 	if _, err := lockRecording(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE session_work SET first_turn=$2 WHERE agent_id=$1 AND first_turn IS NULL", agentID, turn); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE session_work SET first_turn=$2, step=$3, name=CASE WHEN name='' THEN $4 ELSE name END WHERE agent_id=$1 AND first_turn IS NULL",
+		agentID, turn, duty.Step, duty.StepName); err != nil {
 		return err
 	}
 	id, err := store.NewID()
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO session_work (id,agent_id,first_turn) SELECT $2, a.id, $3::bigint"+unknown, agentID, id, turn)
+	_, err = tx.Exec(ctx, "INSERT INTO session_work (id,agent_id,step,name,first_turn) SELECT $3, a.id, $2, $4, $5::bigint"+unknown, agentID, duty.Step, id, duty.StepName, turn)
 	return err
 }
 
 // Assigned records a new assignment of a worker. The task may be empty. The running turn is its first
 // one. A worker that was started without a task and claims one in its first turn has one assignment.
 func (*Closings) Assigned(ctx context.Context, tx *store.Tx, agentID, taskID string) error {
+	if duty, err := workflow.DutyOf(ctx, tx, agentID); err != nil || duty.Report != workflow.ReportAssignment {
+		return err
+	}
 	if enabled, err := lockRecording(ctx, tx); err != nil || !enabled {
 		return err
 	}
@@ -204,23 +223,29 @@ AND (first_turn IS NULL OR first_turn=(SELECT active_turn FROM agents WHERE id=$
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO session_work (id,agent_id,name,first_turn) SELECT $2, a.id, $3, (SELECT u.number FROM thread_items u
     WHERE u.agent_id=a.id AND u.number=a.active_turn AND coalesce(u.turn_opened_at,u.began_at)>=s.enabled_at)
-FROM agents a JOIN session_report_settings s ON s.id=1 WHERE a.id=$1 AND `+assignedRole, agentID, id, name)
+FROM agents a JOIN session_report_settings s ON s.id=1 WHERE a.id=$1`, agentID, id, name)
 	return err
 }
 
 // Finished records that the project of a lead is finished.
 func (*Closings) Finished(ctx context.Context, tx *store.Tx, agentID string) error {
-	return owe(ctx, tx, agentID, 0, "a.role='lead'")
+	return owe(ctx, tx, agentID, workflow.ReportProject, 0, "")
 }
 
 // Used records an edit or a command in a turn of an agent that may write.
 func (*Closings) Used(ctx context.Context, tx *store.Tx, agentID string, turn int64) error {
-	return owe(ctx, tx, agentID, turn, ownWork+" AND a.permission_level<>$3", int32(v1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
+	return owe(ctx, tx, agentID, workflow.ReportWork, turn, outsideRequest+" AND a.permission_level<>$3", int32(v1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
 }
 
 // ChangedBoard records a change of the board in the running turn of the agent.
 func (*Closings) ChangedBoard(ctx context.Context, tx *store.Tx, agentID string) error {
-	return owe(ctx, tx, agentID, 0, ownWork)
+	return owe(ctx, tx, agentID, workflow.ReportWork, 0, outsideRequest)
+}
+
+// Files reports whether the agent files closing reports at all.
+func (*Closings) Files(ctx context.Context, q machines.Querier, agentID string) (bool, error) {
+	duty, err := workflow.DutyOf(ctx, q, agentID)
+	return duty.Report != workflow.NoReport, err
 }
 
 // Owes reports whether a request of the agent's closing report is due now. It changes nothing.

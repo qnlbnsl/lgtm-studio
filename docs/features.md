@@ -2349,14 +2349,19 @@ An agent cannot approve a proposal through this tool.
 
 On 2026-12-24, closing reports became a rule of the server for every harness.
 The rule is the same in all four deployment modes, because the server alone decides and records it.
-It covers project leads, team leads, builders, test writers, reviewers, the repository agent, and repository and project chats.
-Explorers, global chats and the Architecture agent have no part in it.
+The agent's [profile](workflows.md) decides whether it has a part in the rule.
+An agent owes a report only when the profile that its run or conversation keeps has the tool `submit_session_report` and the permission `session.record`.
+An agent without them is never asked.
+Of the shipped profiles, those of project leads, team leads, builders, test writers, reviewers, the repository agent, and repository and project chats have both.
+Those of explorers, global chats, the chat that proposes starter files and the Architecture agent do not.
 
 An assignment owes a report, whatever the agent did with it.
 A worker is a team lead, a builder, a test writer or a reviewer.
 It owes a report for each assignment from the first turn of that assignment on.
 An assignment that never had a turn owes nothing.
 A project lead owes a report when its project is finished.
+In a workflow without phases, each agent owes one report for each attempt of a step.
+The idle agent of a finished step files that report before the server stops it, and the next step takes its place on the machine after that.
 
 The repository agent and the chats have no assignment, so their own work decides.
 An edit of a file, a change of the board and an executed command count as work.
@@ -2431,20 +2436,27 @@ The setup of an agent shows the guide with the instructions, as the machine repo
 ## An approved suggestion changes what the next agent is told
 
 On 2026-12-24, approving a suggestion became more than a mark on a row.
-It behaves the same in all four deployment modes, because the server keeps the changes and composes the instructions.
-Approve opens the suggestion's text, which the owner can edit.
-The owner chooses one repository or all of them, and one kind of agent or every agent.
-Apply to agents adds the text to the instructions of the agents that start later.
+An approved suggestion becomes a new version of one [agent profile](workflows.md), like every other edit of a profile.
+It behaves the same in all four deployment modes, because the server keeps the versions and every run pins its own.
+Approve asks for the repository and the agent, and it adds the suggestion to what that agent is told.
+The page shows the difference, the scope and the version that the change is based on, and the owner can edit the text first.
 Approve without a change keeps the suggestion for follow-up work only.
+A suggestion that was approved in this way can still be applied later.
+An older base is refused, and the page then shows the difference to the newest version.
 
-Each edit, restore and withdrawal is a new revision, and the earlier revisions stay in the history.
-A running agent keeps the text that it started with.
-A sprint in progress keeps the changes that were in force when the sprint was created.
-The page names the last agent that received the current revision, how many starts received it, and when.
-A start counts only after its machine fetched the instructions.
-The changes of one start hold at most 3,500 bytes together, and Studio refuses a longer set when the owner saves it.
-A change never stops a start: when the other instructions leave no room, the agent starts without the changes and the page counts it.
-The change stays in force when its source report is deleted or when recording is switched off, because it is the owner's own text.
+A change for every project takes effect at once, also when it is the first change of a shipped profile.
+A change for one repository is only proposed, and the page shows the edit of each file in `.lgtm`.
+Studio writes these files into the main checkout only when the owner selects **Write files**.
+The change takes effect when the owner has committed the files, read them, and approved the version of that commit.
+
+A run keeps the profiles with which it began, for its later agents and for every resume.
+A repository agent keeps its profile for as long as its repository is in Studio, so a change reaches only the agent of a repository that is added later.
+Withdraw and the return to an earlier version are new versions too.
+The Approved list names every suggestion that a profile got, its state, and the runs and chats that received it.
+A run counts when an agent opened its session with the changed profile, and it counts once.
+The version keeps the suggestion, the identifiers of its reports, the version it is based on and the profile before the change.
+It stays in force when a report is deleted or when recording is switched off, because it is the owner's own text.
+The profiles of the global chat, of the chat that proposes starter files and of the Architecture agent take no suggestion, because no start of theirs carries the text.
 
 The built-in review runs locally.
 The owner can also choose a model review machine in Settings under Session reports.

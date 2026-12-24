@@ -79,7 +79,7 @@ type Service struct {
 	WorkerBoard interface {
 		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error
 		RetireWorker(context.Context, *store.Tx, string) (bool, error)
-		CloseLeads(context.Context, time.Time, func(context.Context, machines.Querier, string) (bool, error), func(context.Context, *store.Tx, board.DoneLead) error) error
+		CloseLeads(context.Context, time.Time, func(context.Context, machines.Querier, board.DoneLead) (bool, error), func(context.Context, *store.Tx, board.DoneLead) error) error
 		WorkerEvent(context.Context, *store.Tx, string, string, string, string, string, linkv1.PostKind) error
 		AssignmentPost(context.Context, *store.Tx, string, *linkv1.PostRequest) (*linkv1.PostResult, error)
 	}
@@ -114,7 +114,7 @@ func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.Age
 	if err != nil || s.roles == nil {
 		return roles.Instructions{}, nil, err
 	}
-	return s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start, prompt, time.Time{})
+	return s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start, prompt)
 }
 
 // equip gives a start the tools of its agent's assignment, and returns the pinned prompt.

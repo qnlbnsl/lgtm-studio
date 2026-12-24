@@ -19,13 +19,13 @@ func sqliteParts(t *testing.T) []Migrations {
 	t.Helper()
 	names := map[string]string{
 		"mockups": "projects_mockups", "modelpolicy": "selection_model_policy",
-		"harnesssettings": "selection_settings", "agentfiles": "start_files", "changes": "instruction_changes",
+		"harnesssettings": "selection_settings", "agentfiles": "start_files",
 	}
 	dirs, err := filepath.Glob("../*/migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs = append(dirs, "../teams/roles/migrations", "../teams/changes/migrations")
+	dirs = append(dirs, "../teams/roles/migrations")
 	var parts []Migrations
 	for _, dir := range dirs {
 		name := filepath.Base(filepath.Dir(dir))

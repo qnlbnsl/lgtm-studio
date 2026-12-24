@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -161,6 +162,16 @@ func TestRecommendations(t *testing.T) {
 			if list("", false).SuggestionCount != 0 || list("repo-b", true).SuggestionCount != 0 || list("repo-a", true).SuggestionCount != 1 {
 				t.Fatal("decision crossed scopes")
 			}
+			// An approved suggestion can become a version of a profile. A rewritten one cannot.
+			write(func(ctx context.Context, tx *store.Tx) error {
+				if reports, err := ApplySuggestion(ctx, tx, item.Id, item.Suggestion); err != nil || len(reports) != 2 || !slices.Contains(reports, item.Id) {
+					t.Fatalf("reports %v, %v", reports, err)
+				}
+				if _, err := ApplySuggestion(ctx, tx, item.Id, "Check setup"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+					t.Fatalf("applied a rewritten suggestion: %v", err)
+				}
+				return nil
+			})
 			write(func(ctx context.Context, tx *store.Tx) error {
 				if err := insertReport(ctx, tx, &v1.AddSessionReportRequest{RepositoryId: "repo-a", Outcome: "Again", Improvement: "Keep the original"}, false, nil); err != nil {
 					return err

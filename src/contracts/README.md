@@ -281,7 +281,10 @@ The runner keeps that identifier with the turn of the request, and it returns th
 The agent neither sees the identifier nor sets it.
 The server accepts a report only for a request that is still open.
 `AgentStarted` gained `tool_guide`, the guide to the tools that the runner gave to the session.
-`ApproveSessionSuggestion` gained `apply`, and `ListInstructionChanges` and `SaveInstructionChange` read and change the applied text.
+`SaveDefinition` gained `cause` and `base_sha256`, so an approved suggestion, its withdrawal and the return to an earlier version are versions of a profile.
+`GetDefinition` gained `draft`, the content that such a change starts from, and it returns the origin of a version and the files that a proposed version edits.
+`WriteDefinitionFiles` writes the files of a proposed version into the repository's main checkout.
+`ListSuggestedChanges` lists every suggestion of a profile with the runs and chats that received it.
 
 On 2026-12-14, the development amendment to link revision 4 added the `AddonFolder` machine call.
 In every deployment mode, the selected approved runner reads a folder or creates a Widget or Dashboard template.

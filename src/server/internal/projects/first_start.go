@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
@@ -201,7 +200,7 @@ func (s *Service) launchLead(ctx context.Context, tx *store.Tx, l leadLaunch) er
 		// With the part of agent files, the lead's instructions carry the owner's text of its role
 		// and the guardrail text of its project, and its start the hash of its agent files. Stage 2,
 		// part 10.
-		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, lead.Harness, start, pinned, time.Time{}); err != nil {
+		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, lead.Harness, start, pinned); err != nil {
 			return err
 		}
 	}

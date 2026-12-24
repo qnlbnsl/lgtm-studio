@@ -162,7 +162,14 @@ func (s *Service) closeLeads(ctx context.Context, now time.Time) error {
 	if s.Closings == nil {
 		return nil
 	}
-	return s.WorkerBoard.CloseLeads(ctx, now.Add(-repositoryQuiet), s.Closings.Owes, func(ctx context.Context, tx *store.Tx, lead board.DoneLead) error {
+	// The lead of a finished project owes its report from then on, unless its profile files none.
+	owes := func(ctx context.Context, q machines.Querier, lead board.DoneLead) (bool, error) {
+		if lead.Finished {
+			return s.Closings.Files(ctx, q, lead.ID)
+		}
+		return s.Closings.Owes(ctx, q, lead.ID)
+	}
+	return s.WorkerBoard.CloseLeads(ctx, now.Add(-repositoryQuiet), owes, func(ctx context.Context, tx *store.Tx, lead board.DoneLead) error {
 		if lead.Finished {
 			if err := s.Closings.Finished(ctx, tx, lead.ID); err != nil {
 				return err

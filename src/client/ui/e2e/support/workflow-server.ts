@@ -95,7 +95,7 @@ function fixture() {
   };
   const settingsFeed = feed<object>();
   const view = () => ({ settings: state.settings, effectivePublicAddress: 'https://127.0.0.1:8443' });
-  const definitions = definitionRoutes({ shipped: () => state.templates ?? create(WorkflowSchema, shipped), places: state.overrides, repositories: [repository], choices: state.choices, proposals: state.proposals,
+  const definitions = definitionRoutes({ shipped: () => state.templates ?? create(WorkflowSchema, shipped), places: state.overrides, repositories: [repository], choices: state.choices, proposals: state.proposals, written: new Set(),
     now: () => state.clock += 60_000, diagnostics: () => state.diagnostics, run: () => state.run, called: record });
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
