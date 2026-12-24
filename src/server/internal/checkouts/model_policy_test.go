@@ -107,7 +107,7 @@ func TestGeneratedCommitMessageRequiresVerifiedPolicyObservation(t *testing.T) {
 
 func TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals(t *testing.T) {
 	t.Parallel()
-	for _, outcome := range []string{"quota", "disconnect"} {
+	for _, outcome := range []string{"quota", "missing model", "disconnect"} {
 		t.Run(outcome, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
@@ -151,10 +151,14 @@ func TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals(t *testing.T) {
 							if outcome == "disconnect" {
 								return machinecalls.Result{}, machinecalls.NotConnected()
 							}
-							return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED}}}}, nil
+							kind := linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED
+							if outcome == "missing model" {
+								kind = linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND
+							}
+							return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: kind}}}}, nil
 						}
 						if call.CallId == first.CallId || q.LaunchPolicy.ResolutionId == first.GetGenerateText().LaunchPolicy.ResolutionId || q.ModelId == first.GetGenerateText().ModelId {
-							t.Fatal("quota retry reused the refused attempt")
+							t.Fatal("retry reused the refused attempt")
 						}
 					}
 					result.Result = &linkv1.CallReply_GenerateText{GenerateText: &linkv1.GenerateTextReply{Text: "Update the parser.", ObservedSelection: &v1.ModelObservedSelection{ResolutionId: q.LaunchPolicy.ResolutionId, Selection: proto.CloneOf(q.LaunchPolicy.ApprovedModel.Model), Placement: proto.CloneOf(q.LaunchPolicy.Placement)}}}

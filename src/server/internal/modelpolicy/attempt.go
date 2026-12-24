@@ -2,6 +2,7 @@ package modelpolicy
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -32,6 +33,14 @@ func (s *Service) RefuseAttempt(ctx context.Context, tx *store.Tx, resolution, r
 	if reason != "quota_exhausted" && reason != "account_blocked" {
 		return ErrAssignment
 	}
+	return s.recordRefusal(ctx, tx, resolution, reason)
+}
+
+// A refused attempt with no provider refusal means the runner could
+// not find the model before launch. The account remains eligible.
+const noProviderRefusal = ""
+
+func (s *Service) recordRefusal(ctx context.Context, tx *store.Tx, resolution, reason string) error {
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
@@ -124,10 +133,15 @@ func (s *Service) applyAttemptRefusals(ctx context.Context, q Querier, launch st
 			if b == nil || p.MachineID != b.MachineId || p.SignInID != b.SignInId || p.CredentialRevision != b.CredentialRevision || p.Harness != f.r.Selection.Harness {
 				continue
 			}
-			if f.reason == "account_blocked" {
+			switch f.reason {
+			case "account_blocked":
 				req.Inventory[i].Blocked = true
-			} else {
+			case "quota_exhausted":
 				req.Inventory[i].ExhaustedModels = append(req.Inventory[i].ExhaustedModels, f.r.Selection.ModelId)
+			case noProviderRefusal:
+				req.Inventory[i].Models = slices.DeleteFunc(slices.Clone(req.Inventory[i].Models), func(m md.AdvertisedModel) bool {
+					return m.ModelID == f.r.Selection.ModelId
+				})
 			}
 		}
 	}
