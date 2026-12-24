@@ -3,15 +3,17 @@ package teams
 import (
 	"context"
 	"fmt"
-	"google.golang.org/protobuf/proto"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -40,7 +42,7 @@ func TestFinishedTasksRemainSilentAndExplorerHandsOffOnce(t *testing.T) {
 CREATE TABLE import_discovery(worker_id text,state text,project_id text);
 CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text NOT NULL, resolved_path text NOT NULL);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
-    folder_id text NOT NULL, deleted boolean NOT NULL DEFAULT false, import_request_id text);
+    folder_id text NOT NULL, deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL,
     start_id text, active_turn bigint, failure_reason text, branch text, worktree_path text, last_answer_turn bigint, checkout_folder_id text);
@@ -51,10 +53,10 @@ INSERT INTO projects VALUES ('p1', 'r1', 'm1', 'lead-1', 'f1');
 INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES
     ('lead-1', 'p1', 'm1', 'Project lead', 'lead', NULL, 'claude', 'opus', 'high', 'working'),
     ('builder-1', 'p1', 'm1', 'Builder 1', 'builder', 'lead-1', 'claude', 'sonnet', 'medium', 'working')`)
-	if err := db.Migrate(t.Context(), workflow.Migrations(), board.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), board.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
-	work := board.New(db, nil, workflow.NewService(db, workflow.New("", nil)))
+	work := board.New(db, nil, workflow.NewService(db))
 
 	// Seven calls of 16 tasks each add 112 tasks, each with a title of 256 bytes.
 	const tasks, finished = 112, 110

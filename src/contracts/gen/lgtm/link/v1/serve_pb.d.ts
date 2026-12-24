@@ -1028,6 +1028,13 @@ export declare type ListFolder = Message<"lgtm.link.v1.ListFolder"> & {
    * @generated from field: string path = 1;
    */
   path: string;
+
+  /**
+   * A full hexadecimal object name, to list the folder at a commit. Absent for the working tree.
+   *
+   * @generated from field: optional string commit = 100;
+   */
+  commit?: string | undefined;
 };
 
 /**

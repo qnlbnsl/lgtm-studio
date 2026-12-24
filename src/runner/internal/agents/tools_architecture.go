@@ -57,14 +57,17 @@ var mapToolNames = []string{mapFindTool, mapShowTool, mapPathTool}
 // mapToolLookups maps each map tool to the dedicated agent's tool whose arguments it takes.
 var mapToolLookups = map[string]string{mapFindTool: architectureFindTool, mapShowTool: architectureShowTool, mapPathTool: architecturePathTool}
 
-// mapToolLookup reports whether a request of a start with the map tools is one of their lookups.
-func mapToolLookup(request *linkv1.ArchitectureToolRequest) bool {
+// mapToolOf returns the map tool whose lookup a request is, or an empty text.
+func mapToolOf(request *linkv1.ArchitectureToolRequest) string {
 	switch request.GetLookup().GetKind() {
-	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FIND, linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_SHOW,
-		linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_PATH:
-		return true
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FIND:
+		return mapFindTool
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_SHOW:
+		return mapShowTool
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_PATH:
+		return mapPathTool
 	}
-	return false
+	return ""
 }
 
 // mapToolDefinitions returns the schemas of the map tools: the arguments of the dedicated agent's

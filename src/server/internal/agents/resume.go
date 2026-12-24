@@ -85,13 +85,17 @@ func (s *Service) ResumeAgent(ctx context.Context, req *connect.Request[webv1.Re
 		ReceiptSafe: true, FingerprintVersion: version,
 		Fingerprints: map[int16][]byte{version: []byte(agentID + "\x00" + message)},
 	}
+	var refusal error
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		turn, err := s.resumeAgent(ctx, tx, agentID, message)
-		if err != nil {
+		if refusal = publicRefusal(err); err != nil {
 			return nil, err
 		}
 		return proto.Marshal(&webv1.ResumeAgentResponse{Turn: uint64(turn)})
 	})
+	if refusal != nil {
+		return nil, refusal
+	}
 	if err != nil {
 		return nil, resumeWriteError(err)
 	}
@@ -1216,12 +1220,13 @@ func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, a
 	}
 	if part != "" {
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
-		start.MapTools = false
 	}
-	sprint := roles.SprintStart{AgentID: agentID}
-	// A project lead moves on to the next unfinished sprint. A worker keeps the sprint of its start.
-	if s.SprintRoleText != nil && role != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
-		if sprint.SprintID, err = roles.SprintOf(ctx, tx, agentID); err != nil {
+	// The sprint of the agent's task or assignment decides which phase its start is checked for.
+	var sprint string
+	if s.Workflows != nil {
+		if err := tx.QueryRow(ctx, `
+SELECT coalesce((SELECT t.sprint_id FROM tasks t WHERE t.holder_agent_id = a.id AND t.state = 'claimed' ORDER BY t.id LIMIT 1), a.assignment_sprint_id, '')
+FROM agents a WHERE a.id = $1`, agentID).Scan(&sprint); err != nil {
 			return roles.Instructions{}, nil, err
 		}
 	}

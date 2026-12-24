@@ -987,9 +987,6 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkTakeable(ctx, tx, task, worker.Role, worker.ID, false); err != nil {
 			return nil, err
 		}
-		if err := b.checkRoleText(ctx, tx, task, worker.ID); err != nil {
-			return nil, err
-		}
 		if err := b.checkOriginals(ctx, tx, task, task.Files); err != nil {
 			return nil, err
 		}
@@ -1029,9 +1026,6 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			err = checkTaker(ctx, tx, candidate, worker.ID)
 			if err == nil {
 				err = b.checkAccess(ctx, tx, candidate, worker.ID)
-			}
-			if err == nil {
-				err = b.checkRoleText(ctx, tx, candidate, worker.ID)
 			}
 			if err == nil {
 				err = b.checkOriginals(ctx, tx, candidate, candidate.Files)
@@ -1122,9 +1116,6 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 		if err := b.checkAccess(ctx, tx, task, workerID); err != nil {
 			return assignment{}, err
 		}
-		if err := b.checkRoleText(ctx, tx, task, workerID); err != nil {
-			return assignment{}, err
-		}
 	}
 	if err := checkTakeable(ctx, tx, task, role, workerID, true); err != nil {
 		return assignment{}, err
@@ -1155,9 +1146,6 @@ func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID stri
 	lead, err := ReadAgent(ctx, tx, leadID)
 	if err != nil {
 		return assignment{}, Agent{}, err
-	}
-	if !lead.IsLead() {
-		return assignment{}, Agent{}, errNotLead
 	}
 	unknown := refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The lead started no worker with that identifier.")
 	if !validID(req.GetWorkerId()) {

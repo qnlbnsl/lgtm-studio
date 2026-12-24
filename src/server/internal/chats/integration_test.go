@@ -19,6 +19,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -53,7 +55,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	return seedFixture(t, migrated.NewStore(t, "chats", agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), chats.Migrations()))
+	return seedFixture(t, migrated.NewStore(t, "chats", agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), chats.Migrations()))
 }
 
 // newSQLiteFixture makes the same fixture on SQLite in the process, so its tests run without a
@@ -65,7 +67,7 @@ func newSQLiteFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), chats.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), chats.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	return seedFixture(t, db)
@@ -489,6 +491,12 @@ func TestChatToolsReachOwnerAndDoNotReplayOverEdits(t *testing.T) {
 		t.Fatalf("Unexpected title %q", row.Title)
 	}
 	f.exec("UPDATE agents SET state = 'working', active_turn = 1 WHERE id = $1", row.AgentId)
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := workflow.NewService(f.db).AssignConversation(ctx, tx, row.AgentId, repoID, workflow.ProfileRepositoryChat)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	send := func(req *linkv1.CallToolRequest) *linkv1.CallToolResponse {
 		t.Helper()
 		req.AgentId, req.StartId, req.RunId = row.AgentId, "start", "run"

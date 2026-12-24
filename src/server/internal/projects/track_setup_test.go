@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -84,7 +85,7 @@ func newSetupFixture(t *testing.T) *setupFixture {
 
 // setupParts names every part that the database of a set-up fixture holds.
 func setupParts(more ...store.Migrations) []store.Migrations {
-	return append([]store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
+	return append([]store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(),
 		requests.Migrations(), agents.Migrations(), previews.Migrations(), terminals.Migrations(), actions.Migrations(), testruns.Migrations()}, more...)
 }
 

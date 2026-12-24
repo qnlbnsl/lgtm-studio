@@ -1,0 +1,311 @@
+package teams
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+// queueInterval is how often the server looks for a free place for the starts that wait.
+const queueInterval = 3 * time.Second
+
+// FirstStartFunc launches the lead of a project whose first start waited, in the caller's write.
+type FirstStartFunc func(ctx context.Context, tx *store.Tx, w workflow.QueuedStart) error
+
+// SetFirstStart installs the launch of a project's first agent. Call it once, before the server serves.
+func (p *Part) SetFirstStart(launch FirstStartFunc) { p.firstStart = launch }
+
+// SetWorkflows installs the Workflow part, which holds the assignments, the steps and the queue of
+// starts. Call it once, before the server serves.
+func (p *Part) SetWorkflows(service *workflow.Service) { p.workflows = service }
+
+type queuedStartKey struct{}
+
+// fromQueue reports whether a start waited in the queue before this try.
+func fromQueue(ctx context.Context) bool { return ctx.Value(queuedStartKey{}) != nil }
+
+// placeStart returns the start with the place and the kind of work that the caller's assignment
+// allows. The role that the request names only selects a place.
+func (p *Part) placeStart(ctx context.Context, tx *store.Tx, callerID string, request *linkv1.StartWorkerRequest) (*workflow.Assignment, *linkv1.StartWorkerRequest, error) {
+	if p.workflows == nil {
+		return nil, request, nil
+	}
+	caller, err := workflow.ReadAssignment(ctx, tx, callerID)
+	if err != nil {
+		return nil, nil, err
+	}
+	place, err := caller.StartPlace(ctx, tx, request.GetAgent(), agentRole(request.GetRole()), request.GetTaskId() != "")
+	if err != nil {
+		return nil, nil, err
+	}
+	request = proto.CloneOf(request)
+	request.Agent = place.ID
+	request.Role = workerRole(place.Kind)
+	return caller, request, nil
+}
+
+// startWork names what a start is for. Two starts for the same work are one waiting start.
+func startWork(r *linkv1.StartWorkerRequest) string {
+	switch {
+	case r.GetTaskId() != "":
+		return "task:" + r.GetTaskId()
+	case r.GetSprintId() != "":
+		return "sprint:" + r.GetSprintId()
+	}
+	sum := sha256.Sum256([]byte(r.GetAgent() + "\x00" + r.GetDiscoveryPart() + "\x00" + r.GetReviewedSubjectId() + "\x00" + r.GetTask()))
+	return "text:" + hex.EncodeToString(sum[:])
+}
+
+// waitTurn refuses a direct start while an older start of the same place waits, so that starts begin
+// in the order they were asked for.
+func (p *Part) waitTurn(ctx context.Context, tx *store.Tx, caller *workflow.Assignment, request *linkv1.StartWorkerRequest) error {
+	if caller == nil || fromQueue(ctx) {
+		return nil
+	}
+	waiting, err := workflow.Waiting(ctx, tx, caller.RunID)
+	if err != nil {
+		return err
+	}
+	for _, w := range waiting {
+		if w.Work == startWork(request) {
+			return nil
+		}
+		if w.Place == request.GetAgent() {
+			return &agents.NoPlace{RunID: caller.RunID, Agent: w.Place, Reason: w.Reason}
+		}
+	}
+	return nil
+}
+
+// queueStart stores a start that found no place, and answers the lead with the reason.
+func (p *Part) queueStart(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest, full *agents.NoPlace) (*linkv1.CallToolResponse, error) {
+	_, request, err := p.placeStart(ctx, tx, req.GetAgentId(), req.GetStartWorker())
+	if err != nil {
+		return nil, err
+	}
+	kept, err := proto.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	id, reason, err := p.workflows.Enqueue(ctx, tx, workflow.QueuedStart{RunID: full.RunID, MachineID: machineID, LeadID: req.GetAgentId(),
+		Place: full.Agent, Work: startWork(request), Request: kept, Reason: full.Reason})
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
+		QueuedStartId: id, QueuedReason: reason,
+	}}}, nil
+}
+
+// RunQueue starts the agents that wait for a place, until the context ends. The queue is stored, so
+// a restart of the server continues it.
+func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Service, report func(error)) {
+	ticker := time.NewTicker(queueInterval)
+	defer ticker.Stop()
+	for {
+		if err := p.TryQueue(ctx, db, service); err != nil && ctx.Err() == nil {
+			report(err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// TryQueue tries each waiting start once, oldest first. Before that it stops the agents of steps that
+// are over and the agents under a revoked version, and gives back the places of agents that ended.
+func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Service) error {
+	var waiting []workflow.QueuedStart
+	var finished, revoked []string
+	if err := p.workflows.ReleaseAgents(ctx); err != nil {
+		return err
+	}
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		if finished, err = workflow.Finished(ctx, tx); err != nil {
+			return err
+		}
+		if revoked, err = workflow.RevokedAgents(ctx, tx); err != nil {
+			return err
+		}
+		waiting, err = workflow.Waiting(ctx, tx, "")
+		return err
+	}); err != nil {
+		return err
+	}
+	var failed error
+	for _, id := range finished {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return service.StopFinished(ctx, tx, id) }); err != nil {
+			failed = err
+		}
+	}
+	for _, id := range revoked {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return service.StopRevokedAgent(ctx, tx, id) }); err != nil {
+			failed = err
+		}
+	}
+	// After one start of a place found no room, the younger ones of that place keep their order. A
+	// machine that takes no start now holds back its own starts and those of no other machine.
+	full, closed := map[string]string{}, map[string]string{}
+	for _, w := range waiting {
+		key := w.RunID + "\x00" + w.Place
+		reason := cmp.Or(closed[w.MachineID], full[key])
+		if reason != "" && reason == w.Reason {
+			continue
+		}
+		known := reason != ""
+		var away bool
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if reason != "" {
+				return p.workflows.KeepWaiting(ctx, tx, w, reason)
+			}
+			var err error
+			if reason, err = service.LockForStart(ctx, tx, w.MachineID); err != nil {
+				return err
+			}
+			if away = reason != ""; away {
+				return p.workflows.KeepWaiting(ctx, tx, w, reason)
+			}
+			reason, err = p.tryStart(ctx, tx, service, w)
+			return err
+		}); err != nil {
+			failed = err
+			continue
+		}
+		switch {
+		case known || reason == "":
+		case away:
+			closed[w.MachineID] = reason
+		default:
+			full[key] = reason
+		}
+	}
+	return failed
+}
+
+// tryStart starts one waiting agent in the caller's write, which holds the lock of the machine. It
+// returns the reason when there is still no place. A start that the rules no longer allow ends, and its lead hears why.
+func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Service, w workflow.QueuedStart) (string, error) {
+	still, err := workflow.StillWaiting(ctx, tx, &w)
+	if err != nil || !still {
+		return "", err
+	}
+	var agentID, name string
+	err = tx.Savepoint(ctx, func(child *store.Tx) error {
+		var err error
+		agentID, name, err = p.startWaiting(context.WithValue(ctx, queuedStartKey{}, true), child, service, w)
+		return err
+	})
+	var full *agents.NoPlace
+	switch {
+	case errors.As(err, &full):
+		return full.Reason, p.workflows.KeepWaiting(ctx, tx, w, full.Reason)
+	case errors.Is(err, link.ErrAgentStartsNotReady):
+		const later = "The machine is not ready for a start."
+		return later, p.workflows.KeepWaiting(ctx, tx, w, later)
+	}
+	_, _, isStep := w.StepOf()
+	// The server itself asks for a step and for the first start of a project, and nobody else does it again.
+	own := isStep || w.First()
+	if err != nil {
+		sentence, refused := refusalSentence(err)
+		if !refused {
+			return "", err
+		}
+		if passes(err) || own && !refusedByWorkflow(err) {
+			// A shortage of accounts, models or files can pass.
+			if own && !refusedByWorkflow(err) {
+				if sentence, err = workflow.StartProblem(ctx, tx, w, sentence); err != nil {
+					return "", err
+				}
+			}
+			return sentence, p.workflows.KeepWaiting(ctx, tx, w, sentence)
+		}
+		if err := p.workflows.EndWaiting(ctx, tx, w, "refused", sentence, ""); err != nil || own {
+			return "", err
+		}
+		return "", service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start of "+w.Place+" that waited was refused. "+sentence)
+	}
+	if err := p.workflows.EndWaiting(ctx, tx, w, "started", "", agentID); err != nil || own {
+		return "", err
+	}
+	return "", service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start that waited began. The agent is "+name+", with the worker_id "+agentID+".")
+}
+
+func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.Service, w workflow.QueuedStart) (id, name string, err error) {
+	if w.First() {
+		if p.firstStart == nil {
+			return "", "", errNoFirstStart
+		}
+		return w.LeadID, "", p.firstStart(ctx, tx, w)
+	}
+	if step, attempt, ok := w.StepOf(); ok {
+		prepared, err := workflow.PrepareStep(ctx, tx, w)
+		if err != nil {
+			return "", "", err
+		}
+		started, err := service.StartWorker(ctx, tx, w.MachineID, agents.WorkerStart{LeadID: w.LeadID, Agent: w.Place, Step: step, Attempt: attempt,
+			Task: prepared.Message, ReviewedSubjectID: prepared.Subject, AssignmentLabel: prepared.Name, StartPoint: prepared.Branch, Queued: true})
+		return started.ID, started.Name, err
+	}
+	req := &linkv1.CallToolRequest{}
+	if err := proto.Unmarshal(w.Request, req); err != nil {
+		return "", "", err
+	}
+	// The lead can have lost its authority since it asked.
+	if err := workflow.Authorize(ctx, tx, req); err != nil {
+		return "", "", err
+	}
+	reply, err := p.run(ctx, tx, w.MachineID, req)
+	return reply.GetStartWorker().GetWorkerId(), reply.GetStartWorker().GetName(), err
+}
+
+var errNoFirstStart = errors.New("the first start of a project has no launcher")
+
+// passes reports whether a refusal names a shortage that ends without a change of the run.
+func passes(err error) bool {
+	var own *workflow.Refusal
+	var worker *agents.WorkerRefusal
+	return errors.As(err, &own) && own.Passes || errors.As(err, &worker) && worker.Passes
+}
+
+// refusedByWorkflow reports whether the run itself refuses a start, which another try does not change.
+func refusedByWorkflow(err error) bool {
+	var own *workflow.Refusal
+	var worker *agents.WorkerRefusal
+	return errors.As(err, &own) || errors.As(err, &worker) && (worker.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED ||
+		worker.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
+}
+
+// refusalSentence returns the sentence of a refusal of a rule, and false for a fault.
+func refusalSentence(err error) (string, bool) {
+	var worker *agents.WorkerRefusal
+	var own *workflow.Refusal
+	var work *board.Refusal
+	switch {
+	case errors.As(err, &worker):
+		return worker.Sentence, true
+	case errors.As(err, &own):
+		return own.Sentence, true
+	case errors.As(err, &work):
+		return work.Sentence, true
+	case modelpolicy.Refusal(err):
+		return err.Error(), true
+	}
+	return "", false
+}

@@ -10,6 +10,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 // recordedAnswers stands in for the Requests part's answer_worker and counts its calls.
@@ -33,6 +34,7 @@ func TestWorkerDialogIsListedAndRefused(t *testing.T) {
 		State: webv1.AgentState_AGENT_STATE_WORKING, Wait: &wait, Requests: []agents.RequestWait{wait}}
 	workers := &fakeWorkers{worker: worker, workers: []agents.Worker{worker}}
 	f := newToolsFixture(t, "teams_worker_dialog", workers)
+	workflowtest.Exec(t, f.db, "CREATE TABLE requests (id text PRIMARY KEY, agent_id text)")
 	answers := new(recordedAnswers)
 	f.part.SetWorkerAnswers(answers)
 

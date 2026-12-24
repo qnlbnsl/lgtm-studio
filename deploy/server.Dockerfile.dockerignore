@@ -24,6 +24,8 @@ src/server/integration/**
 !src/contracts/webaddress/**
 !src/contracts/localmodel/**
 !src/contracts/studioevents/**
+!src/contracts/agentactions/**
+!src/contracts/projectfolder/**
 !src/internal/screening/**
 **/*_test.go
 !third_party/acp_registry/**

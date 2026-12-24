@@ -1639,6 +1639,9 @@ type lifecycleFixture struct {
 	scenario     func(string, *linkv1.StartAgent) []byte
 	written      map[string]bool
 	scriptFailed bool
+
+	// loseStop cuts the link when the next StopAgent is on its way, and blocks the runner's return.
+	loseStop atomic.Bool
 }
 
 func newLifecycleFixture(t *testing.T, options lifecycleOptions) *lifecycleFixture {
@@ -1809,6 +1812,10 @@ func (f *lifecycleFixture) beforeReply(_ context.Context, frame *linkv1.OpenResp
 	command := frame.GetCommand()
 	if start := command.GetStartAgent(); start != nil {
 		f.writeScript(command.GetId(), start)
+	}
+	if command.GetStopAgent() != nil && f.loseStop.Load() {
+		f.relay.blockNew.Store(true)
+		return false
 	}
 	return true
 }
@@ -2434,11 +2441,13 @@ func testLifecycleExpiredStop(t *testing.T) {
 		declined, ok = f.resultOf(f.leg, stop.GetId(), stop.GetAttempt())
 		return ok
 	})
-	if declined.outcome != commandExpired || !sprintFiveGroupAlive(group.PGID) {
-		t.Fatal("The runner did not decline the expired stop with the group still alive.")
+	// The sweep may have sent the fresh stop while the first one still waited, so the group may have ended.
+	if declined.outcome != commandExpired {
+		t.Fatalf("The runner answered the expired stop with outcome %v.", declined.outcome)
 	}
-	waitFor(t, 20*time.Second, "the ledger to record the expired stop", func() bool {
-		return itemSevenCommandOutcome(t, f.db, stop.GetId()) == "expired"
+	// The sweep settles it as timed out when it comes before the runner's answer.
+	waitFor(t, 20*time.Second, "the ledger to settle the expired stop", func() bool {
+		return slices.Contains([]string{"expired", "timed_out"}, itemSevenCommandOutcome(t, f.db, stop.GetId()))
 	})
 	waitFor(t, 60*time.Second, "a fresh stop for the same start", func() bool {
 		return slices.ContainsFunc(f.delivered(lifecycleStopCommandKind, lead), func(command sprintFiveRelayCommand) bool {

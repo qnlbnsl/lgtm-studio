@@ -330,6 +330,8 @@ message CallCredit {
 message ListFolder {
   // The folder relative to the checkout's root. Empty for the root.
   string path = 1;
+  // A full hexadecimal object name, to list the folder at a commit. Absent for the working tree.
+  optional string commit = 100;
 }
 
 // ListFolderReply holds the entries of a folder.

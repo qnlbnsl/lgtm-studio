@@ -1848,7 +1848,8 @@ func (d *itemSevenDropReply) RoundTrip(req *http.Request) (*http.Response, error
 	return nil, errors.New("the fixture lost the reply")
 }
 
-// Capacity counts a live lead and a failed lead that still holds its checkout.
+// Capacity counts a live lead and a failed lead that still holds its checkout. The first start of a
+// project beside one of them waits, however long that takes, and begins once when the lead is gone.
 func testItemSevenCapacity(t *testing.T) {
 	requirePostgres(t)
 	// The held start waits for the sweep. A short sweep stands in for the thirty seconds of production.
@@ -1861,49 +1862,44 @@ func testItemSevenCapacity(t *testing.T) {
 		path, _, _ := gitCheckout(t)
 		repos[i] = f.addCheckout(t, path).GetRepository().GetId()
 	}
-	counted := func() int {
-		n := 0
-		for _, agent := range f.agentsSeen.all() {
-			final := agent.GetState() == webv1.AgentState_AGENT_STATE_STOPPED || agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED
-			if agent.GetRunnerId() == f.id && (!final || agent.GetHoldsFolder()) {
-				n++
-			}
-		}
-		return n
-	}
-	refuse := func(repoID, why string) {
+	waits := func(repoID, why string) *webv1.CreateProjectResponse {
 		t.Helper()
-		_, err := f.createProject(t.Context(), f.projects, newPairedID(), &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven refused goal"})
-		requireItemSevenRefusal(t, err, connect.CodeResourceExhausted, itemSevenAgentLimit, why)
-		if itemSevenCount(t, f.db, "SELECT count(*) FROM projects WHERE repository_id=$1", repoID) != 0 || counted() != 1 {
-			t.Fatal("A refusal at capacity left a project or changed the counted leads.")
+		project, err := f.createProject(t.Context(), f.projects, newPairedID(), &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven waiting goal"})
+		if err != nil {
+			t.Fatalf("CreateProject %s was refused: %v", why, err)
 		}
+		// The sweep fails a start that got no answer for eight minutes. A lead that waits has no start.
+		execute(t, f.db, "UPDATE agents SET created_at = created_at - interval '9 minutes' WHERE id=$1", project.GetLeadAgentId())
+		time.Sleep(3 * itemSevenShortSweep)
+		if !scalar[bool](t, f.db, `SELECT a.state = 'starting' AND a.start_id IS NULL AND NOT a.holds_folder AND q.reason = $2
+			FROM agents a JOIN workflow_queued_starts q ON q.lead_agent_id = a.id AND q.state = 'waiting' WHERE a.id = $1`, project.GetLeadAgentId(), itemSevenAgentLimit) {
+			t.Fatalf("The first start of the project %s does not wait with its reason.", why)
+		}
+		return project
 	}
 
 	live, _ := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repos[0], Goal: "item seven live goal"})
-	refuse(repos[1], "CreateProject beside a live lead")
-	f.stopLead(t, live.GetLeadAgentId())
-
+	held := waits(repos[1], "beside a live lead")
 	hold := f.gate.hold(t, itemSevenGuardSpawn, nil)
-	held, err := f.createProject(t.Context(), f.projects, newPairedID(), &webv1.CreateProjectRequest{RepositoryId: repos[1], Goal: "item seven held goal"})
-	if err != nil {
-		t.Fatalf("CreateProject refused a lead after confirmed release (%s).", connect.CodeOf(err))
-	}
+	f.stopLead(t, live.GetLeadAgentId())
 	if call := hold.wait(t); call.agent != held.GetLeadAgentId() {
-		t.Fatal("The held spawn does not belong to the new lead.")
+		t.Fatal("The held spawn does not belong to the lead that waited.")
 	}
 	execute(t, f.db, "UPDATE agents SET created_at = created_at - interval '9 minutes' WHERE id=$1", held.GetLeadAgentId())
 	f.agentsSeen.waitItem(t, "the ordinary sweep to fail the held start while it keeps its checkout", func(agent *webv1.Agent) bool {
 		return agent.GetId() == held.GetLeadAgentId() && agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED &&
 			agent.GetFailure().GetReason() == webv1.AgentFailureReason_AGENT_FAILURE_REASON_START_TIMED_OUT && agent.GetHoldsFolder()
 	})
-	refuse(repos[2], "CreateProject beside a failed lead that holds its checkout")
+	next := waits(repos[2], "beside a failed lead that holds its checkout")
 	hold.open()
 	f.agentsSeen.waitItem(t, "the matching cleanup to release the failed lead", func(agent *webv1.Agent) bool {
 		return agent.GetId() == held.GetLeadAgentId() && !agent.GetHoldsFolder()
 	})
-	next, _ := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repos[2], Goal: "item seven next goal"})
-	if itemSevenCount(t, f.db, "SELECT count(*) FROM projects WHERE repository_id=$1", repos[2]) != 1 || next.GetLeadAgentId() == "" {
-		t.Fatal("The released capacity did not create exactly one new lead.")
+	f.agentsSeen.waitItem(t, "the released capacity to begin the start that waited", func(agent *webv1.Agent) bool {
+		return agent.GetId() == next.GetLeadAgentId() && agent.GetState() != webv1.AgentState_AGENT_STATE_STARTING &&
+			agent.GetState() != webv1.AgentState_AGENT_STATE_FAILED && agent.GetHoldsFolder()
+	})
+	if itemSevenCount(t, f.db, "SELECT count(*) FROM link_commands WHERE action = 'start_agent'") != 3 {
+		t.Fatal("The three projects did not get one start each.")
 	}
 }

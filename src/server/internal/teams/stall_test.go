@@ -52,7 +52,7 @@ func TestStallWatchNotices(t *testing.T) {
 	var requeued, none string
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
-CREATE TABLE projects (id text PRIMARY KEY, import_request_id text);
+CREATE TABLE projects (id text PRIMARY KEY, import_request_id text, kind text);
 INSERT INTO projects VALUES ('p1', NULL), ('p2', 'import');
 CREATE TABLE sprints (id text PRIMARY KEY, repository_id text NOT NULL);
 CREATE TABLE tasks (id text PRIMARY KEY, project_id text NOT NULL, sprint_id text NOT NULL, state text NOT NULL, holder_agent_id text);

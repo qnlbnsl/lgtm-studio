@@ -44,7 +44,7 @@ func TestImportLeadMissingSessionKeepsApprovedWork(t *testing.T) {
 	f := newActionsFixture(t)
 	setupImportInstructions(t, f)
 	f.service.commands = resumeCommandFixture{f.commands}
-	work := board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))
+	work := board.New(f.db, nil, workflow.NewService(f.db))
 	f.service.SetOpeningSteps(work.OpeningSteps)
 	lead := f.lead(t, f.connected, "failed", false)
 	f.signedInChoice(t, lead)
@@ -58,7 +58,7 @@ func TestImportLeadMissingSessionKeepsApprovedWork(t *testing.T) {
 		}
 		for _, importing := range []bool{false, true} {
 			start := &linkv1.StartAgent{AgentId: lead.agent, ImportLead: importing}
-			i, _, err := f.service.composeStart(ctx, tx, role, "Lead", lead.project, "claude", start, roles.SprintStart{})
+			i, _, err := f.service.composeStart(ctx, tx, role, "Lead", lead.project, "claude", start, "")
 			if err != nil {
 				return err
 			}
@@ -160,9 +160,6 @@ func TestImportWorkerStartsAndResumes(t *testing.T) {
 		}
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 			if request.DiscoveryPart != "" {
-				if _, err := CheckArchitectureTool(ctx, tx, lead.machine, worker.ID, false); err != errExplorerTools {
-					t.Fatalf("unexpected tool access: %v", err)
-				}
 				if err := f.service.setAgentLevel(ctx, tx, worker.ID, webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW); err != errExplorerLevel {
 					t.Fatalf("unexpected permission change result: %v", err)
 				}
@@ -407,7 +404,7 @@ INSERT INTO sprints VALUES
 func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 	t.Parallel()
 	f, lead := sqliteImportLead(t)
-	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {

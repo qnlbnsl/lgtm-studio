@@ -106,9 +106,7 @@ type toolSocketReply struct {
 	ToolSet        string          `json:"tool_set,omitempty"`
 	RepositoryChat bool            `json:"repository_chat,omitempty"`
 	ImportLead     bool            `json:"import_lead,omitempty"`
-	TeamLead       bool            `json:"team_lead,omitempty"`
-	ImportWorker   bool            `json:"import_worker,omitempty"`
-	MapTools       bool            `json:"map_tools,omitempty"`
+	Tools          []string        `json:"tools,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
 
@@ -300,9 +298,7 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 			reply.ToolSet = set.toolSet.String()
 			reply.RepositoryChat = set.repositoryChat
 			reply.ImportLead = set.importLead
-			reply.TeamLead = set.teamLead
-			reply.ImportWorker = set.importWorker
-			reply.MapTools = set.mapTools
+			reply.Tools = set.tools
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
@@ -364,7 +360,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		return nil, errToolsEnded
 	}
 	// Refuse unlisted calls before performing local work such as packing and
-	// sending a checkout for run_tests. The server checks the stored role too.
+	// sending a checkout for run_tests. The server checks the assignment too.
 	if call.GetArchitecture() == nil && scope.toolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
@@ -374,9 +370,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// The dedicated Architecture agent reaches its own tools and no other, and no other start
 	// reaches them (decision of 2026-12-15). The server checks the same at its route.
-	// A lead or a builder with the map tools sends only their three lookups (2026-12-18).
+	// A start with map tools sends only the lookups of the tools that it offers, because a profile can
+	// have one of the three (2026-12-24).
 	architecture := scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
-	mapLookup := !architecture && scope.mapTools && slices.Contains(scope.names(), mapFindTool) && mapToolLookup(call.GetArchitecture())
+	mapTool := mapToolOf(call.GetArchitecture())
+	mapLookup := !architecture && mapTool != "" && slices.Contains(scope.names(), mapTool)
 	if architecture != (call.GetArchitecture() != nil) && !mapLookup {
 		return nil, errToolsRefused
 	}
@@ -386,6 +384,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	request := &linkv1.CallToolRequest{AgentId: agent, StartId: start, RunId: run, CallId: call.GetCallId()}
 	switch tool := call.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
+		request.Tool = tool
+	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
@@ -744,7 +744,7 @@ func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) 
 			if !known {
 				return toolScope{}, errToolsRefused
 			}
-			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead, teamLead: reply.TeamLead, importWorker: reply.ImportWorker, mapTools: reply.MapTools}, nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), tools: reply.Tools, repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {

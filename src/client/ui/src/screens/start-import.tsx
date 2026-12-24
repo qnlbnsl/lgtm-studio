@@ -15,6 +15,7 @@ import { ThreadView, type ThreadRow } from '../thread';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { expireSession, reason } from '../server/sync';
 import type { StartView } from './repository-entry';
+import { reportDefinitions } from './repository-import';
 import { holdStart, type StartState } from './start-state';
 import type { Repo, State } from '../types';
 
@@ -192,6 +193,7 @@ function RealPanel({ repo, state, machine, error, report }: {
       }, actionOptions(scope, requestKey(), scope.signal));
       if (!scope.isCurrent()) return;
       refresh();
+      reportDefinitions(reply);
       if (action === 'start_import' && reply.activeImportProjectId) go('/p/' + reply.activeImportProjectId + '/center');
     } catch (e) {
       if (scope.isCurrent() && !expireSession(scope, e)) { report(reason(e)); refresh(); }

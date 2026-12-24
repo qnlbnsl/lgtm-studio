@@ -244,13 +244,13 @@ FROM test_legs l WHERE l.run_id = $1 AND l.state IN ('waiting', 'listing', 'runn
 // GetTestSettings reads the effective definition, the open proposals and the budgets of a
 // repository. A suite without a budget of its own shows the default.
 func (p *Part) GetTestSettings(ctx context.Context, req *connect.Request[lgtmv1.GetTestSettingsRequest]) (*connect.Response[lgtmv1.GetTestSettingsResponse], error) {
-	repositoryID := req.Msg.GetRepositoryId()
-	if !lowerUUID.MatchString(repositoryID) {
+	if !validPlace(req.Msg.GetRepositoryId(), req.Msg.GetProjectId()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	response := &lgtmv1.GetTestSettingsResponse{FullRun: "request"}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		if err := checkRepository(ctx, tx, repositoryID); err != nil {
+		repositoryID, err := placeOf(ctx, tx, req.Msg.GetRepositoryId(), req.Msg.GetProjectId())
+		if err != nil {
 			return err
 		}
 		effective, found, err := readApproved(ctx, tx, repositoryID)
@@ -329,6 +329,28 @@ WHERE r.id = $1 AND m.branch = r.main_branch AND (p.through_at IS NULL OR m.merg
 		return nil, publicError(err)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// validPlace checks that a request names a repository, or a project alone.
+func validPlace(repositoryID, projectID string) bool {
+	if repositoryID != "" {
+		return lowerUUID.MatchString(repositoryID)
+	}
+	return lowerUUID.MatchString(projectID)
+}
+
+// placeOf returns the repository that the tests of a request belong to. A project without a
+// repository is named by itself, and its tests belong to the row of its private folder.
+func placeOf(ctx context.Context, q machines.Querier, repositoryID, projectID string) (string, error) {
+	if repositoryID != "" {
+		return repositoryID, checkRepository(ctx, q, repositoryID)
+	}
+	err := q.QueryRow(ctx, `
+SELECT r.id FROM projects p JOIN repositories r ON r.id = p.repository_id WHERE p.id = $1 AND r.scratch AND NOT p.deleted`, projectID).Scan(&repositoryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errNoRepository
+	}
+	return repositoryID, err
 }
 
 func checkRepository(ctx context.Context, q machines.Querier, repositoryID string) error {
@@ -466,15 +488,14 @@ func (p *Part) SetTestBudgets(ctx context.Context, req *connect.Request[lgtmv1.S
 	if err != nil {
 		return nil, err
 	}
-	repositoryID := req.Msg.GetRepositoryId()
-	if !lowerUUID.MatchString(repositoryID) {
+	if !validPlace(req.Msg.GetRepositoryId(), req.Msg.GetProjectId()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	budget := req.Msg.GetBudget()
 	if !validBudget(budget) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidBudget)
 	}
-	fields := []string{repositoryID, budget.GetSuiteKey(), strconv.FormatUint(uint64(budget.GetTestBudgetSeconds()), 10)}
+	fields := []string{req.Msg.GetRepositoryId() + req.Msg.GetProjectId(), budget.GetSuiteKey(), strconv.FormatUint(uint64(budget.GetTestBudgetSeconds()), 10)}
 	if budget.SuiteBudgetSeconds != nil {
 		fields = append(fields, "+"+strconv.FormatUint(uint64(budget.GetSuiteBudgetSeconds()), 10))
 	} else {
@@ -484,7 +505,8 @@ func (p *Part) SetTestBudgets(ctx context.Context, req *connect.Request[lgtmv1.S
 		fields = append(fields, exception.GetItem(), strconv.FormatUint(uint64(exception.GetBudgetSeconds()), 10))
 	}
 	_, err = p.store.WriteOnce(ctx, receipt(key, lgtmv1connect.TestServiceSetTestBudgetsProcedure, fields...), func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		if err := checkRepository(ctx, tx, repositoryID); err != nil {
+		repositoryID, err := placeOf(ctx, tx, req.Msg.GetRepositoryId(), req.Msg.GetProjectId())
+		if err != nil {
 			return nil, err
 		}
 		return []byte{}, writeBudget(ctx, tx, repositoryID, budget)

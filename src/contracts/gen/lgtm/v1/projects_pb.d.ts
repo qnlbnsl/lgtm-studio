@@ -8,6 +8,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { WorkflowRunState, WorkflowStepState } from "./workflows_pb.js";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { RunMode } from "./harness_settings_pb.js";
 import type { ModelResolution, ModelWorkArea, ScopedModelOverrides } from "./model_defaults_pb.js";
@@ -826,6 +827,29 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: lgtm.v1.ImportStatus import_status = 29;
    */
   importStatus: ImportStatus;
+
+  /**
+   * True for a project that has no repository. Its agents work in a private folder that the machine
+   * keeps for the project, and repository_id names no repository that a list shows.
+   *
+   * @generated from field: bool without_repository = 100;
+   */
+  withoutRepository: boolean;
+
+  /**
+   * The identifier of the workflow of the project's newest run.
+   *
+   * @generated from field: string workflow_id = 101;
+   */
+  workflowId: string;
+
+  /**
+   * Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
+   * where the project is.
+   *
+   * @generated from field: lgtm.v1.ProjectRun run = 102;
+   */
+  run?: ProjectRun | undefined;
 };
 
 /**
@@ -833,6 +857,40 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
  * Use `create(ProjectSchema)` to create a new message.
  */
 export declare const ProjectSchema: GenMessage<Project>;
+
+/**
+ * ProjectRun says where a project is whose workflow has steps and no phases.
+ *
+ * @generated from message lgtm.v1.ProjectRun
+ */
+export declare type ProjectRun = Message<"lgtm.v1.ProjectRun"> & {
+  /**
+   * The state of the run.
+   *
+   * @generated from field: lgtm.v1.WorkflowRunState state = 1;
+   */
+  state: WorkflowRunState;
+
+  /**
+   * The name of the step that the run is at. Empty after the run ended.
+   *
+   * @generated from field: string step_name = 2;
+   */
+  stepName: string;
+
+  /**
+   * The state of that step.
+   *
+   * @generated from field: lgtm.v1.WorkflowStepState step_state = 3;
+   */
+  stepState: WorkflowStepState;
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectRun.
+ * Use `create(ProjectRunSchema)` to create a new message.
+ */
+export declare const ProjectRunSchema: GenMessage<ProjectRun>;
 
 /**
  * ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
@@ -1275,6 +1333,22 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: string recover_disconnected_start_id = 18;
    */
   recoverDisconnectedStartId: string;
+
+  /**
+   * The workflow of the project. Empty uses the repository's choice, and then the shipped build
+   * loop. A project without a repository must name one.
+   *
+   * @generated from field: string workflow_id = 100;
+   */
+  workflowId: string;
+
+  /**
+   * True for a project without a repository. repository_id, merge_target and plan_goal_id are then
+   * absent.
+   *
+   * @generated from field: bool without_repository = 101;
+   */
+  withoutRepository: boolean;
 };
 
 /**

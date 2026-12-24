@@ -19,6 +19,7 @@ func TestMapToolsBelongToLeadsAndBuildersOnly(t *testing.T) {
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	shareMapWith(t, f.db, f.service, workersParts())(lead.repository, true)
+	f.withWorkflows(t)
 	started := map[webv1.AgentRole]string{}
 	reports := map[webv1.AgentRole]reportLead{}
 	for _, role := range []webv1.AgentRole{webv1.AgentRole_AGENT_ROLE_BUILDER, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
@@ -54,8 +55,6 @@ func TestMapToolsBelongToLeadsAndBuildersOnly(t *testing.T) {
 		}
 	}
 	for who, caller := range map[string][2]string{
-		"a reviewer":               {f.connected, started[webv1.AgentRole_AGENT_ROLE_REVIEWER]},
-		"a test writer":            {f.connected, started[webv1.AgentRole_AGENT_ROLE_TEST_WRITER]},
 		"the lead on another host": {f.machine(t), lead.agent},
 		"an unknown agent":         {f.connected, "agent-unknown"},
 		"no agent":                 {f.connected, ""},

@@ -28,9 +28,11 @@ const (
 // BrowserService holds one owner, one agent start and at most one pending command.
 // The database is used only to resolve the agent when sharing begins.
 type BrowserService struct {
-	db    *store.Store
-	mu    sync.Mutex
-	lease *browserLease
+	db *store.Store
+	// permits says whether the agent's current assignment has the permission of the browser tab.
+	permits BrowserPermit
+	mu      sync.Mutex
+	lease   *browserLease
 	// Keep a bounded history of call identifiers across lease changes.
 	// A repeated click must not move to a newly shared tab.
 	recent [1024]string
@@ -55,7 +57,12 @@ type browserCall struct {
 	reply     chan *linkv1.CallToolResponse
 }
 
-func NewBrowserService(db *store.Store) *BrowserService { return &BrowserService{db: db} }
+// BrowserPermit says whether an agent may use the browser tab now.
+type BrowserPermit func(ctx context.Context, tx *store.ReadTx, agentID string) (bool, error)
+
+func NewBrowserService(db *store.Store, permits BrowserPermit) *BrowserService {
+	return &BrowserService{db: db, permits: permits}
+}
 
 func (s *BrowserService) OpenBrowser(ctx context.Context, req *connect.Request[webv1.OpenBrowserRequest]) (*connect.Response[webv1.OpenBrowserResponse], error) {
 	token, err := s.begin(ctx, req.Msg.AgentId, false)
@@ -82,12 +89,18 @@ func (s *BrowserService) begin(ctx context.Context, agent string, listen bool) (
 	if agent == "" || len(agent) > 128 || strings.ContainsRune(agent, 0) {
 		return "", connect.NewError(connect.CodeInvalidArgument, errors.New("Choose an active agent."))
 	}
-	var start, role string
+	var start string
+	var allowed bool
 	err := s.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		return tx.QueryRow(ctx, `
-SELECT start_id,role FROM agents
+		if err := tx.QueryRow(ctx, `
+SELECT start_id FROM agents
 WHERE id = $1 AND start_id IS NOT NULL AND role <> 'global_chat' AND NOT chat_retired
-    AND state IN ('starting', 'working', 'idle')`, agent).Scan(&start, &role)
+    AND state IN ('starting', 'working', 'idle')`, agent).Scan(&start); err != nil || !listen {
+			return err
+		}
+		var err error
+		allowed, err = s.permits(ctx, tx, agent)
+		return err
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", connect.NewError(connect.CodeUnavailable, errors.New("The agent could not be checked."))
@@ -95,8 +108,8 @@ WHERE id = $1 AND start_id IS NOT NULL AND role <> 'global_chat' AND NOT chat_re
 	if start == "" {
 		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("Choose an active agent with Studio tools."))
 	}
-	if listen && role != "lead" && role != "team_lead" {
-		return "", connect.NewError(connect.CodePermissionDenied, errors.New("Only a lead can open a browser tab."))
+	if listen && !allowed {
+		return "", connect.NewError(connect.CodePermissionDenied, errors.New("The agent's profile does not have the browser tab."))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

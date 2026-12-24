@@ -20,13 +20,14 @@ var _ projects.AgentLifecycle = (*Service)(nil)
 
 var errLeadStartBinding = store.NewDomainError("The lead's start could not be bound.")
 
-// CountHeldLeads counts a machine's live leads and final leads still holding a folder.
+// CountHeldLeads counts a machine's live leads and final leads still holding a folder. The lead of a
+// project whose first start waits for a place holds none.
 // The caller holds the machine row lock.
 func (s *Service) CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error) {
 	var count uint32
 	err := tx.QueryRow(ctx, `
 SELECT count(*) FROM agents WHERE machine_id = $1
-    AND (state NOT IN ('failed', 'stopped') OR holds_folder)`, machineID).Scan(&count)
+    AND (state NOT IN ('failed', 'stopped') AND start_id IS NOT NULL OR holds_folder)`, machineID).Scan(&count)
 	return count, err
 }
 

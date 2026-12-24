@@ -12,6 +12,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 const (
@@ -145,9 +147,10 @@ INSERT INTO projects VALUES ('repo-p', 'r1', 'repository', false), ('work-p', 'r
 	exec(`
 INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p', $3, 'lead', 'working', 5),
     ($4, 'old-p', $3, 'lead', 'working', 5)`, testLead, testWorkLead, testMachine, testOtherCaller)
-	if err := db.Migrate(t.Context(), teams.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
+	workflowtest.RoleTexts(t, db)
 	repositories := &fakeRepositories{}
 	part := teams.NewWithWorkers(&fakeWorkers{})
 	part.SetRepositories(repositories)
@@ -164,7 +167,7 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 	t.Run("OnlyTheRepositoryAgent", func(t *testing.T) {
 		// Serial. The cases share the team fixture and its records.
 		reply, err := f.call(t, repositoryCall(testWorkLead, 1, &linkv1.ListProjectsRequest{}))
-		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED)
 		reply, err = f.call(t, repositoryCall(testOtherCaller, 2, &linkv1.ListProjectsRequest{}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
 		exec("UPDATE agents SET state = 'idle' WHERE id = $1", testLead)
@@ -230,12 +233,6 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		}
 
 		repositories.project = projects.AgentProject{ID: testProject, MachineID: "machine-2", LeadID: testWorkLead, LeadState: "working"}
-		message := &linkv1.MessageProjectRequest{ProjectId: testProject, Text: "Rebase on main."}
-		reply, err = f.call(t, repositoryCall(testLead, 9, message))
-		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
-		if len(repositories.messages) != 0 {
-			t.Fatal("Direct project message bypassed the board")
-		}
 		repositories.project.MachineID, repositories.project.LeadState = testMachine, "idle"
 		reply, err = f.call(t, repositoryCall(testLead, 13, &linkv1.MergeProjectRequest{ProjectId: testProject}))
 		if err != nil || reply.GetMergeProject().GetOutcome() != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {

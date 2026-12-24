@@ -286,7 +286,7 @@ SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1
 		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = true WHERE id = $1", ownProject); err != nil {
 			return err
 		}
-		if err := tx.Record(store.ChangeRef{Topic: "projects", Key: ownProject, Change: store.Saved}); err != nil {
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: ownProject, Change: store.Saved}); err != nil {
 			return err
 		}
 		if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {

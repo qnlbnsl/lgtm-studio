@@ -7,6 +7,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -18,12 +19,12 @@ func personalWorkflow(t *testing.T) *fixture {
 	if err := db.Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return fixtureOn(t, db, workflow.Migrations(), Migrations())
+	return fixtureOn(t, db, workflow.Migrations(), roles.Migrations(), Migrations())
 }
 
 func TestSQLiteBoardFixtureRemigration(t *testing.T) {
 	f := personalWorkflow(t)
-	if err := f.migrate(workflow.Migrations(), Migrations()); err != nil {
+	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 }

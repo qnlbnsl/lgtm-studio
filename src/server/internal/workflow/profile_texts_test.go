@@ -1,0 +1,52 @@
+package workflow
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
+)
+
+// The prompt of a shipped profile names no tool that the profile lacks. A line that a prompt shares
+// between kinds of projects says so in its own words.
+func TestShippedPromptsNameTheirOwnTools(t *testing.T) {
+	t.Parallel()
+	toolName := regexp.MustCompile("`([a-z][a-z_]+)`")
+	offered := map[string]bool{}
+	for _, p := range shippedProfiles() {
+		// An explorer starts only through its import, so no person writes its kind of profile.
+		if problems := ProfileProblems(p); len(problems) != 0 && p.GetId() != "import-explorer" {
+			t.Errorf("The shipped profile %s is not valid: %q", p.GetId(), problems)
+		}
+		for _, tool := range p.GetTools() {
+			offered[tool] = true
+		}
+		importing := strings.HasPrefix(p.GetId(), "import-")
+		if p.GetId() == ProfileRepositoryChat || p.GetId() == ProfileArchitecture || p.GetId() == ProfileGlobalChat {
+			// These share the text of another profile, and their start adds what differs.
+			continue
+		}
+		for _, line := range strings.Split(p.GetPrompt(), "\n") {
+			if strings.Contains(line, "The project lead keeps") || importing && strings.HasPrefix(line, "- For ordinary projects only.") ||
+				p.GetId() == "team-lead" && (strings.Contains(line, "start_import_preview") || strings.Contains(line, "For interface cells set to Now during Import,")) {
+				continue
+			}
+			line = strings.ReplaceAll(line, "Never use `browser_tab`", "")
+			for _, tool := range toolName.FindAllStringSubmatch(line, -1) {
+				if _, known := agentactions.Of(tool[1]); known && !slices.Contains(p.GetTools(), tool[1]) {
+					t.Errorf("The profile %s is told to use %s, which it lacks.", p.GetId(), tool[1])
+				}
+			}
+		}
+	}
+	for _, p := range agentactions.All() {
+		for _, tool := range p.Tools {
+			// Only a custom profile decides about a step.
+			if !offered[tool] && tool != "decide_step" {
+				t.Errorf("No shipped profile has the tool %s.", tool)
+			}
+		}
+	}
+}

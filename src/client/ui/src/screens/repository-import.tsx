@@ -4,13 +4,20 @@ import { repositoryEntry } from './repository-entry';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { GitRemoteOperation, GitRemoteState, type RepositorySetupResponse } from '@lgtm/api/checkouts';
 import { actionOptions, requestKey } from '../server/agent-actions';
+import { toast } from '../actions';
+import { t } from '../texts';
 import { filesOffered } from '../server/checkouts';
 import { captureSession } from '../server/sync';
 import { holdStart, type StartState } from './start-state';
 import type { Repo, State } from '../types';
-import { t } from '../texts';
 
 const ref = (value: string) => ({ place: { case: 'folderId' as const, value } });
+
+/** Says what an import found in the repository's .lgtm folder: changes that wait for the owner, and files that are not valid. */
+export function reportDefinitions(reply: RepositorySetupResponse): void {
+  if (reply.proposedDefinitions) toast(t('workflows.list.import_waiting', { count: reply.proposedDefinitions }));
+  for (const problem of reply.definitionProblems) toast(problem, 'error');
+}
 
 /** `epoch` makes every reader of a checkout scan it again when it changes. */
 export function useInventory(folder: string, setupOnly = false, epoch = '') {
@@ -105,6 +112,7 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
           expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
           ...(action === 'commit' && { summary, design, screens, actionTriggers }),
           ...(action === 'start_import' && !inv.summary && { actionTriggers }) }, options);
+        if (scope.isCurrent()) reportDefinitions(result);
         if (result.activeImportProjectId && scope.isCurrent()) {
           refresh();
           go('/p/' + result.activeImportProjectId + '/center');

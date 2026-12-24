@@ -2756,6 +2756,21 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: string resumable_import_project_id = 18;
    */
   resumableImportProjectId: string;
+
+  /**
+   * The agent profiles and workflows of the .lgtm folder that differ, at the commit of the import, from
+   * the versions that the owner approved. They wait for the owner under Workflows, and none is in use.
+   *
+   * @generated from field: uint32 proposed_definitions = 100;
+   */
+  proposedDefinitions: number;
+
+  /**
+   * The files of the .lgtm folder that are not valid at that commit, each with its reason.
+   *
+   * @generated from field: repeated string definition_problems = 101;
+   */
+  definitionProblems: string[];
 };
 
 /**

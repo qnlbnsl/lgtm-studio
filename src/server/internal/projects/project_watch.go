@@ -13,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const projectSelect = `
@@ -24,6 +25,8 @@ SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, bran
     ) END,
     coalesce(import_request_id,''),import_deliverables,
     new_agents_machine_id, lead_may_plan, lead_may_plan_granted, lead_may_start, lead_may_start_granted,
+    coalesce((SELECT r.scratch FROM repositories r WHERE r.id = projects.repository_id), false),
+    coalesce((SELECT w.workflow_id FROM workflow_runs w WHERE w.project_id = projects.id AND w.parent_run_id IS NULL ORDER BY w.number DESC LIMIT 1), ''),
     ` + projectSettingsColumns + `
 FROM (SELECT * FROM projects WHERE NOT deleted) AS projects`
 
@@ -73,6 +76,9 @@ func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, erro
 		if err := attachModelRevision(ctx, tx, p); err != nil {
 			return nil, err
 		}
+		if p.Run, err = workflow.ProjectRun(ctx, tx, p.Id); err != nil {
+			return nil, err
+		}
 	}
 	// Stage 1, part 5: each project carries its merge.
 	return projects, attachProjectMerges(ctx, tx, projects)
@@ -88,6 +94,9 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 	}
 	if err == nil {
 		err = attachDiscovery(ctx, tx, project)
+	}
+	if err == nil {
+		project.Run, err = workflow.ProjectRun(ctx, tx, id)
 	}
 	if err == nil {
 		err = withProjectMerge(ctx, tx, project)
@@ -106,9 +115,13 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId,
 		&project.ReadOnlyFolders, &project.RemovedMachineName, &project.RemovedRepositoryName,
 		&project.ImportRequestId, &deliverables,
-		&lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted},
+		&lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted, &project.WithoutRepository, &project.WorkflowId},
 		settings.targets()...)...); err != nil {
 		return nil, err
+	}
+	// The row and the folder of a project without a repository stay inside the server.
+	if project.WithoutRepository {
+		project.RepositoryId, project.FolderId = "", ""
 	}
 	// The settings of a project of sprint B, with the machine for new agents and the grants of the
 	// leads of sprint I. Stage 2, part 9. A deleted project is in no list.

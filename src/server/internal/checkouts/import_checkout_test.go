@@ -200,14 +200,14 @@ func TestSQLiteRestartImportFromRepository(t *testing.T) {
 	}
 	calls := &restartCalls{fakeMachines: &fakeMachines{}}
 	f := &fixture{t: t, db: db, files: &fileService{Service: New(db, calls, calls, calls)}}
-	f.exec(`CREATE TABLE repositories(id text,name text,main_branch text,remote text);
+	f.exec(`CREATE TABLE repositories(id text,name text,main_branch text,remote text,scratch boolean DEFAULT false);
     CREATE TABLE repository_folders(id text,repository_id text,machine_id text,resolved_path text);
     CREATE TABLE projects(id text,kind text,repository_id text,folder_id text,machine_id text,merge_target text,lead_agent_id text,
         import_status int,import_request_id text,archived boolean,deleted boolean);
     CREATE TABLE repository_imports(repository_id text,state text,folder_id text,commit_id text);
     CREATE TABLE agents(id text,state text);
     CREATE TABLE chat_read_ups(repository_id text,body text);
-    INSERT INTO repositories VALUES('r','Shop','main','');
+    INSERT INTO repositories VALUES('r','Shop','main','',false);
     INSERT INTO repository_folders VALUES('f','r','m','/shop');
     INSERT INTO projects VALUES('p','import','r','f','m','main','lead',3,'request',false,false);
     INSERT INTO repository_imports VALUES('r','ready','f','')`)

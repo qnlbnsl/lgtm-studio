@@ -419,9 +419,9 @@ The older counts and their history are in Git.
       Where: Actions → Actions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
 - [x] Browse workflow definitions, their scope, and their phase and block diagrams.
       Where: Settings → Workflows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
-- [x] Clone a workflow as a repository or service-wide override.
-      Where: Workflows → Clone workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
-- [x] Add, rename, reorder, or remove phases and blocks, and set each block’s role and steps.
+- [x] Copy a workflow or an agent profile as a global one or as a repository's own.
+      Where: Workflows → Copy to…. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Add, rename, reorder, or remove phases and blocks, and set each block’s agent and steps.
       Where: Workflows → Phase, Block. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Add or remove moves and their conditions between workflow blocks.
       Where: Workflows → Moves from this block, Add a move. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
@@ -429,8 +429,24 @@ The older counts and their history are in Git.
       Where: Workflows → Settings. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Save a workflow version, discard edits, or restore a past version.
       Where: Workflows → History. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
-- [x] Delete a workflow override.
+- [x] Retire a workflow or an agent profile, so that new runs use the version before it.
       Where: Workflows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Add and edit an agent profile: its purpose, prompt, tools and permissions.
+      Where: Workflows → Agents. Since 2026-12-24.
+- [x] Approve or reject a definition that a repository's commit changes, with the difference shown.
+      Where: Workflows → Waiting for you. Since 2026-12-24.
+- [x] Revoke a version, with the number of agents that stop shown first.
+      Where: Workflows → History. Since 2026-12-24.
+- [x] Set the agents of a workflow, what each may start, delegate, receive and approve, and its limits.
+      Where: Workflows → Agents tab. Since 2026-12-24.
+- [x] Set the steps of a workflow and the actions that each needs, and see which step its agent cannot do.
+      Where: Workflows → Steps tab. Since 2026-12-24.
+- [x] See a project's run: its steps, its agents against their limits, and the starts that wait with their reasons.
+      Where: Project → Status. Since 2026-12-24.
+- [x] Accept or refuse a step, start it again, and cancel a waiting start.
+      Where: Project → Status. Since 2026-12-24.
+- [x] Create a project without a repository and choose its workflow.
+      Where: New project. Since 2026-12-24.
 
 ## Design, mockups, and previews
 
@@ -655,10 +671,6 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
       Where: Settings → Stall watch. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D. The wait and retries apply after a usage limit.
 - [x] Set whether standing permission rules can answer future approvals.
       Where: Settings → Stall watch. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
-- [x] Choose the workflow override folder and see repository override precedence.
-      Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
-- [x] Check the workflow overrides again and see whether their versions changed.
-      Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Set default test-first work, agent review, and review rounds.
       Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Connect or remove GitHub accounts and see their access and repositories.

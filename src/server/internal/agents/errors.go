@@ -33,6 +33,16 @@ func agentActionError(code connect.Code, sentence string) error {
 	return connect.NewError(code, errors.New(sentence))
 }
 
+// publicRefusal returns a refusal of the workflow inside an error as the error of a website call, or nil.
+// The store removes the details of a foreign error, so a write calls it before it returns.
+func publicRefusal(err error) error {
+	var refusal *WorkerRefusal
+	if errors.As(err, &refusal) {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New(refusal.Sentence))
+	}
+	return nil
+}
+
 func agentActionWriteError(err error) error {
 	switch {
 	case errors.Is(err, errReferenceUnknown), errors.Is(err, errFileReference), errors.Is(err, errReferenceLimit):

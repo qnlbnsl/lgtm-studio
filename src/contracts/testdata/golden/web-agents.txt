@@ -59,6 +59,7 @@ message lgtm.v1.Agent
   42 assignment_sprint_id string optional
   48 context_target lgtm.v1.ContextTarget
   49 handoff lgtm.v1.AgentHandoff
+  100 highest_level lgtm.v1.PermissionLevel
   reserved 32-32
   reserved 33-33
   reserved control

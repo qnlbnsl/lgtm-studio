@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -168,7 +167,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})
 	repos.SetRoles(library)
 	leads.SetRoles(library)
-	workflows := workflow.NewService(db, workflow.New(t.TempDir(), slog.Default()))
+	workflows := workflow.NewService(db)
 	work := board.New(db, registry, workflows)
 	work.SetModelPolicy(policy)
 	repos.SetProjectStages(work)

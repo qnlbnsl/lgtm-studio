@@ -50,7 +50,7 @@ LEFT JOIN repository_folders f ON f.repository_id = r.id`
 // repository is not found.
 func loadRepository(ctx context.Context, q machines.Querier, id string) (*webv1.Repository, bool, error) {
 	repositories, err := queryRepositories(ctx, q, repositoryColumns+`
-WHERE r.id = $1 AND NOT r.removed
+WHERE r.id = $1 AND NOT r.removed AND NOT r.scratch
 ORDER BY f.id`, id)
 	if err != nil || len(repositories) == 0 {
 		return nil, false, err

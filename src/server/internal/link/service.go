@@ -36,6 +36,7 @@ type Service struct {
 	readAttachment ReadAttachmentFunc
 	getPushToken   GetPushTokenFunc
 	browserTab     BrowserTabFunc
+	authorizeTool  AuthorizeToolFunc
 	agentStopping  AgentStoppingFunc
 	backupKeys     SessionBackupKeys
 	backupSlots    chan struct{}
@@ -95,8 +96,11 @@ type BrowserTabFunc func(context.Context, *linkv1.CallToolRequest) *linkv1.CallT
 // AgentStoppingFunc says whether a stop of this start of an agent was requested.
 type AgentStoppingFunc func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 
-func (s *Service) SetBrowserTab(call BrowserTabFunc, stopping AgentStoppingFunc) {
-	s.browserTab, s.agentStopping = call, stopping
+// AuthorizeToolFunc refuses a tool call that the caller's assignment does not allow.
+type AuthorizeToolFunc func(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) (*linkv1.ToolRefusal, error)
+
+func (s *Service) SetBrowserTab(call BrowserTabFunc, stopping AgentStoppingFunc, authorize AuthorizeToolFunc) {
+	s.browserTab, s.agentStopping, s.authorizeTool = call, stopping, authorize
 }
 
 type callerRole uint8

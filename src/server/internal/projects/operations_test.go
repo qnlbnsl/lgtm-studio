@@ -36,6 +36,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -75,7 +76,7 @@ func newOperationFixture(t *testing.T) *operationFixture {
 	t.Helper()
 	config := storetest.NewDatabase(t, "project_operations_test")
 	db := openOperationStore(t, config)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations()); err != nil {
 		t.Fatal("The operation fixture could not apply the server migrations.")
 	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())

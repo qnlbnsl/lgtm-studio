@@ -100,7 +100,7 @@ func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			testRecordingRelay(t, startToolScope(start))
+			testRecordingRelay(t, startToolScope(withTools(start)))
 		})
 	}
 }

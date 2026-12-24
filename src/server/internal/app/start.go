@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -538,16 +537,19 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		return usage.TurnOpened(ctx, tx, agentID, startID, turn, stage)
 	})
-	// The Workflow part finds each project's workflow in the folder of workflow files that the
-	// settings name, in the order repository, server, shipped, and the Board part holds its sprints
-	// and tasks. The Board tells a lead what the owner changed with a notice.
-	workflowFolder := cfg.WorkflowsFolder
-	if workflowFolder == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			workflowFolder = filepath.Join(home, ".lgtm")
-		}
+	// The Workflow part keeps the agent profiles, the workflows and the runs of them, and gives every
+	// agent its assignment. The Board part holds the sprints and tasks, and tells a lead what the
+	// owner changed with a notice.
+	workflows := workflow.NewService(s)
+	agentService.Workflows = workflows
+	tools.SetWorkflows(workflows)
+	tools.SetFirstStart(projectService.LaunchFirst)
+	workflows.Revoked = agentService.StopRevoked
+	workflows.LockMachine = agentService.LockMachine
+	workflows.FirstCancelled = agentService.CancelFirstStart
+	workflows.SharesMap = func(ctx context.Context, q workflow.Querier, projectID string) (bool, error) {
+		return agentService.MapToolsAtStart(ctx, q, projectID)
 	}
-	workflows := workflow.NewService(s, workflow.New(workflowFolder, log))
 	work := board.New(s, registry, workflows)
 	notices.SetImportBoard(work)
 	agentService.ContinueImport = work.ContinueImport
@@ -880,8 +882,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Commands: state,
 	})
 	agentService.SeedRestoredSession = streamService.SeedRestoredSession
-	browserService := api.NewBrowserService(s)
-	streamService.SetBrowserTab(browserService.CallTool, agents.Stopping)
+	browserService := api.NewBrowserService(s, workflow.BrowserPermit)
+	streamService.SetBrowserTab(browserService.CallTool, agents.Stopping, workflow.RefuseTool)
 	st.workers.Go(func() { streamService.Run(st.life, follower) })
 	// The website reaches the files and the Git state of each checkout through the service stream
 	// that the machine opens beside its stream. A changing call keeps a receipt under its request
@@ -955,9 +957,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	agentService.SetStartGit(gitChoice)
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
-	work.KeepRoleTexts()
 	work.SetEffectiveLevel(agents.EffectiveLevel)
-	agentService.SprintRoleText = board.SprintRoleText
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
 	work.SetImportSettings(testruns.PromoteImport)
@@ -1014,6 +1014,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// Install launch authority and all agent sweep dependencies before the sweep can read them.
 	// release waits for this worker before it closes the follower and the Store.
 	st.workers.Go(func() { chatService.RunSweep(st.life, report) })
+	// The projects and the agents of an older database get their runs and assignments once.
+	if err := s.Write(st.life, workflows.Adopt); err != nil {
+		report(err)
+		return nil, []string{"The server could not read the workflows of its projects."}
+	}
+	st.workers.Go(func() { tools.RunQueue(st.life, s, agentService, report) })
 	st.workers.Go(func() {
 		agentService.RunSweep(st.life, report)
 		if agentSeams.afterAgentSweep != nil {
@@ -1047,9 +1053,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err != nil {
 		return nil, []string{"The server could not read the effective website settings."}
 	}
-	// The owner edits the service's override in the folder of workflow files, and a repository's in
-	// the .lgtm folder of its main checkout through its machine's service stream. Stage 2, part 9.
-	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s))
+	// The owner edits the profiles and the workflows of the server, and those of a repository in the
+	// .lgtm folder of its main checkout through its machine's service stream.
+	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s), sessions, follower, st.life)
+	checkoutService.SetImportDefinitions(workflowService.ReadImport)
 	// The owner's terminals run on the machines through their service streams. Stage 2, part 9,
 	// sprint C.
 	terminalService := terminals.New(s, machineCalls, follower, sessions, st.life, terminals.Limits{Idle: seams.Limits.TerminalIdle})
@@ -1119,17 +1126,18 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	handler := api.NewHandler(api.Options{
 		Diagnostics: capture,
 		Addons:      addonService, Home: addonService, MCP: addonService,
-		Voice:       voice.New(s, sessions, addonService, st.life),
-		Sessions:    sessions,
-		Origins:     origins,
-		CheckOrigin: func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },
-		Session:     api.NewSessionService(password, sessions),
-		Clients:     clients,
-		Link:        streamService,
-		Projects:    projectService,
-		Agents:      agentService,
-		Chats:       chatService,
-		Browser:     browserService,
+		Voice:               voice.New(s, sessions, addonService, st.life),
+		Sessions:            sessions,
+		Origins:             origins,
+		CheckOrigin:         func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },
+		Session:             api.NewSessionService(password, sessions),
+		Clients:             clients,
+		Link:                streamService,
+		Projects:            projectService,
+		PrivateRepositories: projects.NewPrivateRepositories(s).Private,
+		Agents:              agentService,
+		Chats:               chatService,
+		Browser:             browserService,
 
 		BrowserPages: api.NewBrowserPages(browserService, machineCalls),
 

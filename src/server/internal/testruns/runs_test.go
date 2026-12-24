@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // fakeCommands answers every machine as online and keeps the queued commands.
@@ -84,7 +85,7 @@ func newFixture(t *testing.T, schema string) *fixture {
 func newFixtureFromStore(t *testing.T, s *store.Store) *fixture {
 	t.Helper()
 	t.Cleanup(s.Close)
-	if err := s.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
+	if err := s.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(),
 		agents.Migrations(), Migrations()); err != nil {
 		t.Fatalf("Applying the migrations failed: %v", err)
 	}

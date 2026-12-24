@@ -14,6 +14,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -92,9 +94,10 @@ func newToolsFixture(t *testing.T, name string, workers teams.Workers) toolsFixt
 		t.Fatal("The fixture store could not open.")
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), teams.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
+	workflowtest.RoleTexts(t, db)
 	return toolsFixture{db: db, part: teams.NewWithWorkers(workers)}
 }
 
@@ -102,6 +105,12 @@ func newToolsFixture(t *testing.T, name string, workers teams.Workers) toolsFixt
 // store would otherwise replace.
 func (f toolsFixture) call(t *testing.T, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	t.Helper()
+	workflowtest.Caller(t, f.db, req.GetAgentId())
+	for _, worker := range []string{req.GetReadWorker().GetWorkerId(), req.GetStopWorker().GetWorkerId(), req.GetRepairCheckout().GetWorkerId(), req.GetAssignTask().GetWorkerId()} {
+		if worker != "" {
+			workflowtest.Worker(t, f.db, worker)
+		}
+	}
 	var reply *linkv1.CallToolResponse
 	var callErr error
 	err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

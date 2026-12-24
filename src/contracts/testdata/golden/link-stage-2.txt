@@ -429,6 +429,7 @@ message lgtm.link.v1.CallCredit
   2 chunks uint32
 message lgtm.link.v1.ListFolder
   1 path string
+  100 commit string optional
 message lgtm.link.v1.ListFolderReply
   1 entries lgtm.link.v1.FolderEntry repeated
   2 truncated bool
@@ -1183,3 +1184,12 @@ message lgtm.link.v1.UiInstance
 message lgtm.link.v1.UiText
   1 property string
   2 value string
+message lgtm.link.v1.ReturnResultRequest
+  1 result string
+message lgtm.link.v1.ReturnResultResult
+  1 step_id string
+message lgtm.link.v1.DecideStepRequest
+  1 approved bool
+  2 reason string
+message lgtm.link.v1.DecideStepResult
+  1 step_id string

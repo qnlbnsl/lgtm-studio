@@ -289,7 +289,7 @@ func TestGlobalChatCannotChangeScopeAtHandover(t *testing.T) {
 func architectureChatRequest() *linkv1.StartAgent {
 	request := globalChatRequest()
 	request.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
-	return request
+	return withTools(request)
 }
 
 // TestArchitectureChatStartValidation checks the one relaxation of a global chat's start (decision

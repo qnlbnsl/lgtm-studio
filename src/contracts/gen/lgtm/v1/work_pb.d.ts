@@ -12,7 +12,6 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "./model_defaults_pb.js";
 import type { ImportPart } from "./checkouts_pb.js";
 import type { TestRunState } from "./tests_pb.js";
-import type { AgentRole } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/v1/work.proto.
@@ -2475,6 +2474,38 @@ export declare type Workflow = Message<"lgtm.v1.Workflow"> & {
    * @generated from field: lgtm.v1.WorkflowSettings settings = 5;
    */
   settings?: WorkflowSettings | undefined;
+
+  /**
+   * The identifier of the workflow, which is the name of its file: lowercase letters, digits and
+   * "-", at most 64 bytes.
+   *
+   * @generated from field: string id = 100;
+   */
+  id: string;
+
+  /**
+   * The places of the workflow's agents, at most 32. The first place is the one that starts with the
+   * project. A place joins a profile with what its agent may do in this workflow. No other field and
+   * no role grants a start, a delegation, a result or an approval.
+   *
+   * @generated from field: repeated lgtm.v1.WorkflowAgent agents = 101;
+   */
+  agents: WorkflowAgent[];
+
+  /**
+   * The steps that the server runs itself, at most 32. A workflow has phases, steps, or both.
+   *
+   * @generated from field: repeated lgtm.v1.WorkflowStep steps = 102;
+   */
+  steps: WorkflowStep[];
+
+  /**
+   * The most agents that a run has at one time, over every delegation. Zero uses the server's
+   * default. It is apart from the capacity of a machine.
+   *
+   * @generated from field: uint32 agent_limit = 103;
+   */
+  agentLimit: number;
 };
 
 /**
@@ -2482,6 +2513,189 @@ export declare type Workflow = Message<"lgtm.v1.Workflow"> & {
  * Use `create(WorkflowSchema)` to create a new message.
  */
 export declare const WorkflowSchema: GenMessage<Workflow>;
+
+/**
+ * WorkflowAgent is one place of a workflow: a profile and its authority in this workflow.
+ *
+ * @generated from message lgtm.v1.WorkflowAgent
+ */
+export declare type WorkflowAgent = Message<"lgtm.v1.WorkflowAgent"> & {
+  /**
+   * The identifier of the place, at most 64 bytes, unique in the workflow.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The identifier of the profile. It is found in the order repository, global, shipped.
+   *
+   * @generated from field: string profile = 2;
+   */
+  profile: string;
+
+  /**
+   * The places whose agents this agent may start and stop.
+   *
+   * @generated from field: repeated string starts = 3;
+   */
+  starts: string[];
+
+  /**
+   * The places whose agents this agent may give a task to.
+   *
+   * @generated from field: repeated string delegates_to = 4;
+   */
+  delegatesTo: string[];
+
+  /**
+   * The places whose results this agent may read.
+   *
+   * @generated from field: repeated string results_from = 5;
+   */
+  resultsFrom: string[];
+
+  /**
+   * The phases that this agent may move work out of, and the steps that it may decide.
+   *
+   * @generated from field: repeated string approves = 6;
+   */
+  approves: string[];
+
+  /**
+   * The most agents of this place at one time in a run. Zero uses the server's default.
+   *
+   * @generated from field: uint32 limit = 7;
+   */
+  limit: number;
+
+  /**
+   * Where the agent works.
+   *
+   * @generated from field: lgtm.v1.AgentFolder folder = 8;
+   */
+  folder: AgentFolder;
+
+  /**
+   * What the agent does: the list of models that it is chosen from, and the kind of board task that
+   * it takes. It grants nothing. The first place, and a place that starts others, is chosen from the
+   * models of leads.
+   *
+   * @generated from field: lgtm.v1.AgentWork work = 9;
+   */
+  work: AgentWork;
+
+  /**
+   * The work area that chooses the model when the start of an agent names none.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 10;
+   */
+  workArea: ModelWorkArea;
+};
+
+/**
+ * Describes the message lgtm.v1.WorkflowAgent.
+ * Use `create(WorkflowAgentSchema)` to create a new message.
+ */
+export declare const WorkflowAgentSchema: GenMessage<WorkflowAgent>;
+
+/**
+ * WorkflowRequirement is an action that a step cannot do without.
+ *
+ * @generated from message lgtm.v1.WorkflowRequirement
+ */
+export declare type WorkflowRequirement = Message<"lgtm.v1.WorkflowRequirement"> & {
+  /**
+   * The name of a Studio tool or of a permission.
+   *
+   * @generated from field: string action = 1;
+   */
+  action: string;
+
+  /**
+   * What the action is needed on, such as the name of an action of the repository. It may be empty.
+   *
+   * @generated from field: string target = 2;
+   */
+  target: string;
+};
+
+/**
+ * Describes the message lgtm.v1.WorkflowRequirement.
+ * Use `create(WorkflowRequirementSchema)` to create a new message.
+ */
+export declare const WorkflowRequirementSchema: GenMessage<WorkflowRequirement>;
+
+/**
+ * WorkflowStep is one step that the server runs: it starts the agent of a place, waits for its
+ * result, and starts the steps that follow. A lead is not needed for it.
+ *
+ * @generated from message lgtm.v1.WorkflowStep
+ */
+export declare type WorkflowStep = Message<"lgtm.v1.WorkflowStep"> & {
+  /**
+   * The identifier of the step, unique among the phases, blocks and steps of the workflow.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The step's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The place whose agent does the step. Empty for a step that the owner decides.
+   *
+   * @generated from field: string agent = 3;
+   */
+  agent: string;
+
+  /**
+   * What the agent does in this step, at most 11 kibibytes.
+   *
+   * @generated from field: string instructions = 4;
+   */
+  instructions: string;
+
+  /**
+   * The actions that the step cannot do without.
+   *
+   * @generated from field: repeated lgtm.v1.WorkflowRequirement requires = 5;
+   */
+  requires: WorkflowRequirement[];
+
+  /**
+   * The steps whose accepted results this step needs. A step without any starts with the run.
+   *
+   * @generated from field: repeated string after = 6;
+   */
+  after: string[];
+
+  /**
+   * True for a step that accepts or refuses the results of the steps it follows. Its agent must be
+   * allowed to approve the step. A refusal starts those steps again.
+   *
+   * @generated from field: bool decision = 7;
+   */
+  decision: boolean;
+
+  /**
+   * The most attempts of the step. Zero means three.
+   *
+   * @generated from field: uint32 max_attempts = 8;
+   */
+  maxAttempts: number;
+};
+
+/**
+ * Describes the message lgtm.v1.WorkflowStep.
+ * Use `create(WorkflowStepSchema)` to create a new message.
+ */
+export declare const WorkflowStepSchema: GenMessage<WorkflowStep>;
 
 /**
  * WorkflowPhase is one phase of a workflow.
@@ -2538,6 +2752,20 @@ export declare type WorkflowPhase = Message<"lgtm.v1.WorkflowPhase"> & {
    * @generated from field: repeated lgtm.v1.WorkflowBlock blocks = 7;
    */
   blocks: WorkflowBlock[];
+
+  /**
+   * The place whose agent does the steps of a phase without blocks, and moves work out of it.
+   *
+   * @generated from field: string agent = 100;
+   */
+  agent: string;
+
+  /**
+   * The actions that the phase cannot do without.
+   *
+   * @generated from field: repeated lgtm.v1.WorkflowRequirement requires = 101;
+   */
+  requires: WorkflowRequirement[];
 };
 
 /**
@@ -2547,7 +2775,7 @@ export declare type WorkflowPhase = Message<"lgtm.v1.WorkflowPhase"> & {
 export declare const WorkflowPhaseSchema: GenMessage<WorkflowPhase>;
 
 /**
- * WorkflowBlock is one block of a phase: a part of the phase's work that an agent of one role does.
+ * WorkflowBlock is one block of a phase: a part of the phase's work that the agent of one place does.
  * Stage 2, part 9, sprint D.
  *
  * @generated from message lgtm.v1.WorkflowBlock
@@ -2568,19 +2796,26 @@ export declare type WorkflowBlock = Message<"lgtm.v1.WorkflowBlock"> & {
   name: string;
 
   /**
-   * The role of the agent that does the block. The role of a repository's own agent is not one.
-   *
-   * @generated from field: lgtm.v1.AgentRole role = 3;
-   */
-  role: AgentRole;
-
-  /**
-   * The block's steps: the instructions that the agent of its role receives. The steps of a phase
-   * and of its blocks hold at most 24 kibibytes together.
+   * The block's steps: the instructions that its agent receives. The steps of a phase and of its
+   * blocks hold at most 24 kibibytes together.
    *
    * @generated from field: string steps = 4;
    */
   steps: string;
+
+  /**
+   * The place whose agent does the block.
+   *
+   * @generated from field: string agent = 100;
+   */
+  agent: string;
+
+  /**
+   * The actions that the block cannot do without.
+   *
+   * @generated from field: repeated lgtm.v1.WorkflowRequirement requires = 101;
+   */
+  requires: WorkflowRequirement[];
 };
 
 /**
@@ -4250,6 +4485,100 @@ export enum PostStatus {
 export declare const PostStatusSchema: GenEnum<PostStatus>;
 
 /**
+ * AgentFolder says where an agent of a workflow works.
+ *
+ * @generated from enum lgtm.v1.AgentFolder
+ */
+export enum AgentFolder {
+  /**
+   * No value was set.
+   *
+   * @generated from enum value: AGENT_FOLDER_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * In a worktree of its own, on its own branch.
+   *
+   * @generated from enum value: AGENT_FOLDER_OWN = 1;
+   */
+  OWN = 1,
+
+  /**
+   * In its lead's checkout, at the read-only level.
+   *
+   * @generated from enum value: AGENT_FOLDER_LEAD_READ_ONLY = 2;
+   */
+  LEAD_READ_ONLY = 2,
+
+  /**
+   * In its lead's checkout, with the permissions of its profile.
+   *
+   * @generated from enum value: AGENT_FOLDER_LEAD = 3;
+   */
+  LEAD = 3,
+
+  /**
+   * In an empty private folder, without the files of the repository.
+   *
+   * @generated from enum value: AGENT_FOLDER_NONE = 4;
+   */
+  NONE = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.AgentFolder.
+ */
+export declare const AgentFolderSchema: GenEnum<AgentFolder>;
+
+/**
+ * AgentWork says what an agent of a workflow does.
+ *
+ * @generated from enum lgtm.v1.AgentWork
+ */
+export enum AgentWork {
+  /**
+   * No value was set.
+   *
+   * @generated from enum value: AGENT_WORK_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * It makes something. It takes build tasks and other tasks.
+   *
+   * @generated from enum value: AGENT_WORK_BUILD = 1;
+   */
+  BUILD = 1,
+
+  /**
+   * It writes tests. It takes test tasks.
+   *
+   * @generated from enum value: AGENT_WORK_TESTS = 2;
+   */
+  TESTS = 2,
+
+  /**
+   * It reviews the work of another agent. It takes review tasks.
+   *
+   * @generated from enum value: AGENT_WORK_REVIEW = 3;
+   */
+  REVIEW = 3,
+
+  /**
+   * It reads one part of a repository for an import. Only Studio's import uses it.
+   *
+   * @generated from enum value: AGENT_WORK_EXPLORE = 4;
+   */
+  EXPLORE = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.AgentWork.
+ */
+export declare const AgentWorkSchema: GenEnum<AgentWork>;
+
+/**
  * PhaseScope is whether a phase belongs to the project or to a sprint.
  *
  * @generated from enum lgtm.v1.PhaseScope
@@ -4368,14 +4697,14 @@ export enum WorkflowSource {
   SHIPPED = 1,
 
   /**
-   * The server's file for the whole server.
+   * A global definition of the server.
    *
    * @generated from enum value: WORKFLOW_SOURCE_SERVER = 2;
    */
   SERVER = 2,
 
   /**
-   * The server's file for one repository.
+   * The approved version of the repository's file.
    *
    * @generated from enum value: WORKFLOW_SOURCE_REPOSITORY = 3;
    */

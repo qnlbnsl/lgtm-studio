@@ -184,7 +184,7 @@ func TestSprintBToolSets(t *testing.T) {
 	grant := func(start string, set linkv1.AgentToolSet) *acpToolServer {
 		t.Helper()
 		l := newLead("agent-"+start, start, "run-1")
-		l.toolSet = set
+		l.toolScope = testScope{toolSet: set}.scope()
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()

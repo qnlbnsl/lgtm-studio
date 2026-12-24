@@ -210,6 +210,13 @@ func (s *Service) archiveProject(ctx context.Context, tx *store.Tx, id string) (
 	if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 		return nil, err
 	}
+	// No start waits for a place in an archived project, and a lead whose first start waits ends here. A
+	// refusal below takes this back.
+	if s.stages != nil {
+		if err := s.stages.CancelWaiting(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	var kind *string
 	var archived bool
 	if err := tx.QueryRow(ctx, "SELECT kind, archived FROM projects WHERE id = $1 FOR UPDATE", id).Scan(&kind, &archived); err != nil {
@@ -274,7 +281,7 @@ func savedProjectReply(ctx context.Context, tx *store.Tx, id string, reply func(
 	if err := withProjectMerge(ctx, tx, project); err != nil {
 		return nil, err
 	}
-	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err
 	}
 	return proto.Marshal(reply(project))

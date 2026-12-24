@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -26,7 +27,7 @@ var (
 // reviewFixture adds a reviewer, a builder of project p2's lead, and the branch of each worker. The
 // builder of p1 runs on Claude Code and the test writer and the reviewer on Codex.
 func newReviewFixture(t *testing.T) *fixture {
-	return newReviewFixtureAt(t, workflow.Migrations(), Migrations())
+	return newReviewFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations())
 }
 
 // newReviewFixtureAt is newReviewFixture with the schema at the given migrations.
@@ -265,7 +266,7 @@ func TestReviews(t *testing.T) {
 // second task, the lead assigns the third, and a complete task is done without a review.
 func TestNoCapAndNoReview(t *testing.T) {
 	t.Parallel()
-	f := newReviewFixtureAt(t, migrationsBefore(t, workflow.Migrations(), "0004_"), migrationsBefore(t, Migrations(), "0011_"))
+	f := newReviewFixtureAt(t, workflow.Migrations(), roles.Migrations(), migrationsBefore(t, Migrations(), "0011_"))
 	old, err := os.ReadFile("../workflow/testdata/build-loop-04a905fa.json")
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +300,7 @@ VALUES ('task-x', 'p2', 'capped', 1, 'x', 'Build x.', 1, '{x.go}', '{}', '', 3, 
        ('task-z', 'p2', 'capped', 3, 'z', 'Build z.', 1, '{z.go}', '{}', '', 3, 2, 'queued', false)`)
 		return err
 	})
-	if err := f.migrate(workflow.Migrations(), Migrations()); err != nil {
+	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

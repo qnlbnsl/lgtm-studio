@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // levelCommandTTL is the lifetime of the command SetLevel.
@@ -133,12 +134,17 @@ func (s *Service) SetAgentLevel(ctx context.Context, req *connect.Request[webv1.
 		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
 	}
 	response := new(webv1.SetAgentLevelResponse)
+	var refusal error
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		if err := s.setAgentLevel(ctx, tx, agentID, level); err != nil {
+		err := s.setAgentLevel(ctx, tx, agentID, level)
+		if refusal = publicRefusal(err); err != nil {
 			return nil, err
 		}
 		return proto.Marshal(response)
 	})
+	if refusal != nil {
+		return nil, refusal
+	}
 	if err != nil {
 		return nil, levelWriteError(err)
 	}
@@ -202,6 +208,15 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 		return err
 	} else if !offered.Offers(level) {
 		return selection.ErrLevelNotOffered
+	}
+	if s.Workflows != nil && level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		only, err := workflow.LevelCeiling(ctx, tx, agentID)
+		if err != nil {
+			return err
+		}
+		if only != "" {
+			return refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH, only)
+		}
 	}
 	if leadID != nil {
 		leadLevel, err := EffectiveLevel(ctx, tx, *leadID)

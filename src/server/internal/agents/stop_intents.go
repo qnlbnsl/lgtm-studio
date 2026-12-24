@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 var errStopCommandInstall = store.NewDomainError("The stop command could not be installed.")
@@ -17,15 +18,16 @@ type stopIntent struct {
 	requestedAt      time.Time
 	unknownStart     bool
 	commandID        *string
+	keepCheckout     bool
 }
 
 // readStopIntent reads one intent under the caller's machine lock.
 func readStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (*stopIntent, error) {
 	var intent stopIntent
 	err := tx.QueryRow(ctx, `
-SELECT owner_requested_by, requested_at, unknown_start, command_id FROM agent_stop_intents
+SELECT owner_requested_by, requested_at, unknown_start, command_id, keep_checkout FROM agent_stop_intents
 WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, agentID, startID).
-		Scan(&intent.ownerRequestedBy, &intent.requestedAt, &intent.unknownStart, &intent.commandID)
+		Scan(&intent.ownerRequestedBy, &intent.requestedAt, &intent.unknownStart, &intent.commandID, &intent.keepCheckout)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -62,6 +64,23 @@ SET owner_requested_by = EXCLUDED.owner_requested_by, requested_at = EXCLUDED.re
 WHERE agent_stop_intents.owner_requested_by IS NULL AND EXCLUDED.owner_requested_by IS NOT NULL`,
 		machineID, agentID, startID, unknownStart, owner, requestedAt)
 	return err
+}
+
+// keepStoppedCheckout says whether the stop of a start leaves its checkout, and saves a yes. The
+// owner looks at what an agent under a revoked version did, so its checkout stays. A yes is never
+// taken back.
+func (s *Service) keepStoppedCheckout(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error) {
+	var keep bool
+	if s.Workflows != nil {
+		var err error
+		if keep, err = workflow.Revoked(ctx, tx, agentID); err != nil {
+			return false, err
+		}
+	}
+	err := tx.QueryRow(ctx, `
+UPDATE agent_stop_intents SET keep_checkout = keep_checkout OR $4
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3 RETURNING keep_checkout`, machineID, agentID, startID, keep).Scan(&keep)
+	return keep, err
 }
 
 // installStopCommand pairs a newly queued command with an intent that has no unsettled attempt.

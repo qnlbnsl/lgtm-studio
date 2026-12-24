@@ -131,7 +131,7 @@ const agentQuery = `
 SELECT a.id, a.machine_id, a.name, coalesce(a.worktree_path, '') FROM agents a WHERE a.id = $1 AND a.project_id = $2`
 
 const folderQuery = `
-SELECT f.id, f.machine_id, r.name, f.resolved_path FROM repository_folders f JOIN repositories r ON r.id = f.repository_id`
+SELECT f.id, f.machine_id, r.name, f.resolved_path FROM repository_folders f JOIN repositories r ON r.id = f.repository_id AND NOT r.scratch`
 
 // resolvePlace finds the machine and the folder of a terminal's place. A project's terminal runs
 // in its lead's worktree unless the request names another checkout of the project, and in the

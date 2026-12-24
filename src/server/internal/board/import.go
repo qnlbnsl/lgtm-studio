@@ -250,9 +250,6 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 			if err != nil {
 				return "", err
 			}
-			if err := b.keepRoleTexts(ctx, tx, id); err != nil {
-				return "", err
-			}
 		} else if current.Goal != item.Text {
 			// A lead may already have renamed the task with update_sprint.
 			if len(links[n]) > 0 {

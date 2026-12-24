@@ -40,8 +40,12 @@ const MaxDesignFileBytes = 64 << 20
 const detailDesignLarge = "The design file is larger than 64 MiB."
 
 // ListFolder lists one folder of the checkout: folders first, then the other entries, each by name
-// in byte order, with their Git marks. `.git` is left out. It returns at most 2,000 entries.
-func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListFolderReply, error) {
+// in byte order, with their Git marks. `.git` is left out. It returns at most 2,000 entries. With a
+// commit it lists the folder as the commit holds it.
+func (c *Checkout) ListFolder(ctx context.Context, folder string, commit *string) (*linkv1.ListFolderReply, error) {
+	if commit != nil {
+		return c.listFolderAtCommit(ctx, folder, *commit)
+	}
 	if folder != "" {
 		info, err := c.statFollowing(folder)
 		if err != nil {
@@ -81,6 +85,41 @@ func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListF
 		}
 		reply.Entries = append(reply.Entries, item)
 	}
+	return sortEntries(reply), nil
+}
+
+// listFolderAtCommit lists the folder of a commit's tree. A path that is no folder there is missing.
+func (c *Checkout) listFolderAtCommit(ctx context.Context, folder, commit string) (*linkv1.ListFolderReply, error) {
+	if !validObjectName(commit) {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The commit does not exist.")
+	}
+	data, err := c.gitRead(ctx, "ls-tree", "-z", "--long", commit+":"+folder)
+	if err != nil {
+		return nil, notFound()
+	}
+	reply := &linkv1.ListFolderReply{}
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00") {
+		// "<mode> <type> <object> <size>\t<name>"
+		facts, name, _ := strings.Cut(line, "\t")
+		fields := strings.Fields(facts)
+		if len(fields) != 4 || len(name) > maxNameBytes || !utf8.ValidString(name) {
+			continue
+		}
+		item := &linkv1.FolderEntry{Name: name, Kind: linkv1.EntryKind_ENTRY_KIND_OTHER, Mark: linkv1.GitMark_GIT_MARK_CLEAN}
+		switch {
+		case fields[1] == "tree":
+			item.Kind = linkv1.EntryKind_ENTRY_KIND_FOLDER
+		case fields[0] == "120000":
+			item.Kind = linkv1.EntryKind_ENTRY_KIND_LINK
+		case fields[1] == "blob":
+			item.Kind, item.Size = linkv1.EntryKind_ENTRY_KIND_FILE, parseUint(fields[3])
+		}
+		reply.Entries = append(reply.Entries, item)
+	}
+	return sortEntries(reply), nil
+}
+
+func sortEntries(reply *linkv1.ListFolderReply) *linkv1.ListFolderReply {
 	slices.SortFunc(reply.Entries, func(a, b *linkv1.FolderEntry) int {
 		aFolder, bFolder := a.Kind == linkv1.EntryKind_ENTRY_KIND_FOLDER, b.Kind == linkv1.EntryKind_ENTRY_KIND_FOLDER
 		if aFolder != bFolder {
@@ -97,7 +136,7 @@ func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListF
 	for !fitsMessage(reply) {
 		reply.Entries, reply.Truncated = reply.Entries[:len(reply.Entries)*9/10], true
 	}
-	return reply, nil
+	return reply
 }
 
 // CountEntries counts the entries of a folder that a listing shows, without `.git`.

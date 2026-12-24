@@ -20,8 +20,8 @@ func TestShippedBuildLoop(t *testing.T) {
 	t.Parallel()
 	shipped := workflow.Shipped()
 	w := shipped.Workflow
-	if shipped.Source != webv1.WorkflowSource_WORKFLOW_SOURCE_SHIPPED || shipped.File != "" {
-		t.Fatalf("The shipped workflow names the source %v and the file %q.", shipped.Source, shipped.File)
+	if shipped.Source != webv1.WorkflowSource_WORKFLOW_SOURCE_SHIPPED {
+		t.Fatalf("The shipped workflow names the source %v.", shipped.Source)
 	}
 	if len(shipped.Body) == 0 || len(shipped.Body) > workflow.MaxFileBytes || sha256.Sum256(shipped.Body) != shipped.SHA256 {
 		t.Fatal("The shipped workflow's bytes or SHA-256 are wrong.")

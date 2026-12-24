@@ -239,6 +239,11 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 				} else if stopping {
 					return nil, wrongUnaryStart()
 				}
+				if refusal, err := s.authorizeTool(ctx, tx, msg); err != nil {
+					return nil, err
+				} else if refusal != nil {
+					return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: refusal}}, nil
+				}
 				// The relay must never hold the machine lock while the desktop answers,
 				// or write the page content to the normal tool receipt.
 				return &linkv1.CallToolResponse{}, nil
@@ -283,7 +288,7 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 		}
 		return connect.NewResponse(result), nil
 	}
-	if err == nil && msg.GetBrowserTab() != nil {
+	if err == nil && msg.GetBrowserTab() != nil && response.Msg.GetResult() == nil {
 		response.Msg = s.browserTab(ctx, msg)
 	}
 	return response, err

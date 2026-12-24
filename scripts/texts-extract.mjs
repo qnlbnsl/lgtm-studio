@@ -110,6 +110,7 @@ const DECISIONS = [
   { file: 'harnesses.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^(?:'unzip |'tar -xf |'curl --fail |'echo ")/ },
   { file: 'screens/harness-catalog.ts', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^`(?:npm install |curl --fail |echo "|unzip |tar --extract )/ },
   { file: 'server/runner-installer.ts', within: 'installCommand', decision: 'keep', why: 'shell command for the runner installer' },
+  { file: 'server/workflows.ts', within: 'textOf', decision: 'keep', why: 'field names of a definition file, shown when two versions are compared' },
   { file: 'server/runner-installer.ts', within: 'enrollmentCommand', decision: 'keep', why: 'shell commands and flags for runner enrollment' },
   { file: 'signins.tsx', decision: 'keep', why: 'shell commands that start a harness sign-in', match: /^(?:claude setup-token|codex login --device-auth|agy acp --login --disable-telemetry|agent login)$/ },
   { file: 'screens/auth.tsx', text: "harness + '\\n' + id", decision: 'keep', why: 'a compound identifier for a model choice' },

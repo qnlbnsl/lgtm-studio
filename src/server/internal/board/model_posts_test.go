@@ -9,6 +9,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
@@ -16,7 +17,7 @@ import (
 
 func TestGovernedPostValidatesEachRecipientAndKeepsOriginalReplyAuthority(t *testing.T) {
 	t.Parallel()
-	f := newFixtureAt(t, workflow.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
+	f := newFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
 	policy := modelpolicy.New(modelpolicy.Options{Store: f.db, ProcessBinding: func(context.Context, modelpolicy.Querier, string, string, *v1.ModelResolution) error { return nil }, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
 		return modelpolicy.Inventory{Revision: "inventory", Placements: []md.Placement{{MachineID: "m1", SignInID: "local", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
 	}})

@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -195,6 +196,20 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	}
 	if err = s.createConversation(WithSelectedLeadChoice(ctx), tx, agent, req.Text, nil, c); err != nil {
 		return "", err
+	}
+	if s.Workflows != nil {
+		profile := workflow.ProfileGlobalChat
+		switch {
+		case architecture:
+			profile = workflow.ProfileArchitecture
+		case c.role == roleRepositoryChat:
+			profile = workflow.ProfileRepositoryChat
+		case c.role == roleProjectChat:
+			profile = workflow.ProfileProjectChat
+		}
+		if _, err = s.Workflows.AssignConversation(ctx, tx, id, req.RepositoryId, profile); err != nil {
+			return "", workflowRefusal(err)
+		}
 	}
 	if architecture {
 		// chatFolder reads the mark, here and at every resume.
@@ -375,10 +390,14 @@ func (s *Service) chatFolder(ctx context.Context, tx *store.Tx, machine, project
 
 func (s *Service) chatInstructions(ctx context.Context, tx *store.Tx, project, name string, start *linkv1.StartAgent) (roles.Instructions, roles.StartPlan, error) {
 	if start.GlobalChat || s.roles == nil {
-		return roles.Instructions{}, nil, nil
+		_, err := s.equip(ctx, tx, start, "")
+		return roles.Instructions{}, nil, err
 	}
 	if start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
-		return s.composeStart(ctx, tx, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, name, project, start.Harness, start, roles.SprintStart{})
+		return s.composeStart(ctx, tx, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, name, project, start.Harness, start, "")
+	}
+	if _, err := s.equip(ctx, tx, start, ""); err != nil {
+		return roles.Instructions{}, nil, err
 	}
 	return s.roles.ComposeProjectChat(ctx, tx, project, start)
 }

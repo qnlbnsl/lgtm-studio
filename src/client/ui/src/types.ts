@@ -93,7 +93,9 @@ export interface Project {
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
-  removedRepositoryName?: string;
+  removedRepositoryName?: string; withoutRepository?: boolean;
+  /** True when the project's workflow has steps and no phases. `stage` is then its step, or how its run ended. */
+  byStep?: boolean; runWord?: { word: string; tone: 'ok' | 'warn' | null };
   /** Project settings: the lead's permissions and the credit setting. */
   permissions?: Record<string, { setting?: string; granted?: boolean }>; removeCredits?: boolean;
   [more: string]: unknown;

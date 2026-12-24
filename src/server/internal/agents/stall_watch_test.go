@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The stall watch of stage 2, part 9, sprint D. Each case installs the settings that it needs and
@@ -347,7 +348,7 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, 1, 
 func migrateBoard(t *testing.T, f *workersFixture) {
 	t.Helper()
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		Migrations(), board.Migrations()); err != nil {
+		Migrations(), workflow.Migrations(), board.Migrations()); err != nil {
 		t.Fatalf("The fixture could not add the Board's schema: %v", err)
 	}
 }

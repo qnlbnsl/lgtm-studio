@@ -8,15 +8,16 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
-import { GithubAs, ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { GithubAs, ProjectKind, ProjectService, type Project } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
-import { MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkService, type Workflow } from '@lgtm/api/work';
-import { WorkflowScope, WorkflowService } from '@lgtm/api/workflows';
-import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { MoveActor, PhaseScope, ReviewVendorRule, SprintLane, WorkflowSchema, WorkService, type Workflow } from '@lgtm/api/work';
+import { WorkflowService, type WorkflowDiagnostic, type WorkflowRun } from '@lgtm/api/workflows';
+import { create } from '@bufbuild/protobuf';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './agent-server';
 import { serveWebsite, test } from './repository-server';
+import { definitionRoutes, type DefinitionStore, type Kept } from './studio/workflows';
 
 const exact = { exact: true };
 const machine = { id: 'wf-machine', name: 'Studio host', state: RunnerState.ONLINE, agentLimit: 4, hostsServer: true };
@@ -28,7 +29,13 @@ const lead = { id: 'wf-lead', name: 'Project lead', projectId: project.id, runne
 
 // The shipped workflow of the fixture: a phase of the project and three of a sprint, none with blocks.
 export const shipped = {
-  version: 1, name: 'Build loop',
+  version: 1, id: 'build-loop', name: 'Build loop',
+  agents: [
+    { id: 'lead', profile: 'lead', starts: ['builder', 'test-writer', 'reviewer'], delegatesTo: ['builder', 'test-writer', 'reviewer'], resultsFrom: ['builder', 'test-writer', 'reviewer'], approves: ['define'], folder: 1, work: 1, workArea: 3 },
+    { id: 'builder', profile: 'builder', folder: 1, work: 1, workArea: 3 },
+    { id: 'test-writer', profile: 'test-writer', folder: 1, work: 2, workArea: 3 },
+    { id: 'reviewer', profile: 'reviewer', folder: 2, work: 3, workArea: 3 },
+  ],
   phases: [
     { id: 'define', name: 'Define', scope: PhaseScope.PROJECT, lane: SprintLane.PLANNED, steps: 'Agree the end result.', first: true },
     { id: 'plan', name: 'Plan', scope: PhaseScope.SPRINT, lane: SprintLane.PLANNED, steps: 'Write the plan.', first: true },
@@ -72,20 +79,6 @@ function feed<F>() {
 }
 
 interface Call { method: string; key: string | null; body: Record<string, unknown> }
-interface Kept { version: number; savedAt: number; workflow: Workflow }
-
-// The checks of the fixture's validation, a few of the server's rules with the server's sentences.
-function problemsOf(w: Workflow): string[] {
-  const problems: string[] = [];
-  const phases = new Set(w.phases.map((p) => p.id));
-  for (const p of w.phases) {
-    if (!p.name.trim()) problems.push(`The phase "${p.id}" has a name that is missing or not valid.`);
-    for (const b of p.blocks) if (!b.name.trim()) problems.push(`The block "${b.id}" has a name that is missing or not valid.`);
-  }
-  w.moves.forEach((m, i) => { if (!phases.has(m.fromPhaseId) || !phases.has(m.toPhaseId)) problems.push(`Move ${i + 1} names a phase that the workflow does not have.`); });
-  return problems;
-}
-
 function fixture() {
   const calls: Call[] = [];
   const record = (method: string, context: HandlerContext, body: Record<string, unknown>) => {
@@ -96,24 +89,14 @@ function fixture() {
     settings: { revision: 7n, removeAgentCredits: false, publicAddress: '', githubAs: GithubAs.UNSPECIFIED, stall: { ...stall } } as Record<string, unknown> & { revision: bigint },
     // The overrides by their place: 'service', or the identifier of a repository.
     overrides: new Map<string, Kept[]>(),
+    choices: new Map<string, string>(), proposals: new Map() as NonNullable<DefinitionStore['proposals']>,
+    diagnostics: [] as Partial<WorkflowDiagnostic>[], run: undefined as Partial<WorkflowRun> | undefined, projectRun: undefined as Partial<NonNullable<Project['run']>> | undefined, stage: true,
     clock: Date.parse('2026-12-02T09:00:00Z'),
   };
   const settingsFeed = feed<object>();
   const view = () => ({ settings: state.settings, effectivePublicAddress: 'https://127.0.0.1:8443' });
-  const placeOf = (scope: WorkflowScope, repositoryId?: string) => {
-    if (scope === WorkflowScope.SERVICE) return 'service';
-    if (scope === WorkflowScope.REPOSITORY && repositoryId === repository.id) return repository.id;
-    if (scope === WorkflowScope.REPOSITORY) throw new ConnectError('The repository was not found.', Code.NotFound);
-    return null;
-  };
-  const latest = (place: string) => state.overrides.get(place)?.at(-1);
-  const save = (place: string, workflow: Workflow) => {
-    const kept = state.overrides.get(place) ?? [];
-    const version = (kept.at(-1)?.version ?? 0) + 1;
-    state.clock += 60_000;
-    state.overrides.set(place, [...kept, { version, savedAt: state.clock, workflow }].slice(-20));
-    return version;
-  };
+  const definitions = definitionRoutes({ shipped: () => state.templates ?? create(WorkflowSchema, shipped), places: state.overrides, repositories: [repository], choices: state.choices, proposals: state.proposals,
+    now: () => state.clock += 60_000, diagnostics: () => state.diagnostics, run: () => state.run, called: record });
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
@@ -128,7 +111,7 @@ function fixture() {
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { projects: [project] } } };
+      yield { change: { case: 'all', value: { projects: [{ ...project, run: state.projectRun }] } } };
       await untilAborted(signal);
     });
     router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
@@ -152,53 +135,16 @@ function fixture() {
       },
     });
 
-    router.service(WorkflowService, {
-      listWorkflows: (_, context) => {
-        record('listWorkflows', context, {});
-        const entries: object[] = [{ scope: WorkflowScope.SHIPPED, name: shipped.name, version: 0, projects: state.overrides.size ? 0 : 1 }];
-        const service = latest('service');
-        if (service) entries.push({ scope: WorkflowScope.SERVICE, name: service.workflow.name, version: service.version, savedAt: timestampFromMs(service.savedAt), projects: latest(repository.id) ? 0 : 1 });
-        const own = latest(repository.id);
-        if (own) entries.push({ scope: WorkflowScope.REPOSITORY, repositoryId: repository.id, name: own.workflow.name, version: own.version, savedAt: timestampFromMs(own.savedAt), projects: 1 });
-        return { entries };
-      },
-      getWorkflowDefinition: (request) => {
-        const place = placeOf(request.scope, request.repositoryId);
-        if (!place) return { workflow: state.templates ?? shipped, version: 0, versions: [] };
-        const kept = state.overrides.get(place);
-        if (!kept?.length) throw new ConnectError('The workflow was not found.', Code.NotFound);
-        const one = request.version === undefined ? kept.at(-1)! : kept.find((k) => k.version === request.version);
-        if (!one) throw new ConnectError('That version is no longer kept.', Code.NotFound);
-        return { workflow: one.workflow, version: one.version, versions: [...kept].reverse().map((k) => ({ version: k.version, savedAt: timestampFromMs(k.savedAt) })) };
-      },
-      validateWorkflow: (request, context) => {
-        record('validateWorkflow', context, { workflow: request.workflow });
-        return { problems: problemsOf(request.workflow!).map((reason) => ({ reason })) };
-      },
-      saveWorkflow: (request, context) => {
-        record('saveWorkflow', context, { scope: request.scope, repositoryId: request.repositoryId, baseVersion: request.baseVersion, workflow: request.workflow });
-        const place = placeOf(request.scope, request.repositoryId);
-        if (!place) throw new ConnectError('The default workflow is read-only.', Code.InvalidArgument);
-        if ((latest(place)?.version ?? 0) !== request.baseVersion) throw new ConnectError('The workflow changed since you opened it.', Code.Aborted);
-        if (problemsOf(request.workflow!).length) throw new ConnectError('The workflow is not valid.', Code.InvalidArgument);
-        return { version: save(place, request.workflow!) };
-      },
-      deleteWorkflow: (request, context) => {
-        record('deleteWorkflow', context, { scope: request.scope, repositoryId: request.repositoryId });
-        const place = placeOf(request.scope, request.repositoryId);
-        if (place) state.overrides.delete(place);
-        return {};
-      },
-    });
+    definitions.register(router);
   }
   return {
     routes, calls, state,
     callsOf: (method: string) => calls.filter((c) => c.method === method),
     /** Another page saves a version of the place, as a second browser would. */
     saveElsewhere(place: string, edit: (w: Workflow) => void) {
-      const w = structuredClone(latest(place)!.workflow);
+      const kept = state.overrides.get(place)!, w = structuredClone(kept.at(-1)!.workflow!);
       edit(w);
-      save(place, w);
+      state.overrides.set(place, [...kept, { version: kept.at(-1)!.version + 1, savedAt: state.clock, workflow: w }]);
     },
   };
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestAgentThreadSnapshot(t *testing.T) {
@@ -240,7 +241,7 @@ func serveThreadWatch(t *testing.T, f *leadRecordsFixture, trace pgx.QueryTracer
 		config.ConnConfig.Tracer = trace
 		db = openRecordsStore(t, config)
 	}
-	requireRecordsWrite(t, db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), projects.Migrations(), Migrations()),
+	requireRecordsWrite(t, db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations()),
 		"The watch session schema could not be migrated.")
 	sessions := auth.NewSessions(db, auth.Password{})
 	credential, err := sessions.Issue(t.Context())

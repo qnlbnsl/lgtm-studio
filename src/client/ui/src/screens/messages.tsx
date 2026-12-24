@@ -554,7 +554,7 @@ function serverAgentMenu(s: State, a: Agent, send: () => void): MenuItem[] {
   return [
     ...actions,
     { sep: true }, { heading: tx('messages.agent_menu.permission') },
-    ...permissionModesOf(choices?.levels).map((permission) => ({
+    ...permissionModesOf(choices?.levels, record?.highestLevel).map((permission) => ({
       label: permission, checked: permission === a.permission, disabled: !record || levelBusy,
       onSelect: () => { if (permission !== a.permission) void act.setAgentLevel(a.id, permission); },
     })),

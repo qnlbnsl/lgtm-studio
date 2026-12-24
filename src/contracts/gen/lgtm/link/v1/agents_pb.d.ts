@@ -539,6 +539,15 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: string import_refresh_commit = 98;
    */
   importRefreshCommit: string;
+
+  /**
+   * The names of the Studio tools of the start, from the profile that the server pinned to the
+   * agent and what its assignment allows. The runner offers these tools and no other one. tool_set
+   * names only the kind of the conversation.
+   *
+   * @generated from field: repeated string tools = 100;
+   */
+  tools: string[];
 };
 
 /**

@@ -22,6 +22,8 @@
 !src/contracts/webaddress/**
 !src/contracts/localmodel/**
 !src/contracts/studioevents/**
+!src/contracts/agentactions/**
+!src/contracts/projectfolder/**
 !src/runner/**
 !src/internal/screening/**
 !deploy/install-runner.sh

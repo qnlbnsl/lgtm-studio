@@ -88,27 +88,29 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 // Board is the Board part.
 type Board struct {
 	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
-	// keepsRoleTexts makes a new sprint keep the texts of the roles.
-	keepsRoleTexts bool
-	registerSuites func(context.Context, *store.Tx, string, []string) error
-	effectiveLevel func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error)
-	beforeEdit     func(context.Context, machines.Querier, string, []string) (string, error)
-	importRounds   ImportRounds
-	importSettings func(context.Context, *store.Tx, string) error
-	deliverLocal   func(context.Context, *store.Tx, string, string) (bool, error)
-	checkImport    func(context.Context, *store.Tx, string, bool) (string, string, error)
-	publishImport  func(context.Context, *store.Tx, string, string) error
-	modelPolicy    *modelpolicy.Service
-	db             *store.Store
-	registry       *machines.Registry
-	workflows      *workflow.Service
-	tellLead       LeadMessageFunc
-	mergeFixSprint func(context.Context, *store.Tx, string, string) (string, error)
+	registerSuites  func(context.Context, *store.Tx, string, []string) error
+	effectiveLevel  func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error)
+	beforeEdit      func(context.Context, machines.Querier, string, []string) (string, error)
+	importRounds    ImportRounds
+	importSettings  func(context.Context, *store.Tx, string) error
+	deliverLocal    func(context.Context, *store.Tx, string, string) (bool, error)
+	checkImport     func(context.Context, *store.Tx, string, bool) (string, string, error)
+	publishImport   func(context.Context, *store.Tx, string, string) error
+	modelPolicy     *modelpolicy.Service
+	db              *store.Store
+	registry        *machines.Registry
+	workflows       *workflow.Service
+	tellLead        LeadMessageFunc
+	mergeFixSprint  func(context.Context, *store.Tx, string, string) (string, error)
 }
 
 // New returns the Board part over the store, the machines' registry and the Workflow part.
 func New(db *store.Store, registry *machines.Registry, workflows *workflow.Service) *Board {
-	return &Board{db: db, registry: registry, workflows: workflows}
+	b := &Board{db: db, registry: registry, workflows: workflows}
+	if workflows != nil {
+		workflows.Replaced = b.restartStage
+	}
+	return b
 }
 
 // SetTaskExtras connects ordinary board tasks to both deferred import choices.
