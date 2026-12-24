@@ -110,8 +110,8 @@ export function Login({ s }: ScreenProps) {
           </button>}
       </form>
       {!s.server.fixed && window.studioBrowser && isLoopbackHost(location.hostname) && <>
-        <button type="button" class="btn block" onClick={changeServer}>Switch between Personal and Connect</button>
-        {s.server.address === '/' && <p class="muted">To reopen Personal, choose “Sign in to local Studio” from the Studio menu.</p>}
+        <button type="button" class="btn block" onClick={changeServer}>{t('auth.login.switch_between_personal_and_connect')}</button>
+        {s.server.address === '/' && <p class="muted">{t('auth.login.to_reopen_personal_choose_sign_in')}</p>}
       </>}
       <div class="auth-foot">
         <span class="auth-conn">
@@ -235,7 +235,7 @@ function ServerFirstRun({ s }: ScreenProps) {
   const [working, setWorking] = useState(false);
   const finish = async (repositoryId?: string) => {
     if (working || !scope?.isCurrent()) return;
-    if (hasModelDraft(scope)) { if (!confirm('Discard unsaved model choices and skip setup?')) return; discardModelDraft(scope); }
+    if (hasModelDraft(scope)) { if (!confirm(t('auth.server_first_run.discard_unsaved_model_choices_and_skip'))) return; discardModelDraft(scope); }
     setWorking(true);
     try {
       if (settingsOffered()) {
@@ -272,7 +272,7 @@ function ServerFirstRun({ s }: ScreenProps) {
     const machines = allowedMachines.length > 1 && <div class="field gs-machine">
       <label for="setup-machine">{t('auth.first_run.machine')}</label>
       <select id="setup-machine" class="select" value={runnerId} onChange={(e) => setChosenMachine(e.currentTarget.value)}>
-        {allowedMachines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' · Offline' : ''}</option>)}
+        {allowedMachines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' ' + t('auth.server_first_run.offline') : ''}</option>)}
       </select>
     </div>;
     body = <RepositoriesStep s={s} p={picker} machine={machine} workspace={workspace} machines={machines} />;

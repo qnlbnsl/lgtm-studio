@@ -22,4 +22,4 @@ jobs:
           go-version: '1.26.11'
       - name: Run the server test pool with disposable PostgreSQL
         shell: bash scripts/ci-shell.sh {0}
-        run: bash deploy/test/with-postgres.sh -- bash scripts/go-test-pool.sh -p 4 -race ./src/server/... -- -test.timeout=600s
+        run: bash deploy/test/with-postgres.sh -- bash scripts/go-test-pool.sh -p 4 -race ./src/server/cmd/... ./src/server/internal/... ./src/server/modeldefaults ./src/server/servertest -- -test.timeout=600s

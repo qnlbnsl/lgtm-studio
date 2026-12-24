@@ -336,8 +336,8 @@ export function ListPanel(props: ListPanelProps) {
       title={screen.label || screen.route || screen.path}
       sub={<>{screen.route && <span class="mono">{screen.route}</span>}{screen.route && screen.path && ' · '}<span class="mono">{screen.path}</span>
         {screen.walkthrough ? ' · ' + t('architecture.screens.steps', { count: screen.walkthrough.steps.length }) : ' · ' + t('architecture.screens.no_walk')}
-        {screen.behind.length > 0 && ' · ' + (screen.behind.length >= SCREEN_BEHIND
-          ? t('architecture.screens.behind_many', { count: SCREEN_BEHIND }) : t('architecture.screens.behind', { count: screen.behind.length }))}</>}>
+        {screen.behind.length > 0 && <> · {screen.behind.length >= SCREEN_BEHIND
+          ? t('architecture.screens.behind_many', { count: SCREEN_BEHIND }) : t('architecture.screens.behind', { count: screen.behind.length })}</>}</>}>
       {screen.path && <button type="button" class="btn sm ghost icon" aria-label={t('architecture.lists.open_file', { path: screen.path })} onClick={() => props.onOpenSource(screen.path, 0)}><Icon name="file-code" size={13} /></button>}
     </Row>}</Paged>;
   } else if (name === 'entries') {

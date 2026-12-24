@@ -169,6 +169,16 @@ LGTM_SERVER_BEHIND=http://127.0.0.1:8787 pnpm --filter @lgtm/ui dev
 
 ### Check a change
 
+Every pull request into `dev` runs [one automatic check](.github/workflows/pull-request.yml).
+It checks generated contracts, the text catalog and private details.
+It builds and vets the Go packages, checks the import boundary and runs fast unit tests.
+It also type-checks and unit-tests the website and desktop.
+The longer browser, database and paired suites start manually.
+
+- `bash scripts/check-fast-go.sh` runs the fast Go checks.
+- `npm ci --prefix src/client/electron --ignore-scripts` installs the desktop declarations without downloading Electron.
+- `bash scripts/check-desktop.sh` checks the desktop sources and runs the desktop unit tests.
+- `node scripts/texts-extract.mjs --verify` checks the text catalog.
 - `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL.
 - `pnpm --filter @lgtm/ui typecheck` checks the types of the interface.
 - `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the browser tests of the interface.

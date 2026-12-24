@@ -91,7 +91,7 @@ reject() {
     if "$@" >"$FIXTURE/error" 2>&1; then echo "Unexpected success for $1" >&2; exit 1; fi
 }
 export LGTM_WEB_PASSWORD=fixture-canary LGTM_WEB_ADDRESS=0.0.0.0 COMPOSE_PROJECT_NAME=existing
-export LGTM_DEBUG_DESTINATION=ignored LGTM_STACK_STATE_DIR="$FIXTURE/another"
+export LGTM_STACK_STATE_DIR="$FIXTURE/another"
 export COMPOSE_ENV_FILES=$FIXTURE/missing
 reject deploy/package-server.sh latest "$REVISION" "$FIXTURE/bad.tar.gz"
 reject deploy/package-server.sh v1.0.0 "${REVISION//1/2}" "$FIXTURE/bad.tar.gz"

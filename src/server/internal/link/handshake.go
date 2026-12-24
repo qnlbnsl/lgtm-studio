@@ -123,6 +123,15 @@ func (s *Service) open(ctx context.Context, stream *connect.BidiStream[linkv1.Op
 			if reply != nil {
 				code = connect.CodeOf(reply).String()
 			}
+			reason := code
+			var status *connect.Error
+			if errors.As(reply, &status) && status.Meta().Get(LinkRefusalKey) != "" {
+				reason = status.Meta().Get(LinkRefusalKey)
+			}
+			if errors.Is(cause, errLinkFinished) {
+				reason = "peer_closed"
+			}
+			link.options.Diagnostics.Closed(h.machineID, h.handle != nil, reason)
 			link.options.Logger.Info("link_stream_closed", "machine_id", h.machineID, "code", code)
 		}
 	}()

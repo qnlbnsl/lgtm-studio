@@ -250,7 +250,10 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
     }
     return path;
   };
-  const nameOf = (m: wf.WorkflowMove) => `${sideName(draft, m.fromPhaseId, m.fromBlockId)} → ${sideName(draft, m.toPhaseId, m.toBlockId)}: ${m.label} · ${m.by === wf.MoveActor.OWNER ? t('workflows.moves.owner') : t('workflows.moves.lead')}${m.gate ? ' · ' + gateName(m.gate) : ''}`;
+  const nameOf = (m: wf.WorkflowMove) => t('workflows.moves.description', {
+    from: sideName(draft, m.fromPhaseId, m.fromBlockId), to: sideName(draft, m.toPhaseId, m.toBlockId), label: m.label,
+    actor: m.by === wf.MoveActor.OWNER ? t('workflows.moves.owner') : t('workflows.moves.lead'), gate: m.gate ? ' · ' + gateName(m.gate) : '',
+  });
   const opacity = (m: wf.WorkflowMove) => dense.includes(phases.get(m.fromPhaseId)!.scope) && back(draft, m) && m.fromPhaseId !== active && m.toPhaseId !== active ? .4 : 1;
   const chartWidth = Math.max(width, ...annotations.map((r) => r.x + r.width + pad));
   const issue = (m: wf.WorkflowMove) => problems.some((p) => p.move === draft.moves.indexOf(m));

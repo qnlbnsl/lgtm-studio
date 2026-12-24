@@ -50,15 +50,15 @@ export function ExternalChrome() {
   }
   return <section class="external-chrome">
     {window.studioBrowserAgent?.canOpen && <>
-      <h3>Browser permissions</h3>
-      <p>Leads can open a page in Studio. Verified development previews allow access automatically. Other sites ask before sharing text and controls.</p>
+      <h3>{t('browser_tool.external_chrome.browser_permissions')}</h3>
+      <p>{t('browser_tool.external_chrome.leads_can_open_a_page_in')}</p>
       {!remote && <label class="row">
         <input type="checkbox" checked={!!status?.local} disabled={busy || !status} onChange={e => void trust('trust-local', e.currentTarget.checked)} />
-        Always allow agents to read localhost, including other local services
+        {t('browser_tool.external_chrome.always_allow_agents_to_read_localhost')}
       </label>}
-      <div><button class="btn" type="button" disabled={busy} onClick={() => void trust('forget')}>Forget browser permissions ({status?.remembered ?? 0} saved sites)</button></div>
+      <div><button class="btn" type="button" disabled={busy} onClick={() => void trust('forget')}>{t('browser_tool.external_chrome.forget_browser_permissions_remembered_saved_site', { remembered: status?.remembered ?? 0 })}</button></div>
     </>}
-    {remote ? <p>External Chrome access is available only in your personal desktop window.</p> : <>
+    {remote ? <p>{t('browser_tool.external_chrome.external_chrome_access_is_available_only')}</p> : <>
     <ol>
       <li>{t('browser.chrome.start')}
         <code>--remote-debugging-port=9222 --user-data-dir=studio-chrome-test</code>

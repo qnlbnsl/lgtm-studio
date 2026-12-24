@@ -13,6 +13,7 @@
 !src/contracts/runnerupdate/**
 !src/contracts/agentcapacity/**
 !src/contracts/commandrole/**
+!src/contracts/diagnosticlog/**
 !src/contracts/browsercommand/**
 !src/contracts/managedfiles/**
 !src/contracts/importdestination/**
@@ -21,7 +22,6 @@
 !src/contracts/webaddress/**
 !src/runner/**
 !src/internal/screening/**
-!src/internal/debuglog/**
 !deploy/install-runner.sh
 !deploy/lgtm-runner.service
 !deploy/dev.lgtmstudio.runner.plist

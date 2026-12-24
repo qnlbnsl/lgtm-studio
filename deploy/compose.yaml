@@ -360,24 +360,45 @@ configs:
 
 networks:
   # The web server's network to the host's published port.
-  edge: {}
+  edge:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.0/28"
   # The web server reaches the server here, with no route out.
   review:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.16/28"
     internal: true
   app:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.32/28"
     internal: true
   data:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.48/28"
     internal: true
   vault:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.64/28"
     internal: true
   # The web server's display ports to the host's published ports. A published port needs a network
   # that is not internal. The bridge translates no address on the way out, so the web server's
   # packets leave with their private address, and no host beyond this computer can answer them.
   display:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.80/28"
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
   # The server's route out of the stack, to GitHub. Only the server joins it, and it publishes no port.
-  outbound: {}
+  outbound:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.96/28"
 
 volumes:
   pgdata:

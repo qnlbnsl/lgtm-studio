@@ -54,8 +54,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
     const id = placeOf(agent).runnerId;
     const machine = machines.find((m) => m.id === id);
     const writable = PERMISSION_MODES.indexOf(agent.permission) >= 2;
-    return [{ id: repo.id, client: id, permission: agent.permission, label: repo.name + ' · ' +
-      (machine?.name || t('chats.global.missing')) + (writable ? '' : ' · ' + agent.permission),
+    return [{ id: repo.id, client: id, permission: agent.permission, label: [repo.name, machine?.name || t('chats.global.missing'), !writable && agent.permission].filter(Boolean).join(' · '),
       disabled: !writable || machine?.status !== 'online' }];
   });
   const workspace = workspaces.find((item) => item.id === repositoryId);
@@ -289,7 +288,7 @@ export function GlobalChat({ s, hideForVoice }: { s: State; hideForVoice: { curr
   return <>
     {!open && <button class={minimized ? 'studio-launch super-restore' : 'studio-launch'} type="button" ref={launcher}
       aria-label={minimized ? t('super.restore') : t('chats.global.open')} aria-haspopup="dialog"
-      title={(minimized ? t('super.restore') : t('chats.global.open')) + ' · ' + t('chats.global.move')}
+      title={[minimized ? t('super.restore') : t('chats.global.open'), t('chats.global.move')].join(' · ')}
       {...moveLauncher} onClick={() => setView('chat')}>
       {minimized ? <><Icon name="square-terminal" size={18} />{t('super.title')}</> : <Icon name="message-square" size={22} />}
     </button>}

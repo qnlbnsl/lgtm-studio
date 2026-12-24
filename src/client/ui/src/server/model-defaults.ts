@@ -6,6 +6,7 @@ import { ModelDefaultsScopeSchema, SetModelDefaultsRequestSchema, type ModelDefa
   type ModelDefaultsEdit, type ResolvedModelDefaults, type SetModelDefaultsRequest, type TeamModelProfile } from '@lgtm/api/model_defaults';
 import { actionOptions, requestKey } from './agent-actions';
 import { captureSession, expireSession, followWatch, reason, type SessionScope } from './sync';
+import { t } from '../texts';
 
 export const modelScope = (projectId?: string, repositoryId?: string) => create(ModelDefaultsScopeSchema, {
   target: projectId ? { case: 'projectId', value: projectId } : repositoryId ? { case: 'repositoryId', value: repositoryId } : { case: 'serviceId', value: 'service' },
@@ -109,7 +110,7 @@ export function useModelDefaults(target: ModelDefaultsScope, machineId = '', pro
       if (![Code.Canceled, Code.Unknown, Code.DeadlineExceeded, Code.Internal, Code.Unavailable, Code.DataLoss].includes(code)) draft.pending = undefined;
       if (code === Code.PermissionDenied) draft.readOnly = true;
       draft.error = code === Code.Aborted || code === Code.FailedPrecondition
-        ? 'Model settings changed elsewhere. Review the latest choices.' : 'Your model choices were not saved. Try again. ' + reason(error);
+        ? t('server.model_defaults.use_model_defaults.model_settings_changed_elsewhere_review_the') : t('server.model_defaults.use_model_defaults.your_model_choices_were_not_saved', { reason: reason(error) });
       return false;
     } finally { draft.saving = false; render(0); }
   };

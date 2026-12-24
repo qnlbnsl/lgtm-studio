@@ -8,6 +8,7 @@ import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
+import { serviceLog } from './service-logs.mjs';
 import { startLocalChecks } from './local-checks.mjs';
 import { checkContract } from './contract.mjs';
 import { localSessions } from './local-sessions.mjs';
@@ -81,7 +82,7 @@ function command(program, args, signal, failure, input = '', timeout = 30000) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = execFile(program.file, [...program.prefix, ...args], { ...program.options, signal, timeout, killSignal: 'SIGKILL',
-      maxBuffer: 65536 }, (error, output) => error ? reject(new Error(failure)) : resolve(output.trim()));
+      maxBuffer: 65536 }, (error, output) => error ? reject(new Error(failure)) : resolve(output.toString().trim()));
     child.stdin.on('error', () => {}); // The helper may exit before reading the pipe.
     child.stdin.end(input);
   });
@@ -102,7 +103,7 @@ const localDiagnostics = new Set([
 
 // A previously running listener must never be mistaken for the child we just
 // launched. Wait for the child's own post-bind record before probing its port.
-function launch(kind, program, onExit, observe) {
+function launch(kind, program, onExit, report) {
   const server = kind === 'server';
   const { file, prefix, options } = program;
   const child = spawn(file, server ? [] : [...prefix, 'run'], {
@@ -115,17 +116,17 @@ function launch(kind, program, onExit, observe) {
   const started = Promise.withResolvers();
   const log = createInterface({ input: server ? child.stdout : child.stderr });
   log.on('line', line => {
-    observe?.(kind, line, server ? 'stdout' : 'stderr');
+    report(kind, line);
     if (ready) return;
     try {
       if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'runner_starting')) return;
       ready = true;
-      started.resolve();
+      started.resolve(undefined);
     } catch { /* Unrecognized output is private. */ }
   });
   if (server) {
     createInterface({ input: child.stderr }).on('line', line => {
-      observe?.(kind, line, 'stderr');
+      report(kind, line);
       if (localDiagnostics.has(line)) diagnostic = line;
       else if (localDiagnostics.has(diagnostic)) return;
       else if (/LGTM_RUNNER_DOWNLOADS/i.test(line)) {
@@ -134,7 +135,7 @@ function launch(kind, program, onExit, observe) {
         diagnostic = 'Another process is using the local Studio address or workspace.';
       }
     });
-  } else child.stdout.resume();
+  } else createInterface({ input: child.stdout }).on('line', line => report(kind, line));
   child.once('error', () => { diagnostic = 'The packaged Studio ' + kind + ' could not be launched.'; });
   let exited = false;
   // Descendants can keep the output pipes open after the child has exited.
@@ -156,7 +157,7 @@ function launch(kind, program, onExit, observe) {
     verify() {
       return new Promise((resolve, reject) => {
         if (!ready || exited || stopping || !child.stdin.writable) return reject(new Error('Server unavailable.'));
-        child.stdin.write(' ', error => error ? reject(error) : resolve());
+        child.stdin.write(' ', error => error ? reject(error) : resolve(undefined));
       });
     },
     async stop() {
@@ -178,7 +179,7 @@ function launch(kind, program, onExit, observe) {
   };
 }
 
-async function enroll(settings, client, server, request, signal, worker, registerSecret, website) {
+async function enroll(settings, client, server, request, signal, worker, website) {
   const { runnerDir } = settings;
   const identity = join(runnerDir, 'identity.json');
   const pending = join(runnerDir, 'approve-local');
@@ -204,7 +205,6 @@ async function enroll(settings, client, server, request, signal, worker, registe
       checkContract(answer);
     }
     if (!/^lgtm1_[A-Za-z0-9_-]+$/.test(token) || token.length > 4096) throw new Error(failure);
-    registerSecret(token);
     await command(client, ['join', address, '-'], signal,
       worker ? 'The Linux worker could not enroll. Check Windows 11 mirrored networking and retry.' : failure,
       token + '\n', worker ? 120000 : 30000);
@@ -212,7 +212,7 @@ async function enroll(settings, client, server, request, signal, worker, registe
   let saved;
   if (worker) saved = await worker.identity();
   else {
-    try { saved = JSON.parse(await privateFile(identity, 4096, settings.resources)); } catch { /* Preserve a damaged identity. */ }
+    try { saved = JSON.parse((await privateFile(identity, 4096, settings.resources)).toString()); } catch { /* Preserve a damaged identity. */ }
   }
   if (!saved?.machineId || saved.address !== address) {
     throw new Error('This runner enrollment does not match the chosen server. Choose its original profile or enroll a separate runner.');
@@ -244,7 +244,7 @@ export async function readComputer({ resources, env = process.env, platform = pr
 /** The machine that a runner folder is enrolled as, or nothing. */
 export async function enrolledMachine(runnerDir, resources) {
   try {
-    const { machineId } = JSON.parse(await privateFile(join(runnerDir, 'identity.json'), 4096, resources));
+    const { machineId } = JSON.parse((await privateFile(join(runnerDir, 'identity.json'), 4096, resources)).toString());
     return typeof machineId === 'string' ? machineId : undefined;
   } catch { return undefined; }
 }
@@ -258,10 +258,11 @@ async function waitForRunner(request, id, signal) {
   throw new Error('The local runner did not connect to Studio. Check the saved enrollment.');
 }
 
-export async function startNative({ website = fetch, connectivity, diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
-  progress = () => {}, onExit = () => {}, setRole = () => {} }) {
+export async function startNative({ logs = undefined, website = fetch, connectivity, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+  progress = (_step) => {}, onExit = (_message) => {}, setRole = (_role) => {} }) {
   const { resources, data, runnerDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
+  const report = local && logs ? logs.record : serviceLog;
   if (!local && settings.profile !== 'client') throw new Error('Expected a native Studio profile.');
   const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^LGTM_/i.test(key)));
   const windowsWorker = local && platform === 'win32' && settings.role !== 'server';
@@ -306,8 +307,7 @@ export async function startNative({ website = fetch, connectivity, diagnostic, r
       await mkdir(data, { recursive: true, mode: 0o700 });
       const password = await passwordFor(data, safeStorage, resources);
       startup.throwIfAborted();
-      registerSecret(password);
-      const localAuth = localSessions({ url, data, password, cookies, registerSecret });
+      const localAuth = localSessions({ url, data, password, cookies });
       host = await startHosting({ resources, serverURL, webPort: Number(url.port),
         ready: () => serverProcess?.ready, verify: () => serverProcess.verify(), authorize: localAuth.authorize });
       sessions = localAuth;
@@ -322,7 +322,7 @@ export async function startNative({ website = fetch, connectivity, diagnostic, r
         host.disconnect();
         sessions.disconnected();
         exited(message);
-      }, diagnostic);
+      }, report);
       await waitStarted(serverProcess, startup);
       const health = await fetch(new URL('/healthz', url), { redirect: 'error', signal: startup });
       if (health.status !== 204) throw new Error('The local Studio server is unavailable.');
@@ -352,14 +352,14 @@ export async function startNative({ website = fetch, connectivity, diagnostic, r
     if (role !== 'server') {
       progress('Connecting this computer to Studio…');
       await mkdir(runnerDir, { recursive: true, mode: 0o700 });
-      const id = await enroll(settings, client, server, request, startup, worker, registerSecret, website);
+      const id = await enroll(settings, client, server, request, startup, worker, website);
       if (worker) workerId = id;
       startup.throwIfAborted();
-      runnerProcess = launch('runner', client, exited, diagnostic);
+      runnerProcess = launch('runner', client, exited, report);
       await waitStarted(runnerProcess, startup);
       if (local) await waitForRunner(request, id, startup);
       if (local && role === 'single' && connectivity) {
-        startLocalChecks({ ...connectivity, request, id, diagnostic,
+        startLocalChecks({ ...connectivity, request, id, diagnostic: report,
           enabled: () => !existsSync(accessFile),
           signal: signal ? AbortSignal.any([signal, checks.signal]) : checks.signal });
       }
@@ -370,6 +370,7 @@ export async function startNative({ website = fetch, connectivity, diagnostic, r
   } catch (error) {
     await stop();
     if (startup.aborted) throw startup.reason;
+    if (local) report('desktop', '{"msg":"personal_start_failed","level":"error"}');
     if (error.code === 'EADDRINUSE') throw new Error('The local Studio website port is busy. Stop the other installation before trying again.');
     throw error;
   }

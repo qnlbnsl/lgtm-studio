@@ -1,4 +1,5 @@
 import { RepositorySetupRead as Read, type RepositorySetupResponse } from '@lgtm/api/checkouts';
+import { t } from '../texts';
 
 export type Entry =
   | { kind: 'importing'; project: string }
@@ -15,30 +16,30 @@ export function repositoryEntry(data: RepositorySetupResponse): Entry {
   if (data.activeImportProjectId) return { kind: 'importing', project: data.activeImportProjectId };
   if (data.state === 'importing') return { kind: 'importing', project: '' };
   const inv = data.inventory;
-  if (!inv) return blocked('The scan did not return a setup check.');
+  if (!inv) return blocked(t('repository_entry.repository_entry.the_scan_did_not_return_a'));
   switch (inv.setupRead) {
-    case Read.NO_COMMIT: return blocked('This checkout has no commit yet, so the setup cannot start.');
-    case Read.UNREADABLE: return blocked('Studio could not read .lgtm/studio.json from this commit.');
-    case Read.UNSUPPORTED: return blocked('This .lgtm/studio.json was written by a newer version of Studio.');
-    case Read.INVALID: return blocked('The committed .lgtm/studio.json is invalid.');
+    case Read.NO_COMMIT: return blocked(t('repository_entry.repository_entry.this_checkout_has_no_commit_yet'));
+    case Read.UNREADABLE: return blocked(t('repository_entry.repository_entry.studio_could_not_read_lgtm_studio'));
+    case Read.UNSUPPORTED: return blocked(t('repository_entry.repository_entry.this_lgtm_studio_json_was_written'));
+    case Read.INVALID: return blocked(t('repository_entry.repository_entry.the_committed_lgtm_studio_json_is'));
     case Read.VALID:
     case Read.MISSING: break;
-    default: return blocked('The setup check returned a result that this version of Studio does not know.');
+    default: return blocked(t('repository_entry.repository_entry.the_setup_check_returned_a_result'));
   }
   if (inv.invalid || !inv.head || (inv.setupRead === Read.VALID) !== !!inv.summary) {
-    return blocked('The setup check returned inconsistent results.');
+    return blocked(t('repository_entry.repository_entry.the_setup_check_returned_inconsistent_results'));
   }
   if (data.resumableImportProjectId && inv.branch) return { kind: 'resume' };
   if (data.commit && inv.setupRead === Read.MISSING) {
-    return blocked('This checkout is missing the saved setup that its branch and commit should hold.');
+    return blocked(t('repository_entry.repository_entry.this_checkout_is_missing_the_saved'));
   }
   if (data.state === 'committed') return { kind: 'finish' };
   if (inv.setupRead === Read.VALID) {
     return { kind: data.state === 'ready' && data.commit ? 'ready' : 'restore', summary: inv.summary };
   }
   if (data.state === 'ready') return { kind: 'ready', summary: data.summary };
-  if (!inv.branch) return blocked('This checkout is on no branch, so there is no base branch to import into.');
-  if (!data.directImport) return blocked('The server cannot import this checkout directly.');
+  if (!inv.branch) return blocked(t('repository_entry.repository_entry.this_checkout_is_on_no_branch'));
+  if (!data.directImport) return blocked(t('repository_entry.repository_entry.the_server_cannot_import_this_checkout'));
   return { kind: 'import' };
 }
 

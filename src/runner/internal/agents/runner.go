@@ -49,8 +49,6 @@ type Runtime struct {
 
 // Options supplies the process, screening and numbering boundaries.
 type Options struct {
-	// DebugOutput is a temporary observer of captured agent and adapter reports.
-	DebugOutput      func(*linkv1.Event, func() ([]string, bool))
 	MachineID        string
 	StateDir         string
 	Env              []string
@@ -1249,7 +1247,6 @@ func (r *Runner) emit(ctx context.Context, event *linkv1.Event) (uint64, error) 
 			return 0, errRunnerReport
 		}
 		if number != 0 {
-			r.debugOutput(event)
 			return number, nil
 		}
 		if ready == nil {

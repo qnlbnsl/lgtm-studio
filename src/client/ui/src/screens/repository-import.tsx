@@ -8,6 +8,7 @@ import { filesOffered } from '../server/checkouts';
 import { captureSession } from '../server/sync';
 import { holdStart, type StartState } from './start-state';
 import type { Repo, State } from '../types';
+import { t } from '../texts';
 
 const ref = (value: string) => ({ place: { case: 'folderId' as const, value } });
 
@@ -23,7 +24,7 @@ export function useInventory(folder: string, setupOnly = false, epoch = '') {
     const current = () => !controller.signal.aborted && scope.isCurrent();
     scope.clients.files.repositorySetup(request, { signal: controller.signal, timeoutMs: 30000 })
       .then(data => { if (current()) setResult({ request, data }); })
-      .catch(e => { if (current()) setResult({ request, error: e.message || 'Scan failed.' }); });
+      .catch(e => { if (current()) setResult({ request, error: e.message || t('repository_import.use_inventory.scan_failed') }); });
     return () => controller.abort();
   }, [enabled, request, scope]);
   const response = enabled && result?.request === request ? result : undefined;
@@ -44,16 +45,16 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
   const last = previous.current;
   const data = scan.data ?? (last && last.scope === scan.scope && last.folder === scan.folder ? last.data : undefined);
   useLayoutEffect(() => { previous.current = { scope: scan.scope, folder: scan.folder, data }; }, [scan.scope, scan.folder, data]);
-  const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? 'Unavailable runner';
-  return <section class="page af-page" aria-label="Repository setup">
-    <h2>Repository setup</h2>
-    {folders.length > 1 && <label>Checkout
+  const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? t('repository_import.repository_setup_settings.unavailable_runner');
+  return <section class="page af-page" aria-label={t('repository_import.repository_setup_settings.repository_setup')}>
+    <h2>{t('repository_import.repository_setup_settings.repository_setup')}</h2>
+    {folders.length > 1 && <label>{t('repository_import.repository_setup_settings.checkout')}
       <select class="select" value={folder?.id} onChange={e => choose(e.currentTarget.value)}>
         {folders.map(f => <option key={f.id} value={f.id}>{machine(f.runnerId)}</option>)}
       </select>
     </label>}
-    {scan.loading && <p role="status">Reading saved setup…</p>}
-    {scan.error && <p role="alert">{scan.error} <button class="btn" type="button" onClick={scan.refresh}>Retry scan</button></p>}
+    {scan.loading && <p role="status">{t('repository_import.repository_setup_settings.reading_saved_setup')}</p>}
+    {scan.error && <p role="alert">{scan.error} <button class="btn" type="button" onClick={scan.refresh}>{t('repository_import.repository_setup_settings.retry_scan')}</button></p>}
     {folder && data && <ImportPanel repoId={repo.id} key={JSON.stringify([folder.id, data.state, data.inventory?.head, data.summary])}
       scan={{ ...scan, data }} start={start} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.runnerId)} />}
   </section>;
@@ -71,10 +72,10 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
   if (!inv || !data) return null;
   const disabled = !!busy || start.held || loading || !!error;
   const entry = repositoryEntry(data);
-  if (entry.kind === 'importing') return entry.project ? <a class="link" href={href(`/p/${entry.project}/center`)}>View active import</a> : <p role="status">An import of this repository is running.</p>;
+  if (entry.kind === 'importing') return entry.project ? <a class="link" href={href(`/p/${entry.project}/center`)}>{t('repository_import.import_panel.view_active_import')}</a> : <p role="status">{t('repository_import.import_panel.an_import_of_this_repository_is')}</p>;
   if (entry.kind === 'blocked') return <div>
     <p role="alert">{entry.reason}</p>
-    <button type="button" class="btn" disabled={disabled} onClick={refresh}>Retry scan</button>
+    <button type="button" class="btn" disabled={disabled} onClick={refresh}>{t('repository_import.import_panel.retry_scan')}</button>
   </div>;
   const ready = data.state === 'ready' && !!data.commit;
   const committed = data.state === 'committed';
@@ -94,9 +95,9 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
           const reply = await scope.clients.git.operateGitRemote({ checkout, studioSetup: true,
             operation: GitRemoteOperation.PUSH, expectedHead: inv.head, expectedBranch: inv.branch, upstream: inv.upstream }, options);
           if ([GitRemoteState.SUCCEEDED, GitRemoteState.UP_TO_DATE].includes(reply.state)) { refresh(); return; }
-          if (reply.state !== GitRemoteState.PENDING) throw Error(reply.failure || 'Push did not complete. Check the upstream branch and local changes.');
+          if (reply.state !== GitRemoteState.PENDING) throw Error(reply.failure || t('repository_import.import_panel.push_did_not_complete_check_the'));
         }
-        report('Push is still pending. Refresh to check the result.');
+        report(t('repository_import.import_panel.push_is_still_pending_refresh_to'));
       } else {
         const result = await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
           mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
@@ -111,66 +112,66 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
         }
       }
       refresh();
-    } catch (e) { report(e instanceof Error ? e.message : 'Could not update the setup.'); }
+    } catch (e) { report(e instanceof Error ? e.message : t('repository_import.import_panel.could_not_update_the_setup')); }
     finally { release?.(); pending(''); }
   };
   const button = (label: string, action: string, unavailable = false) => <button type="button" class="btn" disabled={disabled || unavailable}
-    onClick={() => void apply(action)}>{busy === action ? 'Working…' : label}</button>;
+    onClick={() => void apply(action)}>{busy === action ? t('repository_import.import_panel.working') : label}</button>;
   // The first import of a repository starts from the Start importing panel of its Command center.
-  if (entry.kind === 'resume') return <a class="link" href={href(`/r/${repoId}/center`)}>Continue the import in the Command center</a>;
-  if (entry.kind === 'import') return <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} is not imported. <a class="link" href={href(`/r/${repoId}/center`)}>Open the Command center</a></p>;
+  if (entry.kind === 'resume') return <a class="link" href={href(`/r/${repoId}/center`)}>{t('repository_import.import_panel.continue_the_import_in_the_command')}</a>;
+  if (entry.kind === 'import') return <p>{t('repository_import.import_panel.machine_branch_at_slice_is_not', { machine, branch: inv.branch, slice: inv.head.slice(0, 8) }) + ' '}<a class="link" href={href(`/r/${repoId}/center`)}>{t('repository_import.import_panel.open_the_command_center')}</a></p>;
   return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
-    <h3>{ready ? 'Repository setup saved' : committed ? 'Setup committed · Choose where to keep it' : inv.summary ? 'Review saved setup' : 'Checkout scan'}</h3>
-    <p>{inv.files} source files · {inv.components.length} components · {inv.designs.length} {inv.designs.length === 1 ? 'design' : 'designs'} · {inv.mockups.length} possible screens</p>
+    <h3>{ready ? t('repository_import.import_panel.repository_setup_saved') : committed ? t('repository_import.import_panel.setup_committed_choose_where_to_keep') : inv.summary ? t('repository_import.import_panel.review_saved_setup') : t('repository_import.import_panel.checkout_scan')}</h3>
+    <p>{t('repository_import.import_panel.files_source_files_components_designs_mockups', { count: inv.designs.length, files: inv.files, components: inv.components.length, designs: inv.designs.length, mockups: inv.mockups.length })}</p>
     {!!inv.settings.length && <p>{inv.settings.join(' · ')}</p>}
-    {machine && running && <p>{machine} stays online until the import finishes.</p>}
+    {machine && running && <p>{t('repository_import.import_panel.machine_stays_online_until_the_import', { machine })}</p>}
     {inv.summary ? <StudioTriggers data={data} disabled={disabled || committed} folder={folder} refresh={refresh} />
       : <StudioTriggers data={data} disabled={disabled} stage={stage} />}
     {ready ? <p style="white-space:pre-wrap">{data.summary}</p>
       : committed ? <>
-        <p>Commit {data.commit.slice(0, 8)} contains the reviewed .lgtm/studio.json. Other machines can restore it once they pull the commit.</p>
+        <p>{t('repository_import.import_panel.commit_slice_contains_the_reviewed_lgtm', { slice: data.commit.slice(0, 8) })}</p>
         <div class="row wrap">
-          {inv.upstream && button('Push setup to ' + inv.upstream.remote + '/' + inv.branch, 'push', inv.head !== data.commit)}
-          {button('Finish locally without pushing', 'finish')}
+          {inv.upstream && button(t('repository_import.import_panel.push_setup_to_remote_branch', { remote: inv.upstream.remote, branch: inv.branch }), 'push', inv.head !== data.commit)}
+          {button(t('repository_import.import_panel.finish_locally_without_pushing'), 'finish')}
         </div>
       </> : inv.summary ? <>
         <p style="white-space:pre-wrap">{inv.summary}</p>
         <p>{[inv.design, ...inv.screens].filter(Boolean).join(' · ')}</p>
-        {button('Use saved setup', 'restore', running)}
-      </> : !data.state ? <p>This checkout has no repository agent yet.</p>
-        : running ? <p role="status">The Repository agent is {busyAgent}, and its questions are in the repository conversation.</p> : <>
-          <label>Repository summary<textarea class="textarea" rows={6} value={summary} onInput={e => edit(e.currentTarget.value)} /></label>
-          {!!inv.designs.length && <label>Design file<select class="select" value={design} onChange={e => choose(e.currentTarget.value)}>
-            <option value="">Skip design</option>{inv.designs.map(name => <option value={name}>{name}</option>)}
+        {button(t('repository_import.import_panel.use_saved_setup'), 'restore', running)}
+      </> : !data.state ? <p>{t('repository_import.import_panel.this_checkout_has_no_repository_agent')}</p>
+        : running ? <p role="status">{t('repository_import.import_panel.the_repository_agent_is_busy_agent', { busy_agent: busyAgent })}</p> : <>
+          <label>{t('repository_import.import_panel.repository_summary')}<textarea class="textarea" rows={6} value={summary} onInput={e => edit(e.currentTarget.value)} /></label>
+          {!!inv.designs.length && <label>{t('repository_import.import_panel.design_file')}<select class="select" value={design} onChange={e => choose(e.currentTarget.value)}>
+            <option value="">{t('repository_import.import_panel.skip_design')}</option>{inv.designs.map(name => <option value={name}>{name}</option>)}
           </select></label>}
-          {!!inv.mockups.length && <details><summary>Sample screens ({screens.length})</summary>{inv.mockups.map(name =>
+          {!!inv.mockups.length && <details><summary>{t('repository_import.import_panel.sample_screens', { screens: screens.length })}</summary>{inv.mockups.map(name =>
             <label><input type="checkbox" checked={screens.includes(name)} onChange={e => select(e.currentTarget.checked ? [...screens, name] : screens.filter(x => x !== name))} /> {name}</label>)}</details>}
-          {button('Commit setup', 'commit', !summary.trim() || !inv.head)}
+          {button(t('repository_import.import_panel.commit_setup'), 'commit', !summary.trim() || !inv.head)}
         </>}
-    {inv.repositoryGuide && <details><summary>Repository guide</summary>
+    {inv.repositoryGuide && <details><summary>{t('repository_import.import_panel.repository_guide')}</summary>
       <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{inv.repositoryGuide}</pre></details>}
-    {inv.outstandingParts?.length > 0 && <p role="status">Needs a fresh check · {inv.outstandingParts.join(', ')}</p>}
+    {inv.outstandingParts?.length > 0 && <p role="status">{t('repository_import.import_panel.needs_a_fresh_check_join', { join: inv.outstandingParts.join(', ') })}</p>}
     {!start.hasLiveImport && start.hasCompletedImport && data.directImport && data.state === 'ready' && !data.commit && !inv.summary && inv.branch &&
       <div class="col">
-        <p>Start another import from {inv.branch}. The previous import stays available for discussion.</p>
-        {inv.importGithubRepository && <span>After review, Studio will push to {inv.importGithubRepository} and request a merge into {inv.branch}.</span>}
-        {inv.localImportDelivery && <span>After review, Studio will update the clean local {inv.branch} branch.</span>}
-        {button('Start importing', 'start_import', running || inv.changed)}
+        <p>{t('repository_import.import_panel.start_another_import_from_branch_the', { branch: inv.branch })}</p>
+        {inv.importGithubRepository && <span>{t('repository_import.import_panel.after_review_studio_will_push_to', { import_github_repository: inv.importGithubRepository, branch: inv.branch })}</span>}
+        {inv.localImportDelivery && <span>{t('repository_import.import_panel.after_review_studio_will_update_the', { branch: inv.branch })}</span>}
+        {button(t('repository_import.import_panel.start_importing'), 'start_import', running || inv.changed)}
       </div>}
     {!start.hasLiveImport && data.directImport && inv.targetedImport && inv.summary && !committed &&
-      <details><summary>Update part of this import</summary>
+      <details><summary>{t('repository_import.import_panel.update_part_of_this_import')}</summary>
         <fieldset class="col" disabled={disabled}>
-          <legend>Keep the other parts unchanged</legend>
-          {Object.entries({ guide: 'Repository guide', architecture: 'Architecture', dependencies: 'Development environment', tests: 'Test settings', interface: 'Design and interactive previews' }).map(([id, label]) =>
+          <legend>{t('repository_import.import_panel.keep_the_other_parts_unchanged')}</legend>
+          {Object.entries({ guide: t('repository_import.import_panel.repository_guide'), architecture: t('repository_import.import_panel.architecture'), dependencies: t('repository_import.import_panel.dependencies'), tests: t('repository_import.import_panel.tests'), interface: t('repository_import.import_panel.interface') }).map(([id, label]) =>
             <label class="row" key={id}><input type="checkbox" checked={parts.includes(id)}
               onChange={e => changeParts(e.currentTarget.checked ? [...parts, id] : parts.filter(p => p !== id))} />{label}</label>)}
-          {inv.importGithubRepository && <span>After review, Studio will push to {inv.importGithubRepository} and request a merge into {inv.branch}.</span>}
-          {inv.localImportDelivery && <span>After review, Studio will update the clean local {inv.branch} branch.</span>}
-          {inv.changed && <p>Local changes are not saved, so an update cannot start.</p>}
-          {button('Start selected import', 'start_import', running || !parts.length || inv.changed)}
+          {inv.importGithubRepository && <span>{t('repository_import.import_panel.after_review_studio_will_push_to', { import_github_repository: inv.importGithubRepository, branch: inv.branch })}</span>}
+          {inv.localImportDelivery && <span>{t('repository_import.import_panel.after_review_studio_will_update_the', { branch: inv.branch })}</span>}
+          {inv.changed && <p>{t('repository_import.import_panel.local_changes_are_not_saved_so')}</p>}
+          {button(t('repository_import.import_panel.start_selected_import'), 'start_import', running || !parts.length || inv.changed)}
         </fieldset>
       </details>}
-    <div><button type="button" class="btn" disabled={disabled} onClick={refresh}>Refresh scan</button></div>
+    <div><button type="button" class="btn" disabled={disabled} onClick={refresh}>{t('repository_import.import_panel.refresh_scan')}</button></div>
     {message && <p role="alert">{message}</p>}
   </div>;
 }

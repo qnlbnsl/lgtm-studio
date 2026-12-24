@@ -301,7 +301,7 @@ func TestClaimOrder(t *testing.T) {
 				}
 			} else {
 				outboxFixtureExec(t, f.obs, "UPDATE link_commands SET expires_at = clock_timestamp() - interval '23 hours 1 minute' WHERE id = $1", first.id)
-				if f.state.Heartbeat(t.Context(), m.ID, b.ID, &linkv1.Heartbeat{}) != nil {
+				if _, err := f.state.Heartbeat(t.Context(), m.ID, b.ID, &linkv1.Heartbeat{}); err != nil {
 					t.Fatal("The heartbeat after the scan cutoff did not commit.")
 				}
 			}
@@ -361,7 +361,8 @@ func TestClaimBoundsIneligiblePrefix(t *testing.T) {
 	}
 	// Observe the heartbeat actually waiting on the first turn's registry lock.
 	if err := checkOneLine(t, f, emptyTurn, func(ctx context.Context) error {
-		return f.state.Heartbeat(ctx, m.ID, a.ID, &linkv1.Heartbeat{})
+		_, err := f.state.Heartbeat(ctx, m.ID, a.ID, &linkv1.Heartbeat{})
+		return err
 	}, false); err != nil {
 		t.Fatal("The competing heartbeat did not commit between claim turns.")
 	}

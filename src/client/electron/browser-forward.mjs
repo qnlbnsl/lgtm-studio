@@ -93,7 +93,7 @@ export async function forwardBrowser({ win, guestSession, agentId, url, connecte
     if (shutdown.signal.aborted || deadline.aborted) throw unavailable();
     server.listen(0, '127.0.0.1');
     await once(server, 'listening', { signal: AbortSignal.any([signal, deadline]) });
-    authority = host + ':' + server.address().port;
+    authority = host + ':' + /** @type {import('node:net').AddressInfo} */ (server.address()).port;
     origin = 'http://' + authority;
     await guestSession.cookies.set({ url: origin, name, value: cookie, httpOnly: true, sameSite: 'strict', path: '/' });
     if (shutdown.signal.aborted || deadline.aborted) {

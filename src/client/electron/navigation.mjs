@@ -54,7 +54,7 @@ function guardGitHub(win, address, primary, ownAddress, shell) {
   contents.on('did-navigate', (_event, url) => name(url));
 }
 
-export function guardStudioNavigation(primary, { ownAddress, shell, retry, attachPopup, release = () => {} }) {
+export function guardStudioNavigation(primary, { ownAddress, shell, retry, attachPopup }) {
   function guard(contents) {
     contents.setWindowOpenHandler(({ url, frameName }) => {
       if (contents === primary && frameName === GITHUB_WINDOW && web(url) && !ownAddress(url)) {
@@ -101,7 +101,6 @@ export function guardStudioNavigation(primary, { ownAddress, shell, retry, attac
   guard(primary);
   primary.on('did-create-window', (child, details) => {
     if (details?.frameName === GITHUB_WINDOW) {
-      release(child);
       guardGitHub(child, details.url, primary, ownAddress, shell);
       return;
     }

@@ -9,6 +9,7 @@ import test from 'node:test';
 import { readSettings } from './settings.mjs';
 import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
+import { personalLogs } from './service-logs.mjs';
 import { privateFile, startNative } from './native.mjs';
 
 // Real executable children, actual loopback listeners and the same resource tree as the package.
@@ -114,7 +115,9 @@ if (op === 'join') {
   if (process.argv[4] !== '-' || fs.readFileSync(0,'utf8').trim() !== 'lgtm1_private_fixture') process.exit(4);
   fs.writeFileSync(env.LGTM_RUNNER_STATE_DIR + '/identity.json', JSON.stringify({machineId:'local',address:process.argv[3]}),{mode:0o600});
 } else if (op === 'run') {
-  console.error(JSON.stringify({msg:'runner_starting'}));
+  console.error(JSON.stringify({msg:'runner_starting',path:'private_fixture'}));
+  console.log(JSON.stringify({msg:'link_refused',level:'WARN',code:'unknown_machine',attempt:2,error:'private_fixture'}));
+  console.error('private_fixture');
   process.stdin.resume().on('end', () => setTimeout(() => {record('runner stopped'); process.exit(0);}, 50));
 } else if (op !== 'end-agents') process.exit(8);
 `;
@@ -130,6 +133,8 @@ async function freePort() {
 async function fixture(t, role = 'single') {
   const root = await mkdtemp(join(tmpdir(), 'studio native '));
   t.after(() => rm(root, { recursive: true, force: true }));
+  // The executable fixtures use require even when the test folder is inside an ES module workspace.
+  await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'commonjs' }));
   const resources = join(root, 'resources');
   const settings = readSettings({ here: root, userData: root, resources, env: role === 'client'
     ? { LGTM_DESKTOP_PROFILE: 'client', LGTM_DESKTOP_URL: 'https://remote.test' }
@@ -175,12 +180,75 @@ async function fixture(t, role = 'single') {
   return { settings, safeStorage, cookies, removed, auth, start, log, secrets };
 }
 
+// Exercise the same per-window reader as the sandboxed preload.
+class LogWindow extends EventEmitter {
+  constructor(options) {
+    super();
+    this.preferences = options.webPreferences;
+    const host = this.webContents = new EventEmitter();
+    host.mainFrame = {};
+    host.setWindowOpenHandler = handler => { this.open = handler; };
+    host.ipc = { handle: (name, handler) => {
+      assert.equal(name, 'studio:log-view');
+      this.read = (revision, clear, senderFrame = host.mainFrame) => handler({ senderFrame }, revision, clear);
+    } };
+  }
+  loadFile(file) { return stat(file); }
+  isDestroyed() { return false; }
+  isMinimized() { return false; }
+  show() {}
+  focus() {}
+}
+
+test('Personal logs keep only the latest thousand screened events and only the viewer can clear them', async t => {
+  t.mock.method(console, 'error', () => {});
+  const logs = personalLogs(LogWindow);
+  for (let count = 0; count < 1001; count++) logs.record('desktop', JSON.stringify({ msg: 'local_git_checked', count }));
+  logs.record('server', 'private_fixture');
+  logs.record('runner', '{"msg":"private fixture","level":"warn","code":"/private_fixture","path":"private_fixture"}');
+  logs.record('private_fixture', '{"msg":"other"}');
+  const win = await logs.show();
+  assert.equal(await logs.show(), win);
+  const prefs = win.preferences;
+  assert.ok(prefs.sandbox && prefs.contextIsolation && !prefs.nodeIntegration && !prefs.devTools);
+  assert.ok(!prefs.partition.startsWith('persist:'));
+  assert.equal(win.open().action, 'deny');
+  assert.equal(win.read(-1, true, {}), undefined);
+  const snapshot = win.read();
+  assert.equal(snapshot.rows.length, 1000);
+  assert.equal(snapshot.removed, 2);
+  assert.equal(snapshot.rows[0].message, 'local_git_checked count=2');
+  assert.equal(snapshot.rows.at(-1).message, 'service_warn');
+  assert.doesNotMatch(JSON.stringify(snapshot), /private/);
+  assert.equal(win.read(snapshot.revision).rows, undefined);
+  win.emit('closed');
+  assert.equal(win.read(-1, true), undefined);
+  const reopened = await logs.show();
+  assert.deepEqual(reopened.read(), snapshot);
+  assert.deepEqual(reopened.read(snapshot.revision, true).rows, []);
+  assert.equal(reopened.read().removed, 0);
+});
+
+test('Personal shows the screened console records of both children in the log window', async t => {
+  const lines = [];
+  t.mock.method(console, 'error', line => lines.push(line));
+  const f = await fixture(t);
+  const logs = personalLogs(LogWindow);
+  await (await f.start({ logs })).stop();
+  const view = (await logs.show()).read().rows;
+  assert.doesNotMatch(JSON.stringify(view), /private_fixture/);
+  assert.ok(view.some(r => r.source === 'server' && r.message === 'link_signing_key_loaded'));
+  assert.ok(view.some(r => r.source === 'runner' && r.message === 'link_refused code=unknown_machine attempt=2'));
+  assert.doesNotMatch(lines.join(' '), /private_fixture/);
+  const rows = lines.map(line => JSON.parse(line));
+  assert.ok(rows.some(r => r.component === 'server' && r.msg === 'link_signing_key_loaded'));
+  assert.ok(rows.some(r => r.component === 'runner' && r.msg === 'runner_starting'));
+  assert.ok(rows.some(r => r.component === 'runner' && r.level === 'warn' && r.code === 'unknown_machine' && r.attempt === 2));
+});
+
 test('native launch signs in, approves once and waits for runner shutdown before stopping the server', async t => {
   const f = await fixture(t);
-  const screened = [];
-  const launched = await f.start({ registerSecret: value => screened.push(value) });
-  assert.ok(screened.includes(f.secrets.get('cipher')));
-  assert.ok(screened.includes('fixture-1') && screened.includes('fixture-2'));
+  const launched = await f.start();
   const html = await (await fetch(f.settings.url)).text();
   assert.match(html, /<title>LGTM Studio/);
   for (const [, asset] of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
@@ -265,7 +333,9 @@ if (process.argv.slice(2).join(' ') !== 'check-private-file' ||
 
 test('a remote runner starts without server resources and keeps its own enrollment', async t => {
   const f = await fixture(t, 'client');
-  await (await f.start()).stop();
+  const logs = personalLogs(LogWindow);
+  await (await f.start({ logs })).stop();
+  assert.deepEqual((await logs.show()).read().rows, []);
   await rm(f.settings.tokenFile);
   await (await f.start()).stop();
   assert.deepEqual(await f.log(), ['join', 'run', 'end-agents', 'runner stopped', 'run', 'end-agents', 'runner stopped']);
@@ -288,7 +358,7 @@ require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {
 fs.writeFileSync('events', 'received EOF');
 if (${linger}) {
   setTimeout(() => {}, 3000);
-  fs.writeSync(2, 'still running\\n');
+  fs.writeSync(2, '{"msg":"still_running"}\\n');
 }
 `);
   return f;
@@ -304,9 +374,10 @@ test('shutdown finishes when the runner exits even if a descendant holds its out
 test('shutdown reports a forced stop even if a descendant holds the runner pipes', { timeout: 2000 }, async t => {
   const f = await runnerWithInheritedPipes(t, true);
   const waiting = Promise.withResolvers();
-  const launched = await f.start({ expectStopFailure: true, diagnostic: (_, line) => {
-    if (line === 'still running') waiting.resolve();
-  } });
+  t.mock.method(console, 'error', line => {
+    if (line.includes('still_running')) waiting.resolve();
+  });
+  const launched = await f.start({ expectStopFailure: true });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const stopped = assert.rejects(launched.stop(), /clean shutdown/);
   await waiting.promise;
@@ -331,7 +402,12 @@ test('an unavailable key store or unreadable password never resets a saved insta
 test('failed enrollment rolls back the server and hosting without leaking diagnostics', async t => {
   const f = await fixture(t);
   await writeFile(join(f.settings.resources, 'bin/lgtm-runner'), '#!/bin/sh\necho private_fixture >&2\nexit 9\n');
-  await assert.rejects(f.start(), error => /enroll/i.test(error.message) && !error.message.includes('private_fixture'));
+  const logs = personalLogs(LogWindow);
+  await assert.rejects(f.start({ logs }), error => /enroll/i.test(error.message) && !error.message.includes('private_fixture'));
+  const history = (await logs.show()).read().rows;
+  assert.ok(history.some(r => r.message === 'link_signing_key_loaded'));
+  assert.ok(history.some(r => r.message === 'personal_start_failed'));
+  assert.doesNotMatch(JSON.stringify(history), /private_fixture/);
   assert.deepEqual(await f.log(), ['server', 'signed in', 'token', 'server stopped']);
   assert.deepEqual((await f.auth()).sort(), ['issue 1', 'issue 2', 'revoke 1', 'revoke 2']);
   await assert.rejects(fetch(f.settings.url));
@@ -418,7 +494,9 @@ if (action === 'status') {
   fs.writeFileSync('guest',JSON.stringify({state:'ready', enrolled:true, address:args[0],machineId:'00000000-0000-7000-8000-000000000007'}));
 } else if (action === 'run') {
   if (process.env.LGTM_STOP_ON_STDIN_EOF !== 'true') process.exit(4);
-  console.error(JSON.stringify({msg:'runner_starting'}));
+  console.error(JSON.stringify({msg:'runner_starting',path:'private_fixture'}));
+  console.log(JSON.stringify({msg:'link_refused',level:'WARN',code:'unknown_machine',attempt:2,error:'private_fixture'}));
+  console.error('private_fixture');
   process.stdin.resume().on('end',()=>{record('worker stopped');process.exit(0);});
 } else if (action !== 'end-agents') process.exit(5);
 `;
@@ -828,10 +906,12 @@ test('a foreign origin cannot reserve the desktop sign-out marker', async t => {
 test('a native laptop checks Git and accounts via its management session and detaches on stop', async t => {
   const f = await fixture(t);
   const power = new EventEmitter();
-  const service = await f.start({ connectivity: { online: () => true, power, settleMs: 10 } });
+  const logs = personalLogs(LogWindow);
+  const service = await f.start({ logs, connectivity: { online: () => true, power, settleMs: 10 } });
   for (let i = 0; i < 100 && !(await f.log()).includes('checked local accounts'); i++) await sleep(25);
   assert.ok((await f.log()).includes('checked local accounts'));
   assert.ok((await f.log()).includes('checked Git'));
+  assert.ok((await logs.show()).read().rows.some(r => r.source === 'desktop' && r.message.startsWith('local_git_checked')));
   await service.stop();
   assert.equal(power.listenerCount('resume'), 0);
 });

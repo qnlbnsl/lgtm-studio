@@ -145,6 +145,15 @@ test('desktop reuses the pinned editor and refuses a corrupted release download'
     process.env.PATH = previousPath;
     await rm(root, { recursive: true, force: true });
   });
+  // Simulate the release tree even when the checkout has newer editor inputs.
+  // The real launcher must still select, verify and tag the pinned image.
+  await writeFile(join(root, 'git'), `#!/bin/sh
+case "$1" in
+  hash-object) cat >/dev/null; echo 7a5419a1c6a63bdcc429ce89ecadc1e91a4eb345 ;;
+  status) exit 0 ;;
+  *) PATH=${JSON.stringify(previousPath)} exec git "$@" ;;
+esac
+`, { mode: 0o700 });
   process.env.PATH = root + delimiter + previousPath;
   await writeFile(join(root, 'docker'), `#!/bin/sh
 case "$*" in

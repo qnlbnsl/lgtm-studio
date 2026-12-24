@@ -481,7 +481,7 @@ export async function connect(text: string, onReady?: () => void): Promise<void>
     onReady?.();
   } catch (e) {
     if (generation !== mine) return;
-    update((s) => { s.server = { ...s.server, status: 'unreachable', error: e instanceof WrongServer ? e.message : `No LGTM Studio server answers at ${addressLabel(url)}.` }; });
+    update((s) => { s.server = { ...s.server, status: 'unreachable', error: e instanceof WrongServer ? e.message : t('server.sync.connect.no_lgtm_studio_server_answers_at', { address_label: addressLabel(url) }) }; });
   }
 }
 

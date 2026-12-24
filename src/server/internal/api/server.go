@@ -51,8 +51,9 @@ func (w reviewingWork) ApproveReviewRound(ctx context.Context, req *connect.Requ
 // Options names the parts that the request handler serves.
 // A nil service handler leaves its procedures unimplemented behind the guard.
 type Options struct {
-	Sessions *auth.Sessions
-	Origins  *auth.OriginPolicy
+	Diagnostics lgtmv1connect.DiagnosticsServiceHandler
+	Sessions    *auth.Sessions
+	Origins     *auth.OriginPolicy
 	// CheckOrigin admits the current website origin after a host applies a new port.
 	CheckOrigin func(*http.Request) (auth.CookieMode, error)
 	Session     lgtmv1connect.SessionServiceHandler
@@ -299,6 +300,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ProjectServiceListFoldersProcedure: true,
 
 	// The service's settings, stage 2, part 9, sprint B.
+	lgtmv1connect.DiagnosticsServiceSetDiagnosticsProcedure:   true,
+	lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure: true,
+
 	lgtmv1connect.SettingsServiceWatchModelDefaultsProcedure:       true,
 	lgtmv1connect.SettingsServiceSetModelDefaultsProcedure:         true,
 	lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure:     true,
@@ -837,6 +841,10 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ConnectionServiceGetGitHubSignInProcedure,
 			lgtmv1connect.ConnectionServiceCancelGitHubSignInProcedure)
 	}
+	if options.Diagnostics != nil {
+		_, handler := lgtmv1connect.NewDiagnosticsServiceHandler(options.Diagnostics, protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler), lgtmv1connect.DiagnosticsServiceSetDiagnosticsProcedure, lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure)
+	}
 	if options.Usage != nil {
 		_, handler := lgtmv1connect.NewUsageServiceHandler(redactingUsageService{options.Usage},
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -1180,7 +1188,8 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	if sessionProcedures[p] || p == lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
+	if sessionProcedures[p] || p == lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure ||
+		p == lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
@@ -1392,6 +1401,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		}
 		if r.web[lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure] != nil {
 			services = append(services, lgtmv1connect.ConnectionServiceName)
+		}
+		if r.web[lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure] != nil {
+			services = append(services, lgtmv1connect.DiagnosticsServiceName)
 		}
 		if r.web[lgtmv1connect.UsageServiceWatchAccountUsageProcedure] != nil {
 			services = append(services, lgtmv1connect.UsageServiceName)

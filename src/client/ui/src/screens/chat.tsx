@@ -394,19 +394,19 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {!readOnly && !hideComposer && retry && importProject &&
-      <section class="chat-decision" aria-label="Import review paused" aria-live="polite">
-        <div class="row"><strong class="grow">Review paused · {retry.name}</strong>
-          <a class="btn sm" href={href(`/p/${importProject.id}/end-result`)}>Details</a></div>
-        Allow one more fix and review under the same requirements?
+      <section class="chat-decision" aria-label={tx('chat.real_agent_thread.import_review_paused')} aria-live="polite">
+        <div class="row"><strong class="grow">{tx('chat.real_agent_thread.review_paused_name', { name: retry.name })}</strong>
+          <a class="btn sm" href={href(`/p/${importProject.id}/end-result`)}>{tx('chat.real_agent_thread.details')}</a></div>
+        {tx('chat.real_agent_thread.allow_one_more_fix_and_review')}
       </section>}
     {!readOnly && !hideComposer && summary && pending && importProject &&
-      <section class="chat-decision" aria-label={`Proposal ${pending.number}`} aria-live="polite">
+      <section class="chat-decision" aria-label={tx('chat.real_agent_thread.proposal_pending', { pending: pending.number })} aria-live="polite">
         <div class="row">
-          <strong class="grow">Proposal {pending.number} · {tx('chats.waiting')}</strong>
+          <strong class="grow">{tx('chat.real_agent_thread.proposal_pending_2', { pending: pending.number }) + ' '}{tx('chats.waiting')}</strong>
           {proposals.length > 1 && <button type="button" class="btn sm" onClick={() => selectProposal(proposals[(index + 1) % proposals.length])}>
-            Next ({index + 1}/{proposals.length})
+            {tx('chat.real_agent_thread.next_index_proposals', { index: index + 1, proposals: proposals.length })}
           </button>}
-          <a class="btn sm" href={href(proposalRoute(importProject.id, pending.number))}>Details</a>
+          <a class="btn sm" href={href(proposalRoute(importProject.id, pending.number))}>{tx('chat.real_agent_thread.details')}</a>
         </div>
         <div>{summary.brief}</div>
         {summary.condition && <div class="mc-condition">{summary.condition}</div>}

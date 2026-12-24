@@ -85,6 +85,9 @@ write_settings() {
     temp=$(mktemp -- "$settings.XXXXXX") || fail 'A temporary settings file could not be created.'
     cat >"$temp" <<EOF
 # The settings of the everyday stack $name. Keep this file private.
+# The first three octets of a private network reserved for this stack.
+LGTM_STACK_NETWORK_PREFIX=10.253.247
+
 # The password of the website's sign-in. The server refuses to start while it is empty.
 LGTM_WEB_PASSWORD=
 
@@ -116,6 +119,13 @@ check_settings() {
     stack_compose config --quiet >/dev/null 2>&1 ||
         fail "The settings cannot be read; check the quoting in $settings."
 }
+
+# Check before a build or systemd stop. ExecStart checks again under the
+# state lock, including when a previous stop left some bridges behind.
+service_network_plan() (
+    source "$here/up.sh"
+    stack_compose config --format json 2>/dev/null | check_stack_routes
+)
 
 set_stack_value() {
     local key=$1 value=$2 temp
@@ -455,6 +465,7 @@ cmd_install() {
         set_web_address "$settings" "$address" || fail 'The website address could not be stored.'
     fi
     check_settings
+    service_network_plan >/dev/null
     prepare_website_admin
     build_images
     write_unit
@@ -490,11 +501,16 @@ cmd_update() {
         set_web_address "$settings" "$address" || fail 'The website address could not be stored.'
     fi
     check_settings
+    local plan
+    plan=$(service_network_plan)
     prepare_website_admin
     # The images are built while the old stack still serves.
     build_images
     if unit_active; then
         manage_unit stop "$unit"
+    elif [[ $plan == replace ]]; then
+        # Retry an interrupted ExecStop before the offline backup.
+        stack_compose --profile website-port down
     fi
     require_stopped
     if ((backup)); then

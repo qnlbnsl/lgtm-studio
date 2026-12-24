@@ -1484,8 +1484,8 @@ export function ContextMeter({ a, actions }: { a: Agent; actions?: LeadActions |
     used: reading.used.toLocaleString(), limit: limit.toLocaleString(), percent: String(percent),
   }) : null;
   const description = usage ?? (percent == null ? tx('chat.context.pending') : percent + '%');
-  const origin = ({ service: 'Global settings', repository: 'Repository', project: 'Project',
-    default: 'Studio default', document: 'Harness settings' } as Record<string, string>)[target?.source ?? ''];
+  const origin = ({ service: tx('ui.context_meter.origin.service'), repository: tx('ui.context_meter.origin.repository'), project: tx('ui.context_meter.origin.project'),
+    default: tx('ui.context_meter.origin.default'), document: tx('ui.context_meter.origin.document') } as Record<string, string>)[target?.source ?? ''];
   const short = (n: number) => n < 1000 ? String(n) : Number((n / 1000).toFixed(1)) + 'K';
   return <>
     <button type="button" class="context-meter" aria-label={tx('chat.context.name')} aria-description={description}
@@ -1497,24 +1497,24 @@ export function ContextMeter({ a, actions }: { a: Agent; actions?: LeadActions |
     </button>
     {open && <Dialog title={tx('chat.context.name')} context={a.name} closeOnNavigation onClose={() => setOpen(false)} foot={<>
       {supported && actions && <button type="button" class="btn" disabled={!actions.canCompact}
-        onClick={() => { setOpen(false); actions.compact(); }}>Compact now</button>}
-      <button type="button" class="btn primary" onClick={() => setOpen(false)}>Close</button>
+        onClick={() => { setOpen(false); actions.compact(); }}>{tx('ui.context_meter.compact_now')}</button>}
+      <button type="button" class="btn primary" onClick={() => setOpen(false)}>{tx('ui.context_meter.close')}</button>
     </>}>
       {reading && !!limit ? <>
         <p><strong>{usage}</strong></p>
-        <progress aria-label="Context used" max={limit} value={Math.min(limit, reading.used)} />
+        <progress aria-label={tx('ui.context_meter.context_used')} max={limit} value={Math.min(limit, reading.used)} />
         <p>{tx(usingTarget ? 'chat.context.until_target' : 'chat.context.until_window', { remaining: Math.max(0, limit - reading.used).toLocaleString() })}</p>
         <p>{tx('chat.context.window', { window: reading.window.toLocaleString(),
           percent: Math.min(100, Math.round(100 * reading.used / reading.window)) })}</p>
       </> : <p>{tx('chat.context.pending')}</p>}
       {target?.tokens ? <>
-        <p>Compaction target · {target.tokens.toLocaleString()} tokens</p>
-        <p>{origin}{target.modelOverride && ' · Model override'} · Applied at start</p>
-        {reading && target.tokens > reading.window && <p>The model’s smaller window applies.</p>}
-        {target.modelId && target.modelId !== a.model && <p>This session started on {target.modelId}. Restart the agent to apply a different model override.</p>}
-        <p>The harness may compact earlier to leave room for its response.</p>
-      </> : <p>{target && origin && <>{origin} · </>}The harness manages automatic compaction.</p>}
-      {supported && actions && !actions.canCompact && <p>Manual compaction needs an idle, connected agent.</p>}
+        <p>{tx('ui.context_meter.compaction_target_to_locale_string_tokens', { to_locale_string: target.tokens.toLocaleString() })}</p>
+        <p>{target.modelOverride ? tx('ui.context_meter.origin_model_override_applied_at_start', { origin }) : tx('ui.context_meter.origin_applied_at_start', { origin })}</p>
+        {reading && target.tokens > reading.window && <p>{tx('ui.context_meter.the_model_s_smaller_window_applies')}</p>}
+        {target.modelId && target.modelId !== a.model && <p>{tx('ui.context_meter.this_session_started_on_model_id', { model_id: target.modelId })}</p>}
+        <p>{tx('ui.context_meter.the_harness_may_compact_earlier_to')}</p>
+      </> : <p>{target && origin && <>{origin} · </>}{tx('ui.context_meter.the_harness_manages_automatic_compaction')}</p>}
+      {supported && actions && !actions.canCompact && <p>{tx('ui.context_meter.manual_compaction_needs_an_idle_connected')}</p>}
     </Dialog>}
   </>;
 }

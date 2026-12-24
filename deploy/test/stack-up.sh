@@ -681,6 +681,7 @@ if [[ $1 == inspect ]]; then
     printf 'healthy\n'
     exit
 fi
+[[ $1 != network || $2 != ls ]] || exit 0
 [[ $1 == compose ]] || exit 77
 shift
 options=()

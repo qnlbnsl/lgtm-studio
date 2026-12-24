@@ -127,7 +127,7 @@ export function HarnessDefaults({ listed, choices, settings, saving, save, harne
         </select>
       </div>
       </>}
-      {policy && <a class="link" href={href('/settings?section=models')}>Choose ranked model defaults in Models</a>}
+      {policy && <a class="link" href={href('/settings?section=models')}>{t('models.harness_defaults.choose_ranked_model_defaults_in_models')}</a>}
     </div>
     {error && <p class="error-text" role="alert">{error}</p>}
   </div>;

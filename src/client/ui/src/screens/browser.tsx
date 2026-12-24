@@ -250,12 +250,12 @@ function PreviewRow({ s, project, p, scope }: { s: State; project: Project; p: s
     onBlur={() => { if (p && changed) save(); }} onKeyDown={(e) => { if (e.key === 'Enter') { if (p) e.currentTarget.blur(); else if (ready) save(); } else if (e.key === 'Escape' && p && changed) { e.stopPropagation(); setRefused(null); setD(from()); } }} />;
   const machines = eligible.some((m) => m.id === d.machineId) || !p ? eligible : [...eligible, { id: p.machineId, name: p.machine, status: 'online' } as State['machines'][number]];
   return <><tr class={cx(refused && 'pv-bad')}>
-    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.name')} />{field('name', 'Name', '', 'Name')}</td>
-    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.command')} />{!d.existing && field('command', 'Command', 'mono', 'Command, such as pnpm dev')}
+    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.name')} />{field('name', t('browser.preview_settings.name'), '', t('browser.preview_settings.name'))}</td>
+    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.command')} />{!d.existing && field('command', t('browser.preview_settings.command'), 'mono', t('browser.preview_row.command_such_as_pnpm_dev'))}
       {p ? d.existing && t('browser.preview_row.running') : <label class="row"><input type="checkbox" checked={d.existing}
         disabled={needsSite}
         onChange={(e) => setD({ ...d, existing: e.currentTarget.checked })} />{t('browser.preview_row.running')}</label>}</td>
-    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.port')} />{field('port', 'Port', 'mono pv-port', 'Port')}</td>
+    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.port')} />{field('port', t('browser.preview_settings.port'), 'mono pv-port', t('browser.preview_settings.port'))}</td>
     <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.machine')} />
       <select class="select" aria-label={p ? t('browser.preview_row.machine_of_name', { name: p.name }) : t('browser.preview_row.machine_of_the_new_preview')} value={d.machineId} onChange={(e) => { const machineId = e.currentTarget.value; const next = { ...d, machineId, existing: d.existing || (!p && eligible.some((m) => m.id === machineId && machineRoles(m)?.runsAgents === false)) }; setD(next); if (p) save(next); }}>
         {machines.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}

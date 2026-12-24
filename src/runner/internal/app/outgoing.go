@@ -293,8 +293,12 @@ type logScope struct {
 	attrs []slog.Attr
 }
 
-func newOutgoingLogger(output io.Writer, filter *link.OutgoingFilter) *slog.Logger {
-	return slog.New(&outgoingHandler{handler: slog.NewJSONHandler(output, nil), filter: filter, dropped: new(atomic.Uint64)})
+func newOutgoingLogger(output io.Writer, filter *link.OutgoingFilter, observers ...slog.Handler) *slog.Logger {
+	var handler slog.Handler = slog.NewJSONHandler(output, nil)
+	if len(observers) > 0 {
+		handler = slog.NewMultiHandler(append([]slog.Handler{handler}, observers...)...)
+	}
+	return slog.New(&outgoingHandler{handler: handler, filter: filter, dropped: new(atomic.Uint64)})
 }
 
 func (h *outgoingHandler) Enabled(ctx context.Context, level slog.Level) bool {

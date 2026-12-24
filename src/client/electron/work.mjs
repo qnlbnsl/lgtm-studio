@@ -234,7 +234,7 @@ const savedHandoff = agent => agent?.handoff?.state === 'HANDOFF_STATE_SAVED';
  * `waiting` receives the names of what still runs. A turn that ends without a saved handoff leaves
  * it unconfirmed, however the turn ended, and then this throws after the other work has ended.
  */
-export async function finishLocalWork({ role, fetch, runnerDir, workerId }, { signal, waiting = () => {}, every = 2000 }) {
+export async function finishLocalWork({ role, fetch, runnerDir, workerId }, { signal, waiting = (_items) => {}, every = 2000 }) {
   if (!hasRunner(role)) return;
   const id = await machineId(runnerDir, workerId);
   // The thread revision of each idle agent at the first look, the agents that have worked since,
