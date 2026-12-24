@@ -16,12 +16,14 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNTIME = Path("/run/user") / str(os.getuid())
-BASE = RUNTIME if RUNTIME.is_dir() and RUNTIME.stat().st_uid == os.getuid() else Path("/tmp")
+# Keep the compiler workspace off the user's memory-backed runtime disk.
+# The runner maps /var/tmp to its private /tmp inside a sandbox.
+BASE = Path("/var/tmp").resolve()
 NAME = re.compile(r"lgtm-c-[0-9a-f]{12}")
 MARK = ".studio-candidate"
 STOP = False
@@ -32,49 +34,94 @@ def stop(*_):
     STOP = True
 
 
-def mark(folder):
+def mark(folder, base=None):
     info = folder.lstat()
-    if folder.parent != BASE or not NAME.fullmatch(folder.name) or not stat.S_ISDIR(info.st_mode):
+    if folder.parent != (base or BASE) or not NAME.fullmatch(folder.name) or not stat.S_ISDIR(info.st_mode):
         raise ValueError("Not a candidate directory")
     if info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Not a private candidate directory")
     return f"studio-candidate-v1 {folder.name} {info.st_dev} {info.st_ino}"
 
 
-def verify(folder):
+def checked_marker(folder):
     expected = mark(folder)
     fd = os.open(folder / MARK, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as file:
+    file = os.fdopen(fd, "rb")
+    try:
         if not stat.S_ISREG(os.fstat(fd).st_mode) or file.read(128) != expected.encode():
             raise ValueError("Candidate mark does not match")
+        return file, expected
+    except Exception:
+        file.close()
+        raise
+
+
+def active(marker):
+    try:
+        fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    return False
+
+
+def discard(folder, marker, expected):
+    # Move the directory out of the shared namespace before touching its contents.
+    private = Path(tempfile.mkdtemp(prefix=".lgtm-remove-", dir=BASE))
+    moved = private / folder.name
+    try:
+        os.rename(folder, moved)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        return False
+            if (mark(moved, private) != expected or
+                    not os.path.samestat((moved / MARK).lstat(), os.fstat(marker.fileno())) or
+                    (moved / MARK).read_bytes() != expected.encode()):
+                raise ValueError("Candidate changed before removal")
+            for path in moved.iterdir():
+                if path.name == MARK:
+                    continue
+                if not path.is_symlink() and path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+            (moved / MARK).unlink()
+            moved.rmdir()
+        except BaseException:
+            # Leave an interrupted removal marked and available for a retry.
+            if not os.path.lexists(folder):
+                os.rename(moved, folder)
+            raise
+    finally:
+        if not os.path.lexists(moved):
+            private.rmdir()
 
 
 def control(folder, op):
-    if not verify(folder):
+    marker, expected = checked_marker(folder)
+    with marker:
+        if active(marker):
+            try:
+                with socket.socket(socket.AF_UNIX) as client:
+                    client.settimeout(110)
+                    client.connect(str(folder / "control"))
+                    client.sendall(json.dumps(op).encode() + b"\n")
+                    if op != "remove":
+                        result = json.load(client.makefile())
+                        if "error" in result:
+                            raise ValueError(result["error"])
+                        print(json.dumps(result))
+                        return
+            except (ConnectionError, FileNotFoundError):
+                if op != "remove":
+                    raise
+            # The launcher retains this lock until even orphaned guards are gone.
+            deadline = time.monotonic() + 30
+            while active(marker):
+                if time.monotonic() >= deadline:
+                    raise ValueError("Candidate cleanup did not finish")
+                time.sleep(.05)
         if op != "remove":
             raise ValueError("Candidate has stopped")
-        shutil.rmtree(folder)
-        return
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(110)
-        client.connect(str(folder / "control"))
-        client.sendall(json.dumps(op).encode() + b"\n")
-        if op != "remove":
-            result = json.load(client.makefile())
-            if "error" in result:
-                raise ValueError(result["error"])
-            print(json.dumps(result))
-            return
-    for _ in range(600):
-        if not folder.exists():
-            return
-        time.sleep(.05)
-    raise ValueError("Candidate cleanup did not finish")
+        if os.fstat(marker.fileno()).st_nlink:
+            discard(folder, marker, expected)
 
 
 def clean_env(folder):
@@ -111,10 +158,17 @@ def run(cmd, env, log, parent, cwd=ROOT, capture=False):
 def build(folder, env, log, parent):
     def git(*args):
         return run(["git", "-c", "core.fsmonitor=false", "--no-optional-locks", *args],
-                   env, log, parent, capture=True).strip()
-    if (ROOT/".git").exists():
-        commit = git("rev-parse", "HEAD").decode()
-        dirty = bool(git("status", "--porcelain", "--untracked-files=normal"))
+                   env, log, parent, capture=True)
+
+    def revision():
+        if not (ROOT/".git").exists():
+            return None, None
+        return (git("rev-parse", "HEAD").decode().strip(),
+                git("status", "--porcelain=v2", "-z", "--untracked-files=all"))
+
+    commit, status = revision()
+    if commit:
+        dirty = bool(status)
         source = commit + ("-dirty" if dirty else "-clean")
     else:
         commit = dirty = None
@@ -134,6 +188,11 @@ def build(folder, env, log, parent):
     run([node, "--input-type=module", "-e",
          "import { build } from 'vite'; await build({envDir:false,configLoader:'runner',"
          "build:{outDir:process.env.HOME+'/site'}})"], env, log, parent, ROOT/"src/client/ui")
+    after, final_status = revision()
+    if after != commit:
+        raise ValueError("Git commit changed during the build")
+    if final_status != status:
+        raise ValueError("Git working tree status changed during the build")
     return dict(commit=commit, dirty=dirty, build=identity)
 
 
@@ -155,17 +214,8 @@ def reap():
         time.sleep(.03)
 
 
-def supervise(parent, postgres):
+def supervise(parent, postgres, folder, marker, expected):
     os.setsid()
-    # PR_SET_CHILD_SUBREAPER
-    if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0):
-        raise OSError("Cannot supervise candidate descendants")
-    folder = BASE / ("lgtm-c-" + secrets.token_hex(6))
-    folder.mkdir(mode=0o700)
-    marker = (folder / MARK).open("xb")
-    fcntl.flock(marker, fcntl.LOCK_EX)
-    marker.write(mark(folder).encode())
-    marker.flush()
     log = (folder / "log").open("wb")
     proc = None
     try:
@@ -204,9 +254,7 @@ def supervise(parent, postgres):
                 proc.wait()
         reap()
         log.close()
-        if (folder/MARK).read_bytes() == mark(folder).encode():
-            shutil.rmtree(folder)
-        marker.close()
+        discard(folder, marker, expected)
 
 
 def main():
@@ -221,7 +269,9 @@ def main():
     if args.op == "list":
         for folder in BASE.glob("lgtm-c-????????????"):
             try:
-                print(json.dumps(dict(folder=str(folder), active=verify(folder))))
+                marker, _ = checked_marker(folder)
+                with marker:
+                    print(json.dumps(dict(folder=str(folder), active=active(marker))))
             except (OSError, ValueError):
                 pass
         return
@@ -236,19 +286,39 @@ def main():
             raise ValueError("Expected a disposable loopback lgtm_store_test database")
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    # Both processes are subreapers. If the supervisor dies with the runner,
+    # the launcher adopts their detached children and keeps the mark locked.
+    subreaper()
     parent, caller = os.getpid(), os.getppid()
-    pid = os.fork()
-    if not pid:
-        supervise(parent, postgres)
-        return
-    while True:
-        child, status = os.waitpid(pid, os.WNOHANG)
-        if child:
-            return os.waitstatus_to_exitcode(status)
-        if STOP or os.getppid() != caller:
-            os.kill(pid, signal.SIGTERM)
-            return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
-        time.sleep(.1)
+    folder = BASE / ("lgtm-c-" + secrets.token_hex(6))
+    folder.mkdir(mode=0o700)
+    expected = mark(folder)
+    with (folder / MARK).open("xb") as marker:
+        fcntl.flock(marker, fcntl.LOCK_EX)
+        marker.write(expected.encode())
+        marker.flush()
+        pid = os.fork()
+        if not pid:
+            subreaper()
+            supervise(parent, postgres, folder, marker, expected)
+            return
+        while True:
+            child, status = os.waitpid(pid, os.WNOHANG)
+            if child:
+                break
+            if STOP or os.getppid() != caller:
+                os.kill(pid, signal.SIGTERM)
+                _, status = os.waitpid(pid, 0)
+                break
+            time.sleep(.1)
+        reap()
+        return os.waitstatus_to_exitcode(status)
+
+
+def subreaper():
+    # PR_SET_CHILD_SUBREAPER is not inherited across fork.
+    if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0):
+        raise OSError("Cannot supervise candidate descendants")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,12 @@ A source archive can include the modules from `go mod vendor`.
 
 Run `scripts/candidate start` in the foreground.
 It builds the website, server and runner from this checkout.
-It uses a scripted agent and a temporary Git repository.
+The server and runner run in the paired test program with test credentials.
+The scripted agent uses a temporary Git repository and runs outside the agent sandbox.
+The candidate cannot verify startup of the shipped programs or the sandbox rules.
+Builds use a private folder in `/var/tmp`.
+Inside a sandbox, this path leads to the sandbox's temporary storage.
+The launcher deletes the compiler cache after compilation.
 Each installation has its own loopback ports, password and runner identity.
 
 The command prints one line of JavaScript Object Notation when the website answers and the server sees the runner online.
@@ -21,8 +26,12 @@ Open `address` in a fresh browser profile.
 The file named `password` in `folder` holds the sign-in password.
 Keep the launcher and its caller alive while using the candidate.
 
-Save `build` with the test result.
-Compare it with the value at `/.candidate/build` on that website.
+Startup fails if the Git commit or working tree status differs between the start and end of the build.
+Save `build` and `digests` with the test result.
+Compare them with the values at `/.candidate/build` on that website.
+The digests use the 256-bit Secure Hash Algorithm (SHA-256).
+They cover the server test program, the runner executable and the built website.
+The website digest covers each relative file name in sorted order, followed by a zero byte and the file's binary digest.
 Each launch gets a new identifier even if the commit is unchanged.
 An archive without Git metadata reports `null` for both `commit` and `dirty`.
 
@@ -38,6 +47,8 @@ Run `scripts/candidate remove FOLDER` to stop the installation and delete its fi
 The supervisor also cleans up when the caller exits.
 After an interruption, `scripts/candidate list` shows marked folders and whether they are active.
 The same removal command accepts a leftover folder with its original mark.
+The mark guards only against accidental removal.
+Anyone who can write as the same user can reproduce it.
 
 ## Choose the database
 

@@ -370,9 +370,6 @@ func NewPlan(spec Spec) (*Plan, error) {
 			return nil, err
 		}
 	}
-	// Match test jobs. The runner verifies every ancestor of Git, including
-	// the synthetic root. The writable mounts below it keep their own flags.
-	plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: "/"})
 	ok = true
 	return plan, nil
 }

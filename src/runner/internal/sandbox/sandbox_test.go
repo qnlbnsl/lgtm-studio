@@ -164,7 +164,6 @@ func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
 		{filepath.Join(l.home, ".cargo"), "", RowBindFD, false},
 		// The main checkout holds only the Git folder, read-only, and its last row says so.
 		{l.main, "", RowRemountRO, false},
-		{"/", "", RowRemountRO, false},
 	}
 	for _, w := range want {
 		row, ok := rowAt(plan, w.target)

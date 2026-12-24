@@ -2,9 +2,9 @@
 // the website dependencies, Chromium and the Go modules.
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -47,7 +47,20 @@ async function start(t) {
   assert.ok(repository.startsWith(folder + '/'));
   assert.ok(existsSync(join(repository, '.git')));
   const proof = await (await fetch(address + '/.candidate/build')).json();
-  assert.equal(proof.build, build);
+  assert.deepEqual(proof, { build, digests: info.digests });
+  const digest = path => createHash('sha256').update(readFileSync(path)).digest();
+  const site = join(folder, 'site');
+  const website = createHash('sha256');
+  for (const name of readdirSync(site, { recursive: true }).sort()) {
+    const path = join(site, name);
+    if (statSync(path).isFile()) website.update(name + '\0').update(digest(path));
+  }
+  assert.deepEqual(info.digests, {
+    server: digest(join(folder, 'fixture')).toString('hex'),
+    runner: digest(join(folder, 'lgtm-runner')).toString('hex'),
+    website: website.digest('hex'),
+  });
+  assert.ok(!existsSync(join(folder, 'go-build')));
   t.diagnostic('Verified build ' + proof.build);
   assert.equal(ask('status', info).runner, info.runner);
   return { ...info, child, exited };
@@ -107,6 +120,7 @@ test('two builds have independent data, a surviving turn and bounded lifetimes',
   assert.equal(ask('status', b).build, b.build);
   const next = ask('restart', a);
   assert.notEqual(next.serverPid, step.serverPid);
+  assert.deepEqual(next.digests, a.digests);
   const finished = ask('finish', a);
   for (const key of ['step', 'turn', 'runner', 'project', 'build']) assert.equal(finished[key], step[key]);
   assert.equal(finished.output, 'Candidate started. Candidate finished.');
@@ -123,4 +137,37 @@ test('two builds have independent data, a surviving turn and bounded lifetimes',
   assert.equal(ask('status', b).build, b.build);
   b.child.kill('SIGKILL');
   await gone(b);
+});
+
+function children(pid) {
+  const tasks = `/proc/${pid}/task`;
+  return readdirSync(tasks).flatMap(tid => {
+    try {
+      return readFileSync(join(tasks, tid, 'children'), 'utf8').trim().split(/\s+/).filter(Boolean).map(Number);
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  });
+}
+
+test('remove waits for orphaned guards when the supervisor and runner die together', { timeout: 900_000 }, async t => {
+  const info = await start(t);
+  ask('step', info);
+  const [supervisor] = children(info.child.pid);
+  assert.ok(supervisor && children(supervisor).includes(info.runnerPid));
+  const tracked = new Set([supervisor]);
+  for (const pid of tracked) {
+    for (const child of children(pid)) tracked.add(child);
+  }
+  assert.ok(tracked.size > 3, 'expected a live agent under the runner');
+  process.kill(supervisor, 'SIGSTOP');
+  try {
+    process.kill(info.runnerPid, 'SIGKILL');
+  } finally {
+    process.kill(supervisor, 'SIGKILL');
+  }
+  run('remove', info.folder);
+  for (const pid of tracked) assert.ok(!existsSync('/proc/' + pid), 'surviving process ' + pid);
+  await gone(info);
 });

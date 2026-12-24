@@ -11,12 +11,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -115,6 +117,46 @@ func candidatePage(mux *http.ServeMux, address, id string) http.Handler {
 	})
 }
 
+func fileDigest(t *testing.T, path string) []byte {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, file); err != nil {
+		t.Fatal(err)
+	}
+	return sum.Sum(nil)
+}
+
+// Include both the relative names and contents, with unambiguous boundaries.
+func candidateDigests(t *testing.T, root string) map[string]string {
+	site := filepath.Join(root, "site")
+	var names []string
+	err := fs.WalkDir(os.DirFS(site), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			names = append(names, name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(names)
+	sum := sha256.New()
+	for _, name := range names {
+		sum.Write([]byte(name + "\x00"))
+		sum.Write(fileDigest(t, filepath.Join(site, name)))
+	}
+	return map[string]string{
+		"server":  fmt.Sprintf("%x", fileDigest(t, "/proc/self/exe")),
+		"runner":  fmt.Sprintf("%x", fileDigest(t, filepath.Join(root, "lgtm-runner"))),
+		"website": fmt.Sprintf("%x", sum.Sum(nil)),
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if candidateBuild == "" || *candidateServer {
 		t.Skip("run scripts/candidate")
@@ -140,7 +182,9 @@ func TestCandidate(t *testing.T) {
 	}
 	server := servertest.PrepareCandidate(t, secret, address, os.Stderr)
 	os.Unsetenv("LGTM_TEST_POSTGRES")
+	digests := candidateDigests(t, root)
 	c := &candidate{record: map[string]any{
+		"digests": digests,
 		"address": address, "serverAddress": server.URL, "build": candidateBuild, "folder": root, "agent": "scripted",
 	}}
 	c.launch(t, server)
@@ -159,7 +203,7 @@ func TestCandidate(t *testing.T) {
 	site.HandleFunc("GET /.candidate/build", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]string{"build": candidateBuild})
+		_ = json.NewEncoder(w).Encode(map[string]any{"build": candidateBuild, "digests": digests})
 	})
 	handler := candidatePage(site, listener.Addr().String(), candidateCookie())
 	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
@@ -281,14 +325,19 @@ func (c *candidate) waitText(t *testing.T, want string) {
 			return false
 		}
 		defer stream.Close()
-		if !stream.Receive() {
-			return false
-		}
-		for _, item := range stream.Msg().GetAll().GetItems() {
-			if strings.Contains(item.GetText(), want) {
-				c.record["output"] = item.GetText()
-				c.record["turn"] = item.GetTurn()
-				return true
+		// The first response can precede the agent's output. Keep the watch
+		// open for saved items instead of polling only its initial window.
+		for stream.Receive() {
+			items := stream.Msg().GetAll().GetItems()
+			if saved := stream.Msg().GetSaved(); saved != nil {
+				items = []*web.ThreadItem{saved}
+			}
+			for _, item := range items {
+				if strings.Contains(item.GetText(), want) {
+					c.record["output"] = item.GetText()
+					c.record["turn"] = item.GetTurn()
+					return true
+				}
 			}
 		}
 		return false
