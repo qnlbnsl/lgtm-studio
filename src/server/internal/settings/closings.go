@@ -577,10 +577,10 @@ func (*Closings) Heard(ctx context.Context, tx *store.Tx, machineID string, plac
 }
 
 // PlacesGone lists the leads that wait for a place on a removed machine. HeardGone ends their waits.
-// The wait of an ended lead lasts until the lead is resumed. No lead of the removed machine is, so its
-// waits end here.
+// The wait of an ended lead lasts until the lead is resumed. A lead is resumed only on its own machine,
+// so every wait of an ended lead of the removed machine ends here, also one for another machine.
 func (*Closings) PlacesGone(ctx context.Context, tx *store.Tx, machineID string) ([]string, error) {
-	if _, err := tx.Exec(ctx, "DELETE FROM session_closing_waits WHERE machine_id=$1 AND lead_id IN (SELECT id FROM agents WHERE machine_id=$1 AND state IN ('stopped','failed'))", machineID); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM session_closing_waits WHERE lead_id IN (SELECT id FROM agents WHERE machine_id=$1 AND state IN ('stopped','failed'))", machineID); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, "SELECT DISTINCT w.lead_id FROM session_closing_waits w WHERE w.machine_id=$1 AND "+waiting+" ORDER BY w.lead_id", machineID)

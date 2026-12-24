@@ -2,9 +2,13 @@ package agents
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -189,10 +193,9 @@ func TestManyLeadsHearOfAPlace(t *testing.T) {
 // whatever number.
 func TestOneDialogDoesNotHoldTheOthers(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ connected, closed, shown bool }{
-		"a machine that is away":   {},
-		"a machine that is here":   {connected: true, shown: true},
-		"a stream that just ended": {connected: true, closed: true},
+	for name, c := range map[string]struct{ connected, shown bool }{
+		"a machine that is away": {},
+		"a machine that is here": {connected: true, shown: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -203,15 +206,6 @@ func TestOneDialogDoesNotHoldTheOthers(t *testing.T) {
 					f.exec("INSERT INTO link_connections(machine_id,stream_id,generation,connected_at,last_heard_at,agent_starts_received) VALUES($1,$2,1,clock_timestamp(),clock_timestamp(),true)", f.machine, f.commands.streams[f.machine])
 				}
 				end := f.fault("UPDATE", "agents", "OLD.id = '"+broken+"' AND NEW.terminal_dialog_shown <> OLD.terminal_dialog_shown")
-				if c.closed {
-					f.apply(func(ctx context.Context, tx *store.Tx) error {
-						if err := f.service.TerminalStreamClosed(ctx, tx, f.machine); err != nil {
-							return err
-						}
-						_, err := tx.Exec(ctx, "DELETE FROM link_connections")
-						return err
-					})
-				}
 				left := func(want int) {
 					f.t.Helper()
 					f.requireCount(want, "SELECT count(*) FROM agents WHERE terminal_dialog_shown <> $1", c.shown)
@@ -229,6 +223,102 @@ func TestOneDialogDoesNotHoldTheOthers(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The end of a machine's stream hides every dialog in the same write, before any sweep. One agent
+// that cannot be changed keeps its dialog until a sweep hides it.
+func TestDisconnectHidesEveryDialog(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(f *sweepFixture) {
+		ids := f.agents(manyAgents, f.machine, "working")
+		broken := ids[0]
+		f.exec("UPDATE agents SET terminal_state=5, terminal_dialog_text='Continue?', terminal_waiting_since=$1, terminal_dialog_shown=true", time.Now().Add(-time.Hour))
+		// shown compares the reader of the leads with the records of the website.
+		shown := func(want ...string) {
+			f.t.Helper()
+			if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				waits, err := f.service.waitsOf(ctx, tx, nil, ids)
+				if err != nil {
+					return err
+				}
+				agents, err := agentCollectionSource("agents", agentCollectionSelect+" ORDER BY a.id", "", scanAgentCollectionRecord, nil).Snapshot(ctx, tx)
+				if err != nil {
+					return err
+				}
+				var records []string
+				for _, agent := range agents {
+					if agent.GetTerminalDialog() != "" {
+						records = append(records, agent.GetId())
+					}
+				}
+				if got := slices.Sorted(maps.Keys(waits)); !slices.Equal(got, want) || !slices.Equal(records, want) {
+					f.t.Fatalf("%d waits and %d records show a dialog, want %v.", len(got), len(records), want)
+				}
+				return nil
+			}); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+		end := f.fault("UPDATE", "agents", "OLD.id = '"+broken+"' AND NEW.terminal_dialog_shown <> OLD.terminal_dialog_shown")
+		f.apply(func(ctx context.Context, tx *store.Tx) error {
+			return f.service.TerminalStreamClosed(ctx, tx, f.machine)
+		})
+		shown(broken)
+		f.requireCount(1, "SELECT count(*) FROM feed WHERE topic='agents'")
+		f.requireCount(1, "SELECT count(*) FROM feed WHERE topic='agents' AND key=$1", leadRefreshKey)
+		end()
+		f.sweep()
+		shown()
+	})
+}
+
+// A delivered notice that cannot leave the queue is undone and holds back only the later notices of its
+// own lead. Every lead keeps the order of its notices, and nobody hears one twice.
+func TestOneNoticeDoesNotHoldTheOthers(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(f *sweepFixture) {
+		leads := f.agents(3, f.machine, "idle")
+		texts := []string{"First.", "Second.", "Third.", "Fourth."}
+		for _, text := range texts {
+			for _, lead := range leads {
+				f.exec("INSERT INTO agent_waiting_notices(machine_id,lead_id,origin,text) VALUES($1,$2,'lgtm_studio',$3)", f.machine, lead, text)
+			}
+		}
+		heard := func(lead string, want []string) {
+			f.t.Helper()
+			var got []string
+			if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				rows, err := tx.Query(ctx, "SELECT text FROM thread_items WHERE agent_id=$1 AND text=ANY($2) ORDER BY number", lead, texts)
+				if err != nil {
+					return err
+				}
+				got, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				return err
+			}); err != nil {
+				f.t.Fatal(err)
+			}
+			if !slices.Equal(got, want) {
+				f.t.Fatalf("The lead heard %q, want %q.", got, want)
+			}
+		}
+		end := f.fault("DELETE", "agent_waiting_notices", "OLD.lead_id = '"+leads[0]+"' AND OLD.text = 'Third.'")
+		for range 2 {
+			f.sweep()
+			heard(leads[0], texts[:2])
+			f.requireCount(2, "SELECT count(*) FROM agent_waiting_notices")
+			for _, lead := range leads[1:] {
+				heard(lead, texts)
+			}
+		}
+		end()
+		for range 2 {
+			f.sweep()
+			f.requireCount(0, "SELECT count(*) FROM agent_waiting_notices")
+			for _, lead := range leads {
+				heard(lead, texts)
+			}
+		}
+	})
 }
 
 // One sweep handles every agent of a machine that has more of them than one write can change.

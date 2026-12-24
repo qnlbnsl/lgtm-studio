@@ -1056,9 +1056,19 @@ func TestFreePlaces(t *testing.T) {
 				})
 			}
 			for _, lead := range []string{"away", "gone"} {
-				f.write(func(ctx context.Context, tx *store.Tx) error { return f.c.AwaitPlace(ctx, tx, "machine", "", lead) })
+				f.write(func(ctx context.Context, tx *store.Tx) error {
+					return errors.Join(f.c.AwaitPlace(ctx, tx, "machine", "", lead), f.c.AwaitPlace(ctx, tx, "third", "", lead))
+				})
 			}
 			gone()
+			// The lead of the removed machine waits for no other machine either.
+			var waits string
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				return tx.QueryRow(ctx, "SELECT string_agg(lead_id||' '||machine_id, ', ' ORDER BY machine_id) FROM session_closing_waits").Scan(&waits)
+			})
+			if waits != "away machine, away third" {
+				t.Fatal(waits)
+			}
 			f.exec("UPDATE agents SET state='idle' WHERE id IN ('away','gone')")
 			gone("away")
 			gone()

@@ -470,14 +470,18 @@ ORDER BY n.id`, machineID, leadID)
 			continue
 		}
 		result := noticePending
+		// A delivered notice leaves the queue in the same step, so that neither happens without the other.
 		deliver := func(tx *store.Tx) (err error) {
 			if result, err = s.deliverNotice(ctx, tx, machineID, notice); err != nil {
 				result = noticePending
 			}
+			if result != noticePending {
+				_, err = tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID)
+			}
 			return err
 		}
 		if leadID == "" {
-			// A notice that cannot be delivered holds back only its own lead.
+			// A notice that cannot be delivered, or cannot leave the queue, holds back only its own lead.
 			var refused error
 			var done bool
 			done, err = sweepAlone(ctx, tx, "notice", notice.LeadID, func(tx *store.Tx) error {
@@ -511,9 +515,6 @@ ORDER BY n.id`, machineID, leadID)
 		}
 		if notice.ID == targetID {
 			sent = result == noticeSent
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID); err != nil {
-			return false, err
 		}
 	}
 	return sent, nil
