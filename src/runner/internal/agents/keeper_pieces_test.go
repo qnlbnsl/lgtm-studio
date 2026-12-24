@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,8 @@ func newKeeperPiecesFixture(t *testing.T, secrets ...string) *keeperPiecesFixtur
 	f.link = newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{AgentId: "agent-split", StartId: "start-split"}, 0)
 	f.l = newLead("agent-split", "start-split", "run-runner")
 	f.l.keeper, f.l.kept = f.link, true
+	// No keeper answers here, so every secret counts as confirmed.
+	f.link.held = math.MaxUint64
 	emit := func(_ context.Context, event *linkv1.Event) (uint64, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()

@@ -76,6 +76,8 @@ message KeeperFrame {
     Checkpoint checkpoint = 22;
     // The runner lets a checkpoint pass, or refuses it.
     CheckpointPassed checkpoint_passed = 23;
+    // The keeper says that it holds a frame of secrets.
+    SecretsHeld secrets_held = 24;
   }
 }
 
@@ -261,6 +263,15 @@ message FilterSecrets {
   // The number of the frame among the frames of secrets that one attached runner sends, from 1.
   // The Attach's secrets count as a frame.
   uint64 frame = 2;
+}
+
+// SecretsHeld answers a FilterSecrets frame of the attached runner once its secrets are in the
+// keeper's list. The runner takes no report that it masked with a secret before this answer: when the
+// runner stops between two pieces of a secret, the keeper masks the rest for the next runner. The
+// Attached frame answers for the secrets of the Attach.
+message SecretsHeld {
+  // The number of the frame.
+  uint64 frame = 1;
 }
 
 // HandOver asks the keeper to end its agent at its next idle moment with the session saved: when no

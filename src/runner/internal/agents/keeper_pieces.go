@@ -78,6 +78,8 @@ type pieceGuard struct {
 	waiting []keeperWaiting
 	// longest is the length of the longest secret.
 	longest int
+	// unsure says that the keeper did not confirm every secret. A masked piece then never leaves.
+	unsure bool
 }
 
 // staleFor lists the secrets that a piece still has to be checked for.
@@ -241,6 +243,9 @@ func (k *pieceGuard) settleText(stale staleFor, all bool) int {
 	}
 	if ended {
 		open = len(joined)
+	}
+	if k.unsure && string(masked[left:]) != joined[left:] {
+		return 0
 	}
 	// Every piece that lies before the open end can leave.
 	leaving, at := 0, left

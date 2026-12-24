@@ -516,7 +516,6 @@ func (k *keeper) serve(raw net.Conn) {
 
 	// The inner runner's lock is never taken under the keeper's lock.
 	session, idle, open := k.innerState()
-	k.awaitPrevious()
 	k.mu.Lock()
 	previous := k.conn
 	k.conn = conn
@@ -563,7 +562,6 @@ func (k *keeper) serve(raw net.Conn) {
 	go conn.write()
 	defer func() {
 		conn.close()
-		close(conn.read)
 		k.mu.Lock()
 		if k.conn == conn {
 			k.conn = nil
@@ -589,7 +587,9 @@ func (k *keeper) serve(raw net.Conn) {
 			k.answerInstructions(f.Instructions_)
 		case *keeperv1.KeeperFrame_FilterSecrets:
 			k.mu.Lock()
-			k.filter.addFrame(k.conn == conn, f.FilterSecrets.GetFrame(), f.FilterSecrets.GetSecrets())
+			if number := f.FilterSecrets.GetFrame(); k.filter.addFrame(k.conn == conn, number, f.FilterSecrets.GetSecrets()) {
+				conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_SecretsHeld{SecretsHeld: &keeperv1.SecretsHeld{Frame: number}}})
+			}
 			k.mu.Unlock()
 		case *keeperv1.KeeperFrame_EndNow:
 			k.endNow()
@@ -1186,14 +1186,10 @@ type keeperConn struct {
 	wake   chan struct{}
 	closed chan struct{}
 	once   sync.Once
-	// read is closed once the keeper read the last frame of a runner. flushes are closed once every
-	// frame before them was written.
-	read    chan struct{}
-	flushes []chan struct{}
 }
 
 func newKeeperConn(raw net.Conn) *keeperConn {
-	return &keeperConn{raw: raw, wake: make(chan struct{}, 1), closed: make(chan struct{}), read: make(chan struct{})}
+	return &keeperConn{raw: raw, wake: make(chan struct{}, 1), closed: make(chan struct{})}
 }
 
 // push queues one frame. It never blocks.
@@ -1207,32 +1203,13 @@ func (c *keeperConn) push(frame *keeperv1.KeeperFrame) {
 	}
 }
 
-// flush waits until every queued frame was written, or the connection closed.
-func (c *keeperConn) flush() {
-	if c.raw == nil {
-		return
-	}
-	done := make(chan struct{})
-	c.mu.Lock()
-	c.flushes = append(c.flushes, done)
-	c.mu.Unlock()
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
-	select {
-	case <-done:
-	case <-c.closed:
-	}
-}
-
 // write writes the queued frames until the connection closes.
 func (c *keeperConn) write() {
 	defer c.close()
 	for {
 		c.mu.Lock()
-		frames, flushes := c.queue, c.flushes
-		c.queue, c.flushes = nil, nil
+		frames := c.queue
+		c.queue = nil
 		c.mu.Unlock()
 		for _, frame := range frames {
 			err := writeKeeperFrame(c.raw, frame)
@@ -1245,9 +1222,6 @@ func (c *keeperConn) write() {
 			if err != nil {
 				return
 			}
-		}
-		for _, done := range flushes {
-			close(done)
 		}
 		select {
 		case <-c.wake:

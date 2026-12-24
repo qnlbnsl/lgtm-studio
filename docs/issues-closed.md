@@ -27273,7 +27273,9 @@ A piece whose end could begin a secret that its keeper lacked waits until the te
 An end that turns out to be ordinary text then leaves unchanged, and a whole secret leaves as a mark of the same length.
 A waiting report is not confirmed to the keeper, so the next runner gets it again.
 A runner can stop after it took some pieces of a secret, and the next runner knows neither that text nor every old secret.
-The keeper knows both, so it masks what the next runner cannot find, and it hears each secret before a masked report leaves.
+The keeper knows both, so it masks what the next runner cannot find.
+A runner takes no masked piece before the keeper confirmed that it added the secret, with the new frame `SecretsHeld`.
+When the connection ends before that, only the text before the secret is taken, so the end of such an answer can be missing.
 The text and the secrets for this stay in the memory of the keeper.
 A long text goes on in a new item, also when the next character does not fit in the last bytes of the old one.
 At most 64 reports wait. An end that cannot wait longer is masked, for example before a request or when the keeper is lost.
@@ -27281,7 +27283,8 @@ At the confirmed end of a text, at most three bytes that could begin a secret st
 Bytes that left before the filter knew a secret cannot be taken back.
 A keeper now also gets a new secret at once instead of within five seconds.
 The checks are `TestKeeperOpenEnds`, `TestKeeperEveryCutHidesANewSecret`, `TestKeeperSecretLearnedInsideAText`,
-`TestKeeperResendHidesTheRestOfASecret` and `TestKeeperHearsASecretBeforeItMasks`.
+`TestKeeperResendHidesTheRestOfASecret`, `TestKeeperConfirmsASecretBeforeItMasks`,
+`TestKeeperLostBeforeItConfirms`, `TestKeeperReadsAnEarlierRunnerLate` and `TestKeeperConfirmsOnlyAnAppliedSecret`.
 Where: `keeper_pieces.go` and `keeper_resend.go` in `src/runner/internal/agents`, which came from issue 1876.
 
 ## 2543. The menu that switches the lead scrolls out of view in a wide window

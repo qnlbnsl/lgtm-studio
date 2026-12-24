@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -164,6 +165,8 @@ func TestKeeperReportScreenedAgainWithTheCurrentList(t *testing.T) {
 		return uint64(len(numbered)), nil
 	}
 	link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{AgentId: "agent-rotated", StartId: "start-rotated"}, 0)
+	// No keeper answers here, so every secret counts as confirmed.
+	link.held = math.MaxUint64
 	l := newLead("agent-rotated", "start-rotated", "run-runner")
 	l.keeper, l.kept = link, true
 	r := &Runner{

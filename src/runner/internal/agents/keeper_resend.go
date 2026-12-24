@@ -3,7 +3,6 @@ package agents
 import (
 	"maps"
 	"slices"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -17,24 +16,8 @@ import (
 // and a secret that this runner did not name (issue 2575). Everything else stays as it was, because the
 // attached runner joins the pieces that it gets. The kept reports stay unmasked in memory, so each
 // attach decides again. Nothing of this is written to a file.
-
-// keeperPreviousLimit bounds the wait for the last frames of a runner that stopped.
-const keeperPreviousLimit = 250 * time.Millisecond
-
-// awaitPrevious waits until the frames of the runner before were read, because they can hold secrets
-// that masked a report which that runner took.
-func (k *keeper) awaitPrevious() {
-	k.mu.Lock()
-	previous := k.conn
-	k.mu.Unlock()
-	if previous == nil {
-		return
-	}
-	select {
-	case <-previous.read:
-	case <-time.After(keeperPreviousLimit):
-	}
-}
+//
+// The runner takes no report that it masked before the keeper confirmed the secrets (SecretsHeld).
 
 func (g *pieceGuard) clone() pieceGuard {
 	return pieceGuard{pieces: maps.Clone(g.pieces), full: g.full}

@@ -99,6 +99,11 @@ type keeperLink struct {
 	frames [][]string
 	// pieceGuard screens the pieces of each text together. Only the reader uses it.
 	pieceGuard
+	// held is the last frame of secrets that the keeper confirmed. backlog holds the frames that
+	// arrived before a confirmation, and readErr is the end of the connection. Only the reader uses them.
+	held    uint64
+	backlog []*keeperv1.KeeperFrame
+	readErr error
 }
 
 func newKeeperLink(conn *keeperConn, attached *keeperv1.Attached, taken uint64) *keeperLink {
@@ -246,11 +251,49 @@ func (k *keeperLink) sendSecrets(secrets []string) {
 	k.pushFramesLocked(secretChunks(k.unsentLocked(secrets), keeperSecretsRoom))
 }
 
-// shareSecrets gives the keeper the secrets that it lacks before a report that they mask leaves. When
-// this runner stops between two pieces of a secret, the keeper then masks the rest for the next runner.
+// shareSecrets gives the keeper the secrets that it lacks and waits until it confirms them. When this
+// runner stops between two pieces of a secret, the keeper then masks the rest for the next runner. The
+// frames that arrive before the confirmation wait. Without a confirmation, no masked piece leaves.
 func (k *keeperLink) shareSecrets(secrets []string) {
 	k.sendSecrets(secrets)
-	k.conn.flush()
+	k.mu.Lock()
+	need := uint64(len(k.frames))
+	k.mu.Unlock()
+	for k.held < need && k.readErr == nil {
+		if frame := k.read(); frame != nil {
+			k.backlog = append(k.backlog, frame)
+		}
+	}
+	k.unsure = k.held < need
+}
+
+// read reads one frame from the connection. A confirmation and the end of the connection give nil.
+func (k *keeperLink) read() *keeperv1.KeeperFrame {
+	frame, err := readKeeperFrame(k.conn.raw)
+	if err != nil {
+		k.readErr = err
+		return nil
+	}
+	if held := frame.GetSecretsHeld(); held != nil {
+		k.held = max(k.held, held.GetFrame())
+		return nil
+	}
+	return frame
+}
+
+// next returns the keeper's next frame, or nil at the end of the connection.
+func (k *keeperLink) next() *keeperv1.KeeperFrame {
+	for len(k.backlog) == 0 {
+		if k.readErr != nil {
+			return nil
+		}
+		if frame := k.read(); frame != nil {
+			return frame
+		}
+	}
+	frame := k.backlog[0]
+	k.backlog = k.backlog[1:]
+	return frame
 }
 
 // pushFramesLocked numbers frames of secrets in the order that they travel. k.mu is held.
@@ -634,6 +677,7 @@ func (r *Runner) attachKeeperAfter(ctx context.Context, record guardJournal, han
 		link.recordFrameLocked(stringBytes(handoff))
 	}
 	link.recordFrameLocked(attach.GetSecrets().GetSecrets())
+	link.held = uint64(len(link.frames))
 	link.pushFramesLocked(rest)
 	link.mu.Unlock()
 	if r.opts.KeeperTaken != nil {
@@ -772,8 +816,8 @@ func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 	// of the keeper, issue 1872).
 	failed := false
 	for {
-		frame, err := readKeeperFrame(link.conn.raw)
-		if err != nil {
+		frame := link.next()
+		if frame == nil {
 			r.mu.Lock()
 			handed, closing := link.handed != nil, r.closing
 			r.mu.Unlock()

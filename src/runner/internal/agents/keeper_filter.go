@@ -52,9 +52,8 @@ func (f *keeperFilter) attach(values [][]byte, continues bool) (continued bool) 
 		f.needs = nil
 	}
 	f.attached = true
-	f.foreign = nil
+	f.foreign = make(map[string]struct{})
 	if !continued {
-		f.foreign = make(map[string]struct{})
 		for _, secret := range f.secrets {
 			f.foreign[secret] = struct{}{}
 		}
@@ -67,15 +66,22 @@ func (f *keeperFilter) attach(values [][]byte, continues bool) (continued bool) 
 }
 
 // addFrame adds one numbered frame of secrets. Only the next frame of the attached client counts;
-// a frame of a runner that is gone only adds its secrets. conn says whether the frame came from the
-// attached client.
-func (f *keeperFilter) addFrame(conn bool, frame uint64, values [][]byte) {
+// a frame of a runner that is gone only adds its secrets, which the attached client may not know. conn
+// says whether the frame came from the attached client. It reports whether the frame counts.
+func (f *keeperFilter) addFrame(conn bool, frame uint64, values [][]byte) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	need := f.addFrameLocked(f.lastNeedLocked(), values)
-	if conn && frame == uint64(len(f.needs))+1 {
-		f.needs = append(f.needs, need)
+	for _, value := range values {
+		if _, ok := f.known[string(value)]; !ok && !conn && f.foreign != nil {
+			f.foreign[string(value)] = struct{}{}
+		}
 	}
+	need := f.addFrameLocked(f.lastNeedLocked(), values)
+	if !conn || frame != uint64(len(f.needs))+1 {
+		return false
+	}
+	f.needs = append(f.needs, need)
+	return true
 }
 
 func (f *keeperFilter) lastNeedLocked() int {

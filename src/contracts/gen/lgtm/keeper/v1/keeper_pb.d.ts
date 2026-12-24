@@ -191,6 +191,14 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
      */
     value: CheckpointPassed;
     case: "checkpointPassed";
+  } | {
+    /**
+     * The keeper says that it holds a frame of secrets.
+     *
+     * @generated from field: lgtm.keeper.v1.SecretsHeld secrets_held = 24;
+     */
+    value: SecretsHeld;
+    case: "secretsHeld";
   } | { case: undefined; value?: undefined };
 };
 
@@ -809,6 +817,29 @@ export declare type FilterSecrets = Message<"lgtm.keeper.v1.FilterSecrets"> & {
  * Use `create(FilterSecretsSchema)` to create a new message.
  */
 export declare const FilterSecretsSchema: GenMessage<FilterSecrets>;
+
+/**
+ * SecretsHeld answers a FilterSecrets frame of the attached runner once its secrets are in the
+ * keeper's list. The runner takes no report that it masked with a secret before this answer: when the
+ * runner stops between two pieces of a secret, the keeper masks the rest for the next runner. The
+ * Attached frame answers for the secrets of the Attach.
+ *
+ * @generated from message lgtm.keeper.v1.SecretsHeld
+ */
+export declare type SecretsHeld = Message<"lgtm.keeper.v1.SecretsHeld"> & {
+  /**
+   * The number of the frame.
+   *
+   * @generated from field: uint64 frame = 1;
+   */
+  frame: bigint;
+};
+
+/**
+ * Describes the message lgtm.keeper.v1.SecretsHeld.
+ * Use `create(SecretsHeldSchema)` to create a new message.
+ */
+export declare const SecretsHeldSchema: GenMessage<SecretsHeld>;
 
 /**
  * HandOver asks the keeper to end its agent at its next idle moment with the session saved: when no
