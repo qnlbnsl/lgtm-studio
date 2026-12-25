@@ -2331,6 +2331,89 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
 export declare const GetImportProgressResponseSchema: GenMessage<GetImportProgressResponse>;
 
 /**
+ * EndImportRequest names the import and optionally confirms the current preview.
+ *
+ * @generated from message lgtm.v1.EndImportRequest
+ */
+export declare type EndImportRequest = Message<"lgtm.v1.EndImportRequest"> & {
+  /**
+   * The current import project.
+   *
+   * @generated from field: string project_id = 270;
+   */
+  projectId: string;
+
+  /**
+   * Leave empty for a preview. A changed remainder requires a new preview.
+   *
+   * @generated from field: string confirmation = 271;
+   */
+  confirmation: string;
+};
+
+/**
+ * Describes the message lgtm.v1.EndImportRequest.
+ * Use `create(EndImportRequestSchema)` to create a new message.
+ */
+export declare const EndImportRequestSchema: GenMessage<EndImportRequest>;
+
+/**
+ * EndImportResponse lists the outstanding assignments and selected parts.
+ * A successful confirmation has an empty response.
+ *
+ * @generated from message lgtm.v1.EndImportResponse
+ */
+export declare type EndImportResponse = Message<"lgtm.v1.EndImportResponse"> & {
+  /**
+   * The session and remainder to confirm.
+   *
+   * @generated from field: string confirmation = 270;
+   */
+  confirmation: string;
+
+  /**
+   * The map is unfinished.
+   *
+   * @generated from field: bool architecture = 271;
+   */
+  architecture: boolean;
+
+  /**
+   * Verification or delivery is outstanding.
+   *
+   * @generated from field: bool delivery = 272;
+   */
+  delivery: boolean;
+
+  /**
+   * Components awaiting interface verification.
+   *
+   * @generated from field: repeated string interfaces = 273;
+   */
+  interfaces: string[];
+
+  /**
+   * Components awaiting test verification.
+   *
+   * @generated from field: repeated string tests = 274;
+   */
+  tests: string[];
+
+  /**
+   * Names of unfinished assignments in board order.
+   *
+   * @generated from field: repeated string assignments = 275;
+   */
+  assignments: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.EndImportResponse.
+ * Use `create(EndImportResponseSchema)` to create a new message.
+ */
+export declare const EndImportResponseSchema: GenMessage<EndImportResponse>;
+
+/**
  * GetWorkflowRequest names a project.
  *
  * @generated from message lgtm.v1.GetWorkflowRequest
@@ -5370,7 +5453,7 @@ export declare const FindingSeveritySchema: GenEnum<FindingSeverity>;
  * WorkService follows the work of projects and lets the owner act on it. Every call requires a
  * website session under the rules of AgentService. Each call that changes something requires
  * Lgtm-Request-Key under the rules of AgentService: CreatePost, SetPostAnswered, MarkChannelRead,
- * MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject,
+ * MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport,
  * DecideStatement and ApproveReviewRound.
  *
  * The server ships one workflow, the build loop. A file of the server's settings may replace it
@@ -5529,6 +5612,16 @@ export declare const WorkService: GenService<{
     methodKind: "unary";
     input: typeof GetImportProgressRequestSchema;
     output: typeof GetImportProgressResponseSchema;
+  },
+  /**
+   * EndImport previews the remaining work or confirms that preview for this session.
+   *
+   * @generated from rpc lgtm.v1.WorkService.EndImport
+   */
+  endImport: {
+    methodKind: "unary";
+    input: typeof EndImportRequestSchema;
+    output: typeof EndImportResponseSchema;
   },
   /**
    * WatchTeams sends every team of a project, then each change.

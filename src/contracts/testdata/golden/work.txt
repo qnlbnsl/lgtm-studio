@@ -12,6 +12,7 @@ rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintR
 rpc lgtm.v1.WorkService.AddTask lgtm.v1.AddTaskRequest lgtm.v1.AddTaskResponse
 rpc lgtm.v1.WorkService.GetWorkflow lgtm.v1.GetWorkflowRequest lgtm.v1.GetWorkflowResponse
 rpc lgtm.v1.WorkService.GetImportProgress lgtm.v1.GetImportProgressRequest lgtm.v1.GetImportProgressResponse
+rpc lgtm.v1.WorkService.EndImport lgtm.v1.EndImportRequest lgtm.v1.EndImportResponse
 rpc lgtm.v1.WorkService.WatchTeams lgtm.v1.WatchTeamsRequest stream lgtm.v1.WatchTeamsResponse
 rpc lgtm.v1.WorkService.SetTeamNeedToKnow lgtm.v1.SetTeamNeedToKnowRequest lgtm.v1.SetTeamNeedToKnowResponse
 rpc lgtm.v1.WorkService.DeleteTeam lgtm.v1.DeleteTeamRequest lgtm.v1.DeleteTeamResponse
@@ -316,6 +317,16 @@ message lgtm.v1.GetImportProgressResponse
   7 components_recorded lgtm.v1.ImportMeasure
   8 components_verified lgtm.v1.ImportMeasure
   9 empty_screen_sprint_ids string repeated
+message lgtm.v1.EndImportRequest
+  270 project_id string
+  271 confirmation string
+message lgtm.v1.EndImportResponse
+  270 confirmation string
+  271 architecture bool
+  272 delivery bool
+  273 interfaces string repeated
+  274 tests string repeated
+  275 assignments string repeated
 message lgtm.v1.GetWorkflowRequest
   1 project_id string
 message lgtm.v1.GetWorkflowResponse

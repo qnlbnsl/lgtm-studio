@@ -16,7 +16,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // WorkService follows the work of projects and lets the owner act on it. Every call requires a
 // website session under the rules of AgentService. Each call that changes something requires
 // Lgtm-Request-Key under the rules of AgentService: CreatePost, SetPostAnswered, MarkChannelRead,
-// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject,
+// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport,
 // DecideStatement and ApproveReviewRound.
 //
 // The server ships one workflow, the build loop. A file of the server's settings may replace it
@@ -74,6 +74,8 @@ service WorkService {
   // GetImportProgress counts the screens and the tests of an import project from the records the
   // server already keeps, and lists what the owner's answers left out of the import.
   rpc GetImportProgress(GetImportProgressRequest) returns (GetImportProgressResponse);
+  // EndImport previews the remaining work or confirms that preview for this session.
+  rpc EndImport(EndImportRequest) returns (EndImportResponse);
 
   // WatchTeams sends every team of a project, then each change.
   rpc WatchTeams(WatchTeamsRequest) returns (stream WatchTeamsResponse);
@@ -841,6 +843,31 @@ message GetImportProgressResponse {
   ImportMeasure components_verified = 8;
   // These assignments have no screens to verify. Their board status stands on its own.
   repeated string empty_screen_sprint_ids = 9;
+}
+
+// EndImportRequest names the import and optionally confirms the current preview.
+message EndImportRequest {
+  // The current import project.
+  string project_id = 270;
+  // Leave empty for a preview. A changed remainder requires a new preview.
+  string confirmation = 271;
+}
+
+// EndImportResponse lists the outstanding assignments and selected parts.
+// A successful confirmation has an empty response.
+message EndImportResponse {
+  // The session and remainder to confirm.
+  string confirmation = 270;
+  // The map is unfinished.
+  bool architecture = 271;
+  // Verification or delivery is outstanding.
+  bool delivery = 272;
+  // Components awaiting interface verification.
+  repeated string interfaces = 273;
+  // Components awaiting test verification.
+  repeated string tests = 274;
+  // Names of unfinished assignments in board order.
+  repeated string assignments = 275;
 }
 
 // GetWorkflowRequest names a project.
