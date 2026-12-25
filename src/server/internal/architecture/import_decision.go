@@ -89,7 +89,8 @@ func readImportPart(ctx context.Context, tx *store.Tx, project, part string) (im
 
 // waiveImportPart keeps the state and its reason, because the import still lacks the result.
 func (s *Service) waiveImportPart(ctx context.Context, tx *store.Tx, project string, p importPart) error {
-	if p.phase != "define" {
+	// A resumed or refreshed import repeats its map after Define. The explorers belong to Define.
+	if p.phase != "define" && p.name != "architecture" {
 		return errImportPartBehind
 	}
 	if p.waived {

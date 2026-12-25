@@ -516,9 +516,11 @@ func ownerDecidesAboutAPart(t *testing.T, f *fixture) {
 				t.Fatalf("The part %s that was %s is %s, says %q and the lead heard %q.", part, state, now, detail, notices.told)
 			}
 		}
+		// After Define only the map can still lack a result, because a resumed import repeats it.
 		set(part, "failed", "import", "idle")
-		if err := f.decide(project, part, goOn); code(err) != connect.CodeFailedPrecondition {
-			t.Fatalf("A decision after Define got %v.", err)
+		err := f.decide(project, part, goOn)
+		if _, _, waived := read(part); waived != (part == mapped) || (err == nil) != waived || err != nil && code(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("After Define the decision about %s got %v, and waived is %t.", part, err, waived)
 		}
 	}
 	// A map that waits says why, and once.

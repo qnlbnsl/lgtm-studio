@@ -263,7 +263,13 @@ func (b *Board) DiscoveryDecided(ctx context.Context, tx *store.Tx, projectID, p
 	if part == "architecture" {
 		name = "the architecture map"
 	}
-	return b.tellDiscovery(ctx, tx, p, "The owner goes on without "+name+". Record it as a gap.")
+	text := "The owner goes on without " + name + ". Record it as a gap."
+	if stage, ok, err := readStage(ctx, tx, projectID); err != nil {
+		return err
+	} else if ok && stage.PhaseID != "define" {
+		return b.tellProjectLead(ctx, tx, p, text)
+	}
+	return b.tellDiscovery(ctx, tx, p, text)
 }
 
 // tellDiscovery adds what the lead can do now to a sentence about the discovery.

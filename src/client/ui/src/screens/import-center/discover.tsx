@@ -116,7 +116,8 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const without = parts.filter(p => !hasResult(p) && !held.includes(p) && (p.waived || UNCERTAIN.has(p.state)));
   const uncertain = map.uncertain.length + without.length;
   // Studio repeats the map also after Define. The explorers belong to Define.
-  const retries = (part: Part) => UNCERTAIN.has(part.state) && (!settled || part.part === 'architecture' && project.importStatus === ImportStatus.IN_PROGRESS);
+  const decides = (part: Part) => !settled || part.part === 'architecture' && project.importStatus === ImportStatus.IN_PROGRESS;
+  const retries = (part: Part) => UNCERTAIN.has(part.state) && decides(part);
 
   return <section class="dc" aria-label={t('import_center.discover.title')} data-running={running ? 'true' : 'false'}>
     <header class="dc-head">
@@ -137,7 +138,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     <aside class="dc-panel">
       {held.length > 0 && <section class="dc-sec" aria-label={t('import_center.discover.open')}>
         <h3>{t('import_center.discover.open')}<span class="dc-end num">{held.length}</span></h3>
-        {held.map(part => <OpenPart key={part.part} project={project} part={part} retry={retries(part)} goOn={!settled} />)}
+        {held.map(part => <OpenPart key={part.part} project={project} part={part} retry={retries(part)} goOn={decides(part)} />)}
       </section>}
       <section class="dc-sec">
         <details>
