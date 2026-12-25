@@ -147,7 +147,7 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if gap := screenGap(uncaptured); gap != "" {
+	if gap := screenGap(uncaptured, extras); gap != "" {
 		return gap, nil
 	}
 	file, digest, err := registeredUIDrawing(ctx, q, project)

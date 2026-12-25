@@ -20,16 +20,18 @@ const maxNamedScreens = 64
 // An agreedScreen is a screen of a team's inventory that no captured route shows.
 type agreedScreen struct {
 	id string
-	// cells are the interface cells on Now that the inventory gives the screen to.
+	// paths are the interface paths that the inventories name for the screen. An inventory without
+	// paths leaves the screen to every selected path.
+	paths []string
+	// cells are those paths that are interface cells on Now.
 	cells []string
 	// declared tells that a route names the screen but has no capture yet.
 	declared bool
 }
 
-// missingScreens compares the screens that the teams' inventories agreed for the interface cells on
-// Now with the captured routes. A registered mockup alone is no import of its screen.
-func missingScreens(ctx context.Context, q querier, project string, extras *web.ImportExtras) ([]agreedScreen, error) {
-	const kind = web.ImportPart_IMPORT_PART_INTERFACE
+// agreedScreens returns the screens of the latest inventory of every sprint with their paths. It is
+// empty for a completed import.
+func agreedScreens(ctx context.Context, q querier, project string, extras *web.ImportExtras) ([]agreedScreen, error) {
 	now := map[string]bool{}
 	var every []string
 	for _, cell := range nowInterface(extras) {
@@ -52,28 +54,74 @@ func missingScreens(ctx context.Context, q querier, project string, extras *web.
 	position := map[string]int{}
 	for _, text := range inventories {
 		// An inventory without usable paths leaves its screens to every selected cell.
-		paths, _ := inventoryScreenPaths(text)
+		named, _ := inventoryScreenPaths(text)
 		for _, id := range inventoryScreens(text) {
-			cells := every
-			if len(paths[id]) > 0 {
-				cells = slices.DeleteFunc(slices.Clone(paths[id]), func(cell string) bool { return !now[cell] })
-			}
-			if len(cells) == 0 {
-				continue
-			}
 			at, found := position[id]
 			if !found {
 				at = len(agreed)
 				position[id] = at
 				agreed = append(agreed, agreedScreen{id: id})
 			}
-			agreed[at].cells = slices.Compact(slices.Sorted(slices.Values(slices.Concat(agreed[at].cells, cells))))
+			paths := named[id]
+			if len(paths) == 0 {
+				paths = every
+			}
+			agreed[at].paths = append(agreed[at].paths, paths...)
 		}
 	}
+	for i := range agreed {
+		paths := slices.Compact(slices.Sorted(slices.Values(agreed[i].paths)))
+		agreed[i].paths = paths
+		agreed[i].cells = slices.DeleteFunc(slices.Clone(paths), func(cell string) bool { return !now[cell] })
+	}
+	return agreed, nil
+}
+
+// AgreedPathConflict explains which screens of a route the inventories give to another path than the
+// interface cell of the route. It is empty when they agree. An identifier that no inventory holds is
+// no conflict, because a route can be declared before its inventory.
+func AgreedPathConflict(ctx context.Context, q querier, project string, extras *web.ImportExtras, cell string, ids []string) (string, error) {
+	if len(ids) == 0 {
+		return "", nil
+	}
+	agreed, err := agreedScreens(ctx, q, project, extras)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range agreed {
+		if slices.Contains(ids, s.id) && !slices.Contains(s.paths, cell) {
+			return fmt.Sprintf("In the agreed inventory, screen %s belongs to %s, not to %s. Name it on the route of that path. Nothing was saved.", s.id, pathList(s.paths), cell), nil
+		}
+	}
+	return "", nil
+}
+
+// pathList names the first two paths and counts the others.
+func pathList(paths []string) string {
+	text := strings.Join(paths[:min(len(paths), 2)], " or ")
+	if more := len(paths) - 2; more > 0 {
+		text += fmt.Sprintf(" or %d more", more)
+	}
+	return text
+}
+
+// missingScreens compares the screens that the teams' inventories agreed for the interface cells on
+// Now with the captured routes. A registered mockup alone is no import of its screen, and a route of
+// another application is not either.
+func missingScreens(ctx context.Context, q querier, project string, extras *web.ImportExtras) ([]agreedScreen, error) {
+	agreed, err := agreedScreens(ctx, q, project, extras)
+	if err != nil {
+		return nil, err
+	}
+	agreed = slices.DeleteFunc(agreed, func(s agreedScreen) bool { return len(s.cells) == 0 })
 	if len(agreed) == 0 {
 		return nil, nil
 	}
-	rows, err = q.Query(ctx, `SELECT i.cell,i.source_path,i.screen_ids,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL
+	position := map[string]int{}
+	for i, s := range agreed {
+		position[s.id] = i
+	}
+	rows, err := q.Query(ctx, `SELECT i.cell,i.source_path,i.screen_ids,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL
  FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id AND i.route<>'' AND i.screen_ids<>''`, project)
 	if err != nil {
@@ -87,28 +135,36 @@ func missingScreens(ctx context.Context, q querier, project string, extras *web.
 		if err := rows.Scan(&cell, &source, &screens, &drawn); err != nil {
 			return nil, err
 		}
-		if !now[cell] || source != "" && progressComponent(extras, kind, path.Dir(source)) != cell {
+		if source != "" && progressComponent(extras, web.ImportPart_IMPORT_PART_INTERFACE, path.Dir(source)) != cell {
 			continue
 		}
 		for id := range strings.SplitSeq(screens, ",") {
-			captured[id] = captured[id] || drawn
-			if at, found := position[id]; found {
-				agreed[at].declared = true
+			at, found := position[id]
+			if !found || !slices.Contains(agreed[at].cells, cell) {
+				continue
 			}
+			captured[id] = captured[id] || drawn
+			agreed[at].declared = true
 		}
 	}
 	return slices.DeleteFunc(agreed, func(s agreedScreen) bool { return captured[s.id] }), rows.Err()
 }
 
 // screenGap names the missing screens for a refusal or a finding.
-func screenGap(missing []agreedScreen) string {
+func screenGap(missing []agreedScreen, extras *web.ImportExtras) string {
 	if len(missing) == 0 {
 		return ""
 	}
 	const shown = 5
+	several := len(nowInterface(extras)) > 1
 	var names []string
 	for _, s := range missing[:min(len(missing), shown)] {
-		names = append(names, s.id)
+		name := s.id
+		// The path matters only where several applications are selected.
+		if several {
+			name += " (" + pathList(s.cells) + ")"
+		}
+		names = append(names, name)
 	}
 	list := strings.Join(names, ", ")
 	if more := len(missing) - shown; more > 0 {
@@ -143,7 +199,7 @@ func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, ch
 		return "", err
 	}
 	missing, err := missingScreens(ctx, q, project, extras)
-	return screenGap(missing), err
+	return screenGap(missing, extras), err
 }
 
 func drawsInterface(checks []*acceptance.Check) bool {

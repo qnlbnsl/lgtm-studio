@@ -4067,6 +4067,8 @@ A long one is read in pages of one version, and the review text names its totals
 Each route names the agreed screens that it shows.
 The delivery and the end of the import compare the agreed screens with the captured routes.
 An agreed screen without a captured route stays open, and Studio names it.
+Only a route of an application that the agreed inventory names for the screen counts.
+Studio refuses a route that names a screen of another application, and it names the expected path.
 
 Every capture belongs to the commit whose source it shows.
 When a repository changes outside Studio, the next start of the import drops the captures of the affected parts.

@@ -55,6 +55,12 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 			return err
 		}
 		var ids []string
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
 		add := func(i int) {
 			t.Helper()
 			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids)
@@ -118,6 +124,55 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || gap != "" {
 			t.Fatal("refused all agreed screens", gap, err)
+		}
+		if left := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); left.MissingScreenCount != 0 {
+			t.Fatal(left)
+		}
+
+		// A second application is selected too, and each application has its own screens.
+		exec(`UPDATE projects SET import_extras='{"cells":[
+ {"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
+ {"component":"admin","part":"IMPORT_PART_INTERFACE","timing":1}]}' WHERE id='p1'`)
+		agree := func(number int, admin string) {
+			t.Helper()
+			exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,$2,'inventory',$3,false)", sprint.SprintId, number,
+				"Screens: "+strings.Join(ids, ",")+",console\nScreen path: "+strings.Join(ids, ",")+" = web\nScreen path: "+admin+" = admin")
+		}
+		addAdmin := func(route, screens string) {
+			t.Helper()
+			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids)
+ VALUES('r1','admin',$1,'admin/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$4)`, "admin"+route, digest, route, screens)
+		}
+		agree(2, "console")
+		addAdmin("/console", "console")
+		if left := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); left.MissingScreenCount != 0 {
+			t.Fatal(left)
+		}
+		wrong := func(what string) {
+			t.Helper()
+			// A completed import compares nothing any more.
+			exec("UPDATE projects SET import_status=1 WHERE id='p1'")
+			if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "page-7 (web).") {
+				t.Fatal("the delivery accepts", what, gap, err)
+			}
+			if gap, err := lastInterfaceGap(ctx, tx, "p1", sprint.SprintId, checks); err != nil || !strings.Contains(gap, "page-7 (web).") {
+				t.Fatal("the last review accepts", what, gap, err)
+			}
+			if left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); left.MissingScreenCount != 1 || left.MissingScreens[0] != "page-7" || len(left.Cells) != 1 || left.Cells[0].Component != "web" {
+				t.Fatal("the remainder does not name the screen of", what, left)
+			}
+		}
+		exec("DELETE FROM ui_items WHERE item_key='page-7'")
+		exec("UPDATE ui_items SET screen_ids='console,page-7' WHERE route='/console'")
+		wrong("65 web routes and a claim on another route")
+		exec("UPDATE ui_items SET screen_ids='console' WHERE route='/console'")
+		addAdmin("/page-7", "page-7")
+		wrong("66 routes with one in the wrong application")
+		// A screen that both applications share needs a route in one of them.
+		agree(3, "console,page-7")
+		exec("UPDATE projects SET import_status=1 WHERE id='p1'")
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || gap != "" {
+			t.Fatal("refused a shared screen", gap, err)
 		}
 		if left := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); left.MissingScreenCount != 0 {
 			t.Fatal(left)

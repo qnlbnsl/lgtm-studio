@@ -17,6 +17,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -315,6 +316,15 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 			}
 		}
 		return reply, nil
+	}
+	for _, screen := range req.Screens {
+		conflict, err := board.AgreedPathConflict(ctx, tx, c.projectID, extras, req.Cell, screen.ScreenIds)
+		if err != nil {
+			return nil, err
+		}
+		if conflict != "" {
+			return previewUnavailable(conflict), nil
+		}
 	}
 	var commit string
 	if err := tx.QueryRow(ctx, "SELECT "+importscope.SourceCommit+" FROM projects p WHERE p.id=$1", c.projectID).Scan(&commit); err != nil {
