@@ -8,6 +8,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -551,17 +552,17 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 func TestImportCapacityBeforeApproval(t *testing.T) {
 	t.Parallel()
 	items := map[int]statementRow{}
-	for i := range 65 {
+	for i := range importlimits.Screens + 1 {
 		items[i] = statementRow{Text: fmt.Sprintf("- [screen:screen%d] Verify.", i)}
 	}
 	if checkImportCapacity(items, inventoryBudget{}) == nil {
-		t.Fatal("accepted 65 distinct screens")
+		t.Fatal("accepted more distinct screens than a record holds")
 	}
-	items[64] = items[0]
+	items[importlimits.Screens] = items[0]
 	if err := checkImportCapacity(items, inventoryBudget{}); err != nil {
 		t.Fatal("counted shared screen twice", err)
 	}
-	items[0] = statementRow{Text: "- [screens:65] Combined."}
+	items[0] = statementRow{Text: fmt.Sprintf("- [screens:%d] Combined.", importlimits.Screens+1)}
 	if checkImportCapacity(items, inventoryBudget{}) == nil {
 		t.Fatal("accepted impossible combined count")
 	}

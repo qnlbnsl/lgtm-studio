@@ -17,12 +17,12 @@ type inventoryBudget struct {
 	retained []string
 }
 
-func projectInventoryBudget(ctx context.Context, q querier, project string) (inventoryBudget, error) {
+func projectInventoryBudget(ctx context.Context, q querier, project string, items map[int]statementRow) (inventoryBudget, error) {
 	selected, err := selectedInterfacePaths(ctx, q, project)
 	budget := inventoryBudget{selected: selected}
 	// Read the record only if its actual identifier lengths can change
-	// the answer. The common case fits even at maximum width.
-	if err != nil || budget.screenBytes(nil, 64) <= maxInventoryBytes {
+	// the answer. A small import fits even at maximum width.
+	if err != nil || checkImportCapacity(items, budget) == nil {
 		return budget, err
 	}
 	raw, err := importMockupRecord(ctx, q, project)

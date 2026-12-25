@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -45,9 +44,9 @@ func validCommit(commit string) bool {
 	return err == nil
 }
 
+// mockPaths checks a whole record and returns the paths that it names.
 func mockPaths(req *linkv1.RecordMocksRequest) ([]string, error) {
-	if req == nil || !validCommit(req.GetCommit()) || proto.Size(req) > 60<<10 ||
-		len(req.Screens) > 64 || len(req.Components) > 128 || len(req.Fields) > 256 || len(req.Note) > 4096 {
+	if req == nil || !validCommit(req.GetCommit()) || len(req.Note) > 4096 {
 		return nil, errInvalid
 	}
 	var paths []string
@@ -110,7 +109,7 @@ func mockPaths(req *linkv1.RecordMocksRequest) ([]string, error) {
 		}
 		paths = append(paths, name)
 	}
-	return paths, nil
+	return paths, checkRecordSize(req, paths)
 }
 
 // validReply checks a reply's own values. The comment and the revision are checked in the write.
@@ -210,7 +209,7 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
 	case errUnknownComment:
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
-	case errInvalid, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
+	case errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
 		return nil, publicError(err)
 	}
@@ -283,30 +282,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		if caller.kind == "repository" && !caller.mainCheckout {
 			return toolRefusal(errDesignCheckout)
 		}
-		paths, err := mockPaths(tool.RecordMocks)
-		if err != nil {
-			return toolRefusal(err)
-		}
-		if problem, err := importLinks(ctx, tx, caller.projectID, tool.RecordMocks); err != nil {
-			return nil, err
-		} else if problem != "" {
-			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
-				Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: problem},
-			}}, nil
-		}
-		preview, err := previewCheckout(ctx, tx, caller.projectID, caller.place)
-		if err != nil {
-			return nil, err
-		}
-		objects, err := s.resolveObjects(ctx, preview, tool.RecordMocks.Commit, paths)
-		if err != nil {
-			return toolRefusal(err)
-		}
-		result, err := saveMocks(ctx, tx, caller, tool.RecordMocks, objects)
-		if err != nil {
-			return nil, err
-		}
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: result}}, nil
+		return s.recordMocks(ctx, tx, caller, tool.RecordMocks)
 	case *linkv1.CallToolRequest_RecordDesign:
 		origin := caller
 		if caller.kind != "repository" {

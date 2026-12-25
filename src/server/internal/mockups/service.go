@@ -106,7 +106,7 @@ func publicError(err error) error {
 		return nil
 	case errors.As(err, &ce):
 		return ce
-	case errors.Is(err, errInvalid), errors.Is(err, store.ErrInvalidRequestKey):
+	case errors.Is(err, errInvalid), errors.Is(err, errRecordSize), errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNotFound), errors.Is(err, pgx.ErrNoRows):
 		return connect.NewError(connect.CodeNotFound, store.NewDomainError("The project, repository or mockup was not found."))

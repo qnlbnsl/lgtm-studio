@@ -9,6 +9,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -66,7 +67,7 @@ func checkInventory(goal, text string) error {
 			return invalid("Use each inventory screen identifier only once.")
 		}
 		seen[id] = true
-		if len(seen) > 64 {
+		if len(seen) > importlimits.Screens {
 			return invalid(capacityProblem)
 		}
 	}
@@ -84,7 +85,7 @@ func checkInventory(goal, text string) error {
 			if len(components) == 0 {
 				return invalid("List the standalone component identifiers on a Components: line, separated by commas.")
 			}
-			if len(components) > 128 {
+			if len(components) > importlimits.Components {
 				return invalid(capacityProblem)
 			}
 			continue

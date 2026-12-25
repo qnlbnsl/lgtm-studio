@@ -171,7 +171,7 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 			}
 			draft[n] = statementRow{Text: spec.Text, Exclusion: spec.Exclusion}
 		}
-		budget, err := projectInventoryBudget(ctx, tx, p.ID)
+		budget, err := projectInventoryBudget(ctx, tx, p.ID, draft)
 		if err != nil {
 			return nil, err
 		}
