@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -616,7 +617,7 @@ func TestImportQuotaRefusal(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Replay the same governed start at each boundary, with a second account available.
-			for _, scenario := range []string{"lead stopped", "lead ended", "lead archived session", "worker ending", "worker ended", "worker Define", "worker archived", "ordinary retry"} {
+			for _, scenario := range []string{"lead stopped", "lead ended", "lead archived session", "worker ending", "worker ended", "worker Define", "worker archived", "machine reconnects", "ordinary retry"} {
 				t.Run(scenario, func(t *testing.T) {
 					rollback := store.NewDomainError("Roll back the test case.")
 					err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -629,7 +630,7 @@ func TestImportQuotaRefusal(t *testing.T) {
 								t.Fatal(err)
 							}
 						}
-						if scenario != "ordinary retry" {
+						if scenario != "ordinary retry" && scenario != "machine reconnects" {
 							exec("UPDATE projects SET kind='import', import_request_id='test' WHERE id=$1", project)
 						}
 						if strings.HasPrefix(scenario, "lead") {
@@ -663,6 +664,16 @@ func TestImportQuotaRefusal(t *testing.T) {
 								t.Fatal(err)
 							}
 						}
+						if scenario == "machine reconnects" {
+							// A stored report arrives before the inventory that opens the machine's starts.
+							commands := svc.commands
+							binding, ok := commands.(accountStartBinding)
+							if !ok {
+								t.Fatal("The commands of the fixture bind no account.")
+							}
+							svc.commands = closedStarts{commands, binding}
+							defer func() { svc.commands = commands }()
+						}
 						report := &linkv1.AgentStartFailed{AgentId: worker.ID, StartId: worker.StartID, RunId: recordsID(t), Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED}
 						if err := svc.ApplyAgentStartFailed(ctx, tx, machine, report); err != nil {
 							t.Fatalf("Report was refused: %v", err)
@@ -688,4 +699,14 @@ func TestImportQuotaRefusal(t *testing.T) {
 			}
 		})
 	}
+}
+
+// closedStarts is a machine whose inventory has not arrived after a new connection.
+type closedStarts struct {
+	CommandLink
+	accountStartBinding
+}
+
+func (closedStarts) EnqueueCommand(context.Context, *store.Tx, string, *linkv1.Command, time.Duration) (string, error) {
+	return "", link.ErrAgentStartsNotReady
 }

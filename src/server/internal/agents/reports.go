@@ -330,7 +330,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
-		if automaticResumeRefused(err) {
+		if automaticResumeRefused(err) || errors.Is(err, errResumeNotReady) {
 			// The replacement could not start. End its reservation without
 			// rolling back the machine's report or the original slot release.
 			_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
