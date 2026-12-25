@@ -159,7 +159,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		}
 		for _, declared := range []bool{false, true} {
 			if declared {
-				if err := saveUIItems(ctx, tx, "repo", "import", "web", "team", []*link.UiItem{{Key: "k", SourcePath: "web/x", Route: "/", State: "Ready"}}); err != nil {
+				if err := saveUIItems(ctx, tx, "repo", "import", "web", "team", "commit", []*link.UiItem{{Key: "k", SourcePath: "web/x", Route: "/", State: "Ready"}}, nil); err != nil {
 					return err
 				}
 			}

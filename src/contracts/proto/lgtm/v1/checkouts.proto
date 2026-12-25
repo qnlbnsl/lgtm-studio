@@ -959,6 +959,9 @@ message RepositoryInventory {
   bool targeted_import = 26;
   // Sent to the server for a full restore, never sent on a chat check.
   bytes asset_index = 27;
+  // The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+  // then empty. Zero when the reply alone carries it.
+  uint64 asset_index_size = 280;
   // Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
   uint32 tests = 28;
   uint32 screen_files = 29;

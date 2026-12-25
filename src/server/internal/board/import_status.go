@@ -90,7 +90,7 @@ func FinishImport(ctx context.Context, tx *store.Tx, machine string, call *link.
 		return "", 0, err
 	}
 	if end.status == web.ImportStatus_IMPORT_STATUS_PARTIAL && !end.requested {
-		return "", 0, invalid("Only the owner can end an unfinished import. Wait for End import in the Import center.")
+		return "", 0, invalid("Only the owner can end an unfinished import. The open parts, such as an interface whose previews the owner refused, wait for the owner in the Import center. End the turn.")
 	}
 	if err := end.archive(ctx, tx, id, call.AgentId, report); err != nil {
 		return "", 0, err
@@ -258,17 +258,25 @@ var ErrOtherImport = store.NewDomainError("Another import of this repository is 
 
 var ErrImportArchived = store.NewDomainError("The Import lead is archived.")
 
-// Preserve the outstanding assignments of a partial import. On refresh,
-// invalidate only the verified assignments whose recorded paths changed.
+// Preserve the outstanding assignments of a partial import. On refresh, reopen
+// only the verified assignments whose recorded paths changed, and drop their evidence.
 func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.ImportRemainder, extras *web.ImportExtras) error {
 	if left.GetArchitecture() {
 		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='pending',job_id='',detail='' WHERE project_id=$1 AND part='architecture' AND state NOT IN ('pending','working')`, id); err != nil {
 			return err
 		}
 	}
+	refused, err := previewsRefused(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	pending := slices.DeleteFunc(slices.Clone(left.GetCells()), func(c *web.ImportExtraChoice) bool {
+		return refused && c.Part == web.ImportPart_IMPORT_PART_INTERFACE
+	})
 	// Even a map-only refresh can change the repository guide. Its setup
 	// must be verified and delivered from the same revision as the map.
-	if len(left.GetCells()) == 0 && left.GetRevision() == "" {
+	// Refused interface cells wait for the owner alone, so the accepted stages stay as they are.
+	if len(pending) == 0 && left.GetRevision() == "" {
 		return nil
 	}
 	if left.Revision != "" {
@@ -284,15 +292,8 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 		}
 		left.Delivery = true
 	}
-	tag, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='import',phase_entered_at=transaction_timestamp()
- WHERE project_id=$1 AND phase_id IN ('delivery','handover') AND end_result_agreed`, id)
-	if err != nil {
+	if err = returnToImport(ctx, tx, id); err != nil {
 		return err
-	}
-	if tag.RowsAffected() > 0 {
-		if err = recordStage(tx, id); err != nil {
-			return err
-		}
 	}
 	if slices.ContainsFunc(left.Cells, func(cell *web.ImportExtraChoice) bool { return cell.Part == web.ImportPart_IMPORT_PART_TESTS }) {
 		// A run for the old source cannot satisfy this session. Keep historical
@@ -306,6 +307,7 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	if left.Revision == "" || len(left.Cells) == 0 {
 		return nil
 	}
+	changed := changedCells(left)
 	progress := new(web.GetImportProgressResponse)
 	if err = importProgressFor(ctx, tx, id, extras, progress); err != nil {
 		return err
@@ -314,16 +316,26 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	if err != nil || !found {
 		return err
 	}
+	reopened, err := releaseInterface(ctx, tx, id, changed)
+	if err != nil {
+		return err
+	}
+	if refused {
+		// No capture can follow a refusal. The old evidence is gone all the same.
+		reopened = nil
+	}
 	for _, part := range progress.Parts {
-		if part.SprintId == "" || !slices.ContainsFunc(left.Cells, func(c *web.ImportExtraChoice) bool { return matchesCell(part, c) }) {
-			continue
+		if part.SprintId != "" && slices.ContainsFunc(changed, func(c *web.ImportExtraChoice) bool { return matchesCell(part, c) }) {
+			reopened = append(reopened, part.SprintId)
 		}
-		tag, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$3,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1 AND project_id=$2 AND phase_id='done'`, part.SprintId, id, int32(web.SprintLane_SPRINT_LANE_IN_PROGRESS))
+	}
+	for _, sprint := range reopened {
+		tag, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$3,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1 AND project_id=$2 AND phase_id='done'`, sprint, id, int32(web.SprintLane_SPRINT_LANE_IN_PROGRESS))
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() > 0 {
-			if err = recordSprint(tx, p, part.SprintId); err != nil {
+			if err = recordSprint(tx, p, sprint); err != nil {
 				return err
 			}
 		}

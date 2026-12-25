@@ -30,6 +30,8 @@ var errUIMaster = store.NewDomainError("The component master and a fresh instanc
 var errUISave = store.NewDomainError("Studio cannot save the shared drawing at the current permission level. Pause the edit until the owner allows edits without a prompt.")
 var errUIScope = store.NewDomainError("The interface item, assignment or drawing is unavailable. The item must belong to the selected import and its components must be drawn first.")
 
+var errUIReleased = store.NewDomainError("The source of this item changed since its evidence was recorded. Declare it again with record_ui_inventory, then capture it.")
+
 type uiCapture struct {
 	Preview   string               `json:"preview"`
 	State     json.RawMessage      `json:"state"`
@@ -85,11 +87,13 @@ func selectedUI(extras *web.ImportExtras, cell, source string) bool {
 func uiItem(ctx context.Context, tx *store.Tx, repo, project, key string, extras *web.ImportExtras) (*pb.UiItem, string, string, bool, error) {
 	item := &pb.UiItem{Key: key}
 	var cell, path, snap string
-	var checked bool
+	var checked, released bool
 	err := tx.QueryRow(ctx, `SELECT cell,source_path,component_name,route,state,node_id,design_path,snapshot,
- checked AND placement_ok AND interaction_ok AND visual_ok FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project).Scan(&cell, &item.SourcePath, &item.Name, &item.Route, &item.State, &item.NodeId, &path, &snap, &checked)
+ checked AND placement_ok AND interaction_ok AND visual_ok,source_commit='' FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project).Scan(&cell, &item.SourcePath, &item.Name, &item.Route, &item.State, &item.NodeId, &path, &snap, &checked, &released)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !selectedUI(extras, cell, item.SourcePath) {
 		err = errUIScope
+	} else if err == nil && released {
+		err = errUIReleased
 	}
 	return item, path, snap, checked, err
 }
@@ -587,7 +591,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIMaster, errUIScope, errPencilChanged, errInvalid, errUISave, errMachineReply, previews.ErrImportStarting:
+	case errUIMaster, errUIScope, errUIReleased, errPencilChanged, errInvalid, errUISave, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

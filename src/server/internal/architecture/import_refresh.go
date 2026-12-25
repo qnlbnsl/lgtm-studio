@@ -153,6 +153,9 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 		}
 	}
 	nextStatus := webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH
+	// A cell that only misses its first evidence keeps what it has, unless a change touches it.
+	missing := session.Remaining.Cells
+	session.Remaining.UnaffectedCells = nil
 	if !probe.ImportCompared || probe.ImportCommitsTruncated {
 		// History was rewritten or the complete set of paths is unknown.
 		// Recheck the saved selection without inventing any changed paths.
@@ -163,7 +166,8 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 				session.Remaining.Cells = append(session.Remaining.Cells, cell)
 			}
 		}
-	} else if !outsideChanges(probe.ImportCommits, covered, extras, session.Remaining) {
+	} else if touched, changed := outsideChanges(probe.ImportCommits, covered, extras, session.Remaining); !changed {
+		session.Remaining.UnaffectedCells = missing
 		// A pending automatic delivery is pinned to an exact base. Even
 		// an unrelated change can invalidate it. Keep the Partial status
 		// and update the next start without reopening unaffected cells.
@@ -179,6 +183,12 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 			return err
 		}
 		nextStatus = webv1.ImportStatus_IMPORT_STATUS_PARTIAL
+	} else {
+		for _, cell := range missing {
+			if !slices.ContainsFunc(touched, func(c *webv1.ImportExtraChoice) bool { return c.Component == cell.Component && c.Part == cell.Part }) {
+				session.Remaining.UnaffectedCells = append(session.Remaining.UnaffectedCells, cell)
+			}
+		}
 	}
 	session.Remaining.Revision = probe.Revision
 	data, err = proto.Marshal(session)
@@ -221,9 +231,10 @@ func (s *Service) importTips(ctx context.Context, tx querier, repo string, reque
 	return rows.Err()
 }
 
-func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder) bool {
+// outsideChanges adds the changed cells and paths to the remainder. It returns every selected cell
+// that a commit touched, and whether anything that the import covers changed.
+func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder) (touched []*webv1.ImportExtraChoice, changed bool) {
 	seen := map[string]bool{}
-	changed := false
 	for _, commit := range commits {
 		for _, file := range commit.Paths {
 			if seen[file] {
@@ -245,6 +256,7 @@ func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]b
 					continue
 				}
 				hit = true
+				touched = append(touched, cell)
 				if !slices.ContainsFunc(left.Cells, func(c *webv1.ImportExtraChoice) bool { return c.Component == cell.Component && c.Part == cell.Part }) {
 					left.Cells = append(left.Cells, cell)
 				}
@@ -257,5 +269,5 @@ func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]b
 			}
 		}
 	}
-	return changed
+	return touched, changed
 }

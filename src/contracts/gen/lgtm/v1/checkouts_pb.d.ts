@@ -2529,6 +2529,14 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   assetIndex: Uint8Array;
 
   /**
+   * The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+   * then empty. Zero when the reply alone carries it.
+   *
+   * @generated from field: uint64 asset_index_size = 280;
+   */
+  assetIndexSize: bigint;
+
+  /**
    * Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
    *
    * @generated from field: uint32 tests = 28;

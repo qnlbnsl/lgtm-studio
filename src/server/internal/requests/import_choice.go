@@ -23,11 +23,14 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 		return err
 	}
 	var assigned, parts, extras string
+	// The owner can select the interface again after refusing previews. Only the permission for that
+	// selection is asked after Define.
 	err := tx.QueryRow(ctx, `SELECT p.id,p.import_extras,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND p.lead_agent_id=$2 AND p.import_start_commit IS NOT NULL
- AND NOT p.deleted AND NOT p.archived AND p.import_status=1 AND NOT p.import_end_requested AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &extras, &parts)
+ AND NOT p.deleted AND NOT p.archived AND p.import_status=1 AND NOT p.import_end_requested AND (ps.phase_id='define' OR $3='environment' AND ps.phase_id='import'
+ AND EXISTS(SELECT 1 FROM import_options o WHERE o.project_id=p.id AND o.setup_policy='')) FOR UPDATE`, project, agent, req.ImportChoice).Scan(&assigned, &extras, &parts)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return askInvalid("Only the direct import lead can ask a scope question during Define.")
+		return askInvalid("Only the direct import lead can ask a scope question, during Define of an import in progress.")
 	}
 	if err != nil {
 		return err

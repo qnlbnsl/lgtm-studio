@@ -75,6 +75,7 @@ CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pen
 CREATE TABLE studio_history(repository_id text,commit_id text,delivery_base text,PRIMARY KEY(repository_id,commit_id));
 CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
 ALTER TABLE projects ADD COLUMN import_start_commit text;
+ALTER TABLE projects ADD COLUMN import_checked_commit text;
 ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
 ALTER TABLE projects ADD COLUMN import_session_number bigint DEFAULT 1;

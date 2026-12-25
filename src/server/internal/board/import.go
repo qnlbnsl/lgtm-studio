@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -182,7 +183,7 @@ func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p pr
 	if err != nil {
 		return "", err
 	}
-	budget, err := projectInventoryBudget(ctx, tx, p.ID)
+	budget, err := projectInventoryBudget(ctx, tx, p.ID, items)
 	if err != nil {
 		return "", err
 	}
@@ -500,7 +501,8 @@ func (b *Board) ImportPublished(ctx context.Context, tx *store.Tx, id, commit st
 	return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "Pull request opened for " + commit}, "Studio opened the import pull request. Merge approval remains separate.")
 }
 
-const capacityProblem = "A combined mockup record holds at most 64 screens, 128 components, 256 fields, 16 states per screen and 60 KiB total. Splitting assignments cannot raise these limits. Agree a smaller scope or explicitly defer overflow before starting work."
+var capacityProblem = fmt.Sprintf("A combined mockup record holds at most %d screens, %d components, %d fields and 16 states per screen. Splitting assignments cannot raise these limits. Agree a smaller scope or explicitly defer overflow before starting work.",
+	importlimits.Screens, importlimits.Components, importlimits.Fields)
 
 // Each count describes the final combined record. Named screens from
 // different assignments all have to survive the last registration.
@@ -523,7 +525,7 @@ func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) err
 				required[value] = true
 			case "screens":
 				n, err := strconv.Atoi(value)
-				if err != nil || n < 1 || n > 64 {
+				if err != nil || n < 1 || n > importlimits.Screens {
 					return invalid(capacityProblem)
 				}
 				count = max(count, n)
@@ -534,10 +536,10 @@ func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) err
 			}
 		}
 		if budget.screenBytes(required, max(count, len(required))) > maxInventoryBytes {
-			return invalid("The screen list and selected interface paths exceed the 8,192-byte inventory budget for this assignment. A smaller selection fits.")
+			return invalid("The screen list and selected interface paths exceed the 8,192-byte inventory budget for this assignment. Divide the screens over several assignments.")
 		}
 	}
-	if len(names) > 64 {
+	if len(names) > importlimits.Screens {
 		return invalid(capacityProblem)
 	}
 	return nil

@@ -34,6 +34,7 @@
   color: var(--color-text);
   line-height: 1.6;
 }
+.ic-preview-decision .ic-stopped-actions { margin-top: var(--space-2); }
 .ic-preview-failures > svg { color: var(--color-warn); }
 
 /* The steps share one row with the project links on both laptop sizes. */

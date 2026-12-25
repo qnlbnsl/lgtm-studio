@@ -5261,8 +5261,8 @@ export declare type RemovePlanGoalResult = Message<"lgtm.link.v1.RemovePlanGoalR
 export declare const RemovePlanGoalResultSchema: GenMessage<RemovePlanGoalResult>;
 
 /**
- * RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
- * at most 60 KiB. Stage 2, part 9.
+ * RecordMocksRequest records the mockups of the project's design at a commit. One request is at most
+ * 60 KiB. A larger record is saved in parts. Stage 2, part 9.
  *
  * @generated from message lgtm.link.v1.RecordMocksRequest
  */
@@ -5275,21 +5275,21 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
   commit: string;
 
   /**
-   * The screens, at most 64.
+   * The screens, at most 64 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockScreenRecord screens = 2;
    */
   screens: MockScreenRecord[];
 
   /**
-   * The components, at most 128.
+   * The components, at most 128 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockComponentRecord components = 3;
    */
   components: MockComponentRecord[];
 
   /**
-   * The fields of the records that the screens show, at most 256.
+   * The fields of the records that the screens show, at most 256 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockFieldRecord fields = 4;
    */
@@ -5309,6 +5309,15 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
    * @generated from field: string design_file = 6;
    */
   designFile: string;
+
+  /**
+   * Add these entries to the saved record. A screen or a component replaces the entry with the same
+   * identifier, a field replaces the one with the same record and name, and every other entry stays.
+   * All paths must exist at this request's commit. Without it the request replaces the whole record.
+   *
+   * @generated from field: bool add_to_record = 280;
+   */
+  addToRecord: boolean;
 };
 
 /**
@@ -6929,6 +6938,13 @@ export declare type RecordUiInventoryRequest = Message<"lgtm.link.v1.RecordUiInv
    * @generated from field: repeated lgtm.link.v1.UiScreen screens = 3;
    */
   screens: UiScreen[];
+
+  /**
+   * Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
+   *
+   * @generated from field: uint32 offset = 280;
+   */
+  offset: number;
 };
 
 /**
@@ -6958,7 +6974,7 @@ export declare type UiComponent = Message<"lgtm.link.v1.UiComponent"> & {
   name: string;
 
   /**
-   * Distinct named states to draw and check.
+   * Distinct named states to draw and check. Empty when the component left the source.
    *
    * @generated from field: repeated string states = 3;
    */
@@ -6985,14 +7001,14 @@ export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
   route: string;
 
   /**
-   * Distinct named states to draw and check.
+   * Distinct named states to draw and check. Empty when the route left the product.
    *
    * @generated from field: repeated string states = 2;
    */
   states: string[];
 
   /**
-   * The router or page file at the original import commit.
+   * The router or page file at the commit that the import covers.
    *
    * @generated from field: string source_path = 3;
    */
@@ -7067,11 +7083,26 @@ export declare const UiItemSchema: GenMessage<UiItem>;
  */
 export declare type RecordUiInventoryResult = Message<"lgtm.link.v1.RecordUiInventoryResult"> & {
   /**
-   * The inventoried component and screen states.
+   * The inventoried component and screen states, at most 128. The states of one component or route
+   * are never divided over two replies.
    *
    * @generated from field: repeated lgtm.link.v1.UiItem items = 1;
    */
   items: UiItem[];
+
+  /**
+   * The offset that reads the next items. Zero after the last one.
+   *
+   * @generated from field: uint32 next_offset = 280;
+   */
+  nextOffset: number;
+
+  /**
+   * The number of items in the whole declaration.
+   *
+   * @generated from field: uint32 total = 281;
+   */
+  total: number;
 };
 
 /**
@@ -7691,6 +7722,13 @@ export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & 
    * @generated from field: string revision = 5;
    */
   revision: string;
+
+  /**
+   * The entries of cells that the changed paths do not touch. They keep their evidence.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
+   */
+  unaffectedCells: ImportExtraChoice[];
 };
 
 /**

@@ -564,6 +564,10 @@ message FinishImportExtrasRequest {
   string project_id = 1;
   // The individual component choices.
   ImportExtras extras = 2;
+  // Replaces the timing of interface cells in the saved choices after the owner refused previews.
+  // The test cells and the suites must be the saved ones. Accepted only while Now remains on an
+  // interface cell and the refusal stands.
+  bool reconsider_previews = 280;
 }
 
 // The committed decision, including the selected suites.

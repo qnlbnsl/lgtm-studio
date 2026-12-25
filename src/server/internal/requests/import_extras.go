@@ -87,10 +87,11 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if _, err := s.registry.Lock(ctx, tx, machine); err != nil {
 		return nil, err
 	}
-	// importForm takes the same project lock before creating a serial question.
+	// importForm takes the same project lock before creating a serial question. The owner can decide
+	// about a refused interface also after the import ended without it.
 	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
- WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_status=1 AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &definition, &testing)
+ WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND (p.import_status=1 OR $3 AND p.import_status IN (3,4)) AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine, msg.ReconsiderPreviews).Scan(&lead, &raw, &definition, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotWaiting
 	}
@@ -105,10 +106,16 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 			return nil, err
 		}
 		e.Suites = saved.Suites
+		if msg.ReconsiderPreviews {
+			return result, s.reconsiderPreviews(ctx, tx, id, machine, lead, saved, e)
+		}
 		if !proto.Equal(e, saved) {
 			return nil, errNotWaiting
 		}
 		return result, nil
+	}
+	if msg.ReconsiderPreviews {
+		return nil, errNotWaiting
 	}
 	var defining bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM project_stages WHERE project_id=$1 AND phase_id='define')`, id).Scan(&defining); err != nil {

@@ -57,7 +57,7 @@ function BasicImport({ s, project, guide }: Pick<StepProps, 's' | 'project'> & {
   </div>;
 }
 
-export function ExtrasStep(props: StepProps & { settled: boolean }) {
+export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: boolean }) {
   const { s, project, next, settled } = props;
   const repoName = s.repos.find(r => r.id === project.repo)?.name ?? '';
   const { components, caps, guide, status, refresh } = useExtras(props);
@@ -71,11 +71,16 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   useEffect(() => {
     if (confirmed && saved && settled) next();
   }, [confirmed, saved, settled, next]);
+  // A later refusal opens the interface choices once more.
+  useEffect(() => { if (!props.reconsider) setConfirmed(false); }, [props.reconsider]);
   const [failed, setFailed] = useState(false);
 
-  const locked = busy || !!saved;
+  // After a refusal of previews the owner can choose the interface again. Every other saved choice stays.
+  const reconsider = !!props.reconsider && !!saved && !confirmed;
+  const locked = busy || !!saved && !reconsider;
+  const fixed = (row: ExtraRow) => locked || reconsider && row.cap !== 'ui';
   const initial = saved?.cells ?? [];
-  const rows = rowsOf(components, caps, initial, saved ? undefined : draft);
+  const rows = rowsOf(components, caps, initial, saved && !reconsider ? undefined : draft);
   const available = rows.filter(r => eligible(r.component[r.cap]));
   const matching = (value: Timing) => available.filter(r => r.timing === value);
   const items = matching(Timing.NOW).map(r => ({ ...r, estimate: estimateOf(r.component[r.cap]) }));
@@ -84,18 +89,20 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const skipped = matching(Timing.SKIP);
   const shown = rows.find(r => r.key === focus) ?? available.find(r => r.cap === 'ui') ?? available[0];
   const choose = (targets: ExtraRow[], value: Timing) => {
-    if (locked) return;
     setDraft(previous => {
       const next = new Map(previous);
-      for (const row of targets) next.set(row.key, value);
+      for (const row of targets) if (!fixed(row)) next.set(row.key, value);
       return next;
     });
   };
   const finish = async () => {
     if (unavailable || locked) return;
     setBusy(true); setFailed(false);
-    const cells = available.map(r => ({ component: r.component.path, part: partOf(r.cap), timing: r.timing }));
-    const stored = await storeChoice(s, project, { cells, suites: [] });
+    // A changed selection keeps exactly the cells of the saved one.
+    const cells = reconsider
+      ? saved!.cells.map(c => ({ ...c, timing: available.find(r => r.component.path === c.component && partOf(r.cap) === c.part)?.timing ?? c.timing }))
+      : available.map(r => ({ component: r.component.path, part: partOf(r.cap), timing: r.timing }));
+    const stored = await storeChoice(s, project, { cells, suites: [] }, reconsider);
     if (!stored) { setBusy(false); setFailed(true); return; }
     setConfirmed(true);
   };
@@ -122,7 +129,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
         {refresh && status !== 'loading' && <button type="button" class="btn" onClick={refresh}>{t('import_center.extras.retry')}</button>}
       </div>}
       {!unavailable && (available.length ? <>
-          <ExtrasGrid components={components} caps={caps} rows={rows} focus={shown?.key} show={setFocus} choose={choose} locked={locked} />
+          <ExtrasGrid components={components} caps={caps} rows={rows} focus={shown?.key} show={setFocus} choose={choose} locked={rows => rows.every(fixed)} />
           <div class="ex-sum">
             <h3>{t('import_center.extras.estimate', { count: items.length })}</h3>
             {total ? <>
@@ -143,7 +150,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
     <aside class="ex-side" aria-label={t('import_center.extras.panel')}>
       {shown && <div class="ex-side-body" key={shown.key}>
         <CellPanel component={shown.component} cap={shown.cap} timing={shown.timing} repo={repoName}
-          locked={locked} choose={value => choose([shown], value)} />
+          locked={fixed(shown)} choose={value => choose([shown], value)} />
       </div>}
       <footer class="ex-foot">
         {!unavailable && <>
@@ -155,13 +162,13 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
           <div class="ex-foot-sum">{chip(Timing.AS_YOU_GO)}{chip(Timing.SKIP)}</div>
         </>}
         {failed && <p class="ex-error" role="alert">{t('import_center.extras.failed')}</p>}
-        {saved && !settled && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
+        {saved && !settled && !reconsider && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
         <div class="ex-actions">
-          {saved && !settled ? <a class="btn primary" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
-            : saved ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
+          {saved && !settled && !reconsider ? <a class="btn primary" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
+            : saved && !reconsider ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
             : <>
               <button type="button" class="btn primary" disabled={locked || unavailable} onClick={finish}>{action}</button>
-              {available.length > 0 && <button type="button" class="btn ghost" disabled={locked || skipped.length === available.length}
+              {available.length > 0 && !reconsider && <button type="button" class="btn ghost" disabled={locked || skipped.length === available.length}
                 onClick={() => choose(available, Timing.SKIP)}>{t('import_center.extras.skip_all')}</button>}
             </>}
         </div>

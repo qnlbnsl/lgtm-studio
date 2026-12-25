@@ -11,6 +11,7 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -58,10 +59,10 @@ func TestStudioImportRoundTrip(t *testing.T) {
 	}
 }
 
-func TestStudioImportMoreThan32Screens(t *testing.T) {
+func TestStudioImportScreenLimit(t *testing.T) {
 	t.Parallel()
 	d := setupDocument{Version: 1, Source: strings.Repeat("b", 40), Summary: "Sample screens"}
-	for i := 0; i < 64; i++ {
+	for i := range importlimits.Screens {
 		d.Screens = append(d.Screens, fmt.Sprintf("mockups/%d.html", i))
 	}
 	if !validSetup(d) {
@@ -69,7 +70,7 @@ func TestStudioImportMoreThan32Screens(t *testing.T) {
 	}
 	d.Screens = append(d.Screens, "overflow.html")
 	if validSetup(d) {
-		t.Fatal("accepted more screens than record_mocks supports")
+		t.Fatal("accepted more screens than a combined record supports")
 	}
 }
 

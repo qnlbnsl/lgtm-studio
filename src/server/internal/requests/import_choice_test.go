@@ -305,7 +305,7 @@ func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text,kind text,import_extras_inventory text);
 CREATE TABLE project_stages(project_id text,phase_id text);
-CREATE TABLE import_options(project_id text,parts text);
+CREATE TABLE import_options(project_id text,parts text,setup_policy text);
 CREATE TABLE import_discovery(project_id text,part text,single_product boolean,state text DEFAULT 'reported',waived boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);

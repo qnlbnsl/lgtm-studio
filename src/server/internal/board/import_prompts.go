@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
@@ -43,10 +44,10 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 	if stage.PhaseID == "define" {
 		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments.\n")
 	}
-	var head, testing, setup, run, failed, parts, baseline string
+	var head, source, raw, testing, setup, run, failed, parts, baseline string
 	var deferred bool
-	err := q.QueryRow(ctx, `SELECT p.import_start_commit,o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred,o.parts,o.baseline_commit
- FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &testing, &setup, &run, &failed, &deferred, &parts, &baseline)
+	err := q.QueryRow(ctx, `SELECT p.import_start_commit,coalesce(nullif(p.import_checked_commit,''),p.import_start_commit),coalesce(p.import_extras,''),o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred,o.parts,o.baseline_commit
+ FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &source, &raw, &testing, &setup, &run, &failed, &deferred, &parts, &baseline)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
@@ -59,8 +60,11 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 			b.WriteString(roles.DiscoveryPrompt(head, selected) + "\n")
 		}
 		fmt.Fprintf(&b, "Original import commit %s. Use read_import_extras for any confirmed scope. Include only interface paths marked Now in capture assignments.\n", head)
+		if source != head {
+			fmt.Fprintf(&b, "The import now covers commit %s, which is the import's source commit. Merge it into the import branch before you declare or capture an interface cell that changed. Declare a component or route that left the source with an empty state list.\n", source)
+		}
 		if stage.PhaseID == "import" && (setup == "prepare" || setup == "manual") {
-			b.WriteString("The Import lead owns the shared interface drawing in the Import lead's checkout. Supply source_path for every component and route at the original import commit. Each team declares and checks only its assigned components and routes. Share master keys across teams. Use other teams' checked masters for instances. Use your own live preview or the Import lead's preview. For selected interface cells, use record_ui_inventory with all states for each assigned component or route before capture_ui_page on the running sample preview. Skip this work when the owner skipped previews. A preview_failure pauses that assignment's interface work until recovery. Draw components before full pages at laptop width. Use add_ui_flow for each click destination or pass remove=true without a destination to remove a click. Run check_ui_item on components before screens, then decide_ui_region with reasons and recheck repairs. Keep previews running and recheck every selected state on the final combined drawing after changes. After integration the Import lead can start a new preview and pass preview_id to check_ui_item. Before any team sprint targeting the shared drawing moves to verify, the Import lead must commit it and register it with record_design.\n")
+			b.WriteString("The Import lead owns the shared interface drawing in the Import lead's checkout. Supply source_path for every component and route at the import's source commit. Each team declares and checks only its assigned components and routes. Share master keys across teams. Use other teams' checked masters for instances. Use your own live preview or the Import lead's preview. For selected interface cells, use record_ui_inventory with all states for each assigned component or route before capture_ui_page on the running sample preview. Skip this work when the owner skipped previews. A preview_failure pauses that assignment's interface work until recovery. Draw components before full pages at laptop width. Use add_ui_flow for each click destination or pass remove=true without a destination to remove a click. Run check_ui_item on components before screens, then decide_ui_region with reasons and recheck repairs. Keep previews running and recheck every selected state on the final combined drawing after changes. After integration the Import lead can start a new preview and pass preview_id to check_ui_item. Before any team sprint targeting the shared drawing moves to verify, the Import lead must commit it and register it with record_design.\n")
 		}
 		if setup == "manual" || setup == "prepare" {
 			failure, err := previews.ImportFailure(ctx, q, stage.ProjectID)
@@ -80,6 +84,18 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		}
 		if setup != "" {
 			fmt.Fprintf(&b, "Saved environment decision: %s (prepare permits launch and installation, manual permits launch only, skip permits neither).\n", setup)
+		}
+		extras, err := importscope.DecodeExtras(raw)
+		if err != nil {
+			return "", err
+		}
+		if len(nowInterface(extras)) > 0 {
+			switch setup {
+			case "skip":
+				b.WriteString("The owner refused previews for the interface cells marked Now. The owner decides in the Import center whether these cells follow later or the selection changes. Studio sends a message then. Keep every other result.\n")
+			case "":
+				b.WriteString("The interface cells marked Now have no preview permission. Ask for it with ask_owner and import_choice environment before any preview.\n")
+			}
 		}
 		switch {
 		case deferred:

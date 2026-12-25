@@ -3556,6 +3556,32 @@ The server logs this only for an agent that could resume, because only then it r
 A running agent with such a record shows no model choice, and nothing says why.
 Where: `scanAgentCollectionRecord` in `src/server/internal/agents/collection_watch.go`.
 
+## 2660. A screen leaves a combined mockup record only when the whole record is written again
+
+Found on 2026-12-25 while large imports learned to record their screens in parts. State: open.
+A part with `add_to_record` adds or replaces entries, and it cannot remove one.
+An agent that wants to remove a screen must record the first part without this setting and then add all other parts again.
+Each of these calls makes a revision, and the screens are missing from the record until their part returns.
+What must hold: a part can name the screens that left the source.
+Where: `combineMocks` in `src/server/internal/mockups/record_parts.go`.
+
+## 2661. Studio does not check that a captured page was built from the commit of its evidence
+
+Found on 2026-12-25 while evidence was bound to its source commit. State: open.
+Studio reads the source of a declared screen at the import's source commit.
+The page that the agent captures comes from the agent's own checkout, and Studio does not check that this checkout contains the commit.
+After a refresh, an agent that has not merged the new commit can therefore capture the old page as new evidence.
+The opening message of the Import lead asks for the merge, but nothing enforces it.
+Where: `importSource` in `src/server/internal/mockups/ui_inventory.go`.
+
+## 2662. One design registration names at most 128 source files
+
+Found on 2026-12-25 by reading, while the limits of an import were raised. State: open.
+The tool `record_design` accepts at most 128 source files, 64 flows and 128 components in one call, and it has no parts.
+The list of source files names supporting files, so an import with many screens can still register its drawing.
+A larger design system must leave out some of its files, and its record does not say so.
+Where: `designPaths` in `src/server/internal/mockups/design.go`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

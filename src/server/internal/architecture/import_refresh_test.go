@@ -111,6 +111,27 @@ func TestImportRefreshSQLite(t *testing.T) {
 				t.Fatal(got, session)
 			}
 		}
+		// A cell that misses its first evidence is not a changed cell.
+		web := &webv1.ImportExtraChoice{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}
+		for path, unaffected := range map[string]int{"api/main.go": 1, "web/new.ts": 0} {
+			data, err := proto.Marshal(&link.ImportSession{Archived: true, Remaining: &link.ImportRemainder{Cells: []*webv1.ImportExtraChoice{web}}})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=$1,import_session=$2", int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), data); err != nil {
+				return err
+			}
+			if err := s.applyImportCommits(ctx, tx, w, request, &link.ArchitectureProbeReply{Revision: "new", ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{{Hash: "external", Paths: []string{path}}}}); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT import_session FROM projects WHERE import_status=$1", int32(webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)).Scan(&data); err != nil {
+				return err
+			}
+			session := new(link.ImportSession)
+			if err := proto.Unmarshal(data, session); err != nil || len(session.Remaining.GetCells()) != 1 || len(session.Remaining.UnaffectedCells) != unaffected {
+				t.Fatal(path, session, err)
+			}
+		}
 		// A base change outside the selected paths still blocks the
 		// pinned delivery of a Partial import.
 		partial, _ := proto.Marshal(&link.ImportSession{Archived: true, Remaining: &link.ImportRemainder{Delivery: true}})

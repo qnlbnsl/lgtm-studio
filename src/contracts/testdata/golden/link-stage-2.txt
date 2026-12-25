@@ -116,6 +116,7 @@ message lgtm.link.v1.RecordMocksRequest
   4 fields lgtm.link.v1.MockFieldRecord repeated
   5 note string
   6 design_file string
+  280 add_to_record bool
 message lgtm.link.v1.MockScreenRecord
   1 id string
   2 name string
@@ -1160,6 +1161,7 @@ message lgtm.link.v1.CommitSetup
   13 asset_paths string repeated
   14 asset_index bytes
   15 require_guide bool
+  280 assets_size uint64
   reserved 7-7
   reserved 10-10
   reserved basic_base_branch

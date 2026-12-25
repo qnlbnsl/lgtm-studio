@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -47,7 +48,7 @@ func readPortable(data []byte, head, design string, screens []string) (portableA
 	if len(data) == 0 {
 		return index, nil
 	}
-	if len(data) > 384<<10 || json.Unmarshal(data, &index) != nil || index.Version != 1 || index.Design.GetFile() != design {
+	if len(data) > importlimits.IndexBytes || json.Unmarshal(data, &index) != nil || index.Version != 1 || index.Design.GetFile() != design {
 		return index, errInvalid
 	}
 	if d := index.Design; d != nil {

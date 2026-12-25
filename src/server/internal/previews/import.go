@@ -31,7 +31,7 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	var project, path, reason, policy string
 	err := tx.QueryRow(ctx, `SELECT p.id,coalesce(a.worktree_path,''),o.setup_policy, CASE
  WHEN NOT (p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL) THEN 'Managed previews require an import started from repository setup.'
- WHEN (NOT o.promoted AND NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import')) IS NOT TRUE THEN 'Preview launch requires an active import in Define or Import.'
+ WHEN (NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import')) IS NOT TRUE THEN 'Preview launch requires an active import in Define or Import.'
  WHEN (a.state='working' AND p.machine_id=$2) IS NOT TRUE THEN 'Start a preview from a working session on the import machine.'
  WHEN (a.permission_level<>$3) IS NOT TRUE THEN 'A read-only agent cannot launch a preview. Ask the lead for its preview ID.'
  WHEN ((a.role='lead' AND p.lead_agent_id=a.id)
@@ -182,7 +182,7 @@ func (s *Service) restartCheckout(ctx context.Context, tx *store.Tx, r record) (
  JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND a.id=$2 AND a.machine_id=$3 AND p.machine_id=$3 AND a.worktree_path=$4
  AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
- AND a.state IN ('idle','working') AND o.setup_policy IN ('prepare','manual') AND NOT o.promoted
+ AND a.state IN ('idle','working') AND o.setup_policy IN ('prepare','manual')
  AND ((a.id=p.lead_agent_id AND ps.phase_id IN ('define','import')) OR
  (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id AND ps.phase_id='import'
  AND EXISTS(SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids) WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id<>'done')))`,

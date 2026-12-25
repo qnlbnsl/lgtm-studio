@@ -3054,9 +3054,13 @@ type FinishImportExtrasRequest struct {
 	// The direct import project.
 	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The individual component choices.
-	Extras        *ImportExtras `protobuf:"bytes,2,opt,name=extras,proto3" json:"extras,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Extras *ImportExtras `protobuf:"bytes,2,opt,name=extras,proto3" json:"extras,omitempty"`
+	// Replaces the timing of interface cells in the saved choices after the owner refused previews.
+	// The test cells and the suites must be the saved ones. Accepted only while Now remains on an
+	// interface cell and the refusal stands.
+	ReconsiderPreviews bool `protobuf:"varint,280,opt,name=reconsider_previews,json=reconsiderPreviews,proto3" json:"reconsider_previews,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *FinishImportExtrasRequest) Reset() {
@@ -3101,6 +3105,13 @@ func (x *FinishImportExtrasRequest) GetExtras() *ImportExtras {
 		return x.Extras
 	}
 	return nil
+}
+
+func (x *FinishImportExtrasRequest) GetReconsiderPreviews() bool {
+	if x != nil {
+		return x.ReconsiderPreviews
+	}
+	return false
 }
 
 // The committed decision, including the selected suites.
@@ -3483,11 +3494,12 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"H\n" +
 	"\x1aReopenImportChoiceResponse\x12*\n" +
-	"\arequest\x18\x01 \x01(\v2\x10.lgtm.v1.RequestR\arequest\"i\n" +
+	"\arequest\x18\x01 \x01(\v2\x10.lgtm.v1.RequestR\arequest\"\x9b\x01\n" +
 	"\x19FinishImportExtrasRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12-\n" +
-	"\x06extras\x18\x02 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\"K\n" +
+	"\x06extras\x18\x02 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x120\n" +
+	"\x13reconsider_previews\x18\x98\x02 \x01(\bR\x12reconsiderPreviews\"K\n" +
 	"\x1aFinishImportExtrasResponse\x12-\n" +
 	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\"@\n" +
 	"\x1fGetImportExtrasInventoryRequest\x12\x1d\n" +

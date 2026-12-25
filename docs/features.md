@@ -4046,3 +4046,26 @@ Archiving or deleting the last unfinished import allows another import when ther
 Work on earlier branches stays in place.
 A declined or blocked publication returns to Delivery with the verified commit.
 The owner can retry publication or keep the work on the branch when manual delivery is available.
+
+## Import a repository with many screens, refresh it, and decide after a refusal of previews
+
+State: **built** (2026-12-25).
+These rules are the same in Personal and in Connect.
+
+An import can hold up to 512 screens and 1,024 interface components.
+An agent records them in parts, and Studio combines the parts into one record.
+A part above the limits is refused with its reason, and nothing of it is saved.
+An agent declares the states of the interface in one call, and it reads the saved states back in pages of at most 128.
+All states of one screen are on the same page.
+
+Every capture belongs to the commit whose source it shows.
+When a repository changes outside Studio, the next start of the import drops the captures of the affected parts.
+The assignments that own these parts open again, and new captures use the new commit.
+The drawings stay in the design file, and the captures of the other parts stay valid.
+
+An owner can select an interface for now and then skip the previews.
+The Import center then says which parts are still selected, and it offers two choices.
+Import the interface later moves these parts to As you go, and the import can become complete.
+Change the selection opens the interface choices in Extras again, and Studio asks for the preview permission again if a part stays on Now.
+The confirmed choices about tests stay as they are.
+A partial import that is resumed for this decision alone keeps its finished stages.
