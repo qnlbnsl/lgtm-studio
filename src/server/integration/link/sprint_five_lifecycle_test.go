@@ -167,13 +167,14 @@ func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[str
 	meta := map[string]any{"claudeCode": map[string]any{
 		"options": map[string]any{
 			"settingSources": []any{}, "strictMcpConfig": true,
+			"disallowedTools": []string{"Agent", "Task", "Workflow", "TeamCreate", "SendMessage"},
 			"settings": map[string]any{
 				"disableRemoteControl": true, "remoteControlAtStartup": false,
 				"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
 				"syncClaudeAiSkills": false, "syncClaudeAiPlugins": false,
 			},
 		},
-		"emitRawSDKMessages": []any{map[string]any{"type": "system", "subtype": "init"}},
+		"emitRawSDKMessages": []any{map[string]any{"type": "system", "subtype": "init"}, map[string]any{"type": "system", "subtype": "task_started"}},
 	}}
 	for _, start := range starts {
 		if digest := start.GetInstructionsSha256(); len(digest) != 0 {

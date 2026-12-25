@@ -69,6 +69,7 @@ type sprintSixAction struct {
 
 // sprintSixTool mirrors one tool call of the stand-in.
 type sprintSixTool struct {
+	Name       string `json:"name,omitempty"`
 	ID         string `json:"id"`
 	Kind       string `json:"kind"`
 	Title      string `json:"title"`

@@ -148,12 +148,17 @@ func codexSessionConfig(tools *acpToolServer) string {
 }
 
 func codexLaunchConfig(tools *acpToolServer, globalChat bool) string {
+	// Codex 0.172.0 treats multi_agent as the version 1 fallback. A model
+	// can select another version, and version 2 overrides agents.enabled.
+	features := map[string]bool{"multi_agent": false, "multi_agent_v2": false, "multi_agent_v2_dynamic_tools": false}
 	config := map[string]any{
+		"agents":                map[string]bool{"enabled": false},
+		"features":              features,
 		"notify":                []string{},
 		"project_doc_max_bytes": 0,
 	}
 	if globalChat {
-		config["features"] = map[string]bool{"shell_tool": false, "unified_exec": false, "multi_agent": false}
+		features["shell_tool"], features["unified_exec"] = false, false
 		config["web_search"] = "disabled"
 		config["shell_environment_policy"] = map[string]string{"inherit": "none"}
 	}
@@ -214,6 +219,13 @@ func codexLaunchEnvironment(launch adapterLaunch) []string {
 	return append(env, codexEnvironment(launch.CodexOverride, launch.Tools, launch.Sandbox != nil && launch.Sandbox.GlobalChat)...)
 }
 
+// Claude Code calls its launcher Agent in model requests and Task in
+// the initial tool list. A workflow can launch helpers independently.
+// SendMessage can resume an earlier helper.
+func claudeHelperTools() []string {
+	return []string{"Agent", "Task", "Workflow", "TeamCreate", "SendMessage"}
+}
+
 // claudeEnvironment is the fixed environment of a Claude Code launch: the harness folder and the
 // token of its sign-in, the pinned Claude Code, and the settings that keep the owner's memory,
 // connectors and updates away from an agent.
@@ -241,6 +253,8 @@ func claudeEnvironment(launch adapterLaunch) []string {
 		// launches. Adapter 0.113.0 gates task updates on asyncTasks, which we do
 		// not negotiate. A shell exit after a turn cannot reliably wake the lead.
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
+		"CLAUDE_CODE_DISABLE_WORKFLOWS=1",
+		"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0",
 		"ENABLE_CLAUDEAI_MCP_SERVERS=false",
 		"DISABLE_AUTOUPDATER=1",
 	)

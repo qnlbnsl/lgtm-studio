@@ -849,12 +849,15 @@ type visibleOutput struct {
 	details  *toolDetails
 }
 
+const helperStartedTitle = "Built-in helper started"
+
 type toolOutput struct {
-	item     string
-	title    string
-	revision uint64
-	last     uint64
-	terminal bool
+	helper, helperStarted bool
+	item                  string
+	title                 string
+	revision              uint64
+	last                  uint64
+	terminal              bool
 	// status is the status of the last revision, which an update without a status keeps.
 	status linkv1.ToolStatus
 	// The details of revision 4: the kind, the size of the whole output sent
@@ -1018,6 +1021,20 @@ func (s *outputSender) toolRevision(visible *visibleOutput) (progress, refused b
 	if visible.hasTitle {
 		title = visible.title
 	}
+	// The adapters replace the tool name with a description on later
+	// revisions. Keep the request identifiable even when it was refused.
+	if details := visible.details; details != nil && !visible.update {
+		current.helper = details.helper || details.kind == linkv1.ToolKind_TOOL_KIND_THINK && title == "task" ||
+			details.kind == linkv1.ToolKind_TOOL_KIND_OTHER && (title == "spawnAgent" || title == "resumeAgent")
+	}
+	if visible.details != nil && visible.details.helperStarted && (current.helper || strings.HasPrefix(title, "Start subagent ")) {
+		current.helperStarted = true
+	}
+	if current.helperStarted {
+		title = helperStartedTitle
+	} else if current.helper {
+		title = "Built-in helper request"
+	}
 	title = s.shortDisplay(title, outputTitleLimit)
 	kind, preview, previewCharge := s.toolDetailsFor(&current, visible.details, title)
 	if visible.details != nil && visible.details.omitted {
@@ -1051,7 +1068,7 @@ func (s *outputSender) toolRevision(visible *visibleOutput) (progress, refused b
 	}
 	s.toolSeq++
 	s.tools[key] = toolOutput{
-		item: current.item, title: strings.Clone(title), revision: current.revision + 1,
+		helper: current.helper, helperStarted: current.helperStarted, item: current.item, title: strings.Clone(title), revision: current.revision + 1,
 		last: s.toolSeq, terminal: terminal, status: visible.status,
 		kind: kind, bytes: current.bytes, cut: current.cut, preview: preview,
 	}

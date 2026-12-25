@@ -1044,6 +1044,7 @@ func TestSprint5CleanSession(t *testing.T) {
 		got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 		want := append(slices.Clone(allowed),
 			"CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
+			"CLAUDE_CODE_DISABLE_WORKFLOWS=1", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0",
 			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false", "DISABLE_AUTOUPDATER=1")
 		slices.Sort(got)
 		slices.Sort(want)
@@ -1445,13 +1446,14 @@ func acpCleanSessionParams(dir string) json.RawMessage {
 		"_meta": acpFields{"claudeCode": acpFields{
 			"options": acpFields{
 				"settingSources": []any{}, "strictMcpConfig": true,
+				"disallowedTools": []string{"Agent", "Task", "Workflow", "TeamCreate", "SendMessage"},
 				"settings": acpFields{
 					"disableRemoteControl": true, "remoteControlAtStartup": false,
 					"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
 					"syncClaudeAiSkills": false, "syncClaudeAiPlugins": false,
 				},
 			},
-			"emitRawSDKMessages": []acpFields{{"type": "system", "subtype": "init"}},
+			"emitRawSDKMessages": []acpFields{{"type": "system", "subtype": "init"}, {"type": "system", "subtype": "task_started"}},
 		}},
 	})
 	if err != nil {

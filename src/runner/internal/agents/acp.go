@@ -416,9 +416,10 @@ func acpNewSessionParams(directory string, removeCredits bool) map[string]any {
 			"options": map[string]any{
 				"settingSources":  []string{},
 				"strictMcpConfig": true,
+				"disallowedTools": claudeHelperTools(),
 				"settings":        claudeSessionSettings(removeCredits),
 			},
-			"emitRawSDKMessages": []map[string]string{{"type": "system", "subtype": "init"}},
+			"emitRawSDKMessages": []map[string]string{{"type": "system", "subtype": "init"}, {"type": "system", "subtype": "task_started"}},
 		}},
 	}
 }

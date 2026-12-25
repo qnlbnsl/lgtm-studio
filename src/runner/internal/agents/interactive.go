@@ -313,7 +313,8 @@ func prepareClaudeNative(plan *nativePlan) error {
 	if len(plan.launch.SignIn.AppliedFilesSHA256) == sha256.Size {
 		sources = strings.Join(claudeAgentSettingSources, ",")
 	}
-	args := []string{opening, plan.session, "--setting-sources", sources, "--strict-mcp-config", "--settings", string(settings)}
+	args := []string{opening, plan.session, "--setting-sources", sources, "--strict-mcp-config", "--settings", string(settings),
+		"--disallowedTools", strings.Join(claudeHelperTools(), ",")}
 	tools := plan.launch.Tools
 	if sources != "" && len(plan.launch.SignIn.Servers) != 0 {
 		// Keep the owner's configuration off the command line. Only the private file that
@@ -399,7 +400,7 @@ func claudeNativeServer(tools *acpToolServer) map[string]any {
 // also hands over the inbox.
 var claudeNativeHooks = []string{
 	"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "PermissionRequest", "PostToolUse",
-	"PostToolUseFailure",
+	"PostToolUseFailure", "SubagentStart",
 }
 
 // claudeNativeGateTools matches the tools whose permission requests the gate handles. A question

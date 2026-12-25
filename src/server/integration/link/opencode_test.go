@@ -59,6 +59,11 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
+		for _, tool := range req.Tools {
+			if tool.Function.Name == "task" {
+				t.Error("OpenCode offered a built-in helper to the local model")
+			}
+		}
 		var user string
 		var repair bool
 		var results []string

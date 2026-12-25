@@ -190,6 +190,19 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 			return s.answerPermission(ctx, pending, control.id, acpPermission{session: control.startReport.session})
 		}
 	case acpSDKMessageMethod:
+		// A skill or workflow can start a helper without an Agent tool call.
+		// Keep only the fact of the start, never its raw prompt or identifier.
+		report := control.startReport
+		if !control.hasID && pending != nil && pending.proved && pending.output != nil && report.session == id &&
+			report.messageType == "system" && report.subtype == "task_started" && report.taskTitle != "" {
+			record, err := json.Marshal(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": id, "update": map[string]string{
+				"sessionUpdate": "tool_call", "toolCallId": newOutputItem(), "title": report.taskTitle, "status": "completed",
+			}}})
+			if err != nil {
+				return err
+			}
+			return pending.output.sink.Record(record)
+		}
 		if !control.hasID && pending.needsProof() {
 			s.handleStartReport(ctx, pending, control.startReport, id)
 			return nil
@@ -360,7 +373,7 @@ func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method 
 			if method == acpPermissionMethod {
 				return true, control.permission.read(&d, pending)
 			}
-			if pending.needsProof() && (control.method == acpSDKMessageMethod || control.method == "") {
+			if pending != nil && pending.turn != nil && (control.method == acpSDKMessageMethod || pending.needsProof() && control.method == "") {
 				return true, control.startReport.read(&d, pending.builtins)
 			}
 			if method == "auth/status_update" || method == "_auth/status_update" {

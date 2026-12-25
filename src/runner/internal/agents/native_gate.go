@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -535,6 +536,21 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 	if s.retiredSession(head.Session) {
 		// A late hook of a session that the owner's clear retired decides and settles nothing
 		// (finding 5 of the review of x8). The program asks the owner in its own dialog then.
+		return "", nil, false
+	}
+	// This hook describes a child, not a change of the parent's model.
+	if head.Event == "SubagentStart" {
+		s.transcriptMu.Lock()
+		defer s.transcriptMu.Unlock()
+		session := s.id
+		if s.transcript != nil && s.transcript.session != "" {
+			session = s.transcript.session
+		}
+		if turn := s.currentTranscriptTurn(); !s.hooksEnded && turn != nil && head.Session == session {
+			s.flushTranscriptText(turn)
+			s.transcriptToolRevision(s.transcriptSender(turn), &visibleOutput{
+				toolKey: sha256.Sum256([]byte(newOutputItem())), title: helperStartedTitle, hasTitle: true, status: linkv1.ToolStatus_TOOL_STATUS_COMPLETED})
+		}
 		return "", nil, false
 	}
 	if s.policy != nil {

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -209,7 +211,29 @@ func fetchAgentFiles(ctx context.Context, caller StartFiles, request *linkv1.Sta
 	if config := agentFileContent(files, "config.toml"); config != nil && !validCodexAgentConfig(config) {
 		return nil, errInstructionsMissing
 	}
+	if request.GetHarness() == claudeHarness {
+		for _, file := range files {
+			_, name, _ := cutLast(file.GetPath(), "/")
+			if strings.EqualFold(name, "SKILL.md") && !inlineClaudeSkill(file.GetContent()) {
+				return nil, errInstructionsMissing
+			}
+		}
+	}
 	return files, nil
+}
+
+// A managed skill with context: fork starts a helper through Skill even
+// when Agent is disabled. Check only the first YAML document, before any
+// file is installed. Ordinary skill bodies are not configuration.
+func inlineClaudeSkill(data []byte) bool {
+	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\uFEFF")))
+	if !bytes.HasPrefix(data, []byte("---")) {
+		return true
+	}
+	var header struct {
+		Context string `yaml:"context"`
+	}
+	return yaml.NewDecoder(bytes.NewReader(data)).Decode(&header) == nil && !strings.EqualFold(strings.TrimSpace(header.Context), "fork")
 }
 
 // retryStartCall runs one call beside the stream under the rules of fetchInstructions.

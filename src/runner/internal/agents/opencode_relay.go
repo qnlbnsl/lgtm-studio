@@ -185,9 +185,12 @@ func OpenCodeMain(ctx context.Context, program, socket, model, limit, attachment
 		"provider": map[string]any{provider: map[string]any{"name": "Local", "npm": "@ai-sdk/openai-compatible",
 			"options": map[string]any{"baseURL": "http://" + listener.Addr().String() + "/v1", "apiKey": "local"},
 			"models":  map[string]any{id: map[string]any{"name": id, "tool_call": true, "limit": map[string]int{"context": window, "output": min(4000, window/4)}}}}},
-		"experimental": map[string]bool{"continue_loop_on_deny": true},
-		"permission":   map[string]any{"*": "ask", "task": "deny", "webfetch": "deny", "websearch": "deny", "skill": "deny", "external_directory": external},
-		"share":        "disabled", "autoupdate": false, "snapshot": false, "formatter": false, "lsp": false,
+		// OpenCode 1.19.6 checks depth before permission, even for a
+		// subtask that skips the normal task permission check.
+		"subagent_depth": 0,
+		"experimental":   map[string]bool{"continue_loop_on_deny": true},
+		"permission":     map[string]any{"*": "ask", "task": "deny", "webfetch": "deny", "websearch": "deny", "skill": "deny", "external_directory": external},
+		"share":          "disabled", "autoupdate": false, "snapshot": false, "formatter": false, "lsp": false,
 	})
 	// Only history survives a restart. Never load credentials, plugins or
 	// configuration from the machine, an earlier assignment or the checkout.
