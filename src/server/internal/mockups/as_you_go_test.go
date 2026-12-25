@@ -4,20 +4,16 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -39,6 +35,7 @@ func TestSQLiteOriginalScreen(t *testing.T) {
 }
 func checkOriginalScreen(t *testing.T, db *store.Store) {
 	ctx := t.Context()
+	guard := importscope.OriginalGuard{}
 	const file = "apps/web/Inbox.tsx"
 	const decision = `{"cells":[{"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_AS_YOU_GO"},
   {"component":"apps/web-old","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
@@ -65,10 +62,10 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
 VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 			return err
 		}
-		if why, err := importscope.BeforeEdit(ctx, tx, "work", []string{"./" + file}); err != nil || why == "" {
+		if why, err := guard.BeforeEdit(ctx, tx, "work", []string{"./" + file}); err != nil || why == "" {
 			t.Fatal("missing preview permitted", why, err)
 		}
-		if why, err := importscope.BeforeEdit(ctx, tx, "work", []string{"apps/web-old/Inbox.tsx", "apps/skip/Inbox.tsx"}); err != nil || why != "" {
+		if why, err := guard.BeforeEdit(ctx, tx, "work", []string{"apps/web-old/Inbox.tsx", "apps/skip/Inbox.tsx"}); err != nil || why != "" {
 			t.Fatal(why, err)
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES('project:work',1,'lead','machine','checkout',$1)`, raw)
@@ -88,7 +85,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 	check := func(project string, blocked bool) {
 		t.Helper()
 		if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-			why, err := importscope.BeforeEdit(ctx, tx, project, []string{file})
+			why, err := guard.BeforeEdit(ctx, tx, project, []string{file})
 			if (why != "") != blocked {
 				t.Fatalf("blocked=%v: %q", blocked, why)
 			}
@@ -101,7 +98,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 	// one waits for its original, and a verified map without screens asks for none.
 	why := func(tx *store.Tx, file string) string {
 		t.Helper()
-		why, err := importscope.BeforeEdit(ctx, tx, "work", []string{file})
+		why, err := guard.BeforeEdit(ctx, tx, "work", []string{file})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,41 +132,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 				}
 			}
 		}
-		// The snapshot at the starting commit knows the screens too. A path that it covers and lacks is a
-		// new file. Without a complete snapshot of that commit, nothing says that a file is new.
-		if _, err := tx.Exec(ctx, "DELETE FROM import_discovery; UPDATE projects SET import_start_commit='start' WHERE id='import'"); err != nil {
-			return err
-		}
-		const fresh, screen, page = "apps/web/BrandNew.tsx", "apps/web/app/orders/page.js", "apps/web/Settings.tsx"
-		snapshot := func(head string, files []byte) string {
-			data, err := protojson.Marshal(&web.RepositoryInventory{Head: head, ScreenSources: files})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return string(data)
-		}
-		for _, tc := range []struct {
-			name, inventory string
-			refused         []string
-		}{
-			{"a snapshot", snapshot("start", importpaths.Fingerprints([]string{screen, page})), []string{screen, page}},
-			{"a snapshot without screens", snapshot("start", []byte{}), nil},
-			{"a snapshot that lacks its screen files", snapshot("start", nil), []string{fresh, screen, page}},
-			{"a snapshot of another commit", snapshot("other", []byte{}), []string{fresh, screen, page}},
-			{"an unreadable snapshot", `{`, []string{fresh, screen, page}},
-			{"no snapshot", ``, []string{fresh, screen, page}},
-		} {
-			if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras_inventory=$1 WHERE id='import'", tc.inventory); err != nil {
-				return err
-			}
-			for _, file := range []string{fresh, screen, page} {
-				if refused := why(tx, file); (refused != "") != slices.Contains(tc.refused, file) {
-					t.Errorf("With %s, the edit of %s gets %q.", tc.name, file, refused)
-				}
-			}
-		}
-		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras_inventory='',import_start_commit=NULL WHERE id='import';
-INSERT INTO import_discovery SELECT * FROM kept; DROP TABLE kept`)
+		_, err := tx.Exec(ctx, "DELETE FROM import_discovery; INSERT INTO import_discovery SELECT * FROM kept; DROP TABLE kept")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -252,7 +215,7 @@ VALUES ('another',1,1,transaction_timestamp(),1,'user','Work.'), ('builder',1,1,
 		t.Fatal(err)
 	}
 	b := board.New(db, nil, nil)
-	b.SetTaskExtras(nil, importscope.BeforeEdit)
+	b.SetTaskExtras(nil, guard.BeforeEdit)
 	claim := func(want string) {
 		t.Helper()
 		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {

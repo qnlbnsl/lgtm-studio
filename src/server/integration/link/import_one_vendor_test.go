@@ -12,6 +12,7 @@ import (
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // The review of an import deliverable has no board task. With one vendor signed in, the Import lead
@@ -322,5 +323,35 @@ func TestImportFinishInAnUnreadableCheckout(t *testing.T) {
 	builder.call("finish_task", finish)
 	if got := scalar[string](t, f.db, "SELECT state || ' ' || (SELECT count(*) FROM tasks r WHERE r.subject_task_id=t.id) FROM tasks t WHERE id=$1", f.tasks[0]); got != "blocked 0" {
 		t.Fatalf("The task is %q, want blocked without a review.", got)
+	}
+}
+
+// The import has no finished map, so a claim of a screen file asks the real runner whether the file existed when
+// the import started. A new file needs no original, and a tracked one does.
+func TestClaimOfANewScreenAsksTheRunner(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	head := scalar[string](t, f.db, "SELECT import_start_commit FROM projects WHERE id=$1", f.project)
+	var tracked string
+	for _, file := range strings.Fields(sprintSevenGit(t, f.checkout, "ls-tree", "-r", "--name-only", head, "src/detail/")) {
+		if importpaths.MayDrawScreen(file) {
+			tracked = file
+		}
+	}
+	if tracked == "" {
+		t.Fatal("The sample application has no screen that waits for its first change.")
+	}
+	builder := f.builder(f.tasks[0])
+	builder.call("finish_task", uiArgs{"task_id": f.tasks[0], "outcome": "handoff", "summary": "Another builder describes the start."})
+	// The team now works in a later project, after the import without a map.
+	f.sql(`UPDATE projects SET kind='work',import_request_id=NULL WHERE id=$1`, f.project)
+	f.sql(`INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_start_commit,import_extras)
+ SELECT '01900000-0000-7000-8000-000000000001',repository_id,folder_id,machine_id,'importer','Import','Import it.','earlier','import',merge_target,import_start_commit,import_extras FROM projects WHERE id=$1`, f.project)
+	claim := uiArgs{"task_id": f.tasks[1]}
+	f.sql("UPDATE tasks SET files=ARRAY[$2::text] WHERE id=$1", f.tasks[1], tracked)
+	builder.refused("claim_task", claim, "must record the original sample-data page")
+	f.sql("UPDATE tasks SET files=ARRAY['src/detail/BrandNew.tsx'] WHERE id=$1", f.tasks[1])
+	if got := builder.call("claim_task", claim).GetClaimTask().GetTask().GetTask().GetTaskId(); got != f.tasks[1] {
+		t.Fatalf("The builder holds %q.", got)
 	}
 }

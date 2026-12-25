@@ -5484,12 +5484,7 @@ type RepositoryInventory struct {
 	Tests       uint32 `protobuf:"varint,28,opt,name=tests,proto3" json:"tests,omitempty"`
 	ScreenFiles uint32 `protobuf:"varint,29,opt,name=screen_files,json=screenFiles,proto3" json:"screen_files,omitempty"`
 	// Set by the server on a reply to the website. The runner does not send it.
-	Estimates []*ImportPartEstimate `protobuf:"bytes,30,rep,name=estimates,proto3" json:"estimates,omitempty"`
-	// The tracked files of the commit that can draw a screen, as sorted fingerprints of four bytes for
-	// each path, because one message of the link holds 64 KiB. Present only in the snapshot at the start
-	// of an import, and only when every tracked file was looked at and the message has room. A path
-	// without its fingerprint is then new. The server keeps the field and sends it to nobody.
-	ScreenSources []byte `protobuf:"bytes,260,opt,name=screen_sources,json=screenSources,proto3,oneof" json:"screen_sources,omitempty"`
+	Estimates     []*ImportPartEstimate `protobuf:"bytes,30,rep,name=estimates,proto3" json:"estimates,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5744,13 +5739,6 @@ func (x *RepositoryInventory) GetScreenFiles() uint32 {
 func (x *RepositoryInventory) GetEstimates() []*ImportPartEstimate {
 	if x != nil {
 		return x.Estimates
-	}
-	return nil
-}
-
-func (x *RepositoryInventory) GetScreenSources() []byte {
-	if x != nil {
-		return x.ScreenSources
 	}
 	return nil
 }
@@ -6545,8 +6533,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\tR\brevision\"M\n" +
 	"\x0eStudioWorkflow\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
-	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xbb\n" +
-	"\n" +
+	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xfb\t\n" +
 	"\x13RepositoryInventory\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12C\n" +
 	"\x10studio_workflows\x18\x83\x01 \x03(\v2\x17.lgtm.v1.StudioWorkflowR\x0fstudioWorkflows\x12\"\n" +
@@ -6585,10 +6572,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"assetIndex\x12\x14\n" +
 	"\x05tests\x18\x1c \x01(\rR\x05tests\x12!\n" +
 	"\fscreen_files\x18\x1d \x01(\rR\vscreenFiles\x129\n" +
-	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimates\x12+\n" +
-	"\x0escreen_sources\x18\x84\x02 \x01(\fH\x01R\rscreenSources\x88\x01\x01B\x12\n" +
-	"\x10_test_definitionB\x11\n" +
-	"\x0f_screen_sourcesJ\x04\b\x12\x10\x13R\vbasic_setup\"\xbb\x01\n" +
+	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimatesB\x12\n" +
+	"\x10_test_definitionJ\x04\b\x12\x10\x13R\vbasic_setup\"\xbb\x01\n" +
 	"\x10ImportLeadChoice\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1e\n" +
 	"\bmodel_id\x18\x02 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +

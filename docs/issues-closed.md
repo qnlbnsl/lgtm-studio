@@ -27619,12 +27619,14 @@ The checks are `TestManagedImportPreview` and `TestPreviewPermissionBelongsToIts
 Found on 2026-12-25 in the second review of the order of an import. State: closed on 2026-12-25 as fixed.
 An import without a finished map asked for the original of every file that can draw a screen.
 A new file never had an original, so a builder could not create one.
-The snapshot at the starting commit now carries a short fingerprint of each tracked file that can draw a screen.
-A file without a fingerprint is new and needs no original. A tracked file still needs it.
-Without a snapshot of exactly that commit, or without its fingerprints, the refusal stays as it was.
-An import that started before this change has no fingerprints. A repository with so many screen files that they do not fit in one message has none either.
+When a claim needs it, the server now asks a machine whether the file existed at the starting commit.
+A file that the commit lacks is new and needs no original. A tracked file still needs it.
+Without an answer the claim is refused with the reason, and the next claim asks again.
+The write of the claim ends before the question, so the question holds no lock of the machine.
+A first repair sent fingerprints of all screens in the starting inventory. In a large repository they pushed components out of Products and Extras, so they are gone.
 The rule by name also missed the app routes of Next.js in plain JavaScript, such as `app/orders/page.js`. They count as screens now.
-Where: `BeforeEdit` in `src/server/internal/importscope/originals.go`, `src/contracts/importpaths/screens.go`, and `indexPaths` in `src/runner/internal/checkout/import_snapshot.go`.
+Where: `BeforeEdit` in `src/server/internal/importscope/originals.go`, `src/server/internal/link/questions.go` and `src/contracts/importpaths/screens.go`.
+The checks are `TestClaimOfANewScreen`, `TestClaimOfANewScreenAsksTheRunner` and `TestImportSnapshotKeepsComponentsAmongManyScreens`.
 
 ## 2632. Extras could save test suites whose commands were not on the screen
 
