@@ -91,7 +91,8 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        ), a.model_selection, coalesce(a.chat_id,''),
        EXISTS (SELECT FROM workflow_assignments w WHERE w.agent_id = a.id AND w.read_only),
        -- The last requested handoff and its state.
-       coalesce(h.request_id, ''), ` + handoffState + `
+       coalesce(h.request_id, ''), ` + handoffState + `,
+       coalesce(a.state = 'stopped' AND a.sign_in_renewal = 'stopping', false)
 FROM (SELECT a.* FROM agents a WHERE NOT a.chat_retired AND NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
@@ -215,7 +216,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State, &agent.RenewingSignIn)
 	if err != nil {
 		return nil, err
 	}

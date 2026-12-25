@@ -300,6 +300,9 @@ message Agent {
   // The highest permission level that the agent's profile and its place in the workflow allow. The
   // server refuses a higher one. Unspecified when they set no limit.
   PermissionLevel highest_level = 100;
+  // True while the agent is stopped only because its sign-in got a new secret. The server starts it
+  // again without the owner once the machine has checked that secret.
+  bool renewing_sign_in = 101;
 }
 
 // AgentHandoff is the last requested handoff of an agent.

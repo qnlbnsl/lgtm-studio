@@ -51,6 +51,36 @@ wizard.describe('Import center', () => {
     await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
   });
 
+  // On a narrow screen the conversation takes the whole width.
+  for (const width of [1440, 900]) wizard(`the conversation keeps the unsaved choices of Products and Extras at ${width} pixels`, async ({ page, studio }, info) => {
+    wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
+    await page.setViewportSize({ width, height: 900 });
+    const lead = page.getByRole('button', { name: 'Import lead', ...exact });
+    const talk = page.locator('.mc-talk');
+    const pane = page.locator('.mc-pane');
+    const through = async () => {
+      await lead.click();
+      await expect(talk).toBeVisible();
+      await expect(pane).toBeVisible({ visible: width > 1100 });
+      await lead.click();
+      await expect(talk).toHaveCount(0);
+    };
+    await open(page, studio, '/p/importlgtm/center/extras', 'lgtm');
+    const skip = page.getByRole('radio', { name: 'Skip for Tests of apps/web', ...exact });
+    await expect(skip).not.toBeChecked();
+    await skip.check();
+    await through();
+    await expect(skip).toBeChecked();
+    await goTo(page, '/p/importatlas/center/products');
+    const card = page.locator('.icp-cards > li').last();
+    const product = card.getByRole('checkbox');
+    await expect(product).toBeChecked();
+    await card.locator('b').click();
+    await expect(product).not.toBeChecked();
+    await through();
+    await expect(product).not.toBeChecked();
+  });
+
   wizard('Discover shows the header, the live map area and the discovery list while the scouts read', async ({ page, studio }) => {
     await open(page, studio, '/p/importbilling/center', 'billing-api');
     await expect(page.getByRole('heading', { name: 'Mapping billing-api', ...exact })).toBeVisible();

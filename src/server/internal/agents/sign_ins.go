@@ -469,7 +469,12 @@ func (s *Service) endRenewal(ctx context.Context, tx *store.Tx, agentID string, 
 			return err
 		}
 	}
-	if err := appendSubjectNote(ctx, tx, agentID, lastTurn, note, subject, link.UseFeedRefresh(ctx)); err != nil {
+	refresh := link.UseFeedRefresh(ctx)
+	if err := appendSubjectNote(ctx, tx, agentID, lastTurn, note, subject, refresh); err != nil {
+		return err
+	}
+	// The record of the agent no longer says that its sign-in is renewed.
+	if err := recordLeadReference(tx, refresh, "agents", "", agentID); err != nil {
 		return err
 	}
 	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: lastTurn, State: "stopped"})

@@ -60,6 +60,7 @@ message lgtm.v1.Agent
   48 context_target lgtm.v1.ContextTarget
   49 handoff lgtm.v1.AgentHandoff
   100 highest_level lgtm.v1.PermissionLevel
+  101 renewing_sign_in bool
   reserved 32-32
   reserved 33-33
   reserved control

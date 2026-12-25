@@ -30,6 +30,7 @@ const scenarios = [
   { id: 'interrupted', phase: 'define', products: true, extra: false },
   { id: 'failed', phase: 'define' },
   { id: 'stopped', phase: 'define' },
+  { id: 'renewing', phase: 'define' },
   ...['partial', 'blocked', 'interrupted', 'failed'].map(state => ({ id: 'map-' + state, phase: 'define', products: true })),
   { id: 'live', phase: 'define', products: false },
   { id: 'saved', phase: 'define', products: true },
@@ -75,7 +76,8 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
         const agents = scenarios.map(({ id }) => ({
           id: 'lead-' + id, projectId: id, name: 'Import lead', runnerId: 'client', role: AgentRole.PROJECT_LEAD,
-          harness: 'claude', state: id === 'failed' ? AgentState.FAILED : id === 'stopped' ? AgentState.STOPPED : AgentState.IDLE, threadRevision: 1n,
+          harness: 'claude', state: id === 'failed' ? AgentState.FAILED : ['stopped', 'renewing'].includes(id) ? AgentState.STOPPED : AgentState.IDLE, threadRevision: 1n,
+          renewingSignIn: id === 'renewing',
         }));
         yield { change: { case: 'all', value: { agents } } };
         await untilClosed(signal);
@@ -199,6 +201,11 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
   await expect(page.locator('.mc-talk')).toHaveCount(wide ? 1 : 0);
   await page.getByRole('button', { name: 'Import lead', exact: true }).click();
   await expect(page.locator('.mc-talk')).toHaveCount(wide ? 0 : 1);
+  // A lead that waits for the check of its new sign-in starts again by itself.
+  await page.goto(base + 'renewing/center/discover');
+  await expect(page.locator('.ic-status')).toHaveText('Import in progress');
+  await expect(page.getByRole('heading', { name: 'Discovery stopped for Demo' })).toHaveCount(0);
+  await expect(page.locator('.mc-talk')).toHaveCount(0);
 });
 
 fixture('the live board follows the assignment through publication and a newer manual run', async ({ page, connected }) => {

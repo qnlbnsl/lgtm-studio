@@ -25,8 +25,10 @@ export function discoveryRunning(project: Project): boolean {
   return parts.some((part) => part.state === 'pending' || part.state === 'working');
 }
 
+/** A lead whose sign-in is renewed starts again without the owner, so its import has not stopped. */
 export function discoveryStopped(s: State, project: Project): boolean {
   const lead = s.agents.find(a => a.id === project.lead);
+  if (lead?.renewingSignIn) return false;
   return lead?.state === 'failed' || lead?.state === 'stopped' || lead?.state === 'stopping';
 }
 

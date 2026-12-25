@@ -1433,9 +1433,12 @@ type Agent struct {
 	Handoff *AgentHandoff `protobuf:"bytes,49,opt,name=handoff,proto3" json:"handoff,omitempty"`
 	// The highest permission level that the agent's profile and its place in the workflow allow. The
 	// server refuses a higher one. Unspecified when they set no limit.
-	HighestLevel  PermissionLevel `protobuf:"varint,100,opt,name=highest_level,json=highestLevel,proto3,enum=lgtm.v1.PermissionLevel" json:"highest_level,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	HighestLevel PermissionLevel `protobuf:"varint,100,opt,name=highest_level,json=highestLevel,proto3,enum=lgtm.v1.PermissionLevel" json:"highest_level,omitempty"`
+	// True while the agent is stopped only because its sign-in got a new secret. The server starts it
+	// again without the owner once the machine has checked that secret.
+	RenewingSignIn bool `protobuf:"varint,101,opt,name=renewing_sign_in,json=renewingSignIn,proto3" json:"renewing_sign_in,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -1767,6 +1770,13 @@ func (x *Agent) GetHighestLevel() PermissionLevel {
 		return x.HighestLevel
 	}
 	return PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+}
+
+func (x *Agent) GetRenewingSignIn() bool {
+	if x != nil {
+		return x.RenewingSignIn
+	}
+	return false
 }
 
 // AgentHandoff is the last requested handoff of an agent.
@@ -4662,7 +4672,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\x88\x12\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xb2\x12\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4713,7 +4723,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x14assignment_sprint_id\x18* \x01(\tH\x10R\x12assignmentSprintId\x88\x01\x01\x12=\n" +
 	"\x0econtext_target\x180 \x01(\v2\x16.lgtm.v1.ContextTargetR\rcontextTarget\x12/\n" +
 	"\ahandoff\x181 \x01(\v2\x15.lgtm.v1.AgentHandoffR\ahandoff\x12=\n" +
-	"\rhighest_level\x18d \x01(\x0e2\x18.lgtm.v1.PermissionLevelR\fhighestLevelB\v\n" +
+	"\rhighest_level\x18d \x01(\x0e2\x18.lgtm.v1.PermissionLevelR\fhighestLevel\x12(\n" +
+	"\x10renewing_sign_in\x18e \x01(\bR\x0erenewingSignInB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +

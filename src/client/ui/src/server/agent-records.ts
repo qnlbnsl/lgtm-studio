@@ -142,6 +142,7 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     turns: 0, tokens: 0,
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
+    ...(agent.renewingSignIn && { renewingSignIn: true }),
     ...(agent.terminalDialog !== undefined && agent.terminalDialogSince && { dialog: agent.terminalDialog, dialogSince: timestampMs(agent.terminalDialogSince) }),
     runnerId: agent.runnerId,
     ...(agent.branch && { branch: agent.branch }),

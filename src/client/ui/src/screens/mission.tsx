@@ -471,6 +471,8 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
   }, [path, narrow]);
   const talk = talkOpen ?? (!focus && (narrow ? pane === 'talk' : s.prefs.panelOpen || !!other));
   const side = focus || !narrow || (talkOpen === undefined ? pane === 'doc' : !talkOpen);
+  // The import center holds choices that are not saved yet, so the conversation only covers it.
+  const covered = !side && talkOpen !== undefined;
   // The divider between the two parts drags. It needs the widths that are on the page now.
   const both = talk && side && !narrow;
   const cols = useRef<HTMLDivElement>(null); const talkEl = useRef<HTMLElement>(null); const [box, setBox] = useState({ talk: 520, all: 1200 });
@@ -487,7 +489,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
         {other || (scope && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}
         {both && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false} value={box.talk} min={320} max={Math.max(320, box.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
-      {side && <div class={cx('mc-pane', !list && 'no-list')} style={s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
+      {(side || covered) && <div class={cx('mc-pane', !list && 'no-list')} hidden={covered} style={s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
         <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{children}</div>
       </div>}
     </div>

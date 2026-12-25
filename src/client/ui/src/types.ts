@@ -120,6 +120,8 @@ export interface Agent {
   configuration?: { status: string; reason?: string }; models?: (string | { id: string; label?: string })[]; efforts?: (string | { id: string; label?: string })[];
   /** The dialog at which the program of an interactive agent waits in its terminal, and since when (issue 1931). */
   dialog?: string; dialogSince?: Ms;
+  /** The agent is stopped only until the machine has checked the new secret of its sign-in. */
+  renewingSignIn?: boolean;
   [more: string]: unknown;
 }
 

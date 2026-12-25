@@ -422,6 +422,14 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: lgtm.v1.PermissionLevel highest_level = 100;
    */
   highestLevel: PermissionLevel;
+
+  /**
+   * True while the agent is stopped only because its sign-in got a new secret. The server starts it
+   * again without the owner once the machine has checked that secret.
+   *
+   * @generated from field: bool renewing_sign_in = 101;
+   */
+  renewingSignIn: boolean;
 };
 
 /**
