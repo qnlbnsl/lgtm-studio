@@ -379,6 +379,35 @@ func TestOwnerDefaultLeadNamesTheModelOfTheAccount(t *testing.T) {
 	if got := names(); got != "opus claude-opus-5-6" {
 		t.Fatalf("The waiting agent keeps %q.", got)
 	}
+	// Two other accounts work as well. The account of the last start does not offer the owner's model,
+	// so the lead takes the one that offers it by its short name.
+	other, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "0.119.2", SignedIn: true, Models: []*webv1.HarnessModel{{Id: "sonnet", Efforts: efforts}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, preferred := recordsID(t), recordsID(t)
+	for _, id := range []string{last, preferred} {
+		storetest.Exec(t, f.observer, "INSERT INTO sign_ins VALUES ($1,'claude',true,1,true)", id)
+		storetest.Exec(t, f.observer, "INSERT INTO sign_in_machines VALUES ($1,$2,'works',1,1,$3)", id, f.connected, other)
+	}
+	f.service.signIns.Usable = func(_ context.Context, _ machines.Querier, _, _, id string) (SignInChoice, bool, error) {
+		return SignInChoice{ID: id, Revision: 1}, true, nil
+	}
+	f.service.signIns.Preferred = func(context.Context, machines.Querier, string, string) (SignInChoice, bool, error) {
+		return SignInChoice{ID: preferred, Revision: 1}, true, nil
+	}
+	f.service.signIns.Candidates = func(context.Context, machines.Querier, string, string) ([]SignInChoice, error) {
+		return []SignInChoice{{ID: last, Revision: 1}, {ID: preferred, Revision: 1}, {ID: account, Revision: 1}}, nil
+	}
+	storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$2 WHERE id=$1", lead, last)
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		ready, _, err := f.service.RefreshWaitingLead(ctx, tx, lead)
+		if err != nil || ready.GetSignInId() != account || ready.GetModelId() != "opus" {
+			t.Errorf("The agent takes the account %q with %q: %v", ready.GetSignInId(), ready.GetModelId(), err)
+			return nil
+		}
+		return nil
+	})
 	storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped' WHERE id=$1", lead)
 	for _, change := range []struct{ model, keeps string }{{"opus", "opus claude-opus-5-6"}, {"sonnet", "sonnet sonnet"}} {
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
