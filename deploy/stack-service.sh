@@ -406,13 +406,21 @@ runner_installer() {
         "$here/install-runner.sh" "$@"
 }
 
+# A unit that systemd starts again after a failure counts as running.
+runner_active() {
+    case $(systemctl --user show --property=ActiveState --value lgtm-runner.service 2>/dev/null) in
+        active | activating | reloading) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # The runner of this computer is updated after the new server answers, so that a change of the
 # link never leaves the machine offline. Only a runner that joined this stack's plain address is
 # updated, so that the update of a second stack on the same computer never restarts the runner
-# of another.
+# of another. The argument tells whether the runner ran before the update.
 update_runner() {
     local runner_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-runner.service
-    local runner_state joined address managed
+    local ran=$1 runner_state joined address managed revision
     if [[ ! -f $runner_unit ]]; then
         printf 'no runner is installed on this computer; the update left the runner out\n'
         return 0
@@ -426,19 +434,23 @@ update_runner() {
             "$name" "${address:-its address}"
         return 0
     fi
-    # A managed runner takes its binary from the server when it connects, also when the revision of
-    # the link changed. Running the installer here can restart it a second time while it is
-    # reattaching to its agents. A runner that stopped never connects, so the installer updates it.
+    # The runner also stops by itself when its saved state is unsafe, so a stopped one is never started here.
+    if ((!ran)); then
+        printf '%s\n' 'the runner of this computer was stopped before the update; the update left it as it is'
+        return 0
+    fi
+    # A managed runner of the same link revision takes its program from the server when it connects.
+    # Running the installer too can restart it a second time while it is reattaching to its agents.
+    # A runner of another revision may not get that far, so the installer updates it. An older runner
+    # does not know the command link-revision, and then the revisions count as different.
     managed=$(sed -n 's/^Environment=LGTM_MANAGED_RUNNER=//p' "$runner_unit" | tail -n 1)
     if [[ $managed == /* && -f $managed && -x $managed ]] &&
         grep -Fqx -- "ExecStart=$managed run --wait-for-join" "$runner_unit"; then
-        case $(systemctl --user show --property=ActiveState --value lgtm-runner.service 2>/dev/null) in
-            inactive | failed) printf '%s\n' 'the runner of this computer does not run; the installer updates and starts it' ;;
-            *)
-                printf '%s\n' 'the server manages this runner and updates it when it connects'
-                return 0
-                ;;
-        esac
+        revision=$(sed -n 's/^const Current = \([0-9]*\)$/\1/p' "$repo/src/contracts/linkrevision/revision.go")
+        if [[ -n $revision && $(timeout 10 "$managed" link-revision 2>/dev/null </dev/null) == "$revision" ]]; then
+            printf '%s\n' 'the server manages this runner and updates it when it connects'
+            return 0
+        fi
     fi
     printf '%s\n' 'updating the runner of this computer; its agents keep running'
     runner_installer ||
@@ -486,7 +498,7 @@ cmd_install() {
 }
 
 cmd_update() {
-    local backup=1 runner=1 option binding='' address
+    local backup=1 runner=1 runner_ran=0 option binding='' address
     for option; do
         case $option in
             --lan|--loopback) [[ -z $binding ]] || usage; binding=$option ;;
@@ -512,6 +524,7 @@ cmd_update() {
     prepare_website_admin
     # The images are built while the old stack still serves.
     build_images
+    if runner_active; then runner_ran=1; fi
     if unit_active; then
         manage_unit stop "$unit"
     elif [[ $plan == replace ]]; then
@@ -529,7 +542,7 @@ cmd_update() {
     printf 'updated %s\n' "$name"
     print_addresses
     if ((runner)); then
-        update_runner
+        update_runner "$runner_ran"
     fi
 }
 

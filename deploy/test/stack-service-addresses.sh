@@ -75,11 +75,11 @@ printf 'Environment=LGTM_RUNNER_STATE_DIR=%s\n' "$work/runner" >"$XDG_CONFIG_HOM
 printf '{"address": "http://127.0.0.1:8790"}\n' >"$work/runner/identity.json"
 
 # updated BINDING runs the update with Compose publishing BINDING and reports whether the runner
-# was updated.
+# was updated. The runner ran before the update.
 updated() {
     rm -f -- "$work/installed"
     published=$1
-    update_runner >/dev/null 2>&1 && [[ -e $work/installed ]]
+    update_runner 1 >/dev/null 2>&1 && [[ -e $work/installed ]]
 }
 
 the_loopback_binding_updates_the_runner() { updated 127.0.0.1:8790; }

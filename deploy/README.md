@@ -99,11 +99,9 @@ On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
 on its own. When such a restart fails, for example because the computer ran out
-of memory, Docker does not try again. The service therefore watches the
-PostgreSQL, OpenBao, server and web containers. If one of them stays down for
-a minute, or keeps restarting for five minutes, the service creates it again
-and leaves the others running. It does not replace a container that you
-stopped by hand, or one that is only slow.
+of memory, Docker does not try again, and the container stays down. Run
+`systemctl --user restart lgtm-stack.service` to bring the stack back. The
+restart creates the containers again and keeps the data.
 
 The everyday stack answers over Hypertext Transfer Protocol (HTTP) on the
 loopback port 8790 and over HTTP Secure (HTTPS) on the loopback port 8791. The
@@ -132,9 +130,11 @@ deploy/stack-service.sh runner
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
   sign-in stays. A managed runner gets its update from the server when
-  it connects, also when the revision of the link has changed. The update uses
-  the runner installer for an older local installation, and for a managed
-  runner of this computer that does not run. Pass `--no-backup` to skip the backup. Pass `--no-runner`
+  it connects. The update uses the runner installer for an older local
+  installation, and for a managed runner of this computer whose link revision
+  differs from the new stack's. A runner of this computer that was stopped
+  before the update stays stopped, and the command says so.
+  Pass `--no-backup` to skip the backup. Pass `--no-runner`
   to skip the local installer. The server still manages enrolled runners.
   An update removes the nightly backup timer that an earlier version installed.
 - **backup**: It stops the service for a moment, copies the volume and the
@@ -578,9 +578,12 @@ runner installs it and starts again. It refuses every other runner with
 `link_revision_mismatch`. That runner stops, and the machine shows as offline
 until a matching runner connects. The Machines page does not show this reason.
 
-A managed runner on another computer that stopped before the server could
-update it needs one start: `systemctl --user restart lgtm-runner.service` on
-Linux. For a runner that is not managed, update the stack first, and then the
+The signed update is the way for a managed runner on another computer. A runner
+of revision 7 allows 14 seconds for the download. When the download takes
+longer, for example over a slow network, that runner tries again without end
+and stays offline. Run the installer on that computer then, as in step 3.
+A managed runner that has stopped needs one start:
+`systemctl --user restart lgtm-runner.service` on Linux. For a runner that is not managed, update the stack first, and then the
 runner:
 
 1. Take a backup with `deploy/stack-service.sh backup`.

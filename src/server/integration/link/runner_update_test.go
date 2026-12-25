@@ -21,6 +21,10 @@ import (
 // TestManagedRunnerFollowsTheLinkRevision runs a real runner program that speaks the preceding
 // revision of the link. The server refuses the link to it and gives it the program of this release.
 // The runner ends with the status of a restart, and the new program connects with the same state.
+//
+// The first program is the source of today with the number of the preceding revision. The test does
+// not build a runner of revision 7 as it was released. It therefore does not prove that such a runner
+// finishes its download within its own limit of 14 seconds, or that it reads this server's answers.
 func TestManagedRunnerFollowsTheLinkRevision(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
