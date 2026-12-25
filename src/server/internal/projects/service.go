@@ -27,6 +27,7 @@ type Limits struct {
 
 // Service handles calls about repositories and their folders.
 type Service struct {
+	CancelImportMap func(context.Context, *store.Tx, string) error
 	OnMergeFinished func(context.Context, *store.Tx, string, string) error
 	lgtmv1connect.UnimplementedProjectServiceHandler
 	store            *store.Store

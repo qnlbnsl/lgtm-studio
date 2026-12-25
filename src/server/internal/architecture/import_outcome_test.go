@@ -200,3 +200,74 @@ func blueprintNeverCountsAsTheMapOfAnImport(t *testing.T, f *fixture) {
 		t.Errorf("Beside a blueprint, the newest graph is %q (exists %v), want the scanned graph %s.", g.id, exists, scanned)
 	}
 }
+
+func TestEndedImportCannotStartMap(t *testing.T) {
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		f.stop()
+		f.svc.importModels = stubImportModels{}
+		id := newID(t)
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `CREATE TABLE agents(id text,state text,worktree_path text);
+ CREATE TABLE project_stages(project_id text,phase_id text);
+ INSERT INTO agents VALUES('lead','working','/import')`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit,import_status)
+ VALUES ($1,$2,$3,$4,'lead','Import','goal','import','topic','main','base',3)`, id, f.repo, f.folder, f.machine); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO project_stages VALUES ($1,'define')", id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES ($1,'architecture')", id); err != nil {
+				return err
+			}
+			if err := f.svc.reconcileImport(ctx, tx, id); err != nil {
+				return err
+			}
+			var state string
+			if err := tx.QueryRow(ctx, "SELECT state FROM import_discovery WHERE project_id=$1", id).Scan(&state); err != nil {
+				return err
+			}
+			if state != "pending" {
+				t.Errorf("Ended session dispatched map: %s", state)
+			}
+			return nil
+		})
+	})
+}
+
+func TestOnlyOwnedImportMapStopsItsChat(t *testing.T) {
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		job := f.startJob(true, false)
+		f.planning(job.Id)
+		project := newID(t)
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target) VALUES($1,$2,$3,$4,'lead','Import','goal','import','topic','main')`, project, f.repo, f.folder, f.machine); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part,state,job_id) VALUES($1,'architecture','reused',$2)", project, job.Id); err != nil {
+				return err
+			}
+			if err := f.svc.CancelImport(ctx, tx, project); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='working'"); err != nil {
+				return err
+			}
+			if err := f.svc.CancelImport(ctx, tx, project); err != nil {
+				return err
+			}
+			if len(f.chats.interrupted()) != 0 {
+				t.Fatal("Stopped an unrelated job")
+			}
+			if _, err := tx.Exec(ctx, "UPDATE architecture_jobs SET import_project=$1 WHERE id=$2", project, job.Id); err != nil {
+				return err
+			}
+			return f.svc.CancelImport(ctx, tx, project)
+		})
+		if f.job(job.Id).state != jobCancelled || len(f.chats.interrupted()) != 1 {
+			t.Fatal("Import job and chat must stop together")
+		}
+	})
+}

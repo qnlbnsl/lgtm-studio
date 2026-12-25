@@ -241,6 +241,11 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 			return nil, err
 		}
 		if kind != nil && *kind == projectKindImport {
+			if s.CancelImportMap != nil {
+				if err := s.CancelImportMap(ctx, tx, id); err != nil {
+					return nil, err
+				}
+			}
 			if err := releaseImport(ctx, tx, id); err != nil {
 				return nil, err
 			}

@@ -288,6 +288,15 @@ func (s *Service) mutate(ctx context.Context, jobID string, lockRepository bool,
 		if !job.running() || job.owner != s.instance {
 			return errStopped
 		}
+		if lockRepository {
+			active, err := importJobActive(ctx, tx, jobID)
+			if err != nil {
+				return err
+			}
+			if !active {
+				return s.cancelJob(ctx, tx, jobID)
+			}
+		}
 		before := jobView(job)
 		if err := change(ctx, tx, &job, repo); err != nil {
 			return err
@@ -311,6 +320,9 @@ func (s *Service) mutate(ctx context.Context, jobID string, lockRepository bool,
 		out = job
 		return nil
 	})
+	if err == nil && out.id == "" {
+		return out, errStopped
+	}
 	return out, err
 }
 
@@ -398,6 +410,20 @@ func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 		var status *linkv1.ArchitectureScanStatus
 		var err error
 		if starting {
+			var active bool
+			if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				var err error
+				active, err = importJobActive(ctx, tx, job.id)
+				return err
+			}); err != nil {
+				return err
+			}
+			if !active {
+				if err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error { return s.cancelJob(ctx, tx, job.id) }); err != nil {
+					return err
+				}
+				return errStopped
+			}
 			status, err = s.scanStart(ctx, job)
 		} else {
 			status, err = s.scanPoll(ctx, job)
