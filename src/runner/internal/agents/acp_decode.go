@@ -709,7 +709,9 @@ func (r *acpStartReportProof) read(d *acpDecoder, builtins acpBuiltins) error {
 
 func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) error {
 	seen := make(map[string]bool, 6)
-	return acpReadFields(d, 2, func(key string) (bool, error) {
+	// The skills of a plugin wait for the list of plugins, which can come later in the message.
+	var ownPlugins, pluginSkills []string
+	err := acpReadFields(d, 2, func(key string) (bool, error) {
 		switch key {
 		case "type", "subtype", "cwd", "mcp_servers", "plugins", "skills":
 			if seen[key] {
@@ -766,6 +768,7 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 			clean, err := acpReadStartList(d, func() (bool, error) {
 				// Claude Code gives a plugin of its own program the path "builtin" and the source
 				// "<name>@builtin". A plugin from a folder or a marketplace has the path of its folder.
+				// The list of names counts only for a report without both.
 				var name, path, source string
 				seen := make(map[string]bool, 3)
 				err := acpReadFields(d, 4, func(key string) (bool, error) {
@@ -785,24 +788,35 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 					return true, err
 				})
 				builtin := path == "builtin" && source == name+"@builtin"
-				if name == "" || !builtin && !slices.Contains(builtins.Plugins, name) {
+				if path == "" && source == "" {
+					builtin = slices.Contains(builtins.Plugins, name)
+				}
+				if name == "" || !builtin {
 					r.refuse("plugins", name)
 					return false, err
 				}
+				ownPlugins = append(ownPlugins, name)
 				return true, err
 			})
 			r.pluginsClean = clean
 			return true, err
 		case "skills":
+			// The report gives only the name of a skill, and an account can turn on a skill of Claude
+			// Code that no list of LGTM Studio names (issue 2621). A name without a plugin is
+			// therefore accepted: the settings sources of a start leave out the skills of the
+			// repository and of the owner's home, and the agent's own folder holds only managed skills.
 			clean, err := acpReadStartList(d, func() (bool, error) {
 				if next, err := d.peek(); err != nil || next != '"' {
 					r.refuse("skills", "")
 					return false, d.value(4)
 				}
 				name, err := d.boundedString(256, false)
-				if name == "" || !slices.Contains(builtins.Skills, name) {
+				if name == "" {
 					r.refuse("skills", name)
 					return false, err
+				}
+				if strings.Contains(name, ":") && !slices.Contains(builtins.Skills, name) {
+					pluginSkills = append(pluginSkills, name)
 				}
 				return true, err
 			})
@@ -811,6 +825,14 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 		}
 		return false, nil
 	})
+	for _, name := range pluginSkills {
+		plugin, _, _ := strings.Cut(name, ":")
+		if !slices.Contains(ownPlugins, plugin) && !slices.Contains(ownPlugins, "cc-plugin-"+plugin) {
+			r.refuse("skills", name)
+			r.skillsClean = false
+		}
+	}
+	return err
 }
 
 func acpReadStartList(d *acpDecoder, check func() (bool, error)) (bool, error) {

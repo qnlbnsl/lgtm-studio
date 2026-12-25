@@ -583,10 +583,10 @@ func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
 		report.Skills = append(report.Skills, "anthropic-skills:team-rules")
 		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
 	})
-	t.Run("a skill that the start does not have", func(t *testing.T) {
+	t.Run("a skill of a plugin that is not built in", func(t *testing.T) {
 		t.Parallel()
 		report := acpCleanReport(acpHeldPlaceholder)
-		report.Skills = append(report.Skills, "owners-skill")
+		report.Skills = append(report.Skills, "owners-plugin:owners-skill")
 		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
 	})
 }

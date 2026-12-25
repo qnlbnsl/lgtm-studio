@@ -25,8 +25,8 @@ const (
 // list lacked ended a start as adapter missing (issue 1819). The lists therefore hold every
 // built-in plugin and every bundled skill that the companion of the pinned asset registers, as
 // its registrations in the binary name them. A built-in plugin outside the list is known by its
-// path and its source in the start report. A skill is only a name there, so a skill that an account
-// turns on must be in the list.
+// path and its source in the start report. A skill outside the list is accepted when its name has no plugin
+// (acpStartReportProof.readMessage).
 //
 // The comparison by name relies on a verified adapter, strictMcpConfig and
 // disabled account sync. The only optional settings source is the managed

@@ -51,10 +51,14 @@ func TestStartReportKnowsBuiltinPluginsByTheirSource(t *testing.T) {
 		{"builtin", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "eval-builder", true},
 		{"folder", `{"name":"cc-plugin-new","path":"/work/plugin","source":"cc-plugin-new@builtin"}`, "eval-builder", false},
 		{"marketplace", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@market"}`, "eval-builder", false},
+		{"listed name from a folder", `{"name":"cc-plugin-flag","path":"/work/plugin","source":"cc-plugin-flag@market"}`, "flag:example", false},
 		{"other name", `{"name":"user-plugin","path":"builtin","source":"cc-plugin-new@builtin"}`, "eval-builder", false},
 		{"no marks", `{"name":"cc-plugin-new"}`, "eval-builder", false},
 		{"no name", `{"path":"builtin","source":"@builtin"}`, "eval-builder", false},
-		{"unknown skill", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "user-skill", false},
+		{"unknown skill", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "new-skill", true},
+		{"skill of the plugin", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "new:steward", true},
+		{"skill of another plugin", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "market:steward", false},
+		{"synced skill", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "anthropic-skills:docs", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -116,7 +120,7 @@ func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
 	build := buildACPFixture(t)
 	report := acpCleanReport(acpHeldPlaceholder)
 	report.Plugins = append(report.Plugins, acpPlugins("user-plugin")...)
-	report.Skills = append(report.Skills, "user-skill", "skill-"+acpFixturePrivate)
+	report.Skills = append(report.Skills, "market:user-skill", "market:"+acpFixturePrivate)
 	script := acpAutoScript().turn(acpFixtureGoal).startReport(acpFixtureSession, report).
 		text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
 	f := build.startReported(t, script)
@@ -136,7 +140,7 @@ func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
 	if line.Code != "start_report_refused" || !slices.Equal(line.Lists, []string{"plugins", "skills"}) {
 		t.Errorf("the log named the code %q and the lists %v, want start_report_refused and [plugins skills]", line.Code, line.Lists)
 	}
-	want := []string{"skills: user-skill", "skills: (masked)", "plugins: user-plugin"}
+	want := []string{"plugins: user-plugin", "skills: market:user-skill", "skills: (masked)"}
 	if !slices.Equal(line.Entries, want) {
 		t.Errorf("the log named the entries %v, want %v", line.Entries, want)
 	}
