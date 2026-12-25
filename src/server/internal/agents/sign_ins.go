@@ -1256,11 +1256,11 @@ func (s *Service) changeAgentSignIn(ctx context.Context, tx *store.Tx, agent cho
 	if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agent.id).Scan(&current); err != nil {
 		return err
 	}
-	if current != nil && *current == signInID {
-		return nil
-	}
 	if _, err := tx.Exec(ctx, "UPDATE agents SET owner_sign_in_id = $2 WHERE id = $1 AND owner_harness_default", agent.id, signInID); err != nil {
 		return err
+	}
+	if current != nil && *current == signInID {
+		return nil
 	}
 	if !agent.living() {
 		if err := recordStartSignIn(ctx, tx, agent.id, &choice); err != nil {
