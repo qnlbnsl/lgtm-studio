@@ -263,9 +263,9 @@ func TestWorkflowRevocationWithTheMachineAway(t *testing.T) {
 }
 
 // The run allows one agent, and the second step has the place. The owner starts the stopped agent of the
-// first step again, which worked in the run itself or in a run that the step started and that finished. The start is refused with the limit before anything begins, and the agent keeps its
-// session and its folder. It starts on that session once the place is free, and
-// again by itself after a restart of the machine.
+// first step again, which worked in the run itself or in a run that the step started and that finished. The
+// start is refused with the limit before anything begins, and the agent keeps its session and its folder. It
+// starts on that session once the place is free, and again by itself after a restart of the machine.
 func TestWorkflowLimitHoldsForAFinishedStep(t *testing.T) {
 	t.Parallel()
 	for name, below := range map[string]bool{"a step of the run": false, "a finished run below": true} {

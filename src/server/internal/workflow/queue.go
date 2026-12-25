@@ -415,9 +415,9 @@ const runGoesOn = `(t.state = 'open' AND NOT p.deleted)`
 
 // Finished returns the agents that the server ends because their work in a run is over: the idle agents
 // of steps that are over, and the idle agents that those started. An agent that the owner started again
-// after the end of the top run stays for the owner. Before that end it has a place that a later step can need. The list also has each ended agent whose folder was kept
-// for its run, when the run is over and all of its agents ended, because one of them can work in that
-// folder.
+// after the end of the top run stays for the owner. Before that end it has a place that a later step can
+// need. The list also has each ended agent whose folder was kept for its run, when the run is over and all of
+// its agents ended, because one of them can work in that folder.
 //
 // The project's lead stays while its run goes on, because the owner talks to it. For a run and a machine,
 // the list has the idle agents of that run's whole tree there, the lead included. The lead of a workflow with phases
