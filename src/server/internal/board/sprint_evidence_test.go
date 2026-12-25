@@ -50,6 +50,7 @@ func TestSQLiteLegacyTaskAdmission(t *testing.T) {
 				_, err := tx.Exec(ctx, `CREATE TABLE projects (id text primary key,repository_id text,import_request_id text,archived boolean default false,deleted boolean default false);
 CREATE TABLE agents (id text primary key,role text,state text);
 CREATE TABLE repositories (id text primary key,main_branch text);
+CREATE TABLE machines (id text primary key,approval text);
 CREATE TABLE project_merges (project_id text,target text,merge_commit text,merged_at text,state text);
 INSERT INTO projects (id,repository_id) VALUES ('p','repo');
 INSERT INTO repositories VALUES ('repo','main');`)

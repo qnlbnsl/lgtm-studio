@@ -22,7 +22,7 @@ const under = `(WITH RECURSIVE line (agent_id, run_id) AS (
     ) SELECT agent_id, run_id FROM line) AS l JOIN agents a ON a.id = l.agent_id JOIN workflow_assignments w ON w.agent_id = a.id
 LEFT JOIN workflow_runs r ON r.id = l.run_id LEFT JOIN workflow_runs own ON own.id = w.run_id
 JOIN definitions d ON (d.kind = 'agent' AND d.scope = w.profile_scope AND d.repository_id = w.profile_repository_id AND d.id = w.profile_id AND d.version = w.profile_version)
-    OR (d.kind = 'agent' AND l.run_id <> w.run_id AND (d.state <> 'revoked' OR d.revoked_at >= own.started_at AND d.revoked_at >= a.created_at) AND EXISTS (SELECT 1 FROM workflow_run_agents p WHERE p.run_id = l.run_id
+    OR (d.kind = 'agent' AND l.run_id <> w.run_id AND (d.state <> 'revoked' OR d.revoked_at > own.started_at AND d.revoked_at >= a.created_at) AND EXISTS (SELECT 1 FROM workflow_run_agents p WHERE p.run_id = l.run_id
         AND d.scope = p.profile_scope AND d.repository_id = p.profile_repository_id AND d.id = p.profile_id AND d.version = p.profile_version))
     OR (d.kind = 'workflow' AND d.scope = r.workflow_scope AND d.repository_id = r.workflow_repository_id AND d.id = r.workflow_id AND d.version = r.workflow_version)`
 

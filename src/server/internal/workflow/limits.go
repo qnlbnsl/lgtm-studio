@@ -435,7 +435,7 @@ func (a *Assignment) lostAbove(ctx context.Context, q Querier) (string, error) {
     UNION ALL SELECT r.parent_run_id FROM line JOIN workflow_runs r ON r.id = line.id)
 SELECT d.version, d.name FROM line JOIN workflow_run_agents p ON p.run_id = line.id
 JOIN definitions d ON d.kind = 'agent' AND d.scope = p.profile_scope AND d.repository_id = p.profile_repository_id AND d.id = p.profile_id AND d.version = p.profile_version
-WHERE d.state = 'revoked' AND d.revoked_at >= $2 ORDER BY d.revoked_at LIMIT 1`, a.RunID, a.run.startedAt).Scan(&version, &name)
+WHERE d.state = 'revoked' AND d.revoked_at > $2 ORDER BY d.revoked_at LIMIT 1`, a.RunID, a.run.startedAt).Scan(&version, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}

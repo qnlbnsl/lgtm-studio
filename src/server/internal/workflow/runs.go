@@ -770,3 +770,12 @@ WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) 
 	}
 	return nil
 }
+
+// AdoptWork takes over what an earlier server left open. It gave the place of a test job back when it sent the
+// stop to a runner that was away. The runner can still run the job, so the job has its place again. The server
+// calls it once at its start, after the migrations of every part.
+func (s *Service) AdoptWork(ctx context.Context, tx *store.Tx) error {
+	_, err := tx.Exec(ctx, `UPDATE workflow_reservations AS v SET released_at = NULL WHERE v.released_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM test_jobs j WHERE j.left_running AND (v.resource = 'runner_request' AND j.id = v.holder OR v.resource = 'test' AND j.run_id = v.holder))`)
+	return err
+}

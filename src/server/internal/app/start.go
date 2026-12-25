@@ -1029,8 +1029,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// Install launch authority and all agent sweep dependencies before the sweep can read them.
 	// release waits for this worker before it closes the follower and the Store.
 	st.workers.Go(func() { chatService.RunSweep(st.life, report) })
-	// The projects and the agents of an older database get their runs and assignments once.
-	if err := s.Write(st.life, workflows.Adopt); err != nil {
+	// The projects and the agents of an older database get their runs and assignments once, and its work the
+	// places that it still has.
+	if err := s.Write(st.life, func(ctx context.Context, tx *store.Tx) error {
+		if err := workflows.Adopt(ctx, tx); err != nil {
+			return err
+		}
+		return workflows.AdoptWork(ctx, tx)
+	}); err != nil {
 		report(err)
 		return nil, []string{"The server could not read the workflows of its projects."}
 	}

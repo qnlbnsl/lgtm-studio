@@ -4,9 +4,11 @@ import (
 	"context"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -19,8 +21,8 @@ import (
 )
 
 // Studio already ran with workflow migration 0005 and test migration 0016. Its database takes the later
-// ones. A version that was revoked before has no time of its revocation, and a job that was stopped before
-// is not left on a machine. After the step, a revocation above a finished run stops the job that a runner
+// ones. A version that was revoked before has the time of the upgrade, and a job that was stopped before it
+// reached a machine is not left on one. After the step, a revocation above a finished run stops the job that a runner
 // has.
 func TestUpgradeAddsTheEndOfAuthority(t *testing.T) {
 	t.Parallel()
@@ -58,9 +60,9 @@ VALUES ('agent', 'global', '', 'old', 1, 'Old', $1, $2, 'revoked', now())`, []by
 		f := newFixtureFromStore(t, db)
 		f.write(t, func(ctx context.Context, tx *store.Tx) error {
 			var kept, left bool
-			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM definitions WHERE id = 'old' AND state = 'revoked' AND revoked_at IS NULL), EXISTS (SELECT 1 FROM test_jobs WHERE id = 'old' AND left_running)").Scan(&kept, &left)
+			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM definitions WHERE id = 'old' AND state = 'revoked' AND revoked_at IS NOT NULL), EXISTS (SELECT 1 FROM test_jobs WHERE id = 'old' AND left_running)").Scan(&kept, &left)
 			if !kept || left {
-				t.Errorf("The revoked version is kept: %t. The stopped job is left on a machine: %t.", kept, left)
+				t.Errorf("The revoked version has a time: %t. The stopped job is left on a machine: %t.", kept, left)
 			}
 			return err
 		})
@@ -83,4 +85,121 @@ VALUES ('agent', 'global', '', 'old', 1, 'Old', $1, $2, 'revoked', now())`, []by
 		}
 		upgrade(t, db)
 	})
+}
+
+// before takes the database back to the state in which Studio ran without the end of authority. The rows stay
+// as they are, so the change that follows must write what the earlier server wrote.
+func before(t *testing.T, f *fixture, changes ...string) {
+	t.Helper()
+	for _, change := range append(changes, "ALTER TABLE definitions DROP COLUMN revoked_at", "ALTER TABLE test_jobs DROP COLUMN left_running",
+		"UPDATE schema_migrations SET version = 5 WHERE part = 'workflow'", "UPDATE schema_migrations SET version = 16 WHERE part = 'testruns'") {
+		workflowtest.Exec(t, f.store, change)
+	}
+}
+
+// upgraded starts the new server on that database.
+func upgraded(t *testing.T, f *fixture, flows *workflow.Service) {
+	t.Helper()
+	if err := f.store.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
+		workflow.Migrations(), agents.Migrations(), Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, flows.AdoptWork)
+}
+
+// The owner revoked the profile above before the upgrade, and a job waits for a place since then. The run of
+// the job finished before the revocation, so the job is cancelled with the reason. A run that is still open
+// began after the revocation, because a revocation ends every open run below. Its job goes on.
+func TestUpgradeAfterARevocation(t *testing.T) {
+	t.Parallel()
+	const revoke = "UPDATE definitions SET state = 'revoked' WHERE id = 'granter'"
+	onBothDatabases(t, "the run finished", func(t *testing.T, f *fixture) {
+		work := askBelow(t, f, false, false)
+		before(t, f, "UPDATE workflow_runs SET state = 'finished', ended_at = transaction_timestamp() WHERE parent_run_id IS NOT NULL", revoke)
+		upgraded(t, f, work.flows)
+		if commands := work.pass(); len(commands) != 0 {
+			t.Errorf("The runner got %v.", commands)
+		}
+		if got := f.run(t, work.id); !strings.Contains(got.GetProofStatus(), "revoked version 1 of the profile Granter") {
+			t.Errorf("The test run is %v and says %q.", got.GetState(), got.GetProofStatus())
+		}
+	})
+	onBothDatabases(t, "the run goes on", func(t *testing.T, f *fixture) {
+		work := askBelow(t, f, false, false)
+		before(t, f, revoke)
+		upgraded(t, f, work.flows)
+		if commands := work.pass(); len(commands) != 1 || commands[0].GetRunTestPart() == nil {
+			t.Errorf("The runner got %v, want the job of the run that goes on.", commands)
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			lost, err := workflow.Revoked(ctx, tx, f.agent)
+			if lost {
+				t.Error("The upgrade took the agent of the open run its work.")
+			}
+			return err
+		})
+	})
+}
+
+// The runner is away with a job that the earlier server stopped or moved. That server sent the stop once and
+// gave the place back. After the upgrade the runner gets the stop again, and the job has its place until the
+// runner reports the end. A job whose end the runner had reported, and one of a removed machine, have none.
+func TestUpgradeWithAStoppedJobOnARunnerThatIsAway(t *testing.T) {
+	t.Parallel()
+	const given = "UPDATE workflow_reservations SET released_at = transaction_timestamp()"
+	for _, c := range []struct {
+		name, job string
+		left      bool
+	}{
+		{"stopped", "state = 'stopped'", true},
+		{"moved", "state = 'moved'", true},
+		{"stop on its way", "state = 'sent'", true},
+		{"end reported", "state = 'stopped', fault = 'TEST_JOB_FAULT_STOPPED'", false},
+		{"machine removed", "state = 'moved', machine_id = 'gone'", false},
+	} {
+		onBothDatabases(t, c.name, func(t *testing.T, f *fixture) {
+			work := askBelow(t, f, false, false)
+			first := work.pass()
+			if len(first) != 1 {
+				t.Fatalf("The runner got %v, want one job.", first)
+			}
+			job := first[0].GetRunTestPart().GetJobId()
+			changes := []string{"UPDATE test_jobs SET stop_requested = true, stop_sent = true, ended_at = transaction_timestamp(), " + c.job + " WHERE id = '" + job + "'"}
+			if c.name != "stop on its way" {
+				changes = append(changes, "UPDATE test_legs SET state = 'stopped'", "UPDATE test_runs SET state = 'stopped', finished_at = transaction_timestamp()", given)
+			}
+			before(t, f, changes...)
+			upgraded(t, f, work.flows)
+			held := func(want int) {
+				t.Helper()
+				if err := work.flows.Release(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					var n int
+					err := tx.QueryRow(ctx, "SELECT count(*) FROM workflow_reservations WHERE released_at IS NULL AND resource IN ('test', 'runner_request')").Scan(&n)
+					if n != want {
+						t.Errorf("The job holds %d places, want %d.", n, want)
+					}
+					return err
+				})
+			}
+			commands := work.pass()
+			if !c.left {
+				if len(commands) != 0 {
+					t.Errorf("The runner got %v.", commands)
+				}
+				held(0)
+				return
+			}
+			if len(commands) != 1 || commands[0].GetStopTestJob().GetJobId() != job {
+				t.Fatalf("The runner got %v, want the stop of its job.", commands)
+			}
+			held(2)
+			f.report(t, work.runner, f.part.testPartEnded, &linkv1.Event{Report: &linkv1.Event_TestPartEnded{TestPartEnded: &linkv1.TestPartEnded{
+				JobId: job, Fault: linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED,
+			}}})
+			held(0)
+		})
+	}
 }
