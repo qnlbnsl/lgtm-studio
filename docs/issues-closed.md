@@ -27685,3 +27685,37 @@ A new declaration at another commit drops the capture and the check of the item.
 The link to the runner first dropped the source commit from the command, so the runner compared nothing.
 The command now keeps it.
 The checks are `TestManagedImportPreview`, `TestPreviewRunsOnlyWithTheSourceCommit`, `TestPreviewCommandKeepsItsFields`, `TestInterfaceInventoryAcrossCommits` and `TestWholeImportWithItsInterface`.
+
+## 2663. A second delivery after a merge on GitHub needs the merge commit on the machine
+
+Found on 2026-12-25 by reading, while the next delivery of an import learned to start from the last one. State: fixed on 2026-12-25.
+When an interface is selected again after GitHub merged the import, the next delivery starts from the merge commit.
+Studio asked the Import lead to reconcile the guide at this commit, but it did not fetch the commit first.
+A lead whose checkout had not fetched the base branch could not integrate the commit, and the publication was then refused.
+Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/runner/internal/publish/import.go`.
+Fixed: the runner fetches exactly the confirmed merge commit with the repository's GitHub account, and it moves no branch and no file.
+A fetch that fails is repeated every minute, and the delivery names the commit and the reason while it waits.
+Studio then tells the Import lead which commit to merge into the import branch.
+The verification refuses an import branch that does not contain the commit, before it writes a setup file.
+A runner says at the start of its connection that it can fetch without merging.
+An earlier runner of the same link revision would merge the commit into the main checkout, so Studio never sends it the fetch.
+The delivery then waits, and it names the runner that needs an update.
+The checks are `TestMergeFetchNeedsARunnerThatOnlyFetches`, `TestSecondImportDeliveryAfterAMergeOnGitHub`, `TestMergedImportIsFetchedForItsNextDelivery`, `TestScanRefusesABranchWithoutItsBase` and `TestDeliveryAfterSelectingTheInterfaceAgain`.
+
+## 2664. The states of an agreed screen are not compared with its captured states
+
+Found on 2026-12-25 while the delivery learned to compare the agreed screens with the captures. State: fixed on 2026-12-25.
+A route names the agreed screens that it shows, and each of them needs a captured route.
+The states in the mockup record have their own names, and Studio did not compare them with the declared states of the route.
+Only the reviewer noticed a state that the mockups show and the declaration leaves out.
+Where: `missingScreens` in `src/server/internal/board/import_agreed_screens.go`.
+Fixed: each state in the newest mockup record of an agreed screen needs a captured and checked state of a route that shows the screen.
+Equal names match without regard to case, and `record_ui_inventory` takes the field `agreed_states` for names that differ.
+One captured state counts for at most one agreed state of a screen, and a mapping comes before its own name.
+A corrected mockup record of an import keeps the states that it leaves out in `omitted_states`, also when the whole screen is gone.
+A state gets a new name only through `renamed_from`, and a rename that would join two agreed states is refused.
+A name that changes only its case at the same path counts as such a rename.
+A case change at another path or with several candidates is refused, and the refusal asks for `renamed_from` before anything is saved.
+Only a state that the owner excluded, with a line that begins `[state:screen/state]`, needs no capture.
+The last review, the delivery and the end of the import use the same comparison and name the missing states.
+The checks are `TestImportComparesAgreedScreens`, `TestCorrectionKeepsAgreedStates` and `TestInterfaceInventoryAcrossCommits`.

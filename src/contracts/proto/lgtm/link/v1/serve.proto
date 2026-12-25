@@ -1289,6 +1289,8 @@ message RepositoryScan {
   bool setup_only = 1;
   // Scan the committed tree of the import source, independently of the index and working files.
   bool import_snapshot = 2;
+  // Refuse the scan as changed when the checkout's branch does not contain this commit.
+  string contains_commit = 283;
 }
 
 // CommitSetup is limited to the versioned Studio document.

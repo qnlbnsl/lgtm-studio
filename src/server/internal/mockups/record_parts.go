@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
@@ -53,20 +54,37 @@ func checkRecordSize(req *linkv1.RecordMocksRequest, paths []string) error {
 }
 
 // combineMocks adds a part to the saved record. It returns the new record and the revision that it
-// extends. A component or a field also keeps the screens of the saved entry, so a component that
+// replaces, or the problem of a rename. A component or a field also keeps the screens of the saved entry, so a component that
 // two parts share is linked to the screens of both.
-func combineMocks(ctx context.Context, q querier, t target, part *linkv1.RecordMocksRequest) (*linkv1.RecordMocksRequest, uint32, error) {
+func combineMocks(ctx context.Context, q querier, t target, part *linkv1.RecordMocksRequest) (*linkv1.RecordMocksRequest, uint32, string, error) {
 	last, err := selectMock(ctx, q, t.key(), "", 0)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	record := proto.CloneOf(part)
-	record.AddToRecord = false
-	if !part.AddToRecord || last.record == nil {
-		return record, last.number, nil
+	record.AddToRecord, record.OmittedStates = false, nil
+	if last.record == nil {
+		return record, last.number, "", nil
 	}
-	added := record
-	record = proto.CloneOf(last.record)
+	var importing bool
+	if t.projectID != "" {
+		if err := q.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", t.projectID).Scan(&importing); err != nil {
+			return nil, 0, "", err
+		}
+	}
+	if part.AddToRecord {
+		record = addPart(last.record, record)
+	}
+	problem := ""
+	if importing {
+		record.OmittedStates, problem = omittedStates(last.record, record)
+	}
+	return record, last.number, problem, nil
+}
+
+// addPart returns the saved record with the entries of a part.
+func addPart(saved, added *linkv1.RecordMocksRequest) *linkv1.RecordMocksRequest {
+	record := proto.CloneOf(saved)
 	record.Commit = added.Commit
 	if added.Note != "" {
 		record.Note = added.Note
@@ -81,7 +99,78 @@ func combineMocks(ctx context.Context, q querier, t target, part *linkv1.RecordM
 	record.Fields = addEntries(record.Fields, added.Fields, func(f *linkv1.MockFieldRecord) string {
 		return f.GetEntity() + "\x00" + f.GetName()
 	}, func(old, new *linkv1.MockFieldRecord) { new.ScreenIds = allScreens(old.ScreenIds, new.ScreenIds) })
-	return record, last.number, nil
+	return record
+}
+
+// omittedStates returns the states of an earlier record that a new one leaves out. An import has
+// agreed them, so a correction must not drop one silently. Naming the earlier state in renamed_from
+// moves the agreement to the new name. The problem is present for a rename that would lose a state
+// or that is unclear.
+func omittedStates(last, record *linkv1.RecordMocksRequest) (omitted []*linkv1.MockOmittedState, problem string) {
+	type key struct{ screen, name string }
+	var agreed []key
+	paths := map[key]string{}
+	for _, screen := range last.Screens {
+		for _, state := range screen.States {
+			paths[key{screen.Id, state.Name}] = state.Path
+			agreed = append(agreed, key{screen.Id, state.Name})
+		}
+	}
+	for _, state := range last.OmittedStates {
+		agreed = append(agreed, key{state.ScreenId, state.Name})
+	}
+	known, present, renamed := map[key]bool{}, map[key]bool{}, map[key]bool{}
+	for _, k := range agreed {
+		known[k] = true
+	}
+	for _, screen := range record.Screens {
+		for _, state := range screen.States {
+			present[key{screen.GetId(), state.GetName()}] = true
+		}
+	}
+	for _, screen := range record.Screens {
+		for _, state := range screen.States {
+			from, to := key{screen.GetId(), state.GetRenamedFrom()}, key{screen.GetId(), state.GetName()}
+			// A repeated record names a rename that already happened.
+			if from.name == "" || !known[from] || present[from] {
+				continue
+			}
+			if known[to] || renamed[from] {
+				return nil, fmt.Sprintf("Screen %s cannot rename the state %q to %q. Each agreed state needs one new name that no other agreed state of the screen has. Nothing was saved.", from.screen, from.name, to.name)
+			}
+			renamed[from] = true
+		}
+	}
+	// A new name that differs from a missing one only in its case is that state. Once both names were
+	// saved they would be two agreed states, so an unclear correction is refused before that.
+	corrected := map[key]bool{}
+	for _, screen := range record.Screens {
+		for _, state := range screen.States {
+			if known[key{screen.GetId(), state.GetName()}] || state.GetRenamedFrom() != "" && renamed[key{screen.GetId(), state.GetRenamedFrom()}] {
+				continue
+			}
+			var missing []key
+			for _, k := range agreed {
+				if k.screen == screen.GetId() && strings.EqualFold(k.name, state.GetName()) && !present[k] && !renamed[k] {
+					missing = append(missing, k)
+				}
+			}
+			if len(missing) == 0 {
+				continue
+			}
+			from := missing[0]
+			if len(missing) > 1 || corrected[from] || paths[from] != state.GetPath() {
+				return nil, fmt.Sprintf("On screen %s, the new state %q differs only in case from the agreed state %q. Give the earlier name as renamed_from. Nothing was saved.", from.screen, state.GetName(), from.name)
+			}
+			corrected[from] = true
+		}
+	}
+	for _, k := range agreed {
+		if !present[k] && !renamed[k] && !corrected[k] {
+			omitted = append(omitted, &linkv1.MockOmittedState{ScreenId: k.screen, Name: k.name})
+		}
+	}
+	return omitted, ""
 }
 
 // addEntries replaces each saved entry that a new one names, at its place, and appends the others.
@@ -117,16 +206,19 @@ func allScreens(old, new []string) []string {
 	return out
 }
 
-// recordMocks saves a record or a part of one. Another part that was saved during the lookup of the
-// paths is combined again, under the lock that the first attempt took.
+// recordMocks saves a record or a part of one. A record that was saved during the lookup of the
+// paths is taken into account again, under the lock that the first attempt took.
 func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordMocksRequest) (*linkv1.CallToolResponse, error) {
 	if err := checkPart(req); err != nil {
 		return toolRefusal(err)
 	}
 	for {
-		record, base, err := combineMocks(ctx, tx, c.target, req)
+		record, base, problem, err := combineMocks(ctx, tx, c.target, req)
 		if err != nil {
 			return nil, err
+		}
+		if problem != "" {
+			return previewUnavailable(problem), nil
 		}
 		paths, err := mockPaths(record)
 		if err != nil {
@@ -147,17 +239,15 @@ func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, c caller, req *
 		if err != nil {
 			return toolRefusal(err)
 		}
-		if req.AddToRecord {
-			if _, err := resolveTarget(ctx, tx, c.target, true); err != nil {
-				return nil, err
-			}
-			last, err := selectMock(ctx, tx, c.target.key(), "", 0)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return nil, err
-			}
-			if last.number != base {
-				continue
-			}
+		if _, err := resolveTarget(ctx, tx, c.target, true); err != nil {
+			return nil, err
+		}
+		last, err := selectMock(ctx, tx, c.target.key(), "", 0)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if last.number != base {
+			continue
 		}
 		result, err := saveMocks(ctx, tx, c, record, objects)
 		if err != nil {

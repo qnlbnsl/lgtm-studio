@@ -469,6 +469,11 @@ message lgtm.link.v1.UiScreen
   2 states string repeated
   3 source_path string
   280 screen_ids string repeated
+  283 agreed_states lgtm.link.v1.UiAgreedState repeated
+message lgtm.link.v1.UiAgreedState
+  1 screen_id string
+  2 agreed_state string
+  3 state string
 message lgtm.link.v1.UiItem
   1 key string
   2 source_path string
@@ -563,6 +568,8 @@ message lgtm.link.v1.ImportRemainder
   280 unaffected_cells lgtm.v1.ImportExtraChoice repeated
   281 missing_screens string repeated
   282 missing_screen_count uint32
+  284 missing_states string repeated
+  285 missing_state_count uint32
 message lgtm.link.v1.SaveHandoffRequest
   1 text string
 message lgtm.link.v1.SaveHandoffResult

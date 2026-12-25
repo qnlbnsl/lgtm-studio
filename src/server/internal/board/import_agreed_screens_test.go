@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
  ALTER TABLE agents ADD COLUMN run_id text DEFAULT 'run';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
- CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  CREATE TABLE repository_imports(repository_id text,state text);
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
@@ -128,6 +129,90 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		if left := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); left.MissingScreenCount != 0 {
 			t.Fatal(left)
 		}
+
+		// The mockups of a screen have named states. A capture of the route alone shows none of them.
+		mock, err := proto.Marshal(&link.RecordMocksRequest{Screens: []*link.MockScreenRecord{
+			{Id: "page-0", States: []*link.MockStateRecord{{Name: "Empty"}, {Name: "Loaded list"}}},
+			{Id: "deferred", States: []*link.MockStateRecord{{Name: "Empty"}}},
+		}})
+		if err != nil {
+			return err
+		}
+		exec("INSERT INTO mockup_revisions VALUES('project:p1',1,$1)", mock)
+		lacks := func(what string, states ...string) {
+			t.Helper()
+			exec("UPDATE projects SET import_status=1 WHERE id='p1'")
+			delivery, err := uiDeliveryGap(ctx, tx, "p1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			review, err := lastInterfaceGap(ctx, tx, "p1", sprint.SprintId, checks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, state := range states {
+				if !strings.Contains(delivery, state) || !strings.Contains(review, state) {
+					t.Fatal("accepts", what, "without", state, delivery, review)
+				}
+			}
+			if len(states) == 0 {
+				if delivery != "" || review != "" {
+					t.Fatal("refused", what, delivery, review)
+				}
+				if left := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); left.MissingStateCount != 0 {
+					t.Fatal(left)
+				}
+				return
+			}
+			left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
+			if left.MissingScreenCount != 0 || int(left.MissingStateCount) != len(states) || !slices.Equal(left.MissingStates, states) || len(left.Cells) != 1 || left.Cells[0].Component != "web" {
+				t.Fatal("the remainder does not name the missing states of", what, left)
+			}
+		}
+		lacks("only the default state", "page-0/Empty", "page-0/Loaded list")
+		addState := func(state, agreed string, checked bool) {
+			t.Helper()
+			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,state,agreed_states)
+ VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,$3,true,true,true,$2,'/page-0','page-0',$4,$5)`, "page-0-"+state, digest, checked, state, agreed)
+		}
+		addState("empty", "", true)
+		lacks("one of two states", "page-0/Loaded list")
+		addState("Busy", `["page-0/Loaded list"]`, false)
+		lacks("a state that nobody checked", "page-0/Loaded list")
+		exec("UPDATE ui_items SET checked=true WHERE item_key='page-0-Busy'")
+		lacks("every agreed state")
+		// One captured state shows one agreed state of a screen, by its own name or by a mapping.
+		remock := func(record *link.RecordMocksRequest) {
+			t.Helper()
+			data, err := proto.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec("UPDATE mockup_revisions SET record=$1", data)
+		}
+		remock(&link.RecordMocksRequest{Screens: []*link.MockScreenRecord{{Id: "page-0", States: []*link.MockStateRecord{{Name: "Empty"}, {Name: "Loaded list"}, {Name: "Busy"}}}}})
+		lacks("a mapped state for its own name too", "page-0/Busy")
+		exec(`UPDATE ui_items SET agreed_states='["page-0/Loaded list","page-0/Busy"]' WHERE item_key='page-0-Busy'`)
+		lacks("two mappings of one state", "page-0/Busy")
+		addState("Other", `["page-0/Busy"]`, true)
+		lacks("a state for each agreed state")
+		exec(`DELETE FROM ui_items WHERE item_key='page-0-Other'; UPDATE ui_items SET agreed_states='["page-0/Loaded list"]' WHERE item_key='page-0-Busy'`)
+		// A state that a later record leaves out stays agreed, also when its screen left the record.
+		remock(&link.RecordMocksRequest{
+			Screens:       []*link.MockScreenRecord{{Id: "page-0", States: []*link.MockStateRecord{{Name: "Empty"}, {Name: "Loaded list"}}}},
+			OmittedStates: []*link.MockOmittedState{{ScreenId: "page-0", Name: "Error"}, {ScreenId: "page-1", Name: "Error"}, {ScreenId: "deferred", Name: "Error"}},
+		})
+		lacks("a record that leaves states out", "page-0/Error", "page-1/Error")
+		remock(&link.RecordMocksRequest{Screens: []*link.MockScreenRecord{{Id: "page-0", States: []*link.MockStateRecord{{Name: "Empty"}, {Name: "Loaded list"}}}}})
+		exec("DELETE FROM ui_items WHERE item_key='page-0-Busy'")
+		// Only the owner leaves a state out, by dropping the proposal to import it.
+		exec("INSERT INTO end_result_statements(project_id,number,text,exclusion,revision,proposed,pending,failure_prevented,owner_work,can_defer) VALUES('p1',90,$1,false,1,true,true,'A gap','None',true)", "Import the loaded list.\n[state:page-0/Loaded list] It needs live data.")
+		lacks("an open proposal", "page-0/Loaded list")
+		if err := decideAdditions(ctx, tx, &web.AgreeEndResultRequest{ProjectId: "p1", Revision: 1, DropNumbers: []uint32{90}}, true); err != nil {
+			t.Fatal(err)
+		}
+		lacks("a state that the owner left out")
+		exec("DELETE FROM proposal_decisions; DELETE FROM end_result_statements WHERE number=90; DELETE FROM ui_items WHERE item_key='page-0-empty'; DELETE FROM mockup_revisions")
 
 		// A second application is selected too, and each application has its own screens.
 		exec(`UPDATE projects SET import_extras='{"cells":[

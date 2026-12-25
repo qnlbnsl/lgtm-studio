@@ -35,6 +35,7 @@ message lgtm.link.v1.GitHubMergeSync
   1 folder_id string
   2 commit string
   3 repository string
+  283 fetch_only bool
 message lgtm.link.v1.BranchMerged
   1 operation_id string
   2 command_id string

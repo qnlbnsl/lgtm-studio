@@ -186,7 +186,7 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids []string, inventory string) {
 	t.Helper()
 	start, refreshed := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text);
+	if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,agreed_states text DEFAULT '');
  INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
  UPDATE projects SET import_start_commit='`+start+`' WHERE id='p1'`); err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 			commit = refreshed
 		}
 		for _, state := range states {
-			if _, err := tx.Exec(ctx, "INSERT INTO ui_items VALUES('r1','p1','','apps/web','apps/web/src/routes/index.tsx','',$1,$2,$3,$4)", "/workspace/"+id, state, commit, id); err != nil {
+			if _, err := tx.Exec(ctx, "INSERT INTO ui_items(repository_id,inventory_project,inventory_team,cell,source_path,component_name,route,state,source_commit,screen_ids) VALUES('r1','p1','','apps/web','apps/web/src/routes/index.tsx','',$1,$2,$3,$4)", "/workspace/"+id, state, commit, id); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -3573,23 +3573,6 @@ The list of source files names supporting files, so an import with many screens 
 A larger design system must leave out some of its files, and its record does not say so.
 Where: `designPaths` in `src/server/internal/mockups/design.go`.
 
-## 2663. A second delivery after a merge on GitHub needs the merge commit on the machine
-
-Found on 2026-12-25 by reading, while the next delivery of an import learned to start from the last one. State: open.
-When an interface is selected again after GitHub merged the import, the next delivery starts from the merge commit.
-Studio tells the Import lead to reconcile the guide at this commit, but it does not fetch the commit first.
-A lead whose checkout has not fetched the base branch cannot integrate the commit, and the publication is then refused.
-What must hold: Studio makes the merge commit available in the import checkout before it asks for it.
-Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/runner/internal/publish/import.go`.
-
-## 2664. The states of an agreed screen are not compared with its captured states
-
-Found on 2026-12-25 while the delivery learned to compare the agreed screens with the captures. State: open.
-A route names the agreed screens that it shows, and each of them needs a captured route.
-The states in the mockup record have their own names, and Studio does not compare them with the declared states of the route.
-Only the reviewer notices a state that the mockups show and the declaration leaves out.
-Where: `missingScreens` in `src/server/internal/board/import_agreed_screens.go`.
-
 ## 2665. A preview can show code that an agent changed after the source commit
 
 Found on 2026-12-25 while captures were bound to their source commit. State: open.
@@ -3597,6 +3580,16 @@ The runner starts a preview only from a worktree whose branch contains the impor
 It does not compare the files of the application with that commit, so later commits or unsaved edits of the agent are also shown.
 A live check of the reviewer with `read_design_record` does not compare the source commit of the preview at all.
 Where: `containsCommit` in `src/runner/internal/previews/run.go`; `src/server/internal/mockups/live_browser.go`.
+
+## 2666. A new state name that was saved without its earlier name cannot be joined later
+
+Found on 2026-12-25 while a corrected mockup record learned to keep its agreed states. State: open.
+An agent can give an agreed state of an import a different name and forget `renamed_from`.
+The record then holds the new name, and the earlier name stays agreed as a second state.
+A later call with `renamed_from` is refused, because Studio cannot tell this case from an attempt to join two agreed states.
+Only the owner can then leave one of the names out.
+A name that changes only its case is not affected.
+Where: `omittedStates` in `src/server/internal/mockups/record_parts.go`.
 
 ## Waits for the owner
 

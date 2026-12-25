@@ -2008,6 +2008,17 @@ message RecordMocksRequest {
   // identifier, a field replaces the one with the same record and name, and every other entry stays.
   // All paths must exist at this request's commit. Without it the request replaces the whole record.
   bool add_to_record = 280;
+  // The states of an earlier record of this import that this record leaves out. Only Studio sets
+  // them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
+  repeated MockOmittedState omitted_states = 286;
+}
+
+// MockOmittedState is a state that an earlier record gave to a screen.
+message MockOmittedState {
+  // The screen's identifier. The record can lack the screen itself.
+  string screen_id = 1;
+  // The state's name.
+  string name = 2;
 }
 
 // MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -2032,6 +2043,8 @@ message MockStateRecord {
   string name = 1;
   // The path of the state's page in the commit.
   string path = 2;
+  // The name of this state in an earlier record of the import. The new name replaces it.
+  string renamed_from = 287;
 }
 
 // ScreenKind is the kind of device of a screen. Stage 2, part 9.
@@ -2578,7 +2591,21 @@ message UiScreen {
   // The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
   // gives them. An agreed screen without a captured route stays open.
   repeated string screen_ids = 280;
+  // The states of this route that show an agreed state under another name. A state with the name of
+  // an agreed state of these screens needs no entry.
+  repeated UiAgreedState agreed_states = 283;
 }
+
+// UiAgreedState names the state of a route that shows a named state of an agreed screen.
+message UiAgreedState {
+  // One of the route's screen_ids.
+  string screen_id = 1;
+  // The name of the state in the mockup record of this screen.
+  string agreed_state = 2;
+  // One of the route's states.
+  string state = 3;
+}
+
 // A stable inventory entry in this repository.
 message UiItem {
   // The stable key returned by inventory.
@@ -2794,6 +2821,11 @@ message ImportRemainder {
   repeated string missing_screens = 281;
   // The number of agreed screens without a captured route.
   uint32 missing_screen_count = 282;
+  // The first agreed states without a captured and checked state, at most 64, each as the screen's
+  // identifier, a slash and the state's name. The states of a missing screen are not listed.
+  repeated string missing_states = 284;
+  // The number of agreed states without a captured and checked state.
+  uint32 missing_state_count = 285;
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that

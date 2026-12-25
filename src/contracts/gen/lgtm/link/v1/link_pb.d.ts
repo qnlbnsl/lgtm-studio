@@ -803,6 +803,14 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: bool verifies_action_workflow = 12;
    */
   verifiesActionWorkflow: boolean;
+
+  /**
+   * True when the runner obeys GitHubMergeSync.fetch_only. The server never sends such a sync to
+   * another runner, because it would merge the commit into the main checkout.
+   *
+   * @generated from field: bool fetches_merge_commit = 283;
+   */
+  fetchesMergeCommit: boolean;
 };
 
 /**

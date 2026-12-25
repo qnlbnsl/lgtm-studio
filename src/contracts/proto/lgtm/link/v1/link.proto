@@ -587,6 +587,9 @@ message Hello {
   bytes runner_digest = 11;
   // True when the runner verifies the approved workflow digest before executing an action.
   bool verifies_action_workflow = 12;
+  // True when the runner obeys GitHubMergeSync.fetch_only. The server never sends such a sync to
+  // another runner, because it would merge the commit into the main checkout.
+  bool fetches_merge_commit = 283;
 }
 
 // Challenge proves the server and gives the machine a value to sign.

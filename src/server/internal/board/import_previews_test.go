@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -29,7 +30,7 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
  ALTER TABLE agents ADD COLUMN run_id text DEFAULT 'run';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
- CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  CREATE TABLE repository_imports(repository_id text,state text);
  CREATE TABLE requests(id text,project_id text,open boolean,closed_at timestamptz,outcome smallint,body bytea,answer bytea);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
@@ -140,7 +141,7 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
 		// The next delivery starts from the merged pull request and replaces the delivered setup.
 		refuse()
 		if _, err := tx.Exec(ctx, `INSERT INTO import_github_delivery VALUES('p1','start','verified','');
- INSERT INTO project_merges VALUES('p1','verified','merged','merge');
+ INSERT INTO project_merges(project_id,published_head,state,github_merge_commit) VALUES('p1','verified','merged','merge');
  UPDATE import_options SET verified_source='source',previous_source='',refresh_base=''`); err != nil {
 			return err
 		}
@@ -152,7 +153,28 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
 		if base != "merge" || verified != "" || before != "verified" || source != "source" || refresh != "merge" {
 			t.Fatal("the next delivery repeats the last one", base, verified, before, source, refresh)
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM import_github_delivery; DELETE FROM project_merges; UPDATE import_options SET refresh_base=''"); err != nil {
+		// The machine may not have the merge commit yet, so Studio fetches it for the lead.
+		var fetch string
+		if err := tx.QueryRow(ctx, "SELECT delivery_phase FROM project_merges").Scan(&fetch); err != nil || fetch != "fetch" {
+			t.Fatal("the merge commit is not requested", fetch, err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='request' WHERE id='p1'"); err != nil {
+			return err
+		}
+		b, told := f.board, len(f.told)
+		if err := b.ImportMergeFetched(ctx, tx, "p1"); err != nil || len(f.told) != told {
+			t.Fatal("announced a commit that the machine does not have", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE project_merges SET delivery_phase='',delivery_error=''"); err != nil {
+			return err
+		}
+		if err := b.ImportMergeFetched(ctx, tx, "p1"); err != nil {
+			return err
+		}
+		if len(f.told) != told+1 || !strings.Contains(f.told[told], "merge the commit merge into the import branch") {
+			t.Fatal("the lead does not know which commit to integrate", f.told[told:])
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM import_github_delivery; DELETE FROM project_merges; UPDATE import_options SET refresh_base=''; UPDATE projects SET import_request_id=NULL WHERE id='p1'"); err != nil {
 			return err
 		}
 

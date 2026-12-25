@@ -344,7 +344,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			undo := errors.New("undo")
 			if err := tx.Savepoint(ctx, func(tx *store.Tx) error {
 				if _, err := tx.Exec(ctx, `DELETE FROM import_reviews; DELETE FROM import_options WHERE project_id='p1'; INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
- CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,node_id text,snapshot text,capture bytea)`); err != nil {
+ CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,node_id text,snapshot text,capture bytea,agreed_states text,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean)`); err != nil {
 					return err
 				}
 				r, err := PrepareImportReview(ctx, tx, lead, builder1)

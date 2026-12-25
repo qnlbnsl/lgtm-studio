@@ -78,3 +78,8 @@ func ImportWorkApproved(ctx context.Context, tx *store.Tx, id string, discovery 
  AND (CASE WHEN $2 THEN s.phase_id='define' ELSE s.phase_id='import' AND s.end_result_agreed END))`, id, discovery).Scan(&allowed)
 	return allowed, err
 }
+
+// SetImportMergeFetched reports when the machine of an import has the commit of its last merge.
+func (s *Service) SetImportMergeFetched(notify func(context.Context, *store.Tx, string) error) {
+	s.importMergeFetched = notify
+}

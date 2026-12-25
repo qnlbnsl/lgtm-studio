@@ -4069,6 +4069,12 @@ The delivery and the end of the import compare the agreed screens with the captu
 An agreed screen without a captured route stays open, and Studio names it.
 Only a route of an application that the agreed inventory names for the screen counts.
 Studio refuses a route that names a screen of another application, and it names the expected path.
+Each state of an agreed screen in the mockups also needs a captured and checked state of the application.
+A state with another name in the application names the agreed state that it shows.
+One captured state counts for at most one agreed state of a screen.
+A correction of the mockups does not remove an agreed state from this comparison.
+An agent can give an agreed state a new name in the mockups, and the agreement then follows the new name.
+An agreed state stays open, and Studio names it, until it is captured and checked or until the owner drops the proposal to import it.
 
 Every capture belongs to the commit whose source it shows.
 When a repository changes outside Studio, the next start of the import drops the captures of the affected parts.
@@ -4087,3 +4093,6 @@ Change the selection opens the interface choices in Extras again, and Studio ask
 The confirmed choices about tests stay as they are.
 A partial import that is resumed for this decision alone keeps its finished stages.
 When an interface is selected again after a delivery, the next delivery starts from the delivered commit and writes a new setup file.
+After a merge on GitHub it starts from the merge commit, which Studio fetches into the repository without changing a branch or a file of the owner.
+The Import lead merges this commit into the import branch, and the import is verified only when the branch contains it.
+A runner that is too old for this fetch does not get it, and the delivery waits and names the reason until the runner is updated.

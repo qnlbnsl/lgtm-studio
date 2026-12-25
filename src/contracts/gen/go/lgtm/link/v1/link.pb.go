@@ -1406,8 +1406,11 @@ type Hello struct {
 	RunnerDigest []byte `protobuf:"bytes,11,opt,name=runner_digest,json=runnerDigest,proto3" json:"runner_digest,omitempty"`
 	// True when the runner verifies the approved workflow digest before executing an action.
 	VerifiesActionWorkflow bool `protobuf:"varint,12,opt,name=verifies_action_workflow,json=verifiesActionWorkflow,proto3" json:"verifies_action_workflow,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// True when the runner obeys GitHubMergeSync.fetch_only. The server never sends such a sync to
+	// another runner, because it would merge the commit into the main checkout.
+	FetchesMergeCommit bool `protobuf:"varint,283,opt,name=fetches_merge_commit,json=fetchesMergeCommit,proto3" json:"fetches_merge_commit,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -1520,6 +1523,13 @@ func (x *Hello) GetRunnerDigest() []byte {
 func (x *Hello) GetVerifiesActionWorkflow() bool {
 	if x != nil {
 		return x.VerifiesActionWorkflow
+	}
+	return false
+}
+
+func (x *Hello) GetFetchesMergeCommit() bool {
+	if x != nil {
+		return x.FetchesMergeCommit
 	}
 	return false
 }
@@ -2410,7 +2420,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\xb9\x04\n" +
+	"\x04kind\"\xec\x04\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
@@ -2425,7 +2435,8 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x0frunner_artifact\x18\n" +
 	" \x01(\tR\x0erunnerArtifact\x12#\n" +
 	"\rrunner_digest\x18\v \x01(\fR\frunnerDigest\x128\n" +
-	"\x18verifies_action_workflow\x18\f \x01(\bR\x16verifiesActionWorkflow\"Y\n" +
+	"\x18verifies_action_workflow\x18\f \x01(\bR\x16verifiesActionWorkflow\x121\n" +
+	"\x14fetches_merge_commit\x18\x9b\x02 \x01(\bR\x12fetchesMergeCommit\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +

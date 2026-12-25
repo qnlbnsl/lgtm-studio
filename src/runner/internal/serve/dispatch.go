@@ -484,6 +484,10 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		} else if kind.RepositoryScan.GetImportSnapshot() {
 			scan = opened.ImportSnapshot
 		}
+		if commit := kind.RepositoryScan.GetContainsCommit(); commit != "" && !opened.Contains(ctx, commit) {
+			failed(checkout.MissingBase())
+			return
+		}
 		x, err := scan(ctx)
 		if err != nil {
 			failed(err)

@@ -117,6 +117,10 @@ message lgtm.link.v1.RecordMocksRequest
   5 note string
   6 design_file string
   280 add_to_record bool
+  286 omitted_states lgtm.link.v1.MockOmittedState repeated
+message lgtm.link.v1.MockOmittedState
+  1 screen_id string
+  2 name string
 message lgtm.link.v1.MockScreenRecord
   1 id string
   2 name string
@@ -127,6 +131,7 @@ message lgtm.link.v1.MockScreenRecord
 message lgtm.link.v1.MockStateRecord
   1 name string
   2 path string
+  287 renamed_from string
 message lgtm.link.v1.MockComponentRecord
   1 id string
   2 name string
@@ -1146,6 +1151,7 @@ message lgtm.link.v1.RepositoryScan
   131 trigger_commit string
   1 setup_only bool
   2 import_snapshot bool
+  283 contains_commit string
 message lgtm.link.v1.CommitSetup
   130 action_triggers lgtm.v1.StudioActionTrigger repeated
   131 trigger_branch string

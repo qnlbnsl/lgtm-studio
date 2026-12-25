@@ -215,6 +215,26 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); why != "" {
 			t.Fatal(why)
 		}
+		// A state can show an agreed state that has another name in the mockups.
+		for name, wrong := range map[string]*link.UiAgreedState{
+			"an unknown state":  {ScreenId: "home", AgreedState: "Loaded", State: "Gone"},
+			"a foreign screen":  {ScreenId: "settings", AgreedState: "Loaded", State: "Ready"},
+			"an unnamed target": {ScreenId: "home", State: "Ready"},
+		} {
+			home.AgreedStates = []*link.UiAgreedState{wrong}
+			if got, _ := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); got != nil {
+				t.Fatal("accepted", name)
+			}
+		}
+		// One state shows at most one agreed state of a screen.
+		home.AgreedStates = []*link.UiAgreedState{{ScreenId: "home", AgreedState: "Loaded", State: "Ready"}, {ScreenId: "home", AgreedState: "Empty", State: "Ready"}}
+		if got, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); got != nil || !strings.Contains(why, "only one agreed state") {
+			t.Fatal("one state shows two agreed states of a screen", why)
+		}
+		home.AgreedStates = []*link.UiAgreedState{{ScreenId: "home", AgreedState: "Loaded", State: "Ready"}, {ScreenId: "start", AgreedState: "First visit", State: "Ready"}}
+		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); why != "" {
+			t.Fatal(why)
+		}
 		// The agreed inventory gives a screen to its application. Another application cannot claim it.
 		agree := func(number int, home string) {
 			t.Helper()
@@ -253,7 +273,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 			}
 			return reply.GetReadDesignRecord()
 		}
-		if got := read("check", "").GetFragment(); !strings.Contains(got, `route "/" shows home,start: "Ready"`) || !strings.Contains(got, refreshed) || !strings.Contains(got, `route "/new"`) {
+		if got := read("check", "").GetFragment(); !strings.Contains(got, `route "/" shows home,start: "Ready" (agreed ["home/Loaded","start/First visit"])`) || !strings.Contains(got, refreshed) || !strings.Contains(got, `route "/new"`) {
 			t.Fatal("the reviewer cannot read the declared interface", got)
 		}
 		if got := read("first", ""); got.GetFragment() != "" {

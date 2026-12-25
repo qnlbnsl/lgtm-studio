@@ -3779,6 +3779,13 @@ export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
    * @generated from field: bool import_snapshot = 2;
    */
   importSnapshot: boolean;
+
+  /**
+   * Refuse the scan as changed when the checkout's branch does not contain this commit.
+   *
+   * @generated from field: string contains_commit = 283;
+   */
+  containsCommit: string;
 };
 
 /**
