@@ -89,7 +89,9 @@ export interface Project {
   importStatus?: ImportStatus;
   importScopeReady?: boolean;
   importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
-  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean; waived?: boolean }[];
+  /** Each part of the discovery has its result, or the owner goes on without it. */
+  importDiscoverySettled?: boolean;
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;

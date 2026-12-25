@@ -10,7 +10,7 @@ import { importExtrasInventory } from '../../server/settings';
 import {
   allowedCaps, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, keyOf, type ExtraRow, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
-import { discoveryRunning, discoveryStopped } from './discover';
+import { discoveryRunning, discoveryStopped, hasResult } from './discover';
 import { storeChoice } from './extras-answers';
 import { CellPanel, Complexity, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
 import { ExtrasGrid } from './extras-grid';
@@ -107,8 +107,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
   const stopped = !settled && discoveryStopped(s, project);
   const running = discoveryRunning(project);
-  const complete = !stopped && !running && project.importDiscovery?.every(part =>
-    part.part === 'architecture' ? part.state === 'mapped' || part.state === 'reused' : part.state === 'reported' || part.state === 'reused');
+  const complete = !stopped && !running && project.importDiscovery?.every(hasResult);
   return <section class="ic-extras ex-wrap" aria-label={t('import_center.extras.title')}><div class="ex">
     <div class="ex-main">
       {complete && architecture && <BasicImport s={s} project={project} guide={guide} />}

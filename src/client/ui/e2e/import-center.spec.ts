@@ -103,12 +103,12 @@ wizard.describe('Import center', () => {
     await expect(page.getByRole('button', { name: 'Widgets', ...exact })).toHaveCount(0);
     await expect(page.locator('.dc-progress')).toContainText(/of 1,?180 files read/);
     await expect(page.locator('.dc-map [data-card]')).toHaveCount(5);
-    // The products question can arrive while the other scouts still read. The center stays on Discover.
+    // A products question opens no step while the other scouts still read. The center stays on Discover.
     studio.server.save(RequestService.method.watchRequests, productsQuestion('importbilling', billingProducts));
-    await expect(step(page, 'Products')).toBeEnabled();
     await expect(step(page, 'Discover')).toHaveAttribute('aria-current', 'step');
     await expect(page.locator('.dc-count b')).toHaveText(['2', '2', '–']);
     await expect(page.locator('.dc-product .dc-tag')).toHaveText(['Certain', 'Certain']);
+    for (const later of ['Products', 'Extras', 'Import']) await expect(step(page, later)).toBeDisabled();
     await page.locator('.dc-panel summary').click();
     if (wizard.info().project.name === 'desktop') await checkImportLayout(page, wizard.info(), 'discover');
     await page.locator('.dc-panel summary').click();

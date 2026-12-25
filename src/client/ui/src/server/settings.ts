@@ -223,6 +223,11 @@ export function finishImportExtras(projectId: string, extras: NonNullable<Projec
   return change('import-extras:' + JSON.stringify(decision), (scope, options) => scope.clients.requests.finishImportExtras(decision, options));
 }
 
+/** Opens the products checklist of an import again that closed without an answer. */
+export function reopenProducts(projectId: string) {
+  return change('import-products:' + projectId, (scope, options) => scope.clients.requests.reopenImportChoice({ projectId }, options));
+}
+
 /** Changes the settings of a project. The other settings keep the values the server sent. */
 export async function setProjectSettings(projectId: string, edit: (next: ProjectSettings) => void): Promise<ProjectRecord | undefined> {
   const next = clone(ProjectSettingsSchema, projectSettings(projectId));

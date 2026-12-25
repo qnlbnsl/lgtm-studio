@@ -61,6 +61,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
           id, name: 'Import ' + id, runnerId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
           kind: ProjectKind.IMPORT, importScopeReady: id === 'confirmed',
           ...(['finished', 'confirmed'].includes(id) && { settings: { importExtras: {} } }),
+          importDiscoverySettled: id !== 'failed' && id !== 'live' && !id.startsWith('map-'),
           importDiscovery: [
             { part: 'products', state: id === 'failed' ? 'pending' : 'reported', singleProduct: id === 'headless' },
             { part: 'architecture', state: id === 'live' ? 'working' : id.startsWith('map-') ? id.slice(4) : 'mapped', jobId: id === 'live' || id === 'saved' ? 'scan' : '' },
@@ -183,7 +184,12 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     await expect(step(page, 'Import')).toBeDisabled();
   }
   for (const state of ['partial', 'failed', 'blocked', 'interrupted']) {
-    await page.goto(base + 'map-' + state + '/center/discover');
+    // The products question of an earlier order was answered, and the import still waits for its map.
+    await page.goto(base + 'map-' + state + '/center/extras');
+    await expect(page).toHaveURL(base + 'map-' + state + '/center/discover');
+    for (const later of ['Products', 'Extras', 'Import']) await expect(step(page, later)).toBeDisabled();
+    const open = page.locator('.dc-panel [data-part="architecture"]');
+    await expect(open.getByRole('button')).toHaveText(['Try again', 'Go on without it']);
     await expect(page.getByRole('heading', { name: 'The map of Demo is incomplete' })).toBeVisible();
     await page.locator('.dc-panel summary').click();
     await expect(page.locator('.dc-parts [data-state="' + state + '"]')).toBeVisible();
