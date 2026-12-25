@@ -1335,6 +1335,15 @@ export declare type FinishImportExtrasRequest = Message<"lgtm.v1.FinishImportExt
    * @generated from field: lgtm.v1.ImportExtras extras = 2;
    */
   extras?: ImportExtras | undefined;
+
+  /**
+   * Replaces the timing of interface cells in the saved choices after the owner refused previews.
+   * The test cells and the suites must be the saved ones. Accepted only while Now remains on an
+   * interface cell and the refusal stands.
+   *
+   * @generated from field: bool reconsider_previews = 280;
+   */
+  reconsiderPreviews: boolean;
 };
 
 /**

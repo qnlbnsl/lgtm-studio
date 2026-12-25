@@ -458,6 +458,7 @@ message lgtm.link.v1.RecordUiInventoryRequest
   1 cell string
   2 components lgtm.link.v1.UiComponent repeated
   3 screens lgtm.link.v1.UiScreen repeated
+  280 offset uint32
 message lgtm.link.v1.UiComponent
   1 source_path string
   2 name string
@@ -475,6 +476,8 @@ message lgtm.link.v1.UiItem
   6 node_id string
 message lgtm.link.v1.RecordUiInventoryResult
   1 items lgtm.link.v1.UiItem repeated
+  280 next_offset uint32
+  281 total uint32
 message lgtm.link.v1.CaptureUiPageRequest
   1 preview_id string
   2 key string
@@ -555,6 +558,7 @@ message lgtm.link.v1.ImportRemainder
   3 changed_paths string repeated
   4 delivery bool
   5 revision string
+  280 unaffected_cells lgtm.v1.ImportExtraChoice repeated
 message lgtm.link.v1.SaveHandoffRequest
   1 text string
 message lgtm.link.v1.SaveHandoffResult

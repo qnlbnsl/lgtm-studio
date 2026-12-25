@@ -11398,23 +11398,27 @@ func (*RemovePlanGoalResult) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{93}
 }
 
-// RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
-// at most 60 KiB. Stage 2, part 9.
+// RecordMocksRequest records the mockups of the project's design at a commit. One request is at most
+// 60 KiB. A larger record is saved in parts. Stage 2, part 9.
 type RecordMocksRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The commit that holds the mockups.
 	Commit string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
-	// The screens, at most 64.
+	// The screens, at most 64 in one request.
 	Screens []*MockScreenRecord `protobuf:"bytes,2,rep,name=screens,proto3" json:"screens,omitempty"`
-	// The components, at most 128.
+	// The components, at most 128 in one request.
 	Components []*MockComponentRecord `protobuf:"bytes,3,rep,name=components,proto3" json:"components,omitempty"`
-	// The fields of the records that the screens show, at most 256.
+	// The fields of the records that the screens show, at most 256 in one request.
 	Fields []*MockFieldRecord `protobuf:"bytes,4,rep,name=fields,proto3" json:"fields,omitempty"`
 	// A note for the owner, at most 4 KiB.
 	Note string `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
 	// The path of the OpenPencil file of the mockups in the commit. Empty without one. "Edit design"
 	// opens it, and a save there writes it into the caller's checkout. Stage 2, part 9, sprint H.
-	DesignFile    string `protobuf:"bytes,6,opt,name=design_file,json=designFile,proto3" json:"design_file,omitempty"`
+	DesignFile string `protobuf:"bytes,6,opt,name=design_file,json=designFile,proto3" json:"design_file,omitempty"`
+	// Add these entries to the saved record. A screen or a component replaces the entry with the same
+	// identifier, a field replaces the one with the same record and name, and every other entry stays.
+	// All paths must exist at this request's commit. Without it the request replaces the whole record.
+	AddToRecord   bool `protobuf:"varint,280,opt,name=add_to_record,json=addToRecord,proto3" json:"add_to_record,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11489,6 +11493,13 @@ func (x *RecordMocksRequest) GetDesignFile() string {
 		return x.DesignFile
 	}
 	return ""
+}
+
+func (x *RecordMocksRequest) GetAddToRecord() bool {
+	if x != nil {
+		return x.AddToRecord
+	}
+	return false
 }
 
 // MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -14420,7 +14431,9 @@ type RecordUiInventoryRequest struct {
 	// Components discovered in source files.
 	Components []*UiComponent `protobuf:"bytes,2,rep,name=components,proto3" json:"components,omitempty"`
 	// Screens discovered from product routes.
-	Screens       []*UiScreen `protobuf:"bytes,3,rep,name=screens,proto3" json:"screens,omitempty"`
+	Screens []*UiScreen `protobuf:"bytes,3,rep,name=screens,proto3" json:"screens,omitempty"`
+	// Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
+	Offset        uint32 `protobuf:"varint,280,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14476,6 +14489,13 @@ func (x *RecordUiInventoryRequest) GetScreens() []*UiScreen {
 	return nil
 }
 
+func (x *RecordUiInventoryRequest) GetOffset() uint32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
 // One source component and its variants.
 type UiComponent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -14483,7 +14503,7 @@ type UiComponent struct {
 	SourcePath string `protobuf:"bytes,1,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
 	// The component name in the source.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// Distinct named states to draw and check.
+	// Distinct named states to draw and check. Empty when the component left the source.
 	States        []string `protobuf:"bytes,3,rep,name=states,proto3" json:"states,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -14545,9 +14565,9 @@ type UiScreen struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The root-relative preview route.
 	Route string `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
-	// Distinct named states to draw and check.
+	// Distinct named states to draw and check. Empty when the route left the product.
 	States []string `protobuf:"bytes,2,rep,name=states,proto3" json:"states,omitempty"`
-	// The router or page file at the original import commit.
+	// The router or page file at the commit that the import covers.
 	SourcePath    string `protobuf:"bytes,3,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -14698,8 +14718,13 @@ func (x *UiItem) GetNodeId() string {
 // The entries in request order.
 type RecordUiInventoryResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The inventoried component and screen states.
-	Items         []*UiItem `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// The inventoried component and screen states, at most 128. The states of one component or route
+	// are never divided over two replies.
+	Items []*UiItem `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// The offset that reads the next items. Zero after the last one.
+	NextOffset uint32 `protobuf:"varint,280,opt,name=next_offset,json=nextOffset,proto3" json:"next_offset,omitempty"`
+	// The number of items in the whole declaration.
+	Total         uint32 `protobuf:"varint,281,opt,name=total,proto3" json:"total,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14739,6 +14764,20 @@ func (x *RecordUiInventoryResult) GetItems() []*UiItem {
 		return x.Items
 	}
 	return nil
+}
+
+func (x *RecordUiInventoryResult) GetNextOffset() uint32 {
+	if x != nil {
+		return x.NextOffset
+	}
+	return 0
+}
+
+func (x *RecordUiInventoryResult) GetTotal() uint32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
 }
 
 // Draw one component or screen using a managed preview.
@@ -15791,9 +15830,11 @@ type ImportRemainder struct {
 	// Verified delivery is still outstanding.
 	Delivery bool `protobuf:"varint,4,opt,name=delivery,proto3" json:"delivery,omitempty"`
 	// The watched base commit for changed paths. Empty for a partial import without outside changes.
-	Revision      string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Revision string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	// The entries of cells that the changed paths do not touch. They keep their evidence.
+	UnaffectedCells []*v1.ImportExtraChoice `protobuf:"bytes,280,rep,name=unaffected_cells,json=unaffectedCells,proto3" json:"unaffected_cells,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ImportRemainder) Reset() {
@@ -15859,6 +15900,13 @@ func (x *ImportRemainder) GetRevision() string {
 		return x.Revision
 	}
 	return ""
+}
+
+func (x *ImportRemainder) GetUnaffectedCells() []*v1.ImportExtraChoice {
+	if x != nil {
+		return x.UnaffectedCells
+	}
+	return nil
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
@@ -17159,7 +17207,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\agoal_id\x18\x01 \x01(\tR\x06goalId\"0\n" +
 	"\x15RemovePlanGoalRequest\x12\x17\n" +
 	"\agoal_id\x18\x01 \x01(\tR\x06goalId\"\x16\n" +
-	"\x14RemovePlanGoalResult\"\x95\x02\n" +
+	"\x14RemovePlanGoalResult\"\xba\x02\n" +
 	"\x12RecordMocksRequest\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x128\n" +
 	"\ascreens\x18\x02 \x03(\v2\x1e.lgtm.link.v1.MockScreenRecordR\ascreens\x12A\n" +
@@ -17169,7 +17217,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x06fields\x18\x04 \x03(\v2\x1d.lgtm.link.v1.MockFieldRecordR\x06fields\x12\x12\n" +
 	"\x04note\x18\x05 \x01(\tR\x04note\x12\x1f\n" +
 	"\vdesign_file\x18\x06 \x01(\tR\n" +
-	"designFile\"\xc3\x01\n" +
+	"designFile\x12#\n" +
+	"\radd_to_record\x18\x98\x02 \x01(\bR\vaddToRecord\"\xc3\x01\n" +
 	"\x10MockScreenRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
@@ -17397,13 +17446,14 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\tinventory\x18\x04 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12+\n" +
 	"\x11testing_candidate\x18\x05 \x01(\bR\x10testingCandidate\x12F\n" +
 	"\x0fpreview_failure\x18\x06 \x01(\v2\x1d.lgtm.v1.ImportPreviewFailureR\x0epreviewFailure\x12;\n" +
-	"\tremaining\x18\a \x01(\v2\x1d.lgtm.link.v1.ImportRemainderR\tremaining\"\x9b\x01\n" +
+	"\tremaining\x18\a \x01(\v2\x1d.lgtm.link.v1.ImportRemainderR\tremaining\"\xb4\x01\n" +
 	"\x18RecordUiInventoryRequest\x12\x12\n" +
 	"\x04cell\x18\x01 \x01(\tR\x04cell\x129\n" +
 	"\n" +
 	"components\x18\x02 \x03(\v2\x19.lgtm.link.v1.UiComponentR\n" +
 	"components\x120\n" +
-	"\ascreens\x18\x03 \x03(\v2\x16.lgtm.link.v1.UiScreenR\ascreens\"Z\n" +
+	"\ascreens\x18\x03 \x03(\v2\x16.lgtm.link.v1.UiScreenR\ascreens\x12\x17\n" +
+	"\x06offset\x18\x98\x02 \x01(\rR\x06offset\"Z\n" +
 	"\vUiComponent\x12\x1f\n" +
 	"\vsource_path\x18\x01 \x01(\tR\n" +
 	"sourcePath\x12\x12\n" +
@@ -17421,9 +17471,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x14\n" +
 	"\x05route\x18\x04 \x01(\tR\x05route\x12\x14\n" +
 	"\x05state\x18\x05 \x01(\tR\x05state\x12\x17\n" +
-	"\anode_id\x18\x06 \x01(\tR\x06nodeId\"E\n" +
+	"\anode_id\x18\x06 \x01(\tR\x06nodeId\"~\n" +
 	"\x17RecordUiInventoryResult\x12*\n" +
-	"\x05items\x18\x01 \x03(\v2\x14.lgtm.link.v1.UiItemR\x05items\"{\n" +
+	"\x05items\x18\x01 \x03(\v2\x14.lgtm.link.v1.UiItemR\x05items\x12 \n" +
+	"\vnext_offset\x18\x98\x02 \x01(\rR\n" +
+	"nextOffset\x12\x15\n" +
+	"\x05total\x18\x99\x02 \x01(\rR\x05total\"{\n" +
 	"\x14CaptureUiPageRequest\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x10\n" +
@@ -17505,13 +17558,14 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\rImportSession\x12\x16\n" +
 	"\x06report\x18\x01 \x01(\tR\x06report\x12;\n" +
 	"\tremaining\x18\x02 \x01(\v2\x1d.lgtm.link.v1.ImportRemainderR\tremaining\x12\x1a\n" +
-	"\barchived\x18\x03 \x01(\bR\barchived\"\xc4\x01\n" +
+	"\barchived\x18\x03 \x01(\bR\barchived\"\x8c\x02\n" +
 	"\x0fImportRemainder\x12\"\n" +
 	"\farchitecture\x18\x01 \x01(\bR\farchitecture\x120\n" +
 	"\x05cells\x18\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x05cells\x12#\n" +
 	"\rchanged_paths\x18\x03 \x03(\tR\fchangedPaths\x12\x1a\n" +
 	"\bdelivery\x18\x04 \x01(\bR\bdelivery\x12\x1a\n" +
-	"\brevision\x18\x05 \x01(\tR\brevision\"(\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\x12F\n" +
+	"\x10unaffected_cells\x18\x98\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x0funaffectedCells\"(\n" +
 	"\x12SaveHandoffRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"\x13\n" +
 	"\x11SaveHandoffResult\"-\n" +
@@ -18271,13 +18325,14 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	223, // 277: lgtm.link.v1.FinishImportResult.status:type_name -> lgtm.v1.ImportStatus
 	186, // 278: lgtm.link.v1.ImportSession.remaining:type_name -> lgtm.link.v1.ImportRemainder
 	224, // 279: lgtm.link.v1.ImportRemainder.cells:type_name -> lgtm.v1.ImportExtraChoice
-	194, // 280: lgtm.link.v1.ProposeStarterRequest.files:type_name -> lgtm.link.v1.StarterFile
-	225, // 281: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
-	282, // [282:282] is the sub-list for method output_type
-	282, // [282:282] is the sub-list for method input_type
-	282, // [282:282] is the sub-list for extension type_name
-	282, // [282:282] is the sub-list for extension extendee
-	0,   // [0:282] is the sub-list for field type_name
+	224, // 280: lgtm.link.v1.ImportRemainder.unaffected_cells:type_name -> lgtm.v1.ImportExtraChoice
+	194, // 281: lgtm.link.v1.ProposeStarterRequest.files:type_name -> lgtm.link.v1.StarterFile
+	225, // 282: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	283, // [283:283] is the sub-list for method output_type
+	283, // [283:283] is the sub-list for method input_type
+	283, // [283:283] is the sub-list for extension type_name
+	283, // [283:283] is the sub-list for extension extendee
+	0,   // [0:283] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }

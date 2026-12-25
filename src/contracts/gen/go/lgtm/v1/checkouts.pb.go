@@ -5480,6 +5480,9 @@ type RepositoryInventory struct {
 	TargetedImport bool `protobuf:"varint,26,opt,name=targeted_import,json=targetedImport,proto3" json:"targeted_import,omitempty"`
 	// Sent to the server for a full restore, never sent on a chat check.
 	AssetIndex []byte `protobuf:"bytes,27,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
+	// The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+	// then empty. Zero when the reply alone carries it.
+	AssetIndexSize uint64 `protobuf:"varint,280,opt,name=asset_index_size,json=assetIndexSize,proto3" json:"asset_index_size,omitempty"`
 	// Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
 	Tests       uint32 `protobuf:"varint,28,opt,name=tests,proto3" json:"tests,omitempty"`
 	ScreenFiles uint32 `protobuf:"varint,29,opt,name=screen_files,json=screenFiles,proto3" json:"screen_files,omitempty"`
@@ -5720,6 +5723,13 @@ func (x *RepositoryInventory) GetAssetIndex() []byte {
 		return x.AssetIndex
 	}
 	return nil
+}
+
+func (x *RepositoryInventory) GetAssetIndexSize() uint64 {
+	if x != nil {
+		return x.AssetIndexSize
+	}
+	return 0
 }
 
 func (x *RepositoryInventory) GetTests() uint32 {
@@ -6533,7 +6543,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\tR\brevision\"M\n" +
 	"\x0eStudioWorkflow\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
-	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xfb\t\n" +
+	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xa6\n" +
+	"\n" +
 	"\x13RepositoryInventory\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12C\n" +
 	"\x10studio_workflows\x18\x83\x01 \x03(\v2\x17.lgtm.v1.StudioWorkflowR\x0fstudioWorkflows\x12\"\n" +
@@ -6569,7 +6580,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x11outstanding_parts\x18\x19 \x03(\tR\x10outstandingParts\x12'\n" +
 	"\x0ftargeted_import\x18\x1a \x01(\bR\x0etargetedImport\x12\x1f\n" +
 	"\vasset_index\x18\x1b \x01(\fR\n" +
-	"assetIndex\x12\x14\n" +
+	"assetIndex\x12)\n" +
+	"\x10asset_index_size\x18\x98\x02 \x01(\x04R\x0eassetIndexSize\x12\x14\n" +
 	"\x05tests\x18\x1c \x01(\rR\x05tests\x12!\n" +
 	"\fscreen_files\x18\x1d \x01(\rR\vscreenFiles\x129\n" +
 	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimatesB\x12\n" +

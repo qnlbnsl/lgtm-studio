@@ -196,6 +196,7 @@ enum lgtm.v1.RequestAction
 message lgtm.v1.FinishImportExtrasRequest
   1 project_id string
   2 extras lgtm.v1.ImportExtras
+  280 reconsider_previews bool
 message lgtm.v1.FinishImportExtrasResponse
   1 extras lgtm.v1.ImportExtras
 message lgtm.v1.GetImportExtrasInventoryRequest
