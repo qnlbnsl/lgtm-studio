@@ -3307,13 +3307,14 @@ It does not block the move.
 ## 2583. Tests with fixed time limits can fail on a machine that is busy
 
 Found on 2026-12-24 in complete test runs beside other work. State: open.
-`TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness` and `TestRunnertestSharesApp` each missed a time limit once and passed twice alone.
+`TestRunnertestSharesApp` missed a time limit once and passed twice alone.
+The Architecture watch test that also missed a limit showed a real fault, which issue 2667 records.
 The package `src/server/internal/app` missed the 15 seconds of a start when it started one server for each of 78 processors at the same time.
 With `-parallel 16` it passed.
 Commit `7fbc4b153` repaired five other tests of that package and the scan test of the runner, which failed for the same reason.
 Issues 2054, 2094 and 1895 hold other checks that fail under load.
 What must hold: these tests pass in a full run, and a longer fixed wait does not hide a fault.
-Where: `src/server/internal/architecture/watch_test.go`; `src/runner/runnertest/runnertest_test.go`; `src/server/internal/app/start_test.go`.
+Where: `src/runner/runnertest/runnertest_test.go`; `src/server/internal/app/start_test.go`.
 It does not block the move.
 
 ## 2584. Studio follows an approved suggestion by its text and not by its edit

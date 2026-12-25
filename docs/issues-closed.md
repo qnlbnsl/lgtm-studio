@@ -27780,3 +27780,15 @@ A case change at another path or with several candidates is refused, and the ref
 Only a state that the owner excluded, with a line that begins `[state:screen/state]`, needs no capture.
 The last review, the delivery and the end of the import use the same comparison and name the missing states.
 The checks are `TestImportComparesAgreedScreens`, `TestCorrectionKeepsAgreedStates` and `TestInterfaceInventoryAcrossCommits`.
+
+## 2667. The Architecture page can miss that its runner went away or came back
+
+Found on 2026-12-25 in a test that failed when the machine was busy. State: closed.
+A loop compares whether the runner is online with what the server last noted, and it acts only on a difference.
+Each load of a page overwrote that note, so a load for another reason could hide the difference from the loop.
+A runner that came back was then not asked about its checkout, and the page kept the old comparison without a notice.
+Another open page of the same repository was not told of the change either.
+The loop also forgot a change when the write that tells the pages failed.
+Where: `watchNote` and `sweepOnline` in `src/server/internal/architecture/watch.go`.
+Fixed: a load that sees a difference leaves it to the loop, and a failed write is tried again at the next look.
+The checks are `TestWatchAsksARunnerThatAPageSawReturn` and `TestWatchRepeatsATurnThatItCouldNotTell`.
