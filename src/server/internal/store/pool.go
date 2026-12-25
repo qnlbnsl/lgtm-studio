@@ -396,6 +396,11 @@ func withTransaction(ctx context.Context, pool *pgxpool.Pool, gate *writeGate, o
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(open, cancel)()
+	// AfterFunc schedules cancellation asynchronously even if the gate
+	// already shut while this writer was paused. Check it synchronously too.
+	if err := gate.recheck(open); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return sanitizeCommitError(err)
 	}

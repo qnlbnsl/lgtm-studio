@@ -124,6 +124,16 @@ func (g *writeGate) pass(ctx context.Context) (context.Context, error) {
 	}
 }
 
+// recheck accounts for a delayed timer and checks the very opening that admitted the commit.
+func (g *writeGate) recheck(open context.Context) error {
+	if g != nil {
+		g.mu.Lock()
+		g.shutLate()
+		g.mu.Unlock()
+	}
+	return open.Err()
+}
+
 // AcquireServerInstance opens a dedicated session through the Store's validated connection settings
 // and waits at most wait for the server instance lock.
 // It returns the context's error when ctx ends, ErrServerInstanceBusy only when the wait expires
