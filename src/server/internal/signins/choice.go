@@ -165,9 +165,10 @@ var harnessNames = map[string]string{"claude": "Claude Code", "codex": "Codex", 
 
 // StartStanding returns what is known about the sign-in of id for a new agent on the machine, or
 // without an id, about every enabled sign-in of the harness. Only a known refusal refuses: one by the
-// provider, a sign-in that is signed out there, and one that was never signed in there. An account
-// whose machine still owes an answer, and a check that errored, refuse nothing. One sign-in that can
-// be tried is enough for the harness. A harness of which the server holds no sign-in has no refusal.
+// provider, a sign-in that is signed out there, one that was never signed in there, and a named one that
+// is gone. An account whose machine still owes an answer, and a check that errored, refuse nothing. One
+// sign-in that can be tried is enough for the harness, and a harness whose sign-ins are all turned off has
+// none. A harness of which the server holds no sign-in has no refusal.
 func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, id string) (agents.StartStanding, error) {
 	var out agents.StartStanding
 	all, err := readSignIns(ctx, q, id)
@@ -178,16 +179,29 @@ func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, 
 	if err := q.QueryRow(ctx, "SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", machineID).Scan(&machine); err != nil {
 		return out, err
 	}
+	if id != "" && (len(all) == 0 || !all[0].Enabled) {
+		out = agents.StartStanding{SignInID: id, Harness: harness, Gone: true, Refused: "The sign-in of this start was removed."}
+		if len(all) > 0 {
+			out.Harness, out.Refused = all[0].Harness, "The sign-in "+all[0].Name+" is turned off."
+		}
+		return out, nil
+	}
 	var refused *webv1.SignIn
 	var worst webv1.SignInMachineState
-	usable := false
+	usable, off := false, false
 	for _, s := range all {
 		if id == "" && (s.Harness != harness || !s.Enabled) {
+			off = off || s.Harness == harness
 			continue
 		}
 		there := &webv1.SignInMachine{State: webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED}
 		if i := slices.IndexFunc(s.Machines, func(m *webv1.SignInMachine) bool { return m.RunnerId == machineID }); i >= 0 {
 			there = s.Machines[i]
+		}
+		if signedIn, err := hasCredential(ctx, q, s); err != nil {
+			return out, err
+		} else if !signedIn && refusalRank(there.State) < 0 {
+			there.State = webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION
 		}
 		if refusalRank(there.State) >= 0 && !checkErrored(s, there) {
 			if refused == nil || refusalRank(there.State) < refusalRank(worst) {
@@ -203,6 +217,9 @@ func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, 
 		if waits != "" && out.Waits == "" {
 			out = agents.StartStanding{SignInID: s.Id, Harness: s.Harness, Waits: waits}
 		}
+	}
+	if !usable && refused == nil && off {
+		return agents.StartStanding{Harness: harness, Refused: harnessName(harness) + " has no sign-in that is turned on."}, nil
 	}
 	if usable || refused == nil {
 		return out, nil
@@ -221,6 +238,17 @@ func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, 
 }
 
 func harnessName(id string) string { return cmp.Or(harnessNames[id], id) }
+
+// hasCredential reports whether an account of the registry was ever signed in. Studio checks an account only
+// after its first sign-in (reconcileRegistryMachine), so no answer about one without a document comes.
+func hasCredential(ctx context.Context, q machines.Querier, s *webv1.SignIn) (bool, error) {
+	if s.RegistryId == "" {
+		return true, nil
+	}
+	var signedIn bool
+	err := q.QueryRow(ctx, "SELECT document_revision > 0 FROM sign_ins WHERE id=$1", s.Id).Scan(&signedIn)
+	return signedIn, err
+}
 
 // checkErrored reports a check of an account that ended before the provider answered.
 func checkErrored(s *webv1.SignIn, there *webv1.SignInMachine) bool {

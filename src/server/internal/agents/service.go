@@ -224,6 +224,8 @@ type StartStanding struct {
 	SignInID, Harness string
 	// Refused says why none of them can start an agent. It is empty while one can be tried.
 	Refused string
+	// Gone is true for a named sign-in that was removed or turned off, and that no answer brings back.
+	Gone bool
 	// Waits says which answer the machine still owes about one of them.
 	Waits string
 }

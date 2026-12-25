@@ -223,7 +223,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
 		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs, Files: files.Files(),
-		Architecture: maps,
+		Architecture: maps, SignIns: signins.NewService(signins.Options{Store: db, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Shutdown: ctx}),
 	})
 	server.Start()
 	return &projectApp{

@@ -42,8 +42,6 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
              AND NOT stop.unknown_start AND stop.owner_requested_by IS NOT NULL
        ),
        a.session_id IS NULL OR a.failure_reason IS NOT DISTINCT FROM 'session_missing',
-       (SELECT c.result FROM harness_choices AS c
-        WHERE c.machine_id = a.machine_id AND c.harness = a.harness AND c.present),
        -- An agent with a branch, a worker or the lead of a work project, runs in its own worktree,
        -- and a worker without a branch shares the worktree of a lead that has one. Any other agent
        -- shares the folder only with its group: a lead with its own workers, a worker with its lead
@@ -154,6 +152,7 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 			}
 			// Finish the rows before reading dependent records on the same transaction.
 			if enrich != nil {
+				ctx := withStandings(ctx)
 				for _, record := range records {
 					if err := enrich(ctx, tx, record); err != nil {
 						return nil, err
@@ -175,9 +174,13 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 	}
 }
 
-// loadAgentContinuation reads current assignment authority in the watch's snapshot. Stored
-// projections can predate this field, and their assignment can have ended since the last report.
+// loadAgentContinuation reads current assignment authority in the watch's snapshot, and whether the sign-in
+// of a resume can work. Stored projections can predate this field, and their assignment can have ended since
+// the last report.
 func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, agent *webv1.Agent) error {
+	if err := s.loadCanResume(ctx, tx, agent); err != nil {
+		return err
+	}
 	if s.LoadContextTarget != nil {
 		if err := s.LoadContextTarget(ctx, tx, agent); err != nil {
 			return err
@@ -194,6 +197,16 @@ func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, a
 	return nil
 }
 
+// loadCanResume completes can_resume with the sign-in that a resume would use.
+func (s *Service) loadCanResume(ctx context.Context, q machines.Querier, agent *webv1.Agent) error {
+	if !agent.CanResume {
+		return nil
+	}
+	refusal, err := s.resumeStanding(ctx, q, agent.Id)
+	agent.CanResume = err == nil && refusal == nil
+	return err
+}
+
 func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	agent := new(webv1.Agent)
 	var state, role string
@@ -201,7 +214,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var beforeStart bool
 	var started, lastOutput, lost *time.Time
 	var opensNewSession, folderFree, repositoryProject, archived bool
-	var choice, modelSelection []byte
+	var modelSelection []byte
 	var machine machines.Machine
 	var contextUsed, contextWindow *int64
 	var contextAt *time.Time
@@ -212,7 +225,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.RunnerId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
-		&opensNewSession, &choice, &folderFree,
+		&opensNewSession, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
@@ -252,11 +265,11 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		agent.Role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
 	}
 	if state == "stopped" || state == "failed" {
-		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
-		// exists, its start gate counts: the runner's inventory has arrived and no unknown start waits.
+		// The same conditions as ResumeAgent, apart from the machine's connection and the sign-in, which
+		// loadAgentContinuation adds. While a connection exists, its start gate counts: the runner's
+		// inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
 		agent.CanResume = !agent.HoldsFolder && folderFree && !archived &&
-			(reportedIsolationUnavailable(machine) && (agent.Harness != "claude" || choiceHasStudioSignIn(choice)) || choiceSignedInFor(agent.Harness, choice)) &&
 			(agent.RunMode != modeInteractive || harnesssettings.Support(agent.Harness, machine.Harnesses) == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE)
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])

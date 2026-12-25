@@ -65,6 +65,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	}
 	var err error
 	var r modelpolicy.ResolveRequest
+	saved := targetSignIn != ""
 	if selection != nil {
 		r, err = s.modelPolicy.OriginalRequest(ctx, tx, selection.Requested.Id)
 		if err != nil {
@@ -100,6 +101,16 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	r.Request.ReviewException = nil
 	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
+	// The owner's pick holds for every start. Without one, another account can take over, and after the
+	// first start another harness.
+	if !saved {
+		if targetSignIn, err = s.pickedSignIn(ctx, tx, r.OwnerSignIn); err != nil {
+			return nil, err
+		}
+	}
+	if !first && !r.Request.ImportPlanning {
+		r.Request.TargetHarness = ""
+	}
 	r.Request.TargetSignIn = targetSignIn
 	if selection == nil || selection.Requested.Selection != nil {
 		r.Request.UseConfiguredRunModes = false
@@ -124,7 +135,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		}
 		account := selection.GetRequested().GetPlacement().GetSignInId()
 		cause := resumeModelRefusal(out, machine, account)
-		if targetSignIn != "" && cause == modelpolicy.ErrAssignment {
+		if saved && cause == modelpolicy.ErrAssignment {
 			// Pinning the saved account can exclude the only available
 			// placement. Keep the same refusal as a changed placement.
 			cause = errResumeSessionChanged

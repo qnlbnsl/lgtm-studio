@@ -344,7 +344,7 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL, harness_de
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
-		if err := recordChange(tx, id, store.Saved); err != nil {
+		if err := recordStanding(ctx, tx, id, store.Saved); err != nil {
 			return nil, err
 		}
 		signIn, err := projectOne(ctx, tx, id)
@@ -438,7 +438,7 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 		}
-		if err := recordChange(tx, id, store.Saved); err != nil {
+		if err := recordStanding(ctx, tx, id, store.Saved); err != nil {
 			return nil, err
 		}
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
@@ -560,7 +560,7 @@ UPDATE sign_ins SET position = position - 1 WHERE harness = $1 AND position > $2
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
-		return []byte{}, recordChange(tx, id, store.Removed)
+		return []byte{}, recordStanding(ctx, tx, id, store.Removed)
 	})
 	if err != nil {
 		return nil, publicError(err)
@@ -758,7 +758,7 @@ UPDATE sign_in_machines SET state = 'signed_out', preferred = false, harness_des
 			if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 				return nil, err
 			}
-			return []byte{}, recordChange(tx, id, store.Saved)
+			return []byte{}, recordStanding(ctx, tx, id, store.Saved)
 		}
 		if !r.hasToken {
 			machineIDs, err := collectIDs(ctx, tx, `
@@ -793,7 +793,7 @@ WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2)`, id, target, r.
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
-		return []byte{}, recordChange(tx, id, store.Saved)
+		return []byte{}, recordStanding(ctx, tx, id, store.Saved)
 	})
 	if err != nil {
 		return nil, publicError(err)

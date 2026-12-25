@@ -17,6 +17,17 @@ import (
 
 var _ projects.LeadRefresher = (*Service)(nil)
 
+// ModelListArrives reports whether the machine still has to describe the harness, or any harness without one.
+// The answer decides whether the machine offers what a start asks for.
+func (s *Service) ModelListArrives(ctx context.Context, tx *store.Tx, machineID, harness string) (bool, error) {
+	var arrives bool
+	err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM link_commands l JOIN harness_choices c ON c.machine_id = l.machine_id AND c.describe_command_id = l.id
+WHERE l.machine_id = $1 AND ($2 = '' OR c.harness = $2) AND c.present AND l.outcome IS NULL AND l.expires_at > clock_timestamp())`,
+		machineID, harness).Scan(&arrives)
+	return arrives, err
+}
+
 // RefreshWaitingLead reads a lead whose first start waited for a place, and gives it the model and the
 // account that it would get now. The choice made with the project can name a sign-in that was renewed
 // or a model that the machine no longer offers. The caller holds the lock of the machine.
@@ -45,6 +56,12 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 		if err != nil {
 			return nil, false, err
 		}
+		// The owner's pick decides alone, also after it was removed or turned off.
+		if known, err := s.startStanding(ctx, tx, lead.RunnerId, "", first.OwnerSignIn); err != nil {
+			return nil, false, err
+		} else if known.Refused != "" {
+			return nil, false, refusedSignIn(known)
+		}
 		resolution, err := s.resolveResumeModels(ctx, tx, lead.RunnerId, leadID, lead.ProjectId, mode, first.Request.TargetSignIn, waiting, true)
 		if err != nil {
 			if modelpolicy.Refusal(err) {
@@ -56,6 +73,14 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 		if c == nil {
 			if err := s.unresolved(ctx, tx, lead.RunnerId, first.Request.TargetHarness, first.Request.TargetSignIn, resolution); err != nil {
 				return nil, false, err
+			}
+			// The accounts of the order can be gone since the start began to wait for one of them.
+			if err := s.unresolved(ctx, tx, lead.RunnerId, lead.Harness, "", resolution); err != nil && first.Request.TargetHarness == "" && first.Request.TargetSignIn == "" {
+				return nil, false, err
+			}
+			// A usage limit ends by itself.
+			if code := webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED; workerRejectedFor(resolution, code) {
+				return nil, false, &projects.LeadWaits{Reason: workerChoiceReasons[code], Harness: lead.Harness, SignInID: lead.GetSignInId()}
 			}
 			return nil, false, projects.ErrLeadChoiceUnavailable
 		}

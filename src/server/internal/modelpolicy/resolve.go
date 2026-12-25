@@ -25,6 +25,9 @@ type ResolveRequest struct {
 	ClassificationRevision                                      uint64
 	PairedTaskID                                                string
 	ComplexityReason                                            string
+	// OwnerSignIn is the account that the owner picked for the agent. It stays when a resume resolves the
+	// request again, and it is empty when Studio chose the account of TargetSignIn.
+	OwnerSignIn string `json:",omitempty"`
 }
 
 // ResolveInTx persists one immutable selection or refusal and its fallback attention history.

@@ -24,6 +24,8 @@ type QueuedStart struct {
 	Request []byte
 	Reason  string
 	At      time.Time
+	// Failure is why a first start that is refused now failed. It is not stored.
+	Failure string
 }
 
 // firstWork is the work of the project's lead, whose first start waits. Its request is a StartAgent.
@@ -166,7 +168,7 @@ func (s *Service) EndWaiting(ctx context.Context, tx *store.Tx, w QueuedStart, s
 				return err
 			}
 		} else if s.FirstCancelled != nil {
-			if err := s.FirstCancelled(ctx, tx, w.LeadID, reason); err != nil {
+			if err := s.FirstCancelled(ctx, tx, w.LeadID, w.Failure, reason); err != nil {
 				return err
 			}
 		}

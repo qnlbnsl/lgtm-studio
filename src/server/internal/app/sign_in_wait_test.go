@@ -3,8 +3,11 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -263,6 +266,239 @@ func TestSecondAccountLeadsTheStart(t *testing.T) {
 			t.Fatalf("The lead: %v", lead)
 		}
 	})
+}
+
+// machineSays saves the description of Codex as the machine-wide choice, which outlives a sign-in.
+func (w *signInWait) machineSays(t *testing.T, description *webv1.HarnessDescription) {
+	t.Helper()
+	data, err := proto.Marshal(&webv1.HarnessChoice{RunnerId: w.machine, Harness: "codex", Result: &webv1.HarnessChoice_Description{Description: description}})
+	sqliteCheck(t, err)
+	w.exec("UPDATE harness_choices SET result=$2 WHERE machine_id=$1 AND harness='codex'", w.machine, data)
+}
+
+// described is the reported list of models of Codex after a change.
+func (w *signInWait) described(t *testing.T, change func(*webv1.HarnessDescription)) *webv1.HarnessDescription {
+	t.Helper()
+	description := &webv1.HarnessDescription{}
+	sqliteCheck(t, proto.Unmarshal(w.models, description))
+	change(description)
+	return description
+}
+
+func (w *signInWait) canResume(t *testing.T, lead string) bool {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	watch, err := w.agents().WatchAgents(ctx, connect.NewRequest(&webv1.WatchAgentsRequest{}))
+	sqliteCheck(t, err)
+	defer watch.Close()
+	if !watch.Receive() {
+		t.Fatal(watch.Err())
+	}
+	for _, agent := range watch.Msg().GetAll().GetAgents() {
+		if agent.Id == lead {
+			return agent.CanResume
+		}
+	}
+	t.Fatal("The lead is not on the watch.")
+	return false
+}
+
+func (w *signInWait) resume(t *testing.T, lead, key string) error {
+	t.Helper()
+	_, err := w.agents().ResumeAgent(t.Context(), projectRequest(&webv1.ResumeAgentRequest{AgentId: lead}, key))
+	return err
+}
+
+// resumesWith checks that the page can offer Resume, and that Resume starts the lead with the account.
+func (w *signInWait) resumesWith(t *testing.T, lead, key, account string) {
+	t.Helper()
+	if !w.canResume(t, lead) {
+		t.Errorf("The page offers no Resume before %s.", key)
+	}
+	if err := w.resume(t, lead, key); err != nil {
+		t.Fatalf("The resume %s: %v", key, err)
+	}
+	if start := w.peer.receive(t).GetCommand().GetStartAgent(); start.GetAgentId() != lead || start.GetSignInId() != account {
+		t.Fatalf("The resume %s started %v", key, start)
+	}
+}
+
+// refusesResume checks that the page and the call both refuse, the call with its reason.
+func (w *signInWait) refusesResume(t *testing.T, lead, key, reason string) {
+	t.Helper()
+	if w.canResume(t, lead) {
+		t.Errorf("The page offers a Resume that the server refuses before %s.", key)
+	}
+	if err := w.resume(t, lead, key); connect.CodeOf(err) != connect.CodeFailedPrecondition || connectMessage(err) != reason {
+		t.Fatalf("The resume %s: %v, want %q", key, err, reason)
+	}
+}
+
+// The account that the owner picked stays the only one of the lead: no other account that works takes its
+// place in the wait or at Resume. Without a pick, the account that works takes over.
+func TestChosenAccountIsNeverSwapped(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		w.account(spareSignIn, "Spare", 2)
+		w.exec("UPDATE sign_in_machines SET preferred=true WHERE sign_in_id=$1", spareSignIn)
+		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
+		refusal := "Codex is signed out on " + name + ". The provider refused the sign-in Work."
+		pick := func(m *webv1.CreateProjectRequest) { m.SignInId = proto.String(workSignIn) }
+		chosen := w.create(t, "chosen", pick)
+		shown := w.create(t, "shown", func(m *webv1.CreateProjectRequest) { pick(m); m.SignInPreferred = true })
+		w.queued(t, chosen.LeadAgentId, "waiting", checkedText+name+".")
+		w.state(spareSignIn, "works", 0, w.models)
+		w.queued(t, shown.LeadAgentId, "started", "")
+		if start := w.peer.receive(t).GetCommand().GetStartAgent(); start.GetAgentId() != shown.LeadAgentId || start.GetSignInId() != spareSignIn {
+			t.Fatalf("The start without a pick: %v", start)
+		}
+		w.queued(t, chosen.LeadAgentId, "waiting", checkedText+name+".")
+		w.state(workSignIn, "refused", authRefused, nil)
+		w.queued(t, chosen.LeadAgentId, "refused", refusal)
+		w.failed(t, chosen)
+		w.refusesResume(t, chosen.LeadAgentId, "resume-refused", refusal)
+		described := new(webv1.HarnessDescription)
+		if err := proto.Unmarshal(w.models, described); err != nil {
+			t.Fatal(err)
+		}
+		change := projectRequest(&webv1.SetAgentChoicesRequest{AgentId: chosen.LeadAgentId, ModelId: described.Models[0].Id, SignInId: proto.String(spareSignIn)}, "change")
+		if _, err := w.agents().SetAgentChoices(t.Context(), change); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("A change that no start would use was accepted: %v", err)
+		}
+		w.exec("UPDATE sign_ins SET enabled=false WHERE id=$1", workSignIn)
+		w.refusesResume(t, chosen.LeadAgentId, "resume-off", "The sign-in Work is turned off.")
+		w.exec("UPDATE sign_ins SET enabled=true WHERE id=$1", workSignIn)
+		w.state(workSignIn, "works", 0, w.models)
+		w.resumesWith(t, chosen.LeadAgentId, "resume", workSignIn)
+		// The pick stays after the first start as well.
+		w.exec("UPDATE agents SET state='stopped', holds_folder=false, active_turn=NULL WHERE id=$1 OR id=$2", chosen.LeadAgentId, shown.LeadAgentId)
+		w.state(workSignIn, "refused", authRefused, nil)
+		w.refusesResume(t, chosen.LeadAgentId, "resume-again", refusal)
+		w.resumesWith(t, shown.LeadAgentId, "resume-shown", spareSignIn)
+	})
+}
+
+// The page and the call decide about Resume with the sign-in that the start would use. What the machine
+// said about the harness before the sign-in worked counts for neither.
+func TestResumeFollowsTheSignInThatIsUsed(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		w.machineSays(t, &webv1.HarnessDescription{})
+		created := w.create(t, "old", func(*webv1.CreateProjectRequest) {})
+		w.state(workSignIn, "refused", authRefused, nil)
+		w.queued(t, created.LeadAgentId, "refused", "Codex is signed out on "+w.text("SELECT name FROM machines WHERE id=$1", w.machine)+". The provider refused the sign-in Work.")
+		w.state(workSignIn, "works", 0, w.models)
+		w.resumesWith(t, created.LeadAgentId, "resume-old", workSignIn)
+	})
+}
+
+// A page that is open learns at once that a change of a sign-in lets an ended lead resume or keeps it from it.
+func TestOpenPageFollowsTheSignInOfAnEndedLead(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		w.state(workSignIn, "works", 0, w.models)
+		lead := w.create(t, "ended", func(*webv1.CreateProjectRequest) {}).LeadAgentId
+		w.peer.receive(t)
+		w.exec("UPDATE agents SET state='stopped', holds_folder=false, active_turn=NULL WHERE id=$1", lead)
+		ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+		defer stop()
+		watch, err := w.agents().WatchAgents(ctx, connect.NewRequest(&webv1.WatchAgentsRequest{}))
+		sqliteCheck(t, err)
+		defer watch.Close()
+		signIns := lgtmv1connect.NewSignInServiceClient(w.http, w.cfg.PublicURL)
+		follow := func(want bool) {
+			t.Helper()
+			for watch.Receive() {
+				agents := append(watch.Msg().GetAll().GetAgents(), watch.Msg().GetSaved())
+				for _, agent := range agents {
+					if agent.GetId() == lead && agent.CanResume == want {
+						return
+					}
+				}
+			}
+			t.Fatalf("The open page never learns that can_resume is %t: %v", want, watch.Err())
+		}
+		follow(true)
+		for i, enabled := range []bool{false, true} {
+			_, err := signIns.UpdateSignIn(t.Context(), projectRequest(&webv1.UpdateSignInRequest{SignInId: workSignIn, Enabled: &enabled}, fmt.Sprintf("turn-%d", i)))
+			sqliteCheck(t, err)
+			follow(enabled)
+		}
+	})
+}
+
+// Every wait ends. A start whose account, model or level cannot come any more ends with its reason, and the
+// owner can start it again.
+func TestWaitThatCannotEndIsEnded(t *testing.T) {
+	t.Parallel()
+	named := func(m *webv1.CreateProjectRequest) { m.SignInId = proto.String(workSignIn) }
+	for _, test := range []struct {
+		name, reason, failure string
+		create                func(*webv1.CreateProjectRequest)
+		change                func(*testing.T, *signInWait)
+	}{
+		{"account turned off", "The sign-in Work is turned off.", "account_changed", named, func(t *testing.T, w *signInWait) {
+			w.exec("UPDATE sign_ins SET enabled=false WHERE id=$1", workSignIn)
+		}},
+		{"account removed", "The sign-in of this start was removed.", "account_changed", named, func(t *testing.T, w *signInWait) {
+			w.account(spareSignIn, "Spare", 2)
+			w.state(spareSignIn, "works", 0, w.models)
+			w.exec("DELETE FROM sign_ins WHERE id=$1", workSignIn)
+		}},
+		{"account of the harness default turned off", "The sign-in Work is turned off.", "account_changed", func(m *webv1.CreateProjectRequest) {
+			named(m)
+			m.OwnerHarnessDefault, m.RunMode = true, webv1.RunMode_RUN_MODE_ACP.Enum()
+		}, func(t *testing.T, w *signInWait) {
+			w.exec("UPDATE sign_ins SET enabled=false WHERE id=$1", workSignIn)
+		}},
+		{"last account of the harness turned off", "Codex has no sign-in that is turned on.", "signed_out", func(*webv1.CreateProjectRequest) {}, func(t *testing.T, w *signInWait) {
+			w.exec("UPDATE sign_ins SET enabled=false WHERE id=$1", workSignIn)
+		}},
+		{"level not offered", "This harness does not offer that permission level.", "level_not_offered", func(m *webv1.CreateProjectRequest) {
+			named(m)
+			m.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS.Enum()
+		}, func(t *testing.T, w *signInWait) {
+			list := w.described(t, func(d *webv1.HarnessDescription) {
+				d.Levels = []webv1.PermissionLevel{webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW}
+			})
+			w.machineSays(t, list)
+			models, err := proto.Marshal(list)
+			sqliteCheck(t, err)
+			w.state(workSignIn, "works", 0, models)
+		}},
+		{"no model of the order", "The selected agent choice is not available on this machine.", "model_unavailable", named, func(t *testing.T, w *signInWait) {
+			models, err := proto.Marshal(w.described(t, func(d *webv1.HarnessDescription) {
+				d.Models = []*webv1.HarnessModel{{Id: "other-model", Label: "Other"}}
+			}))
+			sqliteCheck(t, err)
+			w.state(workSignIn, "works", 0, models)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			signInWaits(t, 4, func(t *testing.T, w *signInWait) {
+				w.account(workSignIn, "Work", 1)
+				created := w.create(t, "waits", test.create)
+				w.queued(t, created.LeadAgentId, "waiting", checkedText+w.text("SELECT name FROM machines WHERE id=$1", w.machine)+".")
+				test.change(t, w)
+				got := ""
+				storetest.Poll(t, "the end of the wait", func() bool {
+					got = w.text("SELECT state || ' ' || reason FROM workflow_queued_starts WHERE lead_agent_id=$1", created.LeadAgentId)
+					return strings.HasPrefix(got, "refused ")
+				})
+				if !strings.Contains(got, test.reason) {
+					t.Fatalf("The wait ended with %q", got)
+				}
+				if got := w.text("SELECT state || ' ' || coalesce(failure_reason,'') FROM agents WHERE id=$1 AND failure_before_start", created.LeadAgentId); got != "failed "+test.failure {
+					t.Fatalf("The lead ended as %q", got)
+				}
+			})
+		})
+	}
 }
 
 func (w *signInWait) agents() lgtmv1connect.AgentServiceClient {

@@ -121,21 +121,11 @@ func (s *Service) explainResume(ctx context.Context, tx *store.Tx, agent string,
 	if !refusedByDescription(refusal) {
 		return refusal
 	}
-	var machine string
-	if err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id=$1", agent).Scan(&machine); err != nil {
-		return err
-	}
-	standing, err := s.signInStanding(ctx, tx, machine, agent)
+	named, err := s.resumeStanding(ctx, tx, agent)
 	if err != nil {
 		return err
 	}
-	if standing.ID == "" {
-		return refusal
-	}
-	if err := s.signInRefusal(ctx, tx, machine, "", standing.ID); err != nil {
-		return workflowRefusal(err)
-	}
-	return refusal
+	return cmp.Or(named, refusal)
 }
 
 // ResumeImportLead is the owner-only start_import action on a repository
@@ -352,6 +342,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 	}
 	recovering := unattended && lead.sessionID != nil
+	// The owner's Resume follows the same rule as can_resume. A start that Studio begins by itself, and one
+	// that continues a chosen assignment, brings its account.
+	if !unattended && !handoff && req.reviewLead == "" && req.modelRetry == nil {
+		if refusal, err := s.resumeStanding(ctx, tx, agentID); err != nil {
+			return 0, err
+		} else if refusal != nil {
+			return 0, errResumeSignedOut
+		}
+	}
 	mode := savedMode
 	if handoff {
 		if lead.sessionID == nil {

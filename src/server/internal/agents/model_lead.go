@@ -13,8 +13,21 @@ import (
 )
 
 func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.Agent, msg *v1.CreateProjectRequest) error {
-	if err := s.signInRefusal(ctx, tx, lead.RunnerId, "", msg.GetSignInId()); err != nil {
+	// The page also names the account that it showed. Only a pick of the owner limits the lead to its account.
+	picked := msg.GetSignInId()
+	if msg.SignInPreferred && msg.Harness != "" && msg.RecoverAgentId == nil && !projects.OwnerHarnessDefault(ctx) {
+		picked = ""
+	}
+	limit := ""
+	if picked == "" && msg.SignInId != nil {
+		limit = msg.Harness
+	}
+	if known, err := s.startStanding(ctx, tx, lead.RunnerId, limit, picked); err != nil {
 		return err
+	} else if known.Gone {
+		return ErrLeadSignInUnavailable
+	} else if known.Refused != "" {
+		return refusedSignIn(known)
 	}
 	if s.modelPolicy == nil {
 		return nil
@@ -55,7 +68,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	req.ImportPlanning = projects.ImportPlanning(ctx)
 	req.ProjectID = lead.ProjectId
 	req.TargetMachine = lead.RunnerId
-	req.TargetSignIn = msg.GetSignInId()
+	req.TargetSignIn, req.TargetHarness = picked, limit
 	if req.ImportPlanning {
 		req.TargetHarness = msg.Harness
 	}
@@ -65,13 +78,13 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	if msg.GetRunMode() == v1.RunMode_RUN_MODE_INTERACTIVE {
 		req.RunMode = "interactive"
 	}
-	run := modelpolicy.ResolveRequest{Request: req, AssignmentID: lead.Id, LaunchID: lead.Id}
+	run := modelpolicy.ResolveRequest{Request: req, AssignmentID: lead.Id, LaunchID: lead.Id, OwnerSignIn: picked}
 	var r *v1.ModelResolution
 	err = tx.Savepoint(ctx, func(child *store.Tx) error {
 		if r, err = s.modelPolicy.ResolveInTx(ctx, child, run); err != nil || r.Selection != nil {
 			return err
 		}
-		cause := s.unresolved(ctx, child, lead.RunnerId, msg.Harness, msg.GetSignInId(), r)
+		cause := s.unresolved(ctx, child, lead.RunnerId, msg.Harness, picked, r)
 		if waits := (*projects.LeadWaits)(nil); errors.As(cause, &waits) {
 			return waits
 		}

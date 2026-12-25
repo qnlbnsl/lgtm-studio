@@ -52,6 +52,8 @@ func (s *Service) waitForPlace(ctx context.Context, tx *store.Tx, l leadLaunch, 
 // again, because both can have changed since. The Agents part implements it.
 type LeadRefresher interface {
 	RefreshWaitingLead(ctx context.Context, tx *store.Tx, leadID string) (lead *webv1.Agent, ownerChat bool, err error)
+	// ModelListArrives reports whether the machine still has to describe the harness of a start.
+	ModelListArrives(ctx context.Context, tx *store.Tx, machineID, harness string) (bool, error)
 }
 
 // LaunchFirst stages the start of a project's lead that waited for a place. The caller holds the lock of
@@ -117,17 +119,37 @@ WHERE p.lead_agent_id = $1 AND NOT p.archived AND NOT p.deleted`, w.LeadID).Scan
 	if waits := (*LeadWaits)(nil); errors.As(err, &waits) {
 		return keep(waits.Reason)
 	}
-	if errors.Is(err, ErrLeadChoiceUnavailable) || errors.Is(err, ErrLeadSignInUnavailable) || errors.Is(err, selection.ErrLevelNotOffered) {
+	if failure := firstStartFailure(err); failure != "" {
 		sentence, problem := workflow.StartProblem(ctx, tx, w, err.Error())
 		if problem != nil {
 			return problem
 		}
-		return keep(sentence)
+		// A description of the machine that is on its way can still offer the choice, and its command expires.
+		// After it, nothing but the owner changes the answer, so the start ends and the owner chooses again.
+		if arrives, problem := refresher.ModelListArrives(ctx, tx, w.MachineID, l.lead.GetHarness()); problem != nil {
+			return problem
+		} else if arrives {
+			return keep(sentence)
+		}
+		return &workflow.Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, Sentence: sentence, Failure: failure}
 	}
 	if err != nil {
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: w.LeadID, Change: store.Saved})
+}
+
+// firstStartFailure is the failure reason of a lead that the machine does not offer what it needs, or empty.
+func firstStartFailure(err error) string {
+	switch {
+	case errors.Is(err, ErrLeadChoiceUnavailable):
+		return "model_unavailable"
+	case errors.Is(err, ErrLeadSignInUnavailable):
+		return "account_changed"
+	case errors.Is(err, selection.ErrLevelNotOffered):
+		return "level_not_offered"
+	}
+	return ""
 }
 
 func startInteractive(start *linkv1.StartAgent, lead *webv1.Agent) {

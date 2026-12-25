@@ -10,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -99,6 +100,15 @@ SELECT `+machineColumns+` FROM sign_in_machines WHERE sign_in_id = $1 AND machin
 func lockHarness(ctx context.Context, tx *store.Tx, harness string) error {
 	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-sign-ins:' || $1, 0))", harness)
 	return err
+}
+
+// recordStanding records a sign-in whose standing on a machine changed, and the ended agents that can or
+// cannot resume because of it.
+func recordStanding(ctx context.Context, tx *store.Tx, id string, change store.Change) error {
+	if err := recordChange(tx, id, change); err != nil {
+		return err
+	}
+	return agents.RecordSignInLeads(ctx, tx, id)
 }
 
 // recordChange records a saved or removed sign-in for the watch.

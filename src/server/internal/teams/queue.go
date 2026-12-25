@@ -253,6 +253,9 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 			}
 			return sentence, false, p.workflows.KeepWaiting(ctx, tx, w, sentence)
 		}
+		if refusal := (*workflow.Refusal)(nil); errors.As(err, &refusal) {
+			w.Failure = refusal.Failure
+		}
 		if err := p.workflows.EndWaiting(ctx, tx, w, "refused", sentence, ""); err != nil || own {
 			return "", false, err
 		}
