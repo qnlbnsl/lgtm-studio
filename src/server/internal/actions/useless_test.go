@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -59,16 +58,24 @@ VALUES ('agent', 'global', '', 'writer', 1, 'Writer', $1, $2, 'approved', now())
 	sum = sha256.Sum256([]byte(above))
 	exec(`INSERT INTO definitions (kind, scope, repository_id, id, version, name, body, sha256, state, saved_at)
 VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now())`, []byte(above), sum[:])
-	for _, step := range []*lgtmv1.WorkflowStep{{Id: "build", Name: "Build", Agent: "main", Instructions: "Build."}, {Id: "make", Name: "Make", Workflow: "inner", Instructions: "Make."}} {
+	other := strings.NewReplacer("writer", "other", "Writer", "Other").Replace(string(profile))
+	sum = sha256.Sum256([]byte(other))
+	exec(`INSERT INTO definitions (kind, scope, repository_id, id, version, name, body, sha256, state, saved_at)
+VALUES ('agent', 'global', '', 'other', 1, 'Other', $1, $2, 'approved', now())`, []byte(other), sum[:])
+	for _, step := range []*lgtmv1.WorkflowStep{{Id: "build", Name: "Build", Agent: "main", Instructions: "Build."}, {Id: "make", Name: "Make", Workflow: "inner", Instructions: "Make."},
+		{Id: "later", Name: "Later", Agent: "main", Instructions: "Do more."}} {
 		id, profile := "inner", "writer"
-		if step.GetWorkflow() != "" {
+		switch step.GetId() {
+		case "make":
 			id, profile = "outer", "granter"
+		case "later":
+			id, profile = "later", "other"
 		}
 		workflowtest.Save(t, db, &lgtmv1.Workflow{Version: 1, Id: id, Name: id, ActionLimit: 1, Steps: []*lgtmv1.WorkflowStep{step},
 			Agents: []*lgtmv1.WorkflowAgent{{Id: "main", Profile: profile, Folder: lgtmv1.AgentFolder_AGENT_FOLDER_OWN, Work: lgtmv1.AgentWork_AGENT_WORK_BUILD, WorkArea: lgtmv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND}}})
 	}
 	a := &askedAction{t: t, db: db, flows: workflow.NewService(db), link: &fakeLink{}, id: "01930000-0000-7000-8000-0000000000a1"}
-	a.open()
+	a.open("outer")
 	a.restart()
 	starter, agent := "agent", any(lead)
 	if owner {
@@ -76,14 +83,19 @@ VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now(
 	}
 	exec(`INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256)
 VALUES ($1, 'p1', 'r1', $2, 'Build', $3, 'main', $4, '/work', $5, $6, $7)`, a.id, buildYml, headOne, desk, starter, agent, fixtureDigest)
+	if !owner {
+		write(t, db, func(ctx context.Context, tx *store.Tx) error {
+			return a.flows.Ask(ctx, tx, workflow.ResourceAction, a.id, lead)
+		})
+	}
 	return a
 }
 
-// open starts a run of the project, whose lead works for the step of the run below.
-func (a *askedAction) open() {
+// open starts a run of the project. Its lead works for the first step, or for the step of the run below.
+func (a *askedAction) open(workflowID string) {
 	a.t.Helper()
 	write(a.t, a.db, func(ctx context.Context, tx *store.Tx) error {
-		if err := a.flows.OpenRun(ctx, tx, "p1", "outer"); err != nil {
+		if err := a.flows.OpenRun(ctx, tx, "p1", workflowID); err != nil {
 			return err
 		}
 		_, _, err := a.flows.AssignFirst(ctx, tx, "p1", lead)
@@ -241,30 +253,73 @@ func TestSentActionEndsWithItsRun(t *testing.T) {
 	}
 }
 
-// The owner chose another workflow, and the same lead goes on in the new run. The action that it asked for in
-// the old run is cancelled. One that it asked for in the new run goes on.
-func TestActionOfAnEarlierRun(t *testing.T) {
+// The run below and the run above finished, and the owner chose another workflow for the same lead. The action
+// that the lead asked for before belongs to the old run. It ends with the old profile, the old workflow and
+// what the runs above keep, and nothing that happens to the new run reaches it. That holds for an action that
+// waits, for one that a machine has, and for the second attempt of an action that failed.
+func TestActionEndsWithTheRunThatAskedForIt(t *testing.T) {
 	t.Parallel()
-	for name, later := range map[string]bool{"asked in the old run": false, "asked in the new run": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			onBothDatabases(t, func(t *testing.T, db *store.Store) {
-				a := askAction(t, db, false)
-				if sent := a.pass(); len(sent) != 1 {
-					t.Fatalf("The machine got %v, want the action.", sent)
-				}
-				time.Sleep(2 * time.Millisecond)
-				workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped', ended_at = transaction_timestamp()")
-				time.Sleep(2 * time.Millisecond)
-				a.open()
-				if later {
-					workflowtest.Exec(t, db, "UPDATE action_runs SET created_at = $1", time.Now())
-				}
-				if sent := a.pass(); (len(sent) == 0) != later {
-					t.Errorf("The machine got %v.", sent)
-				}
+	revoke := func(kind, id string) string {
+		return "UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE kind = '" + kind + "' AND id = '" + id + "'"
+	}
+	for name, c := range map[string]struct{ change, reason string }{
+		"old profile":           {revoke("agent", "writer"), "revoked this version of the profile Writer"},
+		"old profile above":     {revoke("agent", "granter"), "revoked version 1 of the profile Granter"},
+		"old workflow":          {revoke("workflow", "inner"), "revoked version 1 of the workflow inner"},
+		"old workflow above":    {revoke("workflow", "outer"), "revoked version 1 of the workflow outer"},
+		"new profile":           {revoke("agent", "other"), ""},
+		"new workflow":          {revoke("workflow", "later"), ""},
+		"new run stopped":       {"UPDATE workflow_runs SET state = 'stopped', ended_at = transaction_timestamp() WHERE state = 'open'", ""},
+		"step of the new run":   {"UPDATE workflow_run_steps SET state = 'failed' WHERE step_id = 'later'", ""},
+		"old run was stopped":   {"UPDATE workflow_runs SET state = 'stopped' WHERE state = 'finished'", "was stopped"},
+		"nothing was withdrawn": {"UPDATE projects SET name = 'Shop'", ""},
+	} {
+		for _, work := range []string{"waits", "sent", "second attempt"} {
+			t.Run(name+", "+work, func(t *testing.T) {
+				t.Parallel()
+				onBothDatabases(t, func(t *testing.T, db *store.Store) {
+					a := askAction(t, db, false)
+					if work == "sent" {
+						if sent := a.pass(); len(sent) != 1 {
+							t.Fatalf("The machine got %v, want the action.", sent)
+						}
+					}
+					workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'finished', ended_at = transaction_timestamp()")
+					a.open("later")
+					if work == "second attempt" {
+						const again = "01930000-0000-7000-8000-0000000000a2"
+						workflowtest.Exec(t, db, `INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256, attempt, retry_of)
+SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256, 2, id FROM action_runs WHERE id = $1`, a.id, again)
+						workflowtest.Exec(t, db, "UPDATE action_runs SET state = 4, ended_at = transaction_timestamp() WHERE id = $1", a.id)
+						write(t, db, func(ctx context.Context, tx *store.Tx) error {
+							return a.flows.AskAgain(ctx, tx, workflow.ResourceAction, again, a.id)
+						})
+						a.id = again
+					}
+					workflowtest.Exec(t, db, c.change)
+					sent := a.pass()
+					state, reason := a.state()
+					switch {
+					case c.reason == "" && work == "sent":
+						if len(sent) != 0 || !open(state) || reason != "" {
+							t.Errorf("The machine got %v. The action is %v and says %q.", sent, state, reason)
+						}
+					case c.reason == "":
+						if len(sent) != 1 || sent[0].command.GetRunAction().GetRunId() != a.id {
+							t.Errorf("The machine got %v, want the action, which is %v and says %q.", sent, state, reason)
+						}
+					case work == "sent":
+						if len(sent) != 1 || sent[0].command.GetCancelActionRun().GetRunId() != a.id || !strings.Contains(reason, c.reason) {
+							t.Errorf("The machine got %v, want the cancellation. The action says %q.", sent, reason)
+						}
+					default:
+						if len(sent) != 0 || state != lgtmv1.RunState_RUN_STATE_CANCELLED || !strings.Contains(reason, c.reason) {
+							t.Errorf("The machine got %v. The action is %v and says %q.", sent, state, reason)
+						}
+					}
+				})
 			})
-		})
+		}
 	}
 }
 

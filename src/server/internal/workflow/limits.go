@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -325,23 +324,96 @@ FROM agents a JOIN projects p ON p.id = a.project_id LEFT JOIN agents l ON l.id 
 	return err
 }
 
-// Work is something that an agent asked for and that is about to go to a machine.
+// Asked is what an agent asked for: a test run or an action run. The proof that a test can fail belongs to the
+// test run that it checks.
+type Asked struct {
+	// Resource is ResourceTest or ResourceAction, and Holder the identifier of the test run or the action run.
+	Resource, Holder string
+	// Sent is true when a machine has any of the work.
+	Sent bool
+}
+
+// Ask stores the run, the attempt and the profile with which an agent asks for a test run or an action run. The
+// work has its authority from there, also when the agent has another run before the work ends. The work of an
+// agent without a run has no row, and no rule of a run reaches it.
+func (s *Service) Ask(ctx context.Context, tx *store.Tx, resource, holder, agentID string) error {
+	a, err := lockedAssignment(ctx, tx, agentID)
+	if err != nil || a == nil || a.RunID == "" {
+		return err
+	}
+	step, attempt, err := a.workedFor(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO workflow_work (resource, holder, run_id, step_id, attempt, profile_id, profile_scope, profile_repository_id, profile_version)
+SELECT $1, $2, run_id, $4, $5, profile_id, profile_scope, profile_repository_id, profile_version FROM workflow_assignments WHERE agent_id = $3`,
+		resource, holder, agentID, step, attempt)
+	return err
+}
+
+// AskAgain gives a repetition of earlier work the authority of that work.
+func (s *Service) AskAgain(ctx context.Context, tx *store.Tx, resource, holder, earlier string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO workflow_work (resource, holder, run_id, step_id, attempt, profile_id, profile_scope, profile_repository_id, profile_version)
+SELECT resource, $2, run_id, step_id, attempt, profile_id, profile_scope, profile_repository_id, profile_version FROM workflow_work WHERE resource = $1 AND holder = $3`,
+		resource, holder, earlier)
+	return err
+}
+
+// readAsked returns the assignment with which the agent asked for the work, or nil. It has no more than the
+// authority of the work needs.
+func readAsked(ctx context.Context, q Querier, w Asked) (*Assignment, error) {
+	a := &Assignment{}
+	var revoked string
+	err := q.QueryRow(ctx, `SELECT w.run_id, w.step_id, w.attempt, coalesce(d.name, '') FROM workflow_work w
+LEFT JOIN definitions d ON d.kind = 'agent' AND d.scope = w.profile_scope AND d.repository_id = w.profile_repository_id AND d.id = w.profile_id
+    AND d.version = w.profile_version AND d.state = 'revoked'
+WHERE w.resource = $1 AND w.holder = $2`, w.Resource, w.Holder).Scan(&a.RunID, &a.StepID, &a.Attempt, &revoked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var found bool
+	if a.run, found, err = readRun(ctx, q, a.RunID); err != nil || !found {
+		return nil, err
+	}
+	if a.revoked = a.run.revoked; a.revoked == "" && revoked != "" {
+		a.revoked = "The owner revoked this version of the profile " + revoked + "."
+	}
+	return a, nil
+}
+
+// lockAsked locks the tree of the run that the work belongs to, and returns that run. It is empty for work of
+// an agent without a run.
+func lockAsked(ctx context.Context, tx *store.Tx, w Asked) (runID string, err error) {
+	err = tx.QueryRow(ctx, "SELECT run_id FROM workflow_work WHERE resource = $1 AND holder = $2", w.Resource, w.Holder).Scan(&runID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return runID, lockRun(ctx, tx, runID)
+}
+
+// Work is a part of what an agent asked for that is about to go to a machine.
 type Work struct {
 	// Resource is one of the kinds of limits, and Holder the identifier of the test run, the action run or
 	// the test job.
 	Resource, Holder string
-	AgentID          string
+	Asked            Asked
 }
 
-// RoomForWork locks the run of an agent and returns why work of it does not fit now, or an empty text.
-// Work that holds a place already fits. The caller asks StillUseless first, and calls HoldWork in the same
-// write when it sends the work. An agent without a run has no limit.
+// RoomForWork locks the run in which an agent asked for work and returns why the work does not fit now, or an
+// empty text. Work that holds a place already fits. The caller asks StillUseless first, and calls HoldWork in
+// the same write when it sends the work. Work of an agent without a run has no limit.
 func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (string, error) {
-	a, err := lockedAssignment(ctx, tx, w.AgentID)
-	if err != nil || a == nil || a.RunID == "" {
+	runID, err := lockAsked(ctx, tx, w.Asked)
+	if err != nil || runID == "" {
 		return "", err
 	}
-	if err := s.release(ctx, tx, a.RunID); err != nil {
+	if err := s.release(ctx, tx, runID); err != nil {
 		return "", err
 	}
 	var holds bool
@@ -351,49 +423,24 @@ func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (string
 	var full Full
 	for _, kind := range workLimits {
 		if kind.resource == w.Resource {
-			full, err = s.full(ctx, tx, a.RunID, w.Resource, "", kind.one, kind.all)
+			full, err = s.full(ctx, tx, runID, w.Resource, "", kind.one, kind.all)
 		}
 	}
 	return full.Reason, err
 }
 
-// Asked is work that an agent asked for: a test run, a proof or an action run.
-type Asked struct {
-	AgentID string
-	At      time.Time
-	// Sent is true when a machine has any of the work.
-	Sent bool
-}
-
-// Useless returns why work that an agent of a run asked for has no use any more, or an empty text. Work of a
+// Useless returns why work that an agent asked for in a run has no use any more, or an empty text. Work of a
 // run that was stopped ends, and so does work of a run that lost a definition of its own or of a run above
 // to a revocation. That holds also when a machine has the work, which keeps its place until it has ended.
 // Work of an attempt that was refused or replaced ends only while no machine has any of it. Work of an
-// accepted step goes on, because its result belongs to the project.
+// accepted step goes on, because its result belongs to the project. A later run of the same agent changes
+// nothing.
 func Useless(ctx context.Context, q Querier, w Asked) (string, error) {
-	a, err := ReadAssignment(ctx, q, w.AgentID)
-	if err != nil {
+	a, err := readAsked(ctx, q, w)
+	if err != nil || a == nil {
 		return "", err
 	}
-	return a.useless(ctx, q, w)
-}
-
-// StillUseless is Useless in the write that sends the work. It locks the agent's run, so the answer holds
-// until the end of that write. Everything that a server sends for an agent asks it, whatever counts it.
-func (s *Service) StillUseless(ctx context.Context, tx *store.Tx, w Asked) (string, error) {
-	a, err := lockedAssignment(ctx, tx, w.AgentID)
-	if err != nil {
-		return "", err
-	}
-	return a.useless(ctx, tx, w)
-}
-
-func (a *Assignment) useless(ctx context.Context, q Querier, w Asked) (string, error) {
-	const stopped = "The run of the agent that asked for it was stopped."
-	switch {
-	case a == nil || a.RunID == "":
-		return "", nil
-	case a.revoked != "":
+	if a.revoked != "" {
 		return a.revoked, nil
 	}
 	lost, err := a.lostAbove(ctx, q)
@@ -401,20 +448,8 @@ func (a *Assignment) useless(ctx context.Context, q Querier, w Asked) (string, e
 	case err != nil || lost != "":
 		return lost, err
 	case a.run.state == "stopped":
-		return stopped, nil
-	}
-	// The lead of a project gets the next run when the owner chooses another workflow. What it asked for
-	// before belongs to the run of that time.
-	var before bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workflow_runs r JOIN workflow_runs t ON t.id = r.root_run_id
-    JOIN workflow_runs o ON o.project_id = t.project_id AND o.parent_run_id IS NULL AND o.number < t.number
-WHERE r.id = $1 AND o.state = 'stopped' AND o.started_at <= $2 AND o.ended_at >= $2)`, a.RunID, w.At).Scan(&before); err != nil {
-		return "", err
-	}
-	if before {
-		return stopped, nil
-	}
-	if w.Sent {
+		return "The run of the agent that asked for it was stopped.", nil
+	case w.Sent:
 		return "", nil
 	}
 	replaced, err := a.replaced(ctx, q)
@@ -422,6 +457,15 @@ WHERE r.id = $1 AND o.state = 'stopped' AND o.started_at <= $2 AND o.ended_at >=
 		return "", err
 	}
 	return "The step of the agent that asked for it was refused or began again.", nil
+}
+
+// StillUseless is Useless in the write that sends the work. It locks the run of the work, so the answer holds
+// until the end of that write. Everything that a server sends for an agent asks it, whatever counts it.
+func (s *Service) StillUseless(ctx context.Context, tx *store.Tx, w Asked) (string, error) {
+	if _, err := lockAsked(ctx, tx, w); err != nil {
+		return "", err
+	}
+	return Useless(ctx, tx, w)
 }
 
 // lostAbove returns why the agent's run lost what it had from the profiles of the runs above it, or an empty
@@ -445,14 +489,10 @@ WHERE d.state = 'revoked' AND d.revoked_at > $2 ORDER BY d.revoked_at LIMIT 1`, 
 	return "The owner revoked version " + strconv.Itoa(version) + " of the profile " + name + ", and the run of the agent that asked for it relied on it.", nil
 }
 
-// replaced reports whether the attempt that an agent works for counts for nothing any more, in its own run
-// or in a run above. An agent without a step works for the step of the agent that started it.
+// replaced reports whether the attempt of an assignment counts for nothing any more, in its own run or in a run
+// above. The assignment names the step that the agent works for.
 func (a *Assignment) replaced(ctx context.Context, q Querier) (bool, error) {
-	step, number, err := a.workedFor(ctx, q)
-	if err != nil || step == "" {
-		return false, err
-	}
-	for run := a.RunID; ; {
+	for run, step, number := a.RunID, a.StepID, a.Attempt; ; {
 		var over bool
 		var parent, above *string
 		var before *int
@@ -488,11 +528,11 @@ WHERE c.id = $1 AND v.run_id = $2`, agent, a.RunID).Scan(&agent, &step, &attempt
 	return step, attempt, nil
 }
 
-// HoldWork stores that work of an agent holds a place of its run.
+// HoldWork stores that the work holds a place of the run in which an agent asked for it.
 func (s *Service) HoldWork(ctx context.Context, tx *store.Tx, w Work) error {
-	a, err := lockedAssignment(ctx, tx, w.AgentID)
-	if err != nil || a == nil || a.RunID == "" {
+	runID, err := lockAsked(ctx, tx, w.Asked)
+	if err != nil || runID == "" {
 		return err
 	}
-	return s.take(ctx, tx, a.RunID, w.Resource, "", w.Holder)
+	return s.take(ctx, tx, runID, w.Resource, "", w.Holder)
 }

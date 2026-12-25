@@ -40,7 +40,18 @@ func TestStoppedRunBelowEndsItsTests(t *testing.T) {
 			name        string
 			proof, sent bool
 		}{{"tests wait", false, false}, {"tests run", false, true}, {"proof waits", true, false}, {"proof runs", true, true}} {
-			onBothDatabases(t, end.name+", "+c.name, func(t *testing.T, f *fixture) { testStoppedRunBelow(t, f, c.proof, c.sent, end.changes, end.reason) })
+			onBothDatabases(t, end.name+", "+c.name, func(t *testing.T, f *fixture) {
+				testStoppedRunBelow(t, f, c.proof, c.sent, changes(t, f, end.changes...), end.reason)
+			})
+		}
+	}
+}
+
+func changes(t *testing.T, f *fixture, statements ...string) func(uselessWork) {
+	return func(uselessWork) {
+		t.Helper()
+		for _, statement := range statements {
+			workflowtest.Exec(t, f.store, statement)
 		}
 	}
 }
@@ -235,7 +246,7 @@ func askBelow(t *testing.T, f *fixture, proof, own bool) uselessWork {
 	flows := workflow.NewService(f.store)
 	f.part.workflows = flows
 	workflowtest.RoleTexts(t, f.store)
-	workflowtest.Exec(t, f.store, "CREATE TABLE action_runs (id text PRIMARY KEY, state smallint NOT NULL)")
+	workflowtest.Exec(t, f.store, "CREATE TABLE action_runs (id text PRIMARY KEY, state smallint NOT NULL, starter_agent_id text, created_at timestamptz)")
 	workflowtest.Exec(t, f.store, "CREATE TABLE action_listings (scope text NOT NULL)")
 	workflowtest.Exec(t, f.store, "CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)")
 	profile, err := protojson.Marshal(&lgtmv1.AgentProfile{Id: "writer", Name: "Writer", Purpose: "Writes", Label: "Builder", Prompt: "Write.",
@@ -250,6 +261,10 @@ VALUES ('agent', 'global', '', 'writer', 1, 'Writer', $1, $2, 'approved', now())
 	sum = sha256.Sum256(above)
 	workflowtest.Exec(t, f.store, `INSERT INTO definitions (kind, scope, repository_id, id, version, name, body, sha256, state, saved_at)
 VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now())`, above, sum[:])
+	other := []byte(strings.NewReplacer("writer", "other", "Writer", "Other").Replace(string(profile)))
+	sum = sha256.Sum256(other)
+	workflowtest.Exec(t, f.store, `INSERT INTO definitions (kind, scope, repository_id, id, version, name, body, sha256, state, saved_at)
+VALUES ('agent', 'global', '', 'other', 1, 'Other', $1, $2, 'approved', now())`, other, sum[:])
 	flow := func(id, profile string, step *lgtmv1.WorkflowStep) *lgtmv1.Workflow {
 		return &lgtmv1.Workflow{Version: 1, Id: id, Name: id, RunnerRequestLimit: 1, Steps: []*lgtmv1.WorkflowStep{step},
 			Agents: []*lgtmv1.WorkflowAgent{{Id: "main", Profile: profile, Folder: lgtmv1.AgentFolder_AGENT_FOLDER_OWN,
@@ -257,16 +272,8 @@ VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now(
 	}
 	workflowtest.Save(t, f.store, flow("inner", "writer", &lgtmv1.WorkflowStep{Id: "build", Name: "Build", Agent: "main", Instructions: "Build."}))
 	workflowtest.Save(t, f.store, flow("outer", "granter", &lgtmv1.WorkflowStep{Id: "make", Name: "Make", Workflow: "inner", Instructions: "Make."}))
-	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if err := flows.OpenRun(ctx, tx, f.project, "outer"); err != nil {
-			return err
-		}
-		_, _, err := flows.AssignFirst(ctx, tx, f.project, f.agent)
-		if err != nil {
-			t.Errorf("The first agent has no place: %v", err)
-		}
-		return err
-	})
+	workflowtest.Save(t, f.store, flow("later", "other", &lgtmv1.WorkflowStep{Id: "later", Name: "Later", Agent: "main", Instructions: "Do more."}))
+	openRun(t, f, flows, "outer")
 
 	m := mutationFixtures()[0]
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
@@ -298,7 +305,73 @@ VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now(
 	return uselessWork{flows, runner, id, source, pass}
 }
 
-func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool, changes []string, reason string) {
+// openRun starts a run of the project, with the agent at its first step or at the step of the run below.
+func openRun(t *testing.T, f *fixture, flows *workflow.Service, workflowID string) {
+	t.Helper()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if err := flows.OpenRun(ctx, tx, f.project, workflowID); err != nil {
+			return err
+		}
+		_, _, err := flows.AssignFirst(ctx, tx, f.project, f.agent)
+		if err != nil {
+			t.Errorf("The first agent has no place: %v", err)
+		}
+		return err
+	})
+}
+
+// chooseLater ends every run of the project and gives its agent the run of another workflow.
+func chooseLater(t *testing.T, f *fixture, flows *workflow.Service) {
+	t.Helper()
+	workflowtest.Exec(t, f.store, "UPDATE workflow_runs SET state = 'finished', ended_at = clock_timestamp()")
+	time.Sleep(2 * time.Millisecond)
+	openRun(t, f, flows, "later")
+}
+
+// The runs finished, and the owner chose another workflow for the same agent. The tests that the agent asked
+// for before belong to the old run, and so does their proof. They end when the owner revokes what the old run
+// or the run above it keeps. A revocation of what the new run keeps does not reach them.
+func TestTestsEndWithTheRunThatAskedForThem(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, id, reason string }{
+		{"old profile", "writer", "revoked this version of the profile Writer"},
+		{"old workflow above", "outer", "revoked version 1 of the workflow outer"},
+		{"new workflow", "later", ""},
+	} {
+		revoke := "UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = '" + c.id + "'"
+		for _, w := range []struct {
+			name        string
+			proof, sent bool
+		}{{"tests wait", false, false}, {"tests run", false, true}, {"proof waits", true, false}, {"proof runs", true, true}} {
+			onBothDatabases(t, c.name+", "+w.name, func(t *testing.T, f *fixture) {
+				if c.reason != "" {
+					testStoppedRunBelow(t, f, w.proof, w.sent, func(work uselessWork) {
+						chooseLater(t, f, work.flows)
+						workflowtest.Exec(t, f.store, revoke)
+					}, c.reason)
+					return
+				}
+				work := askBelow(t, f, w.proof, false)
+				if w.sent {
+					if commands := work.pass(); len(commands) != 1 {
+						t.Fatalf("The runner got %v, want one job.", commands)
+					}
+				}
+				chooseLater(t, f, work.flows)
+				workflowtest.Exec(t, f.store, revoke)
+				commands := work.pass()
+				if w.sent && len(commands) != 0 || !w.sent && (len(commands) != 1 || commands[0].GetStopTestJob() != nil) {
+					t.Errorf("The runner got %v.", commands)
+				}
+				if got := f.run(t, work.id).GetProofStatus(); strings.Contains(got, "revoked") {
+					t.Errorf("The test run says %q.", got)
+				}
+			})
+		}
+	}
+}
+
+func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool, change func(work uselessWork), reason string) {
 	work := askBelow(t, f, proof, false)
 	flows, runner, id, pass := work.flows, work.runner, work.id, work.pass
 	job := ""
@@ -312,9 +385,7 @@ func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool, changes []s
 		}
 	}
 
-	for _, change := range changes {
-		workflowtest.Exec(t, f.store, change)
-	}
+	change(work)
 	held := func() (n int) {
 		t.Helper()
 		if err := flows.Release(t.Context()); err != nil {

@@ -21,10 +21,28 @@ import (
 // goes through a new service, as after a restart of the server: all that it needs is in the database.
 type treeFixture struct {
 	*suggestionsFixture
+	// The work that agents asked for, by the agent.
+	work map[string]workflow.Asked
+}
+
+// asked is the test run that an agent asked for when the test named it first. Everything later in the test
+// reaches that work.
+func (f *treeFixture) asked(agent string, sent bool) workflow.Asked {
+	f.t.Helper()
+	w, ok := f.work[agent]
+	if !ok {
+		w = workflow.Asked{Resource: workflow.ResourceTest, Holder: "asked-by-" + agent}
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			return workflow.NewService(f.db).Ask(ctx, tx, w.Resource, w.Holder, agent)
+		})
+		f.work[agent] = w
+	}
+	w.Sent = sent
+	return w
 }
 
 func newTreeFixture(t *testing.T, db *store.Store) *treeFixture {
-	f := &treeFixture{newSuggestionsFixtureOn(t, db, nil)}
+	f := &treeFixture{newSuggestionsFixtureOn(t, db, nil), map[string]workflow.Asked{}}
 	for _, column := range []string{"project_id text", "machine_id text", "checkout_folder_id text", "start_id text", "branch text",
 		"worktree_path text", "permission_level integer", "requested_level integer"} {
 		workflowtest.Exec(t, db, "ALTER TABLE agents ADD COLUMN "+column)
@@ -395,8 +413,9 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 
 		room := func(resource, holder, agent string) (reason string) {
 			t.Helper()
+			asked := f.asked(agent, false)
 			f.write(func(ctx context.Context, tx *store.Tx) (err error) {
-				service, work := workflow.NewService(db), workflow.Work{Resource: resource, Holder: holder, AgentID: agent}
+				service, work := workflow.NewService(db), workflow.Work{Resource: resource, Holder: holder, Asked: asked}
 				if reason, err = service.RoomForWork(ctx, tx, work); err != nil || reason != "" {
 					return err
 				}
@@ -476,9 +495,10 @@ func TestWorkOfARefusedAttemptIsUseless(t *testing.T) {
 		})
 		check := func(what, agent, waiting, sent string) {
 			t.Helper()
+			asked := f.asked(agent, false)
 			f.write(func(ctx context.Context, tx *store.Tx) error {
 				for begun, want := range map[bool]string{false: waiting, true: sent} {
-					asked := workflow.Asked{AgentID: agent, At: time.Now(), Sent: begun}
+					asked.Sent = begun
 					last, err := workflow.NewService(db).StillUseless(ctx, tx, asked)
 					if err != nil {
 						return err
@@ -900,9 +920,10 @@ func TestRevocationAboveAFinishedRun(t *testing.T) {
 				}
 				check := func(what, want string) {
 					t.Helper()
+					asked := f.asked("one", false)
 					f.write(func(ctx context.Context, tx *store.Tx) error {
 						for _, sent := range []bool{false, true} {
-							asked := workflow.Asked{AgentID: "one", At: time.Now(), Sent: sent}
+							asked.Sent = sent
 							last, err := workflow.NewService(db).StillUseless(ctx, tx, asked)
 							if err != nil {
 								return err

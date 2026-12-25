@@ -771,11 +771,42 @@ WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) 
 	return nil
 }
 
-// AdoptWork takes over what an earlier server left open. It gave the place of a test job back when it sent the
-// stop to a runner that was away. The runner can still run the job, so the job has its place again. The server
-// calls it once at its start, after the migrations of every part.
+// AdoptWork takes over the work that an earlier server left open. That server gave the place of a test job back
+// when it sent the stop to a runner that was away. The runner can still run the job, so the job has its place
+// again. It also kept no run with the tests and the actions that agents asked for. The server calls it once at
+// its start, after the migrations of every part.
 func (s *Service) AdoptWork(ctx context.Context, tx *store.Tx) error {
-	_, err := tx.Exec(ctx, `UPDATE workflow_reservations AS v SET released_at = NULL WHERE v.released_at IS NOT NULL
-    AND EXISTS (SELECT 1 FROM test_jobs j WHERE j.left_running AND (v.resource = 'runner_request' AND j.id = v.holder OR v.resource = 'test' AND j.run_id = v.holder))`)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE workflow_reservations AS v SET released_at = NULL WHERE v.released_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM test_jobs j WHERE j.left_running AND (v.resource = 'runner_request' AND j.id = v.holder OR v.resource = 'test' AND j.run_id = v.holder))`); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `
+SELECT 'test', t.id, t.agent_id, t.created_at FROM test_runs t WHERE t.agent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workflow_work w WHERE w.resource = 'test' AND w.holder = t.id)
+    AND (t.finished_at IS NULL OR EXISTS (SELECT 1 FROM test_mutations m JOIN test_runs p ON p.id = m.run_id WHERE m.parent_id = t.id AND p.finished_at IS NULL))
+UNION ALL SELECT 'action', x.id, x.starter_agent_id, x.created_at FROM action_runs x WHERE x.starter_agent_id IS NOT NULL AND x.state <= 2
+    AND NOT EXISTS (SELECT 1 FROM workflow_work w WHERE w.resource = 'action' AND w.holder = x.id)`)
+	if err != nil {
+		return err
+	}
+	type asked struct {
+		Resource, Holder, AgentID string
+		At                        time.Time
+	}
+	open, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
+	if err != nil {
+		return err
+	}
+	for _, w := range open {
+		if err := s.Ask(ctx, tx, w.Resource, w.Holder, w.AgentID); err != nil {
+			return err
+		}
+		// The lead of a project got another run when the owner chose another workflow. What it asked for before
+		// belongs to the run of that time. Nothing says for which step that was.
+		if _, err := tx.Exec(ctx, `UPDATE workflow_work AS w SET run_id = o.id, step_id = '', attempt = 0
+FROM workflow_runs r JOIN workflow_runs t ON t.id = r.root_run_id JOIN workflow_runs o ON o.project_id = t.project_id AND o.parent_run_id IS NULL AND o.number < t.number
+WHERE w.resource = $1 AND w.holder = $2 AND r.id = w.run_id AND o.started_at <= $3 AND o.ended_at >= $3`, w.Resource, w.Holder, w.At); err != nil {
+			return err
+		}
+	}
+	return nil
 }

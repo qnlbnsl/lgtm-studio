@@ -352,6 +352,8 @@ func limitHoldsForAFinishedStep(t *testing.T, below bool) {
 
 	// Its turn ends. The server ends the agent of a step of the open run. The agent whose run finished before the
 	// owner started it again stays, because the owner can be typing in its terminal.
+	// The lead of a project always stays, so the other agent leads here.
+	execute(t, f.db, "UPDATE projects SET lead_agent_id = $1", second)
 	again, _ := f.startAgentOf(t, first)
 	f.release(t, again, "end")
 	if !below {

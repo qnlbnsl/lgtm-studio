@@ -66,8 +66,8 @@ VALUES ('agent', 'global', '', 'old', 1, 'Old', $1, $2, 'revoked', now())`, []by
 			}
 			return err
 		})
-		testStoppedRunBelow(t, f, false, true, []string{"UPDATE workflow_runs SET state = 'finished', ended_at = transaction_timestamp() WHERE parent_run_id IS NOT NULL",
-			"UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = 'granter'"}, "revoked version 1 of the profile Granter")
+		testStoppedRunBelow(t, f, false, true, changes(t, f, "UPDATE workflow_runs SET state = 'finished', ended_at = transaction_timestamp() WHERE parent_run_id IS NOT NULL",
+			"UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = 'granter'"), "revoked version 1 of the profile Granter")
 	}
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()
@@ -92,6 +92,7 @@ VALUES ('agent', 'global', '', 'old', 1, 'Old', $1, $2, 'revoked', now())`, []by
 func before(t *testing.T, f *fixture, changes ...string) {
 	t.Helper()
 	for _, change := range append(changes, "ALTER TABLE definitions DROP COLUMN revoked_at", "ALTER TABLE test_jobs DROP COLUMN left_running",
+		"DROP TABLE workflow_work",
 		"UPDATE schema_migrations SET version = 5 WHERE part = 'workflow'", "UPDATE schema_migrations SET version = 16 WHERE part = 'testruns'") {
 		workflowtest.Exec(t, f.store, change)
 	}
@@ -139,6 +140,29 @@ func TestUpgradeAfterARevocation(t *testing.T) {
 			return err
 		})
 	})
+}
+
+// The owner chose another workflow before the upgrade, and tests of the old run still wait. They belong to the
+// old run after the upgrade too, because the agent asked for them before the new run began.
+func TestUpgradeWithWorkOfAnEarlierRun(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, revoked, reason string }{
+		{"old workflow revoked", "outer", "revoked version 1 of the workflow outer"}, {"new workflow revoked", "later", ""},
+	} {
+		onBothDatabases(t, c.name, func(t *testing.T, f *fixture) {
+			work := askBelow(t, f, false, false)
+			chooseLater(t, f, work.flows)
+			before(t, f)
+			upgraded(t, f, work.flows)
+			workflowtest.Exec(t, f.store, "UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = $1", c.revoked)
+			if commands := work.pass(); (len(commands) == 0) != (c.reason != "") {
+				t.Errorf("The runner got %v.", commands)
+			}
+			if got := f.run(t, work.id).GetProofStatus(); !strings.Contains(got, c.reason) {
+				t.Errorf("The test run says %q.", got)
+			}
+		})
+	}
 }
 
 // The runner is away with a job that the earlier server stopped or moved. That server sent the stop once and

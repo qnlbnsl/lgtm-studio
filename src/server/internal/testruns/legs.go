@@ -550,24 +550,23 @@ func (p *Part) roomFor(ctx context.Context, tx *store.Tx, job queuedJob, machine
 	if p.workflows == nil {
 		return nil, "", false, nil
 	}
-	var agentID, agentMachine string
+	var agentMachine string
 	var proof bool
-	var asked workflow.Asked
+	asked := workflow.Asked{Resource: workflow.ResourceTest}
 	if err := tx.QueryRow(ctx, `
-SELECT coalesce(p.agent_id, r.agent_id, ''), coalesce(p.agent_machine_id, r.agent_machine_id, ''), p.id IS NOT NULL, coalesce(p.created_at, r.created_at), r.started_at IS NOT NULL
+SELECT coalesce(p.id, r.id), coalesce(p.agent_machine_id, r.agent_machine_id, ''), p.id IS NOT NULL, r.started_at IS NOT NULL
 FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id WHERE r.id = $1`, job.RunID).
-		Scan(&agentID, &agentMachine, &proof, &asked.At, &asked.Sent); err != nil || agentID == "" {
+		Scan(&asked.Holder, &agentMachine, &proof, &asked.Sent); err != nil {
 		return nil, "", false, err
 	}
-	asked.AgentID = agentID
 	if waitsFor, err = p.workflows.StillUseless(ctx, tx, asked); err != nil || waitsFor != "" {
 		return nil, waitsFor, true, err
 	}
 	if !proof {
-		takes = append(takes, workflow.Work{Resource: workflow.ResourceTest, Holder: job.RunID, AgentID: agentID})
+		takes = append(takes, workflow.Work{Resource: workflow.ResourceTest, Holder: job.RunID, Asked: asked})
 	}
 	if machineID != agentMachine {
-		takes = append(takes, workflow.Work{Resource: workflow.ResourceRequest, Holder: job.ID, AgentID: agentID})
+		takes = append(takes, workflow.Work{Resource: workflow.ResourceRequest, Holder: job.ID, Asked: asked})
 	}
 	for _, work := range takes {
 		if waitsFor, err = p.workflows.RoomForWork(ctx, tx, work); err != nil || waitsFor != "" {
@@ -702,23 +701,22 @@ func (p *Part) stopUseless(ctx context.Context) error {
 	reasons := map[string]string{}
 	if err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT r.id, coalesce(p.agent_id, r.agent_id), coalesce(p.created_at, r.created_at), r.started_at IS NOT NULL FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id
+SELECT r.id, coalesce(p.id, r.id), r.started_at IS NOT NULL FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id
 WHERE r.finished_at IS NULL AND coalesce(p.agent_id, r.agent_id) IS NOT NULL AND (r.packing_machine_id IS NOT NULL
     OR EXISTS (SELECT FROM test_jobs j WHERE j.run_id = r.id AND (j.state = 'queued' OR j.state = 'sent' AND NOT j.stop_requested)))`)
 		if err != nil {
 			return err
 		}
 		type asked struct {
-			RunID, AgentID string
-			At             time.Time
-			Begun          bool
+			RunID, Asked string
+			Begun        bool
 		}
 		runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
 		if err != nil {
 			return err
 		}
 		for _, r := range runs {
-			reason, err := workflow.Useless(ctx, tx, workflow.Asked{AgentID: r.AgentID, At: r.At, Sent: r.Begun})
+			reason, err := workflow.Useless(ctx, tx, workflow.Asked{Resource: workflow.ResourceTest, Holder: r.Asked, Sent: r.Begun})
 			if err != nil {
 				return err
 			}

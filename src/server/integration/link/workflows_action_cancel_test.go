@@ -3,6 +3,7 @@ package linktest
 import (
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -12,11 +13,14 @@ import (
 // An action of an agent runs a shell on the machine when the owner revokes the workflow above, or chooses
 // another workflow for the project. The server cancels the action, and its processes end. The machine is away
 // during the revocation, the first cancellation expires, and the server restarts before the machine comes
-// back. The action holds its place until then. The action that the owner started runs to its end.
+// back. The action holds its place until then. An action of runs that finished goes on when the owner chooses
+// another workflow, and ends when the owner then revokes the old workflow above. The action that the owner
+// started runs to its end.
 func TestRunningActionEndsWithItsWorkflow(t *testing.T) {
 	t.Parallel()
 	restFRequireRunner(t)
-	for name, away := range map[string]bool{"revoked while the machine is away": true, "another workflow chosen": false} {
+	const away, chosen, finished = "revoked while the machine is away", "another workflow chosen", "finished, another workflow chosen, old one revoked"
+	for _, name := range []string{away, chosen, finished} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newRestFFixture(t, true)
@@ -29,7 +33,7 @@ func TestRunningActionEndsWithItsWorkflow(t *testing.T) {
 			f.saveWorkflow(t, 0, &webv1.Workflow{Id: "outer", Name: "Outer", Steps: []*webv1.WorkflowStep{startsWorkflow("make", "Make", "inner")}, Agents: []*webv1.WorkflowAgent{ownPlace("main", "acting", nil)}})
 			r.setPlan(func(_ int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 				config := f.config(id)
-				config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "run_action", Result: "run-action", ArgumentsFile: "run-action-args"}), sevenWait("end")}}
+				config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "run_action", Result: "run-action", ArgumentsFile: "run-action-args"}), sevenWait("end"), returnResult("result", "Done."), sevenText("Finished")}}
 				return config
 			})
 			project := f.create(t, "outer", "Run a slow action", true)
@@ -45,7 +49,7 @@ func TestRunningActionEndsWithItsWorkflow(t *testing.T) {
 			}
 
 			reason := "was stopped"
-			if away {
+			if name == away {
 				reason = "revoked version 1 of the workflow Outer"
 				f.cut(t)
 				waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
@@ -63,6 +67,13 @@ func TestRunningActionEndsWithItsWorkflow(t *testing.T) {
 				f.reopen(t)
 				waitFor(t, sprintSixWait, "the second cancellation", func() bool { return scalar[int](t, f.db, cancels) == 2 })
 			} else {
+				if name == finished {
+					f.release(t, start, "end")
+					waitFor(t, sprintSixWait, "both runs to finish", func() bool {
+						return scalar[int](t, f.db, "SELECT count(*) FROM workflow_runs WHERE project_id = $1 AND state = 'finished'", project.GetProjectId()) == 2
+					})
+					f.waitAgent(t, project.GetLeadAgentId(), webv1.AgentState_AGENT_STATE_IDLE)
+				}
 				f.stopAgent(t, project.GetLeadAgentId())
 				f.log.wait(t, sprintSixWait, "the agent to stop", project.GetLeadAgentId(), func(a *webv1.Agent) bool { return a.GetState() == webv1.AgentState_AGENT_STATE_STOPPED })
 				if text := at(slow); text != "2 " {
@@ -71,6 +82,14 @@ func TestRunningActionEndsWithItsWorkflow(t *testing.T) {
 				if _, err := f.flows.ChooseWorkflow(t.Context(), partThreeBKeyed(&webv1.ChooseWorkflowRequest{
 					Subject: &webv1.ChooseWorkflowRequest_ProjectId{ProjectId: project.GetProjectId()}, WorkflowId: "inner"})); err != nil {
 					t.Fatal(err)
+				}
+				if name == finished {
+					time.Sleep(3 * time.Second) // Several passes over the actions.
+					if text := at(slow); text != "2 " {
+						t.Fatalf("The action of the finished run says %q after another workflow was chosen.", text)
+					}
+					reason = "revoked version 1 of the workflow Outer"
+					f.decide(t, globalRef(webv1.DefinitionKind_DEFINITION_KIND_WORKFLOW, "outer"), 1, webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE)
 				}
 			}
 			shell()

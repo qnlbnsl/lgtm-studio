@@ -67,6 +67,11 @@ func TestWorkflowLimitHoldsAnActionBack(t *testing.T) {
 				insert := func(id, machine, starter string, agent any) {
 					exec(`INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256)
 VALUES ($1, 'p1', 'r1', $2, 'Build', $3, 'main', $4, '/work', $5, $6, $7)`, id, buildYml, headOne, machine, starter, agent, fixtureDigest)
+					if asker, ok := agent.(string); ok {
+						write(t, db, func(ctx context.Context, tx *store.Tx) error {
+							return workflows.Ask(ctx, tx, workflow.ResourceAction, id, asker)
+						})
+					}
 				}
 				insert(first, desk, "agent", lead)
 				insert(second, laptop, "agent", worker)

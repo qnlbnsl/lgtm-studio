@@ -187,6 +187,9 @@ Work over a limit waits in the queue of its kind, and its page names the limit.
 The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.
 A proof that a test can fail counts only as jobs on other machines, because it belongs to a test run that is already counted.
 The tests, the proofs and the actions that an agent asked for end with the authority of its run.
+That is the run in which the agent asked for them, with the profile that the agent had then.
+When the agent gets another workflow later, the older work still belongs to the old run, and it counts against the limits of the old run.
+A proof belongs to the run of the tests that it checks.
 They end when the run is stopped, and when the owner revokes the workflow or the profile that the agent works under.
 They also end when the owner revokes the workflow of a run above or a profile that a run above keeps, and then the state of the agent's own run does not matter.
 Work that still waits is cancelled, and its page shows the reason.

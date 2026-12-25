@@ -539,6 +539,11 @@ FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND NOT p.d
 	if err != nil {
 		return nil, err
 	}
+	if p.workflows != nil {
+		if err := p.workflows.Ask(ctx, tx, workflow.ResourceAction, id, agentID); err != nil {
+			return nil, err
+		}
+	}
 	runs, err := readRuns(ctx, tx, runFilter{runID: id})
 	if err != nil || len(runs) != 1 {
 		return nil, errors.Join(err, errInternal)
