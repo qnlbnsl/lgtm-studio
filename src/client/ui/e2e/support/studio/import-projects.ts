@@ -145,5 +145,6 @@ export function importWorkspace(): StudioServer {
   server.answer(RequestService.method.reopenImportChoice, () => ({}));
   server.answer(RequestService.method.answerRequest, () => ({}));
   server.answer(WorkService.method.getImportProgress, () => ({}));
+  server.answer(WorkService.method.endImport, () => ({}));
   return server;
 }

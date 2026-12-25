@@ -31,7 +31,7 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
  CREATE TABLE repository_imports(repository_id text,state text);
- CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
+ CREATE TABLE requests(id text,project_id text,open boolean,closed_at timestamptz,outcome smallint,body bytea,answer bytea);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
  INSERT INTO import_options(project_id) VALUES('p1');
  INSERT INTO import_discovery(project_id,part,state) VALUES('p1','architecture','mapped');

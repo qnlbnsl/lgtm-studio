@@ -153,6 +153,8 @@ ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT fals
 ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_deliverables text;
 ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ALTER TABLE projects ADD COLUMN import_status integer NOT NULL DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_end_requested boolean NOT NULL DEFAULT false;
 UPDATE projects SET import_request_id='import',import_deliverables='["Record artwork"]' WHERE id='p1';
 DELETE FROM end_result_statements WHERE project_id='p1';
 DELETE FROM project_stages WHERE project_id='p1';
