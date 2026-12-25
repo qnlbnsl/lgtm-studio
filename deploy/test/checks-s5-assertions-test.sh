@@ -1245,7 +1245,7 @@ certificate_case() (
         offline-fixture)
             certificate_offline_observation | jq -e '
                 [.. | objects | select(has("link_revision")) | .link_revision]
-                | length > 0 and all(. == 8)' >/dev/null
+                | length > 0 and all(. == 9)' >/dev/null
             ;;
         wait-welcome)
             # A test-controlled clock: each wait moves past the 30-second limit.
