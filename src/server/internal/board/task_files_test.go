@@ -26,8 +26,8 @@ func TestTaskFilesHaveOneSpelling(t *testing.T) {
 }
 
 func testTaskFiles(t *testing.T, f *fixture) {
-	want := []string{"src/detail/Detail.jsx", "src/app.go"}
-	spelled := []string{"src/./detail//Detail.jsx", "./src/app.go"}
+	want := []string{"src/detail/Detail.jsx", "src/app.go", "1:1.md"}
+	spelled := []string{"src/./detail//Detail.jsx", "./src/app.go", "./1:1.md"}
 	wrong := []string{`src\detail\Detail.jsx`, "src/../src/app.go", "../app.go", "/src/app.go", " src/app.go", "."}
 	stored := func(column, task string) (files []string) {
 		t.Helper()
@@ -73,7 +73,7 @@ func testTaskFiles(t *testing.T, f *fixture) {
 		})
 		return err
 	}
-	if err := update([]string{"src//app.go"}); err != nil || !slices.Equal(stored("files", task), want[1:]) {
+	if err := update([]string{"src//app.go", "./1:1.md"}); err != nil || !slices.Equal(stored("files", task), want[1:]) {
 		t.Errorf("The changed task holds %q (%v).", stored("files", task), err)
 	}
 	owner := func(files []string) (id string, err error) {
