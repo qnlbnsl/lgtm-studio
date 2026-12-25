@@ -50,6 +50,9 @@ case ${1:-} in
     show) if [[ -s $FAKE_STATE/active-${!#} ]]; then cat -- "$FAKE_STATE/active-${!#}"
         elif [[ -e $FAKE_STATE/active-${!#} ]]; then printf 'active\n'; else printf 'inactive\n'; fi ;;
     stop) rm -f -- "$FAKE_STATE/active-${!#}"
+        if [[ -f $FAKE_STATE/stop-runner-during-update ]]; then
+            rm -f -- "$FAKE_STATE/active-lgtm-runner.service"
+        fi
         [[ ! -f $FAKE_STATE/old-network ]] || exit 1 ;;
 esac
 exit 0
@@ -228,6 +231,13 @@ update_leaves_a_stopped_runner() {
         stack update --no-backup && grep -q '^installer' "$FAKE_LOG"
 }
 
+update_respects_a_stop_during_the_update() {
+    installed_stack && managed_runner_unit 8 && touch "$FAKE_STATE/stop-runner-during-update" &&
+        stack update --no-backup || return 1
+    ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-runner' "$FAKE_LOG" &&
+        [[ $(grep -c 'stopped during the update; the update left it as it is' <<<"$output") == 1 ]]
+}
+
 update_no_runner_leaves_the_runner() {
     installed_stack && installed_runner_unit && stack update --no-runner || return 1
     ! grep -q '^installer' "$FAKE_LOG" && grep -q '^systemctl start lgtm-s10-proof\.service$' "$FAKE_LOG" &&
@@ -379,6 +389,7 @@ check update_updates_the_runner_after_the_stack
 check update_leaves_a_managed_runner_to_its_server
 check update_installs_a_managed_runner_of_another_revision
 check update_leaves_a_stopped_runner
+check update_respects_a_stop_during_the_update
 check update_no_runner_leaves_the_runner
 check update_without_an_installed_runner_skips_it
 check update_reports_a_failed_runner_update

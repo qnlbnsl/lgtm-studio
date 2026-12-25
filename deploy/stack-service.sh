@@ -452,6 +452,11 @@ update_runner() {
             return 0
         fi
     fi
+    # The owner may have stopped the runner during the backup or restart.
+    if ! runner_active; then
+        printf '%s\n' 'the runner of this computer was stopped during the update; the update left it as it is'
+        return 0
+    fi
     printf '%s\n' 'updating the runner of this computer; its agents keep running'
     runner_installer ||
         fail "The stack $name was updated, and the runner was not. Run deploy/stack-service.sh runner to update it."
