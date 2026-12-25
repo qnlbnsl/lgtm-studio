@@ -122,6 +122,7 @@ test('an answer without a website shows the retry page, and Reload tries again',
   let status = 502;
   const { launch, desktop } = await start(t, (req, res) => {
     if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: true }));
+    if (!status) return res.destroy();
     res.writeHead(status, { 'content-type': 'text/html' }).end(status === 200 ? '<main id="app"><h1>Studio</h1></main>' : '');
   }, false);
   await launch.waitForEvent('close', { timeout: 10000 });
@@ -138,7 +139,40 @@ test('an answer without a website shows the retry page, and Reload tries again',
   status = 200;
   await reload();
   await site.locator('h1', { hasText: 'Studio' }).waitFor();
+  // The server is gone when the owner reloads a working window.
+  status = 0;
+  await reload();
+  await site.getByText('Studio could not reach the website').waitFor();
+  status = 200;
+  await site.getByRole('button', { name: 'Try again' }).click();
+  await site.locator('h1', { hasText: 'Studio' }).waitFor();
 });
+
+// The page of the website arrives, and the script that fills it does not. A missing part that the
+// script itself imports has the same result.
+for (const absent of ['/assets/index.js', '/assets/app.js']) {
+  test(`a website without its script ${absent} shows the retry page`, async (t) => {
+    let missing = absent;
+    const { launch, desktop } = await start(t, (req, res) => {
+      if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: true }));
+      if (req.url === missing) return res.writeHead(404).end();
+      res.setHeader('content-type', req.url.endsWith('.js') ? 'text/javascript' : 'text/html');
+      res.end({
+        '/assets/index.js': "await import('./app.js');",
+        '/assets/app.js': "document.getElementById('app').innerHTML = '<h1>Studio</h1>';",
+      }[req.url] ?? '<div id="app"></div><script type="module" src="/assets/index.js"></script>');
+    }, false);
+    await launch.waitForEvent('close', { timeout: 10000 });
+    const [site] = desktop.windows();
+    await site.getByText('Studio could not reach the website').waitFor();
+    missing = '';
+    await site.getByRole('button', { name: 'Try again' }).click();
+    await site.locator('h1', { hasText: 'Studio' }).waitFor();
+    missing = absent;
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload());
+    await site.getByText('Studio could not reach the website').waitFor();
+  });
+}
 
 test('a window whose packaged interface disappears says so and offers a restart', async (t) => {
   const { launch, desktop, web } = await start(t, (req, res) => {

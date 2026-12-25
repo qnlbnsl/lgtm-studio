@@ -93,19 +93,27 @@ async function signIn(contents) {
   }
 }
 
-/** Resolves true once the website has mounted and painted its first screen, or false if a navigation interrupted it. */
+/**
+ * Resolves 'painted' once the website has mounted and painted its first screen, 'missing' if one of its scripts did
+ * not load, 'empty' if it has mounted nothing after 30 seconds, or '' if a navigation interrupted it.
+ */
 async function painted(contents) {
   try {
     return await contents.executeJavaScriptInIsolatedWorld(SIGN_IN_WORLD, [{ code: `
       new Promise(resolve => {
+        const end = performance.now() + 30000;
+        const failed = file => file.name.startsWith(location.origin + '/') && /\\.m?js$/.test(new URL(file.name).pathname) &&
+          (!file.responseStatus || file.responseStatus >= 400);
         function check() {
-          if (!document.querySelector('#app > *')) requestAnimationFrame(check);
-          else requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+          if (document.querySelector('#app > *')) requestAnimationFrame(() => requestAnimationFrame(() => resolve('painted')));
+          else if (performance.getEntriesByType('resource').some(failed)) resolve('missing');
+          else if (performance.now() > end) resolve('empty');
+          else setTimeout(check, 50);
         }
         check();
       })` }]);
   } catch {
-    return false;
+    return '';
   }
 }
 
@@ -179,10 +187,15 @@ function createWindow(show, launch, previous) {
   // An answer without a website, such as 404, is a finished load with an empty white page.
   let empty = false;
   contents.on('did-navigate', (_event, address, status) => {
+    if (current.owns(address)) explained.delete(win);
     empty = current.owns(address) && (status === 404 || status >= 500);
     if (empty) void explain(win);
     // Reload on the page that explains a failure tries the website again.
     else if (address.startsWith('data:') && !explained.delete(win)) loadStudio(win, current);
+  });
+  // Every way to load the website ends here when it fails, also Reload. Another load that takes over is no failure.
+  contents.on('did-fail-load', (_event, code, _text, address, main) => {
+    if (main && code !== -3 && current.owns(address)) void explain(win);
   });
   contents.on('did-finish-load', async () => {
     if (empty) return;
@@ -195,12 +208,17 @@ function createWindow(show, launch, previous) {
         if (outcome === 'signed in') { justSignedIn = true; contents.reload(); return; }
       }
     }
-    if (handingOff || win.isDestroyed()) return;
+    if (win.isDestroyed()) return;
     // The offline page hands off at once, so its retry button is reachable.
     if (ownAddress(contents.getURL())) {
-      progress('Opening workspace');
-      if (!await painted(contents) || handingOff) return;
+      if (!handingOff) progress('Opening workspace');
+      const result = await painted(contents);
+      if (win.isDestroyed()) return;
+      // The page itself arrived, but the window would stay empty.
+      if (result === 'missing' || result === 'empty') void explain(win, result === 'missing');
+      if (result !== 'painted') return;
     }
+    if (handingOff) return;
     progress('Ready', 'ready');
     handOff();
   });
@@ -210,19 +228,21 @@ function createWindow(show, launch, previous) {
 }
 
 function loadStudio(win, current) {
-  void win.loadURL(current.url.href).catch(error => {
-    // Another load of this window took over.
-    if (error.code !== 'ERR_ABORTED') void explain(win);
-  });
+  explained.delete(win);
+  // did-fail-load explains a failure.
+  void win.loadURL(current.url.href).catch(() => {});
 }
 
 /** The windows whose explanation is on its way. */
 const explained = new WeakSet();
 
 /** Says in the window why it has no website, with the one action that can help. */
-async function explain(win) {
-  const gone = Boolean(root) && !await interfacePresent(root);
-  if (win.isDestroyed() || stopping.signal.aborted) return;
+async function explain(win, incomplete = false) {
+  if (explained.has(win)) return;
+  explained.add(win);
+  const gone = Boolean(root) && (incomplete || !await interfacePresent(root));
+  // A load that started meanwhile replaces the explanation.
+  if (win.isDestroyed() || stopping.signal.aborted || !explained.has(win)) return;
   const [title, text, action, label] = !gone
     ? ['Studio could not reach the website', 'Check the server and your connection.', 'retry', 'Try again']
     : existsSync(process.execPath)
@@ -231,7 +251,6 @@ async function explain(win) {
   const page = '<meta name="color-scheme" content="light dark"><title>LGTM Studio</title>' +
     `<main style="font:16px system-ui;padding:24px"><h2>${title}</h2><p>${text}</p>` +
     `<button onclick="location.href='about:blank#${action}'">${label}</button></main>`;
-  explained.add(win);
   void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page)).catch(() => {});
 }
 
