@@ -241,3 +241,42 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
 		return nil
 	})
 }
+
+// The owner goes on without the map of one revision. A resume that repeats the map for that revision keeps
+// the decision, and a map of another revision needs a new one.
+func TestAWaivedMapBelongsToItsRevision(t *testing.T) {
+	t.Parallel()
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := fixture(t)
+			f.write("resume", func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, `ALTER TABLE import_discovery ADD COLUMN job_id text DEFAULT '';
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_discovery(project_id,part) VALUES('p1','architecture')`); err != nil {
+					return err
+				}
+				for _, tc := range []struct {
+					checked, waived string
+					kept            bool
+				}{{"", "start", true}, {"next", "start", false}, {"next", "next", true}} {
+					if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$1 WHERE id='p1'", tc.checked); err != nil {
+						return err
+					}
+					if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='failed',waived=true,waived_commit=$1", tc.waived); err != nil {
+						return err
+					}
+					if err := resumeRemaining(ctx, tx, "p1", &link.ImportRemainder{Architecture: true}, &web.ImportExtras{}); err != nil {
+						return err
+					}
+					var state string
+					var waived bool
+					if err := tx.QueryRow(ctx, "SELECT state,waived FROM import_discovery").Scan(&state, &waived); err != nil || state != "pending" || waived != tc.kept {
+						t.Errorf("At %q the decision about %q is kept: %t, and the map is %s (%v).", tc.checked, tc.waived, waived, state, err)
+					}
+				}
+				return nil
+			})
+		})
+	}
+}

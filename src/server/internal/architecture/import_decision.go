@@ -100,7 +100,9 @@ func (s *Service) waiveImportPart(ctx context.Context, tx *store.Tx, project str
 	if p.waived {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET waived=true WHERE project_id=$1 AND part=$2", project, p.name); err != nil {
+	// The decision holds for the commit that the part is about.
+	if _, err := tx.Exec(ctx, `UPDATE import_discovery SET waived=true,
+ waived_commit=(SELECT coalesce(nullif(import_checked_commit,''),import_start_commit,'') FROM projects WHERE id=$1) WHERE project_id=$1 AND part=$2`, project, p.name); err != nil {
 		return err
 	}
 	return s.tellImportDecision(ctx, tx, project, p, false)

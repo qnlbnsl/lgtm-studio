@@ -240,6 +240,11 @@ func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID s
 		if busy {
 			return nil
 		}
+		if _, waiting, err := pendingImportRefresh(ctx, tx, projectID); err != nil {
+			return err
+		} else if waiting {
+			return b.tellProjectLead(ctx, tx, p, "The refreshed architecture map did not complete. The owner tries it again or goes on without it. Continue the other outstanding import work. Delivery waits for that decision.")
+		}
 		return b.tellProjectLead(ctx, tx, p, "Studio finished checking the architecture map. Report its recorded result and continue only the outstanding import work. The owner decides when the import ends.")
 	}
 	text := "The architecture map did not complete."

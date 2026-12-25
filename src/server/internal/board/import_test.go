@@ -342,12 +342,30 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  INSERT INTO import_discovery(project_id,part,state) VALUES('p1','architecture','working')`); err != nil {
 						return err
 					}
-					if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "pending") {
+					if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "has no result yet") {
 						t.Fatal("delivered before the map", err)
 					}
 					before = len(f.told)
-					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
-						t.Fatal("prompted for delivery before the map", err)
+					// A map without a result waits for the owner's decision in every state that lacks one.
+					for _, state := range []string{"working", "pending", "partial", "failed", "interrupted", "blocked"} {
+						if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state=$1 WHERE part='architecture'", state); err != nil {
+							return err
+						}
+						if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "refreshed Architecture map") {
+							t.Fatalf("delivered with a map that is %s: %v", state, err)
+						}
+						if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
+							t.Fatalf("prompted for delivery with a map that is %s: %v", state, err)
+						}
+						if _, err := tx.Exec(ctx, "UPDATE import_discovery SET waived=true WHERE part='architecture'"); err != nil {
+							return err
+						}
+						if base, waiting, err := pendingImportRefresh(ctx, tx, "p1"); err != nil || waiting || base != "refreshed" {
+							t.Fatalf("the refresh waits although the owner goes on without a map that is %s: %v", state, err)
+						}
+						if _, err := tx.Exec(ctx, "UPDATE import_discovery SET waived=false WHERE part='architecture'"); err != nil {
+							return err
+						}
 					}
 					if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='mapped' WHERE part='architecture'"); err != nil {
 						return err

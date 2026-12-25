@@ -514,6 +514,13 @@ func ownerDecidesAboutAPart(t *testing.T, f *fixture) {
 					t.Fatalf("The import with %s that is %s got %v.", part, state, err)
 				}
 			}
+			var revision string
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				return tx.QueryRow(ctx, "SELECT waived_commit FROM import_discovery WHERE project_id=$1 AND part=$2", project, part).Scan(&revision)
+			})
+			if revision != "rev1" {
+				t.Fatalf("The decision about %s belongs to the revision %q.", part, revision)
+			}
 			if now, detail, waived := read(part); now != state || !waived || detail != "The reason." || !slices.Equal(notices.told, []string{part + " retry=false"}) {
 				t.Fatalf("The part %s that was %s is %s, says %q and the lead heard %q.", part, state, now, detail, notices.told)
 			}
