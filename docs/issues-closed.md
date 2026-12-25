@@ -27613,3 +27613,25 @@ The preparation of packages and the restart check the same permission.
 A preview that the owner defines belongs to no cell, so its start installs no packages.
 The server cannot tell which application a command really starts.
 The checks are `TestManagedImportPreview` and `TestPreviewPermissionBelongsToItsSelection`.
+
+## 2631. An import without a map refused every new screen file
+
+Found on 2026-12-25 in the second review of the order of an import. State: closed on 2026-12-25 as fixed.
+An import without a finished map asked for the original of every file that can draw a screen.
+A new file never had an original, so a builder could not create one.
+The snapshot at the starting commit now carries a short fingerprint of each tracked file that can draw a screen.
+A file without a fingerprint is new and needs no original. A tracked file still needs it.
+Without a snapshot of exactly that commit, or without its fingerprints, the refusal stays as it was.
+An import that started before this change has no fingerprints. A repository with so many screen files that they do not fit in one message has none either.
+The rule by name also missed the app routes of Next.js in plain JavaScript, such as `app/orders/page.js`. They count as screens now.
+Where: `BeforeEdit` in `src/server/internal/importscope/originals.go`, `src/contracts/importpaths/screens.go`, and `indexPaths` in `src/runner/internal/checkout/import_snapshot.go`.
+
+## 2632. Extras could save test suites whose commands were not on the screen
+
+Found on 2026-12-25 in the second review of the order of an import. State: closed on 2026-12-25 as fixed.
+The commands of the suites stood only in the panel of a tests row.
+One click could put every extra on Now while an interface row had the focus, and Save then confirmed commands that the page did not show.
+After a change of the test definition, a second Save confirmed the new commands in the same way.
+The suites that run now stand beside Save with their commands, whatever row has the focus.
+Save stays disabled until the end of the list was on the screen, and a changed definition or another set of suites starts that again.
+Where: `RunningSuites` in `src/client/ui/src/screens/import-center/extras-parts.tsx`.
