@@ -36,6 +36,9 @@ type importRunner struct {
 	token   string
 	head    string
 	scan    []byte
+	// checkouts answers for the folders of a whole import. Without it the folder has no setup and
+	// takes none.
+	checkouts *importCheckouts
 
 	mu       sync.Mutex
 	mark     uint64
@@ -139,6 +142,8 @@ func (r *importRunner) serve(ctx context.Context) {
 			var part []byte
 			var offset uint64
 			switch {
+			case r.checkouts != nil && (call.GetRepositoryScan() != nil || call.GetCommitSetup() != nil):
+				r.checkouts.answer(call, reply)
 			case call.GetRepositoryScan() != nil:
 				reply.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: r.head, Branch: "main", IsolatedSetup: true,
 					SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}
@@ -286,7 +291,8 @@ func (r *importRunner) startImport(repo *webv1.Repository) (string, *linkv1.Comm
 	account := claudeAccount
 	reply, err := files.RepositorySetup(r.t.Context(), projectRequest(&webv1.RepositorySetupRequest{
 		Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: r.head, ExpectedBranch: proto.String("main"), Action: "start_import",
-		ImportLead: &webv1.ImportLeadChoice{Harness: "claude", ModelId: proto.String("opus"), EffortId: proto.String("high"), SignInId: &account},
+		ImportLead:       &webv1.ImportLeadChoice{Harness: "claude", ModelId: proto.String("opus"), EffortId: proto.String("high"), SignInId: &account},
+		MergeLocalImport: r.checkouts != nil,
 	}, "start-import"))
 	sqliteCheck(r.t, err)
 	lead := r.start()
