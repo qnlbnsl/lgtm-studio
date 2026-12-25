@@ -362,7 +362,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 					return err
 				}
 				recorded, err := importStageOutput(ctx, tx, id, "verify")
-				if err != nil || phase == "done" || !strings.Contains(recorded, "Screens without a captured route: home.") {
+				if err != nil || phase == "done" || !strings.Contains(recorded, "Screens without a captured route: home (apps/web or packages/buttons).") {
 					t.Fatal("the last review passed without a capture of Home", phase, recorded, err)
 				}
 				return undo

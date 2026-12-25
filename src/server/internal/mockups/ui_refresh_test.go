@@ -215,6 +215,21 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); why != "" {
 			t.Fatal(why)
 		}
+		// The agreed inventory gives a screen to its application. Another application cannot claim it.
+		agree := func(number int, home string) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('sprint',$1,'inventory',$2,false)", number, "Screens: home,start\nScreen path: start = web\n"+home); err != nil {
+				t.Fatal(err)
+			}
+		}
+		agree(11, "Screen path: home = apps/admin")
+		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); !strings.Contains(why, "home belongs to apps/admin") || !strings.Contains(why, "not to web") {
+			t.Fatal("a route claimed a screen of another application", why)
+		}
+		agree(12, "Screen path: home = apps/admin\nScreen path: home = web")
+		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); why != "" {
+			t.Fatal("refused a shared screen", why)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
  VALUES ('check','import','machine','Check','codex',1,'working',false,'check-start','run',1,1,1,1,1,'reviewer','lead','Review');
  INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUES ('check',1,1,transaction_timestamp(),1,'user','Review.')`); err != nil {
