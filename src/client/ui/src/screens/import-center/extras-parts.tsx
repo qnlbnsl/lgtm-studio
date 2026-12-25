@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
 import { Icon } from '../../lib';
+import { osWord } from '../../server/tests';
 import { t } from '../../texts';
 import { duration, eligible, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
 
@@ -64,7 +65,7 @@ function Suite({ suite, runs }: { suite: ImportTestSuite; runs: boolean }) {
     [t('import_center.extras.suite_writes'), t('import_center.extras.suite_folder')],
     [t('import_center.extras.suite_network'), t(!suite.loopback ? 'import_center.extras.suite_any'
       : suite.prepare.length ? 'import_center.extras.suite_loopback_tests' : 'import_center.extras.suite_loopback')],
-    [t('import_center.extras.suite_platforms'), suite.platforms.map(os => os === 'macos' ? 'macOS' : 'Linux').join(', ')],
+    [t('import_center.extras.suite_platforms'), suite.platforms.map(osWord).join(', ')],
   ];
   return <details class="ex-suite" open={runs} data-suite={suite.key}>
     <summary><b>{suite.key}</b><span class={runs ? 'ex-tag info' : 'ex-tag outline'}>{t(runs ? 'import_center.extras.suite_runs' : 'import_center.extras.suite_rests')}</span></summary>
