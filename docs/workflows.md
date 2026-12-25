@@ -144,6 +144,7 @@ The server starts the run, and no Studio tool lets an agent start one.
 A permission that no profile of the run above has is withheld from the profiles below.
 A step that needs such a permission is blocked, and its message names the step and the permission.
 The owner's level for the project is the most for every level of the tree.
+A read-only project refuses a workflow at once when any step of the tree writes to the repository.
 
 One rule holds for the end of a run: a started run is open only while the step above works on the attempt that started it.
 A started run rests on the workflow of every run above it and on every profile that those runs keep.

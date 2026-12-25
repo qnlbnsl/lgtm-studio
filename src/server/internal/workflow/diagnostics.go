@@ -356,13 +356,44 @@ SELECT coalesce((SELECT phase_id FROM sprints WHERE id = $1), (SELECT phase_id F
 }
 
 // CheckLevel refuses a workflow for a project whose level does not let a step do what the step
-// requires. The level that the owner chooses for a project is the most that an agent of its run gets.
-func CheckLevel(ctx context.Context, q Querier, projectID string, level webv1.PermissionLevel) error {
-	r, found, err := newestFirstRun(ctx, q, projectID)
+// requires. The level that the owner chooses for a project is the most that an agent of its run gets. The
+// check covers the workflows that the steps start too, over every level.
+func CheckLevel(ctx context.Context, q RowsQuerier, projectID string, level webv1.PermissionLevel) error {
+	r, found, err := newestRun(ctx, q, projectID)
 	if err != nil || !found || level > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 		return err
 	}
-	for _, part := range works(r.workflow) {
+	t := &tree{}
+	if err := q.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id = $1", projectID).Scan(&t.repositoryID); err != nil {
+		return err
+	}
+	return t.checkReads(ctx, q, r.workflow, nil)
+}
+
+// checkReads refuses a workflow with a step that writes. line has the workflows above it.
+func (t *tree) checkReads(ctx context.Context, q RowsQuerier, w *webv1.Workflow, line []string) error {
+	of := ""
+	if len(line) > 0 {
+		of = " of the workflow " + w.GetName()
+	}
+	line = append(slices.Clone(line), w.GetId())
+	for _, step := range w.GetSteps() {
+		if step.GetWorkflow() == "" {
+			continue
+		}
+		below, err := t.find(ctx, q, step.GetWorkflow())
+		if err != nil {
+			return err
+		}
+		// A step that starts nothing says so itself.
+		if startable(step.GetWorkflow(), below.workflow, line) != "" {
+			continue
+		}
+		if err := t.checkReads(ctx, q, below.workflow, line); err != nil {
+			return err
+		}
+	}
+	for _, part := range works(w) {
 		for _, needed := range part.requires {
 			what := needed.GetAction()
 			if permission, tool := agentactions.Of(what); tool && permission == agentactions.RepositoryWrite {
@@ -370,7 +401,7 @@ func CheckLevel(ctx context.Context, q Querier, projectID string, level webv1.Pe
 			} else if what != agentactions.RepositoryWrite {
 				continue
 			}
-			return notAssigned("The step " + part.name + " cannot begin: it needs " + what +
+			return notAssigned("The step " + part.name + of + " cannot begin: it needs " + what +
 				", and the level of the project is read-only. The owner can choose a higher level, or another workflow.")
 		}
 	}

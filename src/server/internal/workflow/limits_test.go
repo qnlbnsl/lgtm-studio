@@ -262,6 +262,7 @@ func TestDiagnoseLeadInAPrivateFolder(t *testing.T) {
 
 // A project at the read-only level refuses a workflow whose step writes, also when the step names a tool
 // that writes and not the permission.
+// The step can be anywhere in the tree: below another step, or after a step that starts a workflow.
 func TestReadOnlyProjectRefusesAWritingStep(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(t *testing.T, db *store.Store) {
@@ -280,6 +281,34 @@ func TestReadOnlyProjectRefusesAWritingStep(t *testing.T) {
 				return workflow.CheckLevel(ctx, tx, "project", edit)
 			}); err != nil {
 				t.Errorf("The step that needs %s was refused in a project that edits: %v", action, err)
+			}
+		}
+		writing := func(id string, after ...string) *webv1.WorkflowStep {
+			step := works(id, after...)
+			step.Requires = []*webv1.WorkflowRequirement{{Action: "repair_checkout"}}
+			return step
+		}
+		for name, c := range map[string]struct {
+			inner, outer []*webv1.WorkflowStep
+			want         string
+		}{
+			"after a first child": {[]*webv1.WorkflowStep{works("a")}, []*webv1.WorkflowStep{starts("make", "inner"), writing("fix", "make")}, "The step Work fix cannot begin"},
+			"in a first child":    {[]*webv1.WorkflowStep{writing("a")}, []*webv1.WorkflowStep{starts("make", "inner"), works("fix", "make")}, "The step Work a of the workflow Inner cannot begin"},
+			"in a later child":    {[]*webv1.WorkflowStep{writing("a")}, []*webv1.WorkflowStep{works("draft"), starts("make", "inner", "draft")}, "The step Work a of the workflow Inner cannot begin"},
+			"nowhere":             {[]*webv1.WorkflowStep{works("a")}, []*webv1.WorkflowStep{starts("make", "inner"), works("end", "make")}, ""},
+		} {
+			workflowtest.Exec(t, db, "DELETE FROM projects WHERE id = 'project'")
+			workflowtest.Exec(t, db, "INSERT INTO projects (id, repository_id) VALUES ('project', 'repository')")
+			workflowtest.Save(t, db, builds("inner", 9, c.inner...))
+			workflowtest.Run(t, db, "project", builds("outer", 9, c.outer...))
+			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				err := workflow.CheckLevel(ctx, tx, "project", webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
+				if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+					t.Errorf("A step that writes %s was answered with %v.", name, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
 		}
 	})
