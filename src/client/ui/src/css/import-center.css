@@ -13,6 +13,12 @@
 .ic-skipped { font-size: var(--text-xs); color: var(--color-faint); }
 .ic-sep { width: 14px; height: 1px; background: var(--color-line-strong); }
 .ic-status { padding: 6px 20px; font-size: var(--text-sm); font-weight: var(--weight-medium); border-bottom: 1px solid var(--color-line); }
+.ic-stopped { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-2); font-weight: var(--weight-body); background: var(--color-raised); }
+.ic-stopped.errored { background: var(--color-error-soft); }
+.ic-stopped > .icon { flex: none; }
+.ic-stopped > .grow { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.ic-stopped b { font-weight: var(--weight-strong); }
+.ic-stopped-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
 .ic-body { min-height: 0; overflow: auto; flex: 1; }
 
 .ic-preview-failures {

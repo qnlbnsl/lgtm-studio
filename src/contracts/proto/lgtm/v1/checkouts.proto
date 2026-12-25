@@ -986,7 +986,8 @@ message RepositorySetupRequest {
   optional string expected_branch = 7;
   // For the initial read in repository chat. Actions always rescan in full.
   bool setup_only = 8;
-  // Omit for the configured high-complexity planning order.
+  // Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+  // harness and its sign-in, takes the best model of that order for it.
   ImportLeadChoice import_lead = 9;
   reserved 10, 13, 14;
   reserved "expected_basic_commit", "basic_destination", "expected_basic_remote";
@@ -1025,6 +1026,9 @@ message RepositorySetupResponse {
   uint32 proposed_definitions = 100;
   // The files of the .lgtm folder that are not valid at that commit, each with its reason.
   repeated string definition_problems = 101;
+  // The harnesses that can lead the import on this machine, best first by the planning order. One
+  // whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+  repeated string import_lead_harnesses = 132;
 }
 
 // A product may occupy only one folder inside a scanner group.

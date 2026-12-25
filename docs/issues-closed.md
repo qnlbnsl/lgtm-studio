@@ -27517,3 +27517,15 @@ State: closed on 2026-12-25 as fixed.
 A skill whose name has no plugin is accepted, and a skill of a plugin needs a built-in plugin.
 A check with the installed Claude Code 2.1.341 showed that a skill of the repository does not reach the report with the settings sources of a start.
 `TestStartReportKnowsBuiltinPluginsByTheirSource` covers the rule.
+
+## 2612. An account that its machine never checked cannot lead an import, also when the check gets no answer
+
+Found on 2026-12-25 while a check without an answer was covered. State: closed on 2026-12-25 as fixed.
+The server accepts the start of a new project, an import or a repository agent whose machine still owes the answer.
+The lead then waits in the queue of the run with the reason that the sign-in is being checked, and without a model.
+The server chooses the model when the list of the account arrives, and it starts the lead by itself.
+A refusal that arrives instead ends the wait with its reason, and Resume starts the lead after a sign-in.
+The checks are in `src/server/internal/app/sign_in_wait_test.go` and `TestSQLiteDirectImport`.
+Issue 2614 keeps the starts that cannot wait.
+The list of models of a registry account comes from the check on the machine.
+Without that list the server could not choose a model, so it refused the start and said that the sign-in was not checked there yet.

@@ -1488,11 +1488,11 @@ export function StateWord({ status }: { status: Status }) { return <span class={
 export { go };
 
 // ---- the real project lead ------------------------------------------------------
-export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThread): LeadActions {
+export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThread | undefined): LeadActions {
   const binding = useMemo(() => {
     const lifetime = { visible: true };
     // The binding reads the thread itself, so a latch is released from the view that the watch has just changed.
-    const read = bindRealLeadActions(scope, agentId, () => thread.read(), () => lifetime.visible);
+    const read = bindRealLeadActions(scope, agentId, thread && (() => thread.read()), () => lifetime.visible);
     return { lifetime, read };
   }, [scope, agentId, thread]);
   useLayoutEffect(() => () => { binding.lifetime.visible = false; }, [binding]);

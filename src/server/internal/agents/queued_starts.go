@@ -60,12 +60,16 @@ func (s *Service) LockMachine(ctx context.Context, tx *store.Tx, machineID strin
 }
 
 // CancelFirstStart ends the lead of a project whose first start waited for a place and does not come.
-// The owner can resume it. The caller holds the lock of the machine.
-func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, _ string) error {
+// The owner can resume it. A lead whose start was refused failed for that reason, and any other one is
+// stopped. The caller holds the lock of the machine.
+func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, failure, reason string) error {
 	var waits bool
 	var turn int64
 	if err := tx.QueryRow(ctx, "SELECT state = 'starting' AND start_id IS NULL, last_turn FROM agents WHERE id = $1", agentID).Scan(&waits, &turn); err != nil || !waits {
 		return err
+	}
+	if failure != "" {
+		return s.finishLeadState(ctx, tx, agentID, "failed", failure, true, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, truncateSubject(reason))
 	}
 	return s.finishLeadState(ctx, tx, agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
 }

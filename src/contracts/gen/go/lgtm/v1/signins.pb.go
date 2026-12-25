@@ -710,8 +710,11 @@ type SignInMachine struct {
 	Description *HarnessDescription `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
 	// The account is verified and the machine is still preparing its chat profile.
 	ProfilePending bool `protobuf:"varint,8,opt,name=profile_pending,json=profilePending,proto3" json:"profile_pending,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The sign-in works here by the last check, and the provider refused the same secret on another
+	// machine after that check. A new check on this machine answers whether it still works.
+	RefusedElsewhere bool `protobuf:"varint,100,opt,name=refused_elsewhere,json=refusedElsewhere,proto3" json:"refused_elsewhere,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SignInMachine) Reset() {
@@ -796,6 +799,13 @@ func (x *SignInMachine) GetDescription() *HarnessDescription {
 func (x *SignInMachine) GetProfilePending() bool {
 	if x != nil {
 		return x.ProfilePending
+	}
+	return false
+}
+
+func (x *SignInMachine) GetRefusedElsewhere() bool {
+	if x != nil {
+		return x.RefusedElsewhere
 	}
 	return false
 }
@@ -1578,7 +1588,10 @@ func (*RemoveSignInResponse) Descriptor() ([]byte, []int) {
 type CheckSignInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the sign-in.
-	SignInId      string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	SignInId string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	// The only machine that checks it. Absent for every machine that holds it. A machine that is
+	// offline or does not hold it gets `failed_precondition`.
+	RunnerId      *string `protobuf:"bytes,100,opt,name=runner_id,json=runnerId,proto3,oneof" json:"runner_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1616,6 +1629,13 @@ func (*CheckSignInRequest) Descriptor() ([]byte, []int) {
 func (x *CheckSignInRequest) GetSignInId() string {
 	if x != nil {
 		return x.SignInId
+	}
+	return ""
+}
+
+func (x *CheckSignInRequest) GetRunnerId() string {
+	if x != nil && x.RunnerId != nil {
+		return *x.RunnerId
 	}
 	return ""
 }
@@ -2819,7 +2839,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"registryIdB\n" +
 	"\n" +
 	"\b_attemptB\v\n" +
-	"\t_platformJ\x04\b\x06\x10\aR\x10default_model_id\"\x8f\x03\n" +
+	"\t_platformJ\x04\b\x06\x10\aR\x10default_model_id\"\xbc\x03\n" +
 	"\rSignInMachine\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.lgtm.v1.SignInMachineStateR\x05state\x129\n" +
@@ -2829,7 +2849,8 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\tpreferred\x18\x05 \x01(\bR\tpreferred\x12B\n" +
 	"\rcheck_failure\x18\x06 \x01(\x0e2\x1d.lgtm.v1.RegistryCheckFailureR\fcheckFailure\x12=\n" +
 	"\vdescription\x18\a \x01(\v2\x1b.lgtm.v1.HarnessDescriptionR\vdescription\x12'\n" +
-	"\x0fprofile_pending\x18\b \x01(\bR\x0eprofilePendingB\n" +
+	"\x0fprofile_pending\x18\b \x01(\bR\x0eprofilePending\x12+\n" +
+	"\x11refused_elsewhere\x18d \x01(\bR\x10refusedElsewhereB\n" +
 	"\n" +
 	"\b_account\"\xc4\x02\n" +
 	"\rSignInAttempt\x12\x0e\n" +
@@ -2888,10 +2909,13 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x13RemoveSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\x16\n" +
-	"\x14RemoveSignInResponse\"2\n" +
+	"\x14RemoveSignInResponse\"b\n" +
 	"\x12CheckSignInRequest\x12\x1c\n" +
 	"\n" +
-	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\x15\n" +
+	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12 \n" +
+	"\trunner_id\x18d \x01(\tH\x00R\brunnerId\x88\x01\x01B\f\n" +
+	"\n" +
+	"_runner_id\"\x15\n" +
 	"\x13CheckSignInResponse\"\xbe\x01\n" +
 	"\x19StartMachineSignInRequest\x12\x1c\n" +
 	"\n" +
@@ -3174,6 +3198,7 @@ func file_lgtm_v1_signins_proto_init() {
 		(*ReplaceSignInSecretRequest_Platform)(nil),
 	}
 	file_lgtm_v1_signins_proto_msgTypes[12].OneofWrappers = []any{}
+	file_lgtm_v1_signins_proto_msgTypes[16].OneofWrappers = []any{}
 	file_lgtm_v1_signins_proto_msgTypes[18].OneofWrappers = []any{}
 	file_lgtm_v1_signins_proto_msgTypes[26].OneofWrappers = []any{}
 	file_lgtm_v1_signins_proto_msgTypes[31].OneofWrappers = []any{

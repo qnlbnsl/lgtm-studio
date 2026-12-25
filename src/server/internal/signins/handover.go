@@ -320,7 +320,7 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
                 WHERE sign_in_id=$1 AND machine_id<>$2 AND state<>'signed_out'`, id, machineID); err != nil {
 				return nil, err
 			}
-			if err := recordChange(tx, id, store.Saved); err != nil {
+			if err := recordStanding(ctx, tx, id, store.Saved); err != nil {
 				return nil, err
 			}
 		}

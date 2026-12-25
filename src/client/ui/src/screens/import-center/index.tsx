@@ -6,9 +6,10 @@
 // The design is docs/specs/2026-12-20-import-wizard/ (plan.md, brief.md and mockups/).
 import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { go, Icon, swap } from '../../lib';
 import { projectStage, stageLoaded, workOffered } from '../../server/work-records';
+import { useRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
@@ -18,6 +19,7 @@ import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
 import { PreviewFailures, usePreviewFailures } from './preview-failures';
 import { ProgressStep, ImportPercentage } from './progress';
+import { ImportStopped, StopWord } from './stopped';
 import '../../css/import-center.css';
 
 export type StepId = 'discover' | 'products' | 'extras' | 'import';
@@ -140,7 +142,7 @@ const leadEnded = (s: State, project: Project) => discoveryStopped(s, project)
 export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>) {
   const status = project.importStatus;
   if (status && status !== ImportStatus.IN_PROGRESS) return <>{t(statusText[status])}</>;
-  if (leadEnded(s, project)) return <>{t('mission.state_word.stopped')}</>;
+  if (leadEnded(s, project)) return <StopWord s={s} project={project} />;
   switch (reachedStep(s, project)) {
     case 'discover': return <>{t('import_center.progress.state.found')}</>;
     case 'products': return <>{t('import_center.sidebar.products')}</>;
@@ -149,13 +151,25 @@ export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>
   }
 }
 
+/** The state of an import that has not stopped. A lead that waits for its start says what it waits for. */
+function ImportState({ s, project }: Pick<StepProps, 's' | 'project'>) {
+  const [scope] = useState(captureSession);
+  const starts = s.agents.find((a) => a.id === project.lead)?.state === 'starting';
+  const { run } = useRun(starts ? scope : null, project.id);
+  const waits = starts && run?.queue[0]?.reason;
+  return <div class="ic-status" role="status">
+    {waits ? t('import_center.status.waits') + ' · ' + waits : t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
+  </div>;
+}
+
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, settled, skipped } = navigation;
   const failures = usePreviewFailures(project.id)
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
-    <div class="ic-status" role="status">{t(leadEnded(s, project) ? 'import_center.status.stopped' : statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}</div>
+    {leadEnded(s, project) ? <ImportStopped s={s} project={project} />
+      : <ImportState s={s} project={project} />}
     <div class="ic-body">
       <PreviewFailures failures={failures} />
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />

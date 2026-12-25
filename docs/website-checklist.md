@@ -321,6 +321,12 @@ The older counts and their history are in Git.
       Where: Git → Review merge, Repository → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Git shows the evidence and approves the merge. A decline with a note is on the repository’s Command center.
 - [x] See an errored start, run the sign-in flow, or resume once the account is ready.
       Where: Needs attention, Agent thread, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] See at the choice of a harness that its sign-in does not work on the chosen machine, sign in there, and keep what was typed.
+      Where: Start importing, Repository setup, New project, Repository agent, Studio chat, Architecture. When: real since 2026-12-25. A sign-in that another machine refused is checked on the chosen machine first. All checks together hold the start for at most 30 seconds, also when another harness takes over in that time. After that a new project, an import and a repository agent start, and the lead waits for the answer. Only a known refusal of the sign-in that would be used holds a start, and another account of the harness that works holds nothing. An account that the owner picked stays the only one: it is named when it is refused or turned off, and no other account takes its place. A pick of only a harness binds no account. Resume of an ended lead counts the machine's own login of another harness of the model order as well.
+- [x] See why an import stopped and on which machine, sign in, and resume it from the status of the import.
+      Where: Import center. When: real since 2026-12-25. Resume is offered whenever the server accepts it.
+- [x] See each sign-in that a provider refused as one entry, open it on Harnesses at its machine, and see the entry leave once it works.
+      Where: Open requests (the bell), Home → Needs attention. When: real since 2026-12-25.
 - [x] Allow or deny a request for a Personal file and see its path before deciding.
       Where: Open requests (the bell), Questions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint J.
 

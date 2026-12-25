@@ -399,6 +399,9 @@ func (f *workersFixture) record(t *testing.T, agentID string) *webv1.Agent {
 	if err != nil {
 		t.Fatalf("The agents watch could not read agent %s: %v", agentID, err)
 	}
+	if err := f.service.loadCanResume(t.Context(), f.observer, record); err != nil {
+		t.Fatal(err)
+	}
 	return record
 }
 

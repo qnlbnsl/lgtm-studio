@@ -42,7 +42,9 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 			return "", projectError(connect.CodeInvalidArgument, "Select an available import lead.")
 		}
 		msg.Harness, msg.ModelId, msg.EffortId, msg.SignInId = choice.Harness, choice.ModelId, choice.EffortId, choice.SignInId
-	} else {
+	}
+	// A choice of only a harness keeps the planning order and takes its best model for that harness.
+	if choice == nil || choice.ModelId == nil && choice.EffortId == nil {
 		ctx = context.WithValue(ctx, planningHighKey{}, true)
 	}
 	level, err := settingsLeadLevel(ctx, tx)

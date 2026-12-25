@@ -2862,8 +2862,12 @@ type CreateProjectRequest struct {
 	// True for a project without a repository. repository_id, merge_target and plan_goal_id are then
 	// absent.
 	WithoutRepository bool `protobuf:"varint,101,opt,name=without_repository,json=withoutRepository,proto3" json:"without_repository,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+	// Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+	// choice, and the lead starts, waits and resumes with that account only.
+	SignInPreferred bool `protobuf:"varint,102,opt,name=sign_in_preferred,json=signInPreferred,proto3" json:"sign_in_preferred,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -3032,6 +3036,13 @@ func (x *CreateProjectRequest) GetWorkflowId() string {
 func (x *CreateProjectRequest) GetWithoutRepository() bool {
 	if x != nil {
 		return x.WithoutRepository
+	}
+	return false
+}
+
+func (x *CreateProjectRequest) GetSignInPreferred() bool {
+	if x != nil {
+		return x.SignInPreferred
 	}
 	return false
 }
@@ -5929,7 +5940,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\tpublished\x18\xac\x01 \x01(\bR\tpublished\x12\x19\n" +
 	"\apending\x18\xad\x01 \x01(\bR\apending\x12&\n" +
 	"\x0efolder_created\x18\xae\x01 \x01(\bR\rfolderCreated\x12.\n" +
-	"\x12publication_failed\x18\xaf\x01 \x01(\bR\x11publicationFailed\"\x88\b\n" +
+	"\x12publication_failed\x18\xaf\x01 \x01(\bR\x11publicationFailed\"\xb4\b\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -5954,7 +5965,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartId\x12\x1f\n" +
 	"\vworkflow_id\x18d \x01(\tR\n" +
 	"workflowId\x12-\n" +
-	"\x12without_repository\x18e \x01(\bR\x11withoutRepositoryB\v\n" +
+	"\x12without_repository\x18e \x01(\bR\x11withoutRepository\x12*\n" +
+	"\x11sign_in_preferred\x18f \x01(\bR\x0fsignInPreferredB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +

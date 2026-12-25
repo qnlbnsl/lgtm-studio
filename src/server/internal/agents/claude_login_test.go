@@ -70,6 +70,9 @@ func TestMachineOnlyClaudeLoginCannotResume(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		if err := f.service.loadCanResume(ctx, tx, record); err != nil {
+			return err
+		}
 		if record.CanResume {
 			t.Error("machine-only Claude login enabled Resume")
 		}

@@ -45,10 +45,17 @@ func TestSQLiteDirectImport(t *testing.T) {
 		t.Parallel()
 		testSQLiteImportProject(t, twoImportStarts)
 	})
+	t.Run("waits for its sign-in", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, waitingImport)
+	})
 }
 
 // twoImportStarts is the fresh import, started twice before either checkout scan is answered.
 const twoImportStarts = 7
+
+// waitingImport is the fresh import on a machine that has not answered about its only sign-in.
+const waitingImport = 9
 
 func testSQLiteImportProject(t *testing.T, choice uint32) {
 	twice := choice == twoImportStarts
@@ -110,6 +117,12 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if key == "unavailable-lead" {
 				msg.ImportLead = &webv1.ImportLeadChoice{Harness: "missing"}
 			}
+			if strings.HasPrefix(key, "refused-lead") {
+				msg.ImportLead = &webv1.ImportLeadChoice{Harness: "codex"}
+				if key == "refused-lead-account" {
+					msg.ImportLead.SignInId = proto.String(refusedSignIn)
+				}
+			}
 			if choice == 8 && action == "start_import" {
 				msg.ExpectedImportRepository = "team/fixture"
 				if key == "stale-start" {
@@ -150,6 +163,12 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				}
 				return nil
 			}
+			if strings.HasPrefix(key, "refused-lead") {
+				if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "Codex is signed out on ") || !strings.Contains(err.Error(), "The provider refused the sign-in Shared.") {
+					t.Fatalf("The start with a refused sign-in: %v", err)
+				}
+				return nil
+			}
 			if key == "stale-start" {
 				if connect.CodeOf(err) != connect.CodeAborted {
 					t.Fatalf("stale start: %v", err)
@@ -167,7 +186,20 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		}
 		point := head
 		run("start_import", "unavailable-lead")
+		if choice == 6 && !twice {
+			if order := run("", "lead-order").GetImportLeadHarnesses(); !slices.Contains(order, "codex") {
+				t.Fatalf("The offered import leads: %v", order)
+			}
+			testRefusedImportLead(t, db, machine.ID, repo.Id, run)
+		}
 		var started *webv1.RepositorySetupResponse
+		if choice == waitingImport {
+			testWaitingImport(t, db, machine.ID, f.tryQueue, func() string { return run("start_import", "start-waiting").ActiveImportProjectId })
+			if lead := peer.receive(t).GetCommand().GetStartAgent(); !lead.GetImportLead() || lead.GetHarness() != "codex" || lead.GetSignInId() != refusedSignIn || lead.GetModelId() == "" {
+				t.Fatalf("The import lead that waited: %v", lead)
+			}
+			return
+		}
 		if !twice {
 			started = run("start_import", "start-direct")
 		} else {
@@ -359,6 +391,78 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		}
 		return
 	}
+}
+
+const refusedSignIn = "0199aaaa-0000-7000-8000-00000000c0de"
+
+// testRefusedImportLead starts an import whose only sign-in the provider refused on the machine. The
+// start is refused with the reason, and it leaves no project, lead or importing repository behind.
+func testRefusedImportLead(t *testing.T, db *store.Store, machine, repository string, run func(string, string) *webv1.RepositorySetupResponse) {
+	t.Helper()
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		sqliteCheck(t, db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, statement, args...)
+			return err
+		}))
+	}
+	exec(`INSERT INTO sign_ins(id,harness,name,position,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at) VALUES($1,'codex','Shared',1,'codex-acp','subscription',true,true,1,now(),now())`, refusedSignIn)
+	exec(`INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,check_failure,checked_at) VALUES($1,'codex',$2,'refused',1,$3,now())`,
+		refusedSignIn, machine, int32(webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED))
+	if order := run("", "refused-order").GetImportLeadHarnesses(); !slices.Contains(order, "codex") {
+		t.Fatalf("The harness that needs a sign-in is not offered: %v", order)
+	}
+	run("start_import", "refused-lead")
+	run("start_import", "refused-lead-account")
+	var projects, leads int
+	sqliteCheck(t, db.Read(t.Context(), func(ctx context.Context, q *store.ReadTx) error {
+		if err := q.QueryRow(ctx, "SELECT count(*) FROM projects WHERE repository_id=$1", repository).Scan(&projects); err != nil {
+			return err
+		}
+		return q.QueryRow(ctx, "SELECT count(*) FROM agents").Scan(&leads)
+	}))
+	if state := run("", "after-refusal"); projects != 0 || leads != 0 || state.State == "importing" || state.ActiveImportProjectId != "" {
+		t.Fatalf("The refused start left %d projects and %d agents, and the setup shows %q.", projects, leads, state.State)
+	}
+	exec("DELETE FROM sign_in_machines WHERE sign_in_id=$1", refusedSignIn)
+	exec("DELETE FROM sign_ins WHERE id=$1", refusedSignIn)
+}
+
+// testWaitingImport starts an import whose sign-in the machine has not answered about. The import exists and its
+// lead waits with that reason. The lead has no harness of the owner's, so the whole order stays open for it.
+func testWaitingImport(t *testing.T, db *store.Store, machine string, tryQueue func(context.Context) error, start func() string) {
+	t.Helper()
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		sqliteCheck(t, db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, statement, args...)
+			return err
+		}))
+	}
+	read := func(query string, args ...any) (value string) {
+		t.Helper()
+		sqliteCheck(t, db.Read(t.Context(), func(ctx context.Context, q *store.ReadTx) error {
+			return q.QueryRow(ctx, query, args...).Scan(&value)
+		}))
+		return value
+	}
+	choice := &webv1.HarnessChoice{}
+	sqliteCheck(t, proto.Unmarshal([]byte(read("SELECT result FROM harness_choices WHERE machine_id=$1 AND harness='codex'", machine)), choice))
+	models, err := proto.Marshal(choice.GetDescription())
+	sqliteCheck(t, err)
+	exec(`INSERT INTO sign_ins(id,harness,name,position,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at) VALUES($1,'codex','Shared',1,'codex-acp','subscription',true,true,1,now(),now())`, refusedSignIn)
+	exec(`INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,checked_at,retry_revision,retry_after) VALUES($1,'codex',$2,'not_checked',1,now(),1,'2099-01-01 00:00:00+00')`, refusedSignIn, machine)
+	project := start()
+	const waiting = "SELECT q.state || ' ' || q.reason || ' ' || coalesce(a.model_id,'no model') FROM workflow_queued_starts q JOIN agents a ON a.id=q.lead_agent_id JOIN projects p ON p.lead_agent_id=a.id WHERE p.id=$1"
+	want := "waiting The sign-in Shared is being checked on " + read("SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", machine) + ". no model"
+	if got := read(waiting, project); got != want {
+		t.Fatalf("The import that waits: %q, want %q", got, want)
+	}
+	if request := read("SELECT request FROM model_policy_resolutions"); strings.Contains(request, "TargetHarness") {
+		t.Fatalf("The default lead is limited to one harness: %s", request)
+	}
+	exec("UPDATE sign_in_machines SET state='works', harness_description=$2, description_revision=1 WHERE sign_in_id=$1", refusedSignIn, models)
+	sqliteCheck(t, tryQueue(t.Context()))
 }
 
 type importObjects struct {

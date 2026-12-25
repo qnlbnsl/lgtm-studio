@@ -70,6 +70,7 @@ var (
 	errNoSignIn        = store.NewDomainError("The sign-in does not exist.")
 	errNoMachine       = store.NewDomainError("The machine does not exist.")
 	errTurnedOff       = store.NewDomainError("The sign-in is turned off.")
+	errCheckMachine    = store.NewDomainError("The machine is offline or does not hold the sign-in.")
 	errNotUsable       = store.NewDomainError("The sign-in cannot be used on this machine.")
 	errNoSecret        = store.NewDomainError("The sign-in holds no secret for this machine.")
 	errNotHandedOut    = store.NewDomainError("No command or current start of this machine names the sign-in.")
@@ -144,6 +145,8 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, errNoMachine)
 	case errors.Is(err, errTurnedOff):
 		return connect.NewError(connect.CodeFailedPrecondition, errTurnedOff)
+	case errors.Is(err, errCheckMachine):
+		return connect.NewError(connect.CodeFailedPrecondition, errCheckMachine)
 	case errors.Is(err, errNotUsable):
 		return connect.NewError(connect.CodeFailedPrecondition, errNotUsable)
 	case errors.Is(err, errNoSecret):

@@ -39,6 +39,9 @@ type Refusal struct {
 	// Passes is true for a shortage that ends without a change of the workflow, a profile or the
 	// repository. A start that meets one keeps its place in the queue.
 	Passes bool
+	// Failure is the failure reason of a first agent that does not start because of the refusal. Without
+	// one, the agent is stopped.
+	Failure string
 }
 
 func (r *Refusal) Error() string { return r.Sentence }

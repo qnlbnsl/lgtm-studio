@@ -3410,11 +3410,12 @@ Where: `deploy/lgtm-stack.service`; `deploy/up.sh`; `deploy/compose.yaml`.
 ## 2594. An import whose lead cannot start does not offer another harness
 
 Found on 2026-12-25 when the saved sign-in of an import's harness was no longer accepted. State: open.
-The import center now says that the import stopped, opens the lead's conversation with the reason, and offers the sign-in and Resume there.
+The start of an import now offers the harness of its lead, and a start whose sign-in is known to be refused creates nothing.
+An import that stops later names the reason and the machine in its status, with the sign-in and Resume beside it.
 A lead keeps its harness, so an owner who cannot sign in again archives the import project and starts the import with another harness.
 The import center does not name this way, and the repository page still reads as importing until the project is archived.
 What must hold: the import center starts the lead again with another harness and keeps the import and what it found.
-Where: `src/client/ui/src/screens/import-center/`; `src/server/internal/agents/resume.go`.
+Where: `src/client/ui/src/screens/import-center/stopped.tsx`; `src/server/internal/agents/resume.go`.
 
 ## 2595. How the earlier desktop app came to a white window is not proven
 
@@ -3500,6 +3501,60 @@ This happens once, at that update, and the work can be asked for again.
 It is accepted, because the other choice is to guess a run.
 Where: `AdoptWork` in `src/server/internal/workflow/runs.go`; `RenewProfiles` in `src/server/internal/workflow/shipped.go`.
 It does not block the move.
+
+## 2610. A team or a workflow step that finds no working sign-in names the models and not the sign-in
+
+Found on 2026-12-25 by reading, while the starts of the owner learned to name a refused sign-in. State: open.
+The owner does not choose a harness for a team or a step, because the model order chooses it.
+When every sign-in of the order is refused, the refused start lists the models that were rejected.
+The bell and Home name the refused sign-in, but the board and the workflow page do not.
+What must hold: a team or a step that waits for a sign-in names the harness and the machine and offers the sign-in there.
+Where: `src/server/internal/teams/queue.go`; `src/server/internal/agents/workers.go`; `src/client/ui/src/screens/workflows/run.tsx`.
+
+## 2611. The server starts an architecture scan without asking for the standing of its sign-in
+
+Found on 2026-12-25 by reading. State: open.
+The architecture pages hold a scan, a blueprint and a question whose sign-in is refused on the machine.
+The server saves such a job when another caller sends it, and the job then errors on the machine.
+New project, the repository agent, a chat and an import have the check on the server.
+What must hold: the server refuses the job with the same reason, and saves nothing.
+Where: `src/server/internal/architecture/`; `StartStanding` in `src/server/internal/signins/choice.go`.
+
+## 2613. A partial import that is resumed and errors before its runner accepted it shows no reason
+
+Found on 2026-12-25 in the review of the sign-in notice. State: open.
+An import that ended as partial keeps that state in its repository.
+When the owner resumes it and the lead errors before the runner accepted it, the state of the repository stays partial.
+The import center then shows "partial" and neither the reason of the stop nor Resume.
+What must hold: a resumed import whose lead ended shows the reason and Resume, whatever its earlier result was.
+Where: `src/server/internal/board/import_status.go`; `leadEnded` in `src/client/ui/src/screens/import-center/index.tsx`.
+
+## 2614. Only a new project without a chosen model waits for the answer about its sign-in
+
+Found on 2026-12-25 while the waiting start was built. State: open.
+A new project, an import and a repository agent are accepted while the machine still checks the sign-in, and the lead starts when the answer arrives.
+The chat of Studio, an architecture chat, a chat that becomes a project, a recovered conversation and Resume have no waiting start.
+The server refuses them with the sentence that the sign-in is being checked, and the owner presses the button again later.
+A start with a model that the owner picked is refused too, because the model is compared with the list of the account.
+What must hold: every start of the owner either waits for the answer or is held by the page until it arrives.
+Where: `src/server/internal/agents/chat.go`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_lead.go`; `waitingLeadChoice` in `src/client/ui/src/project-lead.tsx`.
+
+## 2615. The Architecture pages replace the remembered account when it cannot be used
+
+Found on 2026-12-25 by reading, while an account that the owner picked became fixed for a new project. State: open.
+The Architecture pages remember the last account, and they use the preferred account when the remembered one cannot be used on the runner.
+The page shows the account that it uses, but it does not say that the other one was replaced.
+The page also remembers an account that it chose itself, so it cannot tell a choice of the owner from its own.
+What must hold: an account that the owner picked for an architecture job stays, and a refusal of it is named.
+Where: `useAccount` in `src/client/ui/src/screens/architecture/account.tsx`.
+
+## 2616. An unreadable model choice of a running agent is hidden without a log line
+
+Found on 2026-12-25 by reading, while one unreadable agent record stopped ending the agents watch. State: open.
+The agents watch leaves out a saved model choice that it cannot read.
+The server logs this only for an agent that could resume, because only then it reads the record a second time.
+A running agent with such a record shows no model choice, and nothing says why.
+Where: `scanAgentCollectionRecord` in `src/server/internal/agents/collection_watch.go`.
 
 ## Waits for the owner
 
